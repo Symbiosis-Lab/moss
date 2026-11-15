@@ -533,7 +533,7 @@ fn collect_native_slots_for_documents(
         .unwrap_or_default();
 
     let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
-    if let Err(problem) = services_config.validate(is_moss_hosted) {
+    if let Err(problem) = services_config.validate() {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
     let channels_config = crate::plugins::discovery::get_channels_config(folder_path)
@@ -546,10 +546,7 @@ fn collect_native_slots_for_documents(
     .unwrap_or_else(|| {
         crate::build::features::comment::MATTERS_DOMAIN_FALLBACK.to_string()
     });
-    let comments_enabled = services_config.is_enabled(
-        crate::config::services::ServiceKind::Comments,
-        is_moss_hosted,
-    );
+    let comments_enabled = services_config.comments_on().is_some();
     let has_inline_subscribe = pages.iter().any(|p| p.features.inline_subscribe);
     let has_footer_file = pages.iter().any(|p| p.slot_only || p.slot.is_some());
 

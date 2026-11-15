@@ -1320,7 +1320,7 @@ Turn on the site search with `search = true` under `[site]` in `.moss/config.tom
 search = true
 ```
 
-## Share and copy on selected text
+## Quote cards from selected text
 
 Turn on `selection_tools = true` under `[site]` in `.moss/config.toml` to give readers two buttons when they select text in a page: Share makes a picture of the passage, with the page's title, its listing picture and a QR code for the page, and Copy puts the passage on the clipboard with its title, author and address. On a phone the bar shows Share alone, since the phone's own menu copies. The build writes one QR code per public page under `qr/`, only for a site with a published address. It is off when the key is unset: the site then ships no QR codes, no share-card script and no selection script. A page with comments still offers Comment on selected text either way.
 

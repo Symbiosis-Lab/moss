@@ -6465,6 +6465,21 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   border-color: var(--moss-error);
 }
 
+/* The site-wide folder is picked, not typed: the field's pill as a button, as
+   wide as the path it shows. */
+.moss-attachments__pick {
+  flex: 0 1 auto;
+  max-width: 100%;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moss-attachments__pick:hover {
+  border-color: var(--moss-border-medium);
+}
+
 /* One line's worth of space, always. A validation message that appeared out
    of nowhere would push the example line and everything below it down — the
    same shift this row was rebuilt to remove, arriving by a different door. A

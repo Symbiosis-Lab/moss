@@ -205,6 +205,12 @@ impl ConfigFile {
             .and_then(|v| v.as_bool())
     }
 
+    /// What the build says about this config without calling it a problem.
+    pub fn notes(&self) -> Vec<String> {
+        let analytics = crate::build::site_config::parse_services(self).ok().and_then(|s| s.analytics_note());
+        self.unknown_site_keys().into_iter().chain(analytics.map(String::from)).collect()
+    }
+
     /// One note per `[site]` key the build does not read: it names the key and
     /// the file, and the nearest known key when one is near. A note, not a
     /// problem, because older moss versions left keys that no code reads now.

@@ -8,6 +8,7 @@
 //! | `./assets` (leading `./`) | subfolder of the page's own folder | `posts/assets/photo.png` |
 //! | `assets` (bare relative) | root-relative folder | `assets/photo.png` |
 //!
+//! The settings page stores a site-wide folder through [`site_wide_folder`].
 //! Absolute paths and `..` are rejected at load with a config diagnostic
 //! (a logged warning) and fall back to the default. Folders are created
 //! lazily — only when an image is actually stored.
@@ -56,6 +57,35 @@ pub fn is_rooted(raw: &str) -> bool {
     // (any single letter names a drive, and Windows forbids `:` in filenames).
     let drive_letter = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
     drive_letter || raw.starts_with('/') || raw.starts_with('\\')
+}
+
+/// The stored form of a site-wide folder, from what a person typed or picked:
+/// `input` is joined to `site_root` unless it is rooted itself, and `.` and
+/// `..` are resolved. `None` for anything not strictly inside the site; the
+/// site folder itself would store `""`, which means "next to the page".
+///
+/// Names are compared composed, since a file dialog can hand back a decomposed
+/// "ü" for a site folder held composed, and stored as given, so the stored
+/// folder matches the name on disk.
+pub fn site_wide_folder(site_root: &str, input: &str) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization;
+    fn segments<'a>(path: &'a str, onto: Vec<&'a str>) -> Option<Vec<&'a str>> {
+        let mut parts = path.split(['/', '\\']);
+        parts.try_fold(onto, |mut out, part| {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    out.pop()?;
+                }
+                name => out.push(name),
+            }
+            Some(out)
+        })
+    }
+    let root = segments(site_root, Vec::new())?;
+    let full = segments(input, if is_rooted(input) { Vec::new() } else { root.clone() })?;
+    let inside = full.len() > root.len() && root.iter().zip(&full).all(|(a, b)| a.nfc().eq(b.nfc()));
+    inside.then(|| full[root.len()..].join("/"))
 }
 
 /// Pure placement rule: project-relative directory (forward slashes, no

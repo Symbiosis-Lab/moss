@@ -35,6 +35,9 @@ All notable changes to moss will be documented here.
 - A bare `:::` line with nothing left to close shows as written. Right under a paragraph it used to turn that paragraph into a definition list holding `::`. `moss migrate --apply` deletes each such line, and the build's warning about it says so.
 - Security: a plugin that lists a loopback address (`127.0.0.1`, `::1`, `localhost` or a name under it) in `network.hosts` reaches only the port it names there (`127.0.0.1:5001`), not every program listening on the computer. An entry may carry a port for any host; a loopback entry without one reaches nothing.
 - A site on moss hosting that has not been published yet is shown at `<name>.mosspub.page`, where new sites are now made. A site already published keeps the address the hosting service gave it.
+- The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.
+- In a site's settings, "Share and copy" is now "Quote cards": readers select a passage to copy it or share it as a picture. The `selection_tools` key is unchanged.
+- In a site's settings, the folder for "In one site-wide folder" under Asset path is chosen in the folder dialog instead of typed. A folder outside the site is refused.
 
 ### Fixed
 
