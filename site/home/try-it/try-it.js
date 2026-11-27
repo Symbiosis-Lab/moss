@@ -84,7 +84,7 @@ export function mount(root) {
   const status = el('p', { className: 'try-it-status', role: 'status' });
   const say = (words) => { status.textContent = words; };
   // A press starts with a clear status line and, if it fails, says so, whichever file or step failed.
-  const slot = (label, role, onPress) => slotButton(label, role, () => { say(''); return onPress().catch(() => say(T.failed)); });
+  const slot = (label, role, onPress, failed = T.failed) => slotButton(label, role, () => { say(''); return onPress().catch(() => say(failed)); });
 
   const list = el('ul', { className: 'try-it-files' });
   list.setAttribute('aria-label', T.files);
@@ -260,7 +260,7 @@ export function mount(root) {
     const writing = toggle.getAttribute('aria-pressed') !== 'true';
     stage.ariaBusy = 'true';
     say('');
-    try { await start(); } finally { stage.removeAttribute('aria-busy'); }
+    try { await start(); } catch { return; } finally { stage.removeAttribute('aria-busy'); }
     if (!writing) await render();
     setMode(writing);
   });
@@ -280,7 +280,7 @@ export function mount(root) {
       await start();
       await writeFolder(dir, folderName, contents());
       say(T.saved.replace('{folder}', `${dir.name}/${folderName}`));
-    }));
+    }, T.notSaved.replace('{folder}', folderName)));
   }
   const moss = el('a', { className: 'moss-btn', href: '#downloads', textContent: T.download });
   moss.dataset.role = 'secondary';

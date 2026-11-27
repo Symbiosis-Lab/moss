@@ -283,6 +283,18 @@ async function failedRow(engine, locale, path) {
       assert.equal(await status.textContent(), '', `${blocked}: the failure line clears on a press that works`);
       await page.context().close();
     }
+    // Where the browser can save to a folder: one that refuses the write is named as not saved.
+    const context = await browser.newContext({ ...DEVICES.desktop, locale: locale === 'en' ? 'en-US' : locale });
+    await context.addInitScript(() => {
+      window.showDirectoryPicker = async () => ({ name: 'Picked', getDirectoryHandle: async () => { throw new DOMException('refused', 'NotAllowedError'); } });
+    });
+    const page = await context.newPage();
+    await page.goto(server.baseURL + path, { waitUntil: 'load' });
+    await page.locator('#try-it-open button').click();
+    const save = page.locator('.try-it-take .try-it-slot', { hasText: t.save });
+    await save.locator('button').click();
+    await page.waitForFunction(([el, words]) => el.textContent === words, [await page.locator('#try-it [role="status"]').elementHandle(), t.notSaved.replace('{folder}', t.folder)], { timeout: 15000 });
+    await context.close();
     console.log(`ok ${engine} failed load ${locale}`);
   } catch (error) {
     failures++;
