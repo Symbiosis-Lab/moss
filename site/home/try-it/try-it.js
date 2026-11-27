@@ -9,6 +9,9 @@ const fine = matchMedia('(pointer: fine)').matches;
 const PAGE = /\.(md|markdown)$/i;
 const HEIC = /\.(heic|heif)$/i;
 
+// A missing file is a failed load, not a page of the server's 404 text.
+const fetched = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${r.status} ${url}`); return r; });
+
 let engine = null;
 function loadEngine() {
   engine ??= (async () => {
@@ -80,6 +83,8 @@ export function mount(root) {
 
   const status = el('p', { className: 'try-it-status', role: 'status' });
   const say = (words) => { status.textContent = words; };
+  // A press starts with a clear status line and, if it fails, says so, whichever file or step failed.
+  const slot = (label, role, onPress) => slotButton(label, role, () => { say(''); return onPress().catch(() => say(T.failed)); });
 
   const list = el('ul', { className: 'try-it-files' });
   list.setAttribute('aria-label', T.files);
@@ -102,7 +107,7 @@ export function mount(root) {
     ready ??= (async () => {
       const [wasm, sample] = await Promise.all([
         loadEngine(),
-        fetch(new URL(`samples/${locale}.txt`, HERE)).then((r) => r.text()),
+        fetched(new URL(`samples/${locale}.txt`, HERE)).then((r) => r.text()),
       ]);
       files.get('index.md').text = sample;
       root.dataset.state = 'live';
@@ -231,12 +236,12 @@ export function mount(root) {
   // The picker opens inside the press; the renderer starts loading beside it.
   pick.addEventListener('click', () => { picker.click(); start(); });
 
-  const sample = slotButton(T.sample, 'secondary', async () => {
-    const [blob] = await Promise.all([fetch(new URL('samples/fish.jpg', HERE)).then((r) => r.blob()), start()]);
+  const sample = slot(T.sample, 'secondary', async () => {
+    const [blob] = await Promise.all([fetched(new URL('samples/fish.jpg', HERE)).then((r) => r.blob()), start()]);
     await add([new File([blob], T.sampleName, { type: 'image/jpeg' })]);
   });
 
-  const fresh = slotButton(T.newPage, 'secondary', async () => {
+  const fresh = slot(T.newPage, 'secondary', async () => {
     const wasm = await start();
     const name = wasm.freeName('', `${T.untitled}.md`, JSON.stringify(paths()));
     files.set(name, { text: '' });
@@ -254,13 +259,14 @@ export function mount(root) {
   toggle.addEventListener('click', async () => {
     const writing = toggle.getAttribute('aria-pressed') !== 'true';
     stage.ariaBusy = 'true';
+    say('');
     try { await start(); } finally { stage.removeAttribute('aria-busy'); }
     if (!writing) await render();
     setMode(writing);
   });
 
   const contents = () => paths().map((p) => ({ path: p, data: files.get(p).text ?? files.get(p).blob }));
-  const zip = slotButton(T.zip, 'primary', async () => {
+  const zip = slot(T.zip, 'primary', async () => {
     await start();
     const link = el('a', { href: URL.createObjectURL(await zipFolder(folderName, contents())), download: `${folderName}.zip` });
     link.click();
@@ -268,7 +274,7 @@ export function mount(root) {
   });
   const take = el('div', { className: 'try-it-take' }, zip);
   if (typeof window.showDirectoryPicker === 'function') {
-    take.append(slotButton(T.save, 'secondary', async () => {
+    take.append(slot(T.save, 'secondary', async () => {
       let dir;
       try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch { return; }
       await start();

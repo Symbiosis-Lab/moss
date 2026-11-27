@@ -249,10 +249,54 @@ async function row(engine, device, locale, path) {
   }
 }
 
+// The renderer or the sample text fails to load: the status line says so, and a second press tries again.
+async function failedRow(engine, locale, path) {
+  const t = tryItWords(await (await fetch(server.baseURL + path)).text());
+  const browser = await playwright[engine].launch();
+  try {
+    for (const blocked of ['**/moss_bindings_bg.wasm', `**/try-it/samples/${locale}.txt`, '**/try-it/samples/fish.jpg']) {
+      const page = await (await browser.newContext({ ...DEVICES.desktop, locale: locale === 'en' ? 'en-US' : locale })).newPage();
+      await page.goto(server.baseURL + path, { waitUntil: 'load' });
+      await page.locator('#try-it-open button').click();
+      await page.locator('[data-try-it][data-state="sample"]').waitFor({ timeout: 15000 });
+      const status = page.locator('#try-it [role="status"]');
+      const sample = page.locator('.try-it-add .try-it-slot', { hasText: t.sample });
+      await page.route(blocked, (route) => (blocked.endsWith('.wasm') ? route.abort() : route.fulfill({ status: 404, body: 'Not found' })));
+      // Write is not a slot button: a failed load there is said by the load itself.
+      if (blocked.endsWith('.wasm')) await page.locator('#try-it .try-it-toggle').click();
+      else await sample.locator('button').click();
+      await page.waitForFunction(([el, words]) => el.textContent === words, [await status.elementHandle(), t.failed], { timeout: 15000 });
+      await page.waitForFunction((el) => el.dataset.state === 'idle', await sample.elementHandle());
+      // The renderer and the text loaded, so only the picture failed and the page is live.
+      const picture = blocked.endsWith('fish.jpg');
+      if (picture) await page.locator('[data-try-it][data-state="live"]').waitFor({ timeout: 15000 });
+      else assert.equal(await page.locator('[data-try-it]').getAttribute('data-state'), 'sample', `${blocked}: the sample page stays`);
+      await page.unroute(blocked);
+      if (picture) {
+        await sample.locator('button').click();
+        await page.locator('.try-it-file', { hasText: t.sampleName }).waitFor({ timeout: 15000 });
+      } else {
+        // Write, unlike adding a picture, sets no status of its own, so the load itself must clear it.
+        await page.locator('#try-it .try-it-toggle').click();
+        await page.locator('[data-try-it][data-state="live"]').waitFor({ timeout: 15000 });
+      }
+      assert.equal(await status.textContent(), '', `${blocked}: the failure line clears on a press that works`);
+      await page.context().close();
+    }
+    console.log(`ok ${engine} failed load ${locale}`);
+  } catch (error) {
+    failures++;
+    console.error(`FAIL ${engine} failed load ${locale}: ${error.message.slice(0, 1500)}`);
+  } finally {
+    await browser.close();
+  }
+}
+
 // TRY_IT_DEVICES and TRY_IT_LOCALES narrow a run, like LANDING_ENGINES.
 const only = (name, all) => (process.env[name] ? process.env[name].split(',') : all);
 for (const engine of engines) for (const device of only('TRY_IT_DEVICES', Object.keys(DEVICES))) {
   for (const [locale, path] of LOCALES.filter(([l]) => only('TRY_IT_LOCALES', [l]).includes(l))) await row(engine, device, locale, path);
 }
+for (const engine of engines) for (const [locale, path] of LOCALES.filter(([l]) => only('TRY_IT_LOCALES', [l]).includes(l))) await failedRow(engine, locale, path);
 await server.close();
 if (failures) { console.error(`${failures} row(s) failed; screenshots in ${work}`); process.exit(1); }
