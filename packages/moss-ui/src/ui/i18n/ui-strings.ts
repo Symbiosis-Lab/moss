@@ -548,6 +548,7 @@ const EN = {
   // Services settings section
   'services.analytics.label': 'Analytics',
   'services.analytics.desc': 'Page views, referrers, countries',
+  'services.analytics.counted_by': 'Counted by {service}',
   'services.comments.label': 'Comments',
   'services.comments.desc': 'Threaded comments on articles',
   'services.rss.label': 'RSS feed',
@@ -2525,6 +2526,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'action.go_back': 'Zurück',
     'services.analytics.label': 'Statistiken',
     'services.analytics.desc': 'Seitenaufrufe, Herkunft, Länder',
+    'services.analytics.counted_by': 'Gezählt von {service}',
     'services.comments.label': 'Kommentare',
     'services.comments.desc': 'Kommentare mit Antworten unter Beiträgen',
     'services.rss.label': 'RSS-Feed',
@@ -4314,6 +4316,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     'services.analytics.label': '流量统计',
     'services.analytics.desc': '浏览量、来源、国家/地区',
+    'services.analytics.counted_by': '由 {service} 统计',
     'services.comments.label': '评论',
     'services.comments.desc': '文章的层级评论',
     'services.rss.label': 'RSS 订阅源',
@@ -6157,6 +6160,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     'services.analytics.label': '流量統計',
     'services.analytics.desc': '瀏覽量、來源、國家/地區',
+    'services.analytics.counted_by': '由 {service} 統計',
     'services.comments.label': '留言',
     'services.comments.desc': '文章的層級留言',
     'services.rss.label': 'RSS 訂閱源',
