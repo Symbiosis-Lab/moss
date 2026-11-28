@@ -330,7 +330,7 @@ pub(crate) fn pages_before_dedup(
     let mut pages = Vec::new();
     for (path, url_path, is_index) in entries {
         let stem = Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("untitled");
-        let slot_only = crate::build::footer::is_slot_only(&path, crate::build::footer::ShipFacts { partial: scan.is_partial(&path) });
+        let slot_only = moss_core::page::nav::slot::SourceRole::of(&path, scan.is_partial(&path), None).slot_only;
         let folder = crate::i18n::folder_language(&path, folder_langs.get(&folder_of(&path)).copied(), slot_only);
         let (lang, _) = crate::i18n::resolve_document_language(scan.declared_lang(&path), stem, site.language(), folder);
         let page = crate::build::types::ParsedDocument {

@@ -352,14 +352,8 @@ pub fn render_page(source_path: &str, text: &str, site: &SiteInputs) -> Rendered
     let fields = frontmatter::frontmatter_map(text);
     let ParsedPage { mut doc, markdown, diagnostics } = parse_page(source_path, text, site, &graph(site));
     let role = nav::slot::SourceRole::of(source_path, fields.get("partial").and_then(|v| v.as_bool()) == Some(true), fields.get("slot").and_then(|v| v.as_str()));
-    if role.slot_only && role.injects_into_every_page() {
-        // Chrome on every other page, where its headings would clash with the page's own ids.
-        ast::clear_heading_ids(&mut doc);
-        if role.fills_footer() {
-            let closes_page = role.closes_page(&doc);
-            nav::footer::section_footer_blocks(&mut doc, closes_page);
-        }
-    }
+    let closes_page = role.closes_page(&doc);
+    role.prepare_fill(&mut doc, closes_page);
     let inputs = HeadingInputs {
         file_path: source_path,
         frontmatter_title: fields.get("title").and_then(|v| v.as_str()),

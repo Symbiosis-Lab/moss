@@ -1091,16 +1091,8 @@ pub fn process_markdown_file(
         crate::build::cli_output::log_note!("Image: {warning} — on '{file_path}'");
     }
 
-    // 5b. A slot document that is never emitted as a page is injected beside
-    //    other pages' own headings, so its headings carry no id. In a footer
-    //    each one also starts a column. A `partial: true` file is a slot
-    //    document too, but only one that targets a slot is injected.
-    if is_slot_only && injects_into_every_page {
-        moss_core::ast::clear_heading_ids(&mut doc);
-        if role.fills_footer() {
-            moss_core::page::nav::footer::section_footer_blocks(&mut doc, closes_page);
-        }
-    }
+    // 5b. A slot document's headings carry no id; a footer's become columns.
+    role.prepare_fill(&mut doc, closes_page);
 
     // 5c. Which text names each `:::subscribe` input, once the footer's blocks are final.
     doc.label_subscribe_prompts(is_slot_only.then_some(file_path));

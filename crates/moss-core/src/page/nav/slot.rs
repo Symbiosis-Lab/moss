@@ -193,6 +193,19 @@ impl SourceRole {
     pub fn closes_page(self, doc: &crate::ast::Document) -> bool {
         self.fills_footer() && super::footer::ends_in_hero(doc)
     }
+
+    /// Shape the body of a file that is injected beside other pages' own
+    /// headings: its headings carry no id, and in a footer each one starts a
+    /// column. A `partial: true` file that targets no slot is left alone.
+    pub fn prepare_fill(self, doc: &mut crate::ast::Document, closes_page: bool) {
+        if !(self.slot_only && self.injects_into_every_page()) {
+            return;
+        }
+        crate::ast::clear_heading_ids(doc);
+        if self.fills_footer() {
+            super::footer::section_footer_blocks(doc, closes_page);
+        }
+    }
 }
 
 /// The page that fills each language-tree-scoped slot, by `(language tree,

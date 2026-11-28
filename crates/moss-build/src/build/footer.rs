@@ -58,27 +58,6 @@ pub use moss_core::source_edit::policy::is_excluded_from_pages;
 /// `emit::welcome_email` instead.
 pub use moss_core::source_edit::policy::WELCOME_EMAIL_FILE;
 
-/// What the frontmatter says about whether a document ships, as the caller knows
-/// it. Callers fill the fields they have and leave the rest at the default, so a
-/// new reason to withhold a page adds a field here and a branch in
-/// [`is_slot_only`] without touching callers that do not know it.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ShipFacts {
-    /// `partial: true`: a transclusion source, never a page.
-    pub partial: bool,
-}
-
-/// Decides whether a document is slot-only: parsed and resolvable, but never
-/// rendered, listed, given an address or counted as a page. Drafts are not
-/// slot-only: they render for the preview and are withheld from publishing
-/// through `PageMeta.draft` (the manifest's publish view). Today that is a reserved slot file (`footer.md`) or a
-/// `partial: true` source. Both producers of `ParsedDocument::slot_only` (the
-/// full parse and the page-map pass) call this, and every other check reads the
-/// flag they set, so a further reason is added here and nowhere else.
-pub fn is_slot_only(rel_path: &str, facts: ShipFacts) -> bool {
-    moss_core::page::nav::slot::SourceRole::of(rel_path, facts.partial, None).slot_only
-}
-
 /// The language-tree-scoped slots' HTML, by slot name (e.g. `"footer-left"`),
 /// from the sources `moss_core::page::nav::slot::slot_sources` chooses: the
 /// root `footer.md` fills `default`, `<lang>/footer.md` fills `by_lang[<lang>]`,
@@ -399,8 +378,6 @@ mod tests {
         format!("/tmp/moss-footer-fallback-test-{}", uuid::Uuid::new_v4())
     }
 
-    // Note: `Slot` enum round-trip is tested in `crate::build::slots::tests`.
-    // The tests here exercise the footer-specific logic only.
 
     #[test]
     fn test_footer_md_excluded_from_pages() {
