@@ -25,14 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `i18n::dates` writes a date for a reader: the compact listing form (`2025 · 09`, or the month in the page's language), the month under a year heading, the year heading, the long article date, CJK numerals under vertical typesetting, a clock time after a day, and `time_html`, the `<time datetime>` element that carries them. They were the build's; a host's preview now writes the same dates.
 - `event::when` writes an event's time for a reader (`render_when`, `time_parts`, in English, German and Chinese, with the weekday from `date::weekday_from_monday`), says where it stands at a minute (`EventWhen`, `upcoming_mark`, `open_tickets`), and draws its Tickets and Online links. They were the build's; a host's preview now writes the same event times.
 - `page::card::props_for` fills one listing card's `ChildItemProps` from any `SitePage`, with a `CardHost` for what the host resolves or other passes found (term cards, places, credits, section colour, body pictures); `folder_card_facts`, `folder_latest_date`, `listing_date`, `outlet_href`, `CoverType`, `SectionAccent` and `RowLang` sit beside it, and `i18n::card_count_label` writes a folder's count. `SitePage` gains `card_facts` (**BREAKING** for an implementor: a required method) and `PageFacts` carries the facts as `card`, with a work's companions taking its `location:`; `page::inherit::work_groups` finds the works. `FrontMatter` reads `subtitle:`.
+- `page::nav::footer` draws the site footer (`footer_html`, `strip_empty_footer`, `section_footer_blocks`), and `page::nav::slot` holds `Slot`, `SourceRole` (what a file's body is for) and `slot_sources` (which page fills each slot per language tree), all generic over `SitePage`, which gains `footer()` and `slot()`. `SitePages::footer(path, texts, inputs)` draws a page's footer as the build does, without the feed link, the subscribe form and plugin widgets.
 
 ### Changed
 
 - The released-contract lock test moved to moss-build, which can see the config keys, and `released-contract.txt` now records a `config-key` line for every key the build checks. A release cut adds the live names with `CONTRACT_LOCK=update cargo test -p moss-build --test it contract_lock`.
 - **BREAKING:** `ast::block_images` returns `Vec<BlockImage>`, each picture's `src` with its `alt`, instead of `Vec<&Url>`.
 - **BREAKING:** `page::preview_document(&RenderedPage, lang, base_href)` takes no stylesheet and the document carries none, so a host adds the site's stylesheet once instead of receiving it inside every preview.
-- **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article; pass `""` for none.
 - **BREAKING:** `ResolvedSort` loses `series_default`: ordering a folder no longer implies a series, and only the folder's own `series:` turns previous and next on. A struct literal must drop the field.
+- **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
+- `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 
 ### Removed
 

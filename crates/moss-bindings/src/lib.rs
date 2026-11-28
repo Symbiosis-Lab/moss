@@ -85,7 +85,8 @@ impl Site {
             page.body_html.push_str(&nav);
         }
         let masthead = self.pages.masthead(path).unwrap_or_default();
-        let html = page::preview_document(&page, &masthead, &self.inputs.lang, base_href);
+        let footer = self.pages.footer(path, &self.texts, &self.inputs).unwrap_or_default();
+        let html = page::preview_document(&page, &masthead, &footer, &self.inputs.lang, base_href);
         serde_json::to_string(&page::PagePreview {
             revision: page::content_hash(text.as_bytes()),
             html,

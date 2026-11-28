@@ -1,0 +1,13 @@
+# Harbour Notes
+
+## Harbour Notes
+
+- [About](https://example.com/about/)
+- [Colophon](https://example.com/colophon/)
+- [Harbour Notes](https://example.com/)
+
+## Hafennotizen
+
+- [Hafennotizen](https://example.com/de/)
+- [Über uns](https://example.com/de/about/)
+

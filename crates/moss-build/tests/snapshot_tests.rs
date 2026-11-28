@@ -982,6 +982,10 @@ fn snapshot_structure_site() { run_snapshot_test("structure-site"); }
 fn snapshot_video_embed_site() { run_snapshot_test("video-embed-site"); }
 #[test]
 fn snapshot_bilingual_lang_tree_site() { run_snapshot_test("bilingual-lang-tree-site"); }
+/// A page's `slot: footer-left` beats `footer.md`, and a language tree with no
+/// footer of its own takes the site's.
+#[test]
+fn snapshot_footer_fill_site() { run_snapshot_test("footer-fill-site"); }
 
 /// `data-page="home"` on `<body>` used to carry only the SITE-default
 /// locale's home (`index.html`) — the "is this doc A home" check that feeds

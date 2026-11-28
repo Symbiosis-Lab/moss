@@ -143,6 +143,17 @@ fn masthead_of(html: &str) -> Option<String> {
     Some(regex::Regex::new(r">\s+<").unwrap().replace_all(out.trim(), "><").into_owned())
 }
 
+/// The footer element without moss's colophon, links written from the site
+/// root as the preview writes them, and without the whitespace between tags.
+fn footer_of(html: &str) -> String {
+    let Some(start) = html.find(r#"<footer class="container">"#) else { return String::new() };
+    let Some(end) = html[start..].find("</footer>") else { return String::new() };
+    let out = &html[start..start + end + "</footer>".len()];
+    let out = regex::Regex::new(r#"<div class="moss-colophon"[\s\S]*?</div>"#).unwrap().replace(out, "");
+    let out = out.replace(r#"href="/"#, r#"href=""#);
+    regex::Regex::new(r">\s+<").unwrap().replace_all(out.trim(), "><").into_owned()
+}
+
 /// A page's folder title, or nothing when it draws none.
 fn folder_title_of(html: &str) -> String {
     let Some(start) = html.find(r#"<h1 class="moss-folder-title"#) else { return String::new() };
@@ -169,6 +180,7 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
     let (mut listings, mut listing_report) = (0, String::new());
     let (mut shown_rows, mut styles) = (0, std::collections::BTreeSet::new());
     let (mut term_lines, mut place_names, mut lines_report) = (0, 0, String::new());
+    let (mut footers, mut footer_fills, mut footer_links, mut footer_report) = (0, 0, 0, String::new());
     for name in &names {
         let folder = scratch.join(name).join("site");
         copy_dir(&fixtures.join(name).join("input"), &folder);
@@ -201,6 +213,7 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
             failures += 1;
         }
         let site = moss_core::page::site_page::site_pages(&texts, &bundle, &captured.root_name);
+        let inputs = bundle.clone().inputs();
         for (path, page) in site.paths.iter().zip(&site.pages) {
             let pretty = moss_core::resolve::output_url::to_pretty_url(&page.url_path);
             let Ok(html) = std::fs::read_to_string(fixtures.join(name).join("expected").join(pretty.trim_matches('/')).join("index.html")) else {
@@ -217,6 +230,14 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
                 if built != core {
                     heading_report.push_str(&format!("{name} {path}\n  build {built}\n  core  {core}\n"));
                 }
+            }
+            let built = footer_of(&html);
+            let core = footer_of(&site.footer(path, &texts, &inputs).unwrap_or_default());
+            footers += 1;
+            footer_fills += usize::from(!built.is_empty() && !built.starts_with(r#"<footer class="container"><p class="footer-default">"#));
+            footer_links += usize::from(built.contains("footer-link"));
+            if built != core {
+                footer_report.push_str(&format!("{name} {path}\n  build {built}\n  core  {core}\n"));
             }
             // A page the build draws without a masthead (`header: none`, a bare page).
             let (Some(built), Some(core)) = (masthead_of(&html), site.masthead(path).as_deref().and_then(masthead_of)) else {
@@ -326,5 +347,8 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
     assert!(listing_report.is_empty(), "core's listing selection differs from the build's:\n{listing_report}");
     assert!(heading_report.is_empty(), "the preview's folder heading differs from the build's:\n{heading_report}");
     assert!(masthead_report.is_empty(), "the preview's masthead differs from the build's:\n{masthead_report}");
+    eprintln!("footers compared {footers}, {footer_fills} with a footer file, {footer_links} with page links");
+    assert!(footer_fills > 0 && footer_links > 0, "no footer file or footer link list was compared");
+    assert!(footer_report.is_empty(), "the preview's footer differs from the build's:\n{footer_report}");
     assert_eq!(failures, 0, "core's pages differ from the build's in {failures} of {} fixtures:\n{report}", names.len());
 }

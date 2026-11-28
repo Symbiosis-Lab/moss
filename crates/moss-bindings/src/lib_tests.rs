@@ -211,6 +211,24 @@ fn preview_draws_the_trail_and_the_nav_bar() {
 }
 
 #[test]
+fn preview_draws_the_site_footer_without_the_footer_file_s_source_lines() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n\nWelcome.\n",
+        "about.md": "---\nfooter: true\n---\n# About\n",
+        "footer.md": "## Visit\n\nThe quay.\n\n## Write\n\nThe office.\n",
+    });
+    let files = json!(["index.md", "about.md", "footer.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let html = json_value(&site.preview("index.md", texts["index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let footer = &html[html.find(r#"<footer class="container">"#).expect(&html)..];
+    assert!(footer.contains("<section>\n<h2>Visit</h2>"), "{footer}");
+    // The editor's scroll sync reads every `data-source-*` in the page as the edited file's.
+    assert!(!footer.contains("data-source-"), "{footer}");
+    assert!(!footer.contains("footer-link"), "footer.md replaces the page links: {footer}");
+}
+
+#[test]
 fn preview_draws_a_folder_home_s_title() {
     let texts = json!({
         "index.md": "---\ntitle: Harbor Notes\n---\nWelcome\n",

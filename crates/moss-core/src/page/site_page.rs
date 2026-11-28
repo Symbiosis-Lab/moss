@@ -577,6 +577,26 @@ impl SitePages {
         page.is_folder_index.then(|| crate::heading::folder_heading(body_markdown, &page.title, false, crate::home::is_language_root(&page.url_path)))
     }
 
+    /// The footer the build draws on the page at `path`: the links to
+    /// `footer: true` pages, or the language tree's `footer.md` (the site's own
+    /// for a tree with none) rendered from `texts`. It leaves out the feed
+    /// link, which only a published site shows, the subscribe form and plugin
+    /// widgets.
+    pub fn footer(&self, path: &str, texts: &HashMap<String, String>, inputs: &super::SiteInputs) -> Option<String> {
+        use super::nav::{self, footer, slot};
+        let page = &self.pages[self.paths.iter().position(|p| p == path)?];
+        let url = Some(page.url_path.as_str());
+        let element = footer::footer_html(&self.pages, url, nav::chrome_lang(url, page.lang, self.site_lang), &page.edition, self.site_lang, None);
+        let sources = slot::slot_sources(&self.pages);
+        let tree = crate::home::lang_tree_prefix(&page.url_path).map(|t| t.to_lowercase()).unwrap_or_default();
+        let source = [tree, String::new()].into_iter().find_map(|tree| sources.chosen.get(&(tree, slot::Slot::Footer)));
+        let fill = source.and_then(|p| p.source_path.as_deref())
+            .and_then(|path| Some(super::render_page(path, texts.get(path)?, inputs).article_html()))
+            .unwrap_or_default();
+        let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
+        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))
+    }
+
     /// The site's name on a page in `lang`: its edition home's own title, else the site name.
     pub fn site_title(&self, lang: Language) -> String {
         localized_site_title(&self.pages, lang, self.site_lang, &self.site_name, |p| &p.label)
@@ -682,7 +702,7 @@ fn one_page(
     if !dated {
         fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
     }
-    let slot_only = crate::source_edit::policy::is_excluded_from_pages(path) || fm.partial == Some(true);
+    let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
     let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let inferred = langs.folders.get(folder).copied();
     let ancestor = crate::i18n::folder_language(path, inferred, slot_only);
