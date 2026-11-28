@@ -246,6 +246,7 @@ impl SitePage for Page {
     fn is_root_level(&self) -> bool { false }
     fn partial(&self) -> bool { false }
     fn nav(&self) -> Option<bool> { None }
+    fn footer(&self) -> Option<bool> { None }
     fn nav_label(&self) -> Option<&str> { None }
     fn nav_link(&self) -> Option<&str> { None }
     fn breadcrumb(&self) -> Option<crate::frontmatter_typed::BreadcrumbSetting> { None }

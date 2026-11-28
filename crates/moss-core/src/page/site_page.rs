@@ -47,6 +47,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn partial(&self) -> bool;
     /// The author's `nav:`.
     fn nav(&self) -> Option<bool>;
+    /// The author's `footer:`: `true` puts a link to the page in the site footer.
+    fn footer(&self) -> Option<bool>;
     /// The author's `nav_label:`, trimmed and non-empty.
     fn nav_label(&self) -> Option<&str>;
     /// The page's `external_url:` when it is a valid nav target.
@@ -170,6 +172,7 @@ pub struct PageFacts {
     pub is_root_level: bool,
     pub partial: bool,
     pub nav: Option<bool>,
+    pub footer: Option<bool>,
     pub nav_label: Option<String>,
     pub nav_link: Option<String>,
     pub breadcrumb: Option<BreadcrumbSetting>,
@@ -221,6 +224,7 @@ impl PageFacts {
             is_root_level: page.is_root_level(),
             partial: page.partial(),
             nav: page.nav(),
+            footer: page.footer(),
             nav_label: page.nav_label().map(str::to_string),
             nav_link: page.nav_link().map(str::to_string),
             breadcrumb: page.breadcrumb(),
@@ -276,6 +280,7 @@ impl SitePage for PageFacts {
     fn is_root_level(&self) -> bool { self.is_root_level }
     fn partial(&self) -> bool { self.partial }
     fn nav(&self) -> Option<bool> { self.nav }
+    fn footer(&self) -> Option<bool> { self.footer }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
     fn nav_link(&self) -> Option<&str> { self.nav_link.as_deref() }
     fn breadcrumb(&self) -> Option<BreadcrumbSetting> { self.breadcrumb }
@@ -741,6 +746,7 @@ fn one_page(
         is_root_level: crate::home::is_edition_top_level(path, &bundle.lang),
         partial: slot_only && fm.partial == Some(true) && fm.draft != Some(true),
         nav: fm.nav,
+        footer: fm.footer,
         nav_label,
         nav_link,
         breadcrumb: fm.breadcrumb,

@@ -6,6 +6,8 @@ use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
 use crate::media::{html_escape, html_escape_attr};
 
+pub mod footer;
+
 /// Filenames that put a root-level file in the nav bar of a site with no
 /// content folders.
 pub fn is_nav_keyword(stem: &str) -> bool {
