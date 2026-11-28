@@ -591,7 +591,7 @@ impl SitePages {
         let tree = crate::home::lang_tree_prefix(&page.url_path).map(|t| t.to_lowercase()).unwrap_or_default();
         let source = [tree, String::new()].into_iter().find_map(|tree| sources.chosen.get(&(tree, slot::Slot::Footer)));
         let fill = source.and_then(|p| p.source_path.as_deref())
-            .and_then(|path| Some(super::render_page(path, texts.get(path)?, inputs).article_html()))
+            .and_then(|path| Some(super::render_fill(path, texts.get(path)?, inputs).body_html))
             .unwrap_or_default();
         let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
         Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))

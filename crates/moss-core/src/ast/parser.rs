@@ -2236,6 +2236,18 @@ pub fn clear_heading_ids(doc: &mut Document) {
     }
 }
 
+/// Move every heading one level down when any is at level 1, so a document
+/// drawn inside another page adds no second top-level heading to it and keeps
+/// its own outline. Level 6 stays at 6.
+pub(crate) fn demote_level_one_headings(doc: &mut Document) {
+    let mut slots = heading_id_slots(&mut doc.blocks);
+    if slots.iter().any(|slot| *slot.level == 1) {
+        for slot in &mut slots {
+            *slot.level = (*slot.level + 1).min(6);
+        }
+    }
+}
+
 /// Every heading's id slot, in the order the headings appear on the rendered
 /// page: the body first, then each hoisted endnote in endnote order.
 fn heading_id_slots(blocks: &mut [Block]) -> Vec<HeadingSlot<'_>> {
@@ -2262,6 +2274,7 @@ fn heading_id_slots(blocks: &mut [Block]) -> Vec<HeadingSlot<'_>> {
 
 /// A heading's id and the id it had before punctuation was dropped from ids.
 struct HeadingSlot<'a> {
+    level: &'a mut u8,
     id: &'a mut Option<String>,
     legacy_id: &'a mut Option<String>,
     numbered_from: &'a mut Option<HeadingNumber>,
@@ -2344,7 +2357,7 @@ fn collect_heading_id_slots<'a>(
 ) {
     for block in blocks.iter_mut() {
         match block {
-            Block::Heading { id, legacy_id, numbered_from, .. } => sink.push(HeadingSlot { id, legacy_id, numbered_from }),
+            Block::Heading { level, id, legacy_id, numbered_from, .. } => sink.push(HeadingSlot { level, id, legacy_id, numbered_from }),
             Block::FootnoteDefinition { label, children } => {
                 let label = label.clone();
                 // A definition is bucketed as an endnote only when the

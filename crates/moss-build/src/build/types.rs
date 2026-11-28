@@ -84,6 +84,12 @@ pub struct ParsedDocument {
     pub content: String,
     /// HTML content generated from markdown
     pub html_content: String,
+    /// What a page that also fills a slot draws there: its body as a fill, as
+    /// a slot-only file is drawn, without the page's title. `None` for every
+    /// other file, whose fill (if any) is `html_content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(skip)]
+    pub fill_html: Option<String>,
     /// Relative URL path for the generated page
     pub url_path: String,
     /// Publication date if specified in frontmatter
@@ -918,6 +924,11 @@ impl ParsedDocument {
     /// of it expects. `None` for a generated page.
     pub fn source_path_slashed(&self) -> Option<String> {
         self.source_path.as_deref().map(moss_core::slug::normalize_separators)
+    }
+
+    /// The HTML this file draws into the slot it fills.
+    pub fn slot_fill(&self) -> &str {
+        self.fill_html.as_deref().unwrap_or(&self.html_content)
     }
 
     /// An authored `partial: true` file that is not a draft. Read from the

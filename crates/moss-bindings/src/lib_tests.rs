@@ -229,6 +229,27 @@ fn preview_draws_the_site_footer_without_the_footer_file_s_source_lines() {
 }
 
 #[test]
+fn a_footer_page_adds_no_h1_to_any_preview() {
+    let fill = "Kept by the harbor office.\n\n## Visit\n\nThe quay.\n";
+    for colophon in [format!("---\ntitle: Colophon\nslot: footer-left\n---\n\n{fill}"), format!("---\nslot: footer-left\n---\n\n# Colophon\n\n{fill}")] {
+        let texts = json!({
+            "index.md": "---\ntitle: Harbor Notes\n---\n\nWelcome.\n",
+            "first.md": "---\ntitle: First Post\n---\n\nHello.\n",
+            "colophon.md": colophon,
+        });
+        let files = json!(["index.md", "first.md", "colophon.md"]);
+        let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        for path in ["index.md", "first.md", "colophon.md"] {
+            let html = json_value(&site.preview(path, texts[path].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+            assert_eq!(html.matches("<h1").count(), 1, "{path} from {colophon:?}: {html}");
+            let footer = &html[html.find(r#"<footer class="container">"#).expect(&html)..];
+            assert!(footer.contains("<section>") && footer.contains("The quay."), "the footer is drawn as a fill on {path}: {footer}");
+        }
+    }
+}
+
+#[test]
 fn preview_draws_a_folder_home_s_title() {
     let texts = json!({
         "index.md": "---\ntitle: Harbor Notes\n---\nWelcome\n",

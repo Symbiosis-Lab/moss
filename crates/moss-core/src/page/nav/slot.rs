@@ -194,14 +194,23 @@ impl SourceRole {
         self.fills_footer() && super::footer::ends_in_hero(doc)
     }
 
+    /// The role of the copy a page that also fills a slot injects there: a
+    /// fill, drawn as a slot-only file is, without the page's title. `None`
+    /// for any other file.
+    pub fn fill_of_page(self) -> Option<Self> {
+        (!self.slot_only && self.injects_into_every_page()).then_some(Self { slot_only: true, ..self })
+    }
+
     /// Shape the body of a file that is injected beside other pages' own
-    /// headings: its headings carry no id, and in a footer each one starts a
-    /// column. A `partial: true` file that targets no slot is left alone.
+    /// headings: its headings carry no id and none is a top-level `<h1>`, and
+    /// in a footer each one starts a column. A `partial: true` file that
+    /// targets no slot is left alone.
     pub fn prepare_fill(self, doc: &mut crate::ast::Document, closes_page: bool) {
         if !(self.slot_only && self.injects_into_every_page()) {
             return;
         }
         crate::ast::clear_heading_ids(doc);
+        crate::ast::parser::demote_level_one_headings(doc);
         if self.fills_footer() {
             super::footer::section_footer_blocks(doc, closes_page);
         }

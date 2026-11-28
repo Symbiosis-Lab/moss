@@ -1142,6 +1142,14 @@ pub fn process_markdown_file(
             }
         });
     }
+    // A page that also fills a slot draws a fill's copy there, not itself. A
+    // fill claims no eager slot, so the copy keeps every embed lazy.
+    let fill_doc = role.fill_of_page().map(|fill| {
+        let mut fill_doc = doc.clone();
+        fill.prepare_fill(&mut fill_doc, closes_page);
+        fill_doc.label_subscribe_prompts(Some(file_path));
+        fill_doc
+    });
 
     // Subscribe-form presence: read from the typed AST (descends into
     // shortcode bodies). Replaces the `has_inline_subscribe` flag the
@@ -1376,8 +1384,8 @@ pub fn process_markdown_file(
     // The plan is edited in order: sweep, title, then the pretty-URL depth, which
     // must see the title too. Non-index files are wrapped in a subdirectory
     // (article.md → article/index.html), so their relative paths need one extra "../".
-    let body_plan = {
-        let mut plan = super::body_plan::render_segmented(&doc, &pipeline_hooks);
+    let render_body = |doc: &moss_core::ast::Document, title_h1: Option<String>| {
+        let mut plan = super::body_plan::render_segmented(doc, &pipeline_hooks);
         // `Block::Other` raw HTML (e.g. `<div class="callout">`) is opaque to the
         // AST renderer and may still carry `moss-resolved:` / `wikilink:` /
         // `moss-newtab:` hrefs. Idempotent on already-decoded hrefs.
@@ -1390,6 +1398,8 @@ pub fn process_markdown_file(
         }
         plan
     };
+    let body_plan = render_body(&doc, title_h1);
+    let fill_html = fill_doc.map(|fill_doc| render_body(&fill_doc, None).to_html());
     // A diagram's note links are dependency edges like a prose link's.
     let outgoing_links: Vec<_> = outgoing_links.into_iter().chain(diagram_links.take()).collect();
 
@@ -1431,6 +1441,7 @@ pub fn process_markdown_file(
         title,
         content: markdown_content_raw,
         html_content,
+        fill_html,
         url_path,
         date,
         reading_time,

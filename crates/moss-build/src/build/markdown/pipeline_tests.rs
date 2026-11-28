@@ -4438,6 +4438,13 @@ fn hero_and_inline_folder_embed_leave_one_eager_image() {
 }
 
 #[test]
+fn a_page_s_footer_fill_keeps_its_folder_embed_lazy() {
+    let doc = parse_page_with_graph("---\nslot: footer-left\n---\n\n![[journal/|style:grid]]\n", &lookup_with_covers());
+    let fill = doc.fill_html.as_deref().expect("a page that fills the footer draws a fill");
+    assert!(fill.contains("lazy_cards"), "the footer on every page must not load covers eagerly: {fill}");
+}
+
+#[test]
 fn folder_embed_after_a_paragraph_gets_the_eager_slot() {
     // Pins existing behaviour: this passes without the change too, since the
     // embed's first cover was already eager. It guards that the change does not

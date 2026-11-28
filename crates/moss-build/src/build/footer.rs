@@ -75,7 +75,7 @@ pub fn collect_footer_slots_by_language(
         );
     }
     for (slot, tree, kept, replaced) in &sources.replaced {
-        if crate::build::ship::strip_source_annotations(&kept.html_content) != crate::build::ship::strip_source_annotations(&replaced.html_content) {
+        if crate::build::ship::strip_source_annotations(kept.slot_fill()) != crate::build::ship::strip_source_annotations(replaced.slot_fill()) {
             log::warn!(
                 "Slot '{}' has multiple sources in language bucket '{}'; using frontmatter-marked file '{}'. Remove the duplicate to silence this warning.",
                 slot.as_str(), tree, path(kept),
@@ -87,7 +87,7 @@ pub fn collect_footer_slots_by_language(
         // The fill is chrome on every OTHER page, where its own `data-source-line`
         // values would collide with the host page's and pull the editor's
         // scroll-sync to the footer.
-        let html = crate::build::ship::strip_source_annotations(&page.html_content).into_owned();
+        let html = crate::build::ship::strip_source_annotations(page.slot_fill()).into_owned();
         let footer = out.entry(slot.as_str().to_string()).or_default();
         if tree.is_empty() {
             footer.default = Some(html);

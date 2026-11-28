@@ -349,9 +349,20 @@ pub fn embedded_notes(source_path: &str, text: &str, site: &SiteInputs) -> Vec<S
 /// It knows no picture sizes, so a wide opening picture the build makes the
 /// page's banner stays in the body here, with the title above it.
 pub fn render_page(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
+    render(source_path, text, site, false)
+}
+
+/// Render the body a slot's source draws into the slot: a page that is also a
+/// page gives the same fill a slot-only file does, without its title.
+pub(crate) fn render_fill(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
+    render(source_path, text, site, true)
+}
+
+fn render(source_path: &str, text: &str, site: &SiteInputs, as_fill: bool) -> RenderedPage {
     let fields = frontmatter::frontmatter_map(text);
     let ParsedPage { mut doc, markdown, diagnostics } = parse_page(source_path, text, site, &graph(site));
     let role = nav::slot::SourceRole::of(source_path, fields.get("partial").and_then(|v| v.as_bool()) == Some(true), fields.get("slot").and_then(|v| v.as_str()));
+    let role = if as_fill { role.fill_of_page().unwrap_or(role) } else { role };
     let closes_page = role.closes_page(&doc);
     role.prepare_fill(&mut doc, closes_page);
     let inputs = HeadingInputs {

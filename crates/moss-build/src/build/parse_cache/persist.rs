@@ -178,6 +178,7 @@ impl SavedDoc {
             title: _,
             content: _,
             html_content: _,
+            fill_html: _,
             url_path: _,
             date: _,
             reading_time: _,

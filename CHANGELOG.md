@@ -72,6 +72,7 @@ All notable changes to moss will be documented here.
 - In `.moss/data/forms/<scope>.csv`, an answer that picks several choices reads "Print; Web" instead of `["Print","Web"]`, and a cell starting with a tab or carriage return is quoted against spreadsheet formulas like one starting with `=`.
 - A place page's map pins a work with several places at its place inside that region, instead of at its first place, which could lie in another region.
 - On a place's own page, a map dot that stands for several of its places links to the explorer or to one of those places, never to the page above.
+- A page with `slot: footer-left` that is also a page no longer puts its title into every page's footer, so each page has one top-level heading. The footer draws its text as `footer.md`'s is drawn, in columns at its headings, and a `#` heading in a footer is drawn one level down.
 
 ### Removed
 
