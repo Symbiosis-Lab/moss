@@ -3,6 +3,8 @@ import { EditorView } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from '../cm-editor';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
+import { EDITOR_PICTURE_ACT } from '../session/editor-position';
+import { engine } from '../../engine';
 
 import { host } from "../../host";
 
@@ -78,5 +80,24 @@ describe('cm-editor wiring', () => {
     view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
     editor.destroy();
     expect(emit).toHaveBeenCalledWith(HERO_WORDS, { path: 'a.md', line: 2 });
+  });
+
+  // Every load makes a new editor, and a preview row's act arrives as soon as
+  // it is made, before the first reference batch has filled its cache.
+  test("a preview row's \"Show in file list\" reaches the file list on an editor just made", async () => {
+    const acts = new Map<string, (payload: unknown) => void>();
+    host.bus = { emit, on: <T,>(name: string, handler: (payload: T) => void) => (acts.set(name, handler as (payload: unknown) => void), () => {}) };
+    vi.spyOn(engine, 'editorResolveReferences').mockImplementation(async (targets) => ({
+      status: 'ok',
+      data: targets.map((t) => ({ target: t.text, is_embed: t.is_embed, kind: { kind: 'image' }, resolved: null, url: null, anchor: null, resolved_path: `/x/${t.text}`, message: null, candidates: [], folder: null })),
+    }) as Awaited<ReturnType<typeof engine.editorResolveReferences>>);
+    const revealFile = vi.fn();
+    const container = document.createElement('div');
+    const editor = new CmEditor({ content: '![Twin|](sq.png) ![Pair|](wide.png)\n', container, onChange: () => {}, getFromFile: () => 'a.md', getProjectRoot: () => '/x', revealFile });
+    acts.get(EDITOR_PICTURE_ACT)?.({ line: 1, act: 'reveal', picture: 0 });
+    await vi.waitFor(() => expect(revealFile).toHaveBeenCalledWith('/x/sq.png'));
+    editor.destroy();
+    host.bus = { emit, on: () => () => {} };
+    vi.restoreAllMocks();
   });
 });

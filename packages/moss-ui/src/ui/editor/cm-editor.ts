@@ -504,8 +504,8 @@ export class CmEditor {
           pictureActExtension({
             host: uiHost.bus,
             replace: (view, picture) => replaceAsset(view, picture, pickOpts),
-            reveal: (reference) => {
-              const file = followFilePath(refResolver.resolvedCache.get(reference, true));
+            reveal: async (reference) => {
+              const file = followFilePath(await refResolver.resolve(reference, true));
               if (file) options.revealFile?.(file);
             },
           }),

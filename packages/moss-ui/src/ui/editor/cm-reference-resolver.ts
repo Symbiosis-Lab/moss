@@ -71,8 +71,12 @@ export interface ReferenceResolver {
    */
   resolvedCache: {
     get(text: string, isEmbed: boolean): EditorReferenceResolution | undefined;
-    has(text: string, isEmbed: boolean): boolean;
   };
+  /**
+   * One target's envelope, resolved on the spot when no batch has reached it:
+   * an editor made a moment ago (every load makes one) has an empty cache.
+   */
+  resolve(text: string, isEmbed: boolean): Promise<EditorReferenceResolution | undefined>;
 }
 
 /** Cache key for one (text, is_embed) pair — one target can be both. */
@@ -115,8 +119,6 @@ export function createReferenceResolver(opts: ReferenceResolverOptions): Referen
   const resolvedCache = {
     get: (text: string, isEmbed: boolean): EditorReferenceResolution | undefined =>
       internalCache.get(keyOf(text, isEmbed)),
-    has: (text: string, isEmbed: boolean): boolean =>
-      internalCache.has(keyOf(text, isEmbed)),
   };
 
   // ── Batch-resolve ViewPlugin ───────────────────────────────────────────────
@@ -336,5 +338,11 @@ export function createReferenceResolver(opts: ReferenceResolverOptions): Referen
   return {
     extension: [plugin] as Extension[],
     resolvedCache,
+    resolve: async (text, isEmbed) => {
+      const cached = internalCache.get(keyOf(text, isEmbed));
+      if (cached) return cached;
+      const results = await batchResolve([{ text, is_embed: isEmbed }], opts.getFromFile());
+      return Array.isArray(results) ? results[0] : undefined;
+    },
   };
 }
