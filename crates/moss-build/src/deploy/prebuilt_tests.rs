@@ -147,7 +147,7 @@ async fn prebuilt_publish_is_rejected_while_a_normal_publish_is_in_flight() {
     // Guarded, it never touches the filesystem or the network at all.
     let missing = project.path().join("no-such-prebuilt-dir");
 
-    let err = push_prebuilt(project.path(), &missing, "guard-test-site", &identity, false, &silent())
+    let err = push_prebuilt(project.path(), &missing, "guard-test-site", &identity, false, None, &silent())
         .await
         .expect_err("a prebuilt publish must be rejected while a publish is in flight");
     assert_eq!(
@@ -184,6 +184,7 @@ async fn a_normal_publish_is_rejected_while_a_prebuilt_publish_is_in_flight() {
         "guard-test-site",
         &identity,
         false,
+        None,
         &sink,
     ));
     // One poll runs the whole synchronous prologue (hash the dir, resolve the
@@ -236,7 +237,7 @@ async fn a_version_ahead_config_refuses_before_hashing_the_directory() {
     std::fs::write(moss_dir.join("config.toml"), format!("schema_version = {future}\n")).unwrap();
     let missing = project.path().join("no-such-prebuilt-dir");
 
-    let err = push_prebuilt(project.path(), &missing, "guard-test-site", &identity, false, &silent())
+    let err = push_prebuilt(project.path(), &missing, "guard-test-site", &identity, false, None, &silent())
         .await
         .expect_err("a version-ahead config must refuse");
     let err = err.to_string();
@@ -268,7 +269,7 @@ async fn a_prebuilt_open_sends_sizes_and_shows_the_storage_cap_refusal() {
 
     std::env::set_var("MOSS_SETA_URL", &seta.url);
     let identity = Identity::generate().expect("generate identity");
-    let result = push_prebuilt(project.path(), prebuilt.path(), "capped-site", &identity, false, &silent()).await;
+    let result = push_prebuilt(project.path(), prebuilt.path(), "capped-site", &identity, false, None, &silent()).await;
     match prev_url {
         Some(u) => std::env::set_var("MOSS_SETA_URL", u),
         None => std::env::remove_var("MOSS_SETA_URL"),
@@ -310,7 +311,7 @@ async fn gated_push(project: &Path, files: &[&str], accept_removals: bool) -> Re
     let prev_url = std::env::var("MOSS_SETA_URL").ok();
     std::env::set_var("MOSS_SETA_URL", "http://127.0.0.1:1");
     let identity = Identity::generate().expect("generate identity");
-    let result = push_prebuilt(project, prebuilt.path(), GATE_SITE, &identity, accept_removals, &silent()).await.map_err(|e| e.to_string());
+    let result = push_prebuilt(project, prebuilt.path(), GATE_SITE, &identity, accept_removals, None, &silent()).await.map_err(|e| e.to_string());
     match prev_url {
         Some(u) => std::env::set_var("MOSS_SETA_URL", u),
         None => std::env::remove_var("MOSS_SETA_URL"),

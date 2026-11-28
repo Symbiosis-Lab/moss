@@ -477,6 +477,11 @@ pub enum SetaError {
     #[error("{message}")]
     DeploySuperseded { message: String },
 
+    /// The live site was published from another copy of this folder after the
+    /// base this deploy named: `409 {code:'stale_copy', live_generation, deployed_at}`.
+    #[error("{}", crate::deploy::stale_copy_text(*deployed_at))]
+    StaleCopy { deployed_at: i64 },
+
     /// The publish would remove most of the live site:
     /// `409 {code:'mass_removal', files, live_files, removed}`.
     #[error("{}", crate::deploy::mass_remove::wipe_refusal(*files, *live_files, *removed))]

@@ -14,6 +14,9 @@ pub enum PublishError {
     NotSignedIn { host: String },
     /// The address is taken, or this folder can't claim it.
     NameTaken { address: String },
+    /// Another copy of this folder published after this one last did
+    /// (`deployed_at`, Unix seconds), and publishing would undo it.
+    StaleCopy { deployed_at: i64 },
     /// Anything else, already a sentence.
     Other(String),
 }
@@ -33,6 +36,7 @@ impl PublishError {
                 "{address} is taken, or this folder can't claim it. Choose another name: moss deploy {} --site-id=<name>",
                 folder.display()
             ),
+            Self::StaleCopy { deployed_at } => crate::deploy::stale_copy_text(*deployed_at),
             Self::Other(text) => text.clone(),
         }
     }
@@ -48,6 +52,7 @@ impl PublishError {
         match self {
             Self::NotSignedIn { host } => fmt_in(lang, "not_signed_in", &[("host", host)]),
             Self::NameTaken { address } => fmt_in(lang, "name_taken", &[("address", address)]),
+            Self::StaleCopy { deployed_at } => fmt_in(lang, "stale_copy", &[("when", &crate::deploy::live_since(*deployed_at, true))]),
             Self::Other(text) => text.clone(),
         }
     }

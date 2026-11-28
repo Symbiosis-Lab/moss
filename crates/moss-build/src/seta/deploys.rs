@@ -17,6 +17,7 @@ use reqwest::Method;
 use serde::Deserialize;
 
 use super::client::{MossSetaClient, SetaError};
+use crate::build::manifest::change_set::PublishedSnapshot;
 use super::upload_policy::{manifest_request_timeout, UPLOAD_REQUEST_TIMEOUT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -71,9 +72,10 @@ fn multipart(parts: &[(&str, &str, &[u8])]) -> (String, Vec<u8>) {
     (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
-/// Open's manifest part: gzip JSON `{ files, sizes, gated?, allow_removal? }`,
-/// `sizes` keyed by entry.
-fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool) -> Result<Vec<u8>, SetaError> {
+/// Open's manifest part: gzip JSON `{ files, sizes, gated?, allow_removal?, base? }`,
+/// `sizes` keyed by entry. `base` is the publish this folder last recorded: the
+/// server refuses the deploy when another copy published after it.
+fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool, base: Option<&PublishedSnapshot>) -> Result<Vec<u8>, SetaError> {
     let by_entry: HashMap<&str, u64> = files.iter().filter_map(|(path, entry)| Some((entry.as_str(), *sizes.get(path)?))).collect();
     let mut json = serde_json::json!({ "files": files, "sizes": by_entry });
     let gated = crate::build::emit::members::gated_entries(files);
@@ -82,6 +84,9 @@ fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, al
     }
     if allow_removal {
         json["allow_removal"] = serde_json::json!(true);
+    }
+    if let Some(base) = base {
+        json["base"] = serde_json::json!({ "generation_id": base.generation_id, "published_at": base.published_at });
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(json.to_string().as_bytes()).and_then(|()| gz.finish()).map_err(|e| SetaError::Io(e.to_string()))
@@ -95,8 +100,9 @@ impl MossSetaClient {
         files: &HashMap<String, String>,
         sizes: &HashMap<String, u64>,
         allow_removal: bool,
+        base: Option<&PublishedSnapshot>,
     ) -> Result<DeployAnswer, SetaError> {
-        let manifest = manifest_gz(files, sizes, allow_removal)?;
+        let manifest = manifest_gz(files, sizes, allow_removal, base)?;
         let (content_type, body) = multipart(&[("manifest", "application/gzip", &manifest)]);
         let path = format!("/api/sites/{}/deploys", urlencoding::encode(site_id));
         log::debug!(target: "seta", "POST {}{} ({} files, {} bytes)", self.base_url, path, files.len(), body.len());

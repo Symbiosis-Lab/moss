@@ -131,7 +131,7 @@ async fn deploy_profile_prebuilt_error_is_recorded() {
     let dir = tempfile::tempdir().unwrap();
     let identity = crate::identity::Identity::generate().unwrap();
     let result = prebuilt::push_prebuilt(dir.path(), &dir.path().join("missing"),
-        "profile-test", &identity, false, &progress::silent()).await;
+        "profile-test", &identity, false, None, &progress::silent()).await;
     assert!(result.is_err());
     let rows = records(dir.path());
     assert_eq!(rows.len(), 1);
@@ -200,7 +200,7 @@ async fn deploy_profile_counts_requests_resends_and_edge_without_leaking_inputs(
     crate::build::cache::tests::install_capture();
     let identity = crate::identity::Identity::generate().unwrap();
     let site_id = "../evil/host.example.com-1234567890123456";
-    let result = prebuilt::push_prebuilt(dir.path(), &output, site_id, &identity, false, &progress::silent()).await;
+    let result = prebuilt::push_prebuilt(dir.path(), &output, site_id, &identity, false, None, &progress::silent()).await;
     assert!(matches!(result, Ok(PushResult::Success { .. })), "{result:?}");
     match previous { Some(v) => std::env::set_var("MOSS_SETA_URL", v), None => std::env::remove_var("MOSS_SETA_URL") }
 

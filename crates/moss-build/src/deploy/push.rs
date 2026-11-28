@@ -13,6 +13,7 @@
 
 use std::path::Path;
 
+use crate::build::manifest::change_set::PublishedSnapshot;
 use crate::build::manifest::SealedManifest;
 use crate::deploy::progress;
 use crate::deploy::landed;
@@ -72,13 +73,23 @@ fn deploy_status_label(result: &Result<PushResult, crate::deploy::PublishError>)
 /// `DEPLOY END … status=failed`; `deploy_id` correlates the two lines. A
 /// `NeedsSetup` short-circuits earlier in `push_site_command_body`, so reaching
 /// here is always a genuine deploy attempt.
+///
+/// The folder's last publish to this site goes as the base, so the server
+/// refuses a copy behind the live site, as it does for the CLI.
 pub async fn push_site_inner(sealed: &SealedManifest, cx: &PushContext<'_>) -> Result<PushResult, crate::deploy::PublishError> {
-    push_site_accepting(sealed, cx, false).await
+    let base = crate::deploy::publish_record_for(cx.folder_path, cx.site_id);
+    push_site_accepting(sealed, cx, false, base.as_ref()).await
 }
 
 /// [`push_site_inner`], publishing even a removal of most of the site when
-/// `accept_removals` (`--accept-removals`) says so.
-async fn push_site_accepting(sealed: &SealedManifest, cx: &PushContext<'_>, accept_removals: bool) -> Result<PushResult, crate::deploy::PublishError> {
+/// `accept_removals` (`--accept-removals`) says so, and refused by the server
+/// when another copy published after `base`.
+async fn push_site_accepting(
+    sealed: &SealedManifest,
+    cx: &PushContext<'_>,
+    accept_removals: bool,
+    base: Option<&PublishedSnapshot>,
+) -> Result<PushResult, crate::deploy::PublishError> {
     super::profile::record(cx.folder_path, "seta", false, async {
     super::refuse_before_upload(cx.folder_path, sealed)?;
     let full = uuid::Uuid::new_v4().simple().to_string();
@@ -91,7 +102,7 @@ async fn push_site_accepting(sealed: &SealedManifest, cx: &PushContext<'_>, acce
     // deploy/activity.rs). Cancelling is unchanged: the future is dropped,
     // in-flight requests cancel, locks release, the UI gets a retryable error.
     let result = crate::infra::liveness::bounded_by_stall(
-        push_site_inner_impl(sealed, cx, accept_removals),
+        push_site_inner_impl(sealed, cx, accept_removals, base),
         crate::infra::liveness::STALL_TIMEOUT,
         &format!("deploy {deploy_id}"),
     )
@@ -147,6 +158,7 @@ async fn push_site_inner_impl(
     sealed: &SealedManifest,
     cx: &PushContext<'_>,
     accept_removals: bool,
+    base: Option<&PublishedSnapshot>,
 ) -> Result<PushResult, crate::deploy::PublishError> {
     let PushContext { folder_path, identity, site_id, sink, ports, events_lock } = *cx;
     let folder_path_str = folder_path.to_string_lossy().to_string();
@@ -184,6 +196,7 @@ async fn push_site_inner_impl(
         dir: &site_dir,
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
+        base,
     };
 
     // A server that cannot serve members-only files to members alone refuses
@@ -450,7 +463,7 @@ pub async fn run_hosted_deploy(
     // Before the build, not after: a folder with no site cannot publish however
     // well it builds, and an evicted identity key is knowable at t=0 — asking
     // for it is usually what makes it arrive.
-    let Some((site_id, identity)) =
+    let Some(crate::deploy::PublishInputs { site_id, identity, base }) =
         crate::deploy::resolve_publish_inputs(folder, requested_site_id, overrides.overwrite_newer, sink).await?
     else {
         return Ok(PushResult::NeedsSetup);
@@ -483,7 +496,7 @@ pub async fn run_hosted_deploy(
         ports: &ports,
         events_lock: &events_lock,
     };
-    push_site_accepting(&sealed, &cx, overrides.accept_removals).await
+    push_site_accepting(&sealed, &cx, overrides.accept_removals, base.as_ref()).await
     }).await
 }
 
@@ -997,19 +1010,6 @@ mod tests {
     // the guard is one call in `deploy::resolve_publish_inputs`, which both
     // reach, and they share these fixtures.
 
-    /// A canned `200` with a JSON body, leaked for `mock_seta_sequence`.
-    fn json_200(body: &str) -> &'static [u8] {
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        Box::leak(response.into_bytes().into_boxed_slice())
-    }
-
-    /// What the server says after another copy published at 2026-09-24 14:03
-    /// UTC — after this folder's own last publish.
-    const PUBLISHED_ELSEWHERE_SINCE: &str = r#"{"generation_id":"theirs","deployed_at":1790258580}"#;
-
     /// A one-page folder whose record says it last published generation
     /// `ours` at 2026-09-20 09:12 UTC. Under the workspace `target/` like
     /// `one_shot`'s pipeline test, because the override test builds it.
@@ -1051,7 +1051,7 @@ mod tests {
             &progress::silent(),
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.cli_text(folder))
     }
 
     /// Awaits `publish` against the mock at `addr`. The caller holds
@@ -1068,23 +1068,57 @@ mod tests {
     }
 
     /// The near-miss this guards: a folder behind the copy that last published
-    /// would have replaced the newer live site. The server answers exactly one
-    /// request, the live-generation probe; the refusal must come from it, before
-    /// the build and before anything is uploaded. Ablated by deleting the
-    /// `refuse_stale_copy` call in `run_hosted_deploy`: the deploy goes on to
-    /// build and fails at the sync with a connection error instead.
+    /// would have replaced the newer live site. The open names this folder's
+    /// last publish as its base, and the server's `stale_copy` answer refuses
+    /// the deploy with nothing sent and nothing asked before the open.
+    /// Ablated by dropping `base` from the open's manifest: the stand-in finds
+    /// no base and the deploy goes live.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_cli_deploy_from_a_copy_behind_the_live_site_uploads_nothing() {
+    async fn a_cli_deploy_from_a_copy_behind_the_live_site_is_refused_by_the_server() {
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let folder = folder_that_last_published(true);
-        let (addr, probe) = mock_seta_sequence_capturing(vec![json_200(PUBLISHED_ELSEWHERE_SINCE)]).await;
+        let seta = DeployStandIn::serve(Seta::default(), refuses_stale_opens()).await;
 
-        let result = with_seta_url(addr, cli_deploy(folder.path(), false)).await;
+        let result = with_seta_url(seta.addr, cli_deploy(folder.path(), false)).await;
 
-        let err = result.expect_err("a copy behind the live site must not publish");
-        assert!(err.to_string().contains("published from another copy"), "got: {err}");
-        let probe = String::from_utf8_lossy(&probe.await.expect("the probe is the one request made")).to_string();
-        assert!(probe.starts_with("GET /api/sites/behind-test/generation"), "got: {probe}");
+        assert_refused_as_stale(result, &seta);
+    }
+
+    /// `--overwrite-newer` and a folder that never published send no base, so
+    /// nothing refuses them. Ablated by sending the record regardless.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_override_and_a_first_publish_send_no_base() {
+        let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        for (record, overwrite_newer) in [(true, true), (false, false)] {
+            let folder = folder_that_last_published(record);
+            let seta = DeployStandIn::serve(Seta::default(), refuses_stale_opens()).await;
+
+            let result = with_seta_url(seta.addr, cli_deploy(folder.path(), overwrite_newer)).await;
+
+            assert!(matches!(result, Ok(PushResult::Success { .. })), "record {record}: {result:?}");
+            assert_eq!(seta.opened().get("base"), None, "record {record}");
+        }
+    }
+
+    /// seta as it answers a deploy whose base is this folder's record
+    /// (`ours`) after another copy published at 2026-09-24 14:03 UTC.
+    fn refuses_stale_opens() -> Box<super::deploy_resource_tests::Fault> {
+        use super::deploy_resource_tests::{is_open, manifest_part, Reply};
+        Box::new(|r, _| (is_open(r) && manifest_part(r)["base"]["generation_id"] == "ours").then(|| Reply::Json(409, serde_json::json!({
+            "error": "The live site was published from another copy of this folder after this copy last published.",
+            "code": "stale_copy", "live_generation": "theirs", "deployed_at": 1790258580,
+        }))))
+    }
+
+    fn assert_refused_as_stale<T: std::fmt::Debug, E: std::fmt::Display>(result: Result<T, E>, seta: &DeployStandIn) {
+        let err = result.expect_err("a copy behind the live site must not publish").to_string();
+        assert!(err.contains("published from another copy of this folder on 2026-09-24 14:03 UTC"), "got: {err}");
+        assert!(err.contains("--overwrite-newer"), "got: {err}");
+        assert_eq!(seta.opened()["base"], serde_json::json!({ "generation_id": "ours", "published_at": "2026-09-20T09:12:30+00:00" }));
+        let requests = seta.requests();
+        let paths: Vec<&str> = requests.iter().map(|r| r.path_and_query.as_str()).collect();
+        assert!(paths.iter().all(|p| !p.contains("/generation")), "asked before the open: {paths:?}");
+        assert!(!requests.iter().any(super::deploy_resource_tests::is_deploy_send), "sent bytes: {paths:?}");
     }
 
     /// A folder whose last publish served its page `kept.md` at `/gone/`,
@@ -1110,14 +1144,14 @@ mod tests {
     }
 
     /// The rule that stops a publish taking an address offline unasked. The
-    /// server answers only the copy-behind probe: the refusal comes after the
-    /// build and before anything is synced or uploaded. Ablated by deleting
+    /// server answers nothing: the refusal comes after the build and before
+    /// anything is synced or uploaded. Ablated by deleting
     /// the rule from `refuse_publish`.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_deploy_that_would_take_an_address_offline_is_refused_with_both_ways_out() {
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let folder = folder_that_lost_a_page();
-        let addr = mock_seta_sequence(vec![json_200(r#"{"generation_id":"ours"}"#)]).await;
+        let addr = mock_seta_sequence(vec![]).await;
 
         let result = with_seta_url(addr, cli_deploy(folder.path(), false)).await;
 
@@ -1149,8 +1183,6 @@ mod tests {
         )
         .unwrap();
         let addr = mock_seta_sequence(vec![
-            json_200(r#"{"generation_id":"ours"}"#),
-            json_200(r#"{"generation_id":"ours"}"#),
             already_live("live", "live"),
         ])
         .await;
@@ -1194,8 +1226,6 @@ mod tests {
         )
         .unwrap();
         let addr = mock_seta_sequence(vec![
-            json_200(r#"{"generation_id":"ours"}"#),
-            json_200(r#"{"generation_id":"ours"}"#),
             already_live("live", "live"),
         ])
         .await;
@@ -1217,7 +1247,6 @@ mod tests {
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let folder = folder_that_lost_a_page();
         let addr = mock_seta_sequence(vec![
-            json_200(r#"{"generation_id":"ours"}"#),
             already_live("live", "live"),
         ])
         .await;
@@ -1249,8 +1278,6 @@ mod tests {
             }
         }).to_string()).unwrap();
         let addr = mock_seta_sequence(vec![
-            json_200(r#"{"generation_id":"ours"}"#),
-            json_200(r#"{"generation_id":"ours"}"#),
             already_live("live", "live"),
         ]).await;
         let error = with_seta_url(addr, cli_deploy(folder.path(), false)).await.unwrap_err();
@@ -1277,18 +1304,17 @@ mod tests {
         assert!(matches!(result, Ok(PushResult::Success { .. })), "got: {result:?}");
     }
 
-    /// The app publishes through `push_site_inner`, and its behaviour is
-    /// unchanged: the same folder and server state go ahead there.
-    #[tokio::test]
-    async fn the_app_publish_path_does_not_refuse_a_copy_behind_the_live_site() {
+    /// The app publishes through `push_site_inner`, which names the folder's
+    /// last publish as its base too, and the refusal reaches the app as its
+    /// own kind, worded without a command. Ablated by passing no base in
+    /// `push_site_inner`: the deploy goes live.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_app_publish_from_a_copy_behind_the_live_site_is_refused_in_plain_words() {
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let folder = folder_that_last_published(true);
         let sealed = sealed_fixture(folder.path());
         std::fs::create_dir_all(MossPaths::new(folder.path()).generation_dir(sealed.generation_id())).unwrap();
-        let addr = mock_seta_sequence(vec![
-            already_live("theirs", "theirs"),
-        ])
-        .await;
+        let seta = DeployStandIn::serve(Seta::default(), refuses_stale_opens()).await;
 
         let identity = Identity::generate().expect("generate identity");
         let sink = progress::silent();
@@ -1302,40 +1328,12 @@ mod tests {
             ports: &spy,
             events_lock: &events_lock,
         };
-        let result = with_seta_url(addr, push_site_inner(&sealed, &cx)).await;
+        let result = with_seta_url(seta.addr, push_site_inner(&sealed, &cx)).await;
 
-        assert!(matches!(result, Ok(PushResult::Success { .. })), "got: {result:?}");
-    }
-
-    /// No record means a first publish from this copy: nothing to compare,
-    /// so no refusal whatever the server says.
-    #[tokio::test]
-    async fn a_folder_with_no_publish_record_is_not_refused() {
-        let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-        let folder = folder_that_last_published(false);
-        let addr = mock_seta_sequence(vec![json_200(PUBLISHED_ELSEWHERE_SINCE)]).await;
-        let identity = Identity::generate().unwrap();
-
-        let result = with_seta_url(addr, crate::deploy::refuse_stale_copy(folder.path(), "behind-test", &identity)).await;
-
-        assert_eq!(result, Ok(()));
-    }
-
-    /// A probe that fails is not evidence: the deploy goes ahead, as it does
-    /// past `push`'s own no-op check.
-    #[tokio::test]
-    async fn a_failed_probe_does_not_refuse() {
-        let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-        let folder = folder_that_last_published(true);
-        let addr = mock_seta_sequence(vec![
-            b"HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
-        ])
-        .await;
-        let identity = Identity::generate().unwrap();
-
-        let result = with_seta_url(addr, crate::deploy::refuse_stale_copy(folder.path(), "behind-test", &identity)).await;
-
-        assert_eq!(result, Ok(()));
+        let err = result.expect_err("a copy behind the live site must not publish");
+        assert_eq!(err, crate::deploy::PublishError::StaleCopy { deployed_at: 1790258580 });
+        assert!(!err.to_string().contains("--") && !err.to_string().contains("UTC"), "{err}");
+        assert_eq!(seta.opened()["base"]["generation_id"], "ours");
     }
 
     /// A prebuilt tree another tool produced, for `--prebuilt`.
@@ -1348,34 +1346,32 @@ mod tests {
     }
 
     /// The same near-miss through `--prebuilt`, which publishes to the same
-    /// site. Ablated by deleting the `refuse_stale_copy` call in
-    /// `resolve_publish_inputs`: the deploy goes on to hash and sync instead.
+    /// site. Ablated by passing no base to `push_prebuilt` in
+    /// `run_prebuilt_deploy`: the deploy goes live.
     #[tokio::test]
-    async fn a_prebuilt_deploy_from_a_copy_behind_the_live_site_uploads_nothing() {
+    async fn a_prebuilt_deploy_from_a_copy_behind_the_live_site_is_refused_by_the_server() {
         let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let folder = folder_that_last_published(true);
         let site = prebuilt_site();
-        let (addr, probe) = mock_seta_sequence_capturing(vec![json_200(PUBLISHED_ELSEWHERE_SINCE)]).await;
+        let seta = DeployStandIn::serve(Seta::default(), refuses_stale_opens()).await;
 
         let result = with_seta_url(
-            addr,
+            seta.addr,
             crate::deploy::prebuilt::run_prebuilt_deploy(folder.path(), site.path(), None, false, false, &progress::silent()),
         )
-        .await;
+        .await
+        .map_err(|e| e.cli_text(folder.path()));
 
-        let err = result.expect_err("a copy behind the live site must not publish");
-        assert!(err.to_string().contains("published from another copy"), "got: {err}");
-        let probe = String::from_utf8_lossy(&probe.await.expect("the probe is the one request made")).to_string();
-        assert!(probe.starts_with("GET /api/sites/behind-test/generation"), "got: {probe}");
+        assert_refused_as_stale(result, &seta);
     }
 
     /// A folder that publishes with `--prebuilt` and then with moss's own
     /// build is the same copy both times, so the second deploy must not read
     /// the first as someone else's. Ablated by deleting the
     /// `record_prebuilt_landed` call in `push_prebuilt_inner`: the record
-    /// stays at the earlier moss-built publish and the hosted deploy is
-    /// refused.
+    /// stays at the earlier moss-built publish, which the hosted deploy names
+    /// as its base.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn after_a_prebuilt_publish_the_next_hosted_deploy_is_not_refused() {
         let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1385,11 +1381,7 @@ mod tests {
         let prebuilt_gen = crate::build::assets::paths::compute_manifest_generation_id(
             &crate::deploy::prebuilt::build_manifest_from_dir(site.path()).unwrap(),
         );
-        let live_prebuilt: &'static str =
-            Box::leak(format!(r#"{{"generation_id":"{prebuilt_gen}","deployed_at":1790258580}}"#).into_boxed_str());
-
-        // The guard finds this copy's own generation live, so it goes ahead.
-        let seta = DeployStandIn::serve(Seta { generation: Some(serde_json::json!({ "generation_id": "ours", "deployed_at": 1790000000 })), ..Seta::default() }, Box::new(|_, _| None)).await;
+        let seta = DeployStandIn::serve(Seta::default(), Box::new(|_, _| None)).await;
         let addr = seta.addr;
         let published = with_seta_url(
             addr,
@@ -1398,15 +1390,11 @@ mod tests {
         .await;
         assert!(matches!(published, Ok(PushResult::Success { files_uploaded: 1, .. })), "got: {published:?}");
 
-        let addr = mock_seta_sequence(vec![
-            // The guard: the prebuilt tree is live.
-            json_200(live_prebuilt),
-            already_live(&prebuilt_gen, &prebuilt_gen),
-        ])
-        .await;
-        let result = with_seta_url(addr, cli_deploy(folder.path(), false)).await;
+        let seta = DeployStandIn::serve(Seta::default(), Box::new(|_, _| None)).await;
+        let result = with_seta_url(seta.addr, cli_deploy(folder.path(), false)).await;
 
         assert!(matches!(result, Ok(PushResult::Success { .. })), "got: {result:?}");
+        assert_eq!(seta.opened()["base"]["generation_id"], prebuilt_gen.as_str(), "the hosted deploy builds on the prebuilt publish");
     }
 
     /// The hosting server's commit response counts every file in the site; the

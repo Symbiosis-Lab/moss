@@ -36,6 +36,9 @@ pub(crate) struct Transfer<'a> {
     /// Publish even when the server finds it would remove most of the site
     /// ([`super::mass_remove::removal_accepted`]).
     pub allow_removal: bool,
+    /// What the server checks the deploy against: refused when another copy
+    /// of the folder published after this one last did. `None` publishes over anything.
+    pub base: Option<&'a crate::build::manifest::change_set::PublishedSnapshot>,
 }
 
 /// One request's worth of the files a deploy needs.
@@ -57,7 +60,7 @@ impl Transfer<'_> {
             }
         }
         profile::count("manifest_kb", sizes.values().sum::<u64>().div_ceil(1024));
-        profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal)).await
+        profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base)).await
     }
 
     /// Sends what `answer` needs until the deploy is live. A file that changed

@@ -731,20 +731,36 @@ pub(crate) fn stale_copy_refusal(
     if live.generation_id.as_deref()? == record.generation_id {
         return None;
     }
-    let live_at = chrono::DateTime::from_timestamp(live.deployed_at?, 0)?;
+    let deployed_at = live.deployed_at?;
+    let live_at = chrono::DateTime::from_timestamp(deployed_at, 0)?;
     let recorded_at = chrono::DateTime::parse_from_rfc3339(&record.published_at).ok()?;
-    if live_at <= recorded_at {
-        return None;
-    }
-    let when = |t: chrono::DateTime<chrono::Utc>| t.format("%Y-%m-%d %H:%M UTC").to_string();
-    Some(format!(
-        "Nothing published — the live site was published from another copy of this folder on {}, \
-         after this folder last published on {}. Deploying from here would undo that publish. \
+    (live_at > recorded_at).then(|| stale_copy_text(deployed_at))
+}
+
+/// Why a copy behind the live site is refused, from the time the live site
+/// went live (Unix seconds): the dry run's own check and the server's
+/// `stale_copy` answer say the same.
+pub(crate) fn stale_copy_text(deployed_at: i64) -> String {
+    let when = live_since(deployed_at, false);
+    format!(
+        "Nothing published — the live site was published from another copy of this folder on {when}, \
+         after this folder last published. Deploying from here would undo that publish. \
          Bring this folder up to date with the copy that published (for example, git pull), \
-         then deploy again — or pass --overwrite-newer to replace the live site anyway.",
-        when(live_at),
-        when(recorded_at.with_timezone(&chrono::Utc)),
-    ))
+         then deploy again — or pass --overwrite-newer to replace the live site anyway."
+    )
+}
+
+/// When the live site went live (Unix seconds): in UTC for the terminal, in
+/// this computer's zone for the app.
+pub(crate) fn live_since(deployed_at: i64, local: bool) -> String {
+    chrono::DateTime::from_timestamp(deployed_at, 0).map_or_else(
+        || deployed_at.to_string(),
+        |t| if local {
+            t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()
+        } else {
+            t.format("%Y-%m-%d %H:%M UTC").to_string()
+        },
+    )
 }
 
 /// The client a publish uploads with, built once per publish by both routes
@@ -762,25 +778,6 @@ pub(crate) async fn publish_client(
     client
 }
 
-/// Refuse `moss deploy` from a copy that is behind the live site — see
-/// [`stale_copy_refusal`]. With no record there is nothing to compare, so the
-/// server is not asked; a probe that fails goes ahead, as `push`'s no-op check
-/// does, because a refusal needs evidence.
-pub async fn refuse_stale_copy(
-    folder: &std::path::Path,
-    site_id: &str,
-    identity: &crate::identity::Identity,
-) -> Result<(), String> {
-    let Some(record) = publish_record_for(folder, site_id) else { return Ok(()) };
-    let environment = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
-    let client = crate::seta::client::MossSetaClient::for_environment(identity, &environment);
-    let Ok(live) = client.live_generation(site_id).await else { return Ok(()) };
-    match stale_copy_refusal(&record, &live) {
-        Some(refusal) => { profile::refusal("stale_copy"); Err(refusal) },
-        None => Ok(()),
-    }
-}
-
 /// [`stale_copy_refusal`] against this folder's record of its last publish
 /// to `site_id`; `None` when there is no record.
 pub(crate) fn stale_copy_against(
@@ -791,7 +788,7 @@ pub(crate) fn stale_copy_against(
     stale_copy_refusal(&publish_record_for(folder, site_id)?, live)
 }
 
-fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
+pub(crate) fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
     crate::config::deployment::slot_for("moss", Some(site_id)).and_then(|target| {
         crate::build::manifest::published_record::load_for(
             &crate::moss_paths::MossPaths::new(folder),
@@ -854,7 +851,6 @@ mod stale_copy_tests {
         let refusal = stale_copy_refusal(&record(), &live(Some("theirs"), Some("2026-09-24T14:03:00Z")))
             .expect("the live site is newer than anything this folder has seen");
         assert!(refusal.contains("2026-09-24 14:03 UTC"), "names when the live site was published: {refusal}");
-        assert!(refusal.contains("2026-09-20 09:12 UTC"), "names this folder's last publish: {refusal}");
         assert!(refusal.contains("git pull"), "names the fix: {refusal}");
         assert!(refusal.contains("--overwrite-newer"), "names the override: {refusal}");
     }
@@ -902,10 +898,11 @@ mod stale_copy_tests {
 /// [`push::run_hosted_deploy`], so a gate added to a publish goes in exactly
 /// one place rather than two call sites that can drift apart.
 ///
-/// The last gate here is [`refuse_stale_copy`], skipped when `overwrite_newer`
-/// (`--overwrite-newer`) is set. Both callers are `moss deploy` routes; the
-/// app's own publish does not come through here, and does not refuse yet,
-/// because a refusal in a window needs a designed way to explain itself.
+/// The base it returns is how both routes refuse a copy behind the live site,
+/// unless `overwrite_newer` (`--overwrite-newer`) is set. Both callers are
+/// `moss deploy` routes; the app's own publish does not come through here, and
+/// does not refuse yet, because a refusal in a window needs a designed way to
+/// explain itself.
 /// Whether moss may mint a site for a folder that has never published.
 ///
 /// Registering is irreversible external state at seta — a site ID cannot be
@@ -978,7 +975,7 @@ pub async fn resolve_publish_inputs(
     requested_site_id: Option<&str>,
     overwrite_newer: bool,
     sink: &std::sync::Arc<dyn progress::DeploySink>,
-) -> Result<Option<(String, crate::identity::Identity)>, PublishError> {
+) -> Result<Option<PublishInputs>, PublishError> {
     let _phase = crate::build::phase::PhaseTrace::start("resolve_inputs");
     let folder_str = folder.to_string_lossy().to_string();
     // NOT `unwrap_or_default()`: this read is what decides whether to register,
@@ -1044,14 +1041,19 @@ pub async fn resolve_publish_inputs(
         (None, None) => return Ok(None),
     };
 
-    // Last, and still before the build: it needs the site and the key above,
-    // and a copy behind the live site is knowable now — saying so after a
-    // multi-minute build is saying it late.
-    if !overwrite_newer {
-        refuse_stale_copy(folder, &site_id, &identity).await?;
-    }
+    let base = if overwrite_newer { None } else { publish_record_for(folder, &site_id) };
+    Ok(Some(PublishInputs { site_id, identity, base }))
+}
 
-    Ok(Some((site_id, identity)))
+/// What a `moss deploy` route to moss hosting publishes as.
+#[derive(Debug)]
+pub struct PublishInputs {
+    pub site_id: String,
+    pub identity: crate::identity::Identity,
+    /// This folder's record of its last publish, which the server refuses the
+    /// deploy against when another copy published since; `None` with
+    /// `--overwrite-newer` or before a first publish.
+    pub base: Option<crate::build::manifest::change_set::PublishedSnapshot>,
 }
 
 #[cfg(test)]
