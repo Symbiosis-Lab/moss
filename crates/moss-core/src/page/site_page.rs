@@ -49,6 +49,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn nav(&self) -> Option<bool>;
     /// The author's `footer:`: `true` puts a link to the page in the site footer.
     fn footer(&self) -> Option<bool>;
+    /// The slot the author's `slot:` names, as written.
+    fn slot(&self) -> Option<&str>;
     /// The author's `nav_label:`, trimmed and non-empty.
     fn nav_label(&self) -> Option<&str>;
     /// The page's `external_url:` when it is a valid nav target.
@@ -173,6 +175,7 @@ pub struct PageFacts {
     pub partial: bool,
     pub nav: Option<bool>,
     pub footer: Option<bool>,
+    pub slot: Option<String>,
     pub nav_label: Option<String>,
     pub nav_link: Option<String>,
     pub breadcrumb: Option<BreadcrumbSetting>,
@@ -225,6 +228,7 @@ impl PageFacts {
             partial: page.partial(),
             nav: page.nav(),
             footer: page.footer(),
+            slot: page.slot().map(str::to_string),
             nav_label: page.nav_label().map(str::to_string),
             nav_link: page.nav_link().map(str::to_string),
             breadcrumb: page.breadcrumb(),
@@ -281,6 +285,7 @@ impl SitePage for PageFacts {
     fn partial(&self) -> bool { self.partial }
     fn nav(&self) -> Option<bool> { self.nav }
     fn footer(&self) -> Option<bool> { self.footer }
+    fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
     fn nav_link(&self) -> Option<&str> { self.nav_link.as_deref() }
     fn breadcrumb(&self) -> Option<BreadcrumbSetting> { self.breadcrumb }
@@ -747,6 +752,7 @@ fn one_page(
         partial: slot_only && fm.partial == Some(true) && fm.draft != Some(true),
         nav: fm.nav,
         footer: fm.footer,
+        slot: fm.slot,
         nav_label,
         nav_link,
         breadcrumb: fm.breadcrumb,

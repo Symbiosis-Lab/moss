@@ -134,7 +134,7 @@ pub mod scan;
 pub mod site_config;
 pub mod site_meta;
 pub mod site_url;
-pub mod slots;
+pub use moss_core::page::nav::slot as slots;
 pub mod enhance;
 pub mod store_gc;
 pub mod svg_util;

@@ -1,4 +1,5 @@
-//! Canonical slot vocabulary for the moss build pipeline.
+//! The named places in a page that the build and plugins fill (slots), and
+//! which source file fills each.
 //!
 //! moss's HTML templates contain named insertion points (slots) where the
 //! build pipeline injects per-feature content (the email subscribe form,
@@ -22,6 +23,8 @@
 //! `Slot::as_str()` outputs for variants where `is_authorable()` returns
 //! true. Adding new variants is a minor-version contract addition; renaming
 //! or removing one (or flipping a slot's authorability) is a breaking change.
+
+use crate::page::site_page::SitePage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
@@ -120,9 +123,7 @@ impl Slot {
     }
 
     /// Whether markdown authors may target this slot via the `slot:`
-    /// frontmatter field. The single source of truth for the authorability
-    /// classification — previously a const list in `build/footer.rs` that
-    /// could drift from this enum.
+    /// frontmatter field.
     ///
     /// `true` only for slots whose injection is content-safe and whose
     /// position in the page makes sense as an author-composed unit. Head
@@ -130,7 +131,7 @@ impl Slot {
     /// producers (sanitization boundaries / native-injection contracts).
     ///
     /// Scope: this is the **frontmatter** gate only. Plugin emits go
-    /// through `crate::build::enhance` with a separate trust model and
+    /// through the build's enhance hook with a separate trust model and
     /// legitimately target `head-end` / `footer-end`; do NOT use
     /// `is_authorable` to gate plugin enhance-hook output.
     pub fn is_authorable(&self) -> bool {
@@ -151,14 +152,91 @@ impl Slot {
 
     /// Parse a string into a Slot, or `None` if unrecognized.
     ///
-    /// `from_str` recognizes every variant for round-trip purposes. The
-    /// frontmatter validator additionally gates on `is_authorable()` (see
-    /// `crate::build::footer::collect_footer_slots_by_language`); the head and
-    /// trailing-widget slots parse here but are rejected at the
-    /// frontmatter boundary.
+    /// `from_str` recognizes every variant for round-trip purposes. A `slot:`
+    /// field is also gated on `is_authorable()` (see [`slot_sources`]); the
+    /// head and trailing-widget slots parse here but are rejected there.
     pub fn from_str(s: &str) -> Option<Slot> {
         Slot::ALL.into_iter().find(|slot| slot.as_str() == s)
     }
+}
+
+/// What a source file's rendered body is for, decided once from its path and
+/// frontmatter and read at every step that treats a fill unlike a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SourceRole {
+    /// Parsed and resolvable, but never a page: a reserved file (`footer.md`,
+    /// the welcome email) or a `partial: true` source.
+    pub slot_only: bool,
+    /// The slot its body is injected into: the one its `slot:` names, else the
+    /// footer for a reserved file. The welcome email is drawn as a footer is.
+    pub fills: Option<Slot>,
+}
+
+impl SourceRole {
+    pub fn of(rel_path: &str, partial: bool, slot: Option<&str>) -> Self {
+        let reserved = crate::source_edit::policy::is_excluded_from_pages(rel_path);
+        let declared = slot.and_then(Slot::from_str).filter(Slot::is_authorable);
+        Self { slot_only: reserved || partial, fills: declared.or(reserved.then_some(Slot::Footer)) }
+    }
+
+    /// Its body lands on every page at every depth, so its links are
+    /// root-absolute and its headings carry no permalink marks.
+    pub fn injects_into_every_page(self) -> bool {
+        self.fills.is_some()
+    }
+
+    pub fn fills_footer(self) -> bool {
+        self.fills == Some(Slot::Footer)
+    }
+
+    /// A footer that ends in a `:::hero` closes the page with it.
+    pub fn closes_page(self, doc: &crate::ast::Document) -> bool {
+        self.fills_footer() && super::footer::ends_in_hero(doc)
+    }
+}
+
+/// The page that fills each language-tree-scoped slot, by `(language tree,
+/// slot)`, `""` for the site's own tree, and what the choice passed over.
+pub struct SlotSources<'a, P> {
+    pub chosen: std::collections::HashMap<(String, Slot), &'a P>,
+    /// A page whose `slot:` names no slot an author may fill, with the name.
+    pub unknown: Vec<(&'a P, &'a str)>,
+    /// A frontmatter source that replaced another source: `(slot, tree, kept, replaced)`.
+    pub replaced: Vec<(Slot, String, &'a P, &'a P)>,
+}
+
+/// Which page fills each slot an author fills per language tree: a page's
+/// `slot:` beats the reserved `footer.md` of the same tree. Among sources of
+/// one kind the last in `pages`' order wins, so pass the build's walk order.
+/// `before-article-end` is scoped by folder, not tree, and is left out.
+pub fn slot_sources<P: SitePage>(pages: &[P]) -> SlotSources<'_, P> {
+    let mut out = SlotSources { chosen: Default::default(), unknown: Vec::new(), replaced: Vec::new() };
+    let mut by_frontmatter = std::collections::HashSet::new();
+    for page in pages {
+        let (tree, within_tree) = crate::source_edit::policy::language_tree_split(page.source_path().unwrap_or(""));
+        let key = |slot| (tree.clone().unwrap_or_default(), slot);
+        let declared = page.slot().and_then(|name| match Slot::from_str(name).filter(Slot::is_authorable) {
+            Some(Slot::BeforeArticleEnd) => None,
+            Some(slot) => Some(slot),
+            None => {
+                out.unknown.push((page, name));
+                None
+            }
+        });
+        if let Some(slot) = declared {
+            let key = key(slot);
+            if let Some(earlier) = out.chosen.insert(key.clone(), page) {
+                out.replaced.push((slot, key.0.clone(), page, earlier));
+            }
+            by_frontmatter.insert(key);
+        } else if crate::source_edit::policy::slot_from_filename(within_tree).is_some() {
+            let key = key(Slot::Footer);
+            if !by_frontmatter.contains(&key) {
+                out.chosen.insert(key, page);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

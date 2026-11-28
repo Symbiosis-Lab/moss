@@ -3,6 +3,7 @@
 
 use crate::page::site_page::SitePage;
 use crate::i18n::Language;
+use crate::ast::{Block, BlockMeta, Document, Shortcode};
 use crate::media::html_escape;
 
 /// The footer element before its slots are filled: the links to pages that
@@ -124,3 +125,103 @@ pub fn strip_empty_footer(html: String, footer_left_has_content: bool, footer_en
     }
     erase_colophon_bounds(format!("{before}{kept}{rest}"))
 }
+
+// Footer columns: a heading written directly in the footer, with what
+// follows it up to the next heading of the same or a higher level, becomes a
+// `<section>`, and content before the first heading is one too; the default
+// stylesheet lays sibling sections out as columns. A footer with no heading
+// keeps its shape. The split is made on top-level blocks before rendering, so
+// a heading inside a list, a quote or a `::: {.x}` block stays with its
+// parent, and raw HTML cannot confuse it. The footer's headings carry no id
+// and no permalink: it sits beside each page's own headings, so `## Contact`
+// in both would give two elements one id.
+
+/// Wrap `doc`'s top-level blocks in `<section>`s at its headings, and the
+/// blocks after its first thematic break in a `<div class="footer-bottom">`,
+/// by inserting raw-HTML blocks around each run. The break itself is dropped.
+/// A footer with neither headings nor a break is left as it is; one with a
+/// break but no headings gets its top part as a single section.
+/// `closes_page`: its last block is the closing picture, which stays outside.
+pub fn section_footer_blocks(doc: &mut Document, closes_page: bool) {
+    // A closing hero stays a direct child of the footer, after its columns.
+    let closing = closes_page.then(|| (doc.blocks.pop(), doc.block_meta.pop()));
+    wrap_footer_sections(doc);
+    if let Some((Some(mut block), Some(meta))) = closing {
+        mark_closing_hero(&mut block);
+        doc.blocks.push(block);
+        doc.block_meta.push(meta);
+    }
+}
+
+/// Whether the document's last block is a `:::hero`.
+pub fn ends_in_hero(doc: &Document) -> bool {
+    matches!(doc.blocks.last(), Some(Block::Shortcode(Shortcode::Hero(_))))
+}
+
+/// Make a footer's closing hero the page's closing picture: the class
+/// `moss-hero-closing` is what the stylesheet lays out edge to edge, and
+/// `mobile=overlay` keeps the words on the picture on a phone, where a hero
+/// otherwise stacks them below it.
+fn mark_closing_hero(block: &mut Block) {
+    if let Block::Shortcode(Shortcode::Hero(hero)) = block {
+        if !hero.classes.is_empty() {
+            hero.classes.push(' ');
+        }
+        hero.classes.push_str("moss-hero-closing");
+        hero.mobile = Some("overlay".to_string());
+    }
+}
+
+fn wrap_footer_sections(doc: &mut Document) {
+    let brk = doc.blocks.iter().position(|b| matches!(b, Block::ThematicBreak));
+    let top_end = brk.unwrap_or(doc.blocks.len());
+    // A heading opens a section unless it is deeper than the one already open.
+    let mut open_level = 0u8;
+    let mut starts: Vec<usize> = Vec::new();
+    for (i, block) in doc.blocks[..top_end].iter().enumerate() {
+        if let Block::Heading { level, .. } = block {
+            if starts.is_empty() || *level <= open_level {
+                starts.push(i);
+                open_level = *level;
+            }
+        }
+    }
+    if starts.is_empty() && brk.is_none() {
+        return;
+    }
+    let total = doc.blocks.len();
+    let mut cuts = vec![0];
+    cuts.extend(starts);
+    cuts.push(top_end);
+    let mut pending = std::mem::take(&mut doc.blocks).into_iter().zip(std::mem::take(&mut doc.block_meta));
+    let mut wrapped = Vec::with_capacity(total + 2 * cuts.len() + 2);
+    for pair in cuts.windows(2) {
+        push_run(&mut wrapped, &mut pending, "<section>\n", "</section>\n", pair[1] - pair[0]);
+    }
+    if brk.is_some() {
+        pending.next(); // the break
+        push_run(&mut wrapped, &mut pending, "<div class=\"footer-bottom\">\n", "</div>\n", total - top_end - 1);
+    }
+    (doc.blocks, doc.block_meta) = wrapped.into_iter().unzip();
+}
+
+/// Move the next `len` blocks from `pending` into `out`, between two raw-HTML
+/// blocks; nothing when `len` is 0.
+fn push_run(
+    out: &mut Vec<(Block, BlockMeta)>,
+    pending: &mut impl Iterator<Item = (Block, BlockMeta)>,
+    open: &str,
+    close: &str,
+    len: usize,
+) {
+    if len == 0 {
+        return;
+    }
+    out.push((Block::Other(open.to_string()), BlockMeta::default()));
+    out.extend(pending.take(len));
+    out.push((Block::Other(close.to_string()), BlockMeta::default()));
+}
+
+#[cfg(test)]
+#[path = "footer_tests.rs"]
+mod tests;

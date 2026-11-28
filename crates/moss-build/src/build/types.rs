@@ -1281,6 +1281,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn partial(&self) -> bool { self.is_partial() }
     fn nav(&self) -> Option<bool> { self.nav }
     fn footer(&self) -> Option<bool> { self.footer }
+    fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
     fn nav_link(&self) -> Option<&str> { crate::build::scan::page_map::nav_external_href(&self.raw_frontmatter) }
     fn breadcrumb(&self) -> Option<moss_core::frontmatter_typed::BreadcrumbSetting> { self.breadcrumb }
