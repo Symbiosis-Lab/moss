@@ -65,6 +65,42 @@ async fn the_provider_is_written_only_after_the_service_takes_the_key() {
     assert!(written.contains("provider = \"mailer\"") && written.contains("reply_to"), "{written}");
 }
 
+/// `connect_flow` against a seta that connects and then answers the status with `status`.
+async fn connect_with_status(status: &str) -> Outcome {
+    let tmp = folder("");
+    let (mut server, _mock, client) = seta("POST", "/connect", 200, CONNECTED).await;
+    let _status = server
+        .mock("GET", "/api/sites/site-1/newsletter/status")
+        .with_header("content-type", "application/json")
+        .with_body(status)
+        .create_async()
+        .await;
+    connect_flow(&client, "site-1", &path(&tmp), connect(Some("mailer"), Some(ListPick::Id("l1".into()))), |_| Ok(KEY.into()), false).await
+}
+
+#[tokio::test]
+async fn connecting_the_newsletter_says_how_many_the_service_has() {
+    let out = connect_with_status(r#"{"connection":null,"counts":{"waiting":0},"held":2,"going":400,"failed":10}"#).await;
+    assert!(out.out.contains("mailer has 400 of 412 subscribers; 10 could not be added\n"), "{}", out.out);
+}
+
+#[tokio::test]
+async fn a_status_without_the_counts_prints_no_carry_line() {
+    let out = connect_with_status(r#"{"connection":null,"counts":{"waiting":0,"failed":3}}"#).await;
+    assert_eq!(out.out, "connected: news@example.com sends to Readers\n");
+}
+
+#[tokio::test]
+async fn the_json_connect_answer_carries_carried_and_kept() {
+    let tmp = folder("");
+    let (mut server, _mock, client) = seta("POST", "/connect", 200, CONNECTED).await;
+    let _status = server.mock("GET", "/api/sites/site-1/newsletter/status").with_body(r#"{"connection":null,"counts":{"waiting":0},"held":0,"going":3,"failed":0}"#).create_async().await;
+    let out = connect_flow(&client, "site-1", &path(&tmp), connect(Some("mailer"), Some(ListPick::Id("l1".into()))), |_| Ok(KEY.into()), true).await;
+    let json: serde_json::Value = serde_json::from_str(&out.out).unwrap();
+    assert_eq!(json["carried"], "mailer has 3 of 3 subscribers");
+    assert_eq!(json["kept"], serde_json::Value::Null);
+}
+
 #[tokio::test]
 async fn a_key_of_the_wrong_shape_is_refused_before_any_request() {
     let tmp = folder("provider = \"mailer\"\n");
@@ -209,4 +245,28 @@ async fn connecting_analytics_names_the_plugin_and_the_site_s_id() {
     assert_eq!(done.code, 0, "{} {}", done.out, done.err);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&done.out).unwrap()["site_id"], "tag-example.org");
     assert!(config(&tmp).contains("provider = \"counter\""), "{}", config(&tmp));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connecting_analytics_says_what_stays_in_the_folder() {
+    let tmp = counted_folder();
+    let events = tmp.path().join(".moss/data/events.jsonl");
+    std::fs::create_dir_all(events.parent().unwrap()).unwrap();
+    std::fs::write(&events, "{\"id\":1}\n{\"id\":2,\"kind\":\"engage\"}\n{\"id\":3}\n").unwrap();
+    let key = "k".repeat(40);
+    let done = connect_analytics_flow(&path(&tmp), Some("counter".into()), |_| Ok(key.clone()), false).await;
+    assert!(done.out.contains("Your 2 past visits stay in your folder; Visits host counts from today.\n"), "{}", done.out);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_json_analytics_answer_carries_kept() {
+    let tmp = counted_folder();
+    let events = tmp.path().join(".moss/data/events.jsonl");
+    std::fs::create_dir_all(events.parent().unwrap()).unwrap();
+    std::fs::write(&events, "{\"id\":1}\n").unwrap();
+    let key = "k".repeat(40);
+    let done = connect_analytics_flow(&path(&tmp), Some("counter".into()), |_| Ok(key.clone()), true).await;
+    let json: serde_json::Value = serde_json::from_str(&done.out).unwrap();
+    assert_eq!(json["kept"], "Your 1 past visit stays in your folder; Visits host counts from today.");
+    assert_eq!(json["carried"], serde_json::Value::Null);
 }

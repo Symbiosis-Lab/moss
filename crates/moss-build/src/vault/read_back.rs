@@ -88,6 +88,28 @@ const FORMS_DIR: &str = ".moss/data/forms";
 /// Where analytics kept its cursor before the stream's tail became it.
 const OLD_ANALYTICS_CURSOR: &str = ".moss/data/events-cursor.json";
 
+/// What the folder holds of `part`, counted by the stream's own key: analytics
+/// by page view (an `engage` record is not a visit), bookings by distinct id
+/// (a booking has a line per change), comments and form entries by line. The
+/// subscriber list stays with moss, so the newsletter holds none. Nothing is
+/// pulled first.
+pub(super) fn kept(root: &Path, part: Part) -> usize {
+    let stream = match part {
+        Part::Analytics => &ANALYTICS,
+        Part::Bookings => &BOOKINGS,
+        Part::Comments => &COMMENTS,
+        Part::Forms => &FORM_ENTRIES,
+        Part::Newsletter => return 0,
+    };
+    let Ok(Some(text)) = crate::build::cloud_readiness::read_input_if_present(&root.join(stream.file)) else { return 0 };
+    let records = text.lines().filter(|l| !l.trim().is_empty());
+    match part {
+        Part::Analytics => records.filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|r| r["kind"] != "engage").count(),
+        Part::Bookings => records.filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|r| r.get("id").map(Value::to_string)).collect::<BTreeSet<_>>().len(),
+        _ => records.count(),
+    }
+}
+
 const PAGE_LIMIT: u32 = 10_000;
 /// seta answers at most this many pending ids a request.
 const PENDING_PER_ASK: usize = 200;

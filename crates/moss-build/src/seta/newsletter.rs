@@ -158,10 +158,20 @@ pub struct SetaNewsletter {
     pub waiting: u32,
 }
 
+/// What the list holds, as the hosting service counts its queue; each is absent from one that does not count yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Carry {
+    pub held: Option<u32>,
+    pub going: Option<u32>,
+    pub failed: Option<u32>,
+}
+
 #[derive(Deserialize)]
 struct SetaStatus {
     connection: Option<Connection>,
     counts: Counts,
+    #[serde(flatten)]
+    carry: Carry,
 }
 
 #[derive(Deserialize)]
@@ -193,8 +203,13 @@ fn path(site_id: &str, route: &str) -> String {
 
 impl MossSetaClient {
     pub async fn newsletter_status(&self, site_id: &str) -> Result<SetaNewsletter, SetaError> {
+        self.newsletter_status_and_carry(site_id).await.map(|(status, _)| status)
+    }
+
+    /// The status and, from the same answer, what the list holds.
+    pub async fn newsletter_status_and_carry(&self, site_id: &str) -> Result<(SetaNewsletter, Carry), SetaError> {
         let s: SetaStatus = self.get_json(&path(site_id, "/status")).await?;
-        Ok(SetaNewsletter { connection: s.connection, waiting: s.counts.waiting.unwrap_or(0) })
+        Ok((SetaNewsletter { connection: s.connection, waiting: s.counts.waiting.unwrap_or(0) }, s.carry))
     }
 
     /// Without `list`, seta answers with the account's lists and connects nothing.

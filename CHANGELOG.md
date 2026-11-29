@@ -17,6 +17,7 @@ All notable changes to moss will be documented here.
 - A folder embed takes `repeat:none` to leave out the pages a listing higher on the same page already shows, with `limit:` counted after, so a wall of past events under a "next event" lead no longer repeats the event the lead fell back to once nothing is upcoming.
 - A Han font a theme hosts whole (one `@font-face`, a `.ttf` or `.otf` file, no `unicode-range`) is published in about a hundred slices, each with its own `unicode-range`, cut by the site's language, so a page downloads only the slices its text uses. Slices are encoded after the pages are written and kept on the computer for every site that uses the same font.
 - A `:::form` on a site published to mosspub.com works with no setting: entries go to the host, and `moss data pull` and every publish bring them into `.moss/data/forms/<form name>.csv`, one row per entry. An `endpoint` under `[services.forms]` still sends them elsewhere, and `enabled = false` turns forms off.
+- `moss provider connect` ends with what the switch did with the records: the newsletter line says how many subscribers the service has, and what stays only in the folder is counted from it (page views, bookings, comments, form entries), as "Your 2,310 past visits stay in your folder; GoatCounter counts from today." `--json` adds `carried` and `kept`.
 
 ### Changed
 

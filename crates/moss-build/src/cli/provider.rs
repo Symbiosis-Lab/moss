@@ -20,12 +20,15 @@
 //!   3  the service or the hosting service refused, or `status`: a part is not connected
 
 use std::io::{IsTerminal, Read};
+use std::path::Path;
 
 use crate::build::site_config::{read_project_config, site_id_for_folder};
 use crate::cli::{client_for_folder, emit, run_async, Outcome};
 use crate::plugins::contributions::provider::{newsletter_provider, Credential, Newsletter, Part};
 use crate::seta::client::MossSetaClient;
 use crate::seta::newsletter::{ConnectAnswer, ConnectionState, ListPick, NewsletterRefusal, SetaNewsletter};
+use crate::vault::read_back;
+use crate::vault::swap_report::{swap_report, SwapReport};
 use crate::vault_root::VaultRoot;
 
 const PARTS: &str = "newsletter, analytics";
@@ -255,6 +258,7 @@ async fn connect_flow(
         Ok(a) => a,
         Err(e) => return Outcome::fail(json, 3, e),
     };
+    let mut report = None;
     let (code, text) = match &answer {
         ConnectAnswer::Lists { account, lists } => {
             let rows: String = lists.iter().map(|l| format!("  {}  {} ({})\n", l.id, l.name, l.count)).collect();
@@ -267,11 +271,31 @@ async fn connect_flow(
                     return Outcome::fail(json, 1, format!("connected, but [channels.email] provider was not written: {e}"));
                 }
             }
-            (0, format!("connected: {} sends to {}\n", done.account, done.list.name))
+            let carry = client.newsletter_status_and_carry(site_id).await.ok().map(|(_, carry)| carry);
+            let lines = swap_report(read_back::Part::Newsletter, &provider_name(folder, &provider), carry, Path::new(folder));
+            let text = format!("connected: {} sends to {}\n{}", done.account, done.list.name, lines.lines());
+            report = Some(lines);
+            (0, text)
         }
     };
-    let out = if json { format!("{}\n", serde_json::json!(answer)) } else { text };
+    let out = if json { format!("{}\n", with_report(serde_json::json!(answer), report)) } else { text };
     Outcome { code, out, err: String::new() }
+}
+
+/// `answer` with the report's `carried` and `kept` lines, when there is a report.
+fn with_report(mut answer: serde_json::Value, report: Option<SwapReport>) -> serde_json::Value {
+    if let (Some(report), Some(object)) = (report, answer.as_object_mut()) {
+        object.insert("carried".into(), serde_json::json!(report.carried));
+        object.insert("kept".into(), serde_json::json!(report.kept));
+    }
+    answer
+}
+
+/// The provider's name as its manifest gives it, else the plugin's id.
+fn provider_name(folder: &str, plugin: &str) -> String {
+    crate::plugins::bundled::read_installed_manifest(&crate::plugins::plugin_dir(folder, plugin))
+        .map(|m| m.display_name.unwrap_or(m.name))
+        .unwrap_or_else(|| plugin.to_string())
 }
 
 async fn cmd_connect_analytics(folder: &str, provider: Option<String>, json: bool) -> i32 {
@@ -306,9 +330,10 @@ async fn connect_analytics_flow(
     let paste = read.as_ref().and_then(|r| r.as_ref().ok());
     let refusal = match manager.connect_analytics(&plugin, paste.map(String::as_str)).await {
         Ok(site_id) => {
+            let report = swap_report(read_back::Part::Analytics, &provider_name(folder, &plugin), None, Path::new(folder));
             let out = match json {
-                true => format!("{}\n", serde_json::json!({ "status": "connected", "provider": plugin, "site_id": site_id })),
-                false => format!("connected: {plugin} counts this site as {site_id}\n"),
+                true => format!("{}\n", with_report(serde_json::json!({ "status": "connected", "provider": plugin, "site_id": site_id }), Some(report))),
+                false => format!("connected: {plugin} counts this site as {site_id}\n{}", report.lines()),
             };
             return Outcome { code: 0, out, err: String::new() };
         }
