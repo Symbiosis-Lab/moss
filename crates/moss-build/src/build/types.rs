@@ -47,6 +47,17 @@ impl EventFields {
     pub fn span(&self) -> moss_core::event::EventSpan {
         moss_core::event::EventSpan { start: self.start, end: self.end }
     }
+
+    /// The UTC offset of the event's zone at the wall-clock minute `at`, when
+    /// `timezone:` names a known zone.
+    pub fn offset_at(&self, at: &str) -> Option<String> {
+        crate::build::feeds::calendar::zone::utc_offset(self.timezone.as_deref()?, &moss_core::event::EventTime::parse(at).ok()?)
+    }
+
+    /// Where the event stands at `now`, its end carrying the zone's offset.
+    pub fn when(&self, now: &str) -> moss_core::event::when::EventWhen {
+        moss_core::event::when::EventWhen::of(self.span(), now).zoned(|at| self.offset_at(at))
+    }
 }
 
 pub use moss_core::page::card::SectionAccent;

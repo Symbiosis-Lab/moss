@@ -52,6 +52,7 @@ impl moss_core::page::card::CardHost<ParsedDocument> for BuildCards<'_> {
     fn resolve_url(&self, path: &str) -> String { self.resolver.resolve_url(path) }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
     fn now(&self) -> &str { &self.now }
+    fn event_offset(&self, doc: &ParsedDocument, at: &str) -> Option<String> { doc.event.as_ref()?.offset_at(at) }
     fn term_card(&self, doc: &ParsedDocument) -> Option<moss_core::page::card::TermCardFacts> {
         doc.term_card.clone()
     }

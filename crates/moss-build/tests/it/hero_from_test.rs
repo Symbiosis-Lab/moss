@@ -15,7 +15,7 @@ const PNG: &[u8] = &[
 ];
 
 const GONE: &str = "---\ntitle: Gone Show\nstart: 2001-05-05 10:00\n---\n\nBody.\n";
-const SOONER: &str = "---\ntitle: Sooner Show\nstart: 2099-03-01 19:30\nlocation: Example Hall\ndescription: A play about bridges.\n---\n\n![bridge](sooner.png)\n\nBody.\n";
+const SOONER: &str = "---\ntitle: Sooner Show\nstart: 2099-03-01 19:30\ntimezone: Asia/Taipei\nlocation: Example Hall\ndescription: A play about bridges.\n---\n\n![bridge](sooner.png)\n\nBody.\n";
 const LATER: &str = "---\ntitle: Later Show\nstart: 2099-09-01 19:30\n---\n\nBody.\n";
 
 fn home(hero: &str) -> String {
@@ -249,7 +249,7 @@ fn hero_from_an_event_carries_its_end_and_keeps_the_fallback_in_a_template() {
     );
     let html = site.html("index.html");
     let (ends, fallback) = template_of(&html);
-    assert_eq!(ends, "2099-03-01T19:30", "end as wall-clock time");
+    assert_eq!(ends, "2099-03-01T19:30+08:00", "end as wall-clock time, with its zone's offset");
     assert!(fallback.starts_with("<section class=\"moss-hero") && fallback.contains("Between seasons"), "the fallback hero: {fallback}");
     let live = hero_tags(&html[..html.find("<template").unwrap()]);
     assert_eq!(live.len(), 1, "only the drawn hero is drawn: {live:?}");

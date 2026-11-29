@@ -158,6 +158,11 @@ pub trait CardHost<P> {
     fn typesetting(&self) -> Option<&str>;
     /// The minute events are compared with, `YYYY-MM-DDTHH:MM`.
     fn now(&self) -> &str;
+    /// The UTC offset (`-08:00`) of the page's event zone at the wall-clock
+    /// minute `at`; moss-core has no zone database to work it out.
+    fn event_offset(&self, _page: &P, _at: &str) -> Option<String> {
+        None
+    }
     /// The card of a term page, from the term's members.
     fn term_card(&self, page: &P) -> Option<TermCardFacts>;
     /// The picture the body gives a page with no `cover:`.
@@ -424,7 +429,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
             }
             html
         }),
-        when: event.map(|e| EventWhen::of(e, now)),
+        when: event.map(|e| EventWhen::of(e, now).zoned(|at| host.event_offset(page, at))),
         credits: host.credits(page),
         tickets: event.and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now)).map(str::to_string),
         online: event.and(facts.online.clone()),

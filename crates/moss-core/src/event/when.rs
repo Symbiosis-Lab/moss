@@ -3,7 +3,9 @@
 //! The values are wall-clock text and are never converted: an event at 14:00
 //! is at 14:00 where it happens. `<time datetime>` carries that local value
 //! without a zone offset, since moss-core has no time-zone database. `now` is
-//! the minute an event's end is compared with, `YYYY-MM-DDTHH:MM`.
+//! the minute an event's end is compared with, `YYYY-MM-DDTHH:MM`. The one
+//! value given an offset is `data-ends`, by the host, since a browser reads a
+//! zone-less time in the reader's zone.
 
 use super::{EventSpan, EventTime};
 use crate::i18n::{t, Language};
@@ -13,7 +15,8 @@ use crate::media::html_escape;
 #[derive(Debug, Clone, PartialEq)]
 pub enum EventWhen {
     /// Not ended; `ends` is [`EventSpan::ends_at`], read by `event-ends.js` to
-    /// turn the element past in the browser at that minute.
+    /// turn the element past in the browser at that minute, with the event
+    /// zone's offset when [`EventWhen::zoned`] knows it.
     Upcoming { ends: String },
     Past,
 }
@@ -21,6 +24,19 @@ pub enum EventWhen {
 impl EventWhen {
     pub fn of(span: EventSpan, now: &str) -> Self {
         span.ends_if_upcoming(now).map_or(Self::Past, |ends| Self::Upcoming { ends })
+    }
+
+    /// Appends the UTC offset `offset_at` gives for the end's wall-clock time
+    /// (`-08:00`), so the browser turns the event past when it ends where it
+    /// happens. Without one the end stays zone-less, read in the reader's zone.
+    pub fn zoned(self, offset_at: impl FnOnce(&str) -> Option<String>) -> Self {
+        match self {
+            Self::Upcoming { ends } => {
+                let offset = offset_at(&ends).unwrap_or_default();
+                Self::Upcoming { ends: ends + &offset }
+            }
+            Self::Past => Self::Past,
+        }
     }
 
     /// ` data-when="…"`, with ` data-ends="…"` while upcoming.
