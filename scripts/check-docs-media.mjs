@@ -22,7 +22,7 @@ const VIDEO_CLIMB_BOUND_MS = 20000;
 // Each locale's Get Started section root. Pages inside are discovered by
 // walking moss's own generated series-nav (prev/next), not hardcoded here,
 // so a page added or removed from the collection is picked up automatically.
-const roots = ['/get-started/', '/zh-hans/开始使用/', '/zh-hant/開始使用/'];
+const roots = ['/docs/your-folder/', '/docs/write/', '/docs/on-the-web/', '/docs/your-readers/', '/docs/make-it-yours/', '/zh-hans/开始使用/', '/zh-hant/開始使用/'];
 
 const attr = (tag, name) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1];
 const tagsWithClass = (html, cls) => [...html.matchAll(/<a\b[^>]*>/gi)].filter(t => (attr(t[0], 'class') || '').includes(cls)).map(t => t[0]);
@@ -135,7 +135,7 @@ async function auditPage(page, url) {
     }
     // WebKit fires a spurious "cancelled" requestfailed for a lazy iframe it
     // ends up re-requesting and loading successfully right after (observed on
-    // /get-started/from-matters/, which embeds the same demo twice) — real
+    // /docs/your-folder/import/, which embeds the same demo twice) — real
     // only if no later response for that same URL ever succeeded.
     const trulyFailed = failedRequests.filter(f => !f.url.includes('/beacon') && responses.get(f.url)?.ok() !== true);
     return { url, media, consoleErrors, failedRequests: trulyFailed };

@@ -45,13 +45,13 @@ function regionsFor(d) {
     }
   }
   out["css-tokens"] = {
-    page: "docs/reference/css-tokens.md",
+    page: "docs/reference/Theme reference.md",
     md: table(["Category", "Variable", "Default", "Description"], tokenRows),
   };
 
   // Component classes — [Class, Kind, Description]
   out["components"] = {
-    page: "docs/reference/components.md",
+    page: "docs/reference/Theme reference.md",
     md: table(
       ["Class", "Kind", "Description"],
       (d.components ?? []).map((c) => [code(`.${c.class}`), c.kind || "", c.description || ""]),
@@ -69,7 +69,7 @@ function regionsFor(d) {
 
   // Plugin hooks — [Hook, Arity, Context, Description]
   out["hooks"] = {
-    page: "docs/reference/hooks.md",
+    page: "docs/reference/Plugin reference.md",
     md: table(
       ["Hook", "Arity", "Context", "Description"],
       (d.plugin_hooks ?? []).map((h) => [code(h.name), h.arity, code(h.context), h.description || ""]),
@@ -78,7 +78,7 @@ function regionsFor(d) {
 
   // Manifest fields — [Field, Type, Required, Description]
   out["manifest"] = {
-    page: "docs/reference/manifest.md",
+    page: "docs/reference/Plugin reference.md",
     md: table(
       ["Field", "Type", "Required", "Description"],
       (d.manifest_fields ?? []).map((f) => [code(f.name), code(f.type), f.required ? "yes" : "no", f.description || ""]),
@@ -87,7 +87,7 @@ function regionsFor(d) {
 
   // Template slots — [Slot, Position, Authorable]
   out["slots"] = {
-    page: "docs/reference/slots.md",
+    page: "docs/reference/Theme reference.md",
     md: table(
       ["Slot", "Position", "Authorable"],
       (d.slots ?? []).map((s) => [code(s.name), s.position || "", s.authorable ? "yes" : "no"]),

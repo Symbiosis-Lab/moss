@@ -13,11 +13,66 @@ rss_footer = false
 # Share and Copy on selected text, with each page's QR code: on, as this site has always had them.
 selection_tools = true
 
+# Each docs page names the pages it leans on and the ones to read next.
+[fields.builds_on]
+type  = "pages"
+place = "facts"
+label = "Builds on"
+in    = ["docs"]
+
+[fields.goes_on_to]
+type  = "pages"
+place = "end"
+label = "Goes on to"
+in    = ["docs"]
+
 [redirects]
 # The apply pages are gone with the closed beta; the app still links /apply.
 "apply/" = "/"
 "zh-hans/apply/" = "/zh-hans/"
 "zh-hant/apply/" = "/zh-hant/"
+# The docs moved into their groups; every former address keeps answering.
+"docs/ai/" = "/docs/on-the-web/ai/"
+"docs/deploy/" = "/docs/on-the-web/hosting/"
+"docs/design/" = "/docs/make-it-yours/themes/"
+"docs/domain/" = "/docs/on-the-web/address/"
+"docs/extend/" = "/docs/make-it-yours/plugins/"
+"docs/from-matters/" = "/docs/your-folder/import/"
+"docs/how-moss-works/" = "/docs/your-folder/how-moss-works/"
+"docs/newsletter/" = "/docs/your-readers/subscribers/"
+"docs/reference/components/" = "/docs/reference/theme/#component-classes"
+"docs/reference/css-tokens/" = "/docs/reference/theme/#css-tokens"
+"docs/reference/hooks/" = "/docs/reference/plugin/#hooks"
+"docs/reference/html-structure/" = "/docs/reference/theme/#html-structure"
+"docs/reference/manifest/" = "/docs/reference/plugin/#manifest"
+"docs/reference/slots/" = "/docs/reference/theme/#slots"
+"docs/syndicate/" = "/docs/your-readers/channels/"
+"docs/writing/" = "/docs/write/markdown/"
+"docs/writing/callouts/" = "/docs/write/blocks/#callouts-in-full"
+"docs/writing/editor/" = "/docs/write/editor/#keyboard-shortcuts"
+"docs/writing/frontmatter/" = "/docs/write/page-settings/"
+"docs/writing/media/" = "/docs/write/media/"
+"docs/writing/multilingual/" = "/docs/your-folder/languages/"
+"docs/writing/navigation/" = "/docs/your-folder/folders/#navigation-and-footer"
+"docs/writing/shortcodes/" = "/docs/write/blocks/"
+"docs/writing/shortcodes/buttons/" = "/docs/write/blocks/#buttons"
+"docs/writing/shortcodes/fenced-divs/" = "/docs/write/blocks/#fenced-divs"
+"docs/writing/shortcodes/gallery/" = "/docs/write/blocks/#gallery"
+"docs/writing/shortcodes/grid/" = "/docs/write/blocks/#grid"
+"docs/writing/shortcodes/hero/" = "/docs/write/blocks/#hero"
+"docs/writing/structure/" = "/docs/your-folder/folders/"
+"docs/writing/wikilinks-and-embeds/" = "/docs/write/links/"
+"get-started/" = "/docs/"
+"get-started/agents/" = "/docs/make-it-yours/agents/"
+"get-started/design/" = "/docs/make-it-yours/themes/"
+"get-started/editor/" = "/docs/write/editor/"
+"get-started/extend/" = "/docs/make-it-yours/plugins/"
+"get-started/from-matters/" = "/docs/your-folder/import/"
+"get-started/frontmatter/" = "/docs/write/page-settings/"
+"get-started/links/" = "/docs/write/links/"
+"get-started/markdown/" = "/docs/write/markdown/"
+"get-started/shortcodes/" = "/docs/write/blocks/"
+"privacy/" = "/docs/data-and-privacy/privacy/"
 # The landing page's code moved into home/; its old addresses keep answering.
 "blake/homepage/" = "/home/blake/homepage/"
 "blake/plates/" = "/home/blake/plates/"

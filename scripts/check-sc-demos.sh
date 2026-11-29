@@ -7,12 +7,12 @@
 # in the right cell to 3-colon for comparison with the left cell.
 #
 # Usage: scripts/check-sc-demos.sh [file...]
-#   No args: checks all site/docs/writing/shortcodes/*.md
+#   No args: checks all site/docs/Write/*.md
 #   With args: checks only those files
 
 set -euo pipefail
 
-DOCS_DIR="$(cd "$(dirname "$0")/.." && pwd)/site/docs/writing/shortcodes"
+DOCS_DIR="$(cd "$(dirname "$0")/.." && pwd)/site/docs/Write"
 FILES=()
 for arg in "$@"; do FILES+=("$arg"); done
 

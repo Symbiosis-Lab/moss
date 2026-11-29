@@ -11,7 +11,7 @@ and Homebrew metadata whenever a new release changes platform coverage.
 
 The pages under `site/docs/reference/` (CSS tokens, component classes, HTML
 structure, the plugin contract, the CLI) and the frontmatter table in
-`site/docs/writing/frontmatter.md` are **generated from the moss binary**, not
+`site/docs/Write/Page settings.md` are **generated from the moss binary**, not
 hand-maintained. The single source of truth is `moss describe --json`; this
 script fills the `<!-- auto:start:NAME -->…<!-- auto:end:NAME -->` regions of
 those pages from it, so the published contract can never silently drift from the
@@ -49,7 +49,7 @@ MOSS_BIN=target/debug/moss-cli node scripts/sync-reference.mjs --write
 ## check-sc-demos.sh
 
 Pre-commit consistency check for the shortcode demo blocks under
-`site/docs/writing/shortcodes/`. See [../CONTRIBUTING-DOCS.md](../CONTRIBUTING-DOCS.md).
+`site/docs/Write/`. See [../CONTRIBUTING-DOCS.md](../CONTRIBUTING-DOCS.md).
 
 ## The docs demo (site/home/ui) — check-demo-scenes.mjs, check-docs-demo.mjs, record-scene.mjs
 

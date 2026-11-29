@@ -85,4 +85,4 @@ translationKey: hello     translationKey: hello
 
 ## 完整欄位
 
-`cascade`、`series`、`also_in`、`content_width`、`typesetting`、`sidebar` 等進階欄位，以及每個欄位的類型與預設值，見英文參考 [Frontmatter](/docs/writing/frontmatter/)。
+`cascade`、`series`、`also_in`、`content_width`、`typesetting`、`sidebar` 等進階欄位，以及每個欄位的類型與預設值，見英文參考 [Frontmatter](/docs/write/page-settings/)。

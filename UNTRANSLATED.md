@@ -6,13 +6,11 @@ convention). When a page below is translated, add the
 zh files with the matching `translationKey` and remove it from this list.
 
 ## English-only reference (generated / contract pages)
-- `site/docs/reference/css-tokens.md`
-- `site/docs/reference/components.md`
-- `site/docs/reference/html-structure.md`
+- `site/docs/reference/Theme reference.md`
 
 ## English-only authoring pages
-- `site/docs/writing/editor.md` — the built-in moss editor
-- `site/docs/writing/shortcodes/` — shortcode pages (index, buttons, fenced-divs, gallery, grid, hero)
+- `site/docs/Write/The editor.md`, its keyboard shortcuts
+- `site/docs/Write/Page blocks.md`, from "All about shortcodes" down
 
 ## Notes
 - The zh `design/` section deliberately keeps separate `css.md` + `javascript.md`

@@ -84,4 +84,4 @@ translationKey: hello     translationKey: hello
 
 ## 完整字段
 
-`cascade`、`series`、`also_in`、`content_width`、`typesetting`、`sidebar` 等进阶字段，以及每个字段的类型与默认值，见英文参考 [Frontmatter](/docs/writing/frontmatter/)。
+`cascade`、`series`、`also_in`、`content_width`、`typesetting`、`sidebar` 等进阶字段，以及每个字段的类型与默认值，见英文参考 [Frontmatter](/docs/write/page-settings/)。

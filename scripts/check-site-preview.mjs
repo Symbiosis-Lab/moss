@@ -34,9 +34,16 @@ async function read(url, expected) {
   }
 }
 for (const route of routes) {
-  const url = new URL(route, base);
-  const html = await read(url, /text\/html/i);
+  let url = new URL(route, base);
+  let html = await read(url, /text\/html/i);
   if (html === null) continue;
+  // A moved page leaves a refresh stub at its old address; the page it names is what a visitor gets.
+  const moved = html.match(/<meta http-equiv="refresh" content="0; url=([^"]+)"/i)?.[1];
+  if (moved) {
+    url = new URL(moved.replaceAll('&amp;', '&'), url);
+    html = await read(url, /text\/html/i);
+    if (html === null) continue;
+  }
   if (/Directory listing for/i.test(html)) failures.push({ url: String(url), problem: 'Serving a directory listing instead of the site' });
   const isLanding = html.includes('id="intro"');
   if (landingRoutes.has(route) && !isLanding) failures.push({ url: String(url), problem: 'Custom landing homepage is missing' });

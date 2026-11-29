@@ -1,8 +1,8 @@
 ---
-title: CLI
+title: Command line
 uid: 4def1236
-weight: 10
-description: Command-line interface for testing and automation.
+weight: 27
+description: "Every moss command."
 translationKey: docs-extend-cli
 ---
 
