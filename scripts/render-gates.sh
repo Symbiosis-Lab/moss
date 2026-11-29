@@ -107,6 +107,7 @@ GATES_BUILD=(
   header-scroll
   folded-callouts
   embed-height
+  search-link
   header-over-ink
   header-over-band
   edge-clamp
