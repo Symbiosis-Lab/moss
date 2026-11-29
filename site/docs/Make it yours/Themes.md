@@ -5,21 +5,11 @@ uid: bb01030e
 weight: 24
 description: "Style a site with CSS and JavaScript, in its own folder."
 translationKey: docs-design
+builds_on: ["[[How moss works]]", "[[Page blocks]]"]
+goes_on_to: ["[[Theme reference]]", "[[When moss changes]]"]
 ---
 
-Start with moss’s default theme when you want to publish quickly. Choose this guide when the site needs its own colors, typography, spacing, component treatment, or small browser interactions.
-
-Put a `style.css` and, when needed, a `script.js` in `.moss/theme/`. moss loads them automatically for the site. CSS changes are the usual path; JavaScript is appropriate for behavior the page itself needs, and it runs in the published site.
-
-The theme files are site-local and remain ordinary files in the project. There is no separate theme build step. Preview the site after each change so the light and dark states, responsive layout, and generated components stay usable.
-
-For the selector and variable contracts, component names, dark-mode rules, and script context, continue to [Write a theme](/docs/make-it-yours/themes/). The [CSS tokens](/docs/reference/theme/#css-tokens) and [Components](/docs/reference/theme/#component-classes) references fill in the exact surface.
-
-How to take a site from stock to styled.
-
-## Where your files go
-
-Put your custom CSS and JavaScript here:
+moss's own look is ready the day you start. To give a site its own colours, type, spacing or small interactions, put a stylesheet in its theme folder:
 
 ```
 my-site/
@@ -31,45 +21,34 @@ my-site/
 └── ...
 ```
 
-moss serves `.moss/theme/` verbatim to `/_moss/theme/` in the built site. Both files load automatically on every page. No build step, no config entry.
+Both files load on every page, with no build step and no setting. Keep a preview open while you work, in the moss app or with `moss build . --serve --watch`: it reloads on each save, and the toggle in the header shows the dark version.
 
-## How your CSS wins
+## Your CSS wins over moss's
 
-moss loads **`.moss/theme/style.css`** into the last CSS layer (`@layer themes`). It wins over all of moss's built-in styles by layer order. No `!important` needed. No `@layer` needed.
+Write plain CSS. moss's own styles sit in cascade layers and your `style.css` is loaded after them, outside any layer, so a plain rule of yours beats moss's without `!important`. Don't add `@layer` blocks of your own either; they only make the order harder to follow.
 
-## The three styling rungs
+## Four steps, smallest first
 
-Work at the level that matches what you're changing.
+Each step reaches further than the last. Use the first one that does the job.
 
-### Token override
-
-Change a CSS custom property and every component that uses it follows:
+**Change a token.** Every component reads its colours, fonts and sizes from `--moss-*` custom properties, so one line restyles the whole site:
 
 ```css
 :root {
   --moss-color-accent: #2d5a2d;
   --moss-font-body: "Inter", -apple-system, sans-serif;
-  --moss-content-width: 72ch;
 }
 ```
 
-Use this rung for colors, fonts, spacing, and width — anything that should be consistent across the whole site.
-
-### CSS selector on semantic HTML
-
-Target moss's stable class names for component-level changes. moss emits `.moss-collection-card`, `.moss-article-listing`, `.moss-colophon`, and many others. Target them directly:
+**Style what is already there.** Headings, quotes, lists and moss's own components carry stable class names such as `.moss-colophon`. Target them directly:
 
 ```css
-.moss-collection-card {
-  border-radius: 0;
+blockquote {
+  border-inline-start: 3px solid var(--moss-color-accent);
 }
 ```
 
-The full list is in [[Theme reference#Component classes|Component classes]].
-
-### Named-class fenced div
-
-Attach a custom class to a shortcode block with `{.class}` syntax, then target the combination:
+**Name a block.** For something that appears on one page only, give a page block a class and style that:
 
 ```markdown
 :::grid 3 {.profiles}
@@ -78,18 +57,20 @@ Attach a custom class to a shortcode block with `{.class}` syntax, then target t
 ```
 
 ```css
-.profiles .moss-grid-card {
-  border-radius: 50%;
+.profiles {
+  --moss-grid-image-radius: 50%;
 }
 ```
 
-Use this rung for one-off layout variations on a single page.
+A component's own properties, like this one, are listed in [[Theme reference#Component properties]].
+
+If the same small block repeats on many pages (a year, a role, a place), it is a fact about each page: declare it as a page setting and moss draws it in place ([[Page settings]]).
+
+**Lay out a whole page differently.** For a front page that is one full-bleed picture, or a section laid out as a poster wall, scope your rules to the attributes moss sets on `<body>`: `body[data-page="home"]` on every front page, `body[data-path^="/work/"]` for everything under `/work/`, `[data-section]` for a folder with its own `color:`. [[Theme reference#Data attributes]] lists every one moss promises to keep.
 
 ## Dark mode
 
-moss sets `data-theme` on `<html>` before first paint. It reads `localStorage["moss-theme"]` and falls back to the OS `prefers-color-scheme`. One block in your stylesheet covers both the toggle and the system preference.
-
-Do not write `@media (prefers-color-scheme: dark)`. Write this instead, which applies whenever dark mode is active regardless of how the visitor arrived there:
+moss sets `data-theme="light"` or `"dark"` on `<html>` before the page paints: the visitor's own choice from the toggle, otherwise their system's setting. Write dark colours under it, and one block covers both:
 
 ```css
 :root[data-theme="dark"] {
@@ -98,9 +79,11 @@ Do not write `@media (prefers-color-scheme: dark)`. Write this instead, which ap
 }
 ```
 
-## Quiet chrome
+Skip `@media (prefers-color-scheme: dark)`: it ignores the toggle.
 
-`--moss-color-ui-accent` controls nav links, buttons, and site controls. It defaults to `var(--moss-color-accent)`, tying navigation color to your content accent. To make the chrome recede while content links keep the accent, set it to a neutral:
+## Quieter navigation
+
+Navigation links, buttons and other site controls use `--moss-color-ui-accent`, which follows `--moss-color-accent` unless you set it. To let the controls recede while links in the text keep the accent:
 
 ```css
 :root {
@@ -110,7 +93,7 @@ Do not write `@media (prefers-color-scheme: dark)`. Write this instead, which ap
 
 ## Link colour
 
-Links in a page's text rest in the text colour, underlined, and turn to the accent when the pointer is over them or they have focus. `--moss-color-accent` colours the hover and focus, not the resting link. To accent the resting links, set `--moss-link-color`; set `--moss-link-hover-color` too, or the hover and focus colour stays `--moss-color-accent` and a link already in that colour shows no change:
+Links in a page's text rest in the text colour, underlined, and take the accent on hover and focus. To show them in the accent all the time, set both the resting and the hover colour, or the hover shows no change:
 
 ```css
 :root {
@@ -119,11 +102,34 @@ Links in a page's text rest in the text colour, underlined, and turn to the acce
 }
 ```
 
-## Scrollbars
+## Fonts and other files
 
-moss leaves scrollbar visibility and appearance to the browser and the reader’s operating system, including on vertical pages and nested scroll rows. Scrollbars work independently of link previews and other optional scripts.
+Put fonts, textures and pictures beside `style.css` and refer to them by relative name:
 
-To keep a vertical reading surface free of a page bar, put this override in your theme. It preserves sideways column navigation and leaves nested scrollbars native:
+```css
+@font-face {
+  font-family: "My Font";
+  src: url("fonts/my-font.woff2") format("woff2");
+}
+```
+
+moss publishes the theme folder at `/_moss/theme/`, with fonts and pictures under names that change when the file does, so browsers can cache them and still see your edits. Keep a font's licence file beside it.
+
+## Scripts
+
+`script.js` runs on every page of the published site. Before it runs, moss sets `window.mossTheme.base` to the theme folder's address, so a script finds its own files with:
+
+```js
+const url = new URL("figure-data.json", mossTheme.base);
+```
+
+To split a script into modules, add `script.mjs`: it loads as a module, and every other `.js` or `.mjs` file in the theme folder can be imported from it by relative name (`import { draw } from "./figures.js"`). An edit to one file changes only that file's address, so a visitor never gets a stale copy.
+
+A page should still read without JavaScript; use scripts for what the page itself needs.
+
+## Pages on a vertical layout
+
+On a page set in vertical type, moss leaves the scrollbar to the browser. To hide the page's own bar while keeping sideways reading:
 
 ```css
 body[data-typesetting="vertical"] {
@@ -134,42 +140,16 @@ body[data-typesetting="vertical"]::-webkit-scrollbar {
 }
 ```
 
-## Self-hosted fonts
-
-Drop `.woff2` files in `.moss/theme/fonts/` and reference them from `style.css`:
-
-```css
-@font-face {
-  font-family: "MyFont";
-  src: url("fonts/myfont.woff2") format("woff2");
-}
-```
-
-For JavaScript, moss sets `window.mossTheme.base` to the `/_moss/theme/` URL before `script.js` runs. Resolve assets against it:
-
-```javascript
-const url = new URL("asset.woff2", mossTheme.base);
-```
-
-Every `.js` and `.mjs` file in `.moss/theme/` is served from a content-hashed address through an import map in `<head>`, and `script.mjs` also loads as an ES module. So `import { drawFigure } from "./figures.js"` works from `script.mjs`, `import("./figures.js")` works from `script.js`, and an edit to `figures.js` is never served stale. Each script file is published twice, plain and hashed; other files in the theme folder stay unhashed.
-
 ## Copy a look from another site
 
-A site's look is more than its stylesheet. Copying another site's `style.css` into yours brings its colours and fonts, but the layout also comes from three other places, so copy those too:
+A site's look comes from more than its stylesheet. To bring one over, copy:
 
-- The whole `.moss/theme/` folder, not just `style.css`: its `script.js`, and its `fonts/` folder with the fonts' licence files.
-- The display settings in `.moss/config.toml`, such as `header` under `[site]`, which decides whether the header leads with the site name or with a row of links ([[Folders and pages#Navigation and footer]]).
-- Frontmatter on particular pages. The home page's `home: true` and `children: false` decide whether it shows only its own text or also lists every page; a section page's `nav: true` and `weight:` put it in the header nav, in order ([[Page settings#Every field|Frontmatter]]).
+- the whole `.moss/theme/` folder: `style.css`, any scripts, and `fonts/` with the licence files;
+- the display settings in `.moss/config.toml`, such as `header` under `[site]`, which decides whether the header leads with the site name or with a row of links ([[Configuration]]);
+- the page settings its pages rely on, such as which sections sit in the header ([[Page settings]]).
 
-A stylesheet can also expect a page's text to have a particular shape. A rule written for `body[data-page="home"] h1 + p` styles a home page whose text is a heading followed by one paragraph, and does nothing to any other. Read the selectors before you copy.
+Then read the selectors: a rule written for `body[data-page="home"] h1 + p` expects a front page that opens with a heading and one paragraph, and does nothing to any other.
 
-Each of moss's starter sites lists what makes up its look, step by step, in its `.moss/STARTER.md`.
+## Exact names
 
-## Where to find every token and class
-
-For the full set:
-
-- [[Theme reference#CSS tokens|CSS tokens]] — every `--moss-*` custom property, grouped by category
-- [[Theme reference#Component classes|Component classes]] — every `.moss-*` class name moss emits
-- [[Theme reference#HTML structure|HTML structure]] — the DOM skeleton and data attributes
-- Run `moss describe --json` for the live values of your installed moss
+The [[Theme reference]] lists every token, class, attribute and slot. `moss describe --json` prints the same lists from the moss you have installed, and `moss describe --css <selector>` prints moss's own rules for one selector, which is the quickest way to see what you are overriding.

@@ -1,10 +1,15 @@
 ---
 title: Command line
+url: cli
 uid: 4def1236
 weight: 27
-description: "Every moss command."
+description: "Every `moss` command."
 translationKey: docs-extend-cli
+builds_on: ["[[How moss works]]"]
+goes_on_to: ["[[Configuration]]"]
 ---
+
+Everything the moss app does, `moss` does in a terminal, and an agent or a script can run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
 
 ## Commands
 
@@ -42,35 +47,14 @@ translationKey: docs-extend-cli
 | `comments` | `list [<folder>] [--json] \| hide [<folder>] <id>... [--source <name>] [--json] \| unhide [<folder>] <id>... [--source <name>] [--json] \| adopt-key [<folder>] <pubkey> [--json]` | Review and hide a site's comments. `list` prints every comment, newest first: id, source, the page it is on (address and title once a build has run, otherwise the page uid), author, time, the first 60 characters of its text, and whether it is hidden; it needs no build. `hide` takes one or more ids from `list` and removes those comments, and the replies under them, from the site at the next publish; `unhide` reverses it. Nothing is erased and nothing is sent anywhere: a hide is a signed event in `.moss/data/social/moderation.jsonl`, signed with the site's own key in `.moss/identity`, which moss never creates for this (no key, no hide). A call validates every id first, so an unknown id changes nothing; an id that exists under two sources needs `--source <name>`; an already-hidden comment is left alone. Nothing reviews new comments before they go live, so list them before publishing and hide the spam. `--json` prints rows, or `{"changed": [...], "unchanged": [...]}` for hide and unhide, and failures as `{"error": ...}`. A hide keeps applying when the folder gets a new key: the key it replaced is remembered in `.moss/identity/previous-keys.jsonl`. When that file was lost with the key, `list` names the earlier key and `adopt-key <pubkey>` trusts it again; it refuses a key that signed nothing here or signed for another site. With no folder, this command operates on the site containing the current directory. |
 <!-- auto:end:cli -->
 
-## CI and automation
+## Builds in CI
 
-moss works headless:
+A build without plugins needs no network and no account:
 
-```bash
-moss build /path/to/folder --no-plugins
+```sh
+moss build . --no-plugins --strict --json
 ```
 
-The build output is a self-contained static site in the folder `moss build <folder> --json` names as `output` — standard HTML, CSS, and JS that can be deployed anywhere. A page marked `draft: true` is built there too, so the preview can show it; `moss deploy` leaves it out, but a folder you upload by hand includes it, so delete the draft pages first (`moss list` shows which they are).
+`--strict` fails when the build reports a problem. `--json` ends with one line whose `output` is the folder holding the built site: plain HTML, CSS and JavaScript that any static host can serve. A page marked `draft: true` is built there too, so the preview can show it; `moss deploy` leaves drafts out, but a folder you upload yourself includes them, so delete them first (`moss list` shows which they are).
 
-## Import
-
-`moss import <url> [folder] [-r]` converts a live page to markdown. Only `http` and `https` URLs are supported. Images land in `assets/imported/`. Pass `-r` to crawl the same domain and path prefix, capped at 200 pages.
-
-Import extracts content and discards the original CSS. Recreate the look in `.moss/theme/style.css`.
-
-## Development
-
-For contributors working on moss itself:
-
-```bash
-# Start dev server with hot reload
-npm run dev
-
-# Preview a folder via CLI (routes to running dev instance)
-npm run moss -- preview ~/Sites/my-blog
-
-# Switch folders without restarting
-npm run moss -- preview ~/Sites/other-folder
-```
-
-The single-instance plugin routes CLI commands to the running dev instance, so you can switch folders without recompilation.
+To bring an existing site into a folder with `moss import`, see [[Bringing a site in]].

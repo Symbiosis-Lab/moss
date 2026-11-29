@@ -37,7 +37,7 @@ moss import https://studio.example/ my-site --export studio.WordPress.xml
 moss import ghost-export.zip my-journal
 ```
 
-`--recursive` follows the site's links under that address, up to 200 pages, plus any its sitemap lists. Every option is in [[cli|Command line]].
+`--recursive` follows the site's links under that address, up to 200 pages, plus any its sitemap lists. Every option is in [[Command line]].
 
 ## From Matters
 

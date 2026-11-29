@@ -32,6 +32,8 @@ const table = (headers, rows) =>
     ...rows.map((r) => "| " + r.map(cell).join(" | ") + " |"),
   ].join("\n");
 
+const REF = "docs/reference/";
+
 // describe → { region-name: { page, md } }. One region per page.
 function regionsFor(d) {
   const out = {};
@@ -45,13 +47,13 @@ function regionsFor(d) {
     }
   }
   out["css-tokens"] = {
-    page: "docs/reference/Theme reference.md",
+    page: REF + "Theme reference.md",
     md: table(["Category", "Variable", "Default", "Description"], tokenRows),
   };
 
   // Component classes — [Class, Kind, Description]
   out["components"] = {
-    page: "docs/reference/Theme reference.md",
+    page: REF + "Theme reference.md",
     md: table(
       ["Class", "Kind", "Description"],
       (d.components ?? []).map((c) => [code(`.${c.class}`), c.kind || "", c.description || ""]),
@@ -60,7 +62,7 @@ function regionsFor(d) {
 
   // CLI commands — [Command, Arguments, Description]
   out["cli"] = {
-    page: "docs/reference/cli.md",
+    page: REF + "Command line.md",
     md: table(
       ["Command", "Arguments", "Description"],
       (d.cli_commands ?? []).map((c) => [code(c.name), code(c.args), c.description || ""]),
@@ -69,7 +71,7 @@ function regionsFor(d) {
 
   // Plugin hooks — [Hook, Arity, Context, Description]
   out["hooks"] = {
-    page: "docs/reference/Plugin reference.md",
+    page: REF + "Plugin reference.md",
     md: table(
       ["Hook", "Arity", "Context", "Description"],
       (d.plugin_hooks ?? []).map((h) => [code(h.name), h.arity, code(h.context), h.description || ""]),
@@ -78,7 +80,7 @@ function regionsFor(d) {
 
   // Manifest fields — [Field, Type, Required, Description]
   out["manifest"] = {
-    page: "docs/reference/Plugin reference.md",
+    page: REF + "Plugin reference.md",
     md: table(
       ["Field", "Type", "Required", "Description"],
       (d.manifest_fields ?? []).map((f) => [code(f.name), code(f.type), f.required ? "yes" : "no", f.description || ""]),
@@ -87,11 +89,58 @@ function regionsFor(d) {
 
   // Template slots — [Slot, Position, Authorable]
   out["slots"] = {
-    page: "docs/reference/Theme reference.md",
+    page: REF + "Theme reference.md",
     md: table(
       ["Slot", "Position", "Authorable"],
       (d.slots ?? []).map((s) => [code(s.name), s.position || "", s.authorable ? "yes" : "no"]),
     ),
+  };
+
+  // Attributes moss promises on the page — [Element, Attribute, Values, Description]
+  out["scope-attributes"] = {
+    page: REF + "Theme reference.md",
+    md: table(
+      ["Element", "Attribute", "Values", "Description"],
+      (d.scope_attributes ?? []).map((a) => [code(a.selector), code(a.name), (a.values ?? []).map(code).join(", "), a.description || ""]),
+    ),
+  };
+
+  // Component-scoped custom properties — [Property, Set on, Default, Description]
+  out["custom-properties"] = {
+    page: REF + "Theme reference.md",
+    md: table(
+      ["Property", "Set on", "Default", "Description"],
+      (d.custom_properties ?? []).map((c) => [code(c.name), c.owner ? code(`.${c.owner}`) : "", c.default == null ? "" : code(c.default), c.description || ""]),
+    ),
+  };
+
+  // [site] keys — [Key, Type, Default, Description]
+  out["site-settings"] = {
+    page: REF + "Configuration.md",
+    md: table(
+      ["Key", "Type", "Default", "Description"],
+      (d.site_settings ?? []).map((s) => [code(s.name), s.type, s.default == null ? "unset" : code(s.default), s.description || ""]),
+    ),
+  };
+
+  // Other tables describe documents: a heading, the description, an example line and the rules.
+  out["config-tables"] = {
+    page: REF + "Configuration.md",
+    md: (d.config_tables ?? [])
+      .map((t) =>
+        [
+          `### \`[${t.name}]\``,
+          "",
+          t.description,
+          "",
+          "```toml",
+          `[${t.name.replace("<key>", "authors")}]`,
+          t.entry,
+          "```",
+          ...((t.rules ?? []).length ? ["", ...t.rules.map((r) => `- ${r}`)] : []),
+        ].join("\n"),
+      )
+      .join("\n\n"),
   };
 
   return out;
@@ -100,7 +149,8 @@ function regionsFor(d) {
 function replaceRegion(text, name, body) {
   const re = new RegExp(`(<!-- auto:start:${name} -->)[\\s\\S]*?(<!-- auto:end:${name} -->)`);
   if (!re.test(text)) return { text, found: false };
-  return { text: text.replace(re, `$1\n${body}\n$2`), found: true };
+  // A function, not a string: a `$` in the body (`$$` in a description) must stay literal.
+  return { text: text.replace(re, (_, start, end) => `${start}\n${body}\n${end}`), found: true };
 }
 
 function main() {
@@ -131,7 +181,8 @@ function main() {
   }
 
   console.error(`\n${mode}: ${stale} stale region(s), ${missing} unwired/missing region(s)`);
-  if (mode === "check" && stale > 0) {
+  // A missing page or marker fails too: a renamed page would otherwise pass unchecked.
+  if (mode === "check" && (stale > 0 || missing > 0)) {
     console.error("Reference docs are out of date. Run: node scripts/sync-reference.mjs --write");
     process.exit(1);
   }

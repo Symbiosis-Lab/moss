@@ -5,151 +5,96 @@ uid: 1bcf1f9b
 weight: 25
 description: "Add what moss doesn't do, including a new provider for a service."
 translationKey: docs-extend
+builds_on: ["[[How moss works]]"]
+goes_on_to: ["[[Plugin reference]]", "[[Configuration]]"]
 ---
 
-Use a plugin when the site needs behavior that content, Markdown, and a theme cannot provide: process data, add generated page content, publish through another service, or syndicate work elsewhere. If you only need a different look, use [Design & themes](/docs/make-it-yours/themes/) instead.
+A plugin adds what pages, settings and a theme can't: bring in posts from another service, publish to your own hosting, send each post to a network moss doesn't know yet. For a different look, a theme is enough ([[Themes]]).
 
-Plugins run as part of the build and publish pipeline. They can change what moss reads, contribute to generated pages, connect a deployment target, or send published work to another platform. A plugin may request privileged host capabilities, which moss presents for explicit approval.
+A plugin is a folder in `.moss/plugins/` with a manifest and a script. moss finds it there and calls the functions it names at the right moment of each build.
 
-Start from an existing registry plugin when one matches the job. Write your own when you need a service or transformation that is specific to your site, and test it against a copy of the folder before publishing.
+## A plugin in two files
 
-The detailed [Write a plugin](/docs/make-it-yours/plugins/) guide covers the bundle and manifest contract. The [Hooks](/docs/reference/plugin/#hooks), [Slots](/docs/reference/theme/#slots), [Manifest](/docs/reference/plugin/#manifest), and [CLI](/docs/reference/cli/) references define the exact interfaces.
-
-A plugin is a JavaScript bundle you drop into `.moss/plugins/<name>/`. moss finds it automatically, reads its manifest, and calls the hooks it declares at the right stage of every build.
-
-## Minimal working plugin
-
-Start with this layout inside your project:
-
-```
-.moss/plugins/my-plugin/
-├── manifest.json
-├── main.bundle.js
-└── icon.svg
-```
-
-A `manifest.json` registering one hook:
+`.moss/plugins/hello/manifest.json`:
 
 ```json
 {
-  "name": "my-plugin",
+  "name": "hello",
   "version": "1.0.0",
-  "description": "Does one thing well",
-  "author": "Your Name",
+  "description": "Says hello before each build",
   "entry": "main.bundle.js",
-  "capabilities": ["enhance"],
-  "global_name": "MyPlugin"
+  "capabilities": ["process"],
+  "global_name": "HelloPlugin"
 }
 ```
 
-A `main.bundle.js` that exports the hook as a property on the global object named in `global_name`:
+`.moss/plugins/hello/main.bundle.js`:
 
 ```js
-window.MyPlugin = {
-  async enhance(ctx) {
-    return {
-      slots: {
-        "after-article": "<p>Added by my-plugin.</p>"
-      }
-    };
+var HelloPlugin = {
+  async process(ctx) {
+    console.log("Hello from " + ctx.project_info.folder_name);
+    return { success: true };
   }
 };
 ```
 
-That is a complete plugin. Copy it into `.moss/plugins/my-plugin/`, build, and it runs.
+Build with `moss build . --allow-plugins` and the output shows `[plugin hello] process done`. A plugin that came with a folder runs only once you allow it: with `--allow-plugins` on the command line, or by trusting the folder in the moss app. Without that, the build says the plugin is off and why.
 
-## How the pipeline works
+## What a plugin can hook into
 
-When moss compiles a site, it runs through five stages in order:
+| Hook | When it runs | For |
+|---|---|---|
+| `process` | before each build | fetching outside data, preparing files |
+| `deploy` | on publish | publishing to your own hosting; one plugin per site |
+| `publish_copy`, `update_copy`, `find_copy` | after a post is live | sending a copy of each post to another network |
+| `login` | when the person presses Sign in | signing in to the network a channel posts to |
+| `listing` | while a folder's list of pages is drawn | a listing style of the plugin's own |
 
-```
-process → generate → enhance → deploy → syndicate
-```
+`capabilities` in the manifest turns on `process` and `deploy`; a channel's copy hooks and `login` come with `contributes.channel`, and `listing` with `contributes.listing_styles`. moss calls each by its name on the object `global_name` names. Each gets a context and answers whether it worked. [[Plugin reference#Hooks]] has every context and answer.
 
-A plugin attaches to one or more stages by listing capability names in `capabilities`. moss calls the matching method on your global object at the right moment, passes a typed context object, and reads the return value.
+## Write it in TypeScript
 
-**process** runs before HTML generation. Use it to fetch external data or transform source files. Multiple plugins can have this capability.
-
-**generate** builds source content into HTML. Only one plugin can have this capability; it replaces moss's built-in generator. Use it to plug in Hugo, Astro, or another SSG backend.
-
-**enhance** injects content into named template slots after HTML is generated. Multiple plugins can have this capability. Use it for comments, analytics, newsletter forms, or any per-page injection.
-
-**deploy** pushes the compiled site to a hosting platform. Only one plugin can have this capability. Use it for GitHub Pages, Netlify, or custom hosting.
-
-**syndicate** distributes published content to external platforms (POSSE). Multiple plugins can have this capability. Use it for cross-posting to Matters.town, Substack, or social media.
-
-An enhance plugin injects into named template slots. See [[Theme reference#Slots]] for the full list, their positions, and the `EnhanceResult` shape.
-
-## Building the bundle
-
-moss loads `main.bundle.js` as a script tag. Bundle with esbuild as an IIFE so the global object lands on `window`:
-
-```sh
-esbuild src/main.ts \
-  --bundle \
-  --format=iife \
-  --global-name=MyPlugin \
-  --outfile=main.bundle.js
-```
-
-The output file goes directly into `.moss/plugins/my-plugin/`. `global_name` in the manifest must match the `--global-name` flag.
-
-## SDK
-
-Install `@symbiosis-lab/moss-api` for TypeScript types and utilities.
+The SDK has the types and the functions a hook needs: reading and writing files in the folder, fetching from the web, a secret store, progress messages.
 
 ```sh
 npm install @symbiosis-lab/moss-api
 ```
 
-It exports typed context interfaces (`ProcessContext`, `DeployContext`), the `HookResult` return type, and utilities like `reportProgress`, `reportError`, and `openBrowser`. Every context, utility, and type is documented in the [full API reference](https://github.com/Symbiosis-Lab/moss-api/tree/main/docs/api), generated from the source.
+Bundle to one file, so the global object is defined when moss runs it:
 
-For Rust contributors working on moss itself, the core types are published as `moss-core` on [docs.rs](https://docs.rs/moss-core).
-
-## Privileged capabilities
-
-Most of the SDK is available to every plugin. A few capabilities can reach outside the sandbox in ways the reader cannot undo, so moss refuses them unless your manifest asks for them by name:
-
-```json
-{
-  "requires": ["execute_binary"]
-}
+```sh
+esbuild src/main.ts --bundle --format=iife --global-name=MyPlugin --outfile=main.bundle.js
 ```
 
-One is gated today:
+`--global-name` matches `global_name` in the manifest. Plugins run in a JavaScript engine inside moss, not in a browser or Node, so an npm package that needs the DOM or Node's built-ins won't load; [[Plugin reference#Where plugins run]] says what is there.
 
-- `execute_binary` — running a native program. The GitHub plugin uses it to run `git`.
+## Running programs
 
-If a plugin calls it without declaring it, the call fails with an explanatory error rather than running. Declaring nothing is the safe default, and an undeclared call is never granted by accident. Note that using your own keys (below) is **not** gated — it costs the user nothing, so it needs no declaration.
+Most plugins need nothing outside the sandbox. One that runs a program on the computer, as a git deploy runs `git`, names each program in its manifest as `"requires": ["execute_binary:git"]`; a call to any other program fails ([[Plugin reference#Permissions]]).
 
-## Your keys
+## Your own keys
 
-Your plugin can have its own keys — for signing an IPNS record, a Nostr event, anything a protocol needs. moss holds the key bytes and signs on request; **your plugin never receives them.** This is the arrangement a hardware wallet or a browser's non-extractable key uses: the key stays usable and stays yours, but a compromised build of your plugin cannot walk off with it.
+A plugin can have its own signing keys, for an IPNS record, a Nostr event or anything a protocol signs. moss keeps the key and signs on request; the plugin never receives the private bytes, so a broken or compromised build of it can't take the key away.
 
 ```ts
 import { getKey, signWithKey } from "@symbiosis-lab/moss-api";
 
-// Get (or create, the first time) your key. Idempotent.
-const key = await getKey("ipns", "ed25519");   // key.publicKey is yours to use
-
-// Sign bytes you built. The signature is the algorithm's standard form.
-const signature = await signWithKey("ipns", myRecordBytes);
+const key = await getKey("ipns", "ed25519");           // created the first time
+const signature = await signWithKey("ipns", recordBytes);
 ```
 
-Three things worth knowing:
+- The keys belong to your plugin: two plugins that both ask for `"ipns"` get two different keys, and `listKeys()` lists only yours.
+- They need no permission, since using them costs the person nothing.
+- moss signs exactly the bytes you pass. Any framing the protocol wants, such as an IPNS record's signature prefix, you add first.
+- Two algorithms: `ed25519`, the right default for most protocols, and `secp256k1-schnorr` for Nostr.
 
-- **The keys are yours, automatically.** You don't pass a plugin id, and you can't reach another plugin's key — two plugins that both call `getKey("ipns")` get two different keys. `listKeys()` lists only yours.
-- **No permission needed.** Creating and using your own key spends nothing of the user's or another plugin's, so there's nothing to declare in your manifest.
-- **You own the protocol.** moss signs exactly the bytes you give it. Any framing — an IPNS record's `ipns-signature:` prefix, a Nostr event id — you build before signing.
-
-Two algorithms: `ed25519` (IPNS's key type, and the right default for most protocols) and `secp256k1-schnorr` (Nostr-family).
-
-Why moss holds the bytes instead of handing them to you: a key is the durable identity behind a name you publish — an IPNS name *is* its public key and can't be rotated. Left in your plugin's folder it would be committed to the user's repo and pushed. moss keeps it out of git and lets the user back it up, while you keep full use of it. Worth telling your users that a site's identity lives in `.moss/`, which is worth backing up.
+A key like this is often a name's identity (an IPNS name is its public key and can't be changed), so moss keeps it out of the folder and out of git. Tell your users the site's identity lives in `.moss/`, and that it is worth backing up.
 
 ## A plugin with no script
 
-A plugin that only turns one kind of file into text needs no JavaScript. It declares `contributes.derivations` in its manifest: the file extensions it accepts, the names of the text pieces it returns, and a pinned binary that reads one file and prints JSON. moss runs the binary once per file, in a sandbox, and caches the answer by the file's content. The manifest reference has the fields and the stdin/stdout protocol; the author's side is [[Links and embeds#Text from a file]].
+A plugin that only turns one kind of file into text needs no JavaScript. It declares `contributes.derivations`: the file types it reads, the pieces of text it returns, and a pinned program that reads one file and prints JSON. moss runs the program once per file, in a sandbox, and keeps the answer until the file changes. Authors then embed the text like any file ([[Links and embeds]]).
 
-## Reference
+## A new provider for a service
 
-Field tables, hook context signatures, slot positions, and CLI flags are in the Reference section. Start with [[Plugin reference#Manifest]] for the full `manifest.json` field list, then [[Plugin reference#Hooks]] for context shapes and the plugin runtime lifecycle, [[Theme reference#Slots]] for slot positions, and [[cli]] for headless build and automation commands.
+Today analytics is the service that takes a plugin as its provider: set `provider` in `[services.analytics]` to the plugin's name, with the `site_id` it needs ([[Configuration]]). A plugin's own site settings go in a `[services.<plugin>]` table, declared in its manifest under `contributes.site_settings`.

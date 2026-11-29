@@ -5,13 +5,14 @@ uid: 5a6a0afc
 weight: 29
 description: "Tokens, component classes, HTML structure, slots."
 translationKey: docs-reference-theme
+builds_on: ["[[Themes]]"]
 ---
+
+Every name a theme can rely on. The tables come from `moss describe --json`, which prints the same lists from the moss you have installed, and `moss describe --css <selector>` prints moss's own rules for one selector.
 
 ## CSS tokens
 
-These are the CSS custom properties moss defines. Override any of them in `.moss/theme/style.css` — no `!important` needed.
-
-The full size scale runs `--moss-size-{2xs,xs,sm,md,lg,xl,2xl,3xl}`.
+Set any of these in `:root` in `.moss/theme/style.css`, and under `:root[data-theme="dark"]` for dark mode ([[Themes]]). The size scale runs `--moss-size-2xs` to `--moss-size-2xl`.
 
 <!-- auto:start:css-tokens -->
 | Category | Variable | Default | Description |
@@ -108,11 +109,159 @@ The full size scale runs `--moss-size-{2xs,xs,sm,md,lg,xl,2xl,3xl}`.
 | typography | `--moss-vertical-font-size` | `clamp(1rem, 1.9svh, 1.4rem)` | Body font size under vertical typesetting (data-typesetting="vertical"), read by crates/moss-build/src/assets/css/site/vertical.css. Scales with viewport height rather than width so the 38em column measure keeps the same share of the page on a short and a tall screen. The site-tunable knob for vertical type size; column placement (golden-section head margin) is a separate, non-tunable moss default. |
 <!-- auto:end:css-tokens -->
 
-Run `moss describe --json` for the live token list of your installed moss.
+## Component properties
+
+Finer settings for one component, such as a card's cover shape. Set them on the component's class, or on a wider scope to change every one inside it.
+
+<!-- auto:start:custom-properties -->
+| Property | Set on | Default | Description |
+|---|---|---|---|
+| `--moss-subscribe-status-size` | `.moss-subscribe-form` | `0.95rem` | Font size of a subscribe form's status message; the success circle takes the same size, and a line height as tall as the message's, so the two read as one line. Set it on the form, together with the form's line height. |
+| `--moss-field-edge` | `.moss-input` | `var(--moss-border-strong)` | Colour of an underline text field's edge. moss sets it to --moss-focus-ring while the field has focus; a stylesheet that draws its own underline reads it with var(--moss-field-edge, <resting colour>) to join in the focus treatment. |
+| `--moss-country-land` | `.moss-country-map` | `#e3dfd6 (dark: #22262a)` | Fill of land with no value, and of disputed land, on a country map. |
+| `--moss-country-fill-low` | `.moss-country-map` | `#b85c22 (dark: #a2602f)` | Colour of the lowest level of a country map; level i of n is mixed between this and --moss-country-fill-high in OKLCH. The defaults run light to dark on the light theme and dark to light on the dark one, each step 3:1 against the land colour; keep that if you change either end. |
+| `--moss-country-fill-high` | `.moss-country-map` | `#2b0e07 (dark: #fff6e8)` | Colour of the highest level on a country map; see --moss-country-fill-low. |
+| `--moss-country-graticule` | `.moss-country-map` | `#d2cdc2 (dark: #33383d)` | The faint 30-degree grid drawn under a country map. |
+| `--moss-country-chosen` | `.moss-country-map` | `#1c1a17 (dark: #f4f1ea)` | Outline of the country a reader has chosen on a country map. |
+| `--moss-country-fill-1` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 1 (counting from the lowest) on a country map. |
+| `--moss-country-fill-2` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 2 (counting from the lowest) on a country map. |
+| `--moss-country-fill-3` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 3 (counting from the lowest) on a country map. |
+| `--moss-country-fill-4` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 4 (counting from the lowest) on a country map. |
+| `--moss-country-fill-5` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 5 (counting from the lowest) on a country map. |
+| `--moss-country-fill-6` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 6 (counting from the lowest) on a country map. |
+| `--moss-country-fill-7` | `.moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 7 (counting from the lowest) on a country map. |
+| `--moss-title-size` | `.moss-article-title` | `an article's title: --moss-read-title (40px); a folder's title: 2rem, and no more than that on a phone` | Font size of a page's title and a folder's title, at every width: set it once (a length, or `clamp()`) and the defaults no longer apply. Without it a folder's title is 2rem from 48rem up and follows the reading size below that, capped at 2rem so a phone's title is never larger than a desktop's. |
+| `--moss-hero-max-height` | `.moss-hero` | `70vb` | Cap on hero media block size on desktop (height horizontally, width under vertical typesetting). `none` removes the crop entirely rather than raising it — the image renders at its own intrinsic size instead of a taller band; to make the band taller, give this a longer length (e.g. `120vb`) instead. Note the wrapper has its own cap — `.moss-hero { max-block-size: min(80vb, 800px) }` reads the same property, so setting it once lifts both. It is also the minimum height of a `mobile=overlay` hero on a phone, so `100svh` makes that hero fill the first screen. A hero's `max-height=` option sets it on that hero. On a closing picture it is the whole height of the picture's box from 48rem, in place of the picture's own shape, and the build measures the words' ink over the part of the picture that capped box shows; a value a theme sets itself is honoured by the stylesheet but not measured. On a phone it is a closing picture's minimum height instead (with `fade=top` and no cap, 38rem); the box still grows to hold the words. |
+| `--moss-hero-content-width` | `.moss-hero-content` | `auto` | Width of the words block over a hero's picture, measured as its border box (the block's padding is inside it), from tablet width up (a phone stacks or full-widths it). Unset, the block is as wide as its text, so a title over a wide poster can shrink to its longest word; give it a length or a percentage of the hero (e.g. `29%`, `24rem`) to use the poster's clear area. It also replaces the block's default cap of `max(600px, 35%)`, so a wider value is not clamped. On a closing picture this sets the block's width; a title's own measure belongs on the heading, as `max-inline-size` in `ch` on the closing heading, which moss reads. The build measures the words' ink over this width when it is set in `:root`, `.moss-hero` or `.moss-hero-content` as a length or a percentage. |
+| `--moss-hero-progress` | `.moss-hero-indicator-segment` | `0` | How far the playing clip of a sequence hero has played, 0 to 1. Set by the script on each indicator segment from the video's time; the segment's bar fills by that fraction. Read-only for a theme: restyle the bar, do not set this. |
+| `--moss-hero-object-position` | `.moss-hero` | `top` | Crop anchor for hero media, which is `object-fit: cover`. The default anchors the top, which suits landscapes; use `center` for portraits and faces. A hero image's own display words (`focus:X%,Y%`, `top`, `bottom left`, ...) after its pipe set the crop for that image instead. |
+| `--moss-hero-tone-color` | `.moss-hero` | `#2c2825` | Text colour over a pale ('light'-toned) hero image, in both overlaid layouts (desktop, and mobile in `data-mobile="overlay"`). Deliberately not `var(--moss-color-text)`: that token is `#2c2825` in light mode but `#d4cbba` in dark, while the photograph underneath does not repaint with the colour scheme, so the token's dark-mode value would put pale text back on the same pale image. Set this to tune the exact shade; it stays fixed across both colour schemes. |
+| `--moss-hero-title-size` | `.moss-hero-content` | `2.5rem (1.75rem under 64rem, 1.4rem on a phone overlay)` | Font size of a hero's lead heading, at every width: set it once (a length, or `clamp()` of px, rem and vw) and the stepped defaults no longer apply. A closing picture's ink measurement reads it when it is declared in `:root`, so the words can stay in ink with no panel. |
+| `--moss-hero-link-size` | `.moss-hero-content` | `1em` | Font size of the link button in a hero's words (the closing picture's call to action). Read by the ink measurement when declared in `:root`. |
+| `--moss-hero-link-padding` | `.moss-hero-content` | `0.5em 1.2em` | Padding of the link button in a hero's words, block then inline, in `em` of the link's own size. Read by the ink measurement when declared in `:root` as one or two `em` values; any other form leaves the words their panel. |
+| `--moss-hero-words-gap` | `.moss-hero-content` | `var(--moss-space-sm)` | The space between a hero's heading and its text, and between its text and its row of links. One value sets both. A heading followed straight by the links is two gaps from them: the heading's and the link's. Read by the ink measurement when it is a positive px, rem or vw length in `:root`. |
+| `--moss-hero-credit-size` | `.moss-hero-credit` | `0.75rem` | Font size of a closing picture's credit (`caption=`), on a 1.45 line. Read by the ink measurement when it is a positive px, rem or vw length in `:root`, so the credit's area and the contrast it needs follow the size. |
+| `--moss-hero-panel-bg` | `.moss-hero-content` | `rgba(20, 16, 12, 0.82)` | Backing panel behind overlay text in both overlaid hero layouts (desktop, and mobile under `mobile=overlay`), so the text stays legible wherever a drawn line, lettering or a face in the photo falls under it. moss does not set this itself: it publishes a per-render panel colour as `--item-hero-panel-bg`, tinted from the image's own scan-cached dominant colour (`color_extract::panel_background`) and engineered so the panel's WCAG contrast against the overlay text holds even in the worst case of its own translucency — composited over pure black or pure white, which bounds every actual pixel underneath. This token, when a theme sets it (on `:root` or `.moss-hero`), takes precedence over that computed colour. The flat default here only applies when neither exists (no media manifest). A pale ('light'-toned) hero reads this against a different literal fallback, `rgba(250, 248, 244, 0.82)` — same property, the other side of the dark/light text split `--moss-hero-tone-color` makes. |
+| `--moss-hero-panel-feather` | `.moss-hero-content` | `2.5rem` | How far the overlay panel's edge fades into the picture, outside the words' box, on the sides that face the picture (the picture's own edges clip the rest). The words stay on the solid panel, so the fade costs no contrast. `0px` gives the panel a hard edge (a bare `0` is not a length in the calculation). The fade copies the panel's background, so a theme that clears the panel (`background: none` on `.moss-hero-content`) gets no fade either. |
+| `--moss-hero-credit-font` | `.moss-hero-credit` | `var(--moss-font-body)` | The face of a closing picture's credit (`caption=`). It defaults to moss's UI face, `--moss-font-body`; set it to `var(--moss-font-mono)`, or any font stack, to give the credit a face of its own. The build does not see the face: it takes a letter as 0.6 em wide, a monospace face's width, when it works out how many lines the credit sets and so where its ink is measured, which can only make that area larger. |
+| `--moss-credit-end` | `.moss-hero-closing` | `0px` | Where a closing picture's credit box ends, measured from the picture's inline end: the end of the page's text column less the credit's 0.5rem of padding, so the credit's text is right-aligned to the column's end. Set by moss on the closing picture from `--moss-words-inset`; read-only for a theme (`--moss-hero-credit-font` restyles the credit). |
+| `--moss-contents-faint` | `.moss-contents-ruler` | `var(--moss-color-text-secondary)` | The colour the open contents list's names fade to, far from the pointer. The list's script sets it on the list when it opens, as the mix of the text colour toward the colour under the list (the page, or a band) that just reaches 4.6:1 against the fade behind the names over a black picture and over a white one, so a name never falls below AA. Until then, and where the text colour itself does not reach 4.6:1 there, the names fade to `--moss-color-text-secondary`. Written by the script, not a theme hook: set `--moss-color-text` and the background instead. |
+| `--moss-hero-mobile-band` | `.moss-hero` | `min(45vb, 320px)` | Under `mobile=overlay`, the height of image reserved above the text panel on a narrow viewport. Without a floor here the panel could grow tall enough (a heading plus a long paragraph and a link) to cover the whole hero, leaving no picture at all — a photo the words sit on, not one they erase. Raise it for a subject that needs more room to read, or lower it toward `0px` for a short caption where the default reserve would look like wasted space. |
+| `--moss-header-scroll-duration` | `.body > header` | `0.2s` | How long the header takes to slide out of view and back under `[site].header_scroll = "hide"`. Not applied under reduced motion, where the header stays. |
+| `--moss-header-scroll-ease` | `.body > header` | `ease-out` | The easing of that slide, any CSS timing function. |
+| `--moss-header-height` | `.html` | `4.5rem until measured` | The header's height in px, written by the site runtime on a site with `[site].header_scroll` set; the root's `scroll-padding-top` is this plus a small gap, so a heading reached by a link is not left under the sticky header. Not a theme hook. |
+| `--moss-callout-fold-duration` | `.details.callout` | `0.4s` | How long a folded callout's answer takes to open or close. Browsers without animated `<details>` content, and readers who ask for reduced motion, get no motion at all. |
+| `--moss-callout-fold-ease` | `.details.callout` | `cubic-bezier(0.19, 1, 0.22, 1)` | The easing of that motion, any CSS timing function: an expo ease-out by default. |
+| `--moss-nav-island-display` | `.moss-nav-island` | `block` | Forces the floating nav island off from CSS, media queries included — the page then behaves as it did before this feature shipped: the masthead scrolls away and nothing replaces it. Not the main switch: the island is opt-in and ships off, so `[site].floating_nav = true` (the Settings → Services toggle) is what turns it on in the first place, and this property is for a theme that wants it off at some widths and not others. Appearance is otherwise tuned through the island's contract-registered classes; its measure already tracks `--moss-nav-width`/`--moss-content-width`, so widening the nav widens the island with it. |
+| `--moss-controls-display` | `.nav-icons` | `flex` | `none` takes away the controls (search, language links, theme toggle) that stand loose at the top of a `chrome: none` page or a site with no header, and the room the title's first line keeps for them: `body[data-chrome="none"] { --moss-controls-display: none; }`. Hiding `.nav-icons` itself leaves that room empty. |
+| `--moss-sidenote-reserve` | `.body` | `0px` | Width of the right-hand gutter reserved for margin sidenotes. It is the note column's measure, not how far the page moves: core derives `--moss-sidenote-inset` from it in site.css and pads <body> by that, so the page gives up only the width the window is short of fitting the gutter — nothing at all from about 1316px up, where a centred column already has margin enough — and every centred block moves half of what it gives up. The sidenotes stylesheet (shipped only on sites with footnotes) sets the reserve at wide viewports to a measured clamp, on every page except the front page, full-width pages and sidebar pages — those keep the bottom-sheet presentation at any width. A theme can override the clamp to widen or narrow the note column, and the shift follows it; setting it on a site without footnotes reserves a gutter nothing fills. |
+| `--moss-eyebrow-separator` | `..moss-eyebrow` | `" · "` | The text drawn between the fields of the eyebrow line above a page title, as a CSS string. The markup puts only a space between fields, which this string's own spaces absorb, so give it spaces on both sides: `" / "` for a slash, or `" "` for a plain space. |
+| `--moss-field-group-separator` | `..moss-field-group` | `" · "` | The text drawn between the parts of a declared field group, as a CSS string. The markup puts one space between the parts, which this string's own spaces absorb, so give it spaces on both sides, as for `--moss-eyebrow-separator`. A part with no value is not in the markup, so it takes its separator with it. |
+| `--moss-hint-x` | `.[data-tooltip]` | `0px` | Horizontal offset of a hover hint's pill from its host's start edge. Written per-element at runtime by theme.js (hint-place.ts), which measures the pill on hover/focus entry and clamps it into the viewport so a hint can never crop at a screen edge. Not a theme hook: a hand-set value is overwritten on the next hover. |
+| `--moss-hint-max-w` | `.[data-tooltip]` | `calc(100vw - 24px)` | Widest a hover hint's pill may get before it wraps. Written per-element at runtime by theme.js (hint-place.ts) alongside `--moss-hint-x`, because the CSS fallback's `100vw` counts the scrollbar gutter as usable space and no CSS length can subtract it. Not a theme hook: a hand-set value is overwritten on the next hover. |
+| `--moss-grid-ratio` | `.moss-grid` | `repeat(N, minmax(0, 1fr))` | Track widths for a `:::grid`, as a `grid-template-columns` value. moss sets it on the element when the author writes a ratio (`:::grid 2 1:2` → `minmax(0, 1fr) minmax(0, 2fr)`: one part for the first column, two for the second); the fallback is the even split for whatever `data-columns` says, and a ratio-less grid with no `data-columns` falls back to `initial`. It is a property rather than an inline `grid-template-columns` on purpose: an inline declaration beats every stylesheet rule, so a theme rule could never override it if it arrived inline. A theme setting this custom property by hand overrides the author's ratio at every width, same as any other cascade value. |
+| `--moss-gallery-row-height` | `.moss-gallery` | `16rem` | Height of each row in a `:::gallery rows` (the justified layout). Every photo in a row is scaled to this height, so the row's widths fill the container and each photo keeps its proportions. Set it on the gallery or on an ancestor; a narrow screen (600px and under) overrides it with 9rem so a row holds about two photos. |
+| `--moss-gallery-gap` | `.moss-gallery` | `6px` | Space between photos in a `:::gallery rows` block, on both the row and the column axis. The grid layout keeps its own gap; this only applies to the justified rows. |
+| `--moss-grid-scroll-peek` | `.moss-grid` | `2.5rem` | Exact width of the next card's visible slice at the edge of a scrolling row (`:::grid N {scroll}`) — how much of it shows, not an approximation. moss solves the row's `grid-auto-columns` so `data-columns` cards fit fully and precisely this much of the next one peeks past the edge. Raise it for a more insistent hint, lower it toward `0` to hide the cue. |
+| `--moss-container-padding-narrow` | `.:root` | `1.5rem` | The page's side gutter below 48rem, a phone. `--moss-container-padding` (`2rem`) is the gutter from 48rem up; below it moss uses this value instead. Set this, on `:root`, to change the phone gutter alone (`1rem` for 16px) without touching the desktop gutter. Setting `--moss-container-padding` itself still changes the gutter at every width. |
+| `--moss-font-section` | `.article` | `var(--moss-font-body)` | Face of the section headings in a page's text (`#`, `##`, `###` in the body). They use the body face; `--moss-font-heading` sets the page's title, a folder's title and a card's title. Set this to give the section headings a face of their own, for example `var(--moss-font-heading)` for serif sections. |
+| `--moss-collage-gap` | `.moss-grid` | `6px` | Gap between the tiles of a collage (`:::grid {collage}`), the same in both directions at every width. |
+| `--moss-collage-lead` | `.moss-grid` | `6fr (4fr for an upright lead)` | Width of a collage's lead column on a wide screen, against six `1fr` columns for the other tiles. Unset, it is `6fr`, half the collage, or `4fr` when the lead cell is `data-upright` (a picture taller than wide). Setting it fixes the width whatever the lead holds. |
+| `--moss-collage-row` | `.moss-grid` | `216px (160px at 8 or 9 tiles, 180px under 1024px, 300px at 3 or 4)` | Least height of each collage row on a wide screen. A row is never shorter; it grows only when a quote or other text in it needs more room, never for a picture, whose media is absolutely placed. |
+| `--moss-collage-span` | `.moss-grid-card` | `set by the build` | How many of the six columns right of the lead a collage tile takes on a wide screen, written by the build into the tile's `style`. Read-only for a theme: a row's spans sum to six. |
+| `--moss-grid-parts` | `.moss-grid-card` | `1` | How many tracks each card of a `:::grid {rows=equal}` spans: the most children (picture, title, text, list, a fenced `{.class}` block, …) any card in the grid has once it is rendered, written by the build into the grid's `style`. A raw-HTML or fenced wrapper around a whole card counts as one. Read-only for a theme. |
+| `--moss-grid-part-gap` | `.moss-grid-card` | `10px` | The space between the parts of one card in a `:::grid {rows=equal}`. It is also the grid's row gap there, so a theme's own `gap` on such a grid does not set it (the part gap wins, `!important`): set `--moss-grid-card-gap` for the space between cards. |
+| `--moss-grid-card-gap` | `.moss-grid-card` | `the grid's usual row gap` | The space between the rows of cards in a `:::grid {rows=equal}`, written as a top margin on every card below the first row. Needed because the grid's own row gap is the gap between a card's parts there (`--moss-grid-part-gap`). A value below the part gap is raised to the part gap. |
+| `--moss-collage-span-sm` | `.moss-grid-card` | `set by the build` | How many of six columns a collage tile takes on a phone, written by the build into the tile's `style`: 6 for a quote or other text, which takes a full row at its own height; 2 for a picture (square), and 3 (4:3) or 6 (3:2) for the pictures of a short last row. Read-only for a theme. |
+| `--moss-link-color` | `.article` | `var(--moss-color-text)` | Colour of a link in a page's text (`article a`, not a button). Links rest in the text colour and are underlined; set this to accent them, for example `--moss-link-color: var(--moss-color-accent)`. |
+| `--moss-link-hover-color` | `.article` | `var(--moss-color-accent)` | Colour of a link in a page's text under the pointer or with focus. In the dark theme the default is `--moss-color-accent-hover`. A theme that accents its resting links sets this to a different colour, for example `var(--moss-color-accent-hover)`, so a hover or focus still shows. |
+| `--moss-font-body-han` | `.:root` | `-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Moss PingFang SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'WenQuanYi Micro Hei', sans-serif` | The Han-first body stack, which `--moss-font-body` takes on a Chinese, Japanese or Korean page; on a `zh-Hant` page its Traditional faces come first. Set on every page's root, so a theme font for those pages stands in front of it: `html:is([lang\|="zh"], [lang\|="ja"], [lang\|="ko"]) { --moss-font-body: 'Your Face', var(--moss-font-body-han); }`. |
+| `--moss-font-heading-han` | `.:root` | `'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSongti', 'NSimSun', 'SimSun', 'Source Serif 4', 'Source Serif Pro', 'Times New Roman', Times, serif` | The Han-first heading stack, which `--moss-font-heading` takes on a Chinese, Japanese or Korean page; on a `zh-Hant` page its Traditional faces come first. Set on every page's root, so a theme font for those pages stands in front of it, as with `--moss-font-body-han`. |
+| `--moss-font-cjk` | `.moss-quote` | `var(--moss-font-heading-han)` | Face of a collage quote tile whose words are Chinese or Japanese (`data-script="cjk"`, written by the build), set at 17px to 21px with wide tracking. The default is the Han heading stack, on a page in any language, whose serifs follow the page's Traditional or Simplified setting. `--moss-font-quote`, when set, wins. |
+| `--moss-font-quote` | `.moss-quote` | `var(--moss-font-body)` | Face of a quote cell's words (`figure.moss-quote`). Unset, the body face, whose stack already carries the CJK faces, so a quote in Chinese needs no markup. |
+| `--moss-grid-image-ratio` | `.moss-grid-card` | `1 / 1` | Aspect ratio of images inside a `:::grid`. Set to the source art's own ratio when the image is a designed artifact whose edges carry meaning (a poster, a titled tile) rather than a photograph. |
+| `--moss-grid-image-radius` | `.moss-grid-card` | `8px` | Corner radius of grid images. `50%` makes circular portraits; `0` suits art that has its own designed corners. |
+| `--moss-grid-image-fit` | `.moss-grid-card` | `cover` | `object-fit` for grid images. `contain` letterboxes onto the surface colour instead of cropping — the right choice for typographic work, where a crop costs words rather than scenery. |
+| `--moss-share-card-bg` | `.:root` | `#faf8f5` | Ground of the card moss draws for a link preview when a page has no picture of its own. Read by the build, not by a stylesheet, from the theme's `:root`; any opaque colour. Set it when the card should not be moss's paper, for example a dark site's night. |
+| `--moss-share-card-ink` | `.:root` | `#1a1816` | Title colour of the link-preview card. Read by the build from the theme's `:root`. |
+| `--moss-share-card-muted` | `.:root` | `the ink at 65%` | Site-name colour of the link-preview card. Read by the build from the theme's `:root`. The card's face is the lead family of `--moss-font-heading` when the theme hosts it as a `.ttf` or `.otf` (a `.ttf` of the same name beside a `.woff2` counts); otherwise Inter, and the build says which file to add. |
+| `--moss-share-card-picture` | `.:root` | `none` | A picture in `.moss/theme/` (`url("card.jpg")`) filling the link-preview card's full height at its inline end, as wide as its shape at 630px, at most 540px (cropped about its middle beyond that). A horizontal title card only; a page's own picture still makes its own card. |
+| `--moss-share-card-logo` | `.:root` | `none` | A logo in `.moss/theme/` (`url("logo.svg")`, SVG or a picture) that signs the link-preview card in place of the site name: at the card's foot, at most 112px high and 480px wide (48px high on a card that frames the page's picture). A vertical card keeps the site name. |
+| `--moss-card-cover-ratio` | `.moss-card-cover` | `4 / 3` | Aspect ratio of card cover images. Same reasoning as `--moss-grid-image-ratio`, for the cards of a folder listing rather than the cells of a `:::grid`. `auto` gives each picture cover its own shape, uncropped, for a collection of pictures of different shapes; a video or iframe cover needs a ratio. `aspect-ratio` has no logical spelling, so vertical typesetting overrides this to the transposed `3 / 4` in `site/vertical.css` rather than expressing the ratio once. |
+| `--moss-card-cover-fit` | `.moss-card-cover` | `cover` | `object-fit` for card covers. `contain` for artwork whose edges carry meaning; `cover` stays right for photography. |
+| `--moss-card-pictures-ratio` | `.moss-card-pictures` | `5 / 3` | Aspect ratio every picture in a summary row's strip (`pictures:N`) is cropped to. `--moss-card-cover-fit` applies to the strip too. |
+| `--moss-stream-media-max` | `.moss-stream-body` | `28rem` | Tallest a picture or video may be inside a `style:stream` listing, so a tall photograph cannot fill the column. |
+| `--moss-marquee-speed` | `.moss-marquee-track` | `60` | How fast a marquee strip (`motion:marquee`, `:::gallery marquee`) slides, in pixels per second, as a bare number. marquee.js divides one set's width by it to set `--moss-marquee-duration`, so a long strip and a short one move at the same pace. |
+| `--moss-marquee-duration` | `.moss-marquee-track` | `40s` | Time one loop of a marquee takes. Set by marquee.js on each strip from its width and `--moss-marquee-speed`; set `--moss-marquee-speed` instead of this. |
+| `--moss-marquee-hover` | `.moss-marquee-track` | `paused` | `animation-play-state` of a marquee under the pointer: `paused` (the default, so a reader can stop it) or `running` to keep it moving. Focus inside the strip always pauses it. |
+| `--moss-marquee-item-width` | `.moss-card-pictures` | `clamp(12rem, 28vw, 22rem)` | Width of each picture in a sliding summary-row strip; `--moss-card-pictures-ratio` sets its height. |
+| `--moss-marquee-height` | `.moss-gallery` | `14rem` | Height of the pictures in a `:::gallery marquee`; each keeps its own proportions, so its width follows. |
+| `--moss-card-pictures-gap` | `.moss-card-pictures` | `var(--moss-space-xs)` | Space between the pictures of a summary row's strip. |
+| `--moss-card-min` | `.moss-cards` | `280px` | Minimum column width in the auto-filled card grid. Lower it for denser grids of short items, raise it to force fewer, wider cards. Set it on `:root` for every grid or on a grid for that one; with none set, the grid picks a width by its sort order. |
+| `--moss-cover-color` | `.moss-card` | `var(--moss-bg, var(--moss-color-bg, #fff))` | Background behind card content when the card carries `data-cover-color`. moss does not set this itself: it publishes each card's colour from the cover image's dominant colour as `--item-cover-color` and paints with `var(--moss-cover-color, var(--item-cover-color))`, so a theme that sets `--moss-cover-color` (on `:root`, or on `.moss-card`) wins over the extracted tint — set it to `transparent` to opt out of the tint entirely. The same `--item-cover-color` is published on a `.moss-grid-card` whose cell opens with an image, where moss paints nothing, so a hand-built cell can wear the same band with `background: var(--moss-cover-color, var(--item-cover-color))`. |
+| `--moss-cover-ink` | `.moss-card` | `#fff` | Text colour on a card's tinted content band (title, and the kicker, meta and description derived from it at 75%, 70% and 85% opacity), and on the text block of a hero stacked below its image on a phone. Pairs with `--moss-cover-color`: `--moss-cover-color: transparent; --moss-cover-ink: var(--moss-color-text)` gives plain cards on the page background with readable text and no class selectors. Set it on `:root`, or on `.moss-card` for one scope. |
+| `--moss-header-bg` | `.body > header` | `transparent` | Background of the site header's band. Unset, the header has none. A page whose opening hero or full-width band says `header=over` keeps its header transparent over the photo whatever this is set to, so a theme that only sets this token never needs to know about `header=over`. Set it on `:root`, with its dark-mode pair under `:root[data-theme="dark"]`. |
+| `--moss-header-ink` | `.body > header` | `var(--moss-color-text-secondary)` | Colour of the nav links in the header, and of the site name beside them (whose own default is `var(--moss-color-text)`). Hover and the current page keep the accent colour. The opened phone menu takes it too, unless `--moss-menu-ink` is set. Under `header=over` the links take the light colour of the photo whatever this is set to. Use it with `--moss-header-bg` so the text stays readable on the band. |
+| `--moss-header-rule` | `.body > header` | `var(--moss-border-light)` | Colour of the hairline under the header's navigation. Set it to `transparent` when `--moss-header-bg` gives the header a band, since the band's own edge already divides it from the page; the hairline would otherwise draw inside the band. |
+| `--moss-menu-bg` | `..nav-links` | `var(--moss-header-bg, var(--moss-color-bg))` | Background of the opened phone menu, the full-screen sheet that replaces the nav links below 20rem (320px). It follows the header's band, so with `--moss-header-bg` set the sheet matches it and the header's own rule is the only line between them. Keep it opaque: the page behind must not show through. |
+| `--moss-menu-ink` | `..nav-links` | `var(--moss-header-ink, var(--moss-color-text))` | Colour of the links in the opened phone menu. The current page keeps the interface accent colour. Set it with `--moss-menu-bg` so the links stay readable on the sheet. |
+| `--moss-menu-link-size` | `..nav-links` | `1.875rem` | Font size of the links in the opened phone menu, set in the heading font. The links stay in one column, flush left on the page gutter, and a label too long for the width wraps. |
+| `--moss-footer-bg` | `.footer.container` | `transparent` | Background colour of the site footer's band, which runs the full page width although the footer's content stays in its column. It takes a colour, not a gradient or image. Unset, the footer has none. Set it on `:root`, with its dark-mode pair under `:root[data-theme="dark"]`. |
+| `--moss-footer-ink` | `.footer.container` | `var(--moss-color-muted)` | Colour of the text, links and headings in the footer. Hover and focus keep the accent colour; the colophon keeps its own at rest, and its mark takes this colour when reached for (and at rest on an archival copy, where the mark shows in colour). The footer's own text defaults to `var(--moss-color-muted)`, its authored links to `var(--moss-color-accent)` and its headings and generated link list to `var(--moss-color-text)`; setting this replaces all of them with one colour. Use it with `--moss-footer-bg` so the text stays readable on the band. |
+| `--moss-footer-rule` | `.footer.container` | `var(--moss-border-light)` | Colour of the hairline at the top of the footer and of any horizontal rule (`---`) inside it, which is a plain line in the footer rather than the three-dot ornament. Set it to `transparent` when `--moss-footer-bg` gives the footer a band, since the band's own edge already divides it from the page. |
+| `--moss-footer-end` | `.footer.container` | `var(--moss-space-2xl)` | The space at the very end of the page, below the footer's last content. moss's colophon (the "Published with moss" line) puts the same space above itself, and the footer keeps it when a theme hides the colophon. Set it to `0` when the footer ends on a picture that should touch the page end; the value is smaller on a phone. |
+| `--moss-bg` | `.moss-card` | `var(--moss-color-bg, #fff)` | Fallback background in the `--moss-cover-color` chain, for a scope that wants a different neutral than the site background without redefining the `--moss-color-bg` token. |
+| `--moss-sheet-away` | `.moss-footnotes-lifted` | `1` | How far the lifted footnote sheet sits from its docked position (1 = away, 0 = docked). Written per-element at runtime by sidenotes.ts as the sheet scrolls back into its slot, and removed on dismiss. Not a theme hook: a hand-set value is overwritten on the next scroll frame. |
+| `--moss-nav-toggle-size` | `.:root` | `2.25rem` | The box of the header's search, language and theme buttons (the language toggle takes its height only). On a phone a breadcrumb header holds each of its rows at this height too, so the trail and the links stay the buttons' height and moving the buttons up beside the trail shifts nothing below; a theme that resizes the buttons sets it here rather than on each button. |
+| `--moss-nav-phone` | `..nav-content` | `unset` | `1` in the header's phone band (wider than 20rem, narrower than 48rem), unset elsewhere: tells nav-split.ts it may try the tightened one-row header there. Not a theme hook. |
+| `--moss-nav-width` | `.main-nav` | `var(--moss-content-width)` | Width of the header nav's inner row. Unset (the default) the nav tracks the `<body>`-level content width, so it stays aligned with the article column through every `content_width` preset. Set it only to deliberately break that alignment. |
+| `--moss-escape` | `.[data-width]` | `100%` | Width a `data-width` block escapes to. moss sets it per keyword (`wide`, `page`, `screen`); set it directly for a width the keywords do not cover. Always clamped by `min(…, 100cqi)`, so a narrow viewport stays safe. Under vertical typesetting the tokens are inert: every band stays in the column, which is already the full measure. |
+| `--moss-success` | `.moss-input-feedback` | `#10b981` | Colour of a success message under a form field. Deliberately not a token: it is one accent moss does not want to spend a site-wide variable on. |
+| `--moss-error` | `.moss-input-feedback` | `#c85450` | Colour of an error message under a form field, and of comment-thread error states. |
+| `--moss-radius-md` | `.moss-subscribe` | `0.5rem` | Corner radius of the subscribe card. Set to `0` for a square-cornered form that matches a flat theme. |
+| `--moss-mark-paint` | `.moss-mark` | `var(--moss-mark-ink)` | What the mark's black half is painted with. Unset, it takes the ink for the ground it is on — black on paper, a held-back near-white on dark, where a solid mass at full white out-weighs the name beside it — so a surface that wants the mark inked sets nothing. Set it to quiet the mark or give it a colour of its own; the colophon sets `currentColor`, which rests the mark in the credit's own grey and takes the ink back on hover. Set `--moss-mark-drop-paint` with it: a grey mark beside a green drop is a broken mark, not a quiet one. |
+| `--moss-mark-drop-paint` | `.moss-mark` | `var(--moss-mark-drop)` | The same for the mark's green, the far-end ink the eye weighs. Unset, it takes the ground's drop colour (`#4f7031` on paper, lifted to `#a3d483` on dark). Reach for this pair rather than `opacity` whenever a surface wants the mark quieter: opacity bleaches the green to a sage grey while the black half merely fades, and the two-tone reading is the design. |
+| `--moss-mark-fade` | `.moss-mark` | `0s` | How long the mark takes to change colour. The default snaps, which is what a surface that never recolours it wants. Give it a duration where the paint changes on hover or focus, so the mark fades rather than snaps — the colophon sets 240ms, the duration its wording fades out on. |
+| `--moss-colophon-mark-ink` | `.moss-colophon-icon` | `var(--moss-footer-ink, var(--moss-mark-ink))` | The colour the colophon's mark takes for its black half when it shows in colour: reached for, and at rest on an archival copy. It is the footer's ink when the theme sets one, so the mark reads on a dark footer band, and moss's own ink otherwise. A theme sets `--moss-footer-ink`, not this. |
+| `--moss-colophon-mark-drop` | `.moss-colophon-icon` | `var(--moss-footer-ink, var(--moss-mark-drop))` | The same for the mark's green: the footer's ink when the theme sets one, the ground's drop colour otherwise. A theme sets `--moss-footer-ink`, not this. |
+| `--moss-place-marker` | `.moss-places-marker` | `#2d5a2d` | Fill colour of an explorer marker's own dot, its cluster-count badge, and a bloomed ring's legs/dots. `.moss-place-map` already sets this to `var(--moss-color-accent, #2d5a2d)` for the static map's own pins (precision_rank's marker colour); the explorer's own JS-positioned markers read the same property, so recolouring one recolours both. |
+| `--moss-place-map-ar` | `.moss-place-map` | `3 / 2` | Aspect ratio of a static place map. moss sets it on a figure drawn over a historical layer (`data-map-cut`), so the figure is cut to the part of the frame the layer covers; read-only for a theme, which sizes the map through its container instead. |
+| `--moss-place-focus` | `.moss-place-map` | `#1b4fd8` | The ring that shows around a linked dot of a static place map while it has keyboard focus; `.moss/` themes set it to keep 3:1 against their land tones. |
+| `--moss-place-marker-casing` | `.moss-places-marker` | `#ffffff` | The ring/border colour around a marker's dot and a cluster badge — set to the page background so a dense cluster of markers still reads as separate dots rather than a solid blob. |
+| `--moss-place-water` | `.moss-places-viewport` | `#dbe7ea` | First-paint background of the explorer's own pannable viewport, before the inlined world SVG's own identically-coloured water layer has loaded — never itself set independently of `.moss-place-map`'s own `--moss-place-water`, which already carries the site's light/dark values. |
+| `--moss-place-tile-opacity` | `.moss-places-tiles` | `0` | Cross-fade opacity of the explorer's regional tile layer. Written per-frame by tiles.ts's `TileLayer.render` as the camera crosses the fade band short of the world layer's own detail ceiling — 0 outside the band, where `render` also clears every tile element from the DOM, so the property and the content agree. Not a theme hook: a hand-set value is overwritten on the next camera settle. |
+| `--moss-place-world-detail` | `.moss-places-viewport` | `1` | How much of the built-in world map's detail (sea-floor and relief bands, urban areas, rivers) the explorer shows: 1 down to its clean depth, falling to 0 past it, where only the flat land and water tones remain instead of enlarged shapes the data cannot support. Written by the explorer from the camera's zoom on every settle; detail layers are unaffected. Not a theme hook: a hand-set value is overwritten. |
+| `--moss-place-land` | `.moss-places-viewport` | `#e3e6d5` | The flat land tone of the world map, which stays once its detail has faded past the clean depth. `.moss-place-map` already carries the site's light and dark values; the default here matches the light one. |
+| `--moss-place-river-scale` | `.[data-map-layer="rivers"]` | `1` | Scale applied to a river path's own baked stroke-width (`--river-w`, set once per path by raster.ts's `splitMapSvg`), so rivers keep a constant on-screen width as `applyCamera` zooms the world layer instead of thickening with it. Not a theme hook: a hand-set value is overwritten on the next camera settle. |
+| `--moss-section-color` | `.body` | `unset` | The accent colour of the section a page sits in, written by moss as an inline style on `<body>` (and on a listing card for such a page, on the card's root element) when a folder's home page declares `color:`; the nearest coloured ancestor folder wins, and an ordinary page's own `color:` replaces it for that page alone. No moss style reads it, so nothing changes until a theme does: `var(--moss-section-color, var(--moss-color-accent))`. Not set on pages outside any coloured folder, so always give `var()` a fallback. |
+| `--moss-section-text` | `.body` | `unset` | A readable text colour for the section accent: the hue of `--moss-section-color`, adjusted until it reaches 4.5:1 contrast (WCAG 2) against moss's default page background, with one value for the light theme and one for the dark, switching with `data-theme` like moss's own colour tokens. A colour that already passes is used unchanged. moss derives it at build time and writes the two variants (`--moss-section-text-light`, `--moss-section-text-dark`) beside `--moss-section-color`, on `<body>` and on a listing card for the page; the default stylesheet picks the one for the current theme. Write `color: var(--moss-section-text, var(--moss-color-text))`. The guarantee is against moss's default `--moss-color-bg`: a theme that repaints the page background checks its own contrast. Not set on pages outside any coloured folder, so always give `var()` a fallback. |
+| `--moss-section-text-light` | `.body` | `var(--moss-color-text)` | The light-theme variant of `--moss-section-text`, written by moss as an inline style on `<body>` and on a listing card, beside `--moss-section-color`, when a folder's home page declares `color:`. The default stylesheet copies the variant for the current theme into `--moss-section-text`; a theme should read `--moss-section-text` instead of this. |
+| `--moss-section-text-dark` | `.body` | `var(--moss-color-text)` | The dark-theme variant of `--moss-section-text`, written by moss as an inline style on `<body>` and on a listing card, beside `--moss-section-color`, when a folder's home page declares `color:`. The default stylesheet copies the variant for the current theme into `--moss-section-text`; a theme should read `--moss-section-text` instead of this. |
+| `--moss-sidenote-inset` | `.body` | `0px` | How far the page gives up on the right for the sidenote gutter, derived by site.css from `--moss-sidenote-reserve` and applied as `<body>` padding. The places explorer's full-width figure adds it back so the map still reaches the window's edge. Not a theme hook: set `--moss-sidenote-reserve` instead. |
+| `--moss-nav-island-edge` | `.body` | `1px` | The floating nav island bar's border width. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook. |
+| `--moss-nav-island-pad-block` | `.body` | `6px` | The floating nav island bar's padding above and below its controls. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook. |
+| `--moss-nav-island-pad-end` | `.body` | `8px` | The floating nav island bar's padding at its end edge, before its last control or the headerless controls' slot. Declared on `body`, beside `--moss-nav-island-edge`. Not a theme hook. |
+| `--moss-nav-island-control-pad` | `.body` | `12px` | The island's sections button padding, both sides together; with its 1em glyph at `--moss-size-lg` it sets the bar's height, and the headerless controls are centred on that. Not a theme hook. |
+| `--moss-nav-island-controls` | `.body` | `2.25rem` | How wide the headerless island's controls (`.nav-icons`) are in a row: the slot the bar keeps free at its end for them, and the room the page title's first line keeps for them at the top. Measured and written by the site runtime (nav-island.ts) on layout. Not a theme hook. |
+| `--moss-nav-title-line` | `.body` | `unset` | Where the centre of the page title's first line is, in px from the top of the headerless island's controls' containing block: at the top of the page the controls (`.nav-icons`) stand centred on it. Measured and written by the site runtime (nav-island.ts); unset on a page with no title, which keeps the bar's place. Not a theme hook. |
+| `--moss-nav-island-controls-guess` | `.body` | `3rem` | The room the page title's first line keeps for the headerless controls before the site runtime has measured them, or without scripting: 3rem for each control (one, two or three), more than any of them takes. Not a theme hook. |
+| `--moss-contents-inset` | `.body` | `32px` | How far the contents ruler stands from the window's left edge (its dashes start one `--moss-contents-pad` further in, where the headerless controls under the ruler start too). The lens's fade is placed from it. Not a theme hook. |
+| `--moss-contents-pad` | `.body` | `8px` | The contents ruler list's own side padding, which its hit strips reach back across. Not a theme hook. |
+| `--moss-contents-dash` | `.body` | `10px` | The length of a contents ruler dash at rest (and of a sections panel row's dash). Not a theme hook. |
+| `--moss-contents-lane` | `.body` | `unset` | The lane kept free for the contents list on a page with `contents: pictures`, from the window's left edge to a gutter before the text: `--moss-contents-inset` plus twice `--moss-contents-pad` plus `--moss-contents-row` plus `--moss-contents-gutter` (96px), set only where the window is at least 64rem wide, the pointer is fine and the page is horizontal and left-to-right, and unset everywhere else. Where it is set the page column narrows to `min(column, --moss-page-inline - 2 * lane)`, and, when the list also fits the window's height, the list is up and the floating bar stays away (the island's `data-ruler` is `on` or `lane`); the site runtime reads only whether it is set. The list's invisible hit strips end a gutter short of it. Not a theme hook. |
+| `--moss-page-inline` | `.main > *` | `100vw` | `main`'s width, as a registered length (`@property`), computed where `main`'s children set it so a block inside a nested size container reads the page's width and not its container's. Outside `main` it is 100vw. Not a theme hook. |
+| `--moss-contents-column` | `.body` | `unset` | The page column before the contents list's lane narrows it: `--moss-content-width` as `body` resolves it, copied so the children of `body` can take the smaller of it and the room the lane leaves. Set only where `--moss-contents-lane` is. Not a theme hook. |
+| `--moss-contents-veil` | `..moss-contents-ruler-veil` | `var(--moss-color-bg)` | The colour of the fade behind the open names of a `contents: pictures` list: the background colour of the block under the list's middle (a tinted band, or the page), read by the site runtime each time the list opens. Not a theme hook. |
+| `--moss-contents-gutter` | `.body` | `24px` | The clear space between the contents list's lane and the text column on a page with `contents: pictures`: part of `--moss-contents-lane`, and where the list's hit strips stop. Not a theme hook. |
+| `--moss-contents-row` | `.body` | `24px` | The height of one row of the contents ruler, at rest and in its hit strip; the title surfaces and the lens derive their sizes from it. The site runtime assumes 24px, so a theme should leave it. |
+| `--moss-contents-measure` | `..moss-contents-ruler` | `34ch` | How wide an open name of a `contents: pictures` ruler may be; a longer title is ended with an ellipsis, never wrapped. A theme may set it on `.moss-contents-ruler`. |
+| `--moss-contents-ink` | `..moss-contents-ruler-label` | `1` | How near an open row of a `contents: pictures` ruler is to the focus, from 0 to 1, written on its link: its name's ink runs from a floor that keeps every name legible at 0 to full at 1. Set by the site runtime (contents-lens.ts) while the list is open. Not a theme hook. |
+| `--moss-place-figure-top` | `.article.container > figure[data-moss-places-explorer]` | `0px` | The explorer root figure's own rendered top offset in px — the header's rendered height, a layout measurement CSS cannot take on its own. Written by map.ts's `syncFigureOffset` at mount and on resize so the figure's `block-size` can subtract it, filling the viewport below the header exactly instead of reaching a header's worth past it. Not a theme hook: a hand-set value is overwritten on the next resize. |
+<!-- auto:end:custom-properties -->
 
 ## Component classes
 
-Class names moss emits on auto-generated components. Target them directly in `.moss/theme/style.css`.
+The classes moss writes on the components it draws. Target them directly.
 
 <!-- auto:start:components -->
 | Class | Kind | Description |
@@ -373,123 +522,7 @@ Class names moss emits on auto-generated components. Target them directly in `.m
 | `.moss-recent__desc` | instance | Per-entry description slot inside `.moss-recent` (BEM child). Sourced from frontmatter `description`; empty when unset. |
 | `.moss-ambient-video` | standalone | JS-injected wrapper around a `video[data-loop]` element. Provides the positioning context for `.moss-ambient-toggle` and the `[data-paused]` state hook. Not emitted by the Rust synthesizer — ambient-video.ts creates it at init. |
 | `.moss-ambient-toggle` | instance | Chrome-free pause/play toggle button for ambient loop videos. Injected by ambient-video.ts. Keyboard-focusable; `aria-label` toggles between "Pause video" and "Play video". Visible on hover/focus of `.moss-ambient-video` and always visible when `[data-paused]`. Satisfies WCAG 2.2.2 Level A (Pause, Stop, Hide). |
-| `.moss-math` | standalone | A LaTeX equation. In P1 the element holds the author's own markdown source — `---
-title: Theme reference
-url: theme
-uid: 5a6a0afc
-weight: 29
-description: "Tokens, component classes, HTML structure, slots."
-translationKey: docs-reference-theme
----
-
-## CSS tokens
-
-These are the CSS custom properties moss defines. Override any of them in `.moss/theme/style.css` — no `!important` needed.
-
-The full size scale runs `--moss-size-{2xs,xs,sm,md,lg,xl,2xl,3xl}`.
-
-<!-- auto:start:css-tokens -->
-| Category | Variable | Default | Description |
-|---|---|---|---|
-| chart | `--moss-chart-1` | `#046bd0` | Chart series 1 (blue) |
-| chart | `--moss-chart-2` | `#c24100` | Chart series 2 (rust) |
-| chart | `--moss-chart-3` | `#007c59` | Chart series 3 (teal) |
-| chart | `--moss-chart-4` | `#d81428` | Chart series 4 (red) |
-| chart | `--moss-chart-5` | `#824ae4` | Chart series 5 (violet) |
-| chart | `--moss-chart-6` | `#8f6504` | Chart series 6 (ochre) |
-| chart | `--moss-chart-7` | `#ca1d87` | Chart series 7 (magenta) |
-| chart | `--moss-chart-8` | `#257d04` | Chart series 8 (green) |
-| code | `--moss-code-accent-primary` | `#2d5a2d` | Code accent primary — moss green, systems/primary languages. Dark: pinned to #6a9a5a (was color-mix(accent 80%, white)) — since --moss-color-accent now carries its own lightened dark value, re-deriving here would double-lighten the syntax green; pinning keeps code colors stable. |
-| code | `--moss-code-accent-quaternary` | `#6b5b4f` | Code accent quaternary — deeper brown, config/data |
-| code | `--moss-code-accent-secondary` | `#5d5853` | Code accent secondary — warm gray, web languages |
-| code | `--moss-code-accent-tertiary` | `#74706c` | Code accent tertiary — muted brown, scripting |
-| code | `--moss-code-background` | `#f8f6f3` | Code block background |
-| code | `--moss-code-border` | `#e0ddd6` | Code block border |
-| color | `--moss-border-light` | `#e6e2db` | Light border color |
-| color | `--moss-border-medium` | `#d1cdc4` | Medium border color |
-| color | `--moss-border-strong` | `#8e8b85` | Border for elements whose boundary IS the control — the .moss-input underline. Meets WCAG 1.4.11 non-text contrast (3:1) against the page. Decorative hairlines stay on border-light/medium, which are exempt. |
-| color | `--moss-color-accent` | `#2d5a2d` | Links, highlights, accent elements. Dark: lightened forest green (#6a9a5a ≈ 5.3:1 on --moss-color-bg #1c1914) — the raw #2d5a2d is only ~2.2:1 in dark, failing WCAG AA as text/border/icon. #6a9a5a matches the green the codebase already derives for accent-hover/code in dark. |
-| color | `--moss-color-accent-hover` | `color-mix(in oklch, var(--moss-color-accent) 85%, black)` | Accent color on hover — auto-derived from --moss-color-accent. Light: darkens accent by mixing 85% accent + 15% black (hover = press-down cue). Dark: lightens accent by mixing 80% accent + 20% white (hover = surface lift). Override only if the mix produces a wrong result for a custom palette. |
-| color | `--moss-color-accent-quiet` | `rgba(45, 90, 45, 0.28)` | Quiet accent for ambient indicators (hairlines, tree-row left-borders). ~28% opacity of moss-color-accent. Consumed by the breadcrumb and preview hairlines (the ambient renderer). Ambient only — never a focus indicator: it composites too close to the page to satisfy 1.4.11. Use moss-color-ui-accent for focus. |
-| color | `--moss-color-bg` | `#faf8f5` | Page background |
-| color | `--moss-color-highlight` | `#fbe98a` | Background of ==highlighted== text (the mark element). The page text colour on it reaches 4.5:1 in both schemes. |
-| color | `--moss-color-muted` | `#716d69` | Secondary/muted text. Light value meets 4.5:1 on bg, surface and code backgrounds (WCAG 1.4.3) — it is body text at 14px in ~32 places, not decoration. |
-| color | `--moss-color-surface` | `#f4f1ec` | Card and surface background |
-| color | `--moss-color-text` | `#2c2825` | Primary text |
-| color | `--moss-color-text-secondary` | `#5d5853` | Secondary text color — darker than --moss-color-muted, used for readable secondary content (nav links, dates, excerpts). Renamed from --moss-text-secondary in v1.3. |
-| color | `--moss-color-ui-accent` | `var(--moss-color-accent)` | Accent for navigation, buttons, and site controls (chrome). Defaults to the content accent; set to a neutral (e.g. var(--moss-color-text)) for quiet chrome. |
-| color | `--moss-focus-ring` | `var(--moss-color-ui-accent)` | Colour a focused text field draws on its own edge (an underline or a border, doubled to 2px), the one focus treatment of every text field moss ships. Defaults to the UI accent; keep at least 3:1 against the page. |
-| elevation | `--moss-edge-light` | `rgba(255, 255, 255, 0.45)` | The hairline highlight on the edge that faces the light. Nearly invisible on paper; on the dark ground it is what lifts a surface, since the shadow alone cannot. |
-| elevation | `--moss-elevation-1` | `inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), calc(var(--moss-light-x) * -6.8px) calc(var(--moss-light-y) * -6.8px) 4.8px 0.8px color-mix(in srgb, var(--moss-shadow-color) calc(32% * var(--moss-shadow-strength)), transparent)` | A resting control on its parent: pills, toggle thumbs, close buttons, a hovered card. The lit edge plus Ambient's sheet cast at elevation 1: 6.8px along the light, 4.8px blur, 32% × strength. |
-| elevation | `--moss-elevation-2` | `inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), calc(var(--moss-light-x) * -13.6px) calc(var(--moss-light-y) * -13.6px) 9.6px 0.8px color-mix(in srgb, var(--moss-shadow-color) calc(24% * var(--moss-shadow-strength)), transparent)` | Floating chrome over the shell or page: tooltips, menus, popovers, toasts, the nav island. Elevation 2: 13.6px along the light, 9.6px blur, 24% × strength. |
-| elevation | `--moss-elevation-3` | `inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-edge-light), calc(var(--moss-light-x) * -20.4px) calc(var(--moss-light-y) * -20.4px) 14.4px 0.8px color-mix(in srgb, var(--moss-shadow-color) calc(16% * var(--moss-shadow-strength)), transparent)` | A layer over everything, usually with a backdrop: modal, command palette. Elevation 3: 20.4px along the light, 14.4px blur, 16% × strength. |
-| elevation | `--moss-light-x` | `0` | Where the light comes from, horizontally: -1 is the left edge, 1 the right, 0 straight above. Shadows fall the other way. |
-| elevation | `--moss-light-y` | `-0.5` | Where the light comes from, vertically: -1 is above, 1 below. moss is lit from directly above, like paper under a lamp. |
-| elevation | `--moss-shadow-color` | `#2b2117` | The colour of every shadow before opacity. Warm near-black on paper, because a black shadow on a warm ground is the wrong colour; black on the dark ground. |
-| elevation | `--moss-shadow-strength` | `0.5` | Multiplier on every shadow opacity. A dark ground needs a much stronger shadow to read at all. |
-| layout | `--moss-container-padding` | `2rem` | Container side padding from 48rem up. Below 48rem a phone takes --moss-container-padding-narrow (default 1.5rem), so a site sets that one to change the phone gutter alone. |
-| layout | `--moss-content-width` | `calc(42 * var(--moss-reading-size))` | Maximum content width. Font-stable: a multiple of --moss-reading-size (a length), NOT a ch value, so text, inline images, and figures resolve to the same column at any element font-size (a ch measure drifts per-element and desyncs text from figures when a theme changes the prose font). 42 ≈ the prior 67ch for the default font; tracks the scale-* presets via --moss-reading-size. |
-| layout | `--moss-content-width-sidebar` | `calc(39 * var(--moss-reading-size))` | Content width when sidebar is active. Font-stable multiple of --moss-reading-size (≈ prior 62ch); see moss-content-width. |
-| layout | `--moss-sidebar-width` | `clamp(200px, 22vw, 320px)` | Width of the side rail beside a page, on a wide screen (below 64rem the rail stacks at full width) |
-| layout | `--moss-site-max-width` | `1200px` | Maximum overall site width, including the side gutter (--moss-container-padding) on each side: the text is 2 gutters narrower |
-| layout | `--moss-width-wide` | `min(calc(56 * var(--moss-reading-size)), var(--moss-site-max-width))` | Width of a data-width="wide" content band. Font-stable multiple of --moss-reading-size like moss-content-width; the min() clamp is load-bearing — the reader font-scale control scales --moss-reading-size (scale-xlarge = 1.25x), and without the clamp a wide band at xlarge overruns --moss-site-max-width and stops aligning with the nav. data-width="page" reuses --moss-site-max-width directly (it must stay identical to the .container width or the band stops aligning with nav/footer); there is deliberately no second token for it. |
-| spacing | `--moss-space-2xl` | `4rem` | Double extra large (64px) |
-| spacing | `--moss-space-lg` | `2rem` | Large (32px) |
-| spacing | `--moss-space-md` | `1.5rem` | Medium (24px) |
-| spacing | `--moss-space-sm` | `1rem` | Small (16px) |
-| spacing | `--moss-space-xl` | `3rem` | Extra large (48px) |
-| spacing | `--moss-space-xs` | `0.5rem` | Extra small (8px) |
-| syntax | `--moss-hl-addition-bg` | `rgba(74, 106, 42, 0.1)` | Diff addition background. |
-| syntax | `--moss-hl-attr` | `#5a6a4a` | Syntax: attribute |
-| syntax | `--moss-hl-builtin` | `#2d5a2d` | Syntax: builtin |
-| syntax | `--moss-hl-comment` | `#787064` | Syntax: comment. Both values meet 4.5:1 on the code background — a comment is text a reader is expected to read, so it is not exempt as decoration. |
-| syntax | `--moss-hl-deletion` | `#8a4a3a` | Syntax: deletion |
-| syntax | `--moss-hl-deletion-bg` | `rgba(138, 74, 58, 0.1)` | Diff deletion background. |
-| syntax | `--moss-hl-function` | `#3a5a6a` | Syntax: function |
-| syntax | `--moss-hl-keyword` | `#7a5834` | Syntax: keyword (also used for tags — intentionally shared) |
-| syntax | `--moss-hl-meta` | `#7c6e5f` | Syntax: meta |
-| syntax | `--moss-hl-number` | `#6b5b8a` | Syntax: number |
-| syntax | `--moss-hl-operator` | `#5d5853` | Syntax: operator |
-| syntax | `--moss-hl-string` | `#4a6a2a` | Syntax: string |
-| syntax | `--moss-hl-tag` | `#7a5834` | Syntax: tag (same value as moss-hl-keyword — intentionally shared) |
-| syntax | `--moss-hl-type` | `#8a5a3a` | Syntax: type |
-| typography | `--moss-font-body` | `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', 'Moss PingFang SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'WenQuanYi Micro Hei', sans-serif` | Body text font stack. Latin faces lead (each platform's interface sans), then the Chinese faces for any Han character, since fallback is per glyph. A Chinese, Japanese or Korean page swaps in a stack with the Han faces first (site.css, the `html:is([lang\|="zh"], [lang\|="ja"], [lang\|="ko"])` block), so Latin inside Chinese text keeps matching PingFang. 'Moss PingFang SC' is the weight-pinned PingFang @font-face defined in site.css (see the PingFang weight pin comment there). |
-| typography | `--moss-font-heading` | `'Source Serif 4', 'Source Serif Pro', Charter, 'Bitstream Charter', 'Sitka Text', Cambria, Georgia, 'Noto Serif', 'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSongti', 'SimSun', serif` | Heading font stack for a page's title, a folder's title and a card's title; the section headings in a page's text use the body face, and `--moss-font-section` changes that. Serif by default for editorial weight. On a page in a Latin-script language the Latin serifs lead (Source Serif where installed, then Charter, Sitka, Cambria and Georgia, which desktop systems ship) and the Han faces follow for any Han character. A Chinese, Japanese or Korean page swaps in a stack with the Han faces first (site.css), because fallback is per glyph: with Latin serifs in front, a mixed Chinese heading would draw its Latin from one file and its Han from another. Han-first on an English page fails the same way in reverse: every English title is drawn in a Song face's Latin. |
-| typography | `--moss-font-heading-weight` | `480` | Weight for EVERY heading — the h1-h6 rule in site.css and article section headings alike. Article subheads used to pin 500 of their own, which made this token an authority over some headings and not others; on the CJK sans the two values are one face anyway (the PingFang pin resolves 400-449 to Regular, so 480 and 500 both land on Medium). |
-| typography | `--moss-font-mono` | `ui-monospace, 'Cascadia Code', 'SF Mono', SFMono-Regular, 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace` | Monospace stack for code |
-| typography | `--moss-font-weight-body` | `400` | Body font weight: 400 on a page in a Latin-script language. A Chinese, Japanese or Korean page sets 320 (site.css): the PingFang pin resolves it to Regular for Han, and the system sans draws the Latin in that text a little lighter to match. The system sans is variable, so on a Latin page 320 renders lighter than Regular. Renamed from --moss-font-weight in v1.3. |
-| typography | `--moss-font-weight-strong` | `480` | Weight of bold text (`strong`, `b`), a comment's author and a callout's title. 480 is a medium on the variable system sans and on the pinned PingFang faces. A family the theme hosts with no face from 401 to 500 would draw it in Regular, so the build sets this to that family's lightest face above 500 unless the theme sets it. |
-| typography | `--moss-read-caption` | `calc(var(--moss-reading-size) * 0.722)` | Figure caption — 13px at the default reading size. See --moss-read-title for what the ratio is measured against. |
-| typography | `--moss-read-h1` | `calc(var(--moss-reading-size) * 1.667)` | Article `#` section heading — 30px at the default reading size. |
-| typography | `--moss-read-h2` | `calc(var(--moss-reading-size) * 1.333)` | Article `##` section heading — 24px at the default reading size. |
-| typography | `--moss-read-h3` | `calc(var(--moss-reading-size) * 1.125)` | Article `###` section heading — 19px at the default reading size. Deliberately close to body: at this depth the level is carried by weight and the space above it, not by competing on size. |
-| typography | `--moss-read-h4` | `calc(var(--moss-reading-size) * 1.028)` | Article `####` section heading — 18.5px at the default reading size. |
-| typography | `--moss-read-h5` | `calc(var(--moss-reading-size) * 0.889)` | Article `#####` section heading — 16px at the default reading size. |
-| typography | `--moss-read-h6` | `calc(var(--moss-reading-size) * 0.778)` | Article `######` section heading — 14px at the default reading size. |
-| typography | `--moss-read-leading` | `1.75` | Body line-height, unitless. The Latin default; html[lang^="zh"] overrides it to 1.8 (CJK needs looser leading — see that rule in site.css) rather than setting line-height on body directly, so --moss-read-line (below) picks up the bump for both scripts from one place. |
-| typography | `--moss-read-line` | `calc(var(--moss-reading-size) * var(--moss-read-leading))` | One line of body text — the unit of prose vertical spacing (article paragraph/heading/figure margins), the way --moss-reading-size is the unit of prose type size. Before this token, --moss-space-* rem chrome geometry did that job: fixed while body text ran 16px-24px across the four reader font-scale steps, so the paragraph gap shrank from 0.78 line to 0.56 line as the reader enlarged text, and the gap above a `##` tied the figure gap instead of standing apart from it. |
-| typography | `--moss-read-title` | `calc(var(--moss-reading-size) * 2.222)` | Article / folder masthead — 40px at the default reading size. Every prose size is a ratio of --moss-reading-size, so the reader's font-scale control and the CJK size bump move the whole ladder together instead of sliding body copy past fixed headings. A theme retunes prose by overriding these ratios; --moss-size-* stays fixed because it is chrome geometry (the nav island reserves against --moss-size-lg). |
-| typography | `--moss-reading-script-scale` | `1` | Per-script multiplier folded into --moss-reading-size. site.css sets 1.06 for html[lang^="zh"]: CJK ideographs fill the em square, so they need ~+1px over Latin at the same nominal size. It lives on the reading size rather than on `body { font-size }` so headings and captions get the same bump. |
-| typography | `--moss-reading-size` | `calc(var(--moss-reading-size-base) * var(--moss-reading-script-scale) * var(--moss-reading-step))` | Effective reading text size, and the base of the whole prose scale (--moss-read-*): --moss-reading-size-base times the per-script multiplier times the reader's font-scale step (--moss-reading-step). |
-| typography | `--moss-reading-size-base` | `1.125rem` | Body / reading text size before the per-script multiplier and the reader font-scale step. Prose headings and captions are ratios of the result (--moss-read-*), so they follow this token; --moss-size-* is chrome and does not. |
-| typography | `--moss-reading-step` | `1` | The reader's font-scale control, as a bare multiplier — the one variable site.css's `html.scale-*` classes write (0.89/1.12/1.25). Folded into --moss-reading-size below rather than left for each `html.scale-*` rule to re-derive the whole formula, so a second base (vertical typesetting's own body text, sized from --moss-vertical-font-size instead of --moss-reading-size-base) can multiply by this same token and pick up the control too, instead of the control silently doing nothing there. |
-| typography | `--moss-size-2xl` | `1.625rem` | 26px |
-| typography | `--moss-size-2xs` | `0.75rem` | 12px — metadata, captions, chip labels |
-| typography | `--moss-size-lg` | `1.25rem` | 20px |
-| typography | `--moss-size-md` | `1.125rem` | 18px. Chrome geometry, deliberately a fixed rem: it used to alias --moss-reading-size-base, which made it the one --moss-size-* that moved with the reading scale, so a non-prose h4 shrank on mobile while every sibling token held. Prose reads --moss-read-* instead. |
-| typography | `--moss-size-sm` | `1rem` | 16px |
-| typography | `--moss-size-xl` | `1.375rem` | 22px |
-| typography | `--moss-size-xs` | `0.875rem` | 14px |
-| typography | `--moss-vertical-font-size` | `clamp(1rem, 1.9svh, 1.4rem)` | Body font size under vertical typesetting (data-typesetting="vertical"), read by crates/moss-build/src/assets/css/site/vertical.css. Scales with viewport height rather than width so the 38em column measure keeps the same share of the page on a short and a tall screen. The site-tunable knob for vertical type size; column placement (golden-section head margin) is a separate, non-tunable moss default. |
-<!-- auto:end:css-tokens -->
-
-Run `moss describe --json` for the live token list of your installed moss.
-
-## Component classes
-
-Class names moss emits on auto-generated components. Target them directly in `.moss/theme/style.css`.
-
- / `$` delimiters included — HTML-escaped: an honest fallback that never shows a blank where an equation was written, and never deletes the delimiters of prose that merely looked like math. Requires `[site].math` (default on). |
+| `.moss-math` | standalone | A LaTeX equation. In P1 the element holds the author's own markdown source — `$` / `$$` delimiters included — HTML-escaped: an honest fallback that never shows a blank where an equation was written, and never deletes the delimiters of prose that merely looked like math. Requires `[site].math` (default on). |
 | `.moss-math-scroll` | container | Horizontal-scroll container the build path wraps around typeset display math (`svg.moss-math[data-moss-math="display"]`). On a narrow viewport a wide equation scrolls inside this box at its natural size rather than shrinking to unreadability or pushing the page into horizontal overflow. Emitted only by P2's typeset path; the P1 `<code>` fallback is never wrapped. A display SVG left unwrapped still cannot overflow the page — it falls back to scaling down via `max-width: 100%`. |
 | `.moss-diagram` | standalone | A diagram drawn from a fenced `mermaid` block when the site is built, so the page carries the SVG and no script. The drawing takes its colours and fonts from `--pele-*` custom properties set from the site's tokens, so it follows the theme and dark mode. Each SVG shrinks to its column but never below the scale that keeps its smallest text at 11px; past that the figure scrolls, which is why it is focusable. |
 | `.moss-diagram-wide` | instance | The diagram's natural layout. Hidden under 640px when the figure has a narrow layout. |
@@ -663,69 +696,69 @@ Class names moss emits on auto-generated components. Target them directly in `.m
 
 ## HTML structure
 
-Every page moss builds shares this DOM layout, mirroring the `shell.html`, `article-content.html`, and `page-content.html` templates inside moss.
+Every page shares this frame:
 
-<!-- auto:start:html-dom -->
 ```html
-<html data-theme="light">
-  <body>
-    <nav class="main-nav">
-      <div class="nav-content">...</div>
-    </nav>
-    <main class="container">
-      <article>
-        <h1 class="article-title">...</h1>
-        <div class="article-meta">
-          <time class="article-date">...</time>
-        </div>
-        <!-- page content -->
+<html lang="en" data-theme="light">
+  <body data-path="/posts/a/">
+    <header>
+      <nav class="main-nav container">
+        <div class="nav-content">...</div>
+      </nav>
+    </header>
+    <main id="main-content">
+      <article class="container">
+        <h1 class="moss-article-title">...</h1>
+        <div class="date-line">...</div>
+        <!-- the page's text -->
       </article>
     </main>
     <footer class="container">
-      ...
+      <!-- footer.md -->
       <div class="moss-colophon">...</div>
     </footer>
   </body>
 </html>
 ```
 
-#### Key selectors
+The `<footer>` appears when the site has a footer; without one, `.moss-colophon` follows `</main>`. Style the navigation as you like, but leave its children in place: moss's scripts work on them. Anything inside `article` is yours to change from `script.js`.
 
-| Selector | What it is |
-|----------|------------|
-| `.main-nav` | Top navigation bar |
-| `.container` | Main content wrapper |
-| `article` | Page content area |
-| `.article-title` | Page heading |
-| `.article-meta` | Date and metadata |
-| `.moss-colophon` | The moss credit, the last child of the footer (after `</main>` on a page with no footer) |
-<!-- auto:end -->
+## Data attributes
 
-Content inside `article` and `.moss-colophon` is safe to modify from `script.js`. The navigation structure is managed by moss — add styles, but do not remove or reorder its children.
+The attributes moss promises to set, for scoping a rule to one page, one section or one kind of content.
 
-#### Data attributes
+<!-- auto:start:scope-attributes -->
+| Element | Attribute | Values | Description |
+|---|---|---|---|
+| `body` | `data-page` | `home` | Present as `home` on the front page of EVERY language the site publishes, not just the site-default locale's — a multilingual site's `zh-hans/` front page carries this exactly like the default-locale one at the root. Scope front-page-only rules to `body[data-page="home"]` rather than to something merely unique to your homepage today — a hero that fills the screen, a suppressed footer, a different nav treatment. |
+| `body` | `data-path` |  | The page's published address, with a leading and trailing slash, exactly as the sitemap and links spell it: `/` on the front page, `/contact/` for a page at that address, `/zh-hans/about/` for a language edition. It is the address as moss writes it, so a folder named `Film & Sound` is `/film-and-sound/`, and characters outside ASCII appear as written, not percent-encoded. Scope one page with `body[data-path="/contact/"]` and a whole section with `body[data-path^="/work/"]`. A selector on an address breaks when the page is renamed, because the address changes with it. |
+| `body` | `data-section` |  | The url path segment of the folder whose home page sets `color:` for this page: `work` for every page under `/work/`, the nearest coloured folder when they nest. An ordinary page's own `color:` does not change it; only on a page outside any coloured folder is it the page's own name. Absent on pages with no colour at all, and on a site-wide colour set by the front page. Scope a section with `body[data-section="work"]` and tint it with `var(--moss-section-color)`, instead of `body[data-path^="/work/"]`, which breaks when the folder is renamed. |
+| `blockquote` | `cite` |  | The address of the record a quotation comes from, set when the blockquote's last paragraph begins with an em dash and links to an `http` or `https` address (a grid quote cell takes it from its italic source line). Only the attribute is added: the markup and the source line are as before. Style the cited ones with `blockquote[cite]`. |
+| `body` | `data-chrome` | `none` | The page's `chrome: none`: it is drawn without the site's header, floating nav island, footer and skip link. The controls (search, language, theme) stay at the top of the page and the colophon after it; a theme that wants neither sets `--moss-controls-display: none` on `body[data-chrome="none"]` and hides `body[data-chrome="none"] .moss-colophon`. |
+| `html` | `data-moss-color-scheme` | `light`, `dark` | The site's fixed `[site].color_scheme`. Absent in auto mode. Fixed pages omit the theme toggle and ignore the reader's stored theme, OS preference and preview shell theme. |
+| `html` | `data-theme` | `light`, `dark` | The resolved colour scheme, set on `<html>` before the first paint by an inline script, from `[site].color_scheme` when fixed to `light` or `dark`, otherwise from the reader's stored choice or their OS preference. So `[data-theme="dark"]` alone is sufficient for dark-mode rules — do not also write an `@media (prefers-color-scheme: dark)` block, which ignores the toggle and will disagree with it. |
+| `article > [data-width]` | `data-width` | `body`, `wide`, `page`, `screen` | Set by block shortcodes, and by a fenced div that carries a width word (`:::{.band screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe. |
+| `body > header` | `data-header` | `over` | Present on the site header when it lies over the block that opens the page: a hero with `header=over`, or a `screen` band written `::: {screen header=over}`. The header leaves the flow, has no band of its own and passes the pointer through except on its own controls. `data-header-ink` and `data-header-ink-night` (`light` or `dark`) name the ink the build found over the block's pictures in each theme; neither means white over a stronger wash. |
+| `body` | `data-typesetting` | `vertical` | Present as `vertical` when the page is set in vertical CJK writing mode, from `[site] typesetting` in `.moss/config.toml` or a page's `typesetting:` frontmatter. Absent means horizontal. It reorients roughly 50 rules — nav, article flow, scroll direction — so a theme for a vertical site scopes to `body[data-typesetting="vertical"]` rather than reinventing the mode. |
+| `body` | `data-content-width` | `wide`, `full` | Present when a page widens its column via `content_width:` frontmatter; absent at the default reading measure. This is what `--moss-content-width` — and therefore `--moss-nav-width`, which tracks it — resolves against, so it is the hook for a layout that should respond to the preset rather than to a fixed width. |
+| `main :is(div, h1, h2, h3, h4, h5, h6)` | `data-contents-end` |  | Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {.band screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker. |
+| `main :is(h1, h2, h3, h4, h5, h6)` | `data-contents-label` |  | The section's short name, from `{contents-label="Short name"}` at the end of its heading (with `{#id}` and `contents=end` in any order). The contents ruler, the nav island's section name and its sections panel show it instead of the heading's text; the heading itself is unchanged. A name too long for its row is cut at its end with an ellipsis. |
+| `body` | `data-contents` | `pictures` | Present as `pictures` when a page asks, with `contents: pictures` in its frontmatter, for pictures in its contents list: on a wide screen the ruler in the left margin stays the ruler of dashes, and hovering it opens the rows around the pointer like a wheel, each section that has an image showing a small picture of it beside its title; the nav island's sections panel carries the same pictures. Absent keeps the plain ruler. |
+| `.moss-eyebrow > span, .moss-subtitle, .moss-key-figure, .moss-facts > div, .moss-field-group > [data-field]` | `data-field` |  | The declared field's name, on each element a placed field draws: each eyebrow span, the subtitle, each key figure and each facts row, and each part of a declared group. Scope one field with `[data-field="ja"]` rather than a selector on the page's address. |
+| `.moss-eyebrow > span, .moss-subtitle, .moss-key-figure, .moss-facts > div, .moss-field-group > [data-field]` | `data-value` |  | On an element a placed `choice` field draws (beside its `data-field`): the slug of the choice's key as written in config, whatever language its label is shown in. Select a page by it with `article:has([data-field="mark"][data-value="wanted"])`. Other field types carry none. |
+| `.moss-credit` | `data-term` |  | The key of the term kind a listing-card credit belongs to (`marks` for `[terms.marks]`), on each credit of a kind with `cards = true`. Pair it with `data-value`. |
+| `.moss-credit` | `data-value` |  | The slug of the credited term, the same one its term page has in its address. `.moss-card:has(.moss-credit[data-term="marks"][data-value="wanted"])` selects every card that credits the term `Wanted`. |
+<!-- auto:end:scope-attributes -->
 
-These attributes are set by moss on HTML elements. Read them in `script.js` or target them in `style.css`.
+Read the current theme in a script with:
 
-| Attribute | Element | Values | Purpose |
-|-----------|---------|--------|---------|
-| `data-theme` | `<html>` | `"light"`, `"dark"` | Current color theme |
-| `data-moss-preview` | `<body>` | present/absent | Set when in preview mode |
-| `data-comments` | `<article>` | `"true"`, `"false"` | Whether comments are enabled |
-| `data-source-line` | headings, paragraphs | line number | Source markdown line (dev aid) |
-| `data-content-width` | `<article>` | `"wide"` | Content width override |
-
-Read `data-theme` in JavaScript:
-
-```javascript
-const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+```js
+const isDark = document.documentElement.dataset.theme === "dark";
 ```
 
 ## Slots
 
-### Template slots
-
-Slots are named injection points in the HTML template where plugins can insert content. ^def-template-slots
+Named places in the page frame that moss fills with its own parts, such as the comments, the subscribe form and the analytics script. The two marked authorable are yours too: a page whose page settings say `slot: footer-left` (or a file named `footer.md`) fills the footer, and one with `slot: before-article-end` adds its text to the end of every article in its folder and the folders beneath it.
 
 <!-- auto:start:slots -->
 | Slot | Position | Authorable |
@@ -739,50 +772,4 @@ Slots are named injection points in the HTML template where plugins can insert c
 | `body-end` | Before </body> — for scripts that must run after DOM is ready. | no |
 <!-- auto:end:slots -->
 
-### How slots work
-
-During generation, moss writes HTML comment markers at each slot position:
-
-```html
-<article>
-  <h1>Page Title</h1>
-  <!-- slot:after-title -->
-  <p>Content...</p>
-  <!-- slot:before-article-end -->
-</article>
-<!-- slot:after-article -->
-```
-
-During the **enhance phase**, each plugin with the `enhance` capability returns content for the slots it fills. moss replaces the markers with that content. Unfilled markers are stripped from the final output and never appear in the published HTML.
-
-Multiple plugins can write to the same slot. Their content is concatenated in plugin load order.
-
-### EnhanceResult
-
-The enhance hook returns an object mapping slot names to HTML strings:
-
-```typescript
-async enhance(ctx) {
-  return {
-    slots: {
-      "after-article": `<section class="comments">
-        <script src="https://comments.example/embed.js"></script>
-      </section>`,
-      "head-end": `<link rel="stylesheet" href="https://comments.example/comments.css">`
-    }
-  };
-}
-```
-
-Include only the slots your plugin fills. Omitted slots are left for other plugins or stripped.
-
-### Zero-flicker preview
-
-During preview, moss rebuilds the site on every file change. To prevent flickering during rebuilds:
-
-1. New output is built to `.moss/site-stage/`.
-2. The preview server atomically switches its pointer to `site-stage/`.
-3. The staged content is copied to `.moss/site/` (the canonical directory).
-4. The pointer switches back to `.moss/site/`.
-
-The preview server never serves from a half-built directory. The switch is instant — a pointer update, not a file rename.
+A slot nobody fills leaves nothing in the published page.
