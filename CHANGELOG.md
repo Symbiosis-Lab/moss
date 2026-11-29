@@ -18,6 +18,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- `moss deploy` no longer refuses an unchanged page as "would roll back to older source content" when, after its publish, moss filled in the page's empty `uid:` line or gave a page without front matter one holding only `uid:`. Since 0.15.30 this was forgiven only for a `uid:` line added to existing front matter.
 - A page with `slot: footer-left` that is also a page no longer puts its title into every page's footer, so each page has one top-level heading. The footer draws its text as `footer.md`'s is drawn, in columns at its headings, and a `#` heading in a footer is drawn one level down.
 - "Show in file list" on a picture in the preview selects that picture's file every time; just after the editor opened a page it could do nothing.
 - A margin note cited in a paragraph that ends short of the column, such as one in smaller type under a theme that sets its width in `ch`, sits in the margin past the column instead of over a grid or table below it.
