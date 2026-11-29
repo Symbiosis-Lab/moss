@@ -10,8 +10,8 @@ pub(crate) struct Seta {
     pub(crate) log: Arc<Mutex<Vec<(String, String)>>>,
     pub(crate) polls: Arc<AtomicUsize>,
     pub(crate) url: String,
-    /// What `/auth/whoami` says the key belongs to; `None` is a key linked to
-    /// no account, as the service answers for one.
+    /// What `/auth/whoami` and a deploy's open answer say the key belongs to;
+    /// `None` is a key linked to no account, as the service answers for one.
     pub(crate) account: Arc<Mutex<Option<&'static str>>>,
     /// Replies to the next sign-in requests, in order, as (status line,
     /// extra header lines, body); an empty queue answers 200.
@@ -69,7 +69,8 @@ impl Seta {
                 } else if path.ends_with("/deploys") {
                     // A key no sign-in has verified is not the site's owner.
                     if p.load(Ordering::SeqCst) >= verify_after && final_status == "verified" {
-                        ("200 OK", r#"{"deploy":"d0d0d0d0d0d0d0d0","state":"live","needed":[],"live_generation":"d0d0d0d0d0d0d0d0"}"#.to_string())
+                        let account = a.lock().unwrap().map_or("null".to_string(), |e| format!("\"{e}\""));
+                        ("200 OK", format!(r#"{{"deploy":"d0d0d0d0d0d0d0d0","state":"live","needed":[],"live_generation":"d0d0d0d0d0d0d0d0","account":{account}}}"#))
                     } else {
                         ("403 Forbidden", sr.lock().unwrap().to_string())
                     }

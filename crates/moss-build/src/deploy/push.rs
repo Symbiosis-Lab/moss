@@ -188,7 +188,7 @@ async fn push_site_inner_impl(
 
     let site_id = site_id.to_string();
     sink.stage(progress::DeployStage::Syncing, 0, 0, "Comparing with server...");
-    let client = crate::deploy::publish_client(cx.folder_path, identity, &environment).await;
+    let client = crate::seta::client::MossSetaClient::for_environment(identity, &environment);
     let site_dir = MossPaths::new(folder_path).generation_dir(sealed.generation_id());
     let transfer = super::transfer::Transfer {
         client: &client,
@@ -208,6 +208,7 @@ async fn push_site_inner_impl(
         opened = transfer.open(&manifest).await;
     }
     let opened = opened.map_err(super::profile::profiled_refusal)?;
+    crate::identity::verify_email::refresh_recorded_email(folder_path, identity, opened.account.as_deref());
     // Live with no commit counts: the server was already serving this deploy.
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy: generation {} already live on server, skipping deploy", opened.deploy);
@@ -618,7 +619,8 @@ mod tests {
         tokio::spawn(async move {
             let mut tx = Some(tx);
             for (i, resp) in responses.into_iter().enumerate() {
-                let (mut stream, raw) = crate::test_accept_skipping_whoami(&listener).await;
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let raw = crate::test_drain_http_request(&mut stream).await;
                 crate::test_respond_and_close(&mut stream, resp).await;
                 if i == capture {
                     if let Some(tx) = tx.take() {

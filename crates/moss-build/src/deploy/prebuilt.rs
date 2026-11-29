@@ -231,7 +231,7 @@ async fn push_prebuilt_inner(
     }
 
     let env = crate::build::site_config::resolve_environment(&project_folder.to_string_lossy());
-    let client = crate::deploy::publish_client(project_folder, identity, &env).await;
+    let client = crate::seta::client::MossSetaClient::for_environment(identity, &env);
 
     let folder_str = project_folder.to_string_lossy().to_string();
 
@@ -262,6 +262,7 @@ async fn push_prebuilt_inner(
         base,
     };
     let opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
+    crate::identity::verify_email::refresh_recorded_email(project_folder, identity, opened.account.as_deref());
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy(prebuilt): generation {} already live on server, skipping deploy", opened.deploy);
         // Complete comes from `with_publish_guard` on the way out.

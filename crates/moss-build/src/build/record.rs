@@ -266,8 +266,8 @@ pub const REFUSALS: &[&str] = &[
 pub const DEPLOY_TARGETS: &[&str] = &["seta", "prebuilt", "plugin", "direct"];
 
 /// The deploy's phases, written as 0 in the profile when not entered.
-pub const DEPLOY_PHASES: [&str; 10] = ["build", "local_checks", "manifest", "whoami",
-    "live_generation", "sync", "upload", "publish", "after_publish", "history_snapshot"];
+pub const DEPLOY_PHASES: [&str; 8] = ["build", "local_checks", "manifest", "sync", "upload", "publish",
+    "after_publish", "history_snapshot"];
 
 /// One deploy. The CDN edge and the start times stay in the local profile.
 pub static DEPLOY: Kind = Kind {
@@ -289,7 +289,6 @@ pub static DEPLOY: Kind = Kind {
         always("requests"), always("requests_failed"), always("sent_kb"), always("resent_kb"),
         phase(DEPLOY_PHASES[0]), phase(DEPLOY_PHASES[1]), phase(DEPLOY_PHASES[2]), phase(DEPLOY_PHASES[3]),
         phase(DEPLOY_PHASES[4]), phase(DEPLOY_PHASES[5]), phase(DEPLOY_PHASES[6]), phase(DEPLOY_PHASES[7]),
-        phase(DEPLOY_PHASES[8]), phase(DEPLOY_PHASES[9]),
     ],
 };
 

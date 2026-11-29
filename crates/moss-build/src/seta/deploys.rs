@@ -56,6 +56,9 @@ pub struct DeployAnswer {
     pub files_removed: Option<u32>,
     pub timestamp: Option<u64>,
     pub live_generation: Option<String>,
+    /// The account the signing key belongs to now; `None` from a server that
+    /// predates the field or for a key linked to no account.
+    pub account: Option<String>,
 }
 
 /// A part's form-data name is its manifest entry; the filename is required

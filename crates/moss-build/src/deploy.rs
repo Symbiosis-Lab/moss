@@ -763,21 +763,6 @@ pub(crate) fn live_since(deployed_at: i64, local: bool) -> String {
     )
 }
 
-/// The client a publish uploads with, built once per publish by both routes
-/// (the hosted push, the app's included, and `--prebuilt`). It also records in
-/// the folder the account its key now belongs to, since a site transfer can
-/// move a key to another account.
-pub(crate) async fn publish_client(
-    folder: &std::path::Path,
-    identity: &crate::identity::Identity,
-    environment: &crate::config::environment::HostingEnvironment,
-) -> crate::seta::client::MossSetaClient {
-    let client = crate::seta::client::MossSetaClient::for_environment(identity, environment);
-    let _phase = crate::build::phase::PhaseTrace::start("whoami");
-    crate::identity::verify_email::refresh_recorded_email(folder, identity, &client).await;
-    client
-}
-
 /// [`stale_copy_refusal`] against this folder's record of its last publish
 /// to `site_id`; `None` when there is no record.
 pub(crate) fn stale_copy_against(
