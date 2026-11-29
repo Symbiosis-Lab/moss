@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `ast::shortcode_extract::stray_closer_lines` gives the lines of the bare `:::` closers that close nothing, the ones the extractor warns about; the warning now ends by naming `moss migrate --apply`.
+- `page::nav::footer` draws the site footer (`footer_html`, `strip_empty_footer`, `section_footer_blocks`), and `page::nav::slot` holds `Slot`, `SourceRole` (what a file's body is for) and `slot_sources` (which page fills each slot per language tree), all generic over `SitePage`, which gains `footer()` and `slot()`. `SitePages::footer(path, texts, inputs)` draws a page's footer as the build does, without the feed link, the subscribe form and plugin widgets.
+
+### Changed
+
+- **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
+- `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
+- `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
+- `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
+
+## [0.30.0] - 2026-11-27
+
+### Added
+
+- `ast::shortcode_extract::stray_closer_lines` gives the lines of the bare `:::` closers that close nothing, the ones the extractor warns about; the warning now ends by naming `moss migrate --apply`.
 - `page::listing::select` picks the pages a folder listing shows, generic over `SitePage`, so the build and a host's preview select the same pages; `own_listing` gives the listing a page ends in (its folder, depth and edition scoping), with `own_listing_target`, `named_edition_home`, `home_defaults` and `is_listing_nav_item` beside it. `page::listing::keep`, `order` and `host_listing` apply a listing's `covers`, `when`, sort, limit, style and group, and `event::EventSpan` says when an event ends. `SitePage` gains `also_in`, `translation_urls`, `children_source`, `children_depth`, `children_listed`, `term_listing`, `children_style`, `children_group`, `children_covers`, `children_when`, `children_limit`, `event_span`, `awaits_event_date` and `is_pageless_entry`, and `PageFacts` carries them (**BREAKING** for an implementor: thirteen required methods; `is_pageless_entry` has a default); `site_pages` fills them, cascading `children_depth`, `children_style` and `children_group` and reading `sidebar:` as the build does.
 - `frontmatter_typed::project_typed` sets `children_source` from a `children: "[[Folder]]"` value, which the lenient `children` field alone cannot carry.
 - `heading::folder_title` and `heading::folder_heading` draw a folder home's `<h1 class="moss-folder-title">`: none when the body's own `# Heading` or an opening hero's heading stands in, hidden behind a hero, and hidden on a site or edition home whose header names the site. `SitePages::folder_heading` gives it for a page of the site, so a host's preview of a folder home carries the title the build draws.
@@ -25,18 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `i18n::dates` writes a date for a reader: the compact listing form (`2025 · 09`, or the month in the page's language), the month under a year heading, the year heading, the long article date, CJK numerals under vertical typesetting, a clock time after a day, and `time_html`, the `<time datetime>` element that carries them. They were the build's; a host's preview now writes the same dates.
 - `event::when` writes an event's time for a reader (`render_when`, `time_parts`, in English, German and Chinese, with the weekday from `date::weekday_from_monday`), says where it stands at a minute (`EventWhen`, `upcoming_mark`, `open_tickets`), and draws its Tickets and Online links. They were the build's; a host's preview now writes the same event times.
 - `page::card::props_for` fills one listing card's `ChildItemProps` from any `SitePage`, with a `CardHost` for what the host resolves or other passes found (term cards, places, credits, section colour, body pictures); `folder_card_facts`, `folder_latest_date`, `listing_date`, `outlet_href`, `CoverType`, `SectionAccent` and `RowLang` sit beside it, and `i18n::card_count_label` writes a folder's count. `SitePage` gains `card_facts` (**BREAKING** for an implementor: a required method) and `PageFacts` carries the facts as `card`, with a work's companions taking its `location:`; `page::inherit::work_groups` finds the works. `FrontMatter` reads `subtitle:`.
-- `page::nav::footer` draws the site footer (`footer_html`, `strip_empty_footer`, `section_footer_blocks`), and `page::nav::slot` holds `Slot`, `SourceRole` (what a file's body is for) and `slot_sources` (which page fills each slot per language tree), all generic over `SitePage`, which gains `footer()` and `slot()`. `SitePages::footer(path, texts, inputs)` draws a page's footer as the build does, without the feed link, the subscribe form and plugin widgets.
 
 ### Changed
 
 - The released-contract lock test moved to moss-build, which can see the config keys, and `released-contract.txt` now records a `config-key` line for every key the build checks. A release cut adds the live names with `CONTRACT_LOCK=update cargo test -p moss-build --test it contract_lock`.
 - **BREAKING:** `ast::block_images` returns `Vec<BlockImage>`, each picture's `src` with its `alt`, instead of `Vec<&Url>`.
 - **BREAKING:** `page::preview_document(&RenderedPage, lang, base_href)` takes no stylesheet and the document carries none, so a host adds the site's stylesheet once instead of receiving it inside every preview.
+- **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article; pass `""` for none.
 - **BREAKING:** `ResolvedSort` loses `series_default`: ordering a folder no longer implies a series, and only the folder's own `series:` turns previous and next on. A struct literal must drop the field.
-- **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
-- `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
-- `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
-- `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
 
 ### Removed
 
