@@ -412,6 +412,20 @@ pub fn groups_read_by(doc: &ParsedDocument, documents: &[ParsedDocument]) -> Opt
             exclude_nav: false,
             edition: doc.edition.clone(),
         });
+        // A deep chain also reads each subfolder's own order, which a flat
+        // listing of the parent never shows: key every folder's direct listing.
+        if moss_core::page::series::reads_descendants(parent_doc) {
+            let prefix = parent_doc.url_path.trim_end_matches("index.html");
+            keys.extend(documents.iter()
+                .filter(|d| d.kind == PageKind::Folder && d.url_path.starts_with(prefix))
+                .map(|folder| GroupKey {
+                    folder_slug: own_folder_slug(folder),
+                    depth: Depth::Direct,
+                    scope_default_tree: false,
+                    exclude_nav: false,
+                    edition: doc.edition.clone(),
+                }));
+        }
     }
 
     // A host that matched the predicate but no arm above (e.g. a home-override

@@ -130,19 +130,31 @@ pub fn chrome_on<P: SitePage>(folder: &P) -> bool {
     matches!(folder.series(), Some(SeriesField::Flag(true) | SeriesField::Ordered(_)))
 }
 
-/// The folder whose series chain `page` steps in, when that chain's chrome is
-/// on: the home of the folder holding `page`'s own folder
-/// (`series/part-1/index.html` belongs to `series/index.html`). The series
+/// Whether `folder`'s chain runs through its subfolders (`children_depth: all`).
+pub fn reads_descendants<P: SitePage>(folder: &P) -> bool {
+    folder.children_depth() == Some("all")
+}
+
+/// The folder whose series chain `page` steps in: the nearest folder above it
+/// whose chrome is on and that reaches it. The folder holding `page` always
+/// reaches it (`series/part-1/index.html` belongs to `series/index.html`); a
+/// folder further up reaches it only with `children_depth: all`. The series
 /// navigation and the incremental verdict both ask this, so they agree on
 /// which pages a chain holds.
 pub fn series_parent<'a, P: SitePage>(page: &P, pages: &'a [P]) -> Option<&'a P> {
     if !is_sequence_step(page) {
         return None;
     }
-    let folder = parent_folder(page.url_path())?;
-    let home = format!("{folder}/index.html");
-    let parent = pages.iter().find(|p| p.url_path() == home)?;
-    chrome_on(parent).then_some(parent)
+    let own = parent_folder(page.url_path())?;
+    pages.iter()
+        .filter(|home| home.is_folder_index() && chrome_on(*home))
+        .filter_map(|home| {
+            let folder = home.url_path().strip_suffix("/index.html")?;
+            let below = own.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'));
+            (folder == own || (below && reads_descendants(home))).then_some((folder.len(), home))
+        })
+        .max_by_key(|(depth, _)| *depth)
+        .map(|(_, home)| home)
 }
 
 /// The series navigation drawn on `page`, a step in `parent`'s `chain`, or
@@ -181,19 +193,39 @@ fn parent_folder(url_path: &str) -> Option<&str> {
     head.get(..head.rfind('/')?)
 }
 
-/// The chain under `parent`: its direct children that are steps, in reading
-/// order. However a folder lists its pages, a series is read forward in time,
-/// so next is the newer page.
+/// The chain under `parent`: the steps whose [`series_parent`] it is, in
+/// reading order. With `children_depth: all` each subfolder is read where it
+/// sits in its folder's order, its own pages in its own order. However a
+/// folder lists its pages, a series is read forward in time, so next is the
+/// newer page.
 pub fn chain<'a, P: SitePage>(pages: &'a [P], parent: &P) -> Vec<&'a P> {
-    let home = parent.url_path();
+    let mut steps = Vec::new();
+    walk(pages, parent, parent, &mut steps);
+    steps
+}
+
+fn walk<'a, P: SitePage>(pages: &'a [P], parent: &P, folder: &P, steps: &mut Vec<&'a P>) {
+    let home = folder.url_path();
     let prefix = home.strip_suffix("index.html").unwrap_or(home);
-    let steps: Vec<&P> = pages.iter()
-        .filter(|p| p.url_path() != home && is_direct_child(p.url_path(), prefix) && is_sequence_step(*p))
+    let children: Vec<&P> = pages.iter()
+        .filter(|p| p.url_path() != home && is_direct_child(p.url_path(), prefix))
         .collect();
-    let resolved = parent.resolve_for_direct_children();
+    let resolved = folder.resolve_for_direct_children();
     let forward = (resolved.axis == SortAxis::Date && resolved.explicit_order.is_none())
         .then(|| ResolvedSort { axis: SortAxis::DateAsc, ..resolved.clone() });
-    sort_by_resolved(&steps, forward.as_ref().unwrap_or(&resolved))
+    let deep = reads_descendants(parent);
+    for child in sort_by_resolved(&children, forward.as_ref().unwrap_or(&resolved)) {
+        // A direct child of a series folder is always its own folder's step;
+        // deeper, a nearer series folder may claim it.
+        let ours = folder.url_path() == parent.url_path()
+            || series_parent(child, pages).is_some_and(|owner| owner.url_path() == parent.url_path());
+        if ours && is_sequence_step(child) {
+            steps.push(child);
+        }
+        if deep && child.is_folder_index() {
+            walk(pages, parent, child, steps);
+        }
+    }
 }
 
 /// Is `url_path` one segment below `prefix`, in either the `<slug>.html` or

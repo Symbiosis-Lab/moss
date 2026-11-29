@@ -1120,7 +1120,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         one_of_members: Some(SERIES_MEMBERS),
         // Frequency=0, Importance=2 → score=92
         score: 92,
-        description: "Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `weight:` does not), a list of wikilinks declares their order, false turns the sequence off. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position (\"2 / 3\") counts only the pages still in the order, so a series still being published reads its own length, not its planned one.",
+        description: "Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `weight:` does not), a list of wikilinks declares their order, false turns the sequence off. With `children_depth: all` the order runs through the subfolders too, each in its own order, and a subfolder whose own `series:` is on keeps its pages. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position (\"2 / 3\") counts only the pages still in the order, so a series still being published reads its own length, not its planned one.",
         label_key: "chip.series.label",
         group: "Child Pages",
         applies_when: Some(&[PAGE, FOLDER]),
@@ -1175,7 +1175,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         enum_values: Some(&["direct", "all"]),
         // Frequency=2, Importance=2 → score=80
         score: 81,
-        description: "Whether to include only immediate children or all descendants. Unset, the homepage lists all and every other page lists direct children",
+        description: "Whether to include only immediate children or all descendants. Unset, the homepage lists all and every other page lists direct children. On a folder whose `series:` is on, `all` also carries its previous and next links through the subfolders",
         label: Some("Depth"),
         label_key: "chip.children_depth.label",
         group: "Child Styles",

@@ -1,5 +1,6 @@
 //! Ordering a folder arranges its listing. Previous and next links between
-//! its pages come only from `series:` on the folder's home page.
+//! its pages come only from `series:` on the folder's home page, and reach
+//! into its subfolders only with `children_depth: all`.
 
 use crate::site::Site;
 
@@ -36,4 +37,32 @@ fn a_weight_order_draws_no_previous_and_next() {
 fn series_true_draws_previous_and_next_on_an_ordered_folder() {
     assert!(has_series_nav("sort: [one, two, three]\nseries: true\n", false));
     assert!(has_series_nav("series: true\n", true));
+}
+
+/// The `href` of the link `rel` (`prev` or `next`) in a page's series nav.
+fn series_link<'a>(html: &'a str, rel: &str) -> Option<&'a str> {
+    let anchor = html.split("<a ").find(|a| a.contains(&format!(r#"rel="{rel}""#)))?;
+    anchor.split(r#"href=""#).nth(1)?.split('"').next()
+}
+
+#[test]
+fn children_depth_all_chains_one_group_into_the_next() {
+    let page = |title: &str, n: u8| format!("---\ntitle: {title}\nweight: {n}\n---\n\nBody.\n");
+    let group = |title: &str, n: u8| format!("---\ntitle: {title}\nweight: {n}\nsort: weight\n---\n\n{title}.\n");
+    let site = Site::new(&[
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("docs/index.md", "---\ntitle: Docs\nseries: true\nchildren_depth: all\nsort: weight\n---\n\nDocs.\n"),
+        ("docs/start/index.md", &group("Start", 1)),
+        ("docs/start/install.md", &page("Install", 1)),
+        ("docs/start/first-page.md", &page("First page", 2)),
+        ("docs/style/index.md", &group("Style", 2)),
+        ("docs/style/themes.md", &page("Themes", 1)),
+        ("docs/style/fonts.md", &page("Fonts", 2)),
+    ]);
+    let last_of_start = site.html("docs/start/first-page/index.html");
+    let next = series_link(&last_of_start, "next").expect("the last page of a group links on");
+    assert!(next.contains("style/themes"), "next of the first group's last page: {next}");
+    let first_of_style = site.html("docs/style/themes/index.html");
+    let prev = series_link(&first_of_style, "prev").expect("the first page of a group links back");
+    assert!(prev.contains("start/first-page"), "prev of the second group's first page: {prev}");
 }
