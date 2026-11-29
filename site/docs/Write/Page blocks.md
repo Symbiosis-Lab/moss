@@ -268,27 +268,19 @@ A link to a folder becomes a folder card with its picture, title and number of p
 
 A cell with two links, or words and a link, stays an ordinary cell, so cards and other cells can share a grid. A link to a page that doesn't exist yet is a plain card with no picture. The classes for each kind of card are in [[Theme reference#Component classes]].
 
-### A grid shape of your own
+### A wide column beside a narrow one
 
-When the same layout repeats on several pages, give it a class and set the columns once in the theme:
+Write the ratio in each page that has the layout, so a reader of the page sees it:
 
 ```markdown
-:::grid 2 {.two-col-split}
+:::grid 2 2:1
 Main content area: headings, paragraphs, images, anything.
 +++
 Sidebar with call-outs or metadata.
 :::
 ```
 
-```css
-/* .moss/theme/style.css */
-.two-col-split { grid-template-columns: 2fr 1fr; gap: 2rem; }
-@media (width < 48rem) {
-  .two-col-split { grid-template-columns: 1fr; }
-}
-```
-
-A ratio written in the page, such as `2:1`, is a starting point the class can change: the class's `grid-template-columns` wins, inside `@media` too, with no `!important`. Use a ratio for a one-off and a class for a shape that repeats.
+On a phone the two cells stack.
 
 ## Hero
 
@@ -416,7 +408,7 @@ As with a grid, `{per-line=3}` is the same count written as an option.
 ::::
 :::
 
-`{.inverted}` gives light buttons for a dark background, and any other class takes styles from your theme:
+`{.inverted}` gives light buttons for a dark background:
 
 :::grid 2 {.sc-demo}
 ```markdown
