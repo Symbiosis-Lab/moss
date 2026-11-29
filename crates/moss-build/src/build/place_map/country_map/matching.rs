@@ -117,6 +117,33 @@ impl Atlas {
     }
 }
 
+/// The outline of the region `name`: among `country`'s regions when moss
+/// matches that name (English or a code), else in the one region pack that
+/// holds the name. Two packs holding it is no answer. The flag says whether
+/// the parent was matched; a name-only outline still needs checking.
+pub(crate) fn region_outline(name: &str, country: Option<&str>) -> Option<(&'static [Vec<(f64, f64)>], bool)> {
+    let world = Atlas::get();
+    let parent = country.and_then(|c| match world.find(c) {
+        Matched::Country(i) => Some(&world.shapes.countries[i].code),
+        _ => None,
+    });
+    // A country moss knows but has no regions for is no reason to look in another's.
+    let named = match parent {
+        Some(code) => Some(Atlas::regions(code)?),
+        None => None,
+    };
+    let candidates: Vec<&'static Atlas> = match named {
+        Some(atlas) => vec![atlas],
+        None => shapes::REGION_PACKS.iter().filter_map(|(code, _)| Atlas::regions(code)).collect(),
+    };
+    let mut found = candidates.into_iter().filter_map(|atlas| match atlas.find(name) {
+        Matched::Country(i) => Some(atlas.shapes.countries[i].rings.as_slice()),
+        _ => None,
+    });
+    let outline = found.next()?;
+    found.next().is_none().then_some((outline, named.is_some()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

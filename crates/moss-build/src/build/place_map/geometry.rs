@@ -163,6 +163,23 @@ impl Frame {
     }
 }
 
+/// Whether `point` lies inside any of `rings` (even-odd), in the rings' own units.
+pub(crate) fn point_in_any_ring(rings: &[Vec<(f64, f64)>], point: (f64, f64)) -> bool {
+    rings.iter().any(|ring| point_in_ring(ring, point))
+}
+
+/// Even-odd crossing test; a ring need not repeat its first vertex.
+fn point_in_ring(ring: &[(f64, f64)], point: (f64, f64)) -> bool {
+    let mut inside = false;
+    for (i, &(x1, y1)) in ring.iter().enumerate() {
+        let (x2, y2) = ring[(i + 1) % ring.len()];
+        if (y1 > point.1) != (y2 > point.1) && point.0 < x1 + (point.1 - y1) / (y2 - y1) * (x2 - x1) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 /// The narrowest frame a place of this precision may be shown in. The
 /// closest frame is about 10 degrees wide, which is already coarse enough
 /// for exact, city and region places alike: their precision is carried by
@@ -1607,25 +1624,6 @@ mod tests {
             rings.extend(projection.project_feature(&parts, quantisation));
         }
         (frame, rings)
-    }
-
-    fn point_in_any_ring(rings: &[Vec<(f64, f64)>], point: (f64, f64)) -> bool {
-        rings.iter().any(|ring| point_in_ring(ring, point))
-    }
-
-    fn point_in_ring(ring: &[(f64, f64)], point: (f64, f64)) -> bool {
-        let mut inside = false;
-        for pair in ring.windows(2) {
-            let (x1, y1) = pair[0];
-            let (x2, y2) = pair[1];
-            if (y1 > point.1) != (y2 > point.1) {
-                let x_at_y = x1 + (point.1 - y1) / (y2 - y1) * (x2 - x1);
-                if point.0 < x_at_y {
-                    inside = !inside;
-                }
-            }
-        }
-        inside
     }
 
     #[test]
