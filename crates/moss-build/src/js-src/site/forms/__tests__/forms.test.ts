@@ -97,6 +97,15 @@ describe('forms', () => {
     expect(typeof init.body).toBe('string');
   });
 
+  test('sends the full page URL as the referrer, so the receiver records which page the entry came from', async () => {
+    const form = mount();
+    fetchSpy.mockReturnValue(reply(200, { ok: true }));
+    hydrateForm(form, '');
+    await submit(form);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(init.referrerPolicy).toBe('no-referrer-when-downgrade');
+  });
+
   test('accepted goes to the next page, held too', async () => {
     for (const answer of [{ ok: true }, { ok: true, held: true }]) {
       const form = mount();
