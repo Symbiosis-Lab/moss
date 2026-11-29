@@ -5,41 +5,53 @@ uid: "541650b9"
 weight: 16
 description: "Send each post to the networks you're on."
 translationKey: docs-start-syndicate
+builds_on:
+  - "[[Hosting]]"
+goes_on_to:
+  - "[[Subscribers]]"
+  - "[[Your records]]"
 ---
 
-> Wrote something new? Send it to your Matters profile too, and keep a link back to your own site.
+Write once in your folder, then send each post to the networks you're on. Every copy links back to the page on your site.
 
 ![[publish-fanout.html]]
 
-This page shares a single new post back to Matters, so readers there see it too, while the original stays on your site. It works for one post at a time — whichever you are looking at in preview.
+## Send a post
 
-## Share a post
+Add a network with **+** in settings and sign in to it once. Then open a post, switch the network on in the publish panel, and press **Publish**. Your site goes online first, then moss sends the copy. Switching a network on sends nothing by itself, and a post that's already been sent isn't sent twice.
 
-**1. Open the post.** Click the post so you can see it in preview. Sharing is only available while a post is open. If something else is open, the Matters button is greyed out with the note **Navigate to an article to syndicate**.
+When a post changes, moss updates its copy too, where the network lets a post be edited.
 
-**2. Turn on Matters.** In the publish panel, switch on the **Matters.Town** channel for this post. This only arms it — your next publish will share the post. Nothing is sent on its own.
+| Network | Status |
+|---|---|
+| Email to your subscribers | Built in (see [[Subscribers]]) |
+| Bluesky | Plugin |
+| Mastodon | Plugin |
+| X | Plugin |
+| LinkedIn | Plugin |
+| Threads | Plugin |
+| Matters | Plugin |
 
-**3. Press Publish.** Click **Publish**. moss puts your latest changes online, then prepares a Matters draft of this post and opens it in your browser for you to look over.
+**Bluesky, as an example.** Sign in with your handle and an app password. moss sends a short post whole, a longer one as a thread where you've split it with `---`, or else the title, the page's description and its link. It can also make your domain your Bluesky handle.
 
-**4. Publish on Matters.** Review the draft on Matters and publish it there. moss waits in the background. (moss never publishes to Matters for you.) When you publish, moss adds a link back to the post on your own site, connecting the two.
+**Matters** works a little differently: a short post goes to Matters as a moment, and an article becomes a draft that opens in your browser, for you to publish there. Once it's up, moss adds the link back to your site.
 
-## What you'll see
+## A whole folder at once
 
-When the post is shared, a message appears: **Syndicated N article(s) to Matters**, with a **View profile** button that opens your Matters profile.
+To send every post in a folder to the same networks, write the list once on the folder's home page:
 
-If you close the Matters draft without publishing, moss saves it and leaves a reminder — **Draft saved, publish it on Matters when ready** — with an **Open draft** button to return later.
+```yaml
+---
+title: Notes
+cascade:
+  syndicate: [bluesky, mastodon]
+---
+```
 
-If there's nothing new to share, moss shows **No new articles to syndicate** and does nothing. Already-shared posts are skipped, so pressing Publish again won't create duplicates.
+A post's own `syndicate:` replaces its folder's list, and `syndicate: false` keeps a post to your site. Posts that were online before you named a network aren't sent. moss sends at most ten new posts per network each time you publish, and the rest go next time.
 
-## First time? Sign in
+Copies link back on their own. To leave the link off, set `link_back = false` under `[syndication]` in `.moss/config.toml`, or under `[channels.<name>]` for one network.
 
-The first time, moss asks you to **Sign in to Matters to syndicate your posts**. Choose **Sign in** and connect your account once.
+## Switching
 
-You can also install the Matters plugin on an existing site. Click the "+" to install it, and Matters appears among your publish channels. When you finish a post, tick the Matters channel and click Publish. After moss deploys the site, it opens the Matters editor so you can confirm.
-
-%% Deploy a new post -> publish to Matters %%
-![[folder-to-site.html]]
-
-## Next
-
-Ready to put your site on your own web address? See [[Address]].
+moss keeps one small record for each copy in your folder, in `.moss/deploy/copies/`: where it went, its address there, and whether it was sent. That's how it finds a copy to update, from any computer your folder is on. A network you add later starts with no copies, and earlier posts stay on your site until you send them. Replies on Matters come back to your folder; replies on the other networks stay there for now.

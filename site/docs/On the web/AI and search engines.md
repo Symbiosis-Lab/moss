@@ -4,35 +4,39 @@ url: ai
 uid: "e9941d1a"
 weight: 13
 description: "What crawlers are asked to do with your site."
+builds_on:
+  - "[[Hosting]]"
+goes_on_to:
+  - "[[Search on your site]]"
 ---
 
-> New sites ask AI companies not to train on them. One line in your settings changes that.
+Three questions, one switch each, in your site's **Search & AI** settings:
 
-Three settings under `[site]` in `.moss/config.toml` say what programs that read your site are asked to do. Each covers one use of your pages.
+- **Search engines**: may search tools list your pages and link to them?
+- **AI answers**: may an assistant read a page to answer someone's question?
+- **AI training**: may companies copy your pages to build new models?
+
+A new site says yes to the first two and asks AI companies not to train on it. Change a switch and publish again. Each one is a request: a crawler that ignores it can still read the site, and only a sign-in keeps a page private (see [[Members-only pages]]).
+
+The same switches, in `.moss/config.toml`:
 
 ```toml
 [site]
-search_engines = true   # search engines list your pages
-ai_answers = true       # an AI assistant reads a page to answer someone's question
-ai_training = false     # AI companies train models on your pages
+search_engines = true
+ai_answers = true
+ai_training = false
 ```
 
-To let AI companies train on your site, set `ai_training = true` and publish again. To keep them out, leave it `false`.
+## What each switch writes
 
-These are requests. A crawler that ignores them can still read the site; only a login keeps a page private.
+**`ai_training = false`** asks eight training crawlers, among them GPTBot, ClaudeBot and Google-Extended, not to read the site in `robots.txt`, adds `noai, noimageai` to every page, and reserves text and data mining in `/.well-known/tdmrep.json`.
 
-## What `ai_training = false` writes
+**`search_engines = false`** adds `noindex` to every page, drops the sitemap line from `robots.txt`, and asks the AI search crawlers, such as OAI-SearchBot and PerplexityBot, to stay away. Google and Bing are never blocked, because they have to read a page to see its `noindex`.
 
-Setting `ai_training = false` writes:
+**`ai_answers = false`** asks assistants such as ChatGPT-User and Claude-User not to fetch pages, and stops publishing `llms.txt`.
 
-- `robots.txt` asks the known training crawlers not to read the site.
-- Every page's robots tag gets `noai, noimageai`.
-- `/.well-known/tdmrep.json` reserves text-and-data mining. It is written with `0` when training is allowed.
+A site that sets none of the three gets only the `robots.txt` request against training. Setting any one of them turns on the full set: the page tags and `tdmrep.json` too.
 
-A site that sets none of the three switches gets only the `robots.txt` request.
+## All three at once
 
-## The other two
-
-`search_engines = false` puts `noindex` on every page and asks the AI search crawlers not to read the site. `ai_answers = false` asks assistants such as ChatGPT-User and Claude-User not to fetch pages, and stops publishing `llms.txt`.
-
-To set all three at once, `ai_policy` takes `"standard"` (the default: search and AI answers allowed, training asked not to), `"unrestricted"` or `"restricted"`. A switch you set wins over it.
+`ai_policy` sets them together: `"standard"` (the default: search and AI answers allowed, training asked not to), `"unrestricted"` (everything allowed) or `"restricted"` (everything asked not to). A switch you set yourself wins over it.

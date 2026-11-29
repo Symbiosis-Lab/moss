@@ -53,6 +53,10 @@ If you run a newsletter through moss, the email addresses your readers sign up w
 
 If you enable comments through moss, then when someone comments on your published site, their name (and optional email and website), their comment, and basic technical details (their IP address and browser) are stored in our own self‑hosted comment system, not a third party's. This helps us identify abusive comments. If reply notifications are enabled, those go out through Resend.
 
+## Forms
+
+If your site takes form entries through moss, what a visitor types into a form is stored for your site on our server, with the page it was sent from and the time, and copied into your folder when you publish. We don't store the visitor's IP address with it. As with newsletters, the entries are your responsibility; we hold them on your behalf.
+
 ## Website analytics
 
 For sites we host, including this one, we keep basic traffic stats: the pages viewed, the referring site (its name only, not the full address), country, browser and OS family, a screen‑size bucket (phone, tablet, or desktop), campaign tags in the link (utm_source and utm_medium), and named clicks on buttons a site marks for counting, such as a download button. We also count clicks on links to other sites and links to supported file downloads, and record coarse ranges for how far readers scroll and how long the page is visible. To count unique visitors without cookies, our server turns each visitor's IP address and browser details into a short code, using a secret that is replaced every day and never written to disk. The same visitor gets the same code on one site for one day, and an unrelated code on another site or another day, so no one can follow a reader across sites or over time. The IP address itself is never stored. These stats contain no cookies and no cross‑site tracking. We keep them on our server for 400 days and then delete them. We process them on the basis of a legitimate interest: letting each site understand its own readers with as little data as that takes.
@@ -97,7 +101,7 @@ Our server is in the **United States**, and some of the services we rely on (Str
 
 ## How long we keep things
 
-Crash reports: 90 days. Support logs, streamed logs, and the activity logs of sites we look after: 30 days. Server access log: 14 days. Sign-in records: 180 days. Your account, payment, and subscriber records are kept while your account or site is active. You can contact us to remove your data sooner.
+Crash reports: 90 days. Support logs, streamed logs, and the activity logs of sites we look after: 30 days. Server access log: 14 days. Sign-in records: 180 days. Your account, payment, subscriber and form records are kept while your account or site is active. You can contact us to remove your data sooner.
 
 ## Your choices and rights
 
@@ -111,4 +115,4 @@ Questions, or want your data deleted? Email us at **hi@symbiosis-lab.org**.
 
 moss is early, and this policy will grow with it. We'll update this page when our practices change.
 
-*Last updated: 2026‑11‑26.*
+*Last updated: 2026‑11‑28.*

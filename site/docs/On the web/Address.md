@@ -5,51 +5,40 @@ uid: "5bff0fab"
 weight: 12
 description: "Your own domain."
 translationKey: docs-start-domain
+builds_on:
+  - "[[Hosting]]"
 ---
 
-> Want your site at your own name, like yourname.com? Find one, buy it, and connect it without leaving moss.
-
-Your site already lives online. This page gives it your own address, so people reach it at a name you choose instead of a longer default one. moss helps you find a name, buy it, and set it up.
+Every site published with moss has an address at name.mosspub.com. When you'd like your own, such as yourname.com, find it, buy it and connect it without leaving moss.
 
 ![[custom domain.mp4|loop]]
 
-A mosspub.com hosting subscription is required to buy an address. moss will let you know if you don't have one yet.
+## With moss
 
-## Find a name
+In your site's Deployment settings, click the **Domain** box and type the name you want. The list shows the domains you already have, the exact name, others you can buy with their price, and the ones that are taken. Pick one you can buy, and a short checkout opens under it.
 
-**1. Open settings.** In settings, open the **Deployment** tab. You'll see a **Domain** row.
+You need a moss hosting plan and a verified email to buy. Enter your contact details, which the domain registry requires; moss turns on privacy so they aren't published. Add a card, which is kept for renewals, and buy.
 
-**2. Search.** Click the **Domain** box and type the name you want. A list opens grouped into **YOUR DOMAINS**, **EXACT MATCH**, **AVAILABLE TO PURCHASE**, and **TAKEN**. Names you can buy show a price. Names already owned are marked **taken**.
+moss then registers the domain, sets its records and gets its certificate, and shows each step as it finishes. It's usually ready in a few minutes. If it takes longer, moss keeps trying, even after your connection drops, and offers **Recheck** if a step doesn't finish. When it's live, your name.mosspub.com address keeps working and sends visitors to the new one.
 
-**3. Pick one.** Click a name that's available. A short checkout opens right below it.
+## A domain you already own
 
-If you've already bought an address through moss, use the footer link **Already purchased a domain? Verify your email to see them.** Verify your email, then it appears under **YOUR DOMAINS**.
+Type it in the same **Domain** box and moss offers to connect it. moss shows the records to add where your domain's DNS is kept, and checks them for you. Where that DNS host supports one-step setup, moss offers it instead: sign in there and approve.
 
-## Buy it
+| DNS host | Status | How |
+|---|---|---|
+| moss | Built in | Buy the domain in moss: nothing to set |
+| Any DNS host | Any service | Add the records moss shows |
 
-A verified email is required. If you haven't verified yet, moss shows **Please verify your email above before purchasing a domain.** Verify it in the row just above, then come back.
+From the terminal:
 
-**1. Fill in your details.** Enter **Country**, **Name**, **Phone**, and **Street address**. Outside the US, also enter a **City**. ICANN requires accurate contact info to keep your domain active; moss turns on Contact Privacy so your details are not published in WHOIS.
+```
+moss domain link <folder> example.com
+moss domain status <folder>
+```
 
-**2. Add a card.** Enter your card. It will be saved for future renewals and purchases; you can change it any time.
+`link` connects both `example.com` and `www.example.com`, and is safe to run again. `status` checks the records and the certificate. A domain links to sites published with moss, and for now it has to be a whole domain like `example.com`, not `blog.example.com`.
 
-**3. Buy.** Click the button, which reads **Buy for** the price. It shows **Processing...** while it works. To stop, click **Cancel**.
+## Switching
 
-## Watch it come online
-
-After purchase, moss sets everything up and shows a panel under the **Domain** box. At the top it reads **Setting up HOST · usually ready in a few minutes** (HOST is your new address). A few steps move from waiting to done:
-
-- **Domain registration**
-- **Public DNS for HOST**
-- **Certificate for HOST**
-- **Site reachable at HOST**
-
-This usually takes a few minutes. moss checks on its own. When everything is ready, the panel reads **HOST is live** and a **Visit HOST** button appears.
-
-If it's slow, moss shows **Taking longer than usual** and keeps trying. If something doesn't finish, you'll see **Cannot reach HOST**, with **Recheck** to try again or **Dismiss** to close the panel. If your connection drops, moss shows **Your network seems offline. We'll keep trying once it's back.** and resumes on its own.
-
-Once live, the **Domain** row shows **Deployed** with how long ago. Your old address continues to redirect, so older links keep working.
-
-## Next
-
-That's the whole track: your writing is online, at your own address, and shared where your readers are. To revisit publishing, see [[Bringing a site in]], or set up your [[Subscribers]].
+The domain is written in your folder as `[site] url` in `.moss/config.toml`, so it moves with the site. A domain you bought in moss can be moved to another of your sites from the same **Domain** box.
