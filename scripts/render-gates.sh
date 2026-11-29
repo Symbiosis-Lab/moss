@@ -106,6 +106,7 @@ GATES_BUILD=(
   page-chrome-none
   header-scroll
   folded-callouts
+  embed-height
   header-over-ink
   header-over-band
   edge-clamp

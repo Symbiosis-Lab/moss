@@ -1169,8 +1169,8 @@ fn folder_iframe_applies_box_size() {
         out
     );
     assert!(
-        out.contains("height=\"600px\""),
-        "expected height=600px; got: {}",
+        out.contains("--moss-embed-height:600px"),
+        "expected --moss-embed-height:600px; got: {}",
         out
     );
 }
@@ -1206,7 +1206,7 @@ fn folder_iframe_without_size_is_unsized() {
         out
     );
     assert!(
-        !out.contains("height=\""),
+        !out.contains("height"),
         "default iframe must be unsized; got: {}",
         out
     );

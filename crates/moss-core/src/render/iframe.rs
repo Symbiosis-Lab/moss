@@ -26,13 +26,15 @@ const CLASS_EMBED: &str = "moss-embed";
 ///   emitted as `data-width="…"` on the iframe
 /// - `width` — pixel/percent dimension (e.g. `400px`, `100%`), emitted as
 ///   the HTML `width="…"` attribute
-/// - `height` — pixel/percent dimension, emitted as `height="…"` attribute
+/// - `height` — a `px`, `%` or `vh` dimension, emitted as the
+///   `--moss-embed-height` property in the iframe's one `style` attribute;
+///   an HTML `height` attribute reads only pixels, so `100vh` there is 100px
 /// - `title` — accessible name, emitted as `title="…"` attribute
 ///
 /// Byte shape:
 ///
 /// ```text
-/// <iframe class="moss-embed" data-type="iframe"{data-width} src="{src}"{title}{width}{height} loading="lazy"></iframe>
+/// <iframe class="moss-embed" data-type="iframe"{data-width} src="{src}"{title}{width}{style} loading="lazy"></iframe>
 /// ```
 ///
 /// `assets` is currently unused — iframes target HTML files which moss does
@@ -81,10 +83,10 @@ pub fn synthesize_iframe_html(
         None => String::new(),
     };
 
-    let height_attr = match params.get("height") {
-        Some(h) => format!(" height=\"{}\"", html_escape_attr(h)),
-        None => String::new(),
-    };
+    let style: Vec<String> = placement.size.iter().map(|pct| format!("width:{pct}"))
+        .chain(params.get("height").map(|h| format!("--moss-embed-height:{h}")))
+        .collect();
+    let style_attr = if style.is_empty() { String::new() } else { format!(r#" style="{}""#, html_escape_attr(&style.join(";"))) };
 
     let allow_attr = match params.get("allow") {
         Some(a) if !a.is_empty() => format!(" allow=\"{}\"", html_escape_attr(a)),
@@ -103,18 +105,17 @@ pub fn synthesize_iframe_html(
     };
 
     format!(
-        "<iframe class=\"{}\" data-type=\"iframe\"{}{} src=\"{}\"{}{}{}{}{}{}{} loading=\"lazy\"></iframe>",
+        "<iframe class=\"{}\" data-type=\"iframe\"{}{} src=\"{}\"{}{}{}{}{}{} loading=\"lazy\"></iframe>",
         class_value,
         data_provider_attr,
         place.data_width_attr,
         html_escape_attr(&full_src),
         title_attr,
         width_attr,
-        height_attr,
         allow_attr,
         sandbox_attr,
         allowfullscreen_attr,
-        place.size_style_attr,
+        style_attr,
     )
 }
 

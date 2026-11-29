@@ -117,6 +117,7 @@ Finer settings for one component, such as a card's cover shape. Set them on the 
 | Property | Set on | Default | Description |
 |---|---|---|---|
 | `--moss-subscribe-status-size` | `.moss-subscribe-form` | `0.95rem` | Font size of a subscribe form's status message; the success circle takes the same size, and a line height as tall as the message's, so the two read as one line. Set it on the form, together with the form's line height. |
+| `--moss-embed-height` | `.moss-embed` | `unset (16:9 box; 60vh for a local page in its full-screen wrapper)` | The height an embed's `\|WxH` size asks for (`\|100%x600`, `\|100%x100vh`), written by moss on the iframe's `style`, and read by moss's iframe rules in place of their default height. |
 | `--moss-field-edge` | `.moss-input` | `var(--moss-border-strong)` | Colour of an underline text field's edge. moss sets it to --moss-focus-ring while the field has focus; a stylesheet that draws its own underline reads it with var(--moss-field-edge, <resting colour>) to join in the focus treatment. |
 | `--moss-country-land` | `.moss-country-map` | `#e3dfd6 (dark: #22262a)` | Fill of land with no value, and of disputed land, on a country map. |
 | `--moss-country-fill-low` | `.moss-country-map` | `#b85c22 (dark: #a2602f)` | Colour of the lowest level of a country map; level i of n is mixed between this and --moss-country-fill-high in OKLCH. The defaults run light to dark on the light theme and dark to light on the dark one, each step 3:1 against the land colour; keep that if you change either end. |

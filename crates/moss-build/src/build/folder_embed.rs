@@ -781,7 +781,7 @@ fn try_render_folder_index_iframe(
     // markdown emission path (no pulldown-cmark), so call the iframe
     // synthesizer directly. Folder embeds carry
     // a `|size` token (e.g. `![[/app/|80%]]`) which we translate into the
-    // iframe's `width=`/`height=` attributes — mirroring the wikilink
+    // iframe's `width` and `height` params — mirroring the wikilink
     // dispatcher's `build_synth_params` Iframe arm. Any other per-link
     // grammar (?query/#fragment/title) is still unsupported here.
     // `AssetSnapshot` is unused by the iframe synthesizer (iframes target

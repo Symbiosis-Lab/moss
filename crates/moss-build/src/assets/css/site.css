@@ -5997,7 +5997,7 @@ article.container > [data-width="screen"] {
   }
 }
 
-/* A fenced-div band (`:::{.band screen}`) takes the escape width above; its
+/* A fenced-div band (`::: {screen}`) takes the escape width above; its
  * children keep the reading measure, centred, so text inside a full-width
  * band does not run edge to edge. moss's own components carry a `moss-`
  * class and size their children themselves. */
@@ -10524,10 +10524,13 @@ main.has-sidebar > .moss-series-nav {
   background: #fff;
 }
 
+/* An authored height (`|100%x600`, `|100%x100vh`) arrives as
+   --moss-embed-height and wins over the 16:9 box. */
 .moss-embed[data-type="iframe"] {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
+  height: var(--moss-embed-height, auto);
   border: 0;
 }
 
@@ -11104,7 +11107,7 @@ main > article.container > iframe.moss-embed[data-type="iframe"] {
 
 main > article.container > .immersive-iframe-wrapper > iframe {
   width: 100%;
-  height: 60vh;
+  height: var(--moss-embed-height, 60vh);
   border: none;
   border-radius: 8px;
   background: var(--moss-color-surface);

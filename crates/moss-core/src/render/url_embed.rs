@@ -550,7 +550,7 @@ mod tests {
             &empty_snapshot(),
         );
         assert!(out.contains(r#"width="640px""#), "got: {out}");
-        assert!(out.contains(r#"height="360px""#), "got: {out}");
+        assert!(out.contains(r#"--moss-embed-height:360px"#), "got: {out}");
     }
 
     #[test]
@@ -652,7 +652,7 @@ mod tests {
         let out = embed_from_pothole("https://example.test/form", "Sign-up form|420x620");
         assert!(out.contains(r#"title="Sign-up form""#), "got: {out}");
         assert!(out.contains(r#"width="420px""#), "got: {out}");
-        assert!(out.contains(r#"height="620px""#), "got: {out}");
+        assert!(out.contains(r#"--moss-embed-height:620px"#), "got: {out}");
     }
 
     #[test]
@@ -660,14 +660,14 @@ mod tests {
         let out = embed_from_pothole("https://example.test/form", "420x620|Sign-up form");
         assert!(out.contains(r#"title="Sign-up form""#), "got: {out}");
         assert!(out.contains(r#"width="420px""#), "got: {out}");
-        assert!(out.contains(r#"height="620px""#), "got: {out}");
+        assert!(out.contains(r#"--moss-embed-height:620px"#), "got: {out}");
     }
 
     #[test]
     fn url_embed_size_only_gets_host_title() {
         let out = embed_from_pothole("https://www.example.test/form", "420x620");
         assert!(out.contains(r#"title="Embedded page from example.test""#), "got: {out}");
-        assert!(out.contains(r#"height="620px""#), "got: {out}");
+        assert!(out.contains(r#"--moss-embed-height:620px"#), "got: {out}");
     }
 
     #[test]
@@ -696,7 +696,7 @@ mod tests {
     fn url_embed_empty_parts_are_skipped() {
         let out = embed_from_pothole("https://example.test/form", "Sign-up form|420x620|");
         assert!(out.contains(r#"title="Sign-up form""#), "got: {out}");
-        assert!(out.contains(r#"height="620px""#), "got: {out}");
+        assert!(out.contains(r#"--moss-embed-height:620px"#), "got: {out}");
     }
 
     #[test]

@@ -22,7 +22,7 @@
         "crates/moss-core/src/ast/parser.rs": 1400,
         "crates/moss-core/src/ast/shortcode_extract.rs": 1500,
         "packages/moss-api/src/testing/mock-tauri.ts": 900,
-        "crates/moss-core/src/contract/custom_props.rs": 900,
+        "crates/moss-core/src/contract/custom_props.rs": 1000,
         "packages/moss-ui/src/ui/editor/chip-bar.ts": 1700,
         "packages/moss-ui/src/ui/editor/editor-main.ts": 1900,
         "packages/moss-ui/src/ui/editor/tree/controller.ts": 1100,

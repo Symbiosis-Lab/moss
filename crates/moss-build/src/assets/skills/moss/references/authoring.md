@@ -402,6 +402,8 @@ Embed a video or pen by URL. The standard form makes the same player as the wiki
 
 The wiki spelling is `![[https://www.youtube.com/watch?v=dQw4w9WgXcQ|640x360]]`. YouTube, Vimeo, and CodePen get provider-aware players (YouTube's from `youtube-nocookie.com`, which sets no cookie until the reader starts the video); only the wiki form turns another https page URL into a generic iframe. Give a frame a title and a size together as `![[https://example.test/form|Sign-up form|420x620]]`; a frame without a title gets a default name: the player's for YouTube, Vimeo and CodePen, or the site's for any other page.
 
+An `.html` page of your own in the site folder embeds the same way, with its title and size: `![[orbital-mechanics.html|Orbital mechanics|100%x600]]`. A height in `vh` is a share of the window, so `|100%x100vh` fills it.
+
 ## Words on the page
 
 Say what a thing is, in the name its readers already use, and stop. A heading is the plain name of what follows it (`Patrol`, `Opening hours`, `Courses`), a sentence under it says what it is or what it costs, and a call to action names the action (`Book a table`). Write for the reader's task, not for a judge of copywriting.
