@@ -101,13 +101,10 @@ impl AnalyticsConfig {
                     self.url
                 )
             }
-            _ => {
-                format!(
-                    r#"<script defer src="{}" data-website-id="{}"></script>"#,
-                    self.url,
-                    self.site_id.as_deref().unwrap_or("")
-                )
-            }
+            _ => match self.site_id.as_deref().filter(|id| !id.is_empty()) {
+                Some(id) => format!(r#"<script defer src="{}" data-website-id="{id}"></script>"#, self.url),
+                None => format!(r#"<script defer src="{}"></script>"#, self.url),
+            },
         }
     }
 

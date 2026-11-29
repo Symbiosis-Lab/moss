@@ -1958,7 +1958,7 @@ const CORE: &[ComponentEntry] = &[
         description: "The site's `[site] license`, stated after the citation on every page. Absent when the site declares no licence.",
     },
     // -------------------------------------------------------------------
-    // Subscribe form (newsletter / Buttondown / seta).
+    // Subscribe form.
     // -------------------------------------------------------------------
     ComponentEntry {
         class: "moss-members",
@@ -1969,7 +1969,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "members: subscribers\n---\nPublic preview\n<!--members-only-->\nPrivate body\n",
         status: Status::Confirmed,
         since: "0",
-        description: "Public fallback for a members page: its access notice and subscribe form. Only the public preview is built; no private body is emitted, including for paid pages.",
+        description: "Public fallback for a members page: its access notice and, except on a paid page, a subscribe form. Only the public preview is built; no private body is emitted, including for paid pages.",
     },
     ComponentEntry {
         class: "moss-subscribe",

@@ -155,6 +155,7 @@ mod scrape_run_public_path_test;
 mod selection_tools_test;
 mod serve_pointer_owner_invariant_test;
 mod served_path_inventory_test;
+mod services_config_problem_test;
 mod shadowed_index_md_test;
 mod share_card_theme_test;
 mod share_image_pick_test;

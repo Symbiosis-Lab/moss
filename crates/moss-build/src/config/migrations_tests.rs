@@ -261,10 +261,7 @@ fn v1_to_v2_promotes_email_section_preserving_api_key() {
         email.get("api_key").and_then(|v| v.as_str()),
         Some("btd-abc123")
     );
-    assert_eq!(
-        email.get("provider").and_then(|v| v.as_str()),
-        Some("buttondown")
-    );
+    assert_eq!(email.get("provider"), None, "a provider there would choose nothing");
     assert!(raw.get("email").is_none());
 }
 

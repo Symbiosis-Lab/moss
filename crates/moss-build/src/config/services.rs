@@ -106,7 +106,8 @@ impl CommentsService {
     }
 }
 
-/// `[services.email]`. Provider today: `buttondown`.
+/// `[services.email]`, which no longer chooses anything: a newsletter's
+/// provider is `[channels.email] provider`. Read so an old folder still builds.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[derive(specta::Type)]
 pub struct EmailService {
@@ -207,17 +208,14 @@ impl ServicesConfig {
         }
     }
 
-    /// Validate provider values and wiring coherence. Returns the first error.
-    /// Called from `get_services_config`; also safe to call after in-memory edits.
+    /// The first provider value or wiring the build cannot act on. Every build
+    /// reports it as a problem and builds on without it.
     ///
-    /// Rules:
     /// - `provider` values must be in the per-kind allowlist.
-    /// - For analytics/email: a section with `enabled = true` and no provider is
-    ///   a load error on self-hosted sites. On moss-hosted sites, "enabled with
-    ///   no wiring" falls back to the platform default (error suppressed).
-    /// - For comments: always wired via env-derived server URL — `enabled = true`
-    ///   with no explicit `server_url` is valid on any host. Only the provider
-    ///   allowlist check (`["artalk"]`) applies.
+    /// - Analytics: `enabled = true` with no provider and nothing wired is a
+    ///   problem off the moss host, where nothing stands in for it.
+    /// - Comments: always wired by the server address, so only the allowlist.
+    /// - Email: any provider, since the newsletter's lives in `[channels.email]`.
     pub fn validate(&self, hosted_on_moss: bool) -> Result<(), String> {
         fn check(
             kind: &str,
@@ -257,8 +255,8 @@ impl ServicesConfig {
             // Provider allowlist check (`["artalk"]`) is kept.
             check("comments", &c.common, &["artalk"], /*wired=*/ true, hosted_on_moss)?;
         }
-        if let Some(e) = &self.email {
-            check("email", &e.common, &["buttondown"], e.api_key.is_some(), hosted_on_moss)?;
+        if let Some(p) = self.email.as_ref().and_then(|e| e.common.provider.as_deref()) {
+            return Err(format!("[services.email] provider = \"{p}\" does nothing: a newsletter's provider is [channels.email] provider"));
         }
         if let Some(problem) = self.forms.as_ref().and_then(|f| f.endpoint.as_deref()).and_then(|e| endpoint_problem("forms", e)) {
             return Err(problem);
@@ -287,6 +285,13 @@ mod forms_tests {
         let s = parse("[services.forms]\nendpoint = \"https://forms.example/f/\"\n");
         assert_eq!(s.forms_endpoint(None).as_deref(), Ok("https://forms.example/f"));
         assert!(s.is_enabled(ServiceKind::Forms, false));
+    }
+
+    #[test]
+    fn a_services_email_provider_points_at_channels_email() {
+        let err = parse("[services.email]\nprovider = \"buttondown\"\napi_key = \"btd\"\n").validate(true).unwrap_err();
+        assert!(err.contains("[channels.email] provider"), "{err}");
+        assert_eq!(parse("[services.email]\napi_key = \"btd\"\n").validate(false), Ok(()));
     }
 
     #[test]

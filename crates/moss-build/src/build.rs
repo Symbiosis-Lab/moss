@@ -533,6 +533,9 @@ fn collect_native_slots_for_documents(
         .unwrap_or_default();
 
     let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
+    if let Err(problem) = services_config.validate(is_moss_hosted) {
+        crate::build::cli_output::log_warn_problem!("{problem}");
+    }
     let channels_config = crate::plugins::discovery::get_channels_config(folder_path)
         .unwrap_or_default();
     let email_channel_installed = channels_config.is_installed("email");

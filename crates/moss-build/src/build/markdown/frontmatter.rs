@@ -324,6 +324,12 @@ Some content.
     }
 
     #[test]
+    fn a_script_address_with_no_id_is_a_plain_script_tag() {
+        let analytics = AnalyticsConfig { provider: None, url: "https://stats.example.com/js/script.js".to_string(), site_id: None };
+        assert_eq!(analytics.to_script_tag(), r#"<script defer src="https://stats.example.com/js/script.js"></script>"#);
+    }
+
+    #[test]
     fn test_analytics_explicit_umami_provider_script_tag() {
         let analytics = AnalyticsConfig {
             provider: Some("umami".to_string()),
