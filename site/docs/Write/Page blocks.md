@@ -5,76 +5,16 @@ uid: 6a6b0506
 weight: 9
 description: "Heroes, grids, galleries, buttons and callouts."
 translationKey: docs-author-shortcodes-index
+builds_on: ["[[Markdown]]"]
+goes_on_to: ["[[Media and files]]", "[[Themes]]"]
+cover: false
 ---
 
-Shortcodes are special blocks written right in markdown. They use the `:::` fence syntax to create layouts and components that standard markdown doesn't have. moss generates a fixed class name for each shortcode, and the default theme comes with styles already in place.
+Columns, a big opening picture, a row of buttons: things plain Markdown can't lay out. Write them between `:::` lines, or pick them from the `/` menu in the editor. Each one comes with moss's own class names, and every theme already styles them. On each example below, the left side is what you write and the right side is what readers see.
 
-## Multi-column grids
+## How a block is written
 
-`:::grid N` arranges content into N columns, with cells separated by `+++`. A cell can hold any markdown — text, images, links, cards.
-
-:::grid 2 {.sc-demo}
-```markdown
-:::grid 2
-Left column content
-+++
-Right column content
-:::
-```
-+++
-::::grid 2
-Left column content
-+++
-Right column content
-::::
-:::
-
-Add an `a:b` ratio after the column count to set each column's width, like `:::grid 2 1:2`. Put a single internal link alone in a cell, and moss renders it as a card with a cover image.
-
-## Callouts
-
-Use a quote block starting with `> [!type]` to highlight important content. Types include `note`, `tip`, `warning`, `pending`, and more.
-
-:::grid 2 {.sc-demo}
-```markdown
-> [!note] Note
-> Something you want readers to pay attention to.
-```
-+++
-> [!note] Note
-> Something you want readers to pay attention to.
-:::
-
-## Other common shortcodes
-
-| Shortcode | Use |
-|--------|------|
-| `::::buttons` | A row of buttons, each one a link |
-| `:::hero` | A full-width image with text overlaid on top |
-| `:::gallery` | An image gallery |
-| `::: {.class-name}` | Attach a CSS class to a block of content, no new shortcode needed |
-
-The last one, the "named class fence", is the most flexible: something like `::: {.eyebrow}` hangs a class name on a block, and you write the styles in [[Themes|the theme's style.css]] — no need to wait for a new shortcode.
-
-## Going deeper
-
-For each shortcode's full parameters, cell rules, automatic card conversion, and more, see [Shortcodes](/docs/write/blocks/).
-
-## All about shortcodes
-
-Shortcodes are blocks in your markdown that create layouts and components beyond standard markdown: grids, galleries, hero images, and more. They use `:::` block syntax. ^def-shortcode
-
-```markdown
-:::grid 2
-Column one content.
-+++
-Column two content.
-:::
-```
-
-### Nesting
-
-A fence with a name or `{attributes}` opens a block, and a bare line of three or more colons closes the innermost open block. The number of colons does not matter, so use more of them only if you like the look: `:::grid` can contain `::::buttons`, or another `:::` block, and every closer can be plain `:::`.
+A line such as `:::grid 2` opens a block, and a line of just `:::` closes the last one opened. Blocks can sit inside each other, and every closer can be a plain `:::`; more colons are fine if you like the look.
 
 ```markdown
 :::grid 2 2:3 {.hero-split}
@@ -84,38 +24,18 @@ A fence with a name or `{attributes}` opens a block, and a bare line of three or
 [Download PDF](https://example.com/deck.pdf)
 [Request intro](mailto:hi@example.com)
 ::::
----
++++
 Contact info
 :::
 ```
 
-A block that is never closed, and a closing line with nothing left to close, each produce a build warning naming the line, and `--strict` fails on them.
-
-### Cell dividers
-
-Inside `:::grid` and `:::buttons`, cells are separated by a line containing only `+++`. A block with no `+++` is a single cell.
-
-`---` is the standard markdown thematic break, a horizontal rule. It is never a moss cell control character. Use `+++` to split cells.
-
-### Configuration
-
-Pass options in the attribute block, not the body. For example: `:::subscribe {placeholder="..." button="..."}` or `:::grid {per-line=2}` (the positional form `:::grid 2` also works, and is what the docs below lead with; the older `cols=` spelling still works but is deprecated). Descriptive prose belongs above or below the block, not inside the option line.
-
-### Shortcodes
-
-| Shortcode | Description |
-|-----------|-------------|
-| [[Page blocks#Grid]] | Multi-column layout with optional ratio and CSS classes |
-| [[Page blocks#Hero]] | Full-width hero section with background image and overlay text |
-| [[Page blocks#Gallery]] | Image grid for photo galleries |
-| [[Page blocks#Buttons]] | Styled row of buttons from markdown links |
-| [[Page blocks#Fenced divs]] | Named-class fenced divs for styled regions |
+- `+++` on a line of its own starts the next cell of a grid. `---` stays what it is in Markdown, a line across the page.
+- Options go in the `{…}` at the end of the opening line, such as `{scroll label="Related articles"}`. Write any explanation above or below the block.
+- A block left open, or a `:::` with nothing to close, is a build warning naming the line, and fails `--strict`.
 
 ## Grid
 
-`:::grid N` creates a multi-column layout where `N` is the number of columns. Cells are separated by `+++`.
-
-### Basic grid
+`:::grid 2` sets what's inside in two columns, with `+++` between cells. A cell holds any Markdown: words, pictures, links, cards.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -141,47 +61,41 @@ How can ecosystems withstand droughts, fires, and floods?
 ::::
 :::
 
-## Column count and ratio
+On a phone the columns stack.
 
-Add an `a:b` ratio after the column count to set fractional widths. The ratio must have the same number of segments as the column count.
+### Column widths
+
+A ratio after the count sets each column's share, with one number per column:
 
 :::grid 2 {.sc-demo}
 ```markdown
 :::grid 2 1:2
-Yi Yin
-| Principal Investigator
+**Yi Yin**, Principal Investigator
 
 Yi combines satellite data and inverse modeling to quantify greenhouse gas emissions.
 +++
-Xinlei Liu
-| Postdoctoral Researcher
+**Xinlei Liu**, Postdoctoral Researcher
 
 Xinlei focuses on emissions from wildfires and combines field observations with statistical approaches.
 :::
 ```
 +++
 ::::grid 2 1:2
-Yi Yin
-| Principal Investigator
+**Yi Yin**, Principal Investigator
 
 Yi combines satellite data and inverse modeling to quantify greenhouse gas emissions.
 +++
-Xinlei Liu
-| Postdoctoral Researcher
+**Xinlei Liu**, Postdoctoral Researcher
 
 Xinlei focuses on emissions from wildfires and combines field observations with statistical approaches.
 ::::
 :::
 
-The column count is also settable by name — `:::grid {per-line=2}` — for when it needs to sit alongside other attributes on the same line, such as `scroll` below. "Per line" is how many cards fit along one line, and a line runs the way your text runs, so on a vertical page the cards stack downward instead of across. The older `cols=` spelling still works but is deprecated.
+The count can also be written `{per-line=2}`, to sit beside other options. "Per line" follows the way the text runs, so on a page set in vertical columns the cards stack downward. `{mid=2}` changes the count between 48rem and 64rem wide: `:::grid 3 {mid=2}` is three columns on a wide screen and two on a tablet. The older `cols=` still works.
 
-## Scrolling row
+### Scrolling row
 
-Add `scroll` to keep the row on one line and let the reader drag it sideways, with part of the next card showing as a cue to keep going. `N` still sets the column count, but under `scroll` it means how many cards fit in view at once rather than how many sit per row.
-
-A row with `N` cards or fewer already fits on one line, so on a wide enough screen it renders as an ordinary grid — no dots, no drag, every card at full width — and only turns into a slideshow once the screen narrows past the same width where a plain grid would otherwise wrap.
-
-Use it for a "related articles" or "more like this" strip where order matters more than seeing every card at once. Skip it when every card must be visible without scrolling — a small comparison set the reader should scan as a whole — and use the plain wrapping grid instead.
+`scroll` keeps the cards on one line, with a little of the next card showing so readers know to drag sideways. The count is then how many fit in view at once.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -207,15 +121,13 @@ Wildfire Recovery
 ::::
 :::
 
-`label="..."` names the row for assistive technology (`role="region"` plus an `aria-label`) — without it, the row's name defaults to the nearest heading above it (so add `label` only when that heading doesn't already say what the row is, or when there's no heading above it at all); with neither, the row is still keyboard-scrollable (focus it and press the arrow keys) but has no accessible name of its own.
+It suits "more like this" rows. When every card must be seen at once, use a plain grid. A row that already fits stays an ordinary grid until the screen gets narrow.
 
-Set the `--moss-grid-scroll-peek` custom property to control exactly how many pixels of the next card show at the row's edge (default `2.5rem`, so with the defaults that's 40px of the next card, not an approximation); lower it toward `0` to hide the cue, or raise it for a more insistent one.
+`label` names the row for screen readers; without it, the row takes the name of the heading above. `--moss-grid-scroll-peek` in the theme sets how much of the next card shows (`2.5rem` by default). On a vertical page the row scrolls downward.
 
-Under vertical (right-to-left column) typesetting, `scroll` still keeps the row on one line, but the line itself runs down the page instead of across it, so the row scrolls vertically — perpendicular to the page's own sideways scroll between columns — with the same peek cueing more cards below.
+### Collage
 
-## Collage
-
-Add `collage` to show a collection's highlights as a collage: the first cell is the lead picture and the others are smaller tiles, pictures or quotes. No column count is needed.
+`collage` shows a handful of highlights: the first cell is the lead picture, and the others are smaller tiles of pictures or quotes. It takes no column count.
 
 ```markdown
 :::grid {collage}
@@ -234,19 +146,17 @@ Add `collage` to show a collection's highlights as a collage: the first cell is 
 :::
 ```
 
-On a wide screen the lead takes one column at full height, half the collage, or less when its picture is upright like a poster. The other tiles pack the six columns beside it, and moss chooses the rows and each tile's width from what the cells hold. A row is at least `--moss-collage-row` tall and grows only to fit a quote, never for a picture. On a phone the lead runs full width, a quote takes a full row at its own height, and pictures sit in rows of three; a last row with fewer pictures is widened. Pictures crop to fill their tile, as the words after their pipe set: `focus:X%,Y%` keeps a point in view and `contain` shows the whole picture.
+moss works out the rows and each tile's width from what the cells hold. On a phone the lead runs full width and the pictures sit three to a row. Pictures are cropped to their tile; `focus:` and `contain` work as they do anywhere ([[Media and files#Size and crop]]).
 
-The italic line under a picture is its credit. A bold run at its start is the work's title, set on its own line (two at most) above a smaller line of facts; a tile too small for both keeps the title, and a linked picture's title has ↗ beside it. The credit is roman and set from the start, takes at most 40% of the tile and stops at a whole line (the viewer shows a long credit whole), and sits on a band of the page colour at the tile's foot and slides up on hover and keyboard focus. On a touch screen a tap opens the picture viewer with the full credit, and for a linked picture a link to its page.
+- The italic line under a picture is its credit. Bold at its start is the work's title, set above the smaller facts. The credit slides up when the tile is hovered or focused, and tapping a picture opens it full screen with the whole credit.
+- A quote with one italic line under it is a quote tile, the line its source; it is never cut off. A quote in Chinese or Japanese is set in the site's Han face, with no markup needed.
+- A collage takes 3 to 9 cells; any other count is a build warning and a plain grid.
 
-A blockquote followed by one italic line is a quote, with the line as its source; only the source can be a link. It is set as type on the page's paper inside a hairline and is never cut off. In a collage its size follows its tile's width, so a short quote's longest word fits a narrow tile; a word too long for the smallest size breaks rather than run into the hairline. Its face is `--moss-font-quote` (the body face unless set), and a quote over about 140 characters is set smaller. This works in a plain grid too.
+`--moss-collage-gap` sets the space between tiles and `--moss-collage-lead` the lead's column. For a set of photos to page through, use a [[#Gallery]]; for cards, a plain grid.
 
-A quote written in Chinese or Japanese is set in `--moss-font-cjk` (by default the heading face, which leads with Han serifs and follows the page's Traditional or Simplified setting) at 17px to 21px, 16px on a phone, with wide letter-spacing; a long quote keeps its smaller size. moss reads the quote's own letters, so no markup is needed, and a quote with enough kana is also marked `lang="ja"`. A theme's `--moss-font-quote` takes precedence.
+### Equal rows
 
-A collage takes 3 to 9 cells. With any other count the build warns with the line and shows a plain grid. Set `--moss-collage-gap` for the space between tiles (default `6px`) and `--moss-collage-lead` for the lead's column. Use a collage for a handful of highlights; use [[Page blocks#Gallery]] for a set of photos to go through and a plain grid when each cell is a card.
-
-## Equal rows
-
-Add `rows=equal` and the parts of the cards in a row line up across it: if the first card's picture is taller than its neighbour's, both titles still start at the same height, and so do the texts under them.
+`rows=equal` lines up the parts of cards across a row: if one card's picture is taller, the titles under all of them still start at the same height, and so do the words under the titles.
 
 ```markdown
 :::grid 3 {rows=equal}
@@ -268,26 +178,17 @@ Some text.
 :::
 ```
 
-It works for cards of any shape: moss counts the children each card renders (a picture, a heading, a paragraph, a list, a fenced `::: {.label}` block each count one) and gives each card that many shared tracks, so a card with fewer parts than its neighbours leaves its last tracks empty. A collection card made from a `[[note]]` link has two parts, its cover and its text. A wrapper around a whole card, raw HTML or a fenced `::: {.work}`, is one child, so the parts inside it are not lined up; leave the wrapper off. The parts of a card sit `--moss-grid-part-gap` apart (10px by default), and `--moss-grid-card-gap` is the space between cards (the grid's usual row gap by default). The grid's own `gap` does not set it: a row gap there is the gap between parts, because a card's tracks are the grid's, so moss ignores a row gap set on such a grid. A value below the part gap is raised to it. Raw HTML with an unclosed tag cannot be counted: every build prints a warning for it, and `moss build --strict` makes it fatal. The browser must support subgrid, as every current one does; without it the cards keep their own heights. `rows=equal` has no effect on a collage or a scrolling row.
+Each picture, heading, paragraph or list in a card counts as one part. A card wrapped in one `::: {.work}` or a raw HTML element is a single part, so leave the wrapper off. `--moss-grid-part-gap` sets the space between parts (10px) and `--moss-grid-card-gap` the space between cards. To change the number of columns at a width, use `mid=`, not a theme rule: moss spaces the rows by the columns it wrote.
 
-A grid can change its column count between 48rem and 64rem with `mid=N` (`:::grid 3 {mid=2 rows=equal}` is three columns on a wide screen, two on a tablet). It replaces an author ratio in that range, and a collage or a scrolling row ignores it. Use it instead of a theme rule that changes the grid's columns: `rows=equal` spaces the rows of cards by counting the columns moss emitted, so a theme that changes the count itself loses the card gap. The card gap is placed by that count, one card per column in the order written: a hidden card (the `hidden` attribute) is skipped, but a card that spans two columns, or a theme rule that changes the columns, puts it on the wrong cards.
+### What a cell can hold
 
-## Cell content
+Any Markdown. A few things become cards by themselves:
 
-Cells are full markdown: headings, paragraphs, lists, images, and links all work. Cells also recognize:
+- `[[a page]]` or `[[a folder]]` alone in a cell becomes a card with its picture, title, and date or number of pages.
+- A picture, `![](photo.jpg)` or `![[photo.jpg]]`, fills the cell's width.
+- A web address alone on a line becomes a link.
 
-- **Wikilinks to folders or articles**: `[[folder_name]]` or `[[Article Title]]`: rendered as cards with the target's cover, title, and date or child count.
-- **Images**: `![alt](path.jpg)` or `![[photo.jpg]]`: inlined with responsive sizing. Pipe syntax (`|contain top`) works; see [[Media and files]].
-- **Markdown links**: `[text](url)`: rendered inline.
-- **Bare URLs**: `https://example.com` on its own line: auto-linked.
-
-## Single-link cells
-
-A cell whose only content is exactly one markdown link is rendered as a single `<a>` wrapping the whole cell — one card kind, whether the link stays on the site or leaves it.
-
-**Bare internal link, no authored content** (`[Get Started](/docs/)`) → an automatic page card, `.moss-card`: moss looks up the target in the build and fills in its cover, title, date or child count. See [folder auto-conversion](#folder-auto-conversion) below.
-
-**External link** (`http://` or `https://`) → also `.moss-card`, with `data-external` and `target="_blank" rel="noopener"`. The kicker shows the link's domain, with a favicon inline when moss has one cached for it. The title is your own link text when you wrote real words; otherwise moss uses a fetched page title if one is cached, falling back to the URL's domain and path:
+A cell that is only one link becomes one card you can click anywhere. A link to another site shows its domain, with its icon when moss has one, and opens in a new tab. Your own words in the link are its title:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -313,9 +214,7 @@ A memory-safe systems language.
 ::::
 :::
 
-**Internal link that names nothing in the build** (a broken or not-yet-written path) → `.moss-grid-card` with `data-kind="link"`, no metadata, no cover — the link's own brackets rendered as one clickable wrapper.
-
-Any of these link shapes can be compound: put an image, a heading, and a paragraph inside the brackets, and moss renders one anchor wrapping all of it:
+A picture, heading and words can all go inside one link, and moss makes one card of them. A picture you put there is always the card's picture, never replaced by one moss finds:
 
 ```markdown
 [![[cover.jpg]] ## Title
@@ -323,22 +222,7 @@ Any of these link shapes can be compound: put an image, a heading, and a paragra
 Short description](/target)
 ```
 
-Do not hand-write the `<a>` wrapper. Author the single markdown link and let moss emit the anchor.
-
-An authored image inside the link always wins, on both internal and external cells: `[![Cover](cover.jpg)](/target)` keeps your image as the card's cover even when `/target` names a page in the build, or when `https://…` has metadata cached for it — a fetch never displaces what you wrote. Only a bare-text link (no image) is eligible to be filled in from elsewhere.
-
-A cell with anything else (two links, text plus a link) renders as regular cell content, unwrapped — so you can mix clickable cards and rich cells in the same grid.
-
-Theme CSS targets each flavor independently:
-
-```css
-.moss-card[data-external]          { … }  /* external link cell */
-.moss-grid-card[data-kind="link"]  { … }  /* internal link, unresolved */
-```
-
-## Folder auto-conversion
-
-A cell whose only content is an internal link to a known folder is automatically converted into a `moss-collection-card` (the same card used by `children_style: card`). moss fetches the folder's cover image, title, and child count.
+A link to a folder becomes a folder card with its picture, title and number of pages:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -360,7 +244,7 @@ A cell whose only content is an internal link to a known folder is automatically
 ::::
 :::
 
-**Opt out with `.no-cards`** to bypass auto-conversion. Use `.no-cards` for navigation grids, hero-split layouts, or compound-link grids where you want `.link-card` or `.friend-card` rendering instead:
+`.no-cards` keeps them plain links, for a grid used as navigation:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -382,18 +266,11 @@ A cell whose only content is an internal link to a known folder is automatically
 ::::
 :::
 
-CSS targets:
+A cell with two links, or words and a link, stays an ordinary cell, so cards and other cells can share a grid. A link to a page that doesn't exist yet is a plain card with no picture. The classes for each kind of card are in [[Theme reference#Component classes]].
 
-```css
-.moss-collection-grid { … }   /* auto-converted folder grid */
-.moss-collection-card { … }   /* individual collection card */
-```
+### A grid shape of your own
 
-## Custom CSS classes
-
-Attach a named class with `{.classname}` when you need responsive layout control or the same shape on multiple pages.
-
-**Do this.** Use `:::grid N {.your-class}` with no ratio, then define the ratio in CSS:
+When the same layout repeats on several pages, give it a class and set the columns once in the theme:
 
 ```markdown
 :::grid 2 {.two-col-split}
@@ -405,28 +282,17 @@ Sidebar with call-outs or metadata.
 
 ```css
 /* .moss/theme/style.css */
-.two-col-split {
-  grid-template-columns: 2fr 1fr;
-  gap: 2rem;
-}
+.two-col-split { grid-template-columns: 2fr 1fr; gap: 2rem; }
 @media (width < 48rem) {
   .two-col-split { grid-template-columns: 1fr; }
 }
 ```
 
-The grid container renders as `<div class="moss-grid two-col-split">`. Your class sits alongside the built-in `moss-grid` and can set `grid-template-columns`.
-
-**A written ratio is a default, not a lock.** Passing a ratio (`:::grid 2 2:1 {.two-col-split}`) writes the custom property `--moss-grid-ratio` on the container (`style="--moss-grid-ratio:minmax(0, 2fr) minmax(0, 1fr)"`), not an inline `grid-template-columns`. A class rule that sets `grid-template-columns` overrides it, including inside `@media`, with no `!important`. A class rule that sets `--moss-grid-ratio` does not: the container's own inline value wins for that property, so change `grid-template-columns` instead.
-
-**Rule of thumb.** Use the ratio form (`:::grid 2 2:1`) for one-off layouts. Use a named class with no ratio when the same shape repeats on several pages, so the columns live in one place.
-
-See [[Theme reference#Component classes|component classes]] for the full list of component class names you can target.
+A ratio written in the page, such as `2:1`, is a starting point the class can change: the class's `grid-template-columns` wins, inside `@media` too, with no `!important`. Use a ratio for a one-off and a class for a shape that repeats.
 
 ## Hero
 
-`:::hero` creates a full-width section hoisted out of the article flow and rendered edge-to-edge. The first line inside the block is the media reference; everything after it becomes overlay content.
-
-### Basic hero
+`:::hero` is a wide opening band that runs edge to edge, whatever the page's width. Its first line can be a picture; everything after it sits on top.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -442,9 +308,7 @@ A personal corner of the web.
 ::::
 :::
 
-## Hero with image
-
-Pass a wikilink, markdown image, or bare filename as the first line to set a background image:
+With a picture behind:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -460,9 +324,7 @@ A personal corner of the web.
 ::::
 :::
 
-## Display control with pipe syntax
-
-Use pipe syntax on the image reference to control how the image fills the hero area.
+The picture can be the first line instead, and takes the same crop words as any picture ([[Media and files#Size and crop]]):
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -475,10 +337,6 @@ Use pipe syntax on the image reference to control how the image fills the hero a
 ![[/assets/animations/new folder.png|contain top]]
 ::::
 :::
-
-## Overlay content
-
-Any content after the first line becomes overlay text rendered on top of the background.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -496,22 +354,13 @@ Community theatre rooted in lived experience.
 ::::
 :::
 
-The picture line can be a standard Markdown image as well. A space in the file name is written `%20`:
-
-```markdown
-:::hero
-![](assets/animations/first%20time%20publish.png)
-# Our work
-:::
-```
-
-The hero renders full-width and is hoisted out of the article content flow, so it ignores the article's `content_width` setting.
+A Markdown picture works on that line too: `![](assets/animations/first%20time%20publish.png)`, with `%20` for each space.
 
 ## Gallery
 
-`:::gallery` lays out a set of images in a responsive masonry-style grid. Each line inside the block is one image.
+Two or more pictures in a paragraph of their own are already a gallery: they line up in rows that fill the width, each keeping its shape. A picture with one italic line under it takes that line as its caption, and each opens full screen ([[Media and files#Pictures]]).
 
-### Basic gallery
+`:::gallery` is for an even grid instead, one picture per line (`:::gallery rows` is the same rows as a plain paragraph).
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -529,9 +378,7 @@ The hero renders full-width and is hoisted out of the article content flow, so i
 ::::
 :::
 
-## Column count
-
-Pass a number after `gallery` to set the column count.
+A number sets the columns:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -549,13 +396,11 @@ Pass a number after `gallery` to set the column count.
 ::::
 :::
 
-The same count is also settable by name — `:::gallery {per-line=3}` — for when it needs to sit alongside other attributes on the same line. "Per line" is how many images fit along one line, and a line runs the way your text runs, so on a vertical page the images stack downward instead of across. The older `cols=` spelling still works but is deprecated.
+As with a grid, `{per-line=3}` is the same count written as an option.
 
 ## Buttons
 
-`:::buttons` turns a list of markdown links into a styled row of buttons. The first link is the primary button; the rest are secondary.
-
-### Basic buttons
+`:::buttons` turns links into a row of buttons, one link per line. The first is the main button and the rest are quieter; to change which leads, change the order.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -571,9 +416,7 @@ The same count is also settable by name — `:::gallery {per-line=3}` — for wh
 ::::
 :::
 
-## Modifier class
-
-Use `{.inverted}` for a light-on-dark variant, or any other class for custom styles from `style.css`.
+`{.inverted}` gives light buttons for a dark background, and any other class takes styles from your theme:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -589,15 +432,40 @@ Use `{.inverted}` for a light-on-dark variant, or any other class for custom sty
 ::::
 :::
 
-The first link is always the primary button; all subsequent links are secondary. To change which action is primary, reorder the links.
+A line that isn't a link is left out, and the build names it.
 
-Each line is one `[text](url)` link. A trailing attribute block such as `{role=secondary}` is ignored (the position decides primary or secondary), and a line that is not a link is left out; the build warns about either and names the line.
+## Callouts
 
-## Fenced divs
+A quote that starts with `[!note]` becomes a callout: a box set apart from the writing.
 
-To style a region of markdown without introducing a named shortcode, use a bare `:::` fence with a `{.class}` attribute block. Full markdown renders inside: headings, lists, images, links, and nested shortcodes all work normally.
+:::grid 2 {.sc-demo}
+```markdown
+> [!note] Note
+> Something you want readers to pay attention to.
+```
++++
+> [!note] Note
+> Something you want readers to pay attention to.
+:::
 
-### Basic fenced div
+The word in the brackets is the kind; words after it are the title, and without them the kind is the title ("Note"). A callout can hold several paragraphs, with a `>` on the empty lines between them, and any Markdown, other callouts included.
+
+The kinds are Obsidian's: `note`, `abstract`, `info`, `todo`, `tip`, `success`, `question`, `warning`, `failure`, `danger`, `bug`, `example` and `quote`, with Obsidian's other spellings (`caution` is `warning`, `important` is `tip`). `pending` is a `todo`, for a part you'll fill in later:
+
+```markdown
+> [!pending] Trailer video
+> Add when the cut is ready.
+```
+
+Any other word leaves a plain quote. Each callout is marked with its kind, so a theme can restyle one:
+
+```css
+.callout[data-type="warning"] { border-left: 4px solid var(--moss-color-accent); }
+```
+
+## Classes of your own
+
+To style a part of a page, wrap it in `:::` with a class. Everything inside is ordinary Markdown, and the class gets its look from `.moss/theme/style.css`.
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -606,20 +474,12 @@ Civic engagement through community-centered performance.
 :::
 ```
 +++
-::: {.tagline}
+:::: {.tagline}
 Civic engagement through community-centered performance.
+::::
 :::
-:::
 
-This renders as:
-
-```html
-<div class="tagline">
-  <p>Civic engagement through community-centered performance.</p>
-</div>
-```
-
-### Multiple classes
+That becomes `<div class="tagline">` around the paragraph. A block can carry several classes:
 
 :::grid 2 {.sc-demo}
 ```markdown
@@ -630,18 +490,29 @@ Founded in 2018, we make theatre that listens.
 :::
 ```
 +++
-::: {.hero .narrow}
+:::: {.hero .narrow}
 ## Our story
 
 Founded in 2018, we make theatre that listens.
-:::
+::::
 :::
 
-Use named-class fenced divs instead of `<div class="…">` HTML wrappers. The class lives in `.moss/theme/style.css`; the markdown stays readable. A bare `:::` with no attribute block is not a shortcode: it closes the innermost open block, and when nothing is open it stays literal text in the output and the build warns about it.
+Write this rather than an HTML `<div>`, so the page stays readable as text.
+
+Many looks need no class at all ([[Themes#Four steps, smallest first]]). A few common ones:
+
+| For | Write |
+|---|---|
+| A line under the title | a `> quote` right after the `# Title` |
+| A short line naming who you are | `::: {.tagline}` after the title |
+| A small word above the title | `::: {.eyebrow}` before it |
+| A placeholder for later | `> [!pending] Title` |
+
+A class can't be added to a single heading, paragraph or line across (`# Title {.class}` is read as words); wrap them in `:::` instead.
 
 ### Full-width bands
 
-A width word in the attribute block (`wide`, `page` or `screen`; `full` is the same as `screen`) widens the div the way it widens an image or a grid. The div's own children stay at the reading width, centred, so text inside a full-width band does not run edge to edge. The theme paints the band; moss adds no colour.
+A width word, `wide`, `page` or `screen` (`full` is `screen`), widens the block as it widens a picture. The writing inside stays at reading width, centred, and the theme paints the band:
 
 ```markdown
 :::{.band screen}
@@ -653,80 +524,4 @@ A statement that sits on a full-width background.
 .band { background: #f3ead8; padding-block: 2rem; }
 ```
 
-On a phone the band is the width of the text column. Everything directly inside a band is held to the reading width and centred, so a wide grid or a full-width picture nested in a band is not widened. A band must be a direct child of the page text to widen, not inside another block.
-
-## Callouts in full
-
-### Syntax
-
-Callouts are blockquotes with a `[!type]` marker on the first line. moss turns them into styled panels you can target with CSS.
-
-```markdown
-> [!note]
-> This is a note callout.
-
-> [!warning] Careful
-> This action cannot be undone.
-
-> [!tip] Pro tip
-> You can nest markdown inside callouts.
-```
-
-The word after `[!` sets the type. An optional title follows on the same line. When the title is omitted, moss uses the capitalized type name (e.g., `[!note]` → "Note").
-
-Callouts can span multiple paragraphs. Use `>` on empty lines between paragraphs:
-
-```markdown
-> [!note] Long callout
-> First paragraph.
->
-> Second paragraph with **formatting**.
-```
-
-Markdown formatting inside callouts works as usual: bold, italics, links, lists, code, even nested callouts.
-
-### Supported types
-
-moss supports the Obsidian-compatible types:
-
-`note`, `tip`, `warning`, `caution`, `important`, `info`, `abstract`, `todo`, `success`, `question`, `failure`, `danger`, `bug`, `example`, `quote`.
-
-Unrecognized types leave the blockquote untouched (they render as a plain `<blockquote>`).
-
-#### Visual style
-
-Each type gets the CSS class `.callout-<type>` alongside a shared `.callout` class:
-
-```html
-<div class="callout callout-warning">
-  <div class="callout-title">Careful</div>
-  <div class="callout-content">
-    This action cannot be undone.
-  </div>
-</div>
-```
-
-Default styles ship with each theme. Override or extend them in `.moss/theme/style.css`:
-
-```css
-.callout-warning {
-  border-left: 4px solid var(--moss-color-accent);
-  background: rgba(255 200 0 / 0.08);
-}
-```
-
-### Pending
-
-The `pending` type marks placeholder content (sections you intend to fill in later).
-
-```markdown
-> [!pending] Trailer video
-> Add when the cut is ready.
-```
-
-Style it with the `.callout-pending` hook (typical convention: dashed border, "PENDING · " prefix) to make unfinished sections visually obvious during authoring.
-
-### Cross-references
-
-- [Shortcodes](/docs/write/blocks/): for layout blocks like grids and galleries
-- [[Links and embeds]]: for linking between pages and embedding sections
+On a phone a band is as wide as the text. A band widens only when it sits directly in the page, not inside another block, and a wide grid or picture inside it stays at reading width.
