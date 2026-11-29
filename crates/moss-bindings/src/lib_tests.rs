@@ -300,3 +300,45 @@ fn preview_cards_name_each_page_s_places() {
     let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
     assert!(posts.contains("Kyoto"), "{posts}");
 }
+
+#[test]
+fn preview_cards_carry_credits_and_a_term_s_count() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "people/index.md": "---\ntitle: People\n---\n",
+        "people/ada.md": "---\ntitle: Ada Lin\nauthor_page: true\n---\nShe writes.\n",
+        "people/a.md": "---\ntitle: A\ndate: 2026-01-02\nauthor: Ada Lin\n---\nBody.\n",
+        "people/b.md": "---\ntitle: B\ndate: 2026-01-03\nauthor: Ada Lin\n---\nBody.\n",
+    });
+    let files = json!(["index.md", "people/index.md", "people/ada.md", "people/a.md", "people/b.md"]);
+    let sources = json!({"files": files, "texts": texts, "config_toml": "[terms.people]\nfields = [\"author\"]\ncards = true"});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+    let mut site = Site::from_json(&bundle).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let people = json_value(&site.preview("people/index.md", texts["people/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(people.contains(r#"<span class="moss-credit" data-term="people" data-value="ada-lin">Ada Lin</span>"#), "{people}");
+    let ada = &people[people.find(r#"href="people/ada/""#).unwrap_or_else(|| panic!("{people}"))..];
+    assert!(ada[..ada.find("</article>").unwrap_or(ada.len())].contains(">2 articles<"), "the claimed term's card counts its pages: {ada}");
+}
+
+#[test]
+fn preview_term_card_takes_no_member_s_picture_after_cover_false() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "people/index.md": "---\ntitle: People\n---\n",
+        "people/ada.md": "---\ntitle: Ada Lin\nauthor_page: true\ncover: false\n---\nShe writes.\n",
+        "people/a.md": "---\ntitle: A\ndate: 2026-01-02\nauthor: Ada Lin\n---\nBody.\n\n![a mast](mast.jpg)\n",
+    });
+    let files = json!(["index.md", "people/index.md", "people/ada.md", "people/a.md", "people/mast.jpg"]);
+    let sources = json!({"files": files, "texts": texts, "config_toml": "[terms.people]\nfields = [\"author\"]\ncards = true"});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+    let mut site = Site::from_json(&bundle).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let people = json_value(&site.preview("people/index.md", texts["people/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let card = |href: &str| {
+        let at = &people[people.find(href).unwrap_or_else(|| panic!("{href} missing from {people}"))..];
+        at[..at.find("</article>").unwrap_or(at.len())].to_string()
+    };
+    assert!(card(r#"href="people/a/""#).contains("mast.jpg"), "{people}");
+    assert!(!card(r#"href="people/ada/""#).contains("mast.jpg"), "{people}");
+}

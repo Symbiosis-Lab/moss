@@ -1,7 +1,7 @@
 //! The role a name holds in a term field: the heading a term page gives each
 //! field's section, and the role a listing card shows beside a credited name.
 
-use super::{field_names, TermKind};
+use super::TermKind;
 use crate::build::media::cover::html_escape;
 use crate::build::types::ParsedDocument;
 
@@ -22,47 +22,6 @@ pub use moss_core::terms::lines::term_role_label;
 /// kinds that declare `cards = true`; a site with no such kind sets `None` everywhere.
 pub fn set_card_credits(documents: &mut [ParsedDocument], kinds: &[TermKind]) {
     for doc in documents.iter_mut() {
-        doc.card_extras = card_credits_html(doc, kinds);
+        doc.card_extras = moss_core::terms::cards::card_credits(&*doc, kinds);
     }
-}
-
-fn card_credits_html(doc: &ParsedDocument, kinds: &[TermKind]) -> Option<String> {
-    let mut credits: Vec<String> = Vec::new();
-    for kind in kinds.iter().filter(|k| k.cards) {
-        for field in &kind.fields {
-            let names = field_names(doc, field);
-            let names: Vec<&str> = names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).collect();
-            if names.is_empty() {
-                continue;
-            }
-            // A kind of one field has nothing to tell its names apart by.
-            let role = if kind.fields.len() > 1 {
-                format!(
-                    r#"<span class="moss-credit-role">, {}</span>"#,
-                    html_escape(&term_role_label(doc.lang, field).to_lowercase())
-                )
-            } else {
-                String::new()
-            };
-            for name in names {
-                // The slug the term's own page uses, so `data-value` matches its address.
-                let key = crate::vault::places::slugged_key(&kind.slugs, &kind.key, name);
-                let slug = key.strip_prefix(kind.key.as_str()).unwrap_or(&key).trim_start_matches('/');
-                credits.push(format!(
-                    r#"<span class="moss-credit" data-term="{}" data-value="{}">{}{}</span>"#,
-                    html_escape(&kind.key),
-                    html_escape(slug),
-                    html_escape(name),
-                    role
-                ));
-            }
-        }
-    }
-    if credits.is_empty() {
-        return None;
-    }
-    Some(format!(
-        r#"<span class="moss-card-credits">{}</span>"#,
-        credits.join(crate::build::components::child_list::EVENT_SEP)
-    ))
 }

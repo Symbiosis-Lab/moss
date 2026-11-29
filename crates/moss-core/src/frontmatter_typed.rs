@@ -824,6 +824,11 @@ where
     })
 }
 
+/// Whether `cover:` says the page has no listing picture, not even its first one.
+pub fn cover_opted_out(cover: Option<&str>) -> bool {
+    cover.is_some_and(|c| c.trim() == "false")
+}
+
 /// Extract a meaningful name from a frontmatter reference that may be either
 /// a wikilink (`[[Departure]]`), a resolved path (`travel/departure.md`),
 /// or a plain name (`Departure`).

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `ast::shortcode_extract::stray_closer_lines` gives the lines of the bare `:::` closers that close nothing, the ones the extractor warns about; the warning now ends by naming `moss migrate --apply`.
+- `terms::cards` works out what terms put on a listing card, generic over `SitePage`: `term_cards` gives each term's card (its page count and picture) and the page that draws it, and `card_credits` the names a kind with `cards = true` credits on a page. A host's preview listing now draws both as the build does. `TermCardFacts` derives `PartialEq`.
 - `page::nav::footer` draws the site footer (`footer_html`, `strip_empty_footer`, `section_footer_blocks`), and `page::nav::slot` holds `Slot`, `SourceRole` (what a file's body is for) and `slot_sources` (which page fills each slot per language tree), all generic over `SitePage`, which gains `footer()` and `slot()`. `SitePages::footer(path, texts, inputs)` draws a page's footer as the build does, without the feed link, the subscribe form and plugin widgets.
 
 ### Changed

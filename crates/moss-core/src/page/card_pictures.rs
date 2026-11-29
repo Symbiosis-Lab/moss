@@ -40,7 +40,7 @@ impl PagePictures {
     /// The listing card's picture when the page has no `cover:`: the hero's,
     /// else the body's first; none when `cover:` is `false`.
     pub fn card_cover(&self, cover_field: Option<&str>) -> Option<String> {
-        if cover_field.is_some_and(|c| c.trim() == "false") {
+        if crate::frontmatter_typed::cover_opted_out(cover_field) {
             return None;
         }
         card_cover_from_page(self.hero.as_deref(), self.first.as_deref())

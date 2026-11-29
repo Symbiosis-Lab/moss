@@ -2,11 +2,10 @@
 //! selection, card reader and renderers over the texts the host sent. A
 //! listed page's body is parsed only when its card asks for a picture.
 //!
-//! Not drawn yet, since moss-core has no pass for them: a term's card,
-//! places, credits and the section accent, a cover's colour band, the
-//! listing-style wrapper, a row's language mark, the `more` link and
-//! `style: stream`. The preview has no clock, so
-//! every event reads as not yet ended.
+//! Not drawn yet, since moss-core has no pass for them: the section accent,
+//! a cover's colour band, the listing-style wrapper, a row's language mark,
+//! the `more` link and `style: stream`. The preview has no clock, so every
+//! event reads as not yet ended.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -24,9 +23,12 @@ struct PreviewCards<'a> {
     site: &'a SiteInputs,
     graph: ContentGraph,
     typesetting: Option<&'a str>,
+    pages: &'a [PageFacts],
     terms: &'a crate::terms::index::TermIndex,
     /// Each listed page's pictures and listing cover, once read.
     pictures: RefCell<HashMap<String, (PagePictures, Option<String>)>>,
+    /// Each term's card by the address of the page that draws it, once worked out.
+    term_cards: RefCell<Option<HashMap<String, TermCardFacts>>>,
 }
 
 impl PreviewCards<'_> {
@@ -36,6 +38,15 @@ impl PreviewCards<'_> {
 
     fn body(&self, page: &PageFacts) -> &str {
         self.text(page).map_or("", crate::frontmatter::body)
+    }
+
+    /// The page's own picture, or none after `cover: false`.
+    fn listing_cover(&self, page: &PageFacts) -> Option<String> {
+        page.card.cover.clone().or_else(|| self.body_cover(page))
+    }
+
+    fn cover_opted_out(&self, page: &PageFacts) -> bool {
+        self.text(page).is_some_and(|t| crate::frontmatter_typed::cover_opted_out(crate::frontmatter::read_page(t).0.cover.as_deref()))
     }
 
     /// `read` over the page's pictures and its body cover.
@@ -62,12 +73,19 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
     }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
     fn now(&self) -> &str { "" }
-    fn term_card(&self, _: &PageFacts) -> Option<TermCardFacts> { None }
+    fn term_card(&self, page: &PageFacts) -> Option<TermCardFacts> {
+        let mut cards = self.term_cards.borrow_mut();
+        let cards = cards.get_or_insert_with(|| {
+            let found = crate::terms::cards::term_cards(self.pages, self.terms, |p| self.listing_cover(p), |p| self.cover_opted_out(p));
+            found.into_iter().map(|(i, card)| (self.pages[i].url_path.clone(), card)).collect()
+        });
+        cards.get(&page.url_path).cloned()
+    }
     fn body_cover(&self, page: &PageFacts) -> Option<String> {
         self.with_pictures(page, |_, cover| cover.map(str::to_string)).flatten()
     }
     fn place_names(&self, page: &PageFacts) -> Option<String> { crate::terms::lines::place_names(page, self.terms) }
-    fn credits(&self, _: &PageFacts) -> Option<String> { None }
+    fn credits(&self, page: &PageFacts) -> Option<String> { crate::terms::cards::card_credits(page, self.terms.kinds()) }
     fn section(&self, _: &PageFacts) -> Option<SectionAccent> { None }
     fn pictures_after_cover(&self, page: &PageFacts, n: usize) -> Vec<String> {
         let own = page.card.cover.clone();
@@ -83,7 +101,7 @@ impl SitePages {
     /// page's source by path; `None` when it ends in none.
     pub fn own_listing(&self, path: &str, texts: &HashMap<String, String>, site: &SiteInputs, typesetting: Option<&str>) -> Option<String> {
         let host = &self.pages[self.paths.iter().position(|p| p == path)?];
-        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, terms: &self.terms, pictures: RefCell::default() };
+        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, terms: &self.terms, pictures: RefCell::default(), term_cards: RefCell::default() };
         // The preview parses with math on (`super::parse_config`), so its excerpts read `$…$` the same way.
         let math = true;
         let ordered = super::listing::host_listing(

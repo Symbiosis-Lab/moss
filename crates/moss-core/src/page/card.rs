@@ -140,7 +140,7 @@ pub fn outlet_href(external_url: Option<&str>, pageless: bool) -> Option<String>
 }
 
 /// The count and picture a term's pseudo-folder card shows.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TermCardFacts {
     pub count: usize,
     pub cover: Option<String>,

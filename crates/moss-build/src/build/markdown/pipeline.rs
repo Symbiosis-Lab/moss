@@ -1298,7 +1298,7 @@ pub fn process_markdown_file(
     // Extract analytics configuration from frontmatter
     let analytics = frontmatter.analytics;
 
-    let cover_opted_out = frontmatter.cover.as_deref().is_some_and(|c| c.trim() == "false");
+    let cover_opted_out = moss_core::frontmatter_typed::cover_opted_out(frontmatter.cover.as_deref());
     let cover = frontmatter.cover.as_deref().and_then(|c| moss_core::page::card::frontmatter_cover(c, &url_path));
 
     let card_cover = pictures.card_cover(frontmatter.cover.as_deref());
