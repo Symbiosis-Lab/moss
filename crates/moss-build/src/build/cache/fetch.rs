@@ -36,23 +36,23 @@ impl TransformCache {
         held
     }
 
-    /// Wait until every cloud-held file of `source_oid`'s `kind` entries is
-    /// local, or `give_up` says to stop. True when they all arrived.
-    pub(crate) fn fetch_cloud_held(&self, source_oid: &str, kind: &str, give_up: &dyn Fn() -> bool) -> bool {
-        // The record first, then the blobs it names: two rounds, and a third
+    /// Wait until every cloud-held file of each of `source_oids`' `kind`
+    /// entries is local, or `give_up` says to stop. True when they all arrived.
+    /// Each round asks for all of them before waiting on any, so the provider
+    /// downloads them together rather than one picture at a time.
+    pub(crate) fn fetch_cloud_held(&self, source_oids: &[&str], kind: &str, give_up: &dyn Fn() -> bool) -> bool {
+        // The records first, then the blobs they name: two rounds, and a third
         // for a record that arrived naming a blob another machine just wrote.
         for _ in 0..3 {
-            let held = self.request_cloud_held(source_oid, kind);
+            let held: Vec<PathBuf> = source_oids.iter().flat_map(|oid| self.request_cloud_held(oid, kind)).collect();
             if held.is_empty() {
                 return true;
             }
-            for path in &held {
-                if await_ready(path, NO_DEADLINE, POLL_INTERVAL, give_up, &|| {}) != Settled::Ready {
-                    return false;
-                }
+            if !held.iter().all(|path| await_ready(path, NO_DEADLINE, POLL_INTERVAL, give_up, &|| {}) == Settled::Ready) {
+                return false;
             }
         }
-        self.request_cloud_held(source_oid, kind).is_empty()
+        source_oids.iter().all(|oid| self.request_cloud_held(oid, kind).is_empty())
     }
 }
 
@@ -141,7 +141,7 @@ impl Ticket<'_> {
     /// ends the wait; work the provider fails to deliver is made again.
     pub(crate) fn fetch(&self, transforms: &TransformCache, source_oid: &str, kind: &str, cancelled: &dyn Fn() -> bool) {
         if self.deferred {
-            let arrived = transforms.fetch_cloud_held(source_oid, kind, cancelled);
+            let arrived = transforms.fetch_cloud_held(&[source_oid], kind, cancelled);
             if !cancelled() {
                 (if arrived { &self.queue.fetched } else { &self.queue.healed }).fetch_add(1, Ordering::Relaxed);
             }

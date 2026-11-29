@@ -1544,13 +1544,15 @@ pub(crate) fn copy_deferred_assets(
         if copy.handles_source_html(entry.path()) { continue; }
         copy_asset_entry(ctx, &mut copy, entry.path(), entry.file_type(), &mut site_hashes, &mut run, reporter, asset_registry.as_deref());
     }
-    // Their downloads were asked for as the walk met them. Only cancellation
-    // ends a wait; a fallback the provider fails to deliver is made again.
+    // The walk asked for each as it met them, often only the record; the
+    // blobs the records name are asked for together. Only cancellation ends
+    // the wait; a fallback the provider fails to deliver is made again.
     let held = run.cloud_held_rasters.take().unwrap_or_default();
-    for (path, oid) in &held {
-        if !copy.transforms.fetch_cloud_held(oid, crate::build::media::fallback_raster::SIZED_RASTER_TRANSFORM, stop) && stop() {
-            return walk_superseded(&tx, run.stats, encodes_before);
-        }
+    let held_oids: Vec<&str> = held.iter().map(|(_, oid)| oid.as_str()).collect();
+    if !copy.transforms.fetch_cloud_held(&held_oids, crate::build::media::fallback_raster::SIZED_RASTER_TRANSFORM, stop) && stop() {
+        return walk_superseded(&tx, run.stats, encodes_before);
+    }
+    for (path, _) in &held {
         match std::fs::symlink_metadata(path) {
             Ok(meta) => copy_asset_entry(ctx, &mut copy, path, meta.file_type(), &mut site_hashes, &mut run, reporter, asset_registry.as_deref()),
             Err(e) => log::info!("[background-assets] Cannot stat {}: {e}", path.display()),
