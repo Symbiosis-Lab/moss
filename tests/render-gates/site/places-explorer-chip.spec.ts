@@ -154,6 +154,8 @@ test.describe("desktop, light", () => {
   });
 
   test("the nested place's own crumb trail is three deep, and the terminal crumb's own menu lists its children", async ({ page }) => {
+    // Two page loads, the first at city scale, where webkit at 2x holds its first frame until the tile canvases rasterize.
+    test.slow();
     await gotoReady(page, "?place=places/porto");
     const trail = page.locator(".moss-places-chip-trail");
     await expect(trail).toContainText("All places");
