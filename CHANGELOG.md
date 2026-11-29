@@ -15,6 +15,7 @@ All notable changes to moss will be documented here.
 - The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.
 - In a site's settings, "Share and copy" is now "Quote cards": readers select a passage to copy it or share it as a picture. The `selection_tools` key is unchanged.
 - In a site's settings, the folder for "In one site-wide folder" under Asset path is chosen in the folder dialog instead of typed. A folder outside the site is refused.
+- A site's feeds (`rss.xml`, `feed.xml`, `feed.json`) list the newest 20 articles instead of every article, so a feed stays small for its subscribers, and editing an older article no longer sends the feeds again when you publish.
 
 ### Fixed
 

@@ -80,6 +80,7 @@ mod engine_lock_invariant_test;
 mod escaping_symlink_note_test;
 mod event_when_test;
 mod external_url_page_test;
+mod feed_window_test;
 mod filename_date_test;
 mod first_build_media_test;
 mod folder_embed_indexless_test;
