@@ -42,7 +42,7 @@ pub struct TermIndex {
     /// Term key → that term's listing split by field, computed once so a
     /// claiming page and a generated term page cannot disagree about which
     /// field a member came through.
-    sections_by_term: BTreeMap<String, Vec<(Option<String>, Vec<String>)>>,
+    sections_by_term: BTreeMap<String, Vec<super::lines::TermSection>>,
     /// Term key → its direct children's `(display, url, count)`, where
     /// `count` is the number of distinct member URLs across the child's own
     /// `members_by_field` entries (not a raw sum over fields, which would
@@ -136,7 +136,7 @@ impl TermIndex {
 
     /// This term's listing split by field, in `kind.fields` order with a
     /// trailing unlabelled group.
-    pub fn sections(&self, term_key: &str) -> Option<&[(Option<String>, Vec<String>)]> {
+    pub fn sections(&self, term_key: &str) -> Option<&[super::lines::TermSection]> {
         self.sections_by_term.get(term_key).map(Vec::as_slice)
     }
 

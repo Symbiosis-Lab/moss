@@ -571,7 +571,7 @@ mod tests {
     /// "jury"]`, with one person reached only through `jury:`.
     fn declared_people_map() -> ArticleMap {
         let mut m = ArticleMap::default();
-        m.kinds = vec![crate::build::terms::TermKind {
+        m.kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
             cards: false,
             key: "people".into(),
             fields: vec!["author".into(), "editor".into(), "jury".into()],
@@ -622,7 +622,7 @@ mod tests {
         let dir = root();
         std::fs::create_dir(dir.path().join("authors")).unwrap();
         let mut m = ArticleMap::default();
-        m.kinds = vec![crate::build::terms::TermKind {
+        m.kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
             cards: false,
             key: "authors".into(),
             fields: Vec::new(),

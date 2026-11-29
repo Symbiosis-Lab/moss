@@ -166,3 +166,17 @@ fn config_arrays_of_tables_do_not_discard_site_settings() {
     assert_eq!(bundle.lang, "de");
     assert_eq!(bundle.declared_name_lists, ["author", "tags", "editor"]);
 }
+
+#[test]
+fn the_preview_reads_a_declared_role_label_as_the_build_does() {
+    let config = "[terms.gefoerdert]\nfields = [\"foerderer\", \"partner\"]\n\n[fields.foerderer]\nlabel = { de = \"Gefördert von\" }\n";
+    let (bundle, _) = site_bundle(SiteSources {
+        files: vec!["index.md".into()],
+        texts: [("index.md".to_string(), "Home".to_string())].into(),
+        config_toml: Some(config.into()),
+        ..Default::default()
+    });
+    let kind = bundle.terms.iter().find(|k| k.key == "gefoerdert").expect("the kind");
+    let label = |field| crate::terms::lines::term_role_label(kind, crate::i18n::Language::De, field);
+    assert_eq!((label("foerderer"), label("partner")), ("Gefördert von".to_string(), "Partner".to_string()));
+}

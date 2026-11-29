@@ -330,6 +330,11 @@ impl ConfigFile {
         self.core.terms_kinds()
     }
 
+    /// The `[fields.<name>] label`s core reads, and their problems.
+    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, Vec<String>) {
+        self.core.field_labels(raw_kinds)
+    }
+
     /// The kinds whose `[terms.<key>]` block says `nav = true`, in the order
     /// the file writes them, each with its `weight` if it set one.
     /// Whether a kind has a root page to link is decided later, from the terms
@@ -415,6 +420,11 @@ impl ConfigFile {
             problems.push("[fields] must be a table of [fields.NAME] tables; ignoring it".to_string());
             return (decls, problems);
         };
+        let raw_kinds = self.terms_kinds();
+        let (labels, label_problems) = self.field_labels(&raw_kinds);
+        problems.extend(label_problems);
+        let (name_lists, _) = moss_core::terms::config::declared_name_list_fields(&raw_kinds);
+        let label_of = |name: &str| labels.get(name).cloned().unwrap_or_default();
         let mut written: Vec<_> = table.iter().collect();
         written.sort_by_key(|(name, _)| self.written_position("fields", name));
         for (name, value) in written {
@@ -440,11 +450,14 @@ impl ConfigFile {
                     }
                 }
                 let place = Self::declared_place(sub, name, FieldKind::Text, &mut problems);
-                let label = Self::declared_labels(sub, "label", name, &mut problems);
-                decls.push(FieldDecl { name: name.clone(), place, label, ..Default::default() });
+                decls.push(FieldDecl { name: name.clone(), place, label: label_of(name), ..Default::default() });
                 continue;
             }
             let Some(type_name) = sub.get("type").and_then(|v| v.as_str()) else {
+                // A name list's label is its role on the kind that reads it; the kind is its type.
+                if name_lists.contains(name) {
+                    continue;
+                }
                 problems.push(format!("[fields.{name}] has no type; one of: {}", FieldKind::names().join(", ")));
                 continue;
             };
@@ -499,7 +512,7 @@ impl ConfigFile {
                 (_, None) => Vec::new(),
             };
             let place = Self::declared_place(sub, name, kind, &mut problems);
-            let label = Self::declared_labels(sub, "label", name, &mut problems);
+            let label = label_of(name);
             let pictures = Self::declared_pictures(sub, name, place, &mut problems);
             let text = if kind == FieldKind::Url {
                 Self::declared_labels(sub, "text", name, &mut problems)

@@ -93,6 +93,9 @@ impl FieldDecl {
     }
 }
 
+/// Field name → its declared `label` as `(language tag, label)` pairs.
+pub type FieldLabels = std::collections::BTreeMap<String, Vec<(String, String)>>;
+
 /// A declared name drawn as a label when it has none: `_` read as a space, first letter capitalised (`angabe_ort` → "Angabe ort").
 pub fn name_label(name: &str) -> String {
     let spaced = name.replace('_', " ");

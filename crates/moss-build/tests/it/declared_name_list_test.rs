@@ -178,3 +178,25 @@ fn a_kind_without_cards_puts_no_names_on_cards() {
     let dated = fs::read_to_string(out.join("dated/index.html")).unwrap();
     assert!(dated.contains("moss-card-meta\"><time datetime=\"2026-10-01\">October 2026</time></div>"), "the card keeps its plain date:\n{dated}");
 }
+
+#[test]
+fn a_declared_label_names_the_role_on_cards_term_lines_and_term_pages() {
+    let config = "schema_version = 6\n\n[site]\nlang = \"de\"\n\n[terms.gefoerdert]\nfields = [\"foerderer\", \"partner\"]\ncards = true\nline = true\n\n[fields.foerderer]\nlabel = { de = \"Gefördert von\" }\n";
+    let (_guard, out) = build_site("role-label", &[
+        (".moss/config.toml", config),
+        ("index.md", "---\ntitle: Start\n---\n\nHallo.\n"),
+        ("projekte/index.md", "---\ntitle: Projekte\n---\n\nProjekte.\n"),
+        ("projekte/eins.md", "---\ntitle: Eins\nfoerderer: Stiftung Beispiel\npartner: Verein Muster\n---\n\nEins.\n"),
+        ("projekte/zwei.md", "---\ntitle: Zwei\npartner: Stiftung Beispiel\n---\n\nZwei.\n"),
+        ("projekte/drei.md", "---\ntitle: Drei\nlang: en\nfoerderer: Fund Example\npartner: Club Sample\n---\n\nThree.\n"),
+    ]);
+    let listing = fs::read_to_string(out.join("projekte/index.html")).unwrap();
+    assert!(listing.contains(r#"<span class="moss-credit-role">, Gefördert von</span>"#), "the card keeps the declared role's case:\n{listing}");
+    assert!(listing.contains(r#"<span class="moss-credit-role">, partner</span>"#), "an undeclared role keeps its fallback:\n{listing}");
+    assert!(listing.contains(r#"Fund Example<span class="moss-credit-role">, foerderer</span>"#), "a language the label lacks gets the lowercased fallback:\n{listing}");
+    let page = fs::read_to_string(out.join("projekte/eins/index.html")).unwrap();
+    assert!(page.contains(r#"<span class="moss-term-line-label">Gefördert von</span>"#), "the term line reads the declared role:\n{page}");
+    let term = fs::read_to_string(out.join("gefoerdert/stiftung-beispiel/index.html")).unwrap();
+    assert!(term.contains(r#"<h2 class="moss-term-role">Gefördert von</h2>"#), "the term page's section reads it:\n{term}");
+    assert!(term.contains(r#"<h2 class="moss-term-role">Partner</h2>"#), "the other section keeps its fallback:\n{term}");
+}

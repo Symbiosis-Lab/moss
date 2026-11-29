@@ -503,3 +503,34 @@ fn the_email_channel_names_its_newsletter_service() {
     let err = service("[channels.email]\nprovider = \"a/b\"\n").unwrap().unwrap_err();
     assert!(err.contains("must be a name"), "{err}");
 }
+
+#[test]
+fn a_name_list_a_kind_reads_takes_only_a_label_and_its_label_becomes_the_role() {
+    let kinds = "[terms.gefoerdert]\nfields = [\"foerderer\", \"partner\"]\n";
+    let config = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = {{ de = \"Gefördert von\" }}\n")).unwrap();
+    let (decls, problems) = config.field_decls();
+    assert!(problems.is_empty() && decls.is_empty(), "a type-less name list is no field declaration and no problem: {decls:?} {problems:?}");
+    let (labels, _) = config.field_labels(&config.terms_kinds());
+    assert_eq!(labels["foerderer"], vec![("de".to_string(), "Gefördert von".to_string())]);
+
+    let unlisted = ConfigFile::parse(&format!("{kinds}\n[fields.foerderr]\nlabel = \"x\"\n")).unwrap();
+    let (_, problems) = unlisted.field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.foerderr] has no type")), "a typo stays visible: {problems:?}");
+    assert!(unlisted.field_labels(&unlisted.terms_kinds()).0.is_empty());
+
+    let placed = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = \"Gefördert von\"\nplace = \"facts\"\n")).unwrap();
+    let (decls, problems) = placed.field_decls();
+    assert!(decls.is_empty(), "the kind draws the names; a place would draw them twice: {decls:?}");
+    assert!(problems.iter().any(|p| p.contains("[fields.foerderer]") && p.contains("takes only label")), "got: {problems:?}");
+}
+
+#[test]
+fn a_refused_tables_label_never_reaches_a_role() {
+    let config = ConfigFile::parse("[terms.people]\nfields = [\"author\", \"editor\"]\n\n[fields.editor]\nlabel = \"Herausgeberin\"\n").unwrap();
+    let (_, problems) = config.field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.editor] is a moss field")), "got: {problems:?}");
+    assert!(config.field_labels(&config.terms_kinds()).0.is_empty());
+    let kinds = crate::build::terms::term_kinds(&config, "en");
+    let people = kinds.iter().find(|k| k.key == "people").unwrap();
+    assert_eq!(moss_core::terms::lines::term_role_label(people, crate::i18n::Language::En, "editor"), "Editor");
+}

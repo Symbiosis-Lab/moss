@@ -230,7 +230,7 @@ fn generated_folder_listing_rerenders_when_a_child_excerpt_moves() {
 fn generated_term_listing_rerenders_when_an_also_in_member_excerpt_moves() {
     let h = Harness::new();
     let mut term_page = generated_folder("tags/craft/index.html", "Craft");
-    term_page.term_sections = Some(vec![(Some("tags".into()), vec!["posts/alpha/".into()])]);
+    term_page.term_sections = Some(vec![(Some(moss_core::terms::lines::TermRole { field: "tags".into(), labels: Vec::new() }), vec!["posts/alpha/".into()])]);
     let home = doc("index.html", PageKind::Folder, "home", Some("Home"));
     let mut member = doc("posts/alpha/index.html", PageKind::Article, "First paragraph.\n\nTail.", None);
     member.also_in = Some(vec!["tags/craft".into()]);
@@ -671,7 +671,7 @@ fn the_group_set_is_keyed_by_shape_not_by_host() {
 fn a_places_toml_only_edit_full_renders_via_surface_changed_and_moves_membership() {
     let h = Harness::new();
 
-    let places_kind = |parent_of_kyoto: &str| crate::build::terms::TermKind {
+    let places_kind = |parent_of_kyoto: &str| crate::build::terms::TermKind { roles: Default::default(),
         cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],

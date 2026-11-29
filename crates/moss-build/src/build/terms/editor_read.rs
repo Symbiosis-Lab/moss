@@ -72,7 +72,7 @@ mod tests {
     }
 
     fn kind(key: &str, fields: &[&str]) -> TermKind {
-        TermKind {
+        TermKind { roles: Default::default(),
             cards: false,
             key: key.to_string(),
             fields: fields.iter().map(|f| f.to_string()).collect(),

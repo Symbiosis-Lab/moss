@@ -108,6 +108,8 @@ pub struct CoreConfig {
     math: Option<bool>,
     series_position: Option<bool>,
     passthrough: Vec<String>,
+    /// The `[fields.<name>]` tables, read only for their `label`.
+    fields: BTreeMap<String, ConfigValue>,
 }
 
 impl CoreConfig {
@@ -128,6 +130,7 @@ impl CoreConfig {
         config.passthrough = build.and_then(|b| read(b.get("passthrough"), ConfigValue::array,
             "[build] passthrough", "a list", &mut warnings))
             .into_iter().flatten().filter_map(|v| v.text().cloned()).collect();
+        config.fields = table.get("fields").and_then(ConfigValue::table).cloned().unwrap_or_default();
         let terms = read(table.get("terms"), ConfigValue::table, "[terms]", "a table", &mut warnings);
         for (key, value) in terms.into_iter().flatten() {
             match value {
@@ -170,6 +173,40 @@ impl CoreConfig {
 
     pub fn terms_kinds(&self) -> Vec<RawKind> {
         crate::terms::config::with_builtins(&self.kinds, &self.disabled)
+    }
+
+    /// Each `[fields.<name>] label` that may be read, as language pairs, with
+    /// the problems found. A typed field and a placeable built-in may set one;
+    /// so may a name list a `[terms]` kind reads, which has no type and takes
+    /// only `label`. Any other table is the build's to refuse, and its label
+    /// is never read.
+    pub fn field_labels(&self, raw_kinds: &[RawKind]) -> (crate::fields::FieldLabels, Vec<String>) {
+        let (listed, _) = crate::terms::config::declared_name_list_fields(raw_kinds);
+        let mut labels = BTreeMap::new();
+        let mut problems = Vec::new();
+        for (name, value) in &self.fields {
+            let Some(sub) = value.table() else { continue };
+            let accepted = if crate::schema_fields::builtin_field(name).is_some() {
+                crate::schema_fields::PLACEABLE_BUILTINS.contains(&name.as_str())
+            } else if sub.get("type").and_then(ConfigValue::text).is_some() {
+                true
+            } else if listed.contains(name) {
+                for key in sub.keys().filter(|key| *key != "label") {
+                    problems.push(format!("[fields.{name}] is a name list a [terms] kind reads and takes only label; ignoring \"{key}\""));
+                }
+                true
+            } else {
+                false
+            };
+            let Some(label) = sub.get("label").filter(|_| accepted) else { continue };
+            match label.labels() {
+                Some(pairs) => {
+                    labels.insert(name.clone(), pairs);
+                }
+                None => problems.push(format!("[fields.{name}] `label` must be a string or a table of language labels; ignoring it")),
+            }
+        }
+        (labels, problems)
     }
 
     /// The kinds with `nav = true` and their `weight`, by key; hosts apply

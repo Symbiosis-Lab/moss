@@ -91,9 +91,12 @@ pub fn card_credits<P: SitePage>(page: &P, kinds: &[TermKind]) -> Option<String>
             if names.is_empty() {
                 continue;
             }
-            // A kind of one field has nothing to tell its names apart by.
+            // A kind of one field has nothing to tell its names apart by. A
+            // declared role is the site's own words, so its case is kept.
             let role = if kind.fields.len() > 1 {
-                format!(r#"<span class="moss-credit-role">, {}</span>"#, html_escape(&super::lines::term_role_label(page.lang(), field).to_lowercase()))
+                let label = super::lines::declared_role(kind, page.lang(), field)
+                    .map_or_else(|| super::lines::term_role_label(kind, page.lang(), field).to_lowercase(), str::to_string);
+                format!(r#"<span class="moss-credit-role">, {}</span>"#, html_escape(&label))
             } else {
                 String::new()
             };

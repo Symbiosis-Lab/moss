@@ -352,7 +352,7 @@ pub struct ParsedDocument {
     /// split, and the facade includes it so generated pages track membership.
     #[serde(skip)]
     #[specta(skip)]
-    pub term_sections: Option<Vec<(Option<String>, Vec<String>)>>,
+    pub term_sections: Option<Vec<moss_core::terms::lines::TermSection>>,
     /// This place term's direct children, `(display, url, count)`, set
     /// alongside `term_sections` for claiming and generated term pages.
     /// `None` for a non-place page and for a leaf place with no children.

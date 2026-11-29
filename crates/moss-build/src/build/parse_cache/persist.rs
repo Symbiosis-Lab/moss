@@ -62,7 +62,7 @@ struct Rest {
     jury_page: Option<moss_core::terms::TermClaim>,
     place_page: Option<moss_core::terms::TermClaim>,
     term_listing: Option<String>,
-    term_sections: Option<Vec<(Option<String>, Vec<String>)>>,
+    term_sections: Option<Vec<moss_core::terms::lines::TermSection>>,
     place_children: Option<Vec<(String, String, usize)>>,
     place_names: Option<String>,
     card_extras: Option<String>,
