@@ -78,6 +78,11 @@ impl ImportedPages {
         self.pages.get(&origin_key(address)?).filter(|p| !p.placeholder).map(|p| p.path.as_str())
     }
 
+    /// The imported pages whose address key starts with `prefix`, as `(key, path)`.
+    pub fn under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.pages.iter().filter(move |(key, page)| key.starts_with(prefix) && !page.placeholder).map(|(key, page)| (key.as_str(), page.path.as_str()))
+    }
+
     /// Record the pages placed this run; return how many of the folder's earlier pages they are the first to reach.
     pub fn note(&mut self, pages: &[PendingPage], paths: &OutputPaths) -> usize {
         let mut reached = 0;

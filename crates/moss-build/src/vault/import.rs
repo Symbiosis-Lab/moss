@@ -29,5 +29,7 @@ pub mod scrape;
 pub mod script_vars;
 pub mod state_json;
 pub mod strikingly;
+pub(crate) mod table;
+pub use table::TableColumns;
 pub mod widgets;
 pub(crate) mod wordpress;

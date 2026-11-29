@@ -81,7 +81,7 @@
         "packages/moss-ui/src/ui/editor": 96,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
-        "crates/moss-build/src/vault/import": 23,
+        "crates/moss-build/src/vault/import": 24,
         "crates/moss-build/src/system": 16,
         "packages/obsidian-moss/src": 16,
         "crates/moss-build/src/build/feeds": 16,

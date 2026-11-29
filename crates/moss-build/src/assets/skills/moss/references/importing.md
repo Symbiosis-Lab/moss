@@ -84,6 +84,17 @@ Given the export alone, moss crawls the site it names first, then reads the file
 
 moss reads exports up to 128 MB. For a larger site, export one content type at a time (Posts, Pages, Media) and import each file.
 
+## From a table — one page per row
+
+```
+moss import projects.csv my-site/projects
+moss import "https://docs.google.com/spreadsheets/d/<id>/export?format=csv" my-site/projects --title Name --key ID
+```
+
+A CSV or TSV file, or a spreadsheet's CSV export address, becomes one markdown page per row in the folder you name. The first row is the header. The title comes from the first column, or from the column `--title` names, and every other column becomes a field under its name in lower case, with spaces as `_` (`Start date` → `start_date`). An empty cell writes nothing. A column the site declares keeps its type: a name list a `[terms]` kind reads splits on `;`, and a value that does not fit a declared type is written as given and named in the report. The report also gives the `[fields.<name>]` line for each column the site does not declare yet. Two rows with the same title become two pages, the second named `<title> 2.md`.
+
+Import the table again after editing it, and each page is updated in place: the table's columns replace the page's values for them, and the page's text stays as you wrote it. Pages are matched by `--key`, a column of unique values (default the title), through each page's `origin:`, which holds the table's address or, for a file, its name. A row no longer in the table is named in the report and its page is kept. Turning a column into places (a town to `location:`) is the site's own step; moss does not guess places.
+
 ## From platforms that block crawling
 
 Some platforms show an account's writing only to its logged-in owner, or answer a crawler with a captcha, so `--recursive` cannot reach it. Import from what the owner can save instead, and keep that saved copy: once an account is gone it cannot be fetched again.
