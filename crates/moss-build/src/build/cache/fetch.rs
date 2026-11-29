@@ -75,6 +75,8 @@ struct Passes {
     /// First-pass items handed out or yet to be, not yet ended.
     first_open: usize,
     deferred: VecDeque<usize>,
+    /// Sources of deferred items whose cached work no wait has fetched yet.
+    unfetched: Vec<String>,
 }
 
 /// One handed-out item. Dropping it ends a first-pass item, deferred or not,
@@ -88,7 +90,7 @@ pub(crate) struct Ticket<'a> {
 
 impl LocalFirst {
     pub(crate) fn new(len: usize) -> Self {
-        Self { len, next: AtomicUsize::new(0), state: Mutex::new(Passes { first_open: len, deferred: VecDeque::new() }), changed: Condvar::new(), fetched: AtomicUsize::new(0), healed: AtomicUsize::new(0) }
+        Self { len, next: AtomicUsize::new(0), state: Mutex::new(Passes { first_open: len, deferred: VecDeque::new(), unfetched: Vec::new() }), changed: Condvar::new(), fetched: AtomicUsize::new(0), healed: AtomicUsize::new(0) }
     }
 
     /// The next item, or `None` once both passes are done.
@@ -132,6 +134,7 @@ impl Ticket<'_> {
     pub(crate) fn defer_if_cloud_held(&self, transforms: &TransformCache, source_oid: &str, kind: &str) -> bool {
         let held = !self.deferred && !transforms.request_cloud_held(source_oid, kind).is_empty();
         if held {
+            self.queue.lock().unfetched.push(source_oid.to_string());
             self.defer();
         }
         held
@@ -139,8 +142,13 @@ impl Ticket<'_> {
 
     /// On the second pass, wait for that work to arrive. Only cancellation
     /// ends the wait; work the provider fails to deliver is made again.
+    ///
+    /// The first wait fetches every deferred item's work together, so the
+    /// provider downloads it at once rather than one item per worker.
     pub(crate) fn fetch(&self, transforms: &TransformCache, source_oid: &str, kind: &str, cancelled: &dyn Fn() -> bool) {
         if self.deferred {
+            let unfetched = std::mem::take(&mut self.queue.lock().unfetched);
+            transforms.fetch_cloud_held(&unfetched.iter().map(String::as_str).collect::<Vec<_>>(), kind, cancelled);
             let arrived = transforms.fetch_cloud_held(&[source_oid], kind, cancelled);
             if !cancelled() {
                 (if arrived { &self.queue.fetched } else { &self.queue.healed }).fetch_add(1, Ordering::Relaxed);

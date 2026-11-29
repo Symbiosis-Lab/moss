@@ -3901,18 +3901,42 @@ fn a_fetch_that_never_arrives_ends_when_given_up() {
 #[test]
 fn every_held_picture_is_asked_for_before_any_is_waited_on() {
     let _short = ShortWaits::new();
-    let (cache, stuck_oid, stuck_blob) = cached_picture("fetch_all_at_once");
+    let (cache, [(stuck_oid, _), (other_oid, other_blob)], _cloud) = two_cloud_held_pictures("fetch_all_at_once");
+    let asked = std::cell::Cell::new(0);
+    assert!(!cache.fetch_cloud_held(&[stuck_oid.as_str(), other_oid.as_str()], "image/", &|| { asked.set(asked.get() + 1); asked.get() > 2 }));
+    assert_eq!(crate::build::icloud::pretend::requests_for(&other_blob), 1, "asked for while the first picture was still on its way");
+}
+
+/// Two cached pictures whose records are in the cloud until asked for; the
+/// first one's blob never arrives, the second's arrives once asked for.
+fn two_cloud_held_pictures(name: &str) -> (TransformCache, [(String, PathBuf); 2], Vec<crate::build::icloud::pretend::Guard>) {
+    let (cache, stuck_oid, stuck_blob) = cached_picture(name);
     let blob_oid = cache.objects.store_bytes(b"another encoded picture").unwrap();
     let other_oid = "f".repeat(64);
     let entry = TransformEntry { kept_for: None, validation: None, oid: blob_oid.clone(), size: 23, params: serde_json::json!({}) };
     cache.put(&TransformRecord { source_oid: other_oid.clone(), source_size: 1, transforms: HashMap::from([("image/webp".to_string(), entry)]) }, RecordMode::Request).unwrap();
     let other_blob = cache.objects.blob_path(&blob_oid);
-    let _records: Vec<_> = [&stuck_oid, &other_oid].iter().map(|oid| crate::build::icloud::pretend::evicted_until_requested(&cache.record_path(oid))).collect();
-    let _stuck = crate::build::icloud::pretend::evicted(&stuck_blob);
-    let _other = crate::build::icloud::pretend::evicted_until_requested(&other_blob);
+    let mut cloud: Vec<_> = [&stuck_oid, &other_oid].iter().map(|oid| crate::build::icloud::pretend::evicted_until_requested(&cache.record_path(oid))).collect();
+    cloud.push(crate::build::icloud::pretend::evicted(&stuck_blob));
+    cloud.push(crate::build::icloud::pretend::evicted_until_requested(&other_blob));
+    (cache, [(stuck_oid, stuck_blob), (other_oid, other_blob)], cloud)
+}
+
+/// The second pass's first wait fetches every deferred item's work: one
+/// download that never arrives keeps no other worker's item waiting its turn.
+#[test]
+fn the_second_pass_fetches_every_deferred_item_together() {
+    let _short = ShortWaits::new();
+    let (cache, [(stuck_oid, _), (other_oid, other_blob)], _cloud) = two_cloud_held_pictures("second_pass_together");
+    let work = super::LocalFirst::new(2);
+    for oid in [&stuck_oid, &other_oid] {
+        assert!(work.take().unwrap().defer_if_cloud_held(&cache, oid, "image/"));
+    }
+    let stuck = work.take().unwrap();
+    assert_eq!((stuck.index, stuck.deferred), (0, true));
     let asked = std::cell::Cell::new(0);
-    assert!(!cache.fetch_cloud_held(&[stuck_oid.as_str(), other_oid.as_str()], "image/", &|| { asked.set(asked.get() + 1); asked.get() > 2 }));
-    assert_eq!(crate::build::icloud::pretend::requests_for(&other_blob), 1, "asked for while the first picture was still on its way");
+    stuck.fetch(&cache, &stuck_oid, "image/", &|| { asked.set(asked.get() + 1); asked.get() > 2 });
+    assert_eq!(crate::build::icloud::pretend::requests_for(&other_blob), 1, "the other item's work was asked for by the first wait");
 }
 
 /// A site's record found in the cloud is asked for in any folder, so the wait
