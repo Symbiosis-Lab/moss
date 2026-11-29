@@ -122,9 +122,14 @@ pub struct Sources<'a> {
 }
 
 impl<'a> Sources<'a> {
-    /// seta, and commerce where `env` runs it, both signed by `seta`'s identity.
-    pub fn new(seta: &'a MossSetaClient, env: &crate::config::environment::HostingEnvironment, site_id: &'a str) -> Self {
-        Sources { seta, commerce: env.service_url("commerce").map(|url| seta.at(url)), site_id }
+    /// seta, and commerce where `env` runs it and the folder offers bookings,
+    /// both signed by `seta`'s identity. Commerce refuses a site it never
+    /// authorized, so asking for every site would fail every other site's pull.
+    pub fn new(seta: &'a MossSetaClient, env: &crate::config::environment::HostingEnvironment, site_id: &'a str, root: &Path) -> Self {
+        let offers_bookings = crate::build::site_config::read_project_config(&root.to_string_lossy())
+            .map_or(true, |config| crate::config::services::booking::read(&config).is_some());
+        let commerce = env.service_url("commerce").filter(|_| offers_bookings).map(|url| seta.at(url));
+        Sources { seta, commerce, site_id }
     }
 }
 

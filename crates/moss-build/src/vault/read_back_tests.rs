@@ -291,3 +291,19 @@ fn every_part_has_its_name() {
     }
     assert_eq!(Part::parse("subscribers"), None);
 }
+
+#[test]
+fn commerce_is_asked_only_for_a_folder_that_offers_bookings() {
+    let identity = crate::identity::Identity::generate().unwrap();
+    let seta = MossSetaClient::with_identity_and_url(&identity, "http://127.0.0.1:9");
+    let env = crate::config::environment::HostingEnvironment::Production;
+    let dir = TempDir::new().unwrap();
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    let config = dir.path().join(".moss/config.toml");
+
+    fs::write(&config, "[channels.email]\n").unwrap();
+    assert!(Sources::new(&seta, &env, "s1", dir.path()).commerce.is_none());
+
+    fs::write(&config, "[services.booking]\ntimezone = \"UTC\"\n").unwrap();
+    assert!(Sources::new(&seta, &env, "s1", dir.path()).commerce.is_some());
+}
