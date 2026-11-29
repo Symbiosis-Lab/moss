@@ -92,15 +92,18 @@ const { on } = stack;
  * body whose author started at `###` or `####` answers with those instead of
  * reporting no sections at all.
  *
- * A heading in a grid cell (`inGridCell`) is never a section; a page whose
- * only `##` are in cells falls through to the next level.
+ * A heading in a grid cell (`inGridCell`) is never a section, nor is one only
+ * screen readers announce (inside `.visually-hidden`); a page whose only `##`
+ * are either falls through to the next level.
  *
  * Exported for the tests: which headings become the panel is a decision worth
  * stating as data, the same way `foldPlan` is.
  */
 export function sectionHeadings(root: ParentNode = document): HTMLElement[] {
   for (const level of ["h2", "h3", "h4", "h5", "h6"]) {
-    const found = [...root.querySelectorAll<HTMLElement>(`main ${level}[id]`)].filter((h) => !inGridCell(h));
+    const found = [...root.querySelectorAll<HTMLElement>(`main ${level}[id]`)].filter(
+      (h) => !inGridCell(h) && !h.closest(".visually-hidden"),
+    );
     if (found.length > 0) return found;
   }
   return [];

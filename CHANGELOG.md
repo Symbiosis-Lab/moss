@@ -75,6 +75,9 @@ All notable changes to moss will be documented here.
 - On a place's own page, a map dot that stands for several of its places links to the explorer or to one of those places, never to the page above.
 - A page with `slot: footer-left` that is also a page no longer puts its title into every page's footer, so each page has one top-level heading. The footer draws its text as `footer.md`'s is drawn, in columns at its headings, and a `#` heading in a footer is drawn one level down.
 - "Show in file list" on a picture in the preview selects that picture's file every time; just after the editor opened a page it could do nothing.
+- A margin note cited in a paragraph that ends short of the column, such as one in smaller type under a theme that sets its width in `ch`, sits in the margin past the column instead of over a grid or table below it.
+- A heading only screen readers announce, written inside a `:::{.visually-hidden}` div, is no longer listed as the page's one section in the contents bar, which lists the visible headings under it instead.
+- The warning about a site that keeps one language both as `index.fr.md` beside a page and in a `fr/` folder links to the page on sites in several languages at its current address.
 
 ### Removed
 

@@ -462,4 +462,9 @@ describe("which headings are sections", () => {
   test("a page whose only ## are in cells falls through to its ###", () => {
     expect(ids(page(`${stats}<h3 id="first">First</h3><h3 id="second">Second</h3>`))).toEqual(["first", "second"]);
   });
+
+  test("a heading only screen readers announce is not a section, so the visible ### are", () => {
+    expect(ids(page(`<div class="visually-hidden"><h2 id="first-site">Your first site</h2></div>
+      <h3 id="install">Install</h3><h3 id="open">Open a folder</h3>`))).toEqual(["install", "open"]);
+  });
 });

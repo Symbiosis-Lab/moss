@@ -112,7 +112,7 @@ pub(crate) fn check_mixed_multilingual_structure(markdown_paths: &[String]) -> V
                 "Mixed multilingual structure detected for language '{lang}'. \
                  Found both sibling suffix file ({example_path}) and folder-based \
                  translation ({lang}/...). Prefer folder-per-language — see \
-                 https://docs.mosspub.com/multilingual for the canonical pattern."
+                 https://mosspub.com/docs/your-folder/languages/ for the canonical pattern."
             ));
         }
     }
@@ -140,7 +140,9 @@ mod tests {
         ]);
         let warnings = check_mixed_multilingual_structure(&md_files);
         assert!(
-            warnings.iter().any(|w| w.contains("Mixed multilingual") && w.contains("zh-hans")),
+            warnings.iter().any(|w| w.contains("Mixed multilingual")
+                && w.contains("zh-hans")
+                && w.contains("https://mosspub.com/docs/your-folder/languages/")),
             "Expected mixed-structure warning for zh-hans. Got: {:?}",
             warnings
         );
