@@ -488,15 +488,12 @@ export function mountPlacesMap(figure: HTMLElement, options: MountOptions): Plac
       .map((place) => project(place.lat, place.lng));
   }
 
-  /** The camera the current `scope` fits to, within `frame` — shared by the initial mount, the re-fit once the card row has real content (both below), and `setScope`'s own fit for every later scope change. An `article` scope (the embed/full-page article locator) fits that one work's own places with `fitWork` — the same REGIONAL framing a marker or card click on that work lands at (`selectWork`, below), never the world's own detail ceiling. A plain `all` scope with a work already selected (the full-page `?article=` locator, which never sets a scope of its own — `state.ts`'s own doc: article is a selection, not a scope) fits that selection the same way, so the only page that ever reaches this branch with a selection still opens framed on it. */
+  /** The camera the current `scope` fits to, within `frame`: the initial mount, the re-fit once the card row has real content, and every later scope change. A place scope fits its works' points and an `article` scope that work's own places, both with `fitWork`, the regional framing a marker or card click lands at (`selectWork`), so a region opens on the region rather than on the world's detail ceiling, which for a few nearby places is still a continent wide. A plain `all` scope with a work selected (the full-page `?article=` locator, which sets no scope: `state.ts`) fits that selection the same way. */
   function fitForScope(viewport: Viewport, frame?: Rect): Fit {
-    if (scope.kind !== "place") {
-      const points = workPoints(scope.kind === "article" ? scope.id : selectedId);
-      return points.length ? { camera: fitWorkCamera(points, viewport, frame && workFrame(viewport)) } : fitAllCamera(viewport, frame);
-    }
-    const points = pointsForWorks(options.places.works, options.places.places, scope);
-    // `fitPoints` takes a lone place to whatever ceiling it gets, so a place scope keeps the world's detail ceiling where a work's regional span may use the tile one.
-    return points.length ? { camera: fitPointsCleanly(points, viewport, detailMaxZoom(viewport), frame) } : fitAllCamera(viewport, frame);
+    const points = scope.kind === "place"
+      ? pointsForWorks(options.places.works, options.places.places, scope)
+      : workPoints(scope.kind === "article" ? scope.id : selectedId);
+    return points.length ? { camera: fitWorkCamera(points, viewport, frame && workFrame(viewport)) } : fitAllCamera(viewport, frame);
   }
 
   function fitPointsCleanly(points: Point[], viewport: Viewport, deepest: number, frame?: Rect): Camera {

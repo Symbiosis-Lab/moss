@@ -276,6 +276,27 @@ describe("mountPlacesMap — embed seams", () => {
     expect(readUrlState().camera!.zoom).toBeCloseTo(opened.zoom, 2);
   });
 
+  test("a region's scope opens fitted to its places where the site's cells cover their neighbourhood", async () => {
+    const cities = [[51.34, 12.37], [51.05, 13.74], [50.83, 12.92]];
+    const region = {
+      works: cities.map((_, i) => ({ ...PLACES.works[0], id: `w${i}`, places: [`c${i}`], url: `/w${i}/` })),
+      places: [
+        { id: "region", name: "Region", precision: "region", parent: null },
+        ...cities.map(([lat, lng], i) => ({ id: `c${i}`, name: `C${i}`, lat, lng, precision: "city", parent: "region" })),
+      ],
+    };
+    history.replaceState(null, "", "/places/?place=region");
+    tilesDecode();
+    mount(region, neighbourhoodCells(cities.map(([lat, lng]) => ({ lat, lng }))));
+    await settle();
+    const camera = readUrlState().camera!;
+    expect(camera.zoom).toBeGreaterThan(worldCleanMaxZoom(VIEWPORT) * 4);
+    for (const [lat, lng] of cities) {
+      const at = worldToScreen(project(lat, lng), camera, VIEWPORT);
+      expect(at.x > 0 && at.x < VIEWPORT.width && at.y > 0 && at.y < VIEWPORT.height).toBe(true);
+    }
+  });
+
   test("places on opposite sides of the globe open on the cover view, and Fit all places returns to it", () => {
     // Three works in one place and one an ocean away: the cover view pans to the dense side, where a bounds-centred fit would sit in the middle.
     const spread = {
