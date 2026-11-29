@@ -32,9 +32,11 @@
 //!
 //! ## Theme selectors keyed on a page address
 //!
-//! A selector such as `body[data-path^="/housing/"]` in a theme stylesheet
-//! stops matching when the page it names is renamed. These are found with a
-//! plain line scan, since the stylesheet is CSS and not markdown.
+//! A selector such as `body[data-path^="/housing/"]` or
+//! `body[data-section="housing"]` in a theme stylesheet stops matching when
+//! the page or folder it names is renamed. A valueless `[data-section]` names
+//! no folder and stays clean. These are found with a plain line scan, since
+//! the stylesheet is CSS and not markdown.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -199,12 +201,13 @@ fn theme_sheets(folder: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Lines of the theme stylesheets that mention `data-path`.
+/// Lines of the theme stylesheets that mention `data-path`, or `data-section`
+/// with a value (`=`, `^=`, `*=` and the rest).
 fn address_selectors(sheets: &[(String, String)]) -> Vec<AddressSelector> {
     let mut out = Vec::new();
     for (rel, content) in sheets {
         for (idx, line) in content.lines().enumerate() {
-            if line.contains("data-path") {
+            if line.contains("data-path") || names_a_section(line) {
                 out.push(AddressSelector {
                     path: rel.clone(),
                     line: idx + 1,
@@ -214,6 +217,13 @@ fn address_selectors(sheets: &[(String, String)]) -> Vec<AddressSelector> {
         }
     }
     out
+}
+
+fn names_a_section(line: &str) -> bool {
+    line.split("data-section").skip(1).any(|rest| {
+        let rest = rest.trim_start();
+        rest.strip_prefix(['^', '$', '*', '~', '|']).unwrap_or(rest).starts_with('=')
+    })
 }
 
 /// Run the detectors over the site at `folder`, matching theme rules against
@@ -359,7 +369,7 @@ fn render_text(report: &SurfaceReport) -> String {
     if report.address_selectors.is_empty() {
         out.push_str("No theme selector is keyed on a page address.\n");
     } else {
-        out.push_str("Theme selectors keyed on a page address — they break when the page is renamed:\n");
+        out.push_str("Theme selectors keyed on a page address — they break when the page or folder is renamed:\n");
         let loc_of = |s: &AddressSelector| format!("{}:{}", s.path, s.line);
         let loc_width = report.address_selectors.iter().map(|s| loc_of(s).chars().count()).max().unwrap_or(0);
         for s in &report.address_selectors {
@@ -549,6 +559,18 @@ mod tests {
         assert_eq!(s.path, ".moss/theme/style.css");
         assert_eq!(s.line, 4);
         assert_eq!(s.text, "body[data-path^=\"/housing/\"] { color: blue; }");
+    }
+
+    #[test]
+    fn a_valued_section_selector_is_an_address_and_a_valueless_one_is_not() {
+        let dir = fixture();
+        write(
+            dir.path(),
+            ".moss/theme/style.css",
+            "body[data-section] { --accent: red; }\nbody[data-section=\"work\"] main { display: grid; }\nbody[data-section ^= \"wo\"] h1 {}\n",
+        );
+        let report = audit(dir.path(), false);
+        assert_eq!(report.address_selectors.iter().map(|s| s.line).collect::<Vec<_>>(), [2, 3]);
     }
 
     #[test]

@@ -882,7 +882,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "body",
         name: "data-section",
         values: &[],
-        description: "The url path segment of the folder whose home page sets `color:` for this page: `work` for every page under `/work/`, the nearest coloured folder when they nest. An ordinary page's own `color:` does not change it; only on a page outside any coloured folder is it the page's own name. Absent on pages with no colour at all, and on a site-wide colour set by the front page. Scope a section with `body[data-section=\"work\"]` and tint it with `var(--moss-section-color)`, instead of `body[data-path^=\"/work/\"]`, which breaks when the folder is renamed.",
+        description: "The url path segment of the folder whose home page sets `color:` for this page: `work` for every page under `/work/`, the nearest coloured folder when they nest. An ordinary page's own `color:` does not change it; only on a page outside any coloured folder is it the page's own name. Absent on pages with no colour at all, and on a site-wide colour set by the front page. Style every coloured section at once with a valueless `body[data-section]` and the section tokens, `var(--moss-section-color)` and `var(--moss-section-text)`, never by a folder's name: `body[data-section=\"work\"]`, like `body[data-path^=\"/work/\"]`, breaks when the folder is renamed, and `moss doctor --surface` reports both.",
     },
     ScopeAttr {
         selector: "blockquote",
