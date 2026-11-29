@@ -875,7 +875,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "body",
         name: "data-path",
         values: &[],
-        description: "The page's published address, with a leading and trailing slash, exactly as the sitemap and links spell it: `/` on the front page, `/contact/` for a page at that address, `/zh-hans/about/` for a language edition. It is the address as moss writes it, so a folder named `Film & Sound` is `/film-and-sound/`, and characters outside ASCII appear as written, not percent-encoded. Scope one page with `body[data-path=\"/contact/\"]` and a whole section with `body[data-path^=\"/work/\"]`. A selector on an address breaks when the page is renamed, because the address changes with it.",
+        description: "The page's published address, with a leading and trailing slash, exactly as the sitemap and links spell it: `/` on the front page, `/contact/` for a page at that address, `/zh-hans/about/` for a language edition. It is the address as moss writes it, so a folder named `Film & Sound` is `/film-and-sound/`, and characters outside ASCII appear as written, not percent-encoded. It is for a script that needs to know where it runs, not for layout: a theme rule keyed on an address picks a layout the page's writer cannot see, and it breaks when the page is renamed. Write the choice in the page (a shortcode option, `content_width`) and style the structure moss emits.",
     },
     ScopeAttr {
         selector: "body",
@@ -911,7 +911,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "article > [data-width]",
         name: "data-width",
         values: &["body", "wide", "page", "screen"],
-        description: "Set by block shortcodes, and by a fenced div that carries a width word (`:::{.band screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe.",
+        description: "Set by block shortcodes, and by a fenced div that carries a width word (`::: {screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe.",
     },
     ScopeAttr {
         selector: "body > header",
@@ -935,7 +935,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "main :is(div, h1, h2, h3, h4, h5, h6)",
         name: "data-contents-end",
         values: &[],
-        description: "Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {.band screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker.",
+        description: "Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker.",
     },
     ScopeAttr {
         selector: "main :is(h1, h2, h3, h4, h5, h6)",

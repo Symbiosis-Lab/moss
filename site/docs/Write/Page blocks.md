@@ -463,65 +463,37 @@ Any other word leaves a plain quote. Each callout is marked with its kind, so a 
 .callout[data-type="warning"] { border-left: 4px solid var(--moss-color-accent); }
 ```
 
-## Classes of your own
+## Bands and anchors
 
-To style a part of a page, wrap it in `:::` with a class. Everything inside is ordinary Markdown, and the class gets its look from `.moss/theme/style.css`.
-
-:::grid 2 {.sc-demo}
-```markdown
-::: {.tagline}
-Civic engagement through community-centered performance.
-:::
-```
-+++
-:::: {.tagline}
-Civic engagement through community-centered performance.
-::::
-:::
-
-That becomes `<div class="tagline">` around the paragraph. A block can carry several classes:
-
-:::grid 2 {.sc-demo}
-```markdown
-::: {.hero .narrow}
-## Our story
-
-Founded in 2018, we make theatre that listens.
-:::
-```
-+++
-:::: {.hero .narrow}
-## Our story
-
-Founded in 2018, we make theatre that listens.
-::::
-:::
-
-Write this rather than an HTML `<div>`, so the page stays readable as text.
-
-Many looks need no class at all ([[Themes#Four steps, smallest first]]). A few common ones:
-
-| For | Write |
-|---|---|
-| A line under the title | a `> quote` right after the `# Title` |
-| A short line naming who you are | `::: {.tagline}` after the title |
-| A small word above the title | `::: {.eyebrow}` before it |
-| A placeholder for later | `> [!pending] Title` |
-
-A class can't be added to a single heading, paragraph or line across (`# Title {.class}` is read as words); wrap them in `:::` instead.
+A bare `:::` fence with an attribute block wraps part of a page in a `<div>`. Everything inside is ordinary Markdown.
 
 ### Full-width bands
 
-A width word, `wide`, `page` or `screen` (`full` is `screen`), widens the block as it widens a picture. The writing inside stays at reading width, centred, and the theme paints the band:
+A width word, `wide`, `page` or `screen` (`full` is `screen`), widens the block as it widens a picture, and writes `data-width` on it. The writing inside stays at reading width, centred, and the theme paints every band at once:
 
 ```markdown
-:::{.band screen}
+::: {screen}
 A statement that sits on a full-width background.
 :::
 ```
 
 ```css
-.band { background: #f3ead8; padding-block: 2rem; }
+article.container > div[data-width="screen"]:not([class]) { background: #f3ead8; padding-block: 2rem; }
 ```
 
-On a phone a band is as wide as the text. A band widens only when it sits directly in the page, not inside another block, and a wide grid or picture inside it stays at reading width.
+`:not([class])` leaves out a `:::grid {screen}`, which writes the same attribute. On a phone a band is as wide as the text. A band widens only when it sits directly in the page, not inside another block, and a wide grid or picture inside it stays at reading width.
+
+### Anchors
+
+`::: {#veterans}` gives the block an id a link can reach, as `[[Page#veterans]]`.
+
+### No classes of your own
+
+moss still reads `::: {.tagline}` and writes `<div class="tagline">`, so pages brought in from elsewhere build. But a class only means something to one stylesheet: someone reading the page cannot tell what it does, and it breaks without a warning when the theme changes. Write the layout with what moss documents instead: `:::grid 3` for three in a row, `:::grid 2 1:2` for a narrow and a wide column, a width word for a band, a frontmatter field for a fact about the page. Many looks need no markup at all ([[Themes#Four steps, smallest first]]):
+
+| For | Write |
+|---|---|
+| A line under the title | a `> quote` right after the `# Title` |
+| A placeholder for later | `> [!pending] Title` |
+
+When none of those says what the page needs, that is a gap in moss to report, not a class to add. `moss doctor --surface --all` lists every class a site's pages still carry. A heading, paragraph or line takes no class either (`# Title {.class}` is read as words).

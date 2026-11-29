@@ -23,15 +23,16 @@ Reach for the cheapest rung that works; earn each step:
    every current token name, its light value, and its dark value.
 2. **Selector on semantic HTML.** Target the existing semantic structure (a
    heading, a blockquote, a list) with a CSS rule. No new markup required.
-3. **A declared field with a `place`, or a named-class fenced div.** First ask
+3. **A declared field with a `place`, or a shortcode option.** First ask
    whether the content is a fact about the page (a year, a count, a role, a
    place). If it is, declare it as a field and give it a `place` (see Declared fields below),
-   so moss draws it from frontmatter instead of a classed block repeated on
-   every page. Otherwise `::: {.your-class}` wraps markdown in a `<div>`
-   with that class. Write the CSS under the class name. One descriptive class,
-   not three stacked utilities. A heading takes no class or key=value:
+   so moss draws it from frontmatter instead of a block repeated on every page.
+   If it is a choice about the page's shape, write it with the shortcode and
+   option that say it (`:::grid 3`, `:::grid 2 1:2`, `{screen}`). If neither
+   reaches it, it is a gap in moss, not a place for `::: {.your-class}`: a class
+   only means something to one stylesheet (`moss guide`, "Pages stay plain"). A heading takes no class or key=value:
    `## Title {.x}` prints the braces as text, in the heading and in its anchor
-   id, and the build warns; wrap the section in the fenced div instead. A lone
+   id, and the build warns. A lone
    `{#id}` is the exception: `## Title {#id}` names the heading's anchor. The warning looks at `#`
    headings that start a line: a heading inside a blockquote or a list item, and
    a setext heading (underlined with `===` or `---`), are not checked.
@@ -39,7 +40,7 @@ Reach for the cheapest rung that works; earn each step:
 
 ### Style by what the content is, before adding a class
 
-Rung 2 reaches further than it looks. CSS `:has()` and the sibling combinators select an element by what it holds or where it sits, so a layout that seems to need `::: {.class}` fences usually needs none, and the page stays plain Markdown its owner can edit without a fence to break. Each selector below was checked on a built site against the same design written with classes:
+Rung 2 reaches further than it looks. CSS `:has()` and the sibling combinators select an element by what it holds or where it sits, so a layout that seems to need `::: {.class}` fences needs none, and the page stays plain Markdown its owner can edit without a fence to break. Each selector below was checked on a built site against the same design written with classes:
 
 - The band that holds the page's title, and every other band: `article.container > .moss-grid:has(> .moss-grid-card > h1)` and `article.container > .moss-grid:not(:has(> .moss-grid-card > h1))`.
 - A column by what it holds: `.moss-grid-card:has(> h1)` for the column with the title, `.moss-grid-card:has(> .moss-cards-container)` for the column with a listing embed.
@@ -102,7 +103,7 @@ kind of design call — a page whose whole shape differs from the default: a
 front page that is one full-bleed image, a section index laid out as a poster
 wall. Three moves, in order:
 
-**Scope to a declared attribute.** `moss describe --json` reports `scope_attributes`: the attributes moss guarantees it sets, on which element, with which values. Scope to those rather than to something merely unique to this page today. To style one page or one section, scope to `data-path`, the page's published address: `body[data-path="/contact/"]` matches that page and `body[data-path^="/work/"]` every page under `/work/`. A selector written on a page's address must be updated if the page is renamed, because the address changes with it. To give a whole folder an accent, put `color: "#a3312a"` on the folder's home page: that page and every page under the folder then carry `data-section="<folder>"` and `--moss-section-color` on `<body>`, and a listing card for such a page carries the same property. `color:` on an ordinary page colours that page alone and beats its folder's colour; `data-section` still names the folder, and is the page's own name only where no folder is coloured. Accent colours are often poor text colours, so moss also writes `--moss-section-text`: the same hue, adjusted until it reaches 4.5:1 contrast against moss's default page background, one value for the light theme and one for the dark, switching with `data-theme` like moss's own colour tokens. Write `color: var(--moss-section-text)` for text in the section's colour and keep `var(--moss-section-color)` for fills, borders and anything that is not text. The guarantee is against moss's default background, so a theme that changes the page background checks its own contrast. Style a section with `[data-section]` and `var(--moss-section-color)` instead of `body[data-path^=…]`, which breaks when a folder is renamed. To style one kind of listing, scope to what its wrapper says about it (declared on `.moss-cards` in describe's `components`, not in `scope_attributes`): every `.moss-cards` carries `data-list-axis` (`date`, `weight`, `title`: its order) and `data-list-holds` (`entries`, `collections`, `mixed`: whether its cards are pages, folders and terms with a count, or both), so `.moss-cards[data-list-holds="collections"]` styles a listing of folders apart from a listing of pages, with no page address.
+**Scope to a declared attribute.** `moss describe --json` reports `scope_attributes`: the attributes moss guarantees it sets, on which element, with which values. Scope to those rather than to something merely unique to this page today. `data-path` carries the page's published address, but a layout keyed on it (`body[data-path="/team/"]`) is a choice the page's writer cannot see and that breaks when the page is renamed: write the choice in the page instead, as a shortcode option or a frontmatter setting such as `content_width`, and style the structure it produces for every page (`moss guide`, "Pages stay plain"). To give a whole folder an accent, put `color: "#a3312a"` on the folder's home page: that page and every page under the folder then carry `data-section="<folder>"` and `--moss-section-color` on `<body>`, and a listing card for such a page carries the same property. `color:` on an ordinary page colours that page alone and beats its folder's colour; `data-section` still names the folder, and is the page's own name only where no folder is coloured. Accent colours are often poor text colours, so moss also writes `--moss-section-text`: the same hue, adjusted until it reaches 4.5:1 contrast against moss's default page background, one value for the light theme and one for the dark, switching with `data-theme` like moss's own colour tokens. Write `color: var(--moss-section-text)` for text in the section's colour and keep `var(--moss-section-color)` for fills, borders and anything that is not text. The guarantee is against moss's default background, so a theme that changes the page background checks its own contrast. Style a section with `[data-section]` and `var(--moss-section-color)` instead of `body[data-path^=…]`, which breaks when a folder is renamed. To style one kind of listing, scope to what its wrapper says about it (declared on `.moss-cards` in describe's `components`, not in `scope_attributes`): every `.moss-cards` carries `data-list-axis` (`date`, `weight`, `title`: its order) and `data-list-holds` (`entries`, `collections`, `mixed`: whether its cards are pages, folders and terms with a count, or both), so `.moss-cards[data-list-holds="collections"]` styles a listing of folders apart from a listing of pages, with no page address.
 
 ```css
 body[data-page="home"] .moss-hero { --moss-hero-object-position: center; }
@@ -519,20 +520,22 @@ Theatre that gathers, speaks and imagines.
 
 Before the next show ends, the hero is that show, drawn from its own page; after it, the hero is the next one announced, or the company photo and its two lines when there is none. `from="news/"` features the newest post and `from="work/|sort:weight"` the page the author put first; `limit` is ignored, and an unknown folder or option warns and shows the fallback. To feature a different picture, set the page's `cover:`.
 
-A fenced div works inside a hero, so a block of text can take its own class and be styled apart from the heading:
+The hero's words land in `.moss-hero-content`, the overlay panel, so a line is styled apart from the heading by where it sits, with no class in the page:
 
 ```markdown
 :::hero
 ![Hall](hall.png)
 # Example Show
 
-::: {.dates}
 12 October, Example Hall
-:::
 :::
 ```
 
-The inner `:::` closes the div and the outer one closes the hero; the div lands inside the hero's overlay panel. An image written in the hero's words, such as a small mark inside a link, stays inline at its own size; only the image on the fence line or the embed at the top of the fence is the picture.
+```css
+.moss-hero-content h1 + p { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+```
+
+An image written in the hero's words, such as a small mark inside a link, stays inline at its own size; only the image on the fence line or the embed at the top of the fence is the picture.
 
 `:::hero {.plate}` (2026-09-11) is a moss default, not a per-site class to style: it renders the hero image whole — never cropped, never enlarged past the resolution it was delivered at, shrunk to fit the column instead. Reach for it over a plain hero whenever the image's own shape, not the page layout, should decide how large it appears — an artwork, manuscript page, or photograph reproduction where cropping would cut off part of the object, and especially a wide or tall outlier (a handscroll, a long strip) that a viewport-relative `100vw` sizing would otherwise fetch too small and stretch blurry. A plain `:::hero` (or `:::hero {caption="…"}`, which already avoids cropping but still bounds the frame at the default height cap) stays right for a banner meant to fill its slot.
 
@@ -615,18 +618,18 @@ subtitle: Saturday, 7pm
 ---
 ```
 
-A fence with a name or `{attributes}` opens a block, and a bare line of three or more colons closes the innermost open block; the number of colons does not matter, so use more only if you like the look. `::: {.intro}` around `::: {.figure}` nests, every closer can be `:::`, and `::::grid 2` around `::: {.note}` reads the same way. An opener nothing closes, or a closer with nothing left to close, is a build warning that names the line, and the line shows on the page as written. `moss migrate --apply` deletes each closer with nothing left to close; before moss 0.15.30 one right under a paragraph turned that paragraph into a definition list.
+A fence with a name or `{attributes}` opens a block, and a bare line of three or more colons closes the innermost open block; the number of colons does not matter, so use more only if you like the look. `::: {screen}` around `::::grid 2` nests, and every closer can be `:::`. An opener nothing closes, or a closer with nothing left to close, is a build warning that names the line, and the line shows on the page as written. `moss migrate --apply` deletes each closer with nothing left to close; before moss 0.15.30 one right under a paragraph turned that paragraph into a definition list.
 
-A fenced div's `key=value` pairs are written onto the `<div>` by the rule pandoc's HTML5 output uses. A key that is a standard HTML attribute (`title`, `lang`, `dir`, `style`, `width`, `hidden`, `tabindex`, the `on…` event handlers and the rest of pandoc's list), starts with `aria-` or `data-`, or contains a `:`, is written as it is; any other key gets a `data-` prefix. So `::: {.figure fig=teapot title="A teapot" aria-label="Legend"}` emits `<div class="figure" data-fig="teapot" title="A teapot" aria-label="Legend">`. `id=` and `class=` written as pairs are not the fence's id and class (use `#id` and `.class`): they become `data-id` and `data-class`. The `data-` ones are hooks for your own CSS and script (`[data-fig="teapot"]`). Pairs come out in source order, with the value escaped.
+A fenced div's `key=value` pairs are written onto the `<div>` by the rule pandoc's HTML5 output uses. A key that is a standard HTML attribute (`title`, `lang`, `dir`, `style`, `width`, `hidden`, `tabindex`, the `on…` event handlers and the rest of pandoc's list), starts with `aria-` or `data-`, or contains a `:`, is written as it is; any other key gets a `data-` prefix. So `::: {fig=teapot title="A teapot" aria-label="Legend"}` emits `<div data-fig="teapot" title="A teapot" aria-label="Legend">`. `id=` and `class=` written as pairs are not the fence's id and class (use `#id` and `.class`): they become `data-id` and `data-class`. The `data-` ones are hooks for your own script (`[data-fig="teapot"]`). Pairs come out in source order, with the value escaped.
 
 ### Partials
 
 Extract repeated blocks to a partial file and transclude with `![[partial-name]]`. Partials are content reuse, not styling — they live outside the styling rungs. Two limits: a partial file is also a page, published at its own address like any other page, and `listed: false` hides it from listings without removing that address (`draft: true` keeps it off the live site altogether, and publishing stops while a published page links to it); a dot-prefixed file name keeps it out of the build, but then the embed does not resolve either. An embed expands only when it is the only thing on its line, so `![[partial-name]]` written inside a sentence is left unexpanded and its text does not appear — put the embed on a line of its own.
 
-A fenced div takes a width word like any other block: `:::{.band screen}` makes the div as wide as the window (`wide` and `page` are narrower), and its children keep the page's text column, starting where the article's text starts, inside the page gutter on a phone (the band itself stays edge to edge at every width), so the theme paints a full-width band with `.band { background: … }` and no `100vw` or `box-shadow` trick. The div must sit directly in the page text, not inside another block. To let a band's children run wider than the text column, set `--moss-content-width` on the band (`.band { --moss-content-width: 1100px }`): the children then measure that width minus the gutter on each side (`1036px` with a `2rem` gutter), centred.
+A fenced div takes a width word like any other block: `::: {screen}` makes the div as wide as the window (`wide` and `page` are narrower) and writes `data-width="screen"` on it. Its children keep the page's text column, starting where the article's text starts, inside the page gutter on a phone (the band itself stays edge to edge at every width), so the theme paints every full-width band at once with `article.container > div[data-width="screen"]:not([class]) { background: … }` (`:not([class])` leaves out a `:::grid {screen}`, which writes the same attribute) and no `100vw` or `box-shadow` trick. The div must sit directly in the page text, not inside another block. To let a band's children run wider than the text column, set `--moss-content-width` on the band (`--moss-content-width: 1100px` in that same rule): the children then measure that width minus the gutter on each side (`1036px` with a `2rem` gutter), centred.
 
 ```markdown
-:::{.band screen}
+::: {screen}
 A statement on a full-width background.
 :::
 ```
@@ -1228,7 +1231,7 @@ A one-page site (an index of collections, each a `##` section) usually wants `he
 
 `header_scroll` under `[site]` keeps the header at the top while the reader scrolls: `"sticky"` keeps it there, and `"hide"` also slides it out of view once the reader scrolls down past it and brings it back on any scroll up, the gesture that means "I want to navigate". The default `"static"` lets the header scroll away with the page. Under `hide` the header stays while focus is inside it or the phone menu is open, and it is always shown near the top of the page; without JavaScript it is `sticky`, and under a reduced-motion setting it never hides. A heading reached by a link is parked below the header (the root's `scroll-padding-top` follows the header's measured height), and a site that also sets `floating_nav` keeps the contents ruler but not the island's bar, since the header already does that job. The slide takes `--moss-header-scroll-duration` (0.2s) along `--moss-header-scroll-ease` (ease-out). It does nothing under `header = "none"` or on a page whose header is laid over its hero (`header=over`), where the island keeps its bar because nothing else is kept.
 
-`contents=end` marks where a page's main sections stop, so the left contents ruler does not run over the end matter: `::: {.band screen contents=end}` on a fenced block, or `## Colophon {contents=end}` on a heading (a heading takes three attributes, in any order: `{#id}`, `contents=end` and `contents-label="Short name"`; the block comes out of the title, and the element gets `data-contents-end`). The ruler lists only the sections before the marker, steps aside once the marker passes the middle of the window and returns on scroll-up; the island's panel keeps every heading and ignores the marker. Without a marker, a page that ends on a closing picture (a `:::hero` at the end of `footer.md`) keeps the ruler until that picture comes into view. A long heading can give the contents list a shorter name with `{contents-label="Opening hours"}` (quoted when it has spaces): the ruler, the floating bar and its sections panel show it, and the heading keeps its text. Names too long for their row end in an ellipsis. Whatever the marker, the ruler also steps aside while a wide block's content reaches its margin (a `screen` picture or gallery); a band whose words keep the text column covers nothing, so the ruler stays over it. On a typed block such as `:::gallery` the marker is not read; wrap it in a `:::{.band contents=end}` div.
+`contents=end` marks where a page's main sections stop, so the left contents ruler does not run over the end matter: `::: {screen contents=end}` on a fenced block, or `## Colophon {contents=end}` on a heading (a heading takes three attributes, in any order: `{#id}`, `contents=end` and `contents-label="Short name"`; the block comes out of the title, and the element gets `data-contents-end`). The ruler lists only the sections before the marker, steps aside once the marker passes the middle of the window and returns on scroll-up; the island's panel keeps every heading and ignores the marker. Without a marker, a page that ends on a closing picture (a `:::hero` at the end of `footer.md`) keeps the ruler until that picture comes into view. A long heading can give the contents list a shorter name with `{contents-label="Opening hours"}` (quoted when it has spaces): the ruler, the floating bar and its sections panel show it, and the heading keeps its text. Names too long for their row end in an ellipsis. Whatever the marker, the ruler also steps aside while a wide block's content reaches its margin (a `screen` picture or gallery); a band whose words keep the text column covers nothing, so the ruler stays over it. On a typed block such as `:::gallery` the marker is not read; wrap it in a `:::{.band contents=end}` div.
 
 ### One page without the site's frame
 
