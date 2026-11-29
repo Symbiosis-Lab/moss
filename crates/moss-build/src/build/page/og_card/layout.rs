@@ -34,9 +34,16 @@ fn est_em(s: &str) -> f32 {
     s.chars().map(char_em).sum()
 }
 
-/// Title line budget: (1200 − 2×80 margin) / 72px ≈ 14.4 em per line.
-const TITLE_LINE_EM: f32 = 14.4;
-/// Site-name budget: 1040px at 32px = 32.5 em, single line.
+/// A centred card's title: 56px, up to three lines in the centre square less
+/// 40px either side, (630 − 80) / 56px ≈ 9.8 em a line; three lines hold
+/// about what two full-width 72px lines did.
+const TITLE_LINE_EM: f32 = 9.8;
+const TITLE_SIZE: f32 = 56.0;
+const TITLE_PITCH: f32 = 68.0;
+const TITLE_LINES: usize = 3;
+/// The centred card's site name: the same 550px at 32px.
+const SQUARE_NAME_EM: f32 = 17.2;
+/// Site-name budget across the card: 1040px at 32px = 32.5 em, single line.
 const SITE_NAME_EM: f32 = 32.5;
 /// Vertical title column budget: (630 − 84 top − 78 bottom) / 72px = 6.5 em.
 const TITLE_COLUMN_EM: f32 = 6.5;
@@ -44,10 +51,10 @@ const TITLE_COLUMN_EM: f32 = 6.5;
 /// title's top margin, (560 − 84) / 32px ≈ 14.9 em; 14 keeps a glyph clear.
 const SITE_NAME_COLUMN_EM: f32 = 14.0;
 
-/// Wrap the title into at most two lines of `budget` ems by estimated width
-/// — SVG <text> does not wrap on its own. Latin lines prefer breaking at the
-/// last space; the second line ellipsizes on overflow.
-pub(super) fn layout_title(title: &str, budget: f32) -> Vec<String> {
+/// Wrap the title into at most `max_lines` lines of `budget` ems by estimated
+/// width — SVG <text> does not wrap on its own. Latin lines prefer breaking at
+/// the last space; the last line ellipsizes on overflow.
+pub(super) fn layout_title(title: &str, budget: f32, max_lines: usize) -> Vec<String> {
     // A leading space would otherwise become rfind(' ')==Some(0) → an empty
     // first tspan line pushing the title down a row.
     let title = title.trim();
@@ -57,7 +64,7 @@ pub(super) fn layout_title(title: &str, budget: f32) -> Vec<String> {
     for ch in title.chars() {
         let w = char_em(ch);
         if cur_em + w > budget && !cur.is_empty() {
-            if lines.len() == 1 {
+            if lines.len() + 1 >= max_lines {
                 lines.push(fit_with_ellipsis(cur, cur_em, budget));
                 return lines;
             }
@@ -167,7 +174,7 @@ const PLATE_TITLE_LINE_EM: f32 = 20.0;
 /// so the one thing the square must hold is the work.
 pub(super) fn layout_plate(inputs: &CardInputs, iw: u32, ih: u32) -> PlateRect {
     if inputs.vertical {
-        let columns = layout_title(inputs.title, PLATE_TITLE_COLUMN_EM).len() as f32;
+        let columns = layout_title(inputs.title, PLATE_TITLE_COLUMN_EM, 2).len() as f32;
         // One pitch past the site-name column, then half a pitch of air.
         let text_left = PLATE_V_TITLE_X - PLATE_V_PITCH * (columns + 0.5);
         fit_centered(iw, ih, 80.0, text_left.min(900.0), 50.0, 580.0)
@@ -202,9 +209,9 @@ fn site_name_line(inputs: &CardInputs, budget: f32) -> Option<String> {
 
 /// The card's ground and spine, with `body` laid on it.
 ///
-/// The accent runs along the edge the text begins at — the left of a
-/// horizontal card, the top of a vertical one — so it reads as the card's
-/// spine rather than as a stripe. Stated once here instead of implied by four
+/// The accent runs along the card's leading edge — the left of a horizontal
+/// card, the top of a vertical one — so it reads as the card's spine rather
+/// than as a stripe. Stated once here instead of implied by four
 /// copies of the same two rects.
 fn card_svg(inputs: &CardInputs, body: &str) -> String {
     let size = if inputs.vertical { r#"width="1200" height="12""# } else { r#"width="12" height="630""# };
@@ -236,30 +243,48 @@ pub(super) fn theme_strip<'a>(inputs: &'a CardInputs) -> Option<(&'a CardPicture
     Some((picture, PlateRect { x: 1200.0 - w, y: 0.0, w, h: 630.0 }))
 }
 
+/// A horizontal card with only words on it centres them on x=600, so the
+/// centre 630px square WeChat crops a card to holds the title and the sign.
+/// A picture strip or a plate keeps the words left.
+pub(super) fn centred(inputs: &CardInputs) -> bool {
+    !inputs.vertical && inputs.plate.is_none() && theme_strip(inputs).is_none()
+}
+
 /// The theme's logo and where it signs a horizontal card: in the site name's
-/// place at the foot, 64px above the card's lower edge; on a plate card, whose
-/// title sits lower, at most 48px high and 26px above the edge.
+/// place at the foot, 64px above the card's lower edge, centred on a centred
+/// card (the theme holds a logo to 480px, inside the square); on a plate
+/// card, whose title sits lower, at most 48px high and 26px above the edge.
 /// A vertical card keeps its site name.
-pub(super) fn theme_logo<'a>(inputs: &'a CardInputs, plate: bool) -> Option<(&'a CardPicture, PlateRect)> {
+pub(super) fn theme_logo<'a>(inputs: &'a CardInputs) -> Option<(&'a CardPicture, PlateRect)> {
     if inputs.vertical {
         return None;
     }
     let logo = inputs.theme.as_deref()?.logo.as_ref()?;
     let (w, h) = (logo.image.width() as f32, logo.image.height() as f32);
-    let (scale, foot) = if plate { ((48.0 / h).min(1.0), 604.0) } else { (1.0, 566.0) };
+    let (scale, foot) = if inputs.plate.is_some() { ((48.0 / h).min(1.0), 604.0) } else { (1.0, 566.0) };
     let (w, h) = (w * scale, h * scale);
-    Some((logo, PlateRect { x: 80.0, y: foot - h, w, h }))
+    let x = if centred(inputs) { 600.0 - w / 2.0 } else { 80.0 };
+    Some((logo, PlateRect { x, y: foot - h, w, h }))
 }
 
-/// The em budgets of the title and site-name lines: the whole text column, or
-/// what the theme's picture leaves of it (80px margins either side).
-fn line_budgets(inputs: &CardInputs) -> (f32, f32) {
+/// How a horizontal card without a plate sets its title and site name: in
+/// the centre square, or at 72px in two lines of what the theme's picture
+/// leaves of the card (80px margins either side).
+struct TitleSet {
+    title_em: f32,
+    name_em: f32,
+    size: f32,
+    pitch: f32,
+    lines: usize,
+}
+
+fn title_set(inputs: &CardInputs) -> TitleSet {
     match theme_strip(inputs) {
         Some((_, strip)) => {
             let column = 1200.0 - strip.w - 160.0;
-            (column / 72.0, column / 32.0)
+            TitleSet { title_em: column / 72.0, name_em: column / 32.0, size: 72.0, pitch: 88.0, lines: 2 }
         }
-        None => (TITLE_LINE_EM, SITE_NAME_EM),
+        None => TitleSet { title_em: TITLE_LINE_EM, name_em: SQUARE_NAME_EM, size: TITLE_SIZE, pitch: TITLE_PITCH, lines: TITLE_LINES },
     }
 }
 
@@ -286,27 +311,33 @@ pub(super) fn build_svg(inputs: &CardInputs, plate: Option<PlateRect>) -> String
 
 fn build_horizontal_svg(inputs: &CardInputs) -> String {
     let (face, name_paint) = paint(inputs);
-    let (title_em, name_em) = line_budgets(inputs);
-    let title_tspans: String = layout_title(inputs.title, title_em)
+    let set = title_set(inputs);
+    let (x, anchor) = if centred(inputs) { (600, r#" text-anchor="middle""#) } else { (80, "") };
+    let lines = layout_title(inputs.title, set.title_em, set.lines);
+    // A centred block keeps its middle at the one-line baseline, y=280; a
+    // title beside a picture hangs from it.
+    let first_y = if centred(inputs) { 280.0 - set.pitch / 2.0 * (lines.len() - 1) as f32 } else { 280.0 };
+    let title_tspans: String = lines
         .iter()
         .enumerate()
         .map(|(i, line)| {
             format!(
-                r##"<tspan x="80" dy="{}">{}</tspan>"##,
-                if i == 0 { 0 } else { 88 },
+                r##"<tspan x="{x}" dy="{}">{}</tspan>"##,
+                if i == 0 { 0.0 } else { set.pitch },
                 xml_escape(line)
             )
         })
         .collect();
-    let site_name = site_name_line(inputs, name_em).filter(|_| theme_logo(inputs, false).is_none()).map_or_else(String::new, |n| {
-        format!(r##"<text x="80" y="540" font-family="{face}" font-size="32" {name_paint}><tspan>{n}</tspan></text>"##, n = n)
+    let site_name = site_name_line(inputs, set.name_em).filter(|_| theme_logo(inputs).is_none()).map_or_else(String::new, |n| {
+        format!(r##"<text x="{x}" y="540"{anchor} font-family="{face}" font-size="32" {name_paint}><tspan>{n}</tspan></text>"##, n = n)
     });
     card_svg(
         inputs,
         &format!(
-            r##"<text x="80" y="280" font-family="{face}" font-size="72" font-weight="700" fill="{fg}">{title_tspans}</text>
+            r##"<text x="{x}" y="{first_y:.0}"{anchor} font-family="{face}" font-size="{size:.0}" font-weight="700" fill="{fg}">{title_tspans}</text>
   {site_name}"##,
             fg = inputs.fg_color,
+            size = set.size,
             title_tspans = title_tspans,
             site_name = site_name,
         ),
@@ -335,7 +366,7 @@ fn build_horizontal_svg(inputs: &CardInputs) -> String {
 /// forms; a title is short enough for that to pass.
 fn build_vertical_svg(inputs: &CardInputs) -> String {
     let (face, name_paint) = paint(inputs);
-    let lines = layout_title(inputs.title, TITLE_COLUMN_EM);
+    let lines = layout_title(inputs.title, TITLE_COLUMN_EM, 2);
     let name = site_name_line(inputs, SITE_NAME_COLUMN_EM);
     // One column per title line plus the site-name column when there is one,
     // at a 100px pitch, centred on x=600. `col_x(0)` is the rightmost —
@@ -370,7 +401,7 @@ fn build_vertical_svg(inputs: &CardInputs) -> String {
 /// site name in a shorter column beside the title. A museum label.
 fn build_vertical_plate_svg(inputs: &CardInputs, rect: PlateRect) -> String {
     let (face, name_paint) = paint(inputs);
-    let lines = layout_title(inputs.title, PLATE_TITLE_COLUMN_EM);
+    let lines = layout_title(inputs.title, PLATE_TITLE_COLUMN_EM, 2);
     let col_x = |k: usize| PLATE_V_TITLE_X - PLATE_V_PITCH * k as f32;
     let title_columns: String = lines
         .iter()
@@ -404,7 +435,7 @@ fn build_vertical_plate_svg(inputs: &CardInputs, rect: PlateRect) -> String {
 /// name along the foot.
 fn build_horizontal_plate_svg(inputs: &CardInputs, rect: PlateRect) -> String {
     let (face, name_paint) = paint(inputs);
-    let lines = layout_title(inputs.title, PLATE_TITLE_LINE_EM);
+    let lines = layout_title(inputs.title, PLATE_TITLE_LINE_EM, 2);
     // Last baseline fixed at 522 so a one-line and a two-line title share a
     // foot; the second line grows upward into the picture's air, not down
     // into the site name.
@@ -420,7 +451,7 @@ fn build_horizontal_plate_svg(inputs: &CardInputs, rect: PlateRect) -> String {
             )
         })
         .collect();
-    let site_name = site_name_line(inputs, SITE_NAME_EM).filter(|_| theme_logo(inputs, true).is_none()).map_or_else(String::new, |n| {
+    let site_name = site_name_line(inputs, SITE_NAME_EM).filter(|_| theme_logo(inputs).is_none()).map_or_else(String::new, |n| {
         format!(r##"<text x="80" y="578" font-family="{face}" font-size="28" {name_paint}><tspan>{n}</tspan></text>"##, n = n)
     });
     card_svg(

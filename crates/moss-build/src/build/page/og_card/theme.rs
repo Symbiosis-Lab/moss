@@ -377,6 +377,7 @@ mod tests {
         assert_eq!((picture.width(), rect.x, rect.w, rect.h), (300, 900.0, 300.0, 630.0));
         let svg = svg_of(&i);
         assert!(!svg.contains(r##"fill="#8a7a6f""##), "no spine beside a picture: {svg}");
+        assert!(svg.contains(r#"<text x="80" y="280" font-family"#), "words stay left of a picture: {svg}");
         // Wider than the cap: 45% of the card, cropped about its middle.
         let wide = inputs(theme_with(PICTURE_CSS, &[("card-strip.jpg", jpeg(2000, 630, 20))]));
         let (picture, rect) = theme_strip(&wide).unwrap();
@@ -427,25 +428,34 @@ mod tests {
     const MARK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#ff0000"/></svg>"##;
 
     #[test]
-    fn the_logo_signs_a_horizontal_card_in_the_site_names_place() {
+    fn the_logo_signs_a_horizontal_card_in_the_site_names_place_centred() {
         let i = inputs(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]));
-        let (logo, rect) = super::super::layout::theme_logo(&i, false).expect("a logo");
+        let (logo, rect) = super::super::layout::theme_logo(&i).expect("a logo");
         assert_eq!((logo.image.width(), logo.image.height()), (448, 112));
-        assert_eq!((rect.x, rect.y, rect.w, rect.h), (80.0, 454.0, 448.0, 112.0));
+        assert_eq!((rect.x, rect.y, rect.w, rect.h), (376.0, 454.0, 448.0, 112.0), "centred on x=600");
         assert!(!svg_of(&i).contains(">Garden<"), "the logo replaces the name: {}", svg_of(&i));
-        let (_, on_plate) = super::super::layout::theme_logo(&i, true).unwrap();
+        const WIDE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="100"><rect width="2400" height="100" fill="#ff0000"/></svg>"##;
+        let wide = inputs(theme_with(LOGO_CSS, &[("mark.svg", WIDE.as_bytes().to_vec())]));
+        let (_, held) = super::super::layout::theme_logo(&wide).unwrap();
+        assert_eq!((held.x, held.w), (360.0, 480.0), "a wide logo stays inside the square");
+        let mut plated = inputs(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]));
+        plated.plate = Some(super::super::CardPlate {
+            source: std::path::Path::new("unused"), relative_path: "unused", width: 800, height: 600, digest: [0; 32],
+        });
+        let (_, on_plate) = super::super::layout::theme_logo(&plated).unwrap();
         assert_eq!((on_plate.y, on_plate.w, on_plate.h), (556.0, 192.0, 48.0));
 
         let dir = tempfile::tempdir().expect("tempdir");
         let out = super::super::render_card(&i, dir.path(), &std::collections::HashMap::new()).expect("render");
         let super::super::CardOutput::Rendered { bytes, .. } = &out else { panic!("expected a render") };
         let card = image::load_from_memory(bytes).unwrap().to_rgba8();
-        assert_eq!(card.get_pixel(200, 530).0, [255, 0, 0, 255], "the mark is drawn at the foot");
-        assert_ne!(card.get_pixel(200, 420).0, [255, 0, 0, 255], "and only there");
+        assert_eq!(card.get_pixel(600, 530).0, [255, 0, 0, 255], "the mark is drawn at the foot, in the centre square");
+        assert_ne!(card.get_pixel(600, 420).0, [255, 0, 0, 255], "and only there");
+        assert_ne!(card.get_pixel(200, 530).0, [255, 0, 0, 255], "not left of the square");
 
         let mut vertical = inputs(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]));
         vertical.vertical = true;
-        assert!(super::super::layout::theme_logo(&vertical, false).is_none());
+        assert!(super::super::layout::theme_logo(&vertical).is_none());
         assert!(svg_of(&vertical).contains(">Garden<"), "a vertical card keeps its name");
     }
 
