@@ -170,7 +170,12 @@ impl PageChromeContext<'_, '_> {
         if self.emit_source_lines { body_attrs.push_str(" data-moss-preview"); }
         // Pagefind's own word for "not this page", read by `feeds::search::read_pages`.
         if !indexable { body_attrs.push_str(r#" data-pagefind-ignore="all""#); }
-        if is_homepage { body_attrs.push_str(r#" data-page="home""#); }
+        use moss_core::page::site_page::SitePage as _;
+        if is_homepage {
+            body_attrs.push_str(r#" data-page="home""#);
+        } else if doc.is_some_and(|d| d.is_not_found_page()) {
+            body_attrs.push_str(r#" data-page="404""#);
+        }
         // The page's published address, spelled as the sitemap and links spell
         // it. A page with no document is the synthetic homepage.
         let address = served_address(doc.map(|d| d.url_path.as_str()).unwrap_or("index.html"));

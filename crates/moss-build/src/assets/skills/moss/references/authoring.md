@@ -258,7 +258,7 @@ A picture whose name holds `cover`, `feature` or `thumbnail` (`cover.png`) is th
 
 ## The not-found page
 
-A page named `404.md` at the site root is the page a visitor sees at an address that does not exist. moss builds it at `/404/` like any page and also writes the same page at `/404.html`, where static hosts look for it. It is left out of the sitemap, feed, search and `llms.txt` and out of every listing, so it needs no `listed: false`, and both addresses carry a `noindex` robots tag so a crawler never indexes it. A `404.html` file of your own at the root is served as written and wins over the generated copy.
+A page named `404.md` at the site root is the page a visitor sees at an address that does not exist. moss builds it at `/404/` like any page and also writes the same page at `/404.html`, where static hosts look for it. It is left out of the sitemap, feed, search and `llms.txt` and out of every listing, so it needs no `listed: false`, and both addresses carry a `noindex` robots tag so a crawler never indexes it. A `404.html` file of your own at the root is served as written and wins over the generated copy. Its body carries `data-page="404"` at both addresses, so a theme styles it with `body[data-page="404"]`, never with its address.
 
 ## A source-owned HTML homepage
 

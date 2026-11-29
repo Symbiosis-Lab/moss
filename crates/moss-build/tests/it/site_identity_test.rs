@@ -259,3 +259,15 @@ fn an_account_name_on_another_server_than_its_host_is_skipped_with_a_sentence() 
     assert!(me_links(&site.html("index.html")).is_empty());
     assert!(logged.iter().any(|l| l.contains("[services.tootle] `account`")), "{logged:?}");
 }
+
+#[test]
+fn the_not_found_page_names_its_kind_on_the_body_at_both_addresses() {
+    let pages = [PAGES[0], PAGES[1], ("404.md", "---\ntitle: Not found\n---\n\nNothing here.\n")];
+    let site = Site::with_config("", &pages);
+    for page in ["404/index.html", "404.html"] {
+        assert!(site.html(page).contains(r#" data-page="404""#), "{page}");
+    }
+    for page in ["index.html", "notes/index.html"] {
+        assert!(!site.html(page).contains(r#"data-page="404""#), "{page}");
+    }
+}

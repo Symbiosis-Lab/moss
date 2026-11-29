@@ -869,8 +869,8 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
     ScopeAttr {
         selector: "body",
         name: "data-page",
-        values: &["home"],
-        description: "Present as `home` on the front page of EVERY language the site publishes, not just the site-default locale's — a multilingual site's `zh-hans/` front page carries this exactly like the default-locale one at the root. Scope front-page-only rules to `body[data-page=\"home\"]` rather than to something merely unique to your homepage today — a hero that fills the screen, a suppressed footer, a different nav treatment.",
+        values: &["home", "404"],
+        description: "Present as `home` on the front page of EVERY language the site publishes, not just the site-default locale's — a multilingual site's `zh-hans/` front page carries this exactly like the default-locale one at the root. Scope front-page-only rules to `body[data-page=\"home\"]` rather than to something merely unique to your homepage today — a hero that fills the screen, a suppressed footer, a different nav treatment. Present as `404` on the not-found page written from `404.md`, at both `/404/` and `/404.html`: scope its look to `body[data-page=\"404\"]`, not to its address.",
     },
     ScopeAttr {
         selector: "body",
