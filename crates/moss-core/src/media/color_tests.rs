@@ -18,15 +18,15 @@ fn ratio(a: &str, b: &str) -> f64 {
 }
 
 fn backgrounds() -> (String, String) {
-    let (l, d) = *BACKGROUNDS;
+    let (l, d) = BACKGROUNDS;
     (to_hex(l), to_hex(d))
 }
 
 #[test]
 fn the_backgrounds_are_the_ones_the_default_stylesheet_is_built_from() {
-    let tokens = load_tokens().unwrap();
-    let root = moss_core::contract::tokens::format_root_block(&tokens);
-    let dark = moss_core::contract::tokens::format_dark_root_block(&tokens);
+    let tokens = crate::contract::tokens::load_tokens().unwrap();
+    let root = crate::contract::tokens::format_root_block(&tokens);
+    let dark = crate::contract::tokens::format_dark_root_block(&tokens);
     let (light_bg, dark_bg) = backgrounds();
     assert!(root.contains(&format!("--moss-color-bg: {light_bg};")), "{root}");
     assert!(dark.contains(&format!("--moss-color-bg: {dark_bg};")), "{dark}");

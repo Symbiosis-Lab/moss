@@ -271,6 +271,7 @@ impl SitePage for Page {
     fn event_span(&self) -> Option<crate::event::EventSpan> { None }
     fn awaits_event_date(&self) -> bool { false }
     fn card_facts(&self) -> std::borrow::Cow<'_, crate::page::card::CardFacts> { Default::default() }
+    fn section(&self) -> Option<&crate::page::card::SectionAccent> { None }
 }
 
 fn by_weight() -> Option<ResolvedSort> {

@@ -342,3 +342,18 @@ fn preview_term_card_takes_no_member_s_picture_after_cover_false() {
     assert!(card(r#"href="people/a/""#).contains("mast.jpg"), "{people}");
     assert!(!card(r#"href="people/ada/""#).contains("mast.jpg"), "{people}");
 }
+
+#[test]
+fn preview_cards_carry_their_section_s_colour() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "work/index.md": "---\ntitle: Work\ncolor: \"#ffdd00\"\n---\n",
+        "work/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+    });
+    let files = json!(["index.md", "work/index.md", "work/a.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let work = json_value(&site.preview("work/index.md", texts["work/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let card = &work[work.find(r#"href="work/a/""#).unwrap_or_else(|| panic!("{work}"))..];
+    assert!(card[..card.find('>').unwrap()].contains("--moss-section-color: #ffdd00"), "{card}");
+}

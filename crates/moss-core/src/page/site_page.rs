@@ -89,6 +89,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn awaits_event_date(&self) -> bool;
     /// The page's own facts a listing's card reads.
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts>;
+    /// The accent of the section the page sits in.
+    fn section(&self) -> Option<&super::card::SectionAccent>;
 
     /// A partial that says `listed: true`: a row in its own folder's listings
     /// with no page behind it. Only folder listings take it; every surface
@@ -199,6 +201,7 @@ pub struct PageFacts {
     pub event: Option<EventSpan>,
     pub awaits_event_date: bool,
     pub card: super::card::CardFacts,
+    pub section: Option<super::card::SectionAccent>,
 }
 
 impl PageFacts {
@@ -250,6 +253,7 @@ impl PageFacts {
             event: page.event_span(),
             awaits_event_date: page.awaits_event_date(),
             card: page.card_facts().into_owned(),
+            section: page.section().cloned(),
         }
     }
 }
@@ -315,6 +319,7 @@ impl SitePage for PageFacts {
     fn event_span(&self) -> Option<EventSpan> { self.event }
     fn awaits_event_date(&self) -> bool { self.awaits_event_date }
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts> { std::borrow::Cow::Borrowed(&self.card) }
+    fn section(&self) -> Option<&super::card::SectionAccent> { self.section.as_ref() }
 }
 
 /// Every page of the site as the build sees it once all pages are read: its
@@ -360,8 +365,10 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let mut lang_tags = Vec::with_capacity(paths.len());
     let mut translation_keys = Vec::with_capacity(paths.len());
     let mut cascades = Vec::with_capacity(paths.len());
+    let mut colors = Vec::with_capacity(paths.len());
     for ((path, url_path, _), (mut fm, body)) in entries.into_iter().zip(read) {
         cascades.push(fm.cascade.take());
+        colors.push(fm.color.take());
         translation_keys.push(fm.translation_key.clone());
         fill_inferred(&mut fm, &path, texts, &graph, bundle);
         let text = &texts[path.as_str()];
@@ -393,6 +400,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     }
 
     apply_folder_cascades(&mut pages, &cascades);
+    set_sections(&mut pages, &colors);
     super::inherit::mirror_place_fields_into_location(&mut pages, &bundle.terms, |p| &mut p.card.location);
     super::inherit::inherit_work_locations(&mut pages, |p| &p.card.location, |p| &mut p.card.location);
     let derived = crate::terms::index::derive_index(&pages, bundle.terms.clone());
@@ -413,6 +421,15 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let home = pages.iter().find(|p| p.url_path == "index.html");
     let site_name = crate::home::site_name(home.and_then(|p| p.source_path.as_deref()), home.map(|p| p.label.as_str()), root_name);
     SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index }
+}
+
+/// Each page's section accent from the `color:` each page declares.
+fn set_sections(pages: &mut [PageFacts], colors: &[Option<String>]) {
+    let colors: Vec<Option<&str>> = colors.iter().map(Option::as_deref).collect();
+    let (accents, _) = super::card::section_accents(pages, &colors);
+    for (page, accent) in pages.iter_mut().zip(accents) {
+        page.section = accent;
+    }
 }
 
 /// Each page's language edition, and the passthrough folder it sits in,
@@ -792,6 +809,7 @@ fn one_page(
         children_off: fm.children == Some(false),
         terms: TermFacts::default(),
         awaits_event_date: false,
+        section: None,
         event,
         url_path,
         card,

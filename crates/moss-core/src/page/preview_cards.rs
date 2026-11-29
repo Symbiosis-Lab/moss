@@ -2,10 +2,10 @@
 //! selection, card reader and renderers over the texts the host sent. A
 //! listed page's body is parsed only when its card asks for a picture.
 //!
-//! Not drawn yet, since moss-core has no pass for them: the section accent,
-//! a cover's colour band, the listing-style wrapper, a row's language mark,
-//! the `more` link and `style: stream`. The preview has no clock, so every
-//! event reads as not yet ended.
+//! Not drawn yet, since moss-core has no pass for them: a cover's colour
+//! band, the listing-style wrapper, a row's language mark, the `more` link and
+//! `style: stream`. The preview has no clock, so every event reads as not yet
+//! ended.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -86,7 +86,7 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
     }
     fn place_names(&self, page: &PageFacts) -> Option<String> { crate::terms::lines::place_names(page, self.terms) }
     fn credits(&self, page: &PageFacts) -> Option<String> { crate::terms::cards::card_credits(page, self.terms.kinds()) }
-    fn section(&self, _: &PageFacts) -> Option<SectionAccent> { None }
+    fn section(&self, page: &PageFacts) -> Option<SectionAccent> { page.section.clone() }
     fn pictures_after_cover(&self, page: &PageFacts, n: usize) -> Vec<String> {
         let own = page.card.cover.clone();
         self.with_pictures(page, |pictures, body_cover| {

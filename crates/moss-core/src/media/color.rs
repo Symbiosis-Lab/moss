@@ -4,52 +4,46 @@
 //! colour: a pale yellow vanishes on a white page and a mid blue sinks into a
 //! dark one. For each theme this derives a colour of the same hue that reaches
 //! WCAG 2 contrast 4.5:1 against moss's default page background. CSS
-//! `color-mix` cannot promise a ratio, so the search runs here, at build time.
+//! `color-mix` cannot promise a ratio, so the search runs here.
 //!
-//! The backgrounds are read from the same tokens the default stylesheet is
-//! generated from (`--moss-color-bg`), so the two cannot drift. A theme that
-//! repaints the page background must check its own contrast.
+//! The backgrounds are the ones the default stylesheet is generated from
+//! (`--moss-color-bg`). A theme that repaints the page background must check
+//! its own contrast.
 
-use crate::build::types::SectionAccent;
-use crate::build::scan::oklab::{oklch_from_srgb, srgb_from_oklch};
-use crate::build::scan::wcag::{contrast_ratio, relative_luminance};
-use moss_core::contract::tokens::{bg_colors, load_tokens};
-use std::sync::LazyLock;
+pub mod oklab;
+pub mod wcag;
+
+use crate::page::card::SectionAccent;
+use oklab::{oklch_from_srgb, srgb_from_oklch};
+use wcag::{contrast_ratio, relative_luminance};
 
 /// Minimum WCAG 2 contrast for body-size text.
 const MIN_CONTRAST: f32 = 4.5;
 /// Lightness step of the search, in OKLCH lightness (0..1).
 const STEP: f32 = 0.005;
 
-pub(crate) type Rgb = (u8, u8, u8);
+pub type Rgb = (u8, u8, u8);
 
-/// moss's default page background, `(light, dark)`.
-pub(crate) static BACKGROUNDS: LazyLock<(Rgb, Rgb)> = LazyLock::new(|| {
-    let tokens = load_tokens().unwrap_or_else(|e| panic!("tokens.json must parse: {e}"));
-    let (light, dark) = bg_colors(&tokens);
-    let parse = |hex: &str| parse_hex(hex).unwrap_or_else(|| panic!("--moss-color-bg `{hex}` is not a hex colour"));
-    (parse(light), parse(dark))
-});
+/// moss's default page background, `(light, dark)`: `--moss-color-bg` in
+/// tokens.json, held equal by a test rather than parsed here, which would
+/// carry the whole token file into every WebAssembly host.
+pub const BACKGROUNDS: (Rgb, Rgb) = ((0xfa, 0xf8, 0xf5), (0x1c, 0x19, 0x14));
 
 /// `#rgb` or `#rrggbb`.
 fn parse_hex(hex: &str) -> Option<Rgb> {
-    let digits = hex.trim().strip_prefix('#')?;
-    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let v = |s: &str| u8::from_str_radix(s, 16).ok();
-    match digits.len() {
-        3 => Some((v(&digits[0..1])? * 17, v(&digits[1..2])? * 17, v(&digits[2..3])? * 17)),
-        6 => Some((v(&digits[0..2])?, v(&digits[2..4])?, v(&digits[4..6])?)),
+    let digits: Vec<u8> = hex.trim().strip_prefix('#')?.chars().map(|c| c.to_digit(16).map(|d| d as u8)).collect::<Option<_>>()?;
+    match digits[..] {
+        [r, g, b] => Some((r * 17, g * 17, b * 17)),
+        [r1, r2, g1, g2, b1, b2] => Some((r1 * 16 + r2, g1 * 16 + g2, b1 * 16 + b2)),
         _ => None,
     }
 }
 
-pub(crate) fn to_hex((r, g, b): Rgb) -> String {
+pub fn to_hex((r, g, b): Rgb) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-pub(crate) fn luminance((r, g, b): Rgb) -> f32 {
+pub fn luminance((r, g, b): Rgb) -> f32 {
     relative_luminance(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
 }
 
@@ -90,9 +84,9 @@ fn readable_on(base: Rgb, background: Rgb) -> Rgb {
 /// The accent for `color` (`#rgb` or `#rrggbb`) with its readable text colour
 /// in each theme, derived once where the section is resolved. `None` for a
 /// value that is not a hex colour, which is how a bad `color:` is rejected.
-pub(crate) fn accent(color: &str, segment: String) -> Option<SectionAccent> {
+pub fn accent(color: &str, segment: String) -> Option<SectionAccent> {
     let base = parse_hex(color)?;
-    let (light_bg, dark_bg) = *BACKGROUNDS;
+    let (light_bg, dark_bg) = BACKGROUNDS;
     Some(SectionAccent {
         color: color.to_string(),
         text_light: to_hex(readable_on(base, light_bg)),
@@ -102,5 +96,5 @@ pub(crate) fn accent(color: &str, segment: String) -> Option<SectionAccent> {
 }
 
 #[cfg(test)]
-#[path = "section_text_tests.rs"]
+#[path = "color_tests.rs"]
 mod tests;

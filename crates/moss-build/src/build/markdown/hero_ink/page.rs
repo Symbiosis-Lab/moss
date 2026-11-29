@@ -2,7 +2,7 @@
 //! them, and its colophon row.
 
 use super::{Layout, Theme, TypeTheme, CREDIT_INK, TEXT_INK};
-use crate::build::scan::section_text::{Rgb, BACKGROUNDS};
+use moss_core::media::color::{Rgb, BACKGROUNDS};
 
 /// The colophon's row along a closing picture's bottom edge (2.25rem).
 pub(crate) const COLOPHON_PX: f32 = 36.0;
@@ -43,7 +43,7 @@ pub struct PageGround {
 
 impl Default for PageGround {
     fn default() -> Self {
-        let (light, dark) = *BACKGROUNDS;
+        let (light, dark) = BACKGROUNDS;
         Self { light: Some(light), dark: Some(dark), credit_light: Some(CREDIT_INK.0), credit_dark: Some(CREDIT_INK.1), text_light: Some(TEXT_INK.0), text_dark: Some(TEXT_INK.1), colophon: true, credit: false, type_theme: TypeTheme::default() }
     }
 }

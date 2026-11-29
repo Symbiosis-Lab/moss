@@ -50,8 +50,8 @@ pub use words::{Column, TypeTheme, Words};
 use words::{Type, CREDIT_FONT_PX};
 
 use crate::build::components::color_extract::hero_tone_color_luminance;
-use crate::build::scan::section_text::{luminance, Rgb, BACKGROUNDS};
-use crate::build::scan::wcag::{contrast_ratio, linear_to_srgb, srgb_to_linear};
+use moss_core::media::color::{luminance, Rgb, BACKGROUNDS};
+use moss_core::media::color::wcag::{contrast_ratio, linear_to_srgb, srgb_to_linear};
 
 /// The colour the words are set in, with no panel behind them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1419,7 +1419,7 @@ mod tests {
     #[test]
     fn a_faded_top_is_measured_over_the_page_it_fades_into() {
         let grid = Ground::from_image(&strip_at_the_top());
-        let (light, dark) = *BACKGROUNDS;
+        let (light, dark) = BACKGROUNDS;
         for layout in Layout::ALL {
             let spot = words_spot(Some("top"), 70.0 / 160.0, layout, &faded_frame(), PAGE);
             assert_eq!(readable_ink(&grid, &spot, None, Inks::words()), None, "{layout:?}: the strip is too dark for either ink");
@@ -1495,7 +1495,7 @@ mod tests {
 
     #[test]
     fn the_page_colour_is_read_where_a_theme_is_told_to_set_it() {
-        let (light, dark) = *BACKGROUNDS;
+        let (light, dark) = BACKGROUNDS;
         assert_eq!(PageGround::of_theme(None), PageGround::default());
         assert_eq!(PageGround::of_theme(Some("h1 { color: red; }")), PageGround::default());
         let root = PageGround::of_theme(Some(":root { --moss-color-bg: #ffffff; }"));
@@ -1524,7 +1524,7 @@ mod tests {
         assert!(css.contains("color: var(--moss-color-text-secondary);") && !css.contains("color: #5d5853;"));
         let tokens = moss_core::contract::tokens::load_tokens().unwrap();
         let token = moss_core::contract::tokens::find_token(&tokens, "moss-color-text-secondary").unwrap();
-        let hex = |(r, g, b): crate::build::scan::section_text::Rgb| format!("#{r:02x}{g:02x}{b:02x}");
+        let hex = |(r, g, b): moss_core::media::color::Rgb| format!("#{r:02x}{g:02x}{b:02x}");
         assert_eq!((hex(CREDIT_INK.0), hex(CREDIT_INK.1)), (token.0.to_string(), token.1.unwrap().to_string()), "the default is the token's own value");
     }
 
@@ -1566,7 +1566,7 @@ mod tests {
         // A band at 26-32% of the picture is the top of the capped box at 1280px,
         // so the fade hides it; uncropped it sits where the picture shows through.
         let band = sky_with_band((20, 25));
-        let (light, _) = *BACKGROUNDS;
+        let (light, _) = BACKGROUNDS;
         let fade = Some(Fade::new(light, Layout::Wide));
         let capped_spot = Spot(vec![Crop::cover(77.0 / 100.0, (1280.0, 640.0), (0.5, 0.72)).area((0.0, 0.2), (0.0, 1.0), Face::SMALL)]);
         assert_eq!(readable_ink(&band, &capped_spot, fade, Inks::words()), Some(Ink::Dark));

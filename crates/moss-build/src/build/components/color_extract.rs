@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use moss_core::asset_paths;
 
 use crate::build::media::cover::CoverType;
-use crate::build::scan::wcag::{contrast_ratio, relative_luminance};
+use moss_core::media::color::wcag::{contrast_ratio, relative_luminance};
 use crate::build::media::dimensions::MediaDimensionLookup;
 
 /// Resolve a cover URL to an on-disk image file that `extract_dominant_color`
@@ -580,7 +580,7 @@ impl std::fmt::Display for Rgba {
 /// `None` for anything that is not one colour (`var()`, a gradient,
 /// `currentColor`, `color()`, `color-mix()`).
 pub(crate) fn colour(input: &str) -> Option<Rgba> {
-    use crate::build::scan::oklab::{oklab_from_lab, srgb_from_oklch};
+    use moss_core::media::color::oklab::{oklab_from_lab, srgb_from_oklch};
     use cssparser::{Color, Parser, ParserInput};
     let mut input = ParserInput::new(input.trim());
     let mut parser = Parser::new(&mut input);

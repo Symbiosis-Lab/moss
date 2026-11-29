@@ -2,10 +2,10 @@
 //! into it: lower its OKLCH chroma until clipping the rest moves it less than
 //! a just-noticeable difference. sRGB channels here are 0.0–1.0.
 
-use crate::build::scan::wcag::{linear_to_srgb, srgb_to_linear};
+use super::wcag::{linear_to_srgb, srgb_to_linear};
 
 /// sRGB to OKLCH `(lightness, chroma, hue in radians)`.
-pub(crate) fn oklch_from_srgb(rgb: [f32; 3]) -> (f32, f32, f32) {
+pub fn oklch_from_srgb(rgb: [f32; 3]) -> (f32, f32, f32) {
     let [l, a, b] = oklab_from_linear(rgb.map(srgb_to_linear));
     (l, a.hypot(b), b.atan2(a))
 }
@@ -13,7 +13,7 @@ pub(crate) fn oklch_from_srgb(rgb: [f32; 3]) -> (f32, f32, f32) {
 /// OKLCH (hue in radians) to sRGB, mapped into gamut. An OKLCH or OKLab
 /// colour in CSS is any colour a screen could show, so this is how a page's
 /// `oklch()` becomes the one sRGB value a reader without wide gamut shows.
-pub(crate) fn srgb_from_oklch(lightness: f32, chroma: f32, hue: f32) -> [f32; 3] {
+pub fn srgb_from_oklch(lightness: f32, chroma: f32, hue: f32) -> [f32; 3] {
     const JND: f32 = 0.02;
     const EPSILON: f32 = 0.0001;
     if lightness >= 1.0 {
@@ -51,7 +51,7 @@ pub(crate) fn srgb_from_oklch(lightness: f32, chroma: f32, hue: f32) -> [f32; 3]
 }
 
 /// CIE Lab under the D50 white, as CSS `lab()` and `lch()` give it, to OKLab.
-pub(crate) fn oklab_from_lab([l, a, b]: [f32; 3]) -> [f32; 3] {
+pub fn oklab_from_lab([l, a, b]: [f32; 3]) -> [f32; 3] {
     const KAPPA: f32 = 24389.0 / 27.0;
     const E: f32 = 216.0 / 24389.0;
     let f1 = (l + 16.0) / 116.0;

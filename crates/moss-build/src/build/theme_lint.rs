@@ -54,7 +54,7 @@ use crate::infra::edit_distance::levenshtein;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
 
-use crate::build::scan::section_text::Rgb;
+use moss_core::media::color::Rgb;
 
 use moss_core::contract::components::COMPONENTS;
 use moss_core::contract::retired::{self, Retired, RetiredKind, RETIRED};
@@ -781,7 +781,7 @@ mod tests {
         assert_eq!(dark, light, "no dark rule: the root holds on both sides");
         let steady = root_colours(Some(":root { --day: #fff; --paper: var(--day); --moss-color-bg: var(--paper); }"), BG);
         assert_eq!(steady.0, RootColour { root: Some((255, 255, 255)), varies: false });
-        let (l, d) = *crate::build::scan::section_text::BACKGROUNDS;
+        let (l, d) = moss_core::media::color::BACKGROUNDS;
         assert_eq!(root_colours(None, BG), (RootColour { root: Some(l), varies: false }, RootColour { root: Some(d), varies: false }), "unset: moss's own");
         for unreadable in [":root { --moss-color-bg: var(--a); --a: var(--b); --b: var(--a); }", ":root { --moss-color-bg: var(--nowhere); }"] {
             assert_eq!(root_colours(Some(unreadable), BG).0.root, None, "{unreadable}");

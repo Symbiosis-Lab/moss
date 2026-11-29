@@ -1327,6 +1327,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn children_off(&self) -> bool { self.children == Some(false) }
     fn event_span(&self) -> Option<moss_core::event::EventSpan> { self.event.as_ref().map(|e| moss_core::event::EventSpan { start: e.start, end: e.end }) }
     fn awaits_event_date(&self) -> bool { self.event.is_none() && self.raw_frontmatter.contains_key("start") }
+    fn section(&self) -> Option<&SectionAccent> { self.section.as_ref() }
     fn card_facts(&self) -> std::borrow::Cow<'_, moss_core::page::card::CardFacts> {
         let str_field = |key: &str| self.raw_frontmatter.get(key).and_then(|v| v.as_str());
         std::borrow::Cow::Owned(moss_core::page::card::CardFacts {

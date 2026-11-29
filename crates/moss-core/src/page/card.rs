@@ -41,7 +41,7 @@ pub fn detect_cover_type(url: &str, explicit: Option<&str>) -> CoverType {
 }
 
 /// The accent a folder's `color:` gives the pages under it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SectionAccent {
     /// The validated colour, as written (`#rgb` or `#rrggbb`).
     pub color: String,
@@ -146,6 +146,55 @@ pub struct TermCardFacts {
     pub cover: Option<String>,
     /// The term kind's `count` wording for the card's language; `None` keeps the default.
     pub count_setting: Option<ChildrenCount>,
+}
+
+/// `color:` as the accent of a section. The home page of a folder may
+/// declare `color:`; every page in that folder, its home included, then
+/// carries the colour, and the nearest coloured ancestor wins. An ordinary
+/// page that declares `color:` carries it itself, over any colour the folder
+/// gives, and no other page does.
+///
+/// Each page's accent, by index, from its folder homes' `color:` and its own
+/// (`colors`, one per page); and the indexes of the pages whose `color:` is
+/// not a hex colour, which is ignored.
+pub fn section_accents<P: SitePage>(pages: &[P], colors: &[Option<&str>]) -> (Vec<Option<SectionAccent>>, Vec<usize>) {
+    // (folder prefix such as "work/" or "" for the root, accent), deepest last.
+    let mut folders: Vec<(&str, SectionAccent)> = Vec::new();
+    let mut own: Vec<(usize, SectionAccent)> = Vec::new();
+    let mut invalid = Vec::new();
+    for (index, (page, color)) in pages.iter().zip(colors).enumerate() {
+        let Some(raw) = color.map(str::trim).filter(|c| !c.is_empty()) else {
+            continue;
+        };
+        let prefix = page.url_path().strip_suffix("index.html").filter(|_| page.is_folder_index());
+        if page.is_folder_index() && prefix.is_none() {
+            continue;
+        }
+        let Some(accent) = crate::media::color::accent(raw, String::new()) else {
+            invalid.push(index);
+            continue;
+        };
+        let path = prefix.map_or_else(|| crate::resolve::output_url::to_pretty_url(page.url_path()), str::to_string);
+        let segment = path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+        let accent = SectionAccent { segment, ..accent };
+        match prefix {
+            Some(prefix) => folders.push((prefix, accent)),
+            None => own.push((index, accent)),
+        }
+    }
+    folders.sort_by_key(|(prefix, _)| prefix.len());
+    let mut accents: Vec<Option<SectionAccent>> = pages
+        .iter()
+        .map(|page| folders.iter().rev().find(|(prefix, _)| page.url_path().starts_with(prefix)).map(|(_, accent)| accent.clone()))
+        .collect();
+    // A page's own colour replaces only the colour: `data-section` keeps naming
+    // the coloured folder the page sits in, and the page's own name stands in
+    // only where no folder is coloured.
+    for (index, accent) in own {
+        let segment = accents[index].as_ref().map_or(accent.segment.clone(), |folder| folder.segment.clone());
+        accents[index] = Some(SectionAccent { segment, ..accent });
+    }
+    (accents, invalid)
 }
 
 /// What a card needs that is not the page's own: what the host resolves, and
