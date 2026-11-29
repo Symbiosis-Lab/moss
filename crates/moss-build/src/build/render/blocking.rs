@@ -414,7 +414,7 @@ pub fn generate_blocking_content_for_build(
             }
         }
     }
-    register_favicon_pngs(output_dir, &favicon.raster_sizes, pending)?;
+    register_favicon_files(output_dir, &favicon, pending)?;
     let favicon_filename = favicon.filename;
     let favicon_raster_sizes = favicon.raster_sizes;
 
@@ -3418,15 +3418,25 @@ pub(super) struct ResolvedFavicon {
     /// every size in `SIZES` for an SVG favicon, the sizes that fit a supplied
     /// PNG, or none. The pages link exactly these.
     pub raster_sizes: Vec<u32>,
+    /// Whether `/favicon.ico` was written at the site root.
+    pub root_ico: bool,
 }
 
-/// Registers the favicon PNGs that `resolve_favicon` wrote in the build's
-/// manifest. Only the sizes it reports as written are registered.
-fn register_favicon_pngs(
+/// Registers the favicon PNGs and `/favicon.ico` that `resolve_favicon` wrote
+/// in the build's manifest. Only the sizes it reports as written are registered.
+fn register_favicon_files(
     output_dir: &Path,
-    sizes: &[u32],
+    favicon: &ResolvedFavicon,
     pending: &mut PendingManifest,
 ) -> Result<(), String> {
+    if favicon.root_ico {
+        let bytes = fs::read(output_dir.join(crate::build::site_meta::favicon::ROOT_ICO)).map_err(|e| format!("Failed to read favicon.ico: {}", e))?;
+        let sp = ServedPath::from_source(crate::build::site_meta::favicon::ROOT_ICO).map_err(|e| format!("Failed to construct favicon.ico path: {}", e))?;
+        BuildContext::for_render(output_dir, pending)
+            .emit(&sp, &bytes, HashBucket::Files)
+            .map_err(|e| format!("Failed to emit favicon.ico: {}", e))?;
+    }
+    let sizes = &favicon.raster_sizes;
     // Site 2 (Pattern A): register each rasterized PNG in the manifest.
     // The actual bytes were written synchronously by `generate_favicons`;
     // re-hash via ctx.emit using SHA-256. Fall back to apply_message on
@@ -3575,12 +3585,16 @@ pub(super) fn resolve_favicon(
     // file ships no `<link>` tag (2026-09-14), and the permitted
     // staging sweep removes it once no manifest names it.
 
+    let root_ico = crate::build::site_meta::favicon::write_root_ico(&favicon_dest_dir.join(&filename), output_dir)
+        .map_err(|e| format!("Failed to write favicon.ico: {}", e))?;
+
     Ok(ResolvedFavicon {
         filename,
         relative_path,
         content_hash,
         used_default,
         raster_sizes,
+        root_ico,
     })
 }
 
@@ -3734,7 +3748,7 @@ mod favicon_tests {
         let result = resolve_favicon(source.path(), output.path()).expect("resolve");
         let mut pending = PendingManifest::new(SiteHashes::default());
 
-        register_favicon_pngs(output.path(), &result.raster_sizes, &mut pending).expect("register");
+        register_favicon_files(output.path(), &result, &mut pending).expect("register");
 
         let files = pending.files();
         assert!(files.contains_key("assets/favicon-16.png"));

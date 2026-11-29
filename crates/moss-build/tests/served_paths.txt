@@ -6,6 +6,7 @@ assets/favicon-256.png
 assets/favicon-32.png
 assets/favicon-512.png
 assets/favicon.svg
+favicon.ico
 feed.json
 feed.xml
 index.html

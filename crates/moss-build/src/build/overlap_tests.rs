@@ -111,8 +111,9 @@ fn ships_from_stage_by_design(key: &str) -> bool {
         || key == "robots.txt"
         || key == crate::build::emit::members::MEMBERS_PATH
         || (key.starts_with("qr/") && key.ends_with(".svg"))
-        // Moves only when the favicon source does.
+        // Moves only when the favicon source does; the root .ico is packed from those PNGs.
         || key.starts_with("assets/favicon")
+        || key == crate::build::site_meta::favicon::ROOT_ICO
 }
 
 // ---------------------------------------------------------------------------

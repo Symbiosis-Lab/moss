@@ -8,6 +8,7 @@
 //   3. This page's own hero image (typed via `doc.hero_image_url`).
 //   4. A markdown-origin `![]()` image in the page body: the first a
 //      platform can take as-is, else the first (`cover::pick_body_cover`).
+//   4b. The filename-convention cover of the nearest enclosing folder.
 //   5. Auto-generated 1200x630 OG card (when output_dir + an og_outputs
 //      sink are both provided and a title is available). Falls back to no
 //      cover on rasterization error.

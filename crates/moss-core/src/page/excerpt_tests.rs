@@ -362,9 +362,57 @@ fn a_fragment_does_not_read_on_across_a_heading() {
 
     assert_eq!(
         extract_description(content, true),
-        "- 400g spaghetti - 2 cloves garlic",
+        "Boil water first.",
         "a heading between two paragraphs ends the read-on"
     );
+}
+
+#[test]
+fn a_name_a_date_and_a_labelled_link_give_way_to_the_lede() {
+    let content = "Mara Lind\n\nJuly 10, 2021\n\nRecording: https://video.example/abc\n\n\
+         What does fieldwork teach us? This talk follows one study from start to end.";
+    assert_eq!(
+        extract_description(content, true),
+        "What does fieldwork teach us? This talk follows one study from start to end."
+    );
+}
+
+#[test]
+fn headings_a_label_and_link_lines_give_way_to_the_lede() {
+    let content = "## Series one\n\nRecording:\n\n\
+         Video: [https://video.example/abc](https://video.example/abc)\n\n\
+         Notes: [https://notes.example/a_b.html](https://notes.example/a_b.html) (full text)\n\n\
+         The first evening asked how a city decides what its police are for.";
+    assert_eq!(
+        extract_description(content, true),
+        "The first evening asked how a city decides what its police are for."
+    );
+}
+
+#[test]
+fn a_label_and_its_link_are_not_joined_to_the_sentence_after() {
+    let content = "Recording: https://video.example/abc\n\nThe talk opens with a question.";
+    assert_eq!(extract_description(content, true), "The talk opens with a question.");
+}
+
+#[test]
+fn a_page_with_no_sentence_keeps_its_opening() {
+    let content = "Series one\n\nRecording:\n\nVideo: [https://video.example/abc](https://video.example/abc)";
+    assert_eq!(extract_description(content, true), "Series one Recording:");
+}
+
+#[test]
+fn a_page_with_no_text_falls_back_to_the_home_page() {
+    let inputs = DescriptionChainInputs {
+        page_description: None,
+        page_hero_overlay_text: None,
+        page_content: "![Poster](poster.jpg)\n",
+        homepage_description: None,
+        homepage_hero_overlay_text: None,
+        homepage_content: Some("A salon for curious people."),
+        math: true,
+    };
+    assert_eq!(resolve_page_description_with_fallbacks(&inputs).as_deref(), Some("A salon for curious people."));
 }
 
 #[test]
@@ -1731,5 +1779,14 @@ fn a_hard_break_backslash_does_not_reach_the_description() {
         extract_description_markdown(content, true),
         "**Ada Example** Curator of the garden archive.",
     );
-    assert_eq!(extract_description("A path ends in \\\\\nthen text.\n", true), "A path ends in \\\\ then text.");
+    assert_eq!(extract_description("A path ends in \\\\\nthen text.\n", true), "A path ends in \\ then text.");
+}
+
+#[test]
+fn a_backslash_escape_reads_as_its_character_outside_code() {
+    assert_eq!(
+        extract_description("Video: [https://v.example/watch?v=ab\\_C](https://v.example/watch?v=ab_C) and 3\\*4.", true),
+        "Video: https://v.example/watch?v=ab_C and 3*4.",
+    );
+    assert_eq!(strip_markdown_inline("a\\\\_b then `c\\_d` and $\\{x\\}$"), "a\\_b then c\\_d and $\\{x\\}$");
 }
