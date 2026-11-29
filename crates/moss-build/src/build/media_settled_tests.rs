@@ -1,5 +1,14 @@
-use super::media_settled;
 use crate::types::content::SiteHashes;
+
+/// A served or incomplete render: only equal media outputs settle it.
+fn media_settled(previous: Option<&SiteHashes>, sealed: &SiteHashes) -> bool {
+    super::media_settled(previous, sealed, false)
+}
+
+fn complete(mut hashes: SiteHashes) -> SiteHashes {
+    hashes.build_inputs = Some(super::BuildInputs { complete: true, ..Default::default() });
+    hashes
+}
 
 fn with_image(mut hashes: SiteHashes, path: &str, hash: &str) -> SiteHashes {
     hashes.image_outputs.insert(path.to_string());
@@ -41,4 +50,22 @@ fn a_picture_variant_landing_or_changing_at_the_seal_leaves_it_unsettled() {
     assert!(!media_settled(Some(&SiteHashes::default()), &previous));
     assert!(!media_settled(Some(&previous), &with_image(SiteHashes::default(), "media/talk.webp", "new")));
     assert!(media_settled(Some(&previous), &previous.clone()));
+}
+
+#[test]
+fn a_complete_one_shot_render_is_settled_by_pictures_new_against_no_seal() {
+    let sealed = complete(with_image(SiteHashes::default(), "media/talk.webp", "new"));
+    assert!(super::media_settled(Some(&SiteHashes::default()), &sealed, true));
+    assert!(!super::media_settled(Some(&SiteHashes::default()), &sealed, false), "a served render keeps the comparison");
+    let incomplete = with_image(SiteHashes::default(), "media/talk.webp", "new");
+    assert!(!super::media_settled(Some(&SiteHashes::default()), &incomplete, true));
+    assert!(!super::media_settled(None, &sealed, true), "an unreadable last seal settles nothing");
+}
+
+#[test]
+fn a_complete_one_shot_render_is_unsettled_by_a_video_output_landing_or_changing() {
+    let previous = with_video(SiteHashes::default(), "assets/clip.poster.jpg", "red");
+    assert!(!super::media_settled(Some(&SiteHashes::default()), &complete(previous.clone()), true));
+    let changed = complete(with_video(SiteHashes::default(), "assets/clip.poster.jpg", "blue"));
+    assert!(!super::media_settled(Some(&previous), &changed, true));
 }

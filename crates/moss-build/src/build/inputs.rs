@@ -481,19 +481,22 @@ pub(crate) fn effective_now(instant: jiff::Timestamp, zone: Option<&str>) -> chr
         .and_time(chrono::NaiveTime::MIN)
 }
 
-/// [`BuildInputs::media_settled`] for `sealed` against the seal its render read.
-/// Sharing cards are left out (see [`is_sharing_card`]): counted, every first
-/// build would look unsettled and its next edit would render the whole site.
+/// [`BuildInputs::media_settled`] for `sealed` against the seal its render read:
+/// its video outputs equal that seal's, and so do its pictures unless it is a
+/// complete `one_shot` render, which read every picture it shows. Sharing cards
+/// are left out (see [`is_sharing_card`]): counted, every first build would look
+/// unsettled and its next edit would render the whole site.
 ///
 /// [`is_sharing_card`]: crate::build::served_path::is_sharing_card
-pub(crate) fn media_settled(previous: Option<&crate::types::content::SiteHashes>, sealed: &crate::types::content::SiteHashes) -> bool {
-    fn outputs(hashes: &crate::types::content::SiteHashes) -> std::collections::BTreeMap<&str, Option<&str>> {
-        hashes.image_outputs.iter().chain(&hashes.video_outputs)
+pub(crate) fn media_settled(previous: Option<&crate::types::content::SiteHashes>, sealed: &crate::types::content::SiteHashes, one_shot: bool) -> bool {
+    fn outputs(hashes: &crate::types::content::SiteHashes, pictures: bool) -> std::collections::BTreeMap<&str, Option<&str>> {
+        hashes.image_outputs.iter().filter(|_| pictures).chain(&hashes.video_outputs)
             .filter(|path| !crate::build::served_path::is_sharing_card(path))
             .map(|path| (path.as_str(), hashes.files.get(path).map(String::as_str)))
             .collect()
     }
-    previous.is_some_and(|previous| outputs(previous) == outputs(sealed))
+    let pictures = !(one_shot && sealed.build_inputs.as_ref().is_some_and(|inputs| inputs.complete));
+    previous.is_some_and(|previous| outputs(previous, pictures) == outputs(sealed, pictures))
 }
 
 /// [`effective_now`] for a site with no zone, as of [`build_instant`].

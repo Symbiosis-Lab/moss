@@ -2172,7 +2172,7 @@ async fn advertise_sealed(
     // withdrawal here — the debouncer is level-triggered, and an overtaken
     // tail leaves before this write, so the write that stands is the newest
     // sealed render's.
-    sealed.set_media_settled(crate::build::inputs::media_settled(previous_hashes.as_ref(), sealed.site_hashes_view()));
+    sealed.set_media_settled(crate::build::inputs::media_settled(previous_hashes.as_ref(), sealed.site_hashes_view(), guards.handoff == Handoff::Caller));
     sealed.note_problems();
     sealed.set_evidence(evidence.filter(|_| unfulfilled.is_empty()).map(|evidence| crate::build::inputs::SealEvidence { kept, ..evidence }));
     if verdict == crate::build::ship::ShipVerdict::Ship {
