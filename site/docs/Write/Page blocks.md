@@ -488,4 +488,4 @@ moss still reads `::: {.tagline}` and writes `<div class="tagline">`, so pages b
 | A line under the title | a `> quote` right after the `# Title` |
 | A placeholder for later | `> [!pending] Title` |
 
-When none of those says what the page needs, that is a gap in moss to report, not a class to add. `moss doctor --surface --all` lists every class a site's pages still carry. A heading, paragraph or line takes no class either (`# Title {.class}` is read as words).
+When none of those says what the page needs, that is a gap in moss to report, not a class to add. `moss doctor --surface` lists every class a site's pages still carry. A heading, paragraph or line takes no class either (`# Title {.class}` is read as words).

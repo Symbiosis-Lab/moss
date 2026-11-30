@@ -143,6 +143,8 @@ pub fn run(args: &[String]) -> i32 {
     let math = args.iter().any(|a| a == "--math");
     let surface = args.iter().any(|a| a == "--surface");
     let json = args.iter().any(|a| a == "--json");
+    // `--surface` reports every class now; `--all` is still accepted so
+    // scripts that pass it keep running.
     let all = args.iter().any(|a| a == "--all");
     // Exactly one check. `--json` and `--all` are only defined for `--surface`.
     // 2, not 1: "you asked for a check that does not exist" is a usage
@@ -166,7 +168,7 @@ pub fn run(args: &[String]) -> i32 {
     }
 
     if surface {
-        return surface::run(&folder, json, all);
+        return surface::run(&folder, json);
     }
 
     let mut files_with_math = 0usize;
@@ -245,7 +247,7 @@ pub(crate) fn markdown_files(folder: &Path) -> Vec<PathBuf> {
 
 fn print_usage() {
     eprintln!("Usage: moss doctor --math [<folder>]");
-    eprintln!("       moss doctor --surface [<folder>] [--all] [--json]");
+    eprintln!("       moss doctor --surface [<folder>] [--json]");
     eprintln!();
     eprintln!("--surface reports classed divs repeated across pages (a fact a frontmatter");
     eprintln!("field could hold), theme rules that match nothing in the last build, theme");
