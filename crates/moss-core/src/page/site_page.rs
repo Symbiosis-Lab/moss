@@ -425,7 +425,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let has_language_trees = content_files().any(|f| crate::home::lang_tree_prefix(f).is_some());
     let home = pages.iter().find(|p| p.url_path == "index.html");
     let site_name = crate::home::site_name(home.and_then(|p| p.source_path.as_deref()), home.map(|p| p.label.as_str()), root_name);
-    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index }
+    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
 }
 
 /// Each page's section accent from the `color:` each page declares.
@@ -547,6 +547,8 @@ pub struct SitePages {
     /// The home page's title, else the folder's name.
     pub site_name: String,
     pub terms: crate::terms::index::TermIndex,
+    /// `[site].series_position`: whether series navigation says "2 of 4".
+    pub series_position: bool,
 }
 
 impl SitePages {
@@ -562,7 +564,7 @@ impl SitePages {
         let i = self.paths.iter().position(|p| p == path)?;
         let page = &self.pages[i];
         let parent = series::series_parent(page, &self.pages)?;
-        series::nav(page, parent, &series::chain(&self.pages, parent), url, page.lang, typesetting)
+        series::nav(page, parent, &series::chain(&self.pages, parent), url, page.lang, typesetting, self.series_position)
     }
 
     /// The masthead the build draws on the page at `path`: the trail, or the

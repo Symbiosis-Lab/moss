@@ -167,6 +167,7 @@ pub fn nav<P: SitePage>(
     url: &dyn Fn(&str) -> String,
     lang: crate::i18n::Language,
     typesetting: Option<&str>,
+    show_position: bool,
 ) -> Option<String> {
     // By url path: every folder home's clean stem is "index".
     let pos = chain.iter().position(|p| p.url_path() == page.url_path())?;
@@ -180,7 +181,7 @@ pub fn nav<P: SitePage>(
         next.as_ref().map(|(t, u)| (t.as_str(), u.as_str())),
         // Where you are, over the same set the arrows walk. A lone page gets
         // no ordinal: "1 of 1" is noise, not orientation.
-        (chain.len() > 1).then_some((pos + 1, chain.len())),
+        (show_position && chain.len() > 1).then_some((pos + 1, chain.len())),
         lang, typesetting,
     );
     (!html.is_empty()).then_some(html)

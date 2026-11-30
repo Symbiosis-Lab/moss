@@ -193,6 +193,25 @@ fn preview_draws_the_series_navigation_at_the_folder_s_own_address() {
 }
 
 #[test]
+fn preview_leaves_out_the_series_position_when_the_site_turns_it_off() {
+    let texts = json!({
+        "guide/index.md": "---\ntitle: Guide\nsort: weight\nseries: true\n---\n",
+        "guide/one.md": "---\nweight: 1\n---\n# One\n",
+        "guide/two.md": "---\nweight: 2\n---\n# Two\n",
+    });
+    let files = json!(["guide/index.md", "guide/one.md", "guide/two.md"]);
+    let html = |series_position: Option<bool>| {
+        let mut site = Site::from_json(&json!({"files": files, "lang": "en", "series_position": series_position}).to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        json_value(&site.preview("guide/two.md", texts["guide/two.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string()
+    };
+    assert!(html(None).contains("2 of 2"));
+    let off = html(Some(false));
+    assert!(off.contains(r#"rel="prev""#), "{off}");
+    assert!(!off.contains("moss-series-nav-position"), "{off}");
+}
+
+#[test]
 fn preview_draws_the_trail_and_the_nav_bar() {
     let texts = json!({
         "index.md": "---\ntitle: Harbor Notes\n---\n",

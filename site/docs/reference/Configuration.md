@@ -66,6 +66,7 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `rss_footer` | bool | `false` | Show a link to the RSS feed in the footer, when the site has a feed. Unset is off. |
 | `search` | bool | `false` | Build the client-side search index and show the search button. |
 | `search_engines` | bool | unset | Whether search engines may list the site. false adds `noindex` to every page (search engines stay free to read pages, so they see it), asks AI search crawlers not to in robots.txt and drops its Sitemap line. Unset follows `ai_policy`. |
+| `series_position` | bool | `true` | Show where a page sits in its series ("2 of 4") under previous and next. false leaves the arrows and the series link. |
 | `share_cover` | string | `auto` | Which picture a page's link preview shows when its cover is not landscape. "auto" shares a landscape cover as it is and a portrait or square one inside moss's generated card. "as-is" shares a page's own cover, or its first usable body picture, whatever its shape; only a page with no picture gets the generated card. Any other value stops the build. |
 | `typesetting` | string | unset | "vertical" sets the text in vertical columns, for CJK sites. Unset is horizontal. |
 | `url` | string | unset | The address the site is published at, path included when it is served under one: "https://example.org/" or "https://example.edu/~alice/". Canonical links, feeds and the sitemap start with it, and every link the site makes is put under its path. Replaces `domain`, which is still read when `url` is absent. |

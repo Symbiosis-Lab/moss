@@ -1489,6 +1489,7 @@ fn build_inner(
         // asked for, not inherited, so a site that never said anything gets no
         // floating nav (as amended 2026-08-30).
         floating_nav: site_bool("floating_nav").unwrap_or(false),
+        series_position: site_bool("series_position").unwrap_or(true),
         // Default-OFF, like `floating_nav`.
         selection_tools: site_bool("selection_tools").unwrap_or(false),
         // A page's own `comments: true` beats `[site].comments`, so the service

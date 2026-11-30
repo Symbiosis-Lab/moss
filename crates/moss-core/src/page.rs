@@ -78,6 +78,9 @@ pub struct SiteBundle {
     /// `[site].math`; unset means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub math: Option<bool>,
+    /// `[site].series_position`; unset means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_position: Option<bool>,
     /// `[build].passthrough`, in order.
     #[serde(default)]
     pub passthrough: Vec<String>,

@@ -12,6 +12,8 @@ lang = "en"
 rss_footer = false
 # Share and Copy on selected text, with each page's QR code: on, as this site has always had them.
 selection_tools = true
+# The docs show no page numbers: previous and next without "2 of 4".
+series_position = false
 
 # Each docs page names the pages it leans on and the ones to read next.
 [fields.builds_on]

@@ -192,6 +192,12 @@ pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
             description: "Whether search engines may list the site. false adds `noindex` to every page (search engines stay free to read pages, so they see it), asks AI search crawlers not to in robots.txt and drops its Sitemap line. Unset follows `ai_policy`.",
         },
         SiteSettingInfo {
+            name: "series_position",
+            r#type: "bool",
+            default: Some("true"),
+            description: "Show where a page sits in its series (\"2 of 4\") under previous and next. false leaves the arrows and the series link.",
+        },
+        SiteSettingInfo {
             name: "share_cover",
             r#type: "string",
             default: Some("auto"),
