@@ -139,6 +139,12 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub card_cover: Option<String>,
+    /// The body's opening, the card text of a page with no `description:` or
+    /// `byline:`; `None` when either is written, so it is read only through
+    /// [`crate::build::components::child_list::card_text`].
+    #[serde(skip)]
+    #[specta(skip)]
+    pub opening: Option<String>,
     /// The page wrote `cover: false`: no picture on the page or its card, not
     /// even one a claimed term's card would borrow from a member.
     #[serde(skip)]
@@ -1162,6 +1168,9 @@ pub struct SiteAssets {
     pub field_places: bool,
     /// Some page has a mermaid diagram. Gates the `diagrams` stylesheet partial.
     pub diagrams: bool,
+    /// The theme stylesheet styles `hr`, so it draws its own divider and the
+    /// `divider` partial (moss's three dots) does not ship.
+    pub theme_hr: bool,
     /// Some page draws a `style:stream` listing, a thread or a reply line. Gates the `stream` stylesheet partial.
     pub stream: bool,
     /// The site ships the search overlay: `[site].search`, resolved once by the config phase
@@ -1334,7 +1343,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
         let str_field = |key: &str| self.raw_frontmatter.get(key).and_then(|v| v.as_str());
         std::borrow::Cow::Owned(moss_core::page::card::CardFacts {
             posted_date: self.date.clone(),
-            text: crate::build::components::child_list::explicit_card_text(self),
+            text: crate::build::components::child_list::card_text(self),
             cover: self.cover.clone(),
             cover_type: self.cover_type.clone(),
             outlet: moss_core::page::card::outlet_href(str_field("external_url"), self.is_pageless_entry()),
@@ -1380,6 +1389,16 @@ impl moss_core::sort::SortableDoc for ParsedDocument {
 
 impl moss_core::sort::SortableLabel for ParsedDocument {
     fn label(&self) -> &str { &self.label }
+}
+
+#[cfg(test)]
+impl ParsedDocument {
+    /// Sets the body of a hand-built document and the card text the build
+    /// derives from it.
+    pub(crate) fn set_body(&mut self, body: &str) {
+        self.content = body.to_string();
+        self.opening = crate::build::markdown::pipeline::card_opening(self.description.as_deref(), Some(&self.byline), body, false);
+    }
 }
 
 #[cfg(test)]

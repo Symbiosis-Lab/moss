@@ -1284,8 +1284,29 @@ pub fn resolve_page_description(
     frontmatter_desc
         .map(|s| s.trim().to_string())
         .filter(|d| !d.is_empty())
-        .or_else(|| Some(extract_description_markdown(content, math)))
-        .filter(|d| !d.is_empty())
+        .or_else(|| opening(content, math))
+}
+
+/// The body's opening as a card shows it, markdown kept; `None` when the body
+/// has no prose to open with.
+pub fn opening(content: &str, math: bool) -> Option<String> {
+    // A block reference's anchor (`^id`, or the `<span id>` it resolves to)
+    // marks a place in its own page and is no text of a card's.
+    let (content, _) = crate::resolve::block_refs::transform_block_refs(content);
+    Some(without_block_anchors(&extract_description_markdown(&content, math))).filter(|d| !d.is_empty())
+}
+
+fn without_block_anchors(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<span id=\"") {
+        let tail = rest.get(start..).unwrap_or("");
+        let Some(end) = tail.find("\"></span>").map(|i| i + "\"></span>".len()) else { break };
+        out.push_str(rest.get(..start).unwrap_or("").trim_end());
+        rest = tail.get(end..).unwrap_or("");
+    }
+    out.push_str(rest);
+    out.trim().to_string()
 }
 
 /// Inputs to the share-card description fallback chain.

@@ -1362,7 +1362,6 @@ pub fn generate_blocking_content_for_build(
                 documents,
                 project_structure,
                 &dir_overrides,
-                site_config.math,
                 &event_level_image_lookup,
                 site_config.typesetting.as_deref(),
                 site_config.place_maps.as_ref(),
@@ -1521,6 +1520,7 @@ pub fn generate_blocking_content_for_build(
             selection_tools: site_config.selection_tools,
             selection_comments: site_config.selection_comments,
             subscribe: site_config.email_installed,
+            theme_hr: crate::build::theme_lint::styles_element(user_css_content.as_deref(), "hr"),
             // `search`, `link_preview`, `heading_anchors` and `math` already
             // live here, written by the config phase above. Re-reading them
             // from `site_config` would be a second copy of the same four
@@ -2285,7 +2285,7 @@ pub fn generate_blocking_content_for_build(
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
 
             let (style_resolved, group_resolved) =
-                resolve_children_config(&folder_docs, None, None, site_config.math);
+                resolve_children_config(&folder_docs, None, None);
             let children_style = style_resolved.value;
             let children_group = group_resolved.value;
             // group_was_explicit always false when passing None — no override gate
@@ -2304,7 +2304,6 @@ pub fn generate_blocking_content_for_build(
                 Some(&event_level_image_lookup),
                 // A generated index has no sort: it lists by date and is never typed.
                 None,
-                site_config.math,
                 &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(moss_core::page::site_page::SitePage::content_lang(folder_doc)), host_url_path: &folder_doc.url_path, ..Default::default() },
                 now,
             );

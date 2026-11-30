@@ -89,7 +89,8 @@ impl RowLang {
 pub struct CardFacts {
     /// `date:` as posted, which a folder's card shows over an event's start.
     pub posted_date: Option<String>,
-    /// `description:`, else the first `byline:` row, trimmed.
+    /// [`card_text`]: `description:`, else the first `byline:` row, else the
+    /// body's opening.
     pub text: Option<String>,
     /// `cover:` as written.
     pub cover: Option<String>,
@@ -137,10 +138,10 @@ pub fn trimmed(s: Option<&str>) -> Option<String> {
     s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// The text a card shows when the author wrote no excerpt: `description:`,
-/// else the first `byline:` row.
-pub fn card_text(description: Option<&str>, first_byline: Option<&str>) -> Option<String> {
-    trimmed(description).or_else(|| trimmed(first_byline))
+/// The text every card shows: `description:`, else the first `byline:` row,
+/// else the opening of the page's body.
+pub fn card_text(description: Option<&str>, first_byline: Option<&str>, opening: impl FnOnce() -> Option<String>) -> Option<String> {
+    trimmed(description).or_else(|| trimmed(first_byline)).or_else(opening)
 }
 
 /// Where a card links instead of its page: a valid `external_url:`, or for a
@@ -411,8 +412,7 @@ pub fn folder_latest_date<P: SitePage, D: Borrow<P>>(folder: &P, all: &[D]) -> O
 
 /// One card's props from the page it describes.
 ///
-/// `description` is the card text (`description:`, else the first byline
-/// row); a listing that falls back to the page's excerpt overrides it.
+/// `description` is the card text ([`card_text`]).
 /// `pictures` is the strip a listing asked for (`pictures:N`).
 pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D], host: &H, pictures: Option<usize>) -> ChildItemProps {
     let facts = page.card_facts();

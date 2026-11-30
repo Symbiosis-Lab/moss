@@ -42,6 +42,7 @@ fn article(url: &str, body: &str) -> ParsedDocument {
         clean_stem: stem.to_string(),
         kind: PageKind::Article,
         content: body.to_string(),
+        opening: crate::build::markdown::pipeline::card_opening(None, None, body, false),
         // A site in a language none of these trees is, so `en/` and `de/` are editions.
         edition: moss_core::home::Editions::new("zh-hans", [url]).of(url),
         ..Default::default()
@@ -194,7 +195,7 @@ fn root_key() -> GroupKey {
 }
 
 fn digest(docs: &[ParsedDocument], key: &GroupKey) -> GroupDigest {
-    ListingGroups::build(docs, &project(), false, &[])
+    ListingGroups::build(docs, &project(), &[])
         .digest(key)
         .cloned()
         .unwrap_or_else(|| panic!("group {} was not built", key.id()))
@@ -207,7 +208,7 @@ fn a_first_paragraph_edit_moves_the_contents_digest_and_a_later_one_does_not() {
     let before = digest(&vault(), &key("writings"));
 
     let mut late_edit = vault();
-    late_edit[ALPHA].content = "First para of alpha.\n\nA COMPLETELY DIFFERENT ninth para.".into();
+    late_edit[ALPHA].set_body("First para of alpha.\n\nA COMPLETELY DIFFERENT ninth para.");
     assert_eq!(
         digest(&late_edit, &key("writings")).contents,
         before.contents,
@@ -215,7 +216,7 @@ fn a_first_paragraph_edit_moves_the_contents_digest_and_a_later_one_does_not() {
     );
 
     let mut lede_edit = vault();
-    lede_edit[ALPHA].content = "A rewritten lede.\n\nNinth para.".into();
+    lede_edit[ALPHA].set_body("A rewritten lede.\n\nNinth para.");
     assert_ne!(
         digest(&lede_edit, &key("writings")).contents,
         before.contents,
@@ -246,9 +247,11 @@ fn unlisting_the_only_folder_inside_a_card_moves_the_contents_digest() {
 fn a_child_with_a_frontmatter_description_prunes_on_every_body_edit() {
     let mut described = vault();
     described[ALPHA].description = Some("Fixed blurb.".into());
+    let body = described[ALPHA].content.clone();
+    described[ALPHA].set_body(&body);
     let before = digest(&described, &key("writings"));
 
-    described[ALPHA].content = "Every single word of this body is new.".into();
+    described[ALPHA].set_body("Every single word of this body is new.");
     assert_eq!(
         digest(&described, &key("writings")).contents,
         before.contents,
@@ -300,12 +303,12 @@ fn a_child_gaining_a_weight_moves_the_plan_while_every_card_stays_identical() {
 fn richness_is_a_plan_input_not_only_a_card_input() {
     let mut bare = vault();
     for d in bare.iter_mut() {
-        d.content = String::new();
+        d.set_body("");
         d.date = Some("2025-01-01".into());
     }
     let before = digest(&bare, &key("writings"));
 
-    bare[ALPHA].content = "Now there is a lede.".into();
+    bare[ALPHA].set_body("Now there is a lede.");
     assert_ne!(
         digest(&bare, &key("writings")).plan,
         before.plan,
@@ -391,8 +394,8 @@ fn a_new_grandchild_moves_contents_through_the_subfolder_card_alone() {
 #[test]
 fn digests_are_stable_across_two_identical_builds() {
     let docs = vault();
-    let a = ListingGroups::build(&docs, &project(), false, &[]);
-    let b = ListingGroups::build(&docs, &project(), false, &[]);
+    let a = ListingGroups::build(&docs, &project(), &[]);
+    let b = ListingGroups::build(&docs, &project(), &[]);
     assert!(a.len() > 1, "the fixture must produce more than one group");
     for k in [root_key(), key("writings"), key("deep")] {
         assert_eq!(a.digest(&k), b.digest(&k), "{}", k.id());
@@ -493,7 +496,7 @@ fn a_post_edit_dirties_only_the_home_of_its_own_language() {
         let host = docs.iter().find(|d| d.url_path == host).unwrap();
         let mut p = project();
         p.has_language_trees = true;
-        let groups = ListingGroups::build(docs, &p, false, &[]);
+        let groups = ListingGroups::build(docs, &p, &[]);
         groups_read_by(host, docs)
             .unwrap()
             .iter()
@@ -503,12 +506,12 @@ fn a_post_edit_dirties_only_the_home_of_its_own_language() {
     let (en_before, root_before) = (digest_of(&docs, "en/index.html"), digest_of(&docs, "index.html"));
 
     let mut en_edited = docs.clone();
-    en_edited.iter_mut().find(|d| d.url_path == "en/hello/index.html").unwrap().content = "changed lede".into();
+    en_edited.iter_mut().find(|d| d.url_path == "en/hello/index.html").unwrap().set_body("changed lede");
     assert_ne!(digest_of(&en_edited, "en/index.html"), en_before, "en edit must dirty the en home");
     assert_eq!(digest_of(&en_edited, "index.html"), root_before, "en edit must not dirty the root home");
 
     let mut root_edited = docs.clone();
-    root_edited.iter_mut().find(|d| d.url_path == "writings/alpha/index.html").unwrap().content = "changed lede".into();
+    root_edited.iter_mut().find(|d| d.url_path == "writings/alpha/index.html").unwrap().set_body("changed lede");
     assert_ne!(digest_of(&root_edited, "index.html"), root_before, "root edit must dirty the root home");
     assert_eq!(digest_of(&root_edited, "en/index.html"), en_before, "root edit must not dirty the en home");
 }
@@ -664,12 +667,12 @@ fn an_edit_moves_only_the_term_group_of_its_own_edition() {
     let (en_before, de_before) = (digest(&docs, &en), digest(&docs, &de));
 
     let mut german_edited = docs.clone();
-    german_edited[1].content = "A rewritten German lede.".into();
+    german_edited[1].set_body("A rewritten German lede.");
     assert_eq!(digest(&german_edited, &en), en_before, "the root term page is untouched");
     assert_ne!(digest(&german_edited, &de), de_before, "the German term page lists the edited page");
 
     let mut root_edited = docs.clone();
-    root_edited[0].content = "A rewritten root lede.".into();
+    root_edited[0].set_body("A rewritten root lede.");
     assert_ne!(digest(&root_edited, &en), en_before);
     assert_eq!(digest(&root_edited, &de), de_before);
 }

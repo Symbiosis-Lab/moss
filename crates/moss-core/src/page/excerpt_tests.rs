@@ -1790,3 +1790,17 @@ fn a_backslash_escape_reads_as_its_character_outside_code() {
     );
     assert_eq!(strip_markdown_inline("a\\\\_b then `c\\_d` and $\\{x\\}$"), "a\\_b then c\\_d and $\\{x\\}$");
 }
+
+#[test]
+fn a_card_opening_drops_a_block_anchor_written_or_resolved() {
+    assert_eq!(opening("Boil water first. ^cook-tip\n\nThen salt.", true).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("Boil water first. <span id=\"cook-tip\"></span>\n\nThen salt.", true).as_deref(), Some("Boil water first."));
+}
+
+#[test]
+fn a_page_opening_with_a_heading_or_a_list_gives_text_or_nothing() {
+    assert_eq!(opening("# Pasta\n\nBoil water first.", true).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("## Steps\n", true), None);
+    let list = opening("- flour\n- eggs\n", true);
+    assert!(list.as_deref().is_none_or(|t| !t.trim().is_empty()), "an opening is text or nothing: {list:?}");
+}

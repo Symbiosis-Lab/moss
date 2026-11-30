@@ -36,10 +36,6 @@ impl PreviewCards<'_> {
         page.source_path.as_deref().and_then(|p| self.texts.get(p)).map(String::as_str)
     }
 
-    fn body(&self, page: &PageFacts) -> &str {
-        self.text(page).map_or("", crate::frontmatter::body)
-    }
-
     /// The page's own picture, or none after `cover: false`.
     fn listing_cover(&self, page: &PageFacts) -> Option<String> {
         page.card.cover.clone().or_else(|| self.body_cover(page))
@@ -102,14 +98,12 @@ impl SitePages {
     pub fn own_listing(&self, path: &str, texts: &HashMap<String, String>, site: &SiteInputs, typesetting: Option<&str>) -> Option<String> {
         let host = &self.pages[self.paths.iter().position(|p| p == path)?];
         let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, terms: &self.terms, pictures: RefCell::default(), term_cards: RefCell::default() };
-        // The preview parses with math on (`super::parse_config`), so its excerpts read `$…$` the same way.
-        let math = true;
         let ordered = super::listing::host_listing(
             host,
             &self.pages,
             self.listing_site(),
             cards.now(),
-            |p: &PageFacts| listing::excerpt_and_rich(p.card.cover.is_some(), p.card.text.as_deref(), cards.body(p), math).1,
+            |p: &PageFacts| listing::is_rich(p.card.cover.is_some(), p.card.text.as_deref()),
             |p| p.card.cover.is_some() || cards.body_cover(p).is_some(),
         )?;
         let style = ordered.style.value.as_str();
@@ -118,7 +112,7 @@ impl SitePages {
             .limited
             .iter()
             .map(|page| {
-                let mut props = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize), cards.body(page), math);
+                let mut props = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize));
                 props.marquee = fm.children_motion.is_some();
                 props.count_setting = props.count_setting.take().or_else(|| fm.children_count.clone());
                 props.lang = super::card::RowLang::of(*page, host.content_lang(), host.lang);

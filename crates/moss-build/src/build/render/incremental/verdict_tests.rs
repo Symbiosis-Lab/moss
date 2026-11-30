@@ -45,6 +45,7 @@ fn doc(url: &str, kind: PageKind, body: &str, description: Option<&str>) -> Pars
         clean_stem: stem.to_string(),
         kind,
         content: body.to_string(),
+        opening: crate::build::markdown::pipeline::card_opening(description, None, body, false),
         description: description.map(str::to_string),
         ..Default::default()
     }
@@ -219,7 +220,7 @@ fn generated_folder_listing_rerenders_when_a_child_excerpt_moves() {
     assert!(h.run(&initial).may_skip_document(&folder));
 
     let mut changed_child = child;
-    changed_child.content = "A changed first paragraph.\n\nTail.".to_string();
+    changed_child.set_body("A changed first paragraph.\n\nTail.");
     let changed = vec![home, folder.clone(), changed_child];
     let verdict = h.run(&changed);
     assert!(!verdict.may_skip_document(&folder), "a generated listing must follow its child's resolved excerpt");
@@ -238,7 +239,7 @@ fn generated_term_listing_rerenders_when_an_also_in_member_excerpt_moves() {
     assert_full(&h.run(&initial), FullCause::ColdCache);
     assert!(h.run(&initial).may_skip_document(&term_page));
 
-    member.content = "Updated first paragraph.\n\nTail.".into();
+    member.set_body("Updated first paragraph.\n\nTail.");
     let verdict = h.run(&[home, term_page.clone(), member]);
     assert!(!verdict.may_skip_document(&term_page), "the canonical also_in listing must invalidate its generated term page");
 }
@@ -296,7 +297,7 @@ fn a_body_edit_below_the_lede_renders_one_page_and_no_host() {
     h.run(&vault());
 
     let mut edited = vault();
-    edited[2].content = "Alpha lede.\n\nA COMPLETELY DIFFERENT tail.".into();
+    edited[2].set_body("Alpha lede.\n\nA COMPLETELY DIFFERENT tail.");
     let verdict = h.run(&edited);
 
     assert!(!verdict.may_skip("writings/alpha/index.md"), "the edited page renders");
@@ -323,7 +324,7 @@ fn a_page_rendered_since_the_sealed_manifest_is_not_carried() {
 
     // A renders its edit; its generation has not shipped.
     let mut edited = vault();
-    edited[2].content = "Alpha lede.\n\nA COMPLETELY DIFFERENT tail.".into();
+    edited[2].set_body("Alpha lede.\n\nA COMPLETELY DIFFERENT tail.");
     h.render_id = Some("a".into());
     h.sealed_render_id = Some("w".into());
     assert!(!h.run(&edited).may_skip("writings/alpha/index.md"));
@@ -370,7 +371,7 @@ fn a_lede_edit_on_an_undescribed_child_re_renders_its_listing_host() {
     docs[2].description = None;
     h.run(&docs);
 
-    docs[2].content = "A rewritten lede.\n\nAlpha tail.".into();
+    docs[2].set_body("A rewritten lede.\n\nAlpha tail.");
     let verdict = h.run(&docs);
 
     assert!(!verdict.may_skip("writings/alpha/index.md"), "the edited page renders");
@@ -437,7 +438,7 @@ fn each_full_render_says_why() {
     let h = Harness::new();
     h.run(&vault());
     let mut home_edit = vault();
-    home_edit[0].content = "a new home body".into();
+    home_edit[0].set_body("a new home body");
     assert_full(&h.run(&home_edit), FullCause::GlobalInvalidator);
 
     // ListingGlobalsMoved — a build-global input to card rendering (FM-4).
@@ -548,10 +549,10 @@ fn a_translation_siblings_lang_change_still_full_renders_via_surface_changed() {
 fn a_homepage_edit_below_the_excerpt_is_not_a_global_invalidator() {
     let h = Harness::new();
     let mut docs = vault();
-    docs[0].content = "The home lede.\n\nA tail nobody else reads.".into();
+    docs[0].set_body("The home lede.\n\nA tail nobody else reads.");
     h.run(&docs);
 
-    docs[0].content = "The home lede.\n\nA COMPLETELY REWRITTEN tail.".into();
+    docs[0].set_body("The home lede.\n\nA COMPLETELY REWRITTEN tail.");
     let verdict = h.run(&docs);
 
     assert!(!verdict.may_skip("index.md"), "the homepage itself still renders");
@@ -567,10 +568,10 @@ fn a_homepage_edit_below_the_excerpt_is_not_a_global_invalidator() {
 fn a_homepage_lede_edit_is_still_a_global_invalidator() {
     let h = Harness::new();
     let mut docs = vault();
-    docs[0].content = "The home lede.\n\nA tail nobody else reads.".into();
+    docs[0].set_body("The home lede.\n\nA tail nobody else reads.");
     h.run(&docs);
 
-    docs[0].content = "A REWRITTEN home lede.\n\nA tail nobody else reads.".into();
+    docs[0].set_body("A REWRITTEN home lede.\n\nA tail nobody else reads.");
     assert_full(&h.run(&docs), FullCause::GlobalInvalidator);
 }
 
@@ -587,7 +588,7 @@ fn a_slot_page_body_edit_is_still_a_global_invalidator() {
     h.run(&docs);
 
     // Edited below the lede — narrowed for a home, never for a slot.
-    docs[4].content = "Lede.\n\nA REWRITTEN tail.".into();
+    docs[4].set_body("Lede.\n\nA REWRITTEN tail.");
     assert_full(&h.run(&docs), FullCause::GlobalInvalidator);
 }
 
@@ -633,7 +634,7 @@ fn a_page_absent_from_the_corpus_is_never_skippable() {
 #[test]
 fn the_group_set_is_keyed_by_shape_not_by_host() {
     let docs = vault();
-    let groups = listing::ListingGroups::build(&docs, &project(), false, &[]);
+    let groups = listing::ListingGroups::build(&docs, &project(), &[]);
     assert!(groups
         .digest(&GroupKey {
             folder_slug: "writings".into(),
@@ -1116,7 +1117,7 @@ fn stream_host_rerenders_when_a_child_body_moves_below_its_excerpt() {
     assert!(!h.run(&initial).may_skip_document(&host), "a stream host reads bodies, so it is never carried");
 
     let mut edited = child;
-    edited.content = "Alpha lede.\n\nA changed tail.".to_string();
+    edited.set_body("Alpha lede.\n\nA changed tail.");
     edited.html_content = "<p>A changed tail.</p>".to_string();
     let verdict = h.run(&[initial[0].clone(), host.clone(), edited]);
     assert!(!verdict.may_skip_document(&host), "a body edit below the excerpt must refresh the stream");

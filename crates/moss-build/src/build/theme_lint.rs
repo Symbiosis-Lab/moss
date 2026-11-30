@@ -605,6 +605,27 @@ impl StyleRule<'_> {
     }
 }
 
+/// Whether some rule of the theme styles `element`: the last compound of one
+/// of its selectors is that element, as in `hr`, `hr::before` or
+/// `article > hr:has(+ h2)`.
+pub(crate) fn styles_element(theme_css: Option<&str>, element: &str) -> bool {
+    let Some(css) = theme_css else { return false };
+    let stripped = strip_comments(css);
+    style_rules(&stripped).iter().flat_map(|rule| split_top_level(rule.prelude, ',')).any(|selector| {
+        let chars: Vec<char> = selector.chars().collect();
+        let mut subject = 0;
+        syntax_chars(&chars, |i, c, depth| {
+            if depth == 0 && (c.is_whitespace() || matches!(c, '>' | '+' | '~')) {
+                subject = i + 1;
+            }
+            None
+        });
+        let compound: String = chars.get(subject..).unwrap_or_default().iter().collect();
+        let name: String = compound.chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
+        name.eq_ignore_ascii_case(element)
+    })
+}
+
 /// Walk a stylesheet by brace depth, collecting every style rule along with the
 /// at-rule conditions enclosing it.
 ///
@@ -709,6 +730,18 @@ pub(crate) fn style_rules<'a>(css: &'a str) -> Vec<StyleRule<'a>> {
 mod tests {
     use super::*;
     use crate::build::page::color_scheme::ColorScheme;
+
+    #[test]
+    fn styles_element_reads_the_subject_of_each_selector() {
+        for css in ["hr { margin: 0 }", "HR::before { content: none }", "article > hr:has(+ h2 + figure[data-width]) { color: red }",
+            "@media (min-width: 40rem) { .note hr { border: 0 } }", "p, hr { margin: 0 }"] {
+            assert!(styles_element(Some(css), "hr"), "{css}");
+        }
+        for css in [".hr { margin: 0 }", "hrx { margin: 0 }", "hr + p { margin: 0 }", "/* hr { } */ p { margin: 0 }", ":is(p, hr) { margin: 0 }"] {
+            assert!(!styles_element(Some(css), "hr"), "{css}");
+        }
+        assert!(!styles_element(None, "hr"));
+    }
 
     #[test]
     fn a_lang_list_selects_each_of_its_languages() {

@@ -1,7 +1,7 @@
 //! The listing group model — membership as a value, not N×H edges.
 //!
-//! A listing host reads each listed child's **raw body** at render time
-//! (`resolve_page_description` falls back to an excerpt of `content`), and
+//! A listing host reads facts of each listed child's body at render time
+//! (the card text can be the body's opening), and
 //! folder membership is a URL prefix rather than a link, so `DepGraph` has no
 //! edge for it. Lacking an edge type, `render/blocking.rs` used to substitute
 //! "render every page that could possibly be a member's parent" — 114 of 214
@@ -33,7 +33,7 @@ use moss_core::PageKind;
 use serde::{Deserialize, Serialize};
 
 use crate::build::facade::debug_hash;
-use crate::build::folder_embed::{excerpt_and_rich, select_children_by_slug};
+use crate::build::folder_embed::{is_rich_child, select_children_by_slug};
 use moss_core::page::listing::{effective_group, listing_config};
 use crate::build::types::ParsedDocument;
 use crate::types::content::{MediaMetadata, ProjectStructure};
@@ -131,7 +131,6 @@ impl ListingGroups {
     pub fn build(
         documents: &[ParsedDocument],
         project: &ProjectStructure,
-        math: bool,
         card_reads: &[GroupKey],
     ) -> Self {
         // One projection per document, not per (document, group) pair: the
@@ -141,7 +140,7 @@ impl ListingGroups {
         let all_refs: Vec<&ParsedDocument> = documents.iter().collect();
         let projections: HashMap<&str, Projected> = documents
             .par_iter()
-            .map(|doc| (doc.url_path.as_str(), project_child(doc, &all_refs, math)))
+            .map(|doc| (doc.url_path.as_str(), project_child(doc, &all_refs)))
             .collect();
 
         let mut keys: BTreeMap<String, GroupKey> = BTreeMap::new();
@@ -195,9 +194,9 @@ fn digest_of(
     // host's facade; what the host cannot see in its own fingerprint is how
     // its children's `weight:`/`date:`/richness resolve the plan for it.
     //
-    // Richness reads `resolve_page_description(.., content)`, taken once per
-    // child in its projection — a body-derived input, and the reason the plan half
-    // exists at all rather than falling out of the projection.
+    // Richness reads the child's card text, which can be its body's opening —
+    // a body-derived input, and the reason the plan half exists at all rather
+    // than falling out of the projection.
     let (style, group) = listing_config(members, None, None, |d: &ParsedDocument| {
         projections
             .get(d.url_path.as_str())
@@ -237,11 +236,6 @@ fn digest_of(
 struct ChildProjection<'a> {
     /// The clone with the body blanked.
     stripped: ParsedDocument,
-    /// `resolve_page_description` short-circuits on frontmatter
-    /// `description:` and otherwise reads only the first paragraph, truncated
-    /// — which is why a body edit below paragraph one prunes for free, and a
-    /// child with a `description:` prunes on *every* body edit.
-    resolved_excerpt: Option<String>,
     /// A folder card shows "N articles" and the folder's latest child date.
     /// Both are corpus-derived: they move when a file is added under the
     /// folder even though the folder's own document did not change. This is
@@ -258,8 +252,7 @@ struct ChildProjection<'a> {
     url_path: &'a str,
 }
 
-/// One child's [`ChildProjection`] hash, and whether it is rich
-/// ([`excerpt_and_rich`]), read from the same excerpt.
+/// One child's [`ChildProjection`] hash, and whether it is rich ([`is_rich_child`]).
 struct Projected {
     hash: String,
     rich: bool,
@@ -268,7 +261,6 @@ struct Projected {
 fn project_child(
     doc: &ParsedDocument,
     all_refs: &[&ParsedDocument],
-    math: bool,
 ) -> Projected {
     let mut stripped = doc.clone();
     stripped.content = String::new();
@@ -296,10 +288,9 @@ fn project_child(
     let folder_latest_date = article_count.and_then(|_| moss_core::page::card::folder_latest_date(doc, all_refs));
     let date_raw = moss_core::page::card::listing_date(doc);
 
-    let (resolved_excerpt, rich) = excerpt_and_rich(doc, math);
+    let rich = is_rich_child(doc);
     let hash = debug_hash(&ChildProjection {
         stripped,
-        resolved_excerpt,
         child_count: article_count,
         leads,
         folder_latest_date,

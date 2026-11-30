@@ -9706,7 +9706,6 @@ mod sequence_siblings_tests {
                 Language::En,
                 None,
                 None,
-                false,
             );
             assert_eq!(
                 group == "year",

@@ -312,6 +312,8 @@ Changing `2` to `3` puts three in a row, a new cell adds a person, and the direc
 - Group the file by what it styles: tokens first, then page-wide type and layout, then one block per component, then page-specific blocks, with each block's responsive and dark-mode overrides right after it.
 - Head each group with a one-line comment, and comment a rule only for the reason the CSS cannot show (why this offset, which default it displaces). No commented-out code, no history.
 
+A `---` is drawn as moss's three dots until the theme styles `hr`. Any rule whose selector ends at an `hr` counts, one that only sets its margin included, and from then on the theme draws the divider itself, so that rule must also give it a line or a mark.
+
 A stylesheet that is longer than the design needs is a defect even when it renders correctly: build before and after and compare the pages.
 
 ## Where you may write

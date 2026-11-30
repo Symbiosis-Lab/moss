@@ -357,6 +357,9 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
     let (overrides, _) = home_overrides(&claims, root_name);
     let winners = home_file_winners(paths.iter().copied().filter(open), root_name, &overrides);
+    use crate::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
+    let members = MemberCascade::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
+        .map(|home| (home, texts.get(home).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(text))))), false);
     let mut dir_overrides = HashMap::new();
     let mut entries: Vec<(String, String, bool)> = paths.iter().zip(&read).map(|(path, (fm, _))| {
         let (url, is_index, dir_override) = page_map_entry(path, fm.url.as_deref(), root_name, &winners, &overrides);
@@ -377,7 +380,10 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         fill_inferred(&mut fm, &path, texts, &graph, bundle);
         let text = &texts[path.as_str()];
         let (term_facts, claims) = term_facts(&fm, text, &bundle.terms);
-        let mut page = one_page(&path, url_path, fm, &body, root_name, &site_langs, bundle);
+        // A card shows only what the page's public view holds, as the build reads it.
+        let public = text.contains("members").then(|| members.public_source(&path, text));
+        let card_body = public.as_deref().map_or(body.as_str(), crate::frontmatter::body);
+        let mut page = one_page(&path, url_path, fm, &body, card_body, root_name, &site_langs, bundle);
         page.terms = TermFacts { claims: claims.into_iter().map(|(f, c)| (f, c.name(&page.title).to_string())).collect(), ..term_facts };
         // An empty `start:` parses to nothing, yet it still marks an event waiting for its date.
         page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(text).iter().any(|(key, _)| key == "start");
@@ -709,6 +715,7 @@ fn one_page(
     url_path: String,
     mut fm: FrontMatter,
     body: &str,
+    card_body: &str,
     root_name: &str,
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
@@ -760,7 +767,7 @@ fn one_page(
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
         posted_date: fm.date.clone(),
-        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str)),
+        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(card_body, 0).0, bundle.math.unwrap_or(true))),
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),

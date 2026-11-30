@@ -142,7 +142,7 @@ fn the_query_reaches_every_registered_partial() {
     }
 }
 
-/// First `.class` or `[attr` token appearing in a stylesheet's selectors.
+/// First `.class` or `[attr` token appearing in a stylesheet's selectors, else its first selector.
 fn first_selector_token(css: &str) -> String {
     for line in css.lines() {
         let line = line.trim();
@@ -162,7 +162,12 @@ fn first_selector_token(css: &str) -> String {
             }
         }
     }
-    panic!("no selector token found in partial");
+    // A partial for a plain element has no class or attribute: its whole first selector is the needle.
+    css.lines()
+        .map(str::trim)
+        .find(|l| l.ends_with('{') && !l.starts_with('@'))
+        .map(|l| l.trim_end_matches('{').trim().to_string())
+        .expect("no selector found in partial")
 }
 
 /// Every sheet the query can print must have a shipping note. The fallback

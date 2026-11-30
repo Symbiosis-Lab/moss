@@ -81,12 +81,3 @@ fn a_summary_divides_folders_from_pages_and_a_lead_marks_its_container() {
     assert!(!list.contains("moss-child-section-divider") && list.contains("data-layout=\"minimal\""), "{list}");
 }
 
-#[test]
-fn a_row_takes_the_body_s_first_paragraph_and_a_grid_card_does_not() {
-    let page = PageFacts { url_path: "a.html".into(), label: "A".into(), ..PageFacts::default() };
-    let all = [page.clone()];
-    let body = "The first paragraph.\n\nThe second.";
-    let row = row_props(&page, &all, &Host, "list", None, body, false);
-    assert_eq!(row.description.as_deref(), Some("The first paragraph."));
-    assert_eq!(row_props(&page, &all, &Host, "grid", None, body, false).description, None);
-}

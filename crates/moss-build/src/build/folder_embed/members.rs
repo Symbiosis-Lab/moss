@@ -52,14 +52,12 @@ pub(super) fn select<'a>(
 /// A listing's pages in listing order, cut at the limit.
 pub(super) type Ordered<'a> = listing::Ordered<'a, ParsedDocument>;
 
-/// `math` only decides whether a page's excerpt makes it "rich".
 pub(super) fn order<'a>(
     folder_docs: &[&'a ParsedDocument],
     target_doc: Option<&ParsedDocument>,
     ask: &listing::OrderAsk<'_>,
-    math: bool,
 ) -> Ordered<'a> {
-    listing::order(folder_docs, target_doc, ask, |d| is_rich_child(d, math))
+    listing::order(folder_docs, target_doc, ask, is_rich_child)
 }
 
 /// Every page the host's listing could reach: the selector's pick for each
@@ -167,5 +165,5 @@ fn ordered_like_listing<'a>(
     let (style, group) = (host.children_style.as_ref(), host.children_group.as_ref());
     let now = upcoming::minute(now);
     let ask = listing::OrderAsk { flatten: key.depth == Depth::All, sort: None, style, group, limit, when: host.children_when.as_deref(), now: &now };
-    Some(order(pages, target_doc, &ask, true))
+    Some(order(pages, target_doc, &ask))
 }

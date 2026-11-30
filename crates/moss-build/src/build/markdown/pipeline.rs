@@ -35,6 +35,16 @@ fn parse_ready_body(content: &str) -> String {
     moss_core::resolve::prepare_markdown_source(&moss_core::frontmatter::read_page(content).1, 0).0
 }
 
+/// The body's opening, kept only for a page with no description and no byline,
+/// the one page whose cards show it.
+pub(crate) fn card_opening(description: Option<&str>, byline: Option<&[String]>, content: &str, math: bool) -> Option<String> {
+    let first_byline = byline.and_then(<[String]>::first).map(String::as_str);
+    if moss_core::page::card::card_text(description, first_byline, || None).is_some() {
+        return None;
+    }
+    moss_core::page::excerpt::opening(content, math)
+}
+
 /// Builds a [`moss_core::asset_snapshot::AssetSnapshot`] from the desktop
 /// app's in-flight asset state. Packages the data moss-core's
 /// pure-Rust resolve/synthesize layers need (dimensions, LQIP, dominant
@@ -1308,6 +1318,7 @@ pub fn process_markdown_file(
     let draft = frontmatter.draft;
     let listed = frontmatter.listed;
     let description = frontmatter.description;
+    let opening = card_opening(description.as_deref(), frontmatter.byline.as_deref(), &markdown_content_raw, site.math);
     // Doc-level tag union — rules owned by `moss_core::terms::merge_tag_lists`
     // (frontmatter first, inline #tags appended case-insensitively; both
     // absent stays None so the folder cascade still fills). The pre-merge
@@ -1452,6 +1463,7 @@ pub fn process_markdown_file(
         logo: frontmatter.logo,
         cover,
         card_cover,
+        opening,
         cover_opted_out,
         term_card: None,
         cover_type: frontmatter.cover_type,

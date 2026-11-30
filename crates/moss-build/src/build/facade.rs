@@ -189,6 +189,9 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     stripped.embed_deps = Vec::new();
     // Body-only, read only by the page's own repeat note: left in, a page gaining an embedded page would move every host's surface.
     stripped.embedded_listing_urls = Default::default();
+    // Body-derived, read elsewhere only by a card: a card's reader follows it
+    // by its card edge, a listing host by its group digest.
+    stripped.opening = None;
     // Also body-only, and the one that made this measurable. `hero_html` is
     // the page's own rendered hero, read by exactly one place —
     // `generate_html_inner`'s `hero_section: doc.and_then(|d| d.hero_html…)`

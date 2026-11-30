@@ -505,7 +505,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
         .map(|(reader, target)| (PageKey::for_document(reader).cache_key().into_owned(), listing::folder_card_key(target)))
         .collect();
     let folder_card_keys: Vec<listing::GroupKey> = folder_card_reads.iter().map(|(_, key)| key.clone()).collect();
-    let groups = ListingGroups::build(documents, inputs.project, inputs.math, &folder_card_keys);
+    let groups = ListingGroups::build(documents, inputs.project, &folder_card_keys);
 
     let full_cause = if !inputs.policy.skip_unchanged_renders {
         Some((FullCause::SkipDisabled, None))

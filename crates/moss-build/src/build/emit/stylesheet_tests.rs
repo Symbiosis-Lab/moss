@@ -250,7 +250,9 @@ fn a_partial_only_styles_elements_it_owns() {
         .chain(std::iter::once(("mark", MARK_CSS)))
         .collect();
 
-    for (name, source) in appended {
+    // A partial in the `base` layer loses every contest with core, whose rules
+    // are all in `shortcodes`, so appending it cannot change which rule wins.
+    for (name, source) in appended.into_iter().filter(|(_, source)| !in_base_layer(source)) {
         let mine = declarations(source);
         assert!(
             !mine.is_empty(),
@@ -304,8 +306,9 @@ fn partials_do_not_shadow_each_other() {
 }
 
 /// Every partial stays inside `@layer shortcodes`, the layer its rules held
-/// while they lived in `site.css`. A partial that forgot the wrapper would
-/// land unlayered and outrank every layered rule in the sheet.
+/// while they lived in `site.css`, or inside `@layer base` for a default of a
+/// plain element. A partial that forgot the wrapper would land unlayered and
+/// outrank every layered rule in the sheet.
 ///
 /// The check is a brace-depth scan, not `source.contains("@layer shortcodes")`.
 /// A partial shaped
@@ -322,13 +325,13 @@ fn partials_do_not_shadow_each_other() {
 fn partials_declare_their_cascade_layer() {
     for partial in CSS_PARTIALS {
         assert!(
-            blanked(partial.source).contains("@layer shortcodes"),
-            "partial '{}' must re-open @layer shortcodes",
+            blanked(partial.source).contains("@layer shortcodes") != in_base_layer(partial.source),
+            "partial '{}' must open one of @layer shortcodes or @layer base",
             partial.name
         );
         assert!(
             content_is_all_layered(partial.source),
-            "partial '{}' has rules outside @layer shortcodes",
+            "partial '{}' has rules outside its layer",
             partial.name
         );
     }
@@ -341,6 +344,10 @@ fn cascade_layer_check_rejects_a_trailing_unlayered_rule() {
     let bad = "@layer shortcodes {\n  .moss-x { color: red }\n}\n.moss-x:hover { color: blue }\n";
     assert!(content_is_all_layered(good), "the good shape must pass");
     assert!(!content_is_all_layered(bad), "a trailing rule must be rejected");
+}
+
+fn in_base_layer(source: &str) -> bool {
+    blanked(source).contains("@layer base")
 }
 
 /// Extracted predicate, so the rejection test can exercise it on a literal.
@@ -363,7 +370,7 @@ fn content_is_all_layered(source: &str) -> bool {
         }
         if depth == 0 {
             let t = pending.trim();
-            if !(t.is_empty() || "@layer shortcodes".starts_with(t)) {
+            if !(t.is_empty() || ["@layer shortcodes", "@layer base"].iter().any(|layer| layer.starts_with(t))) {
                 return false;
             }
         }

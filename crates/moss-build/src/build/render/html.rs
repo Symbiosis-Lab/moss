@@ -498,7 +498,6 @@ impl<'a> PageFacts<'a> {
             doc.lang,
             self.typesetting,
             Some(context.shared.media_lookup),
-            context.chrome.layout.assets.math,
             None,
             &listed,
             context.shared.now,

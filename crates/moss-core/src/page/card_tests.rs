@@ -75,3 +75,12 @@ fn a_cover_type_comes_from_the_field_then_the_extension() {
     assert_eq!(detect_cover_type("a.html", None), CoverType::Iframe);
     assert_eq!(detect_cover_type("a.mp4", Some("image")), CoverType::Image);
 }
+
+#[test]
+fn card_text_is_the_description_then_the_byline_then_the_opening() {
+    let opening = || Some("The first paragraph.".to_string());
+    assert_eq!(card_text(Some(" A study. "), Some("Ana"), opening).as_deref(), Some("A study."));
+    assert_eq!(card_text(Some(" "), Some("Ana"), opening).as_deref(), Some("Ana"));
+    assert_eq!(card_text(None, None, opening).as_deref(), Some("The first paragraph."));
+    assert_eq!(card_text(None, None, || None), None);
+}

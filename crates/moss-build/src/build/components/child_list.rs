@@ -15,12 +15,15 @@ pub(crate) fn card_subtitle(doc: &ParsedDocument) -> Option<String> {
     moss_core::page::card::trimmed(doc.raw_frontmatter.get("subtitle").and_then(|v| v.as_str()))
 }
 
-/// The text a card shows when the author wrote no excerpt: the frontmatter
-/// `description:`, else the page's first `byline:` row. The folder listing's
-/// excerpt fallback and the incremental listing hash read it too, so a card's
-/// text is chosen here and nowhere else.
+/// The text every card of the page shows ([`moss_core::page::card::card_text`]).
+pub(crate) fn card_text(doc: &ParsedDocument) -> Option<String> {
+    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || doc.opening.clone())
+}
+
+/// The text the page's author wrote for it: `description:`, else the first
+/// `byline:` row. A hero drawn from the page shows this, never the opening.
 pub(crate) fn explicit_card_text(doc: &ParsedDocument) -> Option<String> {
-    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str))
+    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || None)
 }
 
 /// What a card reads from the build beyond the page's own facts: the path

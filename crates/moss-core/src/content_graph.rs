@@ -16,9 +16,11 @@ use crate::path_ext::path_extension;
 // Path normalization helpers
 // ---------------------------------------------------------------------------
 
-/// NFC-normalize and lowercase a single path component.
-fn normalize_component(s: &str) -> String {
-    s.nfc().collect::<String>().to_lowercase()
+/// NFC-normalize, lowercase and trim one path component: the key a file
+/// name and a link to it are compared by. Outer spaces are trimmed because a
+/// link never carries them, so `  Notes.md` must still answer `[[Notes]]`.
+pub fn normalize_component(s: &str) -> String {
+    s.trim().nfc().collect::<String>().to_lowercase()
 }
 
 /// NFC-normalize and lowercase every component of a `/`-separated path.
@@ -43,7 +45,7 @@ fn filename_stem(normalized: &str) -> &str {
     match filename.rsplit_once('.') {
         // Guard against `pos == 0` (e.g. ".gitignore"): treat the whole name
         // as the stem rather than returning an empty stem.
-        Some((stem, _)) if !stem.is_empty() => stem,
+        Some((stem, _)) if !stem.trim().is_empty() => stem.trim_end(),
         _ => filename,
     }
 }
@@ -994,6 +996,27 @@ mod tests {
             g.resolve_path("MyFile", ""),
             Some("Notes/MyFile.md".into())
         );
+    }
+
+    #[test]
+    fn a_name_with_outer_spaces_answers_a_link_without_them() {
+        let mut b = ContentGraphBuilder::new();
+        b.add_file("Courses/  Field Notes.md", "/courses/field-notes");
+        b.add_file(" Old Term /Deep Time .md", "/old-term/deep-time");
+        let g = b.build();
+        assert_eq!(g.resolve_path("Field Notes", ""), Some("Courses/  Field Notes.md".into()));
+        assert_eq!(g.resolve_path("Deep Time", ""), Some(" Old Term /Deep Time .md".into()));
+        assert_eq!(g.resolve_path("Old Term/Deep Time.md", ""), Some(" Old Term /Deep Time .md".into()));
+    }
+
+    #[test]
+    fn names_that_differ_only_by_outer_spaces_are_twins() {
+        let mut b = ContentGraphBuilder::new();
+        b.add_file("notes/ Plan.md", "/notes/plan-a");
+        b.add_file("notes/Plan.md", "/notes/plan-b");
+        let g = b.build();
+        assert_eq!(g.all_files(), &["notes/ Plan.md"], "the byte-smaller spelling is kept");
+        assert_eq!(g.resolve_path("Plan", ""), Some("notes/ Plan.md".into()));
     }
 
     // 3. Lookup without .md extension

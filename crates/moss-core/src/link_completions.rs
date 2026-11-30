@@ -13,7 +13,7 @@
 
 use std::cmp::Reverse;
 
-use unicode_normalization::UnicodeNormalization;
+use crate::content_graph::normalize_component;
 
 /// One completable thing. Every name the author might type for it and every
 /// address it can be written as are derivations of these fields, so a reader
@@ -169,19 +169,19 @@ impl Target {
     fn names(&self, url_space: bool) -> Vec<String> {
         match self {
             Target::Page { source, title, url } => {
-                let mut v = vec![norm(stem_of(source))];
-                if !title.is_empty() { v.push(norm(title)); }
-                if let Some(last) = last_segment(url) { v.push(norm(last)); }
+                let mut v = vec![normalize_component(stem_of(source))];
+                if !title.is_empty() { v.push(normalize_component(title)); }
+                if let Some(last) = last_segment(url) { v.push(normalize_component(last)); }
                 if url_space { v.rotate_right(1); } // url slug becomes primary
                 v
             }
-            Target::Asset { source } | Target::Folder { source } => vec![norm(file_name(source))],
+            Target::Asset { source } | Target::Folder { source } => vec![normalize_component(file_name(source))],
             Target::Generated { url, display } => {
-                let mut v = vec![norm(display)];
-                if let Some(last) = last_segment(url) { v.push(norm(last)); }
+                let mut v = vec![normalize_component(display)];
+                if let Some(last) = last_segment(url) { v.push(normalize_component(last)); }
                 v
             }
-            Target::Heading { text, .. } => vec![norm(text)],
+            Target::Heading { text, .. } => vec![normalize_component(text)],
         }
     }
 
@@ -346,7 +346,7 @@ fn parse_query(prefix: &str) -> Query {
     Query {
         path_qualified: raw.contains('/'),
         dir_only: raw.ends_with('/'),
-        segs: raw.split('/').filter(|s| !s.is_empty()).map(norm).collect(),
+        segs: raw.split('/').filter(|s| !s.is_empty()).map(normalize_component).collect(),
     }
 }
 
@@ -384,7 +384,7 @@ fn match_query(q: &Query, p: &Prepared<'_>) -> Option<Hit> {
     // contain `/` (`[[Page#A/B]]`). A non-path-qualified query takes the same
     // branch: any name containing the query matches.
     if !q.path_qualified || matches!(p.t, Target::Heading { .. }) {
-        let whole = norm(&q.segs.join("/"));
+        let whole = normalize_component(&q.segs.join("/"));
         return if p.names.iter().any(|n| n.contains(&whole)) {
             Some(Hit { seg_hit: 0, dir_tight: 0 })
         } else {
@@ -478,16 +478,6 @@ fn last_segment(url: &str) -> Option<&str> {
     url.split('/').filter(|s| !s.is_empty()).next_back()
 }
 
-/// NFC-normalize then lowercase — identical to
-/// [`crate::content_graph`]'s `normalize_component`, so a completion suggestion
-/// folds the same way the link resolver will fold it at build time. Without the
-/// NFC step a decomposed-form filename (e.g. NFD CJK/accented codepoints, which
-/// HFS+ historically wrote and APFS preserves) could rank as a match here but
-/// resolve differently in `ContentGraph`, suggesting a target that doesn't
-/// round-trip.
-fn norm(s: &str) -> String {
-    s.nfc().collect::<String>().to_lowercase()
-}
 
 /// Lower score sorts first. Ordering, in priority:
 /// 1. kind matches the trigger ([`Target::kind_rank`])

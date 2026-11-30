@@ -121,7 +121,6 @@ fn missing_folder_emits_fallback() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("moss-embed-missing"), "got: {}", out);
     assert!(out.contains("/missing/"), "got: {}", out);
@@ -152,7 +151,6 @@ fn full_listing_renders_all_articles_in_date_order() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     // All three rendered, no "More →" (no limit), date-desc. The dated
     // children auto-year-group and `list` is the compact index, so the
@@ -204,7 +202,6 @@ fn also_in_doc_outside_folder_is_included_in_direct_listing() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains("Deep Dive"),
@@ -241,7 +238,6 @@ fn limit_emits_more_link_automatically() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains("moss-embed-more"),
@@ -282,7 +278,6 @@ fn folder_listing_shows_the_byline_row_before_a_body_excerpt() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("Riverside Hall, 2024"), "byline row missing: {}", out);
     assert!(!out.contains("A long body paragraph."), "body excerpt used instead: {}", out);
@@ -291,10 +286,8 @@ fn folder_listing_shows_the_byline_row_before_a_body_excerpt() {
 #[test]
 fn folder_card_excerpt_is_not_cut_at_an_abbreviation_or_left_with_markdown() {
     let folder = make_folder_doc("journal/index.html", "Journal");
-    let a = ParsedDocument {
-        content: "Our group hosted its first public lecture by **Dr. Ada Lovelace** of the Analytical Society on April 22, 2026 at 3:00 pm in the main hall, and the audience stayed afterwards to ask questions about the early history of computing machines until well into the evening.".to_string(),
-        ..make_doc("journal/a.html", "A", Some("2025-01-01"))
-    };
+    let mut a = make_doc("journal/a.html", "A", Some("2025-01-01"));
+    a.set_body("Our group hosted its first public lecture by **Dr. Ada Lovelace** of the Analytical Society on April 22, 2026 at 3:00 pm in the main hall, and the audience stayed afterwards to ask questions about the early history of computing machines until well into the evening.");
     let docs = vec![folder, a];
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
         style: Some("summary".to_string()),
@@ -314,7 +307,6 @@ fn folder_card_excerpt_is_not_cut_at_an_abbreviation_or_left_with_markdown() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(!out.contains("**"), "markdown leaked into the card: {}", out);
     assert!(
@@ -359,7 +351,6 @@ fn explicit_order_listing_omits_card_dates() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("moss-card-meta"),
@@ -385,7 +376,6 @@ fn explicit_order_listing_omits_card_dates() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out_ctl.contains("moss-card-meta"),
@@ -427,7 +417,6 @@ fn zh_hant_vertical_listing_shows_card_meta_in_chinese_numerals() {
         crate::i18n::Language::ZhHant,
         Some("vertical"),
         None,
-        true,
     );
     assert!(
         out.contains(r#"<div class="moss-card-meta"><time datetime="1697-09">一六九七年·九月</time></div>"#),
@@ -471,7 +460,7 @@ fn body_embed_listing_follows_the_hosts_effective_typesetting() {
             ..Default::default()
         };
         let mut documents = vec![host, folder.clone(), article.clone()];
-        expand_markers_in_documents(&mut documents, &project, &dir_overrides, true, &media_lookup, site);
+        expand_markers_in_documents(&mut documents, &project, &dir_overrides, &media_lookup, site);
         documents.swap_remove(0).html_content
     };
     let cjk = "一六九七年·九月";
@@ -509,7 +498,6 @@ fn root_homepage_self_listing_suppresses_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("moss-embed-more"),
@@ -546,7 +534,6 @@ fn children_more_emits_link_even_on_self_listing_when_truncated() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains(r#"<p class="moss-embed-more"><a href="/everything/">"#),
@@ -581,7 +568,6 @@ fn children_more_unresolved_target_omits_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("moss-embed-more"),
@@ -639,7 +625,6 @@ fn embed_more_param_names_link_text_and_target() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains(r#"<p class="moss-embed-more"><a href="/archive/">Archive →</a></p>"#),
@@ -674,7 +659,6 @@ fn children_more_link_text_uses_target_title() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains(r#"<p class="moss-embed-more"><a href="/archive/">Archive →</a></p>"#),
@@ -724,7 +708,6 @@ fn more_link_from(docs: &[ParsedDocument], home: &str, folder: &str) -> String {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     )
 }
 
@@ -788,7 +771,6 @@ fn embed_more_param_unresolved_target_omits_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("moss-embed-more"),
@@ -828,7 +810,6 @@ fn root_self_named_home_self_listing_suppresses_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("moss-embed-more"),
@@ -866,7 +847,6 @@ fn self_listing_suppresses_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("moss-embed-more"),
@@ -905,7 +885,6 @@ fn nested_article_embedding_parent_folder_gets_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains("moss-embed-more"),
@@ -945,7 +924,6 @@ fn sort_override_changes_order() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     let pos_a = out.find(">A<").expect("A missing");
     let pos_b = out.find(">B<").expect("B missing");
@@ -1015,7 +993,6 @@ fn folder_with_source_index_html_renders_iframe() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "expected iframe, got: {}", out);
     assert!(
@@ -1061,7 +1038,6 @@ fn folder_with_source_index_htm_also_renders_iframe() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("src=\"legacy-app/index.htm\""), "got: {}", out);
 }
@@ -1086,7 +1062,6 @@ fn folder_with_both_index_html_and_htm_prefers_html() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains("src=\"dual-app/index.html\""),
@@ -1120,7 +1095,6 @@ fn nested_folder_id_resolves_against_html_files() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     // From Resources/index.md → Resources/app/index.html: "app/index.html".
     assert!(out.contains("src=\"app/index.html\""), "wrong src: {}", out);
@@ -1147,7 +1121,6 @@ fn folder_iframe_applies_percent_size() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "got: {}", out);
     assert!(
@@ -1178,7 +1151,6 @@ fn folder_iframe_applies_box_size() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "got: {}", out);
     assert!(
@@ -1215,7 +1187,6 @@ fn folder_iframe_without_size_is_unsized() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "got: {}", out);
     assert!(
@@ -1250,7 +1221,6 @@ fn iframe_src_uses_relative_path_from_nested_page() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     // From posts/resources.md → app/index.html: relative_asset_path
     // yields "../app/index.html", then the pretty-URL pass adds one more
@@ -1294,7 +1264,6 @@ fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "expected iframe, got: {}", out);
     // Research.md is a non-index root page → wraps to /research/, so the
@@ -1334,7 +1303,6 @@ fn content_folder_still_renders_listing() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(!out.contains("<iframe"), "should be listing, got: {}", out);
     assert!(
@@ -1362,7 +1330,6 @@ fn folder_without_doc_or_index_html_still_emits_missing() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains("moss-embed-missing"),
@@ -1414,7 +1381,6 @@ fn capitalized_folder_id_slugified_for_content_lookup() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("<iframe"),
@@ -1460,7 +1426,6 @@ fn capitalized_folder_with_readme_flips_iframe_to_listing() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("<iframe"),
@@ -1495,7 +1460,6 @@ fn folder_name_with_space_iframes_with_slugified_output_path() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "expected iframe, got: {}", out);
     // Output dir is slugified: "my app" → "my-app".
@@ -1571,7 +1535,6 @@ fn root_homepage_multilingual_excludes_language_subtrees() {
         crate::i18n::Language::ZhHans,
         None,
         None,
-        true,
     );
     assert!(out.contains(">Alpha<"), "root doc must be listed: {}", out);
     assert!(
@@ -1611,7 +1574,6 @@ fn single_language_root_homepage_lists_all() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains(">Alpha<"), "{}", out);
     assert!(out.contains(">Beta<"), "{}", out);
@@ -1637,7 +1599,6 @@ fn the_site_languages_own_tree_is_listed_on_the_root_home() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains(">Alpha<"), "{}", out);
     assert!(out.contains(">Note<"), "{}", out);
@@ -1724,7 +1685,6 @@ fn root_wikilink_with_depth_all_lists_every_page_not_folders_or_self() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
 
     assert!(out.contains(">Post One<"), "got: {}", out);
@@ -1765,7 +1725,6 @@ fn root_wikilink_without_depth_lists_direct_folders_only() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
 
     assert!(out.contains(">Blog<"), "got: {}", out);
@@ -1819,7 +1778,6 @@ fn root_body_embed_with_depth_all_lists_whole_site_from_a_nested_page() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains(">Post Two<"), "got: {}", out);
     assert!(out.contains(">Alpha<"), "got: {}", out);
@@ -1856,7 +1814,6 @@ fn iframe_src_via_shared_output_url_helper_is_lowercase() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("<iframe"), "got: {}", out);
     // Research.md is a non-index root page → /research/ → one "../"; output
@@ -1905,7 +1862,6 @@ fn grid_embed_iframe_cover_gets_dark_default_color() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains("moss-card"),
@@ -1955,7 +1911,7 @@ fn body_embed_is_tagged_data_embed_but_the_frontmatter_listing_is_not() {
     let media_lookup =
         crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &dir_overrides, None, &Default::default());
     let mut documents = vec![host, folder.clone(), a.clone(), b.clone()];
-    expand_markers_in_documents(&mut documents, &project, &dir_overrides, true, &media_lookup, None);
+    expand_markers_in_documents(&mut documents, &project, &dir_overrides, &media_lookup, None);
     assert!(
         documents[0].html_content.contains("data-embed"),
         "a literal body embed must be tagged; got: {}",
@@ -1975,7 +1931,6 @@ fn body_embed_is_tagged_data_embed_but_the_frontmatter_listing_is_not() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         !out.contains("data-embed"),
@@ -2028,7 +1983,7 @@ fn root_self_embed_resolves_from_a_page_that_is_not_the_home() {
     let media_lookup =
         crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &dir_overrides, None, &Default::default());
     let mut documents = vec![archive, home, a, b];
-    expand_markers_in_documents(&mut documents, &project, &dir_overrides, true, &media_lookup, None);
+    expand_markers_in_documents(&mut documents, &project, &dir_overrides, &media_lookup, None);
 
     let out = &documents[0].html_content;
     assert!(
@@ -2071,7 +2026,6 @@ fn children_style_list_always_emits_data_layout_minimal() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
 
     assert!(
@@ -2123,8 +2077,7 @@ fn year_groups_under_a_non_date_order() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
     );
 
     // Year sections must appear.
@@ -2204,8 +2157,7 @@ fn date_asc_year_groups_lead_with_the_oldest_year() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::DateAsc)),
-        true, &Default::default(), crate::build::inputs::now(),
+        Some(&sorted_by(moss_core::sort::SortAxis::DateAsc)), &Default::default(), crate::build::inputs::now(),
     );
 
     let pos_1924 = out.find("<h2>1924</h2>").expect("1924 heading present");
@@ -2300,8 +2252,7 @@ fn a_dated_subfolder_sorts_by_its_own_date_and_shows_it_in_its_meta() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::DateAsc)),
-        true, &Default::default(), crate::build::inputs::now(),
+        Some(&sorted_by(moss_core::sort::SortAxis::DateAsc)), &Default::default(), crate::build::inputs::now(),
     );
 
     let pos_1924 = out.find(r#"href="/lectures/cambridge-1924""#).expect("1924 lecture present");
@@ -2348,8 +2299,7 @@ fn year_groups_under_a_non_date_order_keep_folders_flat_above() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
     );
 
     // Sections exist for the articles.
@@ -2398,8 +2348,7 @@ fn no_group_under_a_non_date_order_stays_flat() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
@@ -2475,8 +2424,7 @@ fn non_date_summary_still_separates_folders_from_articles() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
     );
 
     // Both folders must precede both articles.
@@ -2537,8 +2485,7 @@ fn non_date_summary_year_still_groups_by_year() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
@@ -2592,8 +2539,7 @@ fn undated_grid_puts_folders_first_then_folds_case() {
         &std::collections::HashMap::new(),
         None,
         None,
-        Some(&title),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&title), &Default::default(), crate::build::inputs::now()
     );
 
     let order: Vec<&str> = ["Zebra", "Alpha", "mao", "Scarly"]
@@ -2648,7 +2594,6 @@ fn children_covers_only_keeps_newest_covered_pages() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("Echo"), "newest covered page missing; got: {}", out);
     assert!(out.contains("Charlie"), "2nd-newest covered page missing; got: {}", out);
@@ -2683,7 +2628,6 @@ fn children_covers_absent_keeps_default_behavior() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("Echo"), "newest page missing; got: {}", out);
     assert!(out.contains("Bravo"), "2nd-newest page missing regardless of cover; got: {}", out);
@@ -2712,7 +2656,7 @@ mod bulk_style_tests {
     }
 
     fn auto_style(docs: &[&ParsedDocument]) -> String {
-        resolve_children_config(docs, None, None, false).0.value
+        resolve_children_config(docs, None, None).0.value
     }
 
     fn one_rich_among(bare_count: usize) -> String {
@@ -2802,7 +2746,6 @@ fn render_body_embed(markdown: &str, docs: &[ParsedDocument]) -> String {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     )
 }
 
@@ -2822,7 +2765,7 @@ fn render_place_map_embed(markdown: &str, docs: &[ParsedDocument]) -> String {
     resolve_markers_with_place_maps(
         &resolved.content_markdown, "index.md", docs, &test_project(),
         &std::collections::HashMap::new(), crate::i18n::Language::En,
-        None, None, true, Some(&maps),
+        None, None, Some(&maps),
         &ListingHost::of(&ParsedDocument { url_path: "index.html".into(), ..Default::default() }),
         crate::build::inputs::now(),
     )
@@ -3010,7 +2953,6 @@ fn upcoming_limit_counts_after_soonest_first_ordering() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("Spring Gala"), "the soonest future event is shown: {}", out);
     for other in ["Summer Fair", "Autumn Talk", "Winter Concert"] {
@@ -3043,7 +2985,6 @@ fn children_upcoming_limit_counts_after_soonest_first_ordering() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("Spring Gala"), "the soonest future event is shown: {}", out);
     for other in ["Summer Fair", "Autumn Talk"] {
@@ -3085,7 +3026,6 @@ fn folder_names_with_punctuation_find_their_slugified_listing() {
             crate::i18n::Language::En,
             None,
             None,
-            true,
         );
         assert!(!out.contains("moss-embed-missing"), "{name}: {out}");
         assert!(out.contains("Child"), "{name}: {out}");
@@ -3120,7 +3060,6 @@ fn children_more_target_with_an_ampersand_resolves_to_its_page() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains(r#"href="/qanda/""#),
@@ -3169,7 +3108,6 @@ fn folder_note_can_embed_its_own_folder_by_name() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(!out.contains("moss-embed-missing"), "got: {}", out);
     assert!(out.contains("Lisbon") && out.contains("Kyoto"), "got: {}", out);
@@ -3212,7 +3150,6 @@ fn folder_note_self_embed_by_name_truncated_has_no_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("A") && out.contains("B"), "got: {}", out);
     assert!(!out.contains("moss-embed-more"), "got: {}", out);
@@ -3257,7 +3194,6 @@ fn truncated_embed_of_a_sibling_folder_from_a_folder_note_keeps_more_link() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(
         out.contains(r#"<p class="moss-embed-more"><a href="/work/other/">More →</a></p>"#),
@@ -3290,7 +3226,6 @@ fn folder_note_self_name_prefers_a_real_subfolder_of_that_name() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("Inner"), "got: {}", out);
     assert!(!out.contains("Lisbon"), "got: {}", out);
@@ -3316,7 +3251,6 @@ fn unresolved_folder_embed_names_the_resolved_path_it_tried() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("moss-embed-missing"), "got: {}", out);
     assert!(out.contains("notes/Trips/Gone/"), "got: {}", out);
@@ -3359,7 +3293,6 @@ fn own_name_embed_in_a_non_index_note_excludes_its_host_page() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains("SiblingA") && out.contains("SiblingB"), "got: {}", out);
     assert!(!out.contains("HostNote"), "host page listed itself: {}", out);
@@ -3387,7 +3320,6 @@ fn children_listing_is_lazy_only_when_the_body_already_claimed_eager() {
             crate::i18n::Language::En,
             None,
             None,
-            true,
         );
         (marker, out)
     };
@@ -3424,7 +3356,6 @@ fn count_listing(style: &str, count: Option<moss_core::frontmatter_union::Childr
         crate::i18n::Language::En,
         None,
         None,
-        true,
     )
 }
 
@@ -3474,7 +3405,6 @@ fn a_body_embed_counts_in_its_host_page_s_children_count() {
         crate::i18n::Language::En,
         None,
         None,
-        true,
     );
     assert!(out.contains(">2 productions<"), "{out}");
     assert!(!out.contains("articles"), "{out}");

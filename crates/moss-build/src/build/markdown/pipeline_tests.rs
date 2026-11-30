@@ -4373,7 +4373,6 @@ fn resolved_body_in(
         Language::En,
         None,
         Some(lookup),
-        false,
     )
 }
 

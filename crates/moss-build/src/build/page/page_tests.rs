@@ -260,8 +260,7 @@ fn test_generate_children_empty() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
     assert_eq!(result, "");
 }
@@ -288,8 +287,7 @@ fn test_generate_children_list_no_group() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     assert!(result.contains("Article A"));
@@ -320,8 +318,7 @@ fn test_generate_children_summary_no_group() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     assert!(result.contains("Article A"));
@@ -367,8 +364,7 @@ fn test_generate_children_folders_before_articles() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     let folder_pos = result.find("Tutorials").expect("Should contain Tutorials");
@@ -408,8 +404,7 @@ fn test_generate_children_folder_sorted_by_latest_date() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     let pos_a = result.find("Folder A").unwrap();
@@ -472,8 +467,7 @@ fn test_generate_children_pre_sorted_card_style() {
         &std::collections::HashMap::new(),
         None,
         None,
-        Some(&weight_sort()),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&weight_sort()), &Default::default(), crate::build::inputs::now()
     );
 
     // Should use summary rendering — identified by `data-layout="list"`
@@ -527,8 +521,7 @@ fn test_generate_children_keeps_a_weight_order() {
         &std::collections::HashMap::new(),
         None,
         None,
-        Some(&weight_sort()),
-        true, &Default::default(), crate::build::inputs::now()
+        Some(&weight_sort()), &Default::default(), crate::build::inputs::now()
     );
 
     let pos_older = result
@@ -577,8 +570,7 @@ fn test_generate_children_summary_has_divider_between_folders_and_articles() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Should have a divider between folder and article sections
@@ -619,8 +611,7 @@ fn test_generate_children_summary_no_divider_when_only_articles() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
     assert!(
         !result.contains("moss-child-section-divider"),
@@ -658,8 +649,7 @@ fn test_year_group_triggered_by_multi_year() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Should contain moss-cards-minimal-year-group sections
@@ -713,8 +703,7 @@ fn test_no_year_group_for_single_year() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Should NOT contain moss-cards-minimal-year-group
@@ -752,8 +741,7 @@ fn test_year_group_with_summary_style() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Should contain moss-cards-minimal-year-group--summary sections for ALL year groups (2025 and 2016)
@@ -828,7 +816,7 @@ fn resolve_children_config_covers_the_two_by_two() {
         (vec![&bare_a, &rich], "summary", "rich anywhere -> cards worth showing at card size"),
         (vec![&rich_and_dated], "summary", "rich outranks dated"),
     ] {
-        let (style, group) = resolve_children_config(&docs, None, None, true);
+        let (style, group) = resolve_children_config(&docs, None, None);
         assert_eq!(style.value, expected, "{}", why);
         assert!(!style.is_explicit(), "auto-detected style is never explicit: {}", why);
         // "grid" is only reachable when nothing is dated, so it can never
@@ -849,7 +837,7 @@ fn test_resolve_children_config_mixed_date_presence_uses_list() {
     let doc2 = make_test_doc("Post B", "blog/b/index.html"); // no date
     let docs = vec![&doc1, &doc2];
 
-    let (style, _group) = resolve_children_config(&docs, None, None, true);
+    let (style, _group) = resolve_children_config(&docs, None, None);
     assert_eq!(
         style.value, "list",
         "Mixed presence: at least one dated child should still select 'list'. Got: {:?}",
@@ -877,8 +865,7 @@ fn test_generate_children_renders_frontmatter_description_as_safe_inline_html() 
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // A card is a reader-facing HTML surface: markdown renders as real markup
@@ -908,7 +895,7 @@ fn test_generate_children_renders_content_extracted_description_as_safe_inline_h
     let mut doc = make_test_doc("Article", "blog/article/index.html");
     doc.date = Some("2025-01-15".to_string());
     // No frontmatter description — will be extracted from content
-    doc.content = "This has **bold** and a [link](https://example.com) in it.".to_string();
+    doc.set_body("This has **bold** and a [link](https://example.com) in it.");
 
     let docs = vec![&doc];
     let project = make_project();
@@ -924,8 +911,7 @@ fn test_generate_children_renders_content_extracted_description_as_safe_inline_h
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Content-extracted descriptions get the same safe-HTML rendering as an
@@ -954,7 +940,7 @@ fn card_description_renders_markdown_and_never_nests_an_anchor_while_meta_stays_
     for style in ["summary", "grid"] {
         let html = generate_children(
             &docs, &docs, &project, style, "none", Language::En, false,
-            &std::collections::HashMap::new(), None, None, None, true, &Default::default(), crate::build::inputs::now()
+            &std::collections::HashMap::new(), None, None, None, &Default::default(), crate::build::inputs::now()
     );
         assert!(
             html.contains("<em>emph</em> <strong>bold</strong> <code>code</code> a link"),
@@ -1004,8 +990,7 @@ fn test_generate_children_grid_style_renders_collection_grid() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Should render as data-layout="grid", not data-layout="list"
@@ -1070,8 +1055,7 @@ fn test_generate_children_grid_leaf_description_renders_below_title() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Description renders as a paragraph below the title...
@@ -1119,8 +1103,7 @@ fn test_generate_children_grid_folder_shows_count_not_description() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
@@ -1158,8 +1141,7 @@ fn test_generate_children_grid_childless_folder_renders_description() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
@@ -1206,8 +1188,7 @@ fn test_generate_children_grid_sorts_date_descending() {
         &std::collections::HashMap::new(),
         None,
         None,
-        None,
-        true, &Default::default(), crate::build::inputs::now()
+        None, &Default::default(), crate::build::inputs::now()
     );
 
     // Find the positions of each title in the output — date-desc = Gamma, Beta, Alpha

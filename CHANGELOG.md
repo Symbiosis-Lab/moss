@@ -20,6 +20,7 @@ All notable changes to moss will be documented here.
 - Publishing to mosspub.com makes one request fewer: a publish with nothing new is a single request.
 - After a publish to mosspub.com, moss brings home only the records that changed: a one-page edit on a site with no new subscribers, form entries, comments or visits is two requests instead of six.
 - `moss doctor --surface` reports every classed div, even one on a single page, and exits 1 for it; it used to report a class only when three or more pages carried it. A script that runs it on a site with such a class now fails until the class is replaced with markdown. `--all` is still accepted and changes nothing.
+- A page with no `description:` or `byline:` shows the opening of its body on every card: a `[[page]]` alone in a `:::grid` cell, a grid listing and the folder embed, as list and summary listings already did.
 
 ### Fixed
 
@@ -31,6 +32,10 @@ All notable changes to moss will be documented here.
 - The warning about a site that keeps one language both as `index.fr.md` beside a page and in a `fr/` folder links to the page on sites in several languages at its current address.
 - A PDF embedded with a height (`![[report.pdf|Annual report|100%x100vh]]`) is drawn at that height. A height in `vh` was read as pixels, and a title written before the size made the size part of the title. A 3D model reads `Title|WxH` the same way.
 - A site on moss hosting names the address it is served at in its canonical and share links from the first publish after the hosting service moves it to another name, such as from mosspub.com to mosspub.page. That publish used to name the old address, and only the next one the new.
+- A link reaches a page whose file name starts or ends with spaces (`  Field Notes.md`), and the page keeps the address it had.
+- A card no longer shows a block reference's anchor (`^id`) as text at the end of its excerpt.
+- A page renamed twice between publishes keeps every older address forwarding to it. Before, an address from before the first rename forwarded to the name the page had after it, which no longer existed.
+- A theme that styles `hr` draws the divider for `---` alone; moss's three dots no longer show on top of a line the theme draws. A divider in the footer is the footer's hairline, as before.
 
 ## [0.15.30] - 2026-11-27
 

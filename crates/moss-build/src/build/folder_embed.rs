@@ -254,19 +254,12 @@ pub(crate) fn resolve_children_config(
     docs: &[&ParsedDocument],
     style_override: Option<&moss_core::Resolved<String>>,
     group_override: Option<&moss_core::Resolved<String>>,
-    math: bool,
 ) -> (moss_core::Resolved<String>, moss_core::Resolved<String>) {
-    moss_core::page::listing::listing_config(docs, style_override, group_override, |d| is_rich_child(d, math))
+    moss_core::page::listing::listing_config(docs, style_override, group_override, is_rich_child)
 }
 
-/// The excerpt a listing card shows for `d`, and whether `d` is rich.
-pub(crate) fn excerpt_and_rich(d: &ParsedDocument, math: bool) -> (Option<String>, bool) {
-    let text = crate::build::components::child_list::explicit_card_text(d);
-    moss_core::render::cards::listing::excerpt_and_rich(d.cover.is_some(), text.as_deref(), &d.content, math)
-}
-
-pub(crate) fn is_rich_child(d: &ParsedDocument, math: bool) -> bool {
-    excerpt_and_rich(d, math).1
+pub(crate) fn is_rich_child(d: &ParsedDocument) -> bool {
+    moss_core::render::cards::listing::is_rich(d.cover.is_some(), crate::build::components::child_list::card_text(d).as_deref())
 }
 
 
@@ -300,7 +293,6 @@ pub(crate) fn generate_children(
     typesetting: Option<&str>,
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
     sort: Option<&ResolvedSort>,
-    math: bool,
     rows: &ListingRowOptions<'_>,
     now: chrono::NaiveDateTime,
 ) -> String {
@@ -309,7 +301,7 @@ pub(crate) fn generate_children(
     let items: Vec<ChildItemProps> = folder_docs
         .iter()
         .map(|doc| {
-            let mut props = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures, &doc.content, math);
+            let mut props = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures);
             props.marquee = rows.marquee;
             props.count_setting = props.count_setting.take().or_else(|| rows.count.cloned());
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
@@ -438,11 +430,10 @@ pub(crate) fn expand_markers_in_documents(
     documents: &mut [ParsedDocument],
     project: &ProjectStructure,
     dir_overrides: &std::collections::HashMap<String, String>,
-    math: bool,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
 ) {
-    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, math, media_lookup, site_typesetting, None, None, crate::build::inputs::now())
+    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, None, None, crate::build::inputs::now())
 }
 
 /// Whether a folder-embed marker on the page asks for `motion:marquee`.
@@ -457,14 +448,13 @@ pub fn expand_markers_in_documents_with_place_maps(
     documents: &mut [ParsedDocument],
     project: &ProjectStructure,
     dir_overrides: &std::collections::HashMap<String, String>,
-    math: bool,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     calendar: Option<(&crate::build::feeds::calendar::CalendarPlan, &crate::build::site_url::SiteUrl)>,
     now: chrono::NaiveDateTime,
 ) {
-    hero_from::resolve_all(documents, project, dir_overrides, math, media_lookup, now);
+    hero_from::resolve_all(documents, project, dir_overrides, media_lookup, now);
     stream::absorb_listed_features(documents, project, now);
     let has_marker = |d: &ParsedDocument| [Some(d.html_content.as_str()), d.hero_html.as_deref()].into_iter().flatten().any(|h| h.contains(MARKER_FOLDER_LIST));
     if !documents.iter().any(|d| has_marker(d) || d.members_full.as_deref().is_some_and(has_marker)) {
@@ -472,7 +462,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     }
     for i in 0..documents.len() {
         if has_marker(&documents[i]) {
-            expand_document(documents, i, project, dir_overrides, math, media_lookup, site_typesetting, place_maps, calendar, now);
+            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, place_maps, calendar, now);
         }
         // The whole body of a members page takes the page's place for its
         // own expansion, so it lists what the page itself would.
@@ -480,7 +470,7 @@ pub fn expand_markers_in_documents_with_place_maps(
             if has_marker(&full) {
                 let public = std::mem::take(&mut documents[i]);
                 documents[i] = public.with_body_of(&full);
-                expand_document(documents, i, project, dir_overrides, math, media_lookup, site_typesetting, place_maps, calendar, now);
+                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, place_maps, calendar, now);
                 let expanded = std::mem::replace(&mut documents[i], public);
                 documents[i].members_full = Some(Box::new(expanded));
             } else {
@@ -497,7 +487,6 @@ fn expand_document(
     i: usize,
     project: &ProjectStructure,
     dir_overrides: &std::collections::HashMap<String, String>,
-    math: bool,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
@@ -533,7 +522,6 @@ fn expand_document(
             lang,
             typesetting.as_deref(),
             Some(media_lookup),
-            math,
             true,
             place_maps,
             &run,
@@ -586,14 +574,13 @@ pub(crate) fn resolve_markers(
     site_lang: crate::i18n::Language,
     typesetting: Option<&str>,
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
-    math: bool,
 ) -> String {
     // The page the markers sit on, or a stand-in at the source's address.
     let stand_in = || ParsedDocument { url_path: from_md_path.replace(".md", ".html"), lang: site_lang, ..Default::default() };
     let host = all_docs.iter().find(|d| d.source_path.as_deref() == Some(from_md_path)).map_or_else(|| ListingHost::of(&stand_in()), ListingHost::of);
     resolve_markers_with_place_maps(
         html, from_md_path, all_docs, project, dir_overrides, site_lang,
-        typesetting, media_lookup, math, None, &host, crate::build::inputs::now(),
+        typesetting, media_lookup, None, &host, crate::build::inputs::now(),
     )
 }
 
@@ -607,7 +594,6 @@ pub(crate) fn resolve_markers_with_place_maps(
     site_lang: crate::i18n::Language,
     typesetting: Option<&str>,
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
-    math: bool,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     host: &ListingHost,
     now: chrono::NaiveDateTime,
@@ -621,7 +607,6 @@ pub(crate) fn resolve_markers_with_place_maps(
         site_lang,
         typesetting,
         media_lookup,
-        math,
         false,
         place_maps,
         &EmbedRun::default(),
@@ -648,7 +633,6 @@ fn resolve_markers_impl(
     site_lang: crate::i18n::Language,
     typesetting: Option<&str>,
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
-    math: bool,
     is_embed: bool,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     run: &EmbedRun,
@@ -690,7 +674,6 @@ fn resolve_markers_impl(
                     site_lang,
                     typesetting,
                     media_lookup,
-                    math,
                     is_embed,
                     place_maps,
                     host,
@@ -1027,14 +1010,13 @@ fn order_listed<'a>(
     pages: &[&'a ParsedDocument],
     target_doc: Option<&ParsedDocument>,
     is_flatten: bool,
-    math: bool,
     now: chrono::NaiveDateTime,
 ) -> members::Ordered<'a> {
     let style = parsed.style.as_ref().filter(|style| style.as_str() != "map").map(|s| moss_core::Resolved::frontmatter(s.clone()));
     let group = parsed.group.as_ref().map(|g| moss_core::Resolved::frontmatter(g.clone()));
     let now = upcoming::minute(now);
     let ask = moss_core::page::listing::OrderAsk { flatten: is_flatten, sort: parsed.sort, style: style.as_ref(), group: group.as_ref(), limit: parsed.limit, when: parsed.when, now: &now };
-    members::order(pages, target_doc, &ask, math)
+    members::order(pages, target_doc, &ask)
 }
 
 /// Render a single resolved marker. `Err` carries the plain-text problem when
@@ -1052,7 +1034,6 @@ fn render_one(
     site_lang: crate::i18n::Language,
     typesetting: Option<&str>,
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
-    math: bool,
     is_embed: bool,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     host: &ListingHost,
@@ -1106,7 +1087,7 @@ fn render_one(
     }
 
     let members::Ordered { resolved, style: style_resolved, group: effective_group, pre_ordered, limited, truncated } =
-        order_listed(parsed, &folder_docs, target_doc, is_flatten, math, now);
+        order_listed(parsed, &folder_docs, target_doc, is_flatten, now);
     host.urls.borrow_mut().extend(limited.iter().map(|d| d.url_path.clone()));
     if style_resolved.value == "stream" {
         host.stream.set(true);
@@ -1151,7 +1132,6 @@ fn render_one(
             typesetting,
             media_lookup,
             Some(&resolved),
-            math,
             &rows,
             now,
         )

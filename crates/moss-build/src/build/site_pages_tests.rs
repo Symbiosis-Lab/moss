@@ -76,7 +76,7 @@ pub(crate) fn record(
         })
         .collect();
     let cards = docs.iter()
-        .map(|d| (d.url_path.clone(), (crate::build::folder_embed::is_rich_child(d, true), d.listing_cover().is_some())))
+        .map(|d| (d.url_path.clone(), (crate::build::folder_embed::is_rich_child(d), d.listing_cover().is_some())))
         .collect();
     let lines = docs.iter().filter_map(|d| Some((d.source_path.clone()?, (d.term_lines.clone(), d.place_names.clone())))).collect();
     let covers: HashMap<String, (Option<String>, bool)> = docs.iter()

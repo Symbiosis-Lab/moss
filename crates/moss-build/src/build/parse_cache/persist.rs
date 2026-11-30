@@ -16,7 +16,7 @@ use crate::build::types::ParsedDocument;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 5);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 6);
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -44,6 +44,7 @@ struct SavedDoc {
 struct Rest {
     logo: Option<String>,
     card_cover: Option<String>,
+    opening: Option<String>,
     cover_opted_out: bool,
     byline: Vec<String>,
     colophon: Vec<String>,
@@ -191,6 +192,7 @@ impl SavedDoc {
             logo,
             cover: _,
             card_cover,
+            opening,
             cover_opted_out,
             term_card,
             cover_type: _,
@@ -327,6 +329,7 @@ impl SavedDoc {
             rest: Rest {
                 logo: logo.clone(),
                 card_cover: card_cover.clone(),
+                opening: opening.clone(),
                 cover_opted_out: cover_opted_out.clone(),
                 byline: byline.clone(),
                 colophon: colophon.clone(),
@@ -398,6 +401,7 @@ impl SavedDoc {
         let Rest {
             logo,
             card_cover,
+            opening,
             cover_opted_out,
             byline,
             colophon,
@@ -463,6 +467,7 @@ impl SavedDoc {
         } = rest;
         doc.logo = logo;
         doc.card_cover = card_cover;
+        doc.opening = opening;
         doc.cover_opted_out = cover_opted_out;
         doc.byline = byline;
         doc.colophon = colophon;
@@ -585,6 +590,24 @@ mod tests {
         assert!(restored.term_card.is_none());
         assert!(restored.term_lines.is_empty());
         assert!(restored.section.is_none());
+    }
+
+    /// A cache from before cards kept the opening would read back without it,
+    /// and every card of an undescribed page would lose its text.
+    #[test]
+    fn a_cache_from_before_the_opening_was_kept_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = ParsedDocument { opening: Some("The opening.".into()), ..Default::default() };
+        let saved = |doc: &ParsedDocument| Saved {
+            generation: "g".into(),
+            inputs_fingerprint: String::new(),
+            entries: vec![("a.md".into(), SavedEntry { content_hash: String::new(), reads: Vec::new(), doc: SavedDoc::split(doc).unwrap(), problems: Vec::new() })],
+        };
+        crate::build::cache::MemoFile::new("parse-cache", 5).write(dir.path(), &saved(&doc));
+        assert!(read(dir.path(), "g").is_none(), "an old-format cache is a full pass");
+        FILE.write(dir.path(), &saved(&doc));
+        let kept = read(dir.path(), "g").expect("the current format is read");
+        assert_eq!(kept.entries["a.md"].doc.opening.as_deref(), Some("The opening."));
     }
 
     #[test]
