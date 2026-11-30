@@ -11,6 +11,7 @@ fn site(files: &[&str]) -> SiteInputs {
         lang: "en".into(),
         terms: Vec::new(),
         root_name: None,
+        now: String::new(),
     }
 }
 

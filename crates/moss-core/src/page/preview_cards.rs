@@ -2,10 +2,8 @@
 //! selection, card reader and renderers over the texts the host sent. A
 //! listed page's body is parsed only when its card asks for a picture.
 //!
-//! Not drawn yet, since moss-core has no pass for them: a cover's colour
-//! band, the listing-style wrapper, a row's language mark, the `more` link and
-//! `style: stream`. The preview has no clock, so every event reads as not yet
-//! ended.
+//! Not drawn yet: a cover's colour band and `style: stream`. A listing a
+//! plugin draws is the host's to add, since the preview runs no plugins.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -68,7 +66,7 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
         crate::resolve::fuzzy_path::percent_encode_path_segments(path.trim_start_matches('/'))
     }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
-    fn now(&self) -> &str { "" }
+    fn now(&self) -> &str { &self.site.now }
     fn term_card(&self, page: &PageFacts) -> Option<TermCardFacts> {
         let mut cards = self.term_cards.borrow_mut();
         let cards = cards.get_or_insert_with(|| {

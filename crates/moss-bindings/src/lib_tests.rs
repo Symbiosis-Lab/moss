@@ -451,3 +451,20 @@ fn preview_rows_in_the_site_s_own_language_carry_no_mark() {
     assert!(posts.contains(r#"href="posts/a/""#), "{posts}");
     assert!(!posts.contains("moss-lang-mark"), "{posts}");
 }
+
+#[test]
+fn preview_reads_an_event_that_ended_before_the_host_s_clock_as_earlier() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "events/index.md": "---\ntitle: Events\nchildren_group: upcoming\n---\n",
+        "events/concert.md": "---\ntitle: Concert\nstart: \"2026-05-05 10:00\"\n---\nMusic.\n",
+    });
+    let files = json!(["index.md", "events/index.md", "events/concert.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let events = |site: &Site| json_value(&site.preview("events/index.md", texts["events/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(events(&site).contains(r#"data-group="upcoming""#), "with no clock every event is still to come");
+    site.set_now("2026-06-01T09:00");
+    let html = events(&site);
+    assert!(html.contains(r#"data-group="earlier""#) && !html.contains(r#"data-group="upcoming""#), "{html}");
+}

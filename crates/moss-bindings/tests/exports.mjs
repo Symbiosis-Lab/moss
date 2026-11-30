@@ -21,6 +21,9 @@ const tests = {
       assert.equal(json(site.preview('a.md', text, '/')).title, 'Example');
       site.setTexts('{"s/index.md":"---\\nseries: true\\n---\\n","s/a.md":"# A","s/b.md":"# B"}', 'site');
       assert.ok(json(site.preview('s/b.md', '# B', '/')).html.includes('moss-series-nav'));
+      site.setTexts('{"e/index.md":"---\\nchildren_group: upcoming\\n---\\n","e/a.md":"---\\nstart: 2026-05-05\\n---\\n"}', 'site');
+      site.setNow('2026-06-01T09:00');
+      assert.ok(json(site.preview('e/index.md', '---\nchildren_group: upcoming\n---\n', '/')).html.includes('data-group="earlier"'));
     } finally {
       site.free();
     }

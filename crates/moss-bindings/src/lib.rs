@@ -42,6 +42,12 @@ impl Site {
         Ok(())
     }
 
+    /// The host's clock, `YYYY-MM-DDTHH:MM`, which a listing reads to tell an
+    /// event that has ended from one to come. Set it before each `preview`.
+    pub fn set_now(&mut self, minute: &str) {
+        self.inputs.now = minute.to_string();
+    }
+
     /// The effective schema used by this site's checks.
     pub fn schema_json(&self) -> String {
         serde_json::to_string(&self.inputs.schema).expect("schema is JSON-compatible")

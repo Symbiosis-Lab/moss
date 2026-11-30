@@ -37,6 +37,11 @@ impl MossSite {
         self.0.set_texts(texts_json, root_name).map_err(|e| JsValue::from_str(&e))
     }
 
+    #[wasm_bindgen(js_name = setNow)]
+    pub fn set_now(&mut self, minute: &str) {
+        self.0.set_now(minute)
+    }
+
     pub fn stylesheet(&self) -> String {
         self.0.stylesheet().to_owned()
     }

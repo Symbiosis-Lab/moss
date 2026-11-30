@@ -108,7 +108,7 @@ impl SiteBundle {
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))
         }));
-        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, root_name: None }
+        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, root_name: None, now: String::new() }
     }
 }
 
@@ -128,6 +128,9 @@ pub struct SiteInputs {
     pub terms: Vec<crate::terms::kinds::TermKind>,
     /// The site folder's name, for its home page's title.
     pub root_name: Option<String>,
+    /// The host's clock as `YYYY-MM-DDTHH:MM`, which decides whether an event
+    /// has ended; empty reads every event as not yet ended.
+    pub now: String,
 }
 
 /// Check frontmatter, moss syntax and page links. Lines count from the file's start.
