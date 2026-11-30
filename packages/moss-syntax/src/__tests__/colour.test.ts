@@ -36,6 +36,12 @@ describe('parseColour', () => {
     expect(parseColour(text)).toBeNull();
   });
 
+  test('an unclosed function with a long run of spaces is refused in linear time', () => {
+    const started = performance.now();
+    expect(parseColour(`rgb(${' '.repeat(100_000)}x`)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test('an oklch colour outside sRGB says so', () => {
     expect(inSrgbGamut(parseColour('oklch(70% 0.4 150)')!.rgb)).toBe(false);
     expect(inSrgbGamut(parseColour('oklch(70% 0.1 150)')!.rgb)).toBe(true);

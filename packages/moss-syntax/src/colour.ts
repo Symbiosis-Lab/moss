@@ -57,7 +57,7 @@ const NAMED: ReadonlyMap<string, string> = new Map(
   NAMED_TABLE.trim().split(/\s+/).map((pair) => pair.split(':') as [string, string]),
 );
 
-const FUNCTIONS = /^(rgba?|hsla?|oklch)\(\s*([^()]*)\)$/i;
+const FUNCTIONS = /^(rgba?|hsla?|oklch)\(([^()]*)\)$/i;
 
 /** Every function name `parseColour` reads, lower-case. */
 export const COLOUR_FUNCTIONS: ReadonlySet<string> = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'oklch']);
