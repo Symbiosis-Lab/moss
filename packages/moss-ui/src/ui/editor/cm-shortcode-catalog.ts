@@ -511,11 +511,11 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
       startCompletion(view);
     },
   },
-  snippetBlock('part', 'insert.part_of_page', '![[${1:Page}#${2:Heading}]]'),
-  snippetBlock('folderpages', 'insert.folder_pages', '![[${1:Folder}/]]'),
+  snippetBlock('part', 'slash.part.label', '![[${1:Page}#${2:Heading}]]'),
+  snippetBlock('folderpages', 'slash.folderpages.label', '![[${1:Folder}/]]'),
   // Offered only on a folder's own page (MENU_META.ownpages.within): the page's own folder.
-  snippetBlock('ownpages', 'insert.folder_pages', '![[./]]'),
-  snippetBlock('latest', 'insert.latest', '![[${1:News}/|limit:3]]'),
+  snippetBlock('ownpages', 'slash.folderpages.label', '![[./]]'),
+  snippetBlock('latest', 'slash.latest.label', '![[${1:News}/|limit:3]]'),
   {
     // Offered only inside a `:::grid` (MENU_META.cell.within): a new cell is a `+++` line.
     kind: 'block', name: 'cell', labelKey: 'slash.cell.label',

@@ -1737,18 +1737,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   overscroll-behavior: contain;
   scrollbar-width: thin; /* subtle scrollbar, matching .omenu */
 }
-.cm-slash-menu-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 6px 10px 4px;
-  font-size: 11px; color: var(--moss-color-text-secondary);
-}
-/* The tooltip's key chip (data-tooltip-kbd, tooltip.css), drawn for a light surface. */
-.cm-slash-menu-key {
-  padding: 0 4px;
-  border-radius: var(--moss-radius-sm);
-  border: 1px solid var(--moss-border-medium);
-  font-family: inherit; font-size: 10px; font-weight: 500; line-height: 1.5;
-}
 .cm-slash-menu-group {
   padding: 8px 10px 2px;
   font-size: 11px; color: var(--moss-color-muted);

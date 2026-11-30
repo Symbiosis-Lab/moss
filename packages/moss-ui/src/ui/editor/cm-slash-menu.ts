@@ -1,8 +1,8 @@
 /**
  * The insert menu for shortcode and block command insertion.
- * '/' at line start OR after whitespace opens a floating menu, and so does the
- * margin `+` (cm/insert-plus.ts), which types that '/' for the person;
- * selecting inserts the appropriate syntax.
+ * The margin `+` (cm/insert-plus.ts) and the insert shortcut open a floating
+ * menu on a provisional '/query' line; selecting inserts the appropriate syntax.
+ * Typing '/' does not open it.
  *
  * Architecture notes:
  * - coordsAtPos() MUST NOT be called inside ViewPlugin.update() — throws
@@ -22,6 +22,7 @@ import {
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
+import { INSERT_KEY } from "../utils/kbd-label";
 
 export type SlashContext = { query: string; from: number } | null;
 
@@ -314,15 +315,6 @@ class SlashMenuPlugin {
     }
 
     this.dom.innerHTML = '';
-    const head = document.createElement('div');
-    head.className = 'cm-slash-menu-head';
-    const title = document.createElement('span');
-    title.textContent = t('insert.title');
-    const key = document.createElement('kbd');
-    key.className = 'cm-slash-menu-key';
-    key.textContent = '/';
-    head.append(title, key);
-    this.dom.appendChild(head);
     let i = 0;
     for (const row of rows) {
       if ('group' in row) {
@@ -365,31 +357,27 @@ class SlashMenuPlugin {
 
 // ── Input handler ───────────────────────────────────────────────────────
 
-/** Type the '/' at `from` and open the menu on it: the one way in for the key and the margin `+`. */
-export function openSlashMenu(view: EditorView, from: number, to = from): void {
+/** Type the '/' at `from` (after `lead`) and open the menu on it: the one way in for the margin `+` and the insert shortcut. */
+export function openSlashMenu(view: EditorView, from: number, to = from, lead = ''): void {
+  const trigger = from + lead.length;
   view.dispatch({
-    changes: { from, to, insert: '/' },
+    changes: { from, to, insert: lead + '/' },
     // Place the caret AFTER the inserted "/". Without an explicit selection,
     // CM6 maps the cursor to BEFORE the insertion (default association -1), so
     // the ViewPlugin computes cursorInLine=0, parseSlashContext returns null,
     // and the menu is closed (as "cursor left the slash") before it can render.
-    selection: { anchor: from + 1 },
-    effects: setSlashMenu.of({ active: true, query: '', triggerFrom: from, selectedIndex: 0 }),
+    selection: { anchor: trigger + 1 },
+    effects: setSlashMenu.of({ active: true, query: '', triggerFrom: trigger, selectedIndex: 0 }),
     userEvent: 'input.type',
   });
 }
 
-function slashInputHandler(): Extension {
-  return EditorView.inputHandler.of((view, from, to, text) => {
-    if (text !== '/') return false;
-    const line = view.state.doc.lineAt(from);
-    // Fire when "/" is at line start OR immediately after whitespace.
-    // Blocks "http://", "path/to", and mid-word slashes.
-    const prevCh = from > line.from ? view.state.doc.sliceString(from - 1, from) : '';
-    if (from !== line.from && !/\s/.test(prevCh)) return false;
-    openSlashMenu(view, from, to);
-    return true;
-  });
+/** The insert shortcut: opens the menu on the caret's line when it is empty, else on a new line below; closes it when open. */
+export function toggleInsertMenu(view: EditorView): boolean {
+  if (view.state.field(slashMenuField).active) { removeTriggerAndClose(view); return true; }
+  const line = view.state.doc.lineAt(view.state.selection.main.head);
+  openSlashMenu(view, line.to, line.to, line.text.trim() === '' ? '' : '\n');
+  return true;
 }
 
 // ── Keyboard handler ────────────────────────────────────────────────────
@@ -411,6 +399,7 @@ function slashKeyHandler(): Extension {
     return state;
   };
   return keymap.of([
+    { key: INSERT_KEY, run: toggleInsertMenu },
     {
       key: 'ArrowDown',
       run: (view) => {
@@ -477,7 +466,6 @@ function slashBlurHandler(): Extension {
 export function slashMenuExtension(): Extension {
   return [
     slashMenuField,
-    slashInputHandler(),
     // Prec.highest so ArrowUp/Down/Enter/Escape reach the menu BEFORE CM6's
     // default keymap (registered earlier in the editor's extension array via
     // minimalSetup), which would otherwise move the cursor and dismiss the menu.

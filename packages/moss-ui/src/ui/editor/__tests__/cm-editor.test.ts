@@ -101,7 +101,7 @@ describe('CmEditor', () => {
       getFromFile: () => 'note.md',
     });
     const ghost = container.querySelector('.cm-placeholder');
-    expect(ghost?.textContent).toBe('Write, or type / for blocks');
+    expect(ghost?.textContent).toBe('Write');
 
     editor.getView().dispatch({ changes: { from: 0, insert: 'x' } });
     expect(container.querySelector('.cm-placeholder')).toBeNull();

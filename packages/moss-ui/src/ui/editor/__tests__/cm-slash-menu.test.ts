@@ -294,6 +294,8 @@ import { MARKDOWN_EXTENSIONS } from '../cm/source-extensions';
 import { markdown } from '@codemirror/lang-markdown';
 import { startCompletion } from '@codemirror/autocomplete';
 import { vi } from 'vitest';
+import { runScopeHandlers } from '@codemirror/view';
+import { INSERT_KEY } from '../../utils/kbd-label';
 
 vi.mock('@codemirror/autocomplete', async (orig) => ({
   ...(await orig<typeof import('@codemirror/autocomplete')>()),
@@ -359,7 +361,7 @@ describe('menuRows', () => {
   });
 });
 
-describe('one menu behind / and +', () => {
+describe('one menu behind + and the insert shortcut', () => {
   function mountMenu(doc: string, hooks?: { pickMedia: (k: string) => Promise<string[] | null>; destinationFor?: (t: string) => Promise<string | null>; afterMediaInsert?: () => void }) {
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -378,21 +380,53 @@ describe('one menu behind / and +', () => {
   }
   const rowNames = () => [...document.querySelectorAll('.cm-slash-menu-item')].map((e) => (e as HTMLElement).dataset.name);
 
-  test('pressing the + opens the same menu as typing the slash', async () => {
-    const typed = mountMenu('');
-    openSlashMenu(typed.view, 0);
-    await Promise.resolve();
-    const fromKey = rowNames();
-    typed.cleanup();
+  const modJ = { ctrlKey: true, metaKey: false };
 
+  test('pressing the + opens the menu, with no header row', async () => {
     const { view, cleanup } = mountMenu('');
     view.contentDOM.querySelector('.cm-plus')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     await Promise.resolve();
     expect(view.state.doc.toString()).toBe('/');
-    expect(rowNames()).toEqual(fromKey);
     expect(rowNames().length).toBeGreaterThan(6);
-    expect(document.querySelector('.cm-slash-menu-key')?.textContent).toBe('/');
+    expect(document.querySelector('.cm-slash-menu-head, .cm-slash-menu-key')).toBeNull();
     expect(view.contentDOM.querySelector('.cm-plus--open')).not.toBeNull();
+    cleanup();
+  });
+
+  test('typing a slash opens nothing', async () => {
+    const { view, cleanup } = mountMenu('');
+    const handled = view.state.facet(SlashEditorView.inputHandler).some((h) => h(view, 0, 0, '/', () => view.state.update({})));
+    await Promise.resolve();
+    expect(handled).toBe(false);
+    expect(view.state.field(slashMenuField).active).toBe(false);
+    expect(document.querySelector('.cm-slash-menu')).toBeNull();
+    cleanup();
+  });
+
+  test('the insert shortcut opens the same menu on an empty line and closes it again', async () => {
+    const { view, cleanup } = mountMenu('');
+    const byPlus = mountMenu('');
+    byPlus.view.contentDOM.querySelector('.cm-plus')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    const fromPlus = rowNames();
+    byPlus.cleanup();
+    expect(INSERT_KEY).toBe('Mod-j');
+    expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor')).toBe(true);
+    await Promise.resolve();
+    expect(view.state.doc.toString()).toBe('/');
+    expect(rowNames()).toEqual(fromPlus);
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
+    expect(view.state.doc.toString()).toBe('');
+    expect(view.state.field(slashMenuField).active).toBe(false);
+    cleanup();
+  });
+
+  test('the insert shortcut on a text line opens the menu on a new line below', async () => {
+    const { view, cleanup } = mountMenu('hello');
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
+    await Promise.resolve();
+    expect(view.state.doc.toString()).toBe('hello\n/');
+    expect(view.state.field(slashMenuField).active).toBe(true);
     cleanup();
   });
 
