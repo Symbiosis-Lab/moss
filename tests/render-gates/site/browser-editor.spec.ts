@@ -146,6 +146,7 @@ const STYLES_THEME = [':root {',
   '  --ledger-room: var(--moss-space-sm);',
   '}',
   'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
+  'body { background-color: #f3e7d3; }',
   'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
 // A theme with one colour token, redefined for the dark theme, a length token,
 // a zero, a keyword and a token on a spacing scale's step, at known lines; and a page whose elements use them each
@@ -249,7 +250,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   if (testInfo.title === COLOUR_GATE) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
-    writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), ':root {\n  --ink: #f08;\n}\n');
   }
   if (testInfo.titlePath.includes(POINT)) {
     writeFileSync(join(site, 'point.md'), POINT_PAGE);
@@ -524,13 +525,13 @@ test(COLOUR_GATE, async ({ page }) => {
     input.dispatchEvent(new Event('change'));
   });
   await expect.poll(() => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8'), { timeout: 15_000 })
-    .toBe('a {\n  color: #a1b2c3;\n}\n');
+    .toBe(':root {\n  --ink: #a1b2c3;\n}\n');
 });
 
 for (const width of [420, 1280]) {
   test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
     // The editor opens beside the preview only at a desktop width; the width is set once it is open.
-    const { editor } = await openEditor(page);
+    const { editor, preview } = await openEditor(page);
     await page.setViewportSize({ width, height: 900 });
     await openThemeCss(editor, '--ledger-ink');
     const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
@@ -619,7 +620,19 @@ for (const width of [420, 1280]) {
     await page.keyboard.press('ControlOrMeta+k');
     await expect(room).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour.replace('  --ledger-room: var(--moss-space-sm);', '  --ledger-room: var(--moss-space-md);'));
+    const afterRoom = afterColour.replace('  --ledger-room: var(--moss-space-sm);', '  --ledger-room: var(--moss-space-md);');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterRoom);
+
+    // A colour on a rule line: its swatch opens the site's palette, not the picker, and the accent writes var() and restyles the page.
+    const background = () => preview.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(await background()).toBe('rgb(243, 231, 211)');
+    await editor.locator('.cm-line:has-text("body { background-color")').locator('.cm-moss-swatch').click();
+    await expect(widget).toHaveAttribute('data-kind', 'palette');
+    await expect(editor.locator('input.cm-moss-colour-input')).toHaveCount(0);
+    await widget.getByRole('button', { name: '--moss-color-accent', exact: true }).click();
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterRoom.replace('background-color: #f3e7d3;', 'background-color: var(--moss-color-accent);'));
+    await expect.poll(background, { timeout: 15_000 }).toBe('rgb(45, 90, 45)');
+    await expect(widget.getByRole('button', { name: '--moss-color-accent', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 }
 
