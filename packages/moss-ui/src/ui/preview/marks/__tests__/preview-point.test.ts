@@ -82,7 +82,7 @@ describe('the drawn label', () => {
   test('a heading gets a second part that opens the theme at its token', async () => {
     emit.mockClear();
     const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'h1' }, rect, style: { selector: 'h1', token: '--moss-color-text' } });
-    expect(label.firstChild?.textContent).toBe('Heading · index.md:4');
+    expect(label.querySelector('.moss-point-label-name')?.textContent).toBe('Heading · index.md:4');
     const second = label.querySelector('button') as HTMLButtonElement;
     expect(second.textContent).toBe('Style · --moss-color-text');
     second.click();

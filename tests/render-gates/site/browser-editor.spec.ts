@@ -129,6 +129,7 @@ const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick fro
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
 const POINT = 'pointing at the page';
+const POINT_THEME = ':root {\n  --moss-color-text: #222;\n}\nh2 {\n  color: var(--moss-color-text);\n}\n';
 
 const STYLES_GATE = 'a widget under a theme token line edits only that value';
 // Invented tokens of every kind: a colour, two faces and a token naming one, a spacing scale and a token on one of its steps, and a value with no choices.
@@ -250,7 +251,11 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
   }
-  if (testInfo.titlePath.includes(POINT)) writeFileSync(join(site, 'point.md'), POINT_PAGE);
+  if (testInfo.titlePath.includes(POINT)) {
+    writeFileSync(join(site, 'point.md'), POINT_PAGE);
+    mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), POINT_THEME);
+  }
   if (testInfo.title.startsWith(STYLES_GATE)) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), STYLES_THEME);
@@ -1524,7 +1529,9 @@ test.describe(POINT, () => {
   /** The classes pointing puts on the page's `<html>`, which must all go when it ends. */
   const pageMarks = (preview: Frame) => preview.evaluate(() => Array.from(document.documentElement.classList).filter((c) => c.startsWith('moss-point')).join(' '));
   const OUTSET = 4;
-  const label = (shell: Frame) => shell.locator('.moss-point-label');
+  /** The label's first part: what the thing is and its line. */
+  const label = (shell: Frame) => shell.locator('.moss-point-label-name');
+  const origin = (shell: Frame) => shell.locator('.moss-point-label-origin');
   const outline = (shell: Frame) => shell.locator('.moss-point-outline');
 
   async function onPoint(page: Page, width: number) {
@@ -1641,6 +1648,46 @@ test.describe(POINT, () => {
     });
   }
 
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`in ${scheme}: the label's second part opens the token's line, or the page's row in the file tree`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const { shell, editor, preview } = await onPoint(page, 1280);
+      const shot = async (name: string) => {
+        if (process.env.POINT_SHOTS) await page.screenshot({ path: join(process.env.POINT_SHOTS, `${testInfo.project.name}-${scheme}-${name}.png`) });
+      };
+      /** Pick what the pointer is over, which pins its label where the pointer can reach it. */
+      const pick = async () => { await page.mouse.down(); await page.mouse.up(); };
+      /** Cross from the element to the label's second part, with Alt still down. */
+      const crossToOrigin = async () => {
+        const at = (await origin(shell).boundingBox())!;
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height + 2, { steps: 4 });
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      };
+
+      await page.keyboard.down('Alt');
+      await moveTo(page, preview, 'h2');
+      await expect(origin(shell)).toHaveText('Style · --moss-color-text');
+      await shot('heading');
+      await pick();
+      await crossToOrigin();
+      await origin(shell).click();
+      await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('  --moss-color-text: #222;');
+      await page.keyboard.up('Alt');
+
+      await page.keyboard.down('Alt');
+      await moveTo(page, preview, 'nav a[data-source-file="about.md"]');
+      await expect(origin(shell)).toHaveText('In the file tree');
+      await shot('nav');
+      await pick();
+      await crossToOrigin();
+      await expect(label(shell)).toHaveText('Nav item · about.md');
+      await origin(shell).click();
+      await page.keyboard.up('Alt');
+      await expect.poll(() => editor.evaluate(() =>
+        [...document.querySelectorAll('.seg.bc, [aria-selected="true"]')].map((e) => e.getAttribute('data-path') ?? e.textContent ?? '')), { timeout: 15_000 }).toContain('about.md');
+    });
+  }
+
   test('a nav link is named by the file it comes from', async ({ page }) => {
     const { shell, preview } = await onPoint(page, 1280);
     await page.keyboard.down('Alt');
@@ -1695,11 +1742,10 @@ test.describe(REACH, () => {
       return location.pathname === '/reach/' && document.querySelector('blockquote') !== null;
     }).catch(() => false);
     await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
-    await frames.shell.evaluate(() => localStorage.setItem('moss-editor-show-internal', 'true'));
     // A build landing as the page settles can close the menu under the click: open it again until the stylesheet is in the editor.
     await expect(async () => {
       await frames.preview.locator('h2').first().click({ button: 'right', position: { x: 6, y: 6 } });
-      await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Style h2' }).first().click({ timeout: 5_000 });
+      await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Text colour' }).first().click({ timeout: 5_000 });
       await expect(frames.editor.locator('.cm-content')).toContainText('--fixture-gap', { timeout: 5_000 });
     }).toPass({ timeout: 45_000 });
     return frames;

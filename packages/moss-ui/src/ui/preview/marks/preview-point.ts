@@ -135,7 +135,10 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   function drawLabel(root: HTMLElement, around: HTMLElement, text: string, origin: PreviewSourceTarget | null): HTMLElement {
     const label = document.createElement('div');
     label.className = 'moss-point-label';
-    label.append(text);
+    const name = document.createElement('span');
+    name.className = 'moss-point-label-name';
+    name.textContent = text;
+    label.append(name);
     if (origin) {
       const second = document.createElement('button');
       second.type = 'button';
