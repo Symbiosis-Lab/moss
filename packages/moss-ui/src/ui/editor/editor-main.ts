@@ -561,6 +561,7 @@ let saveQueued = false;
 // the real write result, not a post-hoc `saveState` sample.
 let lastWriteOk: boolean | null = null;
 let schema: ContentSchema | null = null;
+let tokenTable: Record<string, { name: string; value: string }[]> = {};
 const unlistenFns: Unlisten[] = [];
 const findController = new CmFindController();
 
@@ -871,7 +872,7 @@ async function init(): Promise<void> {
     console.error('Failed to bootstrap editor:', boot.error);
     return;
   }
-  schema = boot.data.schema; applyCaptionOwnerClass(!boot.data.project_path); // owns-caption seed for document mode — see applyCaptionOwnerClass's own doc
+  tokenTable = boot.data.tokens; schema = boot.data.schema; applyCaptionOwnerClass(!boot.data.project_path); // owns-caption seed for document mode — see applyCaptionOwnerClass's own doc
   // App-level toasts land here when this panel is what the user sees.
   if (uiHost.toasts) void mountToasts({ label: 'action-panel', listen: uiHost.engine.on, ...uiHost.toasts }).then((fns) => unlistenFns.push(...fns)).catch(() => {});
 
@@ -2782,6 +2783,7 @@ async function loadFileBody(
     // (cm-reference-resolver, driven by editorResolveReferences). No separate
     // link-resolution RPC is wired from here.
     getFromFile: () => currentFilePath() ?? filePath,
+    tokenTable,
     // The reference card's link/image providers: a page-link
     // card's backend call and an image card's Replace… picker both need the
     // project root, the same accessor shape the insert bar's media picker

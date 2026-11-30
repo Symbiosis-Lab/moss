@@ -701,7 +701,11 @@ root_name: string | null;
  * nothing about that folder is a site — and emitting `project_path` for it
  * would be a lie the preview and deploy paths would act on.
  */
-editor_root: string | null }
+editor_root: string | null; 
+/**
+ * The build's token table by group, as `moss describe` lists it: what a theme's token widget offers for a token the file does not declare.
+ */
+tokens: { [key in string]: TokenEntry[] } }
 
 /**
  * The wire shape every host's editor reads: [`Diagnostic`] with an
@@ -3136,6 +3140,33 @@ progress?: number | null;
  * clear. False (the default) for a background result.
  */
 user_initiated?: boolean }
+
+/**
+ * A single design token entry. Serialized as `moss describe` lists it and as the editor's boot payload carries it.
+ */
+export type TokenEntry = { 
+/**
+ * CSS variable name without leading `--` (e.g. `moss-color-accent`).
+ */
+name: string; 
+/**
+ * CSS value as a string (e.g. `#2d5a2d`, `1.125rem`, `var(--moss-content-width)`).
+ * When `$value` is an object with `"light"` and `"dark"` keys, this holds the light value.
+ */
+value: string; 
+/**
+ * Dark-mode CSS value. `None` when `$value` is a plain string (light-only token).
+ * `Some(...)` when `$value` is `{ "light": "...", "dark": "..." }`.
+ */
+dark_value?: string | null; 
+/**
+ * Optional W3C `$type` hint (color, dimension, fontFamily, number).
+ */
+type?: string | null; 
+/**
+ * Optional human-readable description.
+ */
+description?: string | null }
 
 /**
  * One other language's place for a page's version.

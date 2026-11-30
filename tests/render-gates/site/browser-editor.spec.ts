@@ -142,6 +142,7 @@ const STYLES_THEME = [':root {',
   '  --ledger-space-3: 1rem;',
   '  --ledger-gap: var(--ledger-space-2);',
   '  --ledger-ease: cubic-bezier(0.2, 0, 0, 1);',
+  '  --ledger-room: var(--moss-space-sm);',
   '}',
   'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
   'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
@@ -604,6 +605,16 @@ for (const width of [420, 1280]) {
     // A value with nothing to choose from: a plain field holding it.
     await onLine('--ledger-ease', 'value');
     await expect(widget.getByRole('textbox', { name: 'Value of --ledger-ease' })).toHaveValue('cubic-bezier(0.2, 0, 0, 1)');
+
+    // The build's own spacing scale, which the theme does not declare: steps in the build's order, one written line.
+    await onLine('--ledger-room', 'steps');
+    const room = widget.getByRole('slider', { name: 'Step for --ledger-room' });
+    await expect(widget.locator('.cm-moss-token-ticks span')).toHaveText(['xs', 'sm', 'md', 'lg', 'xl', '2xl']);
+    await expect(room).toHaveAttribute('aria-valuetext', 'sm · 1rem');
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(room).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour.replace('  --ledger-room: var(--moss-space-sm);', '  --ledger-room: var(--moss-space-md);'));
   });
 }
 

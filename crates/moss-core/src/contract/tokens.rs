@@ -12,8 +12,9 @@
 
 const TOKENS_JSON: &str = include_str!("tokens.json");
 
-/// A single design token entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A single design token entry. Serialized as `moss describe` lists it and as the editor's boot payload carries it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct TokenEntry {
     /// CSS variable name without leading `--` (e.g. `moss-color-accent`).
     pub name: String,
@@ -22,10 +23,13 @@ pub struct TokenEntry {
     pub value: String,
     /// Dark-mode CSS value. `None` when `$value` is a plain string (light-only token).
     /// `Some(...)` when `$value` is `{ "light": "...", "dark": "..." }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dark_value: Option<String>,
     /// Optional W3C `$type` hint (color, dimension, fontFamily, number).
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     pub type_hint: Option<String>,
     /// Optional human-readable description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 

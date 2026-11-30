@@ -23,7 +23,7 @@ import { Facet, RangeSetBuilder, type EditorState, type Extension, type Transact
 import { syntaxTree } from '@codemirror/language';
 import { COLOUR_FUNCTIONS, contrastRatio, formatColour, isNamedColour, parseColour, toHex, type ParsedColour } from '../colour.js';
 import { followVar, varName } from '../style-tokens.js';
-import { definitions, escapable, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenScrub, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
+import { definitions, escapable, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenScrub, type TokenWidgetHost, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
 
 export interface StyleAidStrings extends TokenWidgetStrings {
   /** Label of a swatch that opens the picker. */
@@ -57,6 +57,8 @@ export interface StyleAidOptions {
   /** A token line's value as a gesture moves it (the picker, the step slider), and the value the aid writes there. */
   onScrub?: (view: EditorView, scrub: TokenScrub) => void;
   strings?: Partial<StyleAidStrings>;
+  /** The build's token table: its spacing scale is offered as steps for a token the file declares none of. */
+  tokenTable?: TokenWidgetHost['tokenTable'];
 }
 
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
@@ -443,6 +445,7 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
     write,
     scrub,
     strings,
+    tokenTable: options.tokenTable,
   });
 
   const openAtCaret = (view: EditorView): boolean => {

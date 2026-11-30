@@ -84,6 +84,8 @@ pub struct EditorBootstrap {
     /// nothing about that folder is a site — and emitting `project_path` for it
     /// would be a lie the preview and deploy paths would act on.
     pub editor_root: Option<String>,
+    /// The build's token table by group, as `moss describe` lists it: what a theme's token widget offers for a token the file does not declare.
+    pub tokens: std::collections::BTreeMap<String, Vec<moss_core::contract::tokens::TokenEntry>>,
 }
 
 // ── Reading a source file (the pending-read seam) ─────────────────────────────
@@ -228,6 +230,7 @@ pub fn assemble_bootstrap(
         initial_file,
         root_name,
         editor_root,
+        tokens: moss_core::contract::describe::token_table(&moss_core::contract::tokens::load_tokens().unwrap_or_else(|e| panic!("tokens.json must parse: {e}"))),
     }
 }
 
@@ -375,6 +378,13 @@ fn rewrite(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bootstrap_carries_the_spacing_group_of_the_token_table() {
+        let tokens = assemble_bootstrap(None, None, moss_core::schema::builtin_schema(), None).tokens;
+        let spacing: Vec<_> = tokens["spacing"].iter().map(|t| (t.name.as_str(), t.value.as_str())).collect();
+        assert!(spacing.contains(&("moss-space-md", "1.5rem")) && spacing.len() == 6, "{spacing:?}");
+    }
 
     /// Create a temp directory inside `target/test-tmp/` (project convention).
     /// Never uses `/tmp` or `$HOME` — see MEMORY.md "Test temp folders" rule.

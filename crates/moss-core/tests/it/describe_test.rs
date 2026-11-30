@@ -88,7 +88,7 @@ fn describe_token_json_includes_dark_value() {
     let payload = DescribePayload::new(&tokens);
     let bg = payload.tokens.get("color").unwrap().iter()
         .find(|t| t.name == "moss-color-bg").unwrap();
-    assert_eq!(bg.dark_value, Some("#1c1914"));
+    assert_eq!(bg.dark_value.as_deref(), Some("#1c1914"));
 
     // Light-only token must omit dark_value entirely at the JSON layer
     // (skip_serializing_if = "Option::is_none" must produce no key, not null).

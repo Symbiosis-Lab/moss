@@ -10,17 +10,17 @@ use std::collections::BTreeMap;
 use crate::ast::shortcode::ShortcodeKind;
 use crate::contract::components::{COMPONENTS, Status};
 use crate::contract::frontmatter::{FrontmatterFieldJson, frontmatter_fields};
-use crate::contract::tokens::Tokens;
+use crate::contract::tokens::{TokenEntry, Tokens};
 
 pub const DESCRIBE_SCHEMA_VERSION: u32 = 6;
 pub const MOSS_HTML_VERSION: u32 = 1;
 
 #[derive(Serialize)]
-pub struct DescribePayload<'a> {
+pub struct DescribePayload {
     pub describe_schema_version: u32,
     pub moss_html_version: u32,
     pub moss_binary_version: &'static str,
-    pub tokens: BTreeMap<&'a str, Vec<TokenJson<'a>>>,
+    pub tokens: BTreeMap<String, Vec<TokenEntry>>,
     pub components: Vec<ComponentJson>,
     /// Escape-hatch custom properties: the `var(--moss-*, fallback)` hooks
     /// moss's stylesheets read but never declare. Schema v6 added this — the
@@ -181,16 +181,9 @@ pub fn shortcodes() -> Vec<ShortcodeJson> {
         .collect()
 }
 
-#[derive(Serialize)]
-pub struct TokenJson<'a> {
-    pub name: &'a str,
-    pub value: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dark_value: Option<&'a str>,
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    pub type_hint: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<&'a str>,
+/// The token table by group, as `moss describe` lists it.
+pub fn token_table(tokens: &Tokens) -> BTreeMap<String, Vec<TokenEntry>> {
+    tokens.groups.iter().map(|g| (g.name.clone(), g.entries.clone())).collect()
 }
 
 #[derive(Serialize)]
@@ -304,23 +297,9 @@ fn retired_rows() -> Vec<RetiredJson> {
         .collect()
 }
 
-impl<'a> DescribePayload<'a> {
-    pub fn new(tokens: &'a Tokens) -> Self {
-        let mut tokens_map: BTreeMap<&str, Vec<TokenJson>> = BTreeMap::new();
-        for group in &tokens.groups {
-            let entries: Vec<TokenJson> = group
-                .entries
-                .iter()
-                .map(|t| TokenJson {
-                    name: &t.name,
-                    value: &t.value,
-                    dark_value: t.dark_value.as_deref(),
-                    type_hint: t.type_hint.as_deref(),
-                    description: t.description.as_deref(),
-                })
-                .collect();
-            tokens_map.insert(&group.name, entries);
-        }
+impl DescribePayload {
+    pub fn new(tokens: &Tokens) -> Self {
+        let tokens_map = token_table(tokens);
 
         let authorable: std::collections::HashSet<&'static str> =
             ShortcodeKind::all().map(|k| k.root_class()).collect();

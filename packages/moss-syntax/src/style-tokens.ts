@@ -76,10 +76,27 @@ function scales(defs: ReadonlyMap<string, Declared>): Map<string, TokenChoice[]>
   return out;
 }
 
-/** The kind of each token, and its choices, read from every declaration in its file; the file's scales are read once. */
-export function tokenKinds(defs: ReadonlyMap<string, Declared>): (name: string) => TokenKind {
-  const scaleMap = scales(defs);
-  return (name) => tokenKind(name, defs, scaleMap);
+/** A build's token table: its tokens by group, names without the `--`. */
+export type TokenTable = Readonly<Record<string, readonly { name: string; value: string }[]>>;
+
+/** The table's spacing group as custom properties, smallest first: the group is listed alphabetically, which is not a scale. */
+function spacingSteps(table: TokenTable): { name: string; value: string }[] {
+  return (table.spacing ?? []).map((t) => ({ name: `--${t.name}`, value: t.value })).sort((a, b) => parseFloat(a.value) - parseFloat(b.value));
+}
+
+/**
+ * The kind of each token, and its choices, read from every declaration in its
+ * file; the file's scales are read once. The host's `table` supplies the steps
+ * of its spacing scale the file does not declare: the file's own value for a
+ * step wins. A step's own line is a free value, as in a scale the file declares.
+ */
+export function tokenKinds(defs: ReadonlyMap<string, Declared>, table: TokenTable = {}): (name: string) => TokenKind {
+  const steps = spacingSteps(table);
+  // The table's steps come first, so the scale keeps its order; the file's declaration replaces a step's value in place.
+  const all = new Map<string, Declared>(steps.map((b) => [b.name, { value: b.value }]));
+  for (const [name, def] of defs) all.set(name, def);
+  const scaleMap = scales(all);
+  return (name) => tokenKind(name, all, scaleMap);
 }
 
 function tokenKind(name: string, defs: ReadonlyMap<string, Declared>, scaleMap: Map<string, TokenChoice[]>): TokenKind {

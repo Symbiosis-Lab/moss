@@ -12,7 +12,7 @@
 import { Decoration, EditorView, WidgetType, runScopeHandlers, type DecorationSet } from '@codemirror/view';
 import { EditorSelection, EditorState, StateField, type Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { choiceText, chosenIndex, tokenKinds, type TokenKind } from '../style-tokens.js';
+import { choiceText, chosenIndex, tokenKinds, type TokenKind, type TokenTable } from '../style-tokens.js';
 
 /** A drag or pick in progress: `moving` once a value was shown since the last write; `dropped` once Escape ended it, so the rest of it is not written. */
 export type Gesture = 'idle' | 'moving' | 'dropped';
@@ -100,6 +100,8 @@ export interface TokenWidgetHost {
   write: (view: EditorView, from: number, to: number, insert: string) => void;
   scrub: (view: EditorView, scrub: TokenScrub) => void;
   strings: TokenWidgetStrings;
+  /** The build's token table, for the choices a file does not declare. */
+  tokenTable?: TokenTable;
 }
 
 /** The token declaration on the caret's line (the one holding the caret, when there are several). */
@@ -275,7 +277,7 @@ interface WidgetState { defs: ReadonlyMap<string, Definition>; kindOf: (name: st
 
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; definitionsOf: (state: EditorState) => ReadonlyMap<string, Definition> } {
-  const build = (state: EditorState, defs: ReadonlyMap<string, Definition>, kindOf = tokenKinds(defs)): WidgetState => {
+  const build = (state: EditorState, defs: ReadonlyMap<string, Definition>, kindOf = tokenKinds(defs, host.tokenTable)): WidgetState => {
     const line = tokenLineAt(state);
     if (!line) return { defs, kindOf, open: null, deco: Decoration.none };
     const open: Open = {

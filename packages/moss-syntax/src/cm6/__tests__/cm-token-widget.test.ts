@@ -29,13 +29,13 @@ let writes: Transaction[] = [];
 afterEach(() => { view?.destroy(); view = null; scrubs = []; writes = []; });
 
 /** An editor with its caret on the line of `token`. */
-function at(token: string, doc = THEME) {
+function at(token: string, doc = THEME, tokenTable?: Record<string, { name: string; value: string }[]>) {
   view = new EditorView({
     parent: document.body,
     state: EditorState.create({
       doc,
       selection: { anchor: doc.indexOf(token) + 2 },
-      extensions: [css(), styleAid({ onScrub: (ed, s) => scrubs.push([tokenLineAt(ed.state, s.at)!.name, s.value, ...(s.written ? ['written'] : [])]) }), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))],
+      extensions: [css(), styleAid({ tokenTable, onScrub: (ed, s) => scrubs.push([tokenLineAt(ed.state, s.at)!.name, s.value, ...(s.written ? ['written'] : [])]) }), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))],
     }),
   });
   return view;
@@ -52,7 +52,34 @@ function onlyLineChanged(before: string[], after: string[], index: number) {
   expect(after[index]).not.toBe(before[index]);
 }
 
+// Listed alphabetically, as the build lists a group: the scale's order is the sizes'.
+const SPACE = { spacing: ['lg', 'md', 'sm', 'xs'].map((n) => ({ name: `moss-space-${n}`, value: `${{ xs: 0.5, sm: 1, md: 1.5, lg: 2 }[n as 'xs']}rem` })) };
+const OVERRIDE = `:root {
+  --moss-space-md: 1.5rem;
+  --gutter: var(--moss-space-sm);
+}
+`;
+
 describe('the token widget', () => {
+  test('the host\'s space steps are offered where the file declares none, and a choice rewrites only that value', () => {
+    const v = at('--gutter', OVERRIDE, SPACE);
+    const before = lines(v);
+    const range = v.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')!;
+    expect([range.max, range.value]).toEqual(['3', '1']);
+    range.value = '3';
+    range.dispatchEvent(new Event('change'));
+    onlyLineChanged(before, lines(v), 2);
+    expect(lines(v)[2]).toBe('  --gutter: var(--moss-space-lg);');
+  });
+
+  test('a --moss-space step\'s own line is a free value, as a step of the file\'s own scale is', () => {
+    expect(widgets(at('--moss-space-md', OVERRIDE, SPACE)).map((w) => w.dataset.kind)).toEqual(['value']);
+  });
+
+  test('without the host\'s steps the same lines are plain values', () => {
+    expect(widgets(at('--gutter', OVERRIDE)).map((w) => w.dataset.kind)).toEqual(['value']);
+  });
+
   test('shows under the caret\'s token line only, and under no other line', () => {
     const v = at('--gap');
     expect(widgets(v).map((w) => w.dataset.kind)).toEqual(['steps']);

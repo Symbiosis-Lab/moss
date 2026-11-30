@@ -1458,10 +1458,25 @@ function scales(defs) {
 	for (const [prefix, steps] of out) if (steps.length < 2) out.delete(prefix);
 	return out;
 }
-/** The kind of each token, and its choices, read from every declaration in its file; the file's scales are read once. */
-function tokenKinds(defs) {
-	const scaleMap = scales(defs);
-	return (name) => tokenKind(name, defs, scaleMap);
+/** The table's spacing group as custom properties, smallest first: the group is listed alphabetically, which is not a scale. */
+function spacingSteps(table) {
+	return (table.spacing ?? []).map((t) => ({
+		name: `--${t.name}`,
+		value: t.value
+	})).sort((a, b) => parseFloat(a.value) - parseFloat(b.value));
+}
+/**
+* The kind of each token, and its choices, read from every declaration in its
+* file; the file's scales are read once. The host's `table` supplies the steps
+* of its spacing scale the file does not declare: the file's own value for a
+* step wins. A step's own line is a free value, as in a scale the file declares.
+*/
+function tokenKinds(defs, table = {}) {
+	const steps = spacingSteps(table);
+	const all = new Map(steps.map((b) => [b.name, { value: b.value }]));
+	for (const [name, def] of defs) all.set(name, def);
+	const scaleMap = scales(all);
+	return (name) => tokenKind(name, all, scaleMap);
 }
 function tokenKind(name, defs, scaleMap) {
 	const value = defs.get(name)?.value.trim() ?? "";
@@ -1776,7 +1791,7 @@ function valueText(range, kind) {
 }
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 function tokenWidgets(host) {
-	const build = (state, defs, kindOf = tokenKinds(defs)) => {
+	const build = (state, defs, kindOf = tokenKinds(defs, host.tokenTable)) => {
 		const line = tokenLineAt(state);
 		if (!line) return {
 			defs,
@@ -2351,7 +2366,8 @@ function styleAid(options = {}) {
 		},
 		write,
 		scrub,
-		strings
+		strings,
+		tokenTable: options.tokenTable
 	});
 	const openAtCaret = (view) => {
 		const instance = view.plugin(plugin);

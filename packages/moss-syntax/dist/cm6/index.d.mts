@@ -586,6 +586,13 @@ declare const footnoteViewPluginForTest: ViewPlugin<{
  */
 declare function footnoteExtension(): Extension;
 //#endregion
+//#region src/style-tokens.d.ts
+/** A build's token table: its tokens by group, names without the `--`. */
+type TokenTable = Readonly<Record<string, readonly {
+  name: string;
+  value: string;
+}[]>>;
+//#endregion
 //#region src/cm6/cm-token-widget.d.ts
 interface TokenWidgetStrings {
   /** Accessible name of a font token's faces. */
@@ -604,6 +611,19 @@ interface TokenScrub {
   at: number;
   value: string | null;
   written?: true;
+}
+/** What the style aid lends its widget: the file's tokens, its colour swatch and picker, its one write and its scrub. */
+interface TokenWidgetHost {
+  swatch: (state: EditorState, from: number, to: number) => {
+    css: string;
+    label: string;
+  } | null;
+  pickColour: (view: EditorView, from: number, to: number) => void;
+  write: (view: EditorView, from: number, to: number, insert: string) => void;
+  scrub: (view: EditorView, scrub: TokenScrub) => void;
+  strings: TokenWidgetStrings;
+  /** The build's token table, for the choices a file does not declare. */
+  tokenTable?: TokenTable;
 }
 //#endregion
 //#region src/cm6/cm-colour.d.ts
@@ -625,6 +645,8 @@ interface StyleAidOptions {
   /** A token line's value as a gesture moves it (the picker, the step slider), and the value the aid writes there. */
   onScrub?: (view: EditorView, scrub: TokenScrub) => void;
   strings?: Partial<StyleAidStrings>;
+  /** The build's token table: its spacing scale is offered as steps for a token the file declares none of. */
+  tokenTable?: TokenWidgetHost['tokenTable'];
 }
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
 interface ColourValue {

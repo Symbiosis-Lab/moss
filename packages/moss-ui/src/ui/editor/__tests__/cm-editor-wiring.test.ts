@@ -110,10 +110,10 @@ describe('cm-editor wiring', () => {
 });
 
 describe('colour aids', () => {
-  const mount = (content: string, file: string, onChange: (gestureEnd: boolean) => void = () => {}) => {
+  const mount = (content: string, file: string, onChange: (gestureEnd: boolean) => void = () => {}, tokenTable?: Record<string, { name: string; value: string }[]>) => {
     const container = document.createElement('div');
     document.body.append(container);
-    return new CmEditor({ content, container, onChange, getFromFile: () => file });
+    return new CmEditor({ content, container, onChange, getFromFile: () => file, tokenTable });
   };
 
   test('a theme stylesheet and a template get swatches; a page does not', () => {
@@ -195,5 +195,17 @@ describe('colour aids', () => {
     undo(view);
     expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
+  });
+
+  test('the bootstrap\'s token table reaches the token widget of a theme stylesheet and of a template', () => {
+    const steps = { spacing: [{ name: 'moss-space-sm', value: '1rem' }, { name: 'moss-space-md', value: '1.5rem' }] };
+    const css = ':root {\n  --room: var(--moss-space-sm);\n}\n';
+    for (const [doc, file] of [[css, '.moss/theme/style.css'], [`<style>${css}</style>`, '.moss/theme/article.html']]) {
+      const editor = mount(doc, file, () => {}, steps);
+      const view = editor.getView();
+      view.dispatch({ selection: { anchor: doc.indexOf('--room') } });
+      expect(view.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')?.max, file).toBe('1');
+      editor.destroy();
+    }
   });
 });

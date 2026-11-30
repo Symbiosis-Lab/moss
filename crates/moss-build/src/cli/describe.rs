@@ -286,7 +286,7 @@ fn slots() -> Vec<SlotInfo> {
 }
 
 /// Everything `moss describe` answers with.
-fn full_payload<'a>(tokens: &'a moss_core::contract::tokens::Tokens, binary_version: &'static str) -> DescribePayload<'a> {
+fn full_payload(tokens: &moss_core::contract::tokens::Tokens, binary_version: &'static str) -> DescribePayload {
     DescribePayload::new(tokens)
         .with_binary_version(binary_version)
         .with_plugin_contract(plugin_hooks(), manifest_fields(), slots(), cli_commands())

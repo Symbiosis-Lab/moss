@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `contract::describe::token_table` gives the token table by group. `tokens::TokenEntry` derives `Serialize` and `Deserialize` (and, with the `specta` feature, `specta::Type`) in the shape `moss describe` lists, so the editor's boot payload carries it. **BREAKING:** `DescribePayload` loses its lifetime parameter and `describe::TokenJson` is gone, replaced by `TokenEntry`.
 - `ast::shortcode_extract::stray_closer_lines` gives the lines of the bare `:::` closers that close nothing, the ones the extractor warns about; the warning now ends by naming `moss migrate --apply`.
 - `media::color` holds moss's colour arithmetic (`wcag` contrast, `oklab` OKLCH and gamut mapping, `accent` with a section's readable text colour in each theme), and `page::card::section_accents` resolves each page's section accent from its folder homes' `color:` and its own, generic over `SitePage`. `PageFacts` carries the result as `section`, `SitePage` gains `section()`, and a host's preview listing tints each card by its section as the build does. `SectionAccent` derives `Serialize`.
 - `terms::cards` works out what terms put on a listing card, generic over `SitePage`: `term_cards` gives each term's card (its page count and picture) and the page that draws it, and `card_credits` the names a kind with `cards = true` credits on a page. A host's preview listing now draws both as the build does. `TermCardFacts` derives `PartialEq`.

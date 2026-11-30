@@ -88,9 +88,9 @@ export function resolveCachedImage(
 }
 
 /** Reach is built for CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
-function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, currentPath: () => string): Extension {
+function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, currentPath: () => string, tokenTable: StyleAidOptions['tokenTable']): Extension {
   switch (fileType) {
-    case 'html': return [html(), styleEditing()];
+    case 'html': return [html(), styleEditing(undefined, tokenTable)];
     case 'javascript': {
       const ext = filePath?.split('.').pop()?.toLowerCase();
       return javascript({
@@ -100,7 +100,7 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
     }
     case 'css': {
       const reach = tokenReach(currentPath, uiHost.bus);
-      return [css(), styleEditing(reach.onScrub), reach.extension];
+      return [css(), styleEditing(reach.onScrub, tokenTable), reach.extension];
     }
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
@@ -109,11 +109,12 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
 }
 
 /** The style aid in theme CSS and templates' `<style>`: colour swatches and the picker, and the widget under a token's line; each pick is one undo step. */
-function styleEditing(onScrub?: StyleAidOptions['onScrub']): Extension {
+function styleEditing(onScrub?: StyleAidOptions['onScrub'], tokenTable?: StyleAidOptions['tokenTable']): Extension {
   return [
     styleAid({
       writeAnnotations: () => [isolateHistory.of('full')],
       onScrub,
+      tokenTable,
       strings: {
         pick: () => t('editor.colour_pick'),
         token: (name, value) => t('editor.colour_token', { name, value }),
@@ -191,6 +192,8 @@ export interface CmEditorOptions {
    * Required for link/asset resolution.
    */
   getFromFile?: () => string;
+  /** The build's token table, from the engine's bootstrap. */
+  tokenTable?: StyleAidOptions['tokenTable'];
   /**
    * Getter for the absolute project root (vault folder), or `null` when no
    * folder is open. Threaded into the reference card's link/image providers
@@ -318,7 +321,7 @@ export class CmEditor {
       // which REPLACES dropCursor() for tree→editor drags.
       ...(isMarkdown ? [] : [dropCursor()]),
       search({ top: false }),
-      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, () => options.getFromFile?.() ?? ''), mossHighlightExtension()]),
+      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, () => options.getFromFile?.() ?? '', options.tokenTable), mossHighlightExtension()]),
       // Single-click reveal wash from the preview (any file type — a css/js
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
