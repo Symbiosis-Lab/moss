@@ -216,10 +216,12 @@ export function installPoint(win: Window): void {
   win.addEventListener("keyup", (e) => apply({ kind: "key", alt: e.altKey }), true);
   win.addEventListener("blur", () => apply({ kind: "leave" }));
 
-  win.addEventListener("scroll", () => {
+  const repost = () => {
     if (!(current || pinned) || scrollFrame) return;
     scrollFrame = win.requestAnimationFrame(() => { scrollFrame = 0; postHover(); });
-  }, { passive: true });
+  };
+  win.addEventListener("scroll", repost, { passive: true });
+  win.addEventListener("resize", repost, { passive: true });
 
   win.addEventListener("message", (e: MessageEvent) => {
     // A shell that does not say whether pointing is available leaves it available.

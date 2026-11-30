@@ -44,3 +44,22 @@ describe("a footer drawn from footer.md", () => {
     expect(ownerNode(document.getElementById("b"))).toBeNull();
   });
 });
+
+describe("the frame resizing under a resting pointer", () => {
+  it("reports the hovered owner's box again at its new place", async () => {
+    const posted: { type: string; at?: { rect: { width: number } } }[] = [];
+    vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
+    document.body.innerHTML = '<p id="p" data-source-line="2">Words</p>';
+    const p = document.getElementById("p")!;
+    let width = 600;
+    p.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 20, right: width, bottom: 20, x: 0, y: 0, toJSON() {} });
+    p.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, altKey: true }));
+    const before = posted.filter((m) => m.type === "moss-point-hover").length;
+    width = 300; // the editor pane opened and the page reflowed
+    window.dispatchEvent(new Event("resize"));
+    await new Promise((r) => setTimeout(r, 50));
+    const after = posted.filter((m) => m.type === "moss-point-hover");
+    expect(after.length).toBeGreaterThan(before);
+    expect(after.at(-1)?.at?.rect.width).toBe(300);
+  });
+});
