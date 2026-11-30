@@ -1,7 +1,7 @@
 ---
 title: Configuration
 url: configuration
-weight: 28
+weight: 4
 description: "Every setting in `.moss/config.toml`, services included."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Command line]]"]
@@ -71,6 +71,38 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `typesetting` | string | unset | "vertical" sets the text in vertical columns, for CJK sites. Unset is horizontal. |
 | `url` | string | unset | The address the site is published at, path included when it is served under one: "https://example.org/" or "https://example.edu/~alice/". Canonical links, feeds and the sitemap start with it, and every link the site makes is put under its path. Replaces `domain`, which is still read when `url` is absent. |
 <!-- auto:end:site-settings -->
+
+### Search and AI switches
+
+`search_engines`, `ai_answers` and `ai_training` are the same switches as **Search & AI** in the app:
+
+```toml
+[site]
+search_engines = true
+ai_answers = true
+ai_training = false
+```
+
+- `ai_training = false` asks eight training crawlers, among them GPTBot, ClaudeBot and Google-Extended, not to read the site in `robots.txt`, adds `noai, noimageai` to every page, and reserves text and data mining in `/.well-known/tdmrep.json`.
+- `search_engines = false` adds `noindex` to every page, drops the sitemap line from `robots.txt`, and asks the AI search crawlers, such as OAI-SearchBot and PerplexityBot, to stay away. Google and Bing are never blocked, because they have to read a page to see its `noindex`.
+- `ai_answers = false` asks assistants such as ChatGPT-User and Claude-User not to fetch pages, and stops publishing `llms.txt`.
+
+A site that sets none of the three gets only the `robots.txt` request against training. Setting any one of them turns on the full set: the page tags and `tdmrep.json` too. `ai_policy` sets all three together (`"standard"`, `"unrestricted"`, `"restricted"`); a switch set on its own wins over it.
+
+### Search box
+
+`search = true` gives every page a search box at the next build (off by default; the app's **Search box** switch in Site settings writes it). The search runs in the visitor's browser. It finds every published page; Chinese text is split into words; the members-only part of a page and the not-found page are left out; a site that asks search engines to stay away keeps its own search whole.
+
+### Domain
+
+The domain is `[site] url`, kept in the folder so it moves with the site; `moss domain link` writes it. A domain bought in moss can be moved to another of the owner's sites from the app's **Domain** box.
+
+| DNS host | Status | How |
+|---|---|---|
+| moss | Built in | Buy the domain in moss: nothing to set |
+| Any DNS host | Any service | Add the records moss shows |
+
+If a purchase takes longer than a few minutes, moss keeps trying, even after the connection drops. moss sets the records and gets the certificate for a domain bought through it; for a domain you own, it shows the records to add and checks them.
 
 ## Redirects, terms, forms and readers
 
@@ -180,11 +212,115 @@ Each part of the site that talks to an outside service has a `[services.<part>]`
 | `[services.email]` | `provider` (`"buttondown"`) and `api_key`. |
 | `[services.<plugin>]` | A plugin's own site settings, with the keys its manifest declares under `contributes.site_settings` ([[Plugin reference]]). |
 
-`moss provider connect` and `disconnect` write these for you. Each service's own page says what it does, starting with [[Subscribers]].
+`moss provider connect` and `disconnect` write these for you. Each provider is described under Providers, below.
+
+## Providers
+
+Each part of a site can be served by moss, by another service, or by a plugin. "Built in" means nothing to set on a site published with moss.
+
+### Hosting
+
+| Host | Status | What it takes |
+|---|---|---|
+| moss | Built in | An email address |
+| GitHub Pages | Plugin | A GitHub account |
+| IPFS | Plugin | A Pinata account, or your own IPFS node |
+| OnionPress | Plugin | Nothing: the site gets a `.onion` address on the Tor network |
+| Your own server | Coming soon | A server you can reach over SSH or SFTP |
+| Any other host | Any service | Upload the folder `moss build` writes |
+
+The host is chosen under **Deployment** in the site's settings, or by `[hooks] deploy`:
+
+```toml
+[hooks]
+deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
+```
+
+The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the globe button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, subscribers, members-only pages and visit counts need moss to host the site; comments and forms work elsewhere too.
+
+### Analytics
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| GoatCounter | Any service | Your GoatCounter address |
+| Another analytics script | Any service | The script's address |
+
+```toml
+[services.analytics]
+provider = "goatcounter"
+script = "https://yoursite.goatcounter.com/count"
+```
+
+For another service, `script` alone adds its script to every page, which works for a script that needs only its address. The **Analytics** switch in Site settings turns counting on or off. Visits already in the folder stay, and a new service counts from the day of the switch.
+
+### Comments
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| Your own Artalk server | Any service | Its address |
+
+```toml
+[services.comments]
+enabled = true
+```
+
+Comments are off until enabled. On a site published with moss, moss runs them, and each build or publish brings in the comments that have arrived. To use your own [Artalk](https://artalk.js.org/) server on any host, add its address:
+
+```toml
+[services.comments]
+enabled = true
+server_url = "https://comments.example.com"
+```
+
+### Forms
+
+On a site published with moss a form needs no setting (from moss 0.15.30; before that every form needs an `endpoint`). To send entries to another service, give its address; each form posts to that address followed by `/` and the form's name (see `[services.forms]` above). On a site on another host a form shows only once an endpoint is set. `enabled = false` turns every form off.
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| Any form service | Any service | The address it takes entries at |
+
+### Subscribers
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| A list from Substack, Kit or Ghost | Coming soon | The export file from that service |
+| Another newsletter service | Any service | A link to its own sign-up page |
+
+The newsletter sends from sites published with moss; a site on another host cannot send from moss yet. A sign-up page elsewhere is a link on the site, in a button block if wanted; that service keeps the list and nothing of it comes back to the folder. People added with **+ Add** get no confirmation email. On a site in several languages the language is picked first, so each reader hears from the site in theirs. Replies to a letter go to the email in settings (**Reply-to**, `[members] reply_to`).
+
+### Members-only pages
+
+Anyone can subscribe and read, unless `join = "invite"`: then only readers already on the list, added or imported, can open members-only pages.
+
+```toml
+[members]
+join = "invite"
+```
+
+Members-only pages need a host that checks who is subscribed, so they work on sites published with moss; on another host everyone sees the public version. If a publish would open a page that was members-only to everyone, moss asks first.
+
+### Channels
+
+Copies link back on their own. `link_back = false` under `[syndication]`, or under `[channels.<name>]` for one network, leaves the link off.
+
+| Network | Status |
+|---|---|
+| Email to your subscribers | Built in |
+| Bluesky | Plugin |
+| Mastodon | Plugin |
+| X | Plugin |
+| LinkedIn | Plugin |
+| Threads | Plugin |
+| Matters | Plugin |
 
 ## `[channels.<id>]`
 
-One table per channel, the networks each post is copied to ([[Channels]]). The table being there is what turns the channel on; it can be empty.
+One table per channel, the networks each post is copied to (see Channels under Providers). The table being there is what turns the channel on; it can be empty.
 
 | Key | Meaning |
 |---|---|
@@ -194,7 +330,7 @@ One table per channel, the networks each post is copied to ([[Channels]]). The t
 
 ## `[fields.<name>]`
 
-Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings]]).
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]).
 
 | Key | Meaning |
 |---|---|
@@ -306,7 +442,7 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 
 | Key | Meaning |
 |---|---|
-| `deploy` | Where `moss deploy` publishes: `"moss"`, `"server"` (your own server over SSH, which `moss deploy --to` sets up) or the name of a deploy plugin ([[Hosting]]). |
+| `deploy` | Where `moss deploy` publishes: `"moss"`, `"server"` (your own server over SSH, which `moss deploy --to` sets up) or the name of a deploy plugin (see Hosting under Providers). |
 | `process` | The plugins whose `process` hook runs before each build, in order. |
 
 ## Written by moss

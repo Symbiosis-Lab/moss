@@ -2,7 +2,7 @@
 title: Command line
 url: cli
 uid: 4def1236
-weight: 27
+weight: 5
 description: "Every `moss` command."
 translationKey: docs-extend-cli
 builds_on: ["[[How moss works]]"]
@@ -57,4 +57,95 @@ moss build . --no-plugins --strict --json
 
 `--strict` fails when the build reports a problem. `--json` ends with one line whose `output` is the folder holding the built site: plain HTML, CSS and JavaScript that any static host can serve. A page marked `draft: true` is built there too, so the preview can show it; `moss deploy` leaves drafts out, but a folder you upload yourself includes them, so delete them first (`moss list` shows which they are).
 
-To bring an existing site into a folder with `moss import`, see [[Bringing a site in]].
+To bring an existing site into a folder, see Importing a site below.
+
+## Publishing
+
+`moss build <folder>` writes the finished site into a folder of plain files and prints where it is; upload that folder to any web host.
+
+`moss deploy <folder> --dry-run` builds the site exactly as a publish would and lists the pages that would be added, changed and deleted, the addresses that would go offline, and how many files would be uploaded. It uploads nothing, though it does ask the server whether another copy of the folder has published since.
+
+If a publish would stop serving an address that other sites link to, and its page was not deleted, moss stops and lists each one with what happened to it, such as a page that now lives somewhere else. Either keep the address working with the redirect moss prints (`[redirects]` in [[Configuration]]) and publish again, or run `moss deploy <folder> --accept-removals`, which accepts exactly the ones listed: a different address that goes offline later asks again. Pages that were deleted never ask.
+
+## Domains
+
+```
+moss domain link <folder> example.com
+moss domain status <folder>
+```
+
+`link` connects both `example.com` and `www.example.com`, and is safe to run again. `status` checks the records and the certificate. A domain links to sites published with moss, and for now it has to be a whole domain like `example.com`, not `blog.example.com`.
+
+## Comments
+
+```
+moss comments list <folder>
+moss comments hide <folder> <id>
+moss comments unhide <folder> <id>
+```
+
+`list` shows every comment, newest first, with its page, its writer, the start of its text and whether it is hidden. A hidden comment and the replies under it leave the site at the next publish, and `unhide` brings it back.
+
+## Importing a site
+
+```
+moss import https://studio.example/ my-site --recursive
+moss import https://studio.example/ my-site --export studio.WordPress.xml
+moss import ghost-export.zip my-journal
+```
+
+`--recursive` follows the site's links under that address, up to 200 pages, plus any its sitemap lists. Some platforms keep more than their public pages show; give moss the export file, instead of the address or beside it:
+
+| From | Give moss | It also brings |
+|---|---|---|
+| WordPress | the address, then the export (Tools → Export → All content) | drafts, private pages, categories and tags, the menu, old addresses |
+| Ghost | the export folder or the All data zip | drafts, tags, which posts were for members, the member list for [[Subscribers]] |
+| Douban | the backup zip from the 豆伴 browser extension | notes, reviews and the rest a crawl can't reach |
+
+## Agents
+
+`moss guide` prints moss's instructions for agents: how a folder is laid out, how to style it, the rules to keep and how to check that a change worked. `moss guide --list` names the topics and `moss guide all` prints every one. The guide is part of the installed moss, so it describes exactly that version and needs no network. `moss describe --json` lists every token, class, page setting, config key and command by name; the [[Theme reference]], [[Plugin reference]], [[Configuration]] and this page are the same lists.
+
+An agent started in a folder, such as Claude Code, Codex or Cursor, can be given this prompt:
+
+```text
+Install moss if it is missing:
+`npm install -g @symbiosis-lab/moss`
+Read moss guide and moss describe --json. Help me make
+a website in this folder. Ask what the site is for and
+what content I want, then create plain Markdown pages
+and keep styling in .moss/theme/. Follow the guide for
+any settings. Run moss build . --strict and fix any
+problems. Run moss build . --serve and give me the
+preview URL it prints so I can review the site. When I
+am ready to publish, help me use moss deploy . following
+the guide. Ask me for the site name and email if needed,
+and let me complete verification before publishing.
+```
+
+`moss build . --serve` prints the preview address; Ctrl-C stops it. What an agent changed is files in the folder: read it with the preview and `git diff`, and save a version first with `moss history --save`. Pages are plain Markdown and the look is CSS in `.moss/theme/`, so a redesign never touches the words and editing a page never touches the look.
+
+`moss agents init`, run once in the folder, lets an agent find the guide in every session without being told. It writes:
+
+- `.claude/skills/moss/SKILL.md` for Claude Code and `.cursor/rules/moss.mdc` for Cursor, when that tool is set up in the folder or the home folder;
+- `.moss/agents/SKILL.md`, for any other agent;
+- `AGENTS.md` at the top of the folder, a short pointer that Codex, Gemini CLI, GitHub Copilot and others read first, unless the folder already has one;
+- `.moss/AGENTS.md`, for the site's own conventions.
+
+The pointer files say only "read `moss guide`". A build writes `.moss/agents/SKILL.md` and keeps the others current once they exist, but never creates the Claude Code, Cursor or `AGENTS.md` ones; `moss agents sync` refreshes them without touching `.moss/AGENTS.md`.
+
+## Versions of the folder
+
+`moss history` lists the saved versions kept in `.moss/history/`. `moss history --save "before the redesign"` saves one, and `moss history --restore --at <version> --yes` puts the folder back as it was.
+
+## When moss changes
+
+When a newer moss renames or retires a class or token a theme uses, the build names the old name, the release that changed it and what to use now; pages and theme keep building in the meantime. `moss migrate --list` reads `.moss/theme/style.css` and prints each retired name, how often it appears and what replaces it, and changes nothing.
+
+`moss migrate` rewrites the folder. On its own it prints the change as a diff and writes nothing; with `--apply` it first saves a version of the site, then writes. It can:
+
+- remove a `translationKey` a page's address already implies;
+- move a fact written as a classed block on many pages into a page setting (`--lift <class> --as <field> --place <place>`);
+- move an imported page's original address from `syndicated:` to `origin:` (`--import-sources <list.json>`).
+
+A retired class or token in a theme is renamed by hand or by an agent, using what `--list` prints. To undo a migration, restore the version it saved with `moss history --restore --at <version> --yes`, or revert the commit if the folder is in git. An agent: `moss guide` for the order to run these in.

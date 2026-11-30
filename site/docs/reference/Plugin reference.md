@@ -2,13 +2,59 @@
 title: Plugin reference
 url: plugin
 uid: 8ec7c709
-weight: 30
+weight: 7
 description: "Manifest and hooks."
 translationKey: docs-reference-plugin
 builds_on: ["[[Plugins]]"]
 ---
 
-The exact shape of a plugin: its folder, its manifest and the hooks moss calls. [[Plugins]] walks through writing one. The SDK's own documentation, generated from its source, has every type and function: [moss-api reference](https://github.com/Symbiosis-Lab/moss/tree/develop/packages/moss-api/docs/api), and the [manifest guide](https://github.com/Symbiosis-Lab/moss/blob/develop/packages/moss-api/docs/plugin-manifest.md) covers contributions and settings in full.
+The exact shape of a plugin: its folder, its manifest and the hooks moss calls. The SDK's own documentation, generated from its source, has every type and function: [moss-api reference](https://github.com/Symbiosis-Lab/moss/tree/develop/packages/moss-api/docs/api), and the [manifest guide](https://github.com/Symbiosis-Lab/moss/blob/develop/packages/moss-api/docs/plugin-manifest.md) covers contributions and settings in full.
+
+A plugin adds what pages, settings and a theme cannot: bringing in posts from another service, publishing to other hosting, sending each post to a network moss does not know yet. It is a folder in `.moss/plugins/` with a manifest and a script; moss finds it there and calls the functions it names at the right moment of each build. A plugin that came with a folder runs only once the folder is trusted: `--allow-plugins` on the command line, or trusting the folder in the moss app. Without that, the build says the plugin is off and why.
+
+## A minimal plugin
+
+`.moss/plugins/hello/manifest.json`:
+
+```json
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "description": "Says hello before each build",
+  "entry": "main.bundle.js",
+  "capabilities": ["process"],
+  "global_name": "HelloPlugin"
+}
+```
+
+`.moss/plugins/hello/main.bundle.js`:
+
+```js
+var HelloPlugin = {
+  async process(ctx) {
+    console.log("Hello from " + ctx.project_info.folder_name);
+    return { success: true };
+  }
+};
+```
+
+`moss build . --allow-plugins` then prints `[plugin hello] process done`. | Hook | When it runs | For |
+|---|---|---|
+| `process` | before each build | fetching outside data, preparing files |
+| `deploy` | on publish | publishing to your own hosting; one plugin per site |
+| `publish_copy`, `update_copy`, `find_copy` | after a post is live | sending a copy of each post to another network |
+| `login` | when the person presses Sign in | signing in to the network a channel posts to |
+| `listing` | while a folder's list of pages is drawn | a listing style of the plugin's own |
+
+`capabilities` turns on `process` and `deploy`; a channel's copy hooks and `login` come with `contributes.channel`, and `listing` with `contributes.listing_styles`. moss calls each hook by name on the object `global_name` names.
+
+## Writing in TypeScript
+
+`npm install @symbiosis-lab/moss-api` gives the types and the functions a hook needs: reading and writing files in the folder, fetching from the web, a secret store, progress messages. Bundle to one file, so the global object is defined when moss runs it; `--global-name` matches `global_name` in the manifest:
+
+```sh
+esbuild src/main.ts --bundle --format=iife --global-name=MyPlugin --outfile=main.bundle.js
+```
 
 ## The plugin folder
 
@@ -78,6 +124,39 @@ A plugin's settings are a `setup.settings` list on the contribution they belong 
 ### Permissions
 
 A plugin runs in a sandbox. To run a program on the computer, it names each one in `requires` as `execute_binary:<name>`. A call to a program it did not name fails with an error. A bare `execute_binary` still grants every program, with a warning on each run; name the program instead.
+
+A plugin that runs a program, as a git deploy runs `git`, names it as `"requires": ["execute_binary:git"]`; most plugins need nothing outside the sandbox.
+
+### Signing keys
+
+A plugin can have signing keys of its own, for an IPNS record, a Nostr event or anything a protocol signs. moss keeps the key and signs on request; the plugin never receives the private bytes.
+
+```ts
+import { getKey, signWithKey } from "@symbiosis-lab/moss-api";
+
+const key = await getKey("ipns", "ed25519");           // created the first time
+const signature = await signWithKey("ipns", recordBytes);
+```
+
+- Keys belong to the plugin: two plugins that both ask for `"ipns"` get different keys, and `listKeys()` lists only the caller's.
+- They need no permission.
+- moss signs exactly the bytes passed; any framing the protocol wants, such as an IPNS record's signature prefix, is added first.
+- Algorithms: `ed25519` and `secp256k1-schnorr` (for Nostr).
+
+moss keeps the key out of the folder and out of git, in `.moss/`; it is the site's identity for protocols where the name is the public key, so it is worth backing up.
+
+### Providers
+
+A plugin can be the provider of a service. Today that is analytics: set `provider` in `[services.analytics]` to the plugin's name, with the `site_id` it needs ([[Configuration]]). A plugin's own site settings go in a `[services.<plugin>]` table, declared in its manifest under `contributes.site_settings`.
+
+### Derivations
+
+A plugin that only turns one kind of file into text needs no script. It declares `contributes.derivations`: the file types it reads, the pieces of text it returns, and a pinned program that reads one file and prints JSON. moss runs the program once per file, in a sandbox, and keeps the answer until the file changes; authors embed the text like any file.
+
+### Bundled plugins
+
+The Matters plugin, chosen as **Plugin**, then **Matters** in an empty folder, opens Matters' login page; after sign-in the window waits about twenty seconds and closes. It copies published posts with their covers, pictures, and comment and like counts; drafts stay on Matters. Posts go in a folder named `文章` for Chinese, `articles` otherwise. The first copy is slow; later ones bring only what is new or changed.
+
 
 ## Hooks
 
@@ -154,7 +233,7 @@ How much of a build waits for plugins:
 
 ## Testing
 
-[[Plugins]] shows how to bundle a plugin. `@symbiosis-lab/moss-api/testing` stands in for moss in a test runner such as vitest: `setupMockTauri()` and its mock filesystem, browser and secret store let a hook run with no moss around it.
+`@symbiosis-lab/moss-api/testing` stands in for moss in a test runner such as vitest: `setupMockTauri()` and its mock filesystem, browser and secret store let a hook run with no moss around it.
 
 ```ts
 import { describe, it, expect, beforeEach } from "vitest";

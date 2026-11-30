@@ -2,7 +2,7 @@
 title: Theme reference
 url: theme
 uid: 5a6a0afc
-weight: 29
+weight: 6
 description: "Tokens, component classes, HTML structure, slots."
 translationKey: docs-reference-theme
 builds_on: ["[[Themes]]"]
@@ -10,9 +10,116 @@ builds_on: ["[[Themes]]"]
 
 Every name a theme can rely on. The tables come from `moss describe --json`, which prints the same lists from the moss you have installed, and `moss describe --css <selector>` prints moss's own rules for one selector.
 
+## The theme folder
+
+```
+my-site/
+├── .moss/
+│   └── theme/
+│       ├── style.css
+│       └── script.js
+├── index.md
+└── ...
+```
+
+`style.css` and `script.js` load on every page, with no build step and no setting. moss's own styles sit in cascade layers and `style.css` is loaded after them, outside any layer, so a plain rule beats moss's without `!important`; `@layer` blocks of your own only make the order harder to follow. Preview with the moss app or `moss build . --serve --watch`, which reload on each save. An agent: `moss guide styling`.
+
+The ways a rule reaches, smallest first:
+
+- a token: one `--moss-*` custom property in `:root` restyles every component that reads it:
+
+```css
+:root {
+  --moss-color-accent: #2d5a2d;
+  --moss-font-body: "Inter", -apple-system, sans-serif;
+}
+```
+
+- an element or a component class, such as `blockquote` or `.moss-colophon`:
+
+```css
+blockquote {
+  border-inline-start: 3px solid var(--moss-color-accent);
+}
+```
+
+- a class given to one block (`:::grid 3 {.profiles}`), styled with the component's own properties ([[Theme reference#Component properties]]):
+
+```css
+.profiles {
+  --moss-grid-image-radius: 50%;
+}
+```
+
+- the attributes moss sets on `<body>` and `<html>`, for a whole page or section: `body[data-page="home"]`, `body[data-path^="/work/"]`, `[data-section]` ([[Theme reference#Data attributes]]).
+
+A fact that repeats on many pages (a year, a role, a place) is a page setting, which moss draws in place ([[Page settings reference]]).
+
+### Dark mode
+
+moss sets `data-theme="light"` or `"dark"` on `<html>` before the page paints: the visitor's choice from the toggle, otherwise the system's setting. Write dark values under `:root[data-theme="dark"]`. `@media (prefers-color-scheme: dark)` ignores the toggle.
+
+```css
+:root[data-theme="dark"] {
+  --moss-color-bg: #0f0f0f;
+  --moss-color-accent: #6abf6a;
+}
+```
+
+### Navigation and link colour
+
+Navigation links, buttons and other site controls use `--moss-color-ui-accent`, which follows `--moss-color-accent` unless set; `--moss-color-ui-accent: var(--moss-color-text);` in `:root` lets the controls recede while links in the text keep the accent. Links in a page's text rest in the text colour, underlined, and take the accent on hover and focus. To show them in the accent at rest, set both `--moss-link-color` and `--moss-link-hover-color`, or the hover shows no change:
+
+```css
+:root {
+  --moss-link-color: var(--moss-color-accent);
+  --moss-link-hover-color: var(--moss-color-accent-hover);
+}
+```
+
+### Fonts and other files
+
+Fonts, textures and pictures sit beside `style.css` and are referred to by relative name:
+
+```css
+@font-face {
+  font-family: "My Font";
+  src: url("fonts/my-font.woff2") format("woff2");
+}
+```
+
+moss publishes the theme folder at `/_moss/theme/`, with fonts and pictures under names that change when the file does, so browsers can cache them and still see edits. A font's licence file stays beside it.
+
+### Scripts
+
+`script.js` runs on every page of the published site. Before it runs, moss sets `window.mossTheme.base` to the theme folder's address:
+
+```js
+const url = new URL("figure-data.json", mossTheme.base);
+```
+
+A `script.mjs` loads as a module, and every other `.js` or `.mjs` file in the theme folder can be imported from it by relative name (`import { draw } from "./figures.js"`). An edit to one file changes only that file's address, so a visitor never gets a stale copy. A page should still read without JavaScript.
+
+### Vertical pages
+
+On a page set in vertical type, moss leaves the scrollbar to the browser. To hide the page's own bar and keep sideways reading:
+
+```css
+body[data-typesetting="vertical"] {
+  scrollbar-width: none;
+}
+body[data-typesetting="vertical"]::-webkit-scrollbar {
+  display: none;
+}
+```
+
+### What makes up a look
+
+A site's look is more than its stylesheet: the whole `.moss/theme/` folder (`style.css`, scripts, `fonts/` with their licences), the display settings in `.moss/config.toml` such as `[site] header`, which decides whether the header leads with the site name or with a row of links ([[Configuration]]), and the page settings its pages rely on, such as which sections sit in the header ([[Page settings reference]]). A selector like `body[data-page="home"] h1 + p` expects a front page that opens with a heading and one paragraph, and matches no other page.
+
 ## CSS tokens
 
-Set any of these in `:root` in `.moss/theme/style.css`, and under `:root[data-theme="dark"]` for dark mode ([[Themes]]). The size scale runs `--moss-size-2xs` to `--moss-size-2xl`.
+Set any of these in `:root` in `.moss/theme/style.css`, and under `:root[data-theme="dark"]` for dark mode. The size scale runs `--moss-size-2xs` to `--moss-size-2xl`.
 
 <!-- auto:start:css-tokens -->
 | Category | Variable | Default | Description |
