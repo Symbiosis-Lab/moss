@@ -218,14 +218,18 @@ pub fn load_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
         return Err(refusal);
     }
 
-    // Validate entry point exists (a derivation-only plugin has none)
-    if let Some(entry) = &manifest.entry {
-        if !plugin_dir.join(entry).exists() {
-            return Err(format!("Entry point '{entry}' not found"));
-        }
+    if let Some(missing) = missing_entry(plugin_dir, manifest) {
+        return Err(missing);
     }
 
     Ok(plugin)
+}
+
+/// The entry file the manifest names, when the folder lacks it; a
+/// derivation-only plugin names none.
+pub(crate) fn missing_entry(plugin_dir: &Path, manifest: &PluginManifest) -> Option<String> {
+    let entry = manifest.entry.as_ref()?;
+    (!plugin_dir.join(entry).exists()).then(|| format!("Entry point '{entry}' not found"))
 }
 
 /// A plugin's manifest and folder, before anyone has asked whether it may run.
