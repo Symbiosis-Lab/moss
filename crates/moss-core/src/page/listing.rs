@@ -399,6 +399,55 @@ pub fn host_listing<'a, P: SitePage>(
     Some(order(&kept, target, &ask, is_rich))
 }
 
+/// The page a `children_more:` reference names, as a `[[reference]]` written on
+/// `from` would: the file it names, else a file of that stem, else a page whose
+/// address ends in that name, else a folder home by its source folder (which
+/// its `url:` may have renamed). Among several matches the page in `from`'s own
+/// edition wins, then a file-stem match.
+pub fn more_target<'a, P: SitePage>(more_ref: &str, from: &str, pages: &'a [P]) -> Option<&'a P> {
+    let source_of = |p: &P| p.source_path().map(crate::slug::normalize_separators);
+    let edition = pages.iter().find(|p| source_of(p).as_deref() == Some(from)).map_or("", |p| p.edition());
+    let path = more_ref
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .trim_start_matches("[[")
+        .trim_end_matches("]]")
+        .trim_start_matches('/');
+    if let Some(named) = pages.iter().find(|p| source_of(p).as_deref() == Some(path)) {
+        return Some(named);
+    }
+    // Page addresses are slugged by `generate_slug`, so the target is too.
+    let target_slug = crate::slug::generate_slug(&crate::frontmatter_typed::frontmatter_ref_to_stem(more_ref));
+    let slug_is = |name: &str| crate::slug::generate_slug(name) == target_slug;
+    pages
+        .iter()
+        .filter_map(|p| {
+            let source = source_of(p);
+            let file_stem = source.as_deref()
+                .and_then(|s| s.rsplit('/').next())
+                .is_some_and(|f| slug_is(f.rsplit_once('.').map_or(f, |(stem, _)| stem)));
+            let url_stem = p.url_path().trim_end_matches("/index.html").trim_end_matches("index.html").trim_end_matches('/');
+            let url_leaf = url_stem.rsplit('/').next().unwrap_or(url_stem) == target_slug;
+            let source_folder = p.is_folder_index() && source.as_deref().is_some_and(|s| s.rsplit('/').nth(1).is_some_and(slug_is));
+            (file_stem || url_leaf || source_folder).then_some((p, file_stem))
+        })
+        .min_by_key(|(p, file_stem)| (p.edition() != edition, !file_stem))
+        .map(|(p, _)| p)
+}
+
+/// A listing's "more" link under its rows: to `target`'s folder address, named by its title.
+pub fn more_link_html(target: &impl SitePage, resolve_url: impl Fn(&str) -> String) -> String {
+    let address = target.url_path().trim_end_matches("index.html").trim_end_matches('/');
+    more_paragraph(address, &format!("{} →", target.title()), resolve_url)
+}
+
+/// The paragraph holding a listing's "more" link to the folder at `address`
+/// (`""` for the site root), labelled `label`.
+pub fn more_paragraph(address: &str, label: &str, resolve_url: impl Fn(&str) -> String) -> String {
+    let href = if address.is_empty() { "/".to_string() } else { resolve_url(&format!("{address}/")) };
+    format!("<p class=\"moss-embed-more\"><a href=\"{}\">{}</a></p>", crate::media::html_escape(&href), crate::media::html_escape(label))
+}
+
 #[cfg(test)]
 #[path = "listing_tests.rs"]
 mod tests;

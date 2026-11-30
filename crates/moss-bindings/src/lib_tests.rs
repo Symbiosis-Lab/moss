@@ -396,3 +396,42 @@ fn preview_rows_mark_a_page_in_another_language() {
     assert!(card(r#"href="posts/b/""#).contains(r#"<span class="moss-lang-mark" lang="en">German</span>"#), "{posts}");
     assert!(!card(r#"href="posts/a/""#).contains("moss-lang-mark"), "{posts}");
 }
+
+#[test]
+fn preview_listing_cut_by_its_limit_links_to_the_page_children_more_names() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "posts/index.md": "---\ntitle: Posts\nchildren_limit: 1\nchildren_more: \"[[archive]]\"\n---\n",
+        "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+        "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n",
+        "archive.md": "---\ntitle: Old Posts\n---\n",
+    });
+    let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md", "archive.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(posts.contains(r#"<p class="moss-embed-more"><a href="archive/">Old Posts →</a></p>"#), "{posts}");
+}
+
+/// An empty name slugs to `untitled`, so it would link to a vault's stray Untitled note.
+#[test]
+fn preview_listing_with_an_empty_children_more_draws_no_link() {
+    for posts_index in [
+        "---\ntitle: Posts\nchildren_limit: 1\nchildren_more: \"\"\n---\n",
+        "title: Posts\nchildren_limit: 1\nchildren_more:\n---\n",
+    ] {
+        let texts = json!({
+            "index.md": "---\ntitle: Harbor Notes\n---\n",
+            "posts/index.md": posts_index,
+            "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+            "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n",
+            "Untitled.md": "",
+        });
+        let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md", "Untitled.md"]);
+        let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        let posts = json_value(&site.preview("posts/index.md", posts_index, "/"))["html"].as_str().unwrap().to_string();
+        assert!(posts.contains(r#"href="posts/b/""#), "{posts}");
+        assert!(!posts.contains("moss-embed-more"), "{posts_index:?}: {posts}");
+    }
+}

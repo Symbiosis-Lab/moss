@@ -590,6 +590,24 @@ fn children_more_unresolved_target_omits_more_link() {
     );
 }
 
+/// YAML reads `children_more: ""` as `Some("")`; the cut listing still draws its default link.
+#[test]
+fn children_more_empty_string_draws_the_default_more_link() {
+    let mut home = make_folder_doc("index.html", "Home");
+    home.source_path = Some("index.md".to_string());
+    home.children_limit = Some(2);
+    home.children_more = Some(String::new());
+    let docs = vec![
+        home,
+        make_folder_doc("journal/index.html", "Journal"),
+        make_doc("journal/a.html", "A", Some("2025-01-01")),
+        make_doc("journal/b.html", "B", Some("2025-03-01")),
+        make_doc("journal/c.html", "C", Some("2025-02-01")),
+    ];
+    let out = more_link_from(&docs, "index.md", "journal");
+    assert!(out.contains(r#"<p class="moss-embed-more"><a href="/journal/">"#), "{out}");
+}
+
 /// A body embed can now name its own More target via `more:<target>`
 /// (design addendum 7) — the embed grammar has no frontmatter to read
 /// `children_more` from, so it needs its own keyed param. The link text is

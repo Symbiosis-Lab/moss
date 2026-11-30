@@ -1217,23 +1217,15 @@ fn render_one(
     // no page at `/<key>/` for More to land on — a dead link would 404).
     let path_resolver = crate::build::assets::paths::PathResolver::new()
         .with_dir_overrides(dir_overrides.clone());
-    let more_link: Option<(String, String)> = if !truncated
+    let more_link: Option<String> = if !truncated
         || parsed.more.as_deref() == Some("none")
     {
         // `more:none` (or `children_more: none`) draws no link at all, for a
         // page that writes its own under the listing.
         None
     } else if let Some(more_ref) = parsed.more.as_deref() {
-        match resolve_more_link_target(more_ref, from, all_docs) {
-            Some(doc) => {
-                let stem = doc.url_path.trim_end_matches("index.html").trim_end_matches('/');
-                let href = if stem.is_empty() {
-                    "/".to_string()
-                } else {
-                    path_resolver.resolve_url(&format!("{}/", stem))
-                };
-                Some((href, format!("{} →", html_escape(&doc.title))))
-            }
+        match moss_core::page::listing::more_target(more_ref, from, all_docs) {
+            Some(doc) => Some(moss_core::page::listing::more_link_html(doc, |url| path_resolver.resolve_url(url))),
             None => {
                 crate::build::cli_output::log_warn_problem!(
                     "[{from_md_path}] the More link target \"{more_ref}\" does not resolve to a page. Omitting the More link."
@@ -1242,25 +1234,13 @@ fn render_one(
             }
         }
     } else if !is_self_listing && target_doc.is_some() {
-        Some((
-            if folder_id_slug.is_empty() {
-                "/".to_string()
-            } else {
-                path_resolver.resolve_url(&format!("{}/", folder_id_slug))
-            },
-            crate::i18n::t(site_lang, "more_link").to_string(),
-        ))
+        Some(moss_core::page::listing::more_paragraph(&folder_id_slug, crate::i18n::t(site_lang, "more_link"), |url| path_resolver.resolve_url(url)))
     } else {
         None
     };
 
     let listing = match more_link {
-        Some((href, text)) => format!(
-            "{}\n<p class=\"moss-embed-more\"><a href=\"{}\">{}</a></p>",
-            listing,
-            html_escape(&href),
-            text,
-        ),
+        Some(more) => format!("{listing}\n{more}"),
         None => listing,
     };
     let embed = match parsed.caption.as_deref() {
@@ -1283,63 +1263,6 @@ fn render_one(
 
 fn not_found(folder_id: &str) -> String {
     format!("Folder not found: /{folder_id}/")
-}
-
-/// Resolve a `children_more:` reference to the page it names, as a
-/// `[[reference]]` written on `from` would: the file it names (the
-/// frontmatter-wikilink pass has already turned a bracket form into that
-/// file's path), else a file of that stem, else a page whose address ends in
-/// that name. Among several matches the page in `from`'s own edition wins, so
-/// a home links to its own language's archive; another edition's page is
-/// reached only when no page of the same edition matches. The raw
-/// `[[bracket]]` form is handled too, for callers that construct a marker
-/// directly.
-fn resolve_more_link_target<'a>(
-    more_ref: &str,
-    from: &str,
-    all_docs: &'a [ParsedDocument],
-) -> Option<&'a ParsedDocument> {
-    let source_of = |d: &ParsedDocument| d.source_path_slashed();
-    let edition = all_docs
-        .iter()
-        .find(|d| source_of(d).as_deref() == Some(from))
-        .map(|d| d.edition.as_str())
-        .unwrap_or("");
-    let path = more_ref
-        .trim()
-        .trim_matches(|c| c == '"' || c == '\'')
-        .trim_start_matches("[[")
-        .trim_end_matches("]]")
-        .trim_start_matches('/');
-    if let Some(named) = all_docs.iter().find(|d| source_of(d).as_deref() == Some(path)) {
-        return Some(named);
-    }
-    let stem = crate::build::markdown::frontmatter_ref_to_stem(more_ref);
-    // Page URLs are built by `slug::generate_slug` (`&` becomes `and`, dots
-    // are kept), so the target is slugged by the same function.
-    let target_slug = moss_core::slug::generate_slug(&stem);
-    all_docs
-        .iter()
-        .filter_map(|d| {
-            let file_stem = source_of(d)
-                .and_then(|p| p.rsplit('/').next().map(|f| f.rsplit_once('.').map_or(f, |(s, _)| s).to_string()))
-                .is_some_and(|s| moss_core::slug::generate_slug(&s) == target_slug);
-            let d_stem = d
-                .url_path
-                .trim_end_matches("/index.html")
-                .trim_end_matches("index.html")
-                .trim_end_matches('/');
-            let url_leaf = d_stem.rsplit('/').next().unwrap_or(d_stem) == target_slug;
-            // A folder's home is also named by its source folder, which its
-            // `url:` may have renamed.
-            let source_folder = d.kind == PageKind::Folder
-                && source_of(d).is_some_and(|p| {
-                    p.rsplit('/').nth(1).is_some_and(|dir| moss_core::slug::generate_slug(dir) == target_slug)
-                });
-            (file_stem || url_leaf || source_folder).then_some((d, file_stem))
-        })
-        .min_by_key(|(d, file_stem)| (d.edition != edition, !file_stem))
-        .map(|(d, _)| d)
 }
 
 /// Synthesize a folder-list marker from a page's `children_*` frontmatter fields.
@@ -1398,8 +1321,7 @@ pub(crate) fn synthesize_children_marker_for(
         marquee: doc.children_motion.is_some(),
         // `repeat:none` is an embed option only: no frontmatter key opts in.
         skip_repeats: false,
-        // Empty-string guard matches the embed grammar's own `more:`
-        // key, which never carries an empty value either.
+        // An empty `children_more` is absent, so the default link is drawn.
         more: doc.children_more.clone().filter(|s| !s.is_empty()),
         scope_default_tree: scoped,
         exclude_nav: scoped,

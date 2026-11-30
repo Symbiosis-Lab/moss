@@ -136,6 +136,14 @@ impl SitePages {
             placement: &Default::default(),
             lazy_cards: false,
         };
-        Some(listing::rows_html(&items, &ask, &(), host.lang, typesetting))
+        let rows = listing::rows_html(&items, &ask, &(), host.lang, typesetting);
+        // A folder home's own listing draws only a `children_more:` link: the default one would lead back here.
+        let more = fm.children_more.as_deref().filter(|m| ordered.truncated && !m.is_empty() && *m != "none")
+            .and_then(|m| super::listing::more_target(m, path, &self.pages))
+            .map(|target| super::listing::more_link_html(target, |url| cards.resolve_url(url)));
+        Some(match more {
+            Some(more) => format!("{rows}\n{more}"),
+            None => rows,
+        })
     }
 }
