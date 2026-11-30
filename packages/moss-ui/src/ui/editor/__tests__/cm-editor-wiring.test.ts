@@ -155,34 +155,50 @@ describe('colour aids', () => {
   });
 
   test('Mod-K at a colour opens the picker; elsewhere it does nothing here', () => {
-    const editor = mount('a { color: #f08; display: block; }', '.moss/theme/style.css');
+    const doc = ':root { --c: #f08; }\na { display: block; }';
+    const editor = mount(doc, '.moss/theme/style.css');
     const view = editor.getView();
     const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
-    view.dispatch({ selection: { anchor: 13 } });
+    view.dispatch({ selection: { anchor: doc.indexOf('#f08') + 2 } });
     press();
     expect(view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')?.value).toBe('#ff0088');
-    view.dispatch({ selection: { anchor: 28 } });
+    view.dispatch({ selection: { anchor: doc.indexOf('block') } });
     press();
-    expect(view.state.doc.toString()).toBe('a { color: #f08; display: block; }');
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 
   test('a pick is saved at once and is its own undo step', () => {
     const seen: boolean[] = [];
-    const editor = mount('a { color: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const editor = mount(':root { --c: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
     const view = editor.getView();
     view.contentDOM.querySelector('.cm-moss-swatch')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
     const input = view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
     input.value = '#aabbcc';
     input.dispatchEvent(new Event('change'));
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }\n');
     // Typing right after the value: without isolation, history would fold it into the pick.
-    view.dispatch({ changes: { from: 15, insert: ' ' }, userEvent: 'input.type' });
+    view.dispatch({ changes: { from: 17, insert: ' ' }, userEvent: 'input.type' });
     expect(seen).toEqual([true, false]);
     undo(view);
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }\n');
     undo(view);
-    expect(view.state.doc.toString()).toBe('a { color: #f08; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #f08; }\n');
+    editor.destroy();
+  });
+
+  test('a palette swatch chosen on a rule line is saved at once, named in the UI language, and undone in one step', () => {
+    const doc = 'a { color: #f08; }\n';
+    const seen: boolean[] = [];
+    const editor = mount(doc, '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd), { color: [{ name: 'moss-color-accent', value: '#2d5a2d' }] });
+    const view = editor.getView();
+    view.dispatch({ selection: { anchor: doc.indexOf('#f08') + 1 } });
+    expect(view.contentDOM.querySelector('.cm-moss-token-choices')?.getAttribute('aria-label')).toBe('Palette');
+    view.contentDOM.querySelector<HTMLButtonElement>('.cm-moss-token-chip')!.click();
+    expect(view.state.doc.toString()).toBe('a { color: var(--moss-color-accent); }\n');
+    expect(seen).toEqual([true]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 

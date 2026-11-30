@@ -1466,6 +1466,39 @@ function spacingSteps(table) {
 		value: t.value
 	})).sort((a, b) => parseFloat(a.value) - parseFloat(b.value));
 }
+/** The table's tokens, then the file's: a token's value is the file's own definition, else the table's default; the table's order is kept. */
+function seeded(defs, entries) {
+	const all = new Map(entries.map((b) => [b.name, { value: b.value }]));
+	for (const [name, def] of defs) all.set(name, def);
+	return all;
+}
+/** The table's colour tokens as custom properties: the `--moss-color-*` ones. */
+function tableColours(table) {
+	return (table.color ?? []).filter((t) => t.name.startsWith("moss-color-")).map((t) => ({
+		name: `--${t.name}`,
+		value: t.value
+	}));
+}
+/**
+* The site's colour tokens the file can point a colour at: the table's `--moss-color-*` and every colour the file
+* defines itself, each with the colour it resolves to. A token that is not a colour is not offered.
+*/
+function colourPalette(defs, table = {}) {
+	const own = tableColours(table);
+	const all = seeded(defs, own);
+	const choices = [];
+	for (const name of new Set([...own.map((t) => t.name), ...defs.keys()])) {
+		const value = all.get(name).value.trim();
+		const css = followVar(value, all);
+		if (css !== null && parseColour(css)) choices.push({
+			name,
+			label: name.replace(/^--(?:moss-color-)?/, ""),
+			value,
+			css
+		});
+	}
+	return choices;
+}
 /**
 * The kind of each token, and its choices, read from every declaration in its
 * file; the file's scales are read once. The host's `table` supplies the steps
@@ -1473,9 +1506,7 @@ function spacingSteps(table) {
 * step wins. A step's own line is a free value, as in a scale the file declares.
 */
 function tokenKinds(defs, table = {}) {
-	const steps = spacingSteps(table);
-	const all = new Map(steps.map((b) => [b.name, { value: b.value }]));
-	for (const [name, def] of defs) all.set(name, def);
+	const all = seeded(defs, spacingSteps(table));
 	const scaleMap = scales(all);
 	return (name) => tokenKind(name, all, scaleMap);
 }
@@ -1538,7 +1569,8 @@ function chosenIndex(choices, byVar, value) {
 *
 * A colour's widget is the aid's own swatch and picker. Faces and steps write
 * the theme's own choice in the form the line already uses; a scrub over the
-* steps is reported, and only its release is written.
+* steps is reported, and only its release is written. Under a colour value on
+* a rule line the widget is instead the site's palette, which writes `var()`.
 */
 /** The steps row (the slider and its ticks, with padding), in px; a choices row that wraps is taller, and falls short by its extra lines. */
 const WIDGET_HEIGHT = 72;
@@ -1667,6 +1699,20 @@ var TokenWidget = class extends WidgetType {
 				if (open) this.host.pickColour(view, open.line.from, open.line.to);
 			});
 			box.append(button);
+		} else if (kind.kind === "palette") {
+			const group = control("div", "cm-moss-token-choices");
+			group.setAttribute("role", "group");
+			group.setAttribute("aria-label", strings.palette());
+			for (const choice of kind.choices) {
+				const chip = control("button", "cm-moss-token-chip");
+				chip.title = choice.name;
+				chip.setAttribute("aria-label", choice.name);
+				chip.append(Object.assign(document.createElement("span"), { className: "cm-moss-swatch-fill" }));
+				chip.querySelector(".cm-moss-swatch-fill").style.backgroundColor = choice.css;
+				chip.addEventListener("click", () => this.write(view, choiceText(choice, true)));
+				group.append(chip);
+			}
+			box.append(group);
 		} else if (kind.kind === "font") {
 			const group = control("div", "cm-moss-token-choices");
 			group.setAttribute("role", "group");
@@ -1765,6 +1811,9 @@ var TokenWidget = class extends WidgetType {
 			button.setAttribute("aria-label", swatch?.label ?? "");
 			button.dataset.from = String(this.open.line.from);
 			button.querySelector(".cm-moss-swatch-fill").style.backgroundColor = swatch?.css ?? "";
+		} else if (kind.kind === "palette") {
+			const at = chosenIndex(kind.choices, true, value);
+			box.querySelectorAll(".cm-moss-token-chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
 		} else if (kind.kind === "font") {
 			const at = chosenIndex(kind.choices, kind.byVar, value);
 			box.querySelectorAll(".cm-moss-token-face").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
@@ -1790,10 +1839,17 @@ function valueText(range, kind) {
 	const choice = kind.choices[Number(range.value)];
 	range.setAttribute("aria-valuetext", `${choice.label} · ${choice.value}`);
 }
+const RULE_LINE = "";
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 function tokenWidgets(host) {
 	const build = (state, defs, kindOf = tokenKinds(defs, host.tokenTable)) => {
-		const line = tokenLineAt(state);
+		const token = tokenLineAt(state);
+		const colour = token ? null : host.ruleColour(state, state.selection.main.head);
+		const choices = colour ? colourPalette(defs, host.tokenTable) : [];
+		const line = token ?? (choices.length && colour ? {
+			name: RULE_LINE,
+			...colour
+		} : null);
 		if (!line) return {
 			defs,
 			kindOf,
@@ -1802,7 +1858,11 @@ function tokenWidgets(host) {
 		};
 		const open = {
 			line,
-			kind: kindOf(line.name),
+			kind: colour ? {
+				kind: "palette",
+				choices,
+				byVar: true
+			} : kindOf(line.name),
 			value: state.sliceDoc(line.from, line.to),
 			swatch: host.swatch(state, line.from, line.to)
 		};
@@ -1832,7 +1892,8 @@ function tokenWidgets(host) {
 			field,
 			EditorState.transactionExtender.of((tr) => {
 				if (!tr.selection || tr.docChanged) return null;
-				const line = tokenLineAt(tr.startState, tr.newSelection.main.head);
+				const head = tr.newSelection.main.head;
+				const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head);
 				if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
 				const doc = tr.startState.doc;
 				const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
@@ -1900,6 +1961,21 @@ const tokenWidgetTheme = EditorView.baseTheme({
 		flexWrap: "wrap",
 		gap: "4px"
 	},
+	".cm-moss-token .cm-moss-token-chip": {
+		width: "32px",
+		padding: "3px",
+		background: "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box"
+	},
+	".cm-moss-token .cm-moss-token-chip[aria-pressed=\"true\"]": {
+		background: "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box",
+		borderColor: "var(--moss-color-text, CanvasText)",
+		boxShadow: "0 0 0 1px var(--moss-color-text, CanvasText)"
+	},
+	".cm-moss-token-chip .cm-moss-swatch-fill": {
+		display: "block",
+		height: "20px",
+		borderRadius: "3px"
+	},
 	".cm-moss-token .cm-moss-token-swatch": {
 		width: "44px",
 		padding: "3px",
@@ -1962,15 +2038,18 @@ const DEFAULT_STRINGS = {
 	contrast: (ratio) => `Text contrast ${ratio}:1 against this rule's background; body text needs 4.5:1`,
 	faces: (name) => `Face for ${name}`,
 	steps: (name) => `Step for ${name}`,
-	value: (name) => `Value of ${name}`
+	value: (name) => `Value of ${name}`,
+	palette: () => "Palette"
 };
 /** AA for body text (WCAG 2, 1.4.3). */
 const MIN_CONTRAST = 4.5;
 /** A pick is written once the picker has been still this long, so a drag is one edit, not hundreds. */
 const PICK_SETTLE_MS = 400;
-function resolver(defs) {
+/** `colours` are the table's tokens: a `var()` to one the file does not define still resolves, to the build's default. */
+function resolver(defs, colours = []) {
+	const known = colours.length ? seeded(defs, colours) : defs;
 	return (text) => {
-		const target = followVar(text, defs);
+		const target = followVar(text, known);
 		const colour = target === null ? null : parseColour(target);
 		const name = varName(text);
 		if (!colour || !name) return colour && { colour };
@@ -2134,9 +2213,8 @@ function swatchLabel(strings, v) {
 	const t = v.token;
 	return !t ? strings.pick() : t.definitions > 1 ? strings.tokenFirstOf(t.name, toHex(v.colour.rgb), t.definitions) : strings.token(t.name, toHex(v.colour.rgb));
 }
-function decorate(view, strings, defs) {
+function decorate(view, strings, resolve) {
 	const state = view.state;
-	const resolve = resolver(defs);
 	const values = [];
 	const marks = [];
 	for (const { from, to } of view.visibleRanges) {
@@ -2172,15 +2250,18 @@ function decorate(view, strings, defs) {
 	};
 }
 /** The colour value under (or touching) the caret, if any. */
-function colourValueAtCaret(state) {
-	const head = state.selection.main.head;
-	return collectColourValues(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1)).find((v) => v.from <= head && head <= v.to) ?? null;
+function colourValueAtCaret(state, head = state.selection.main.head, colours = []) {
+	return collect(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1), resolver(definitions(state), colours)).find((v) => v.from <= head && head <= v.to) ?? null;
 }
 function styleAid(options = {}) {
 	const strings = {
 		...DEFAULT_STRINGS,
 		...options.strings
 	};
+	const colours = tableColours(options.tokenTable ?? {});
+	const resolverFor = (defs) => resolver(defs, colours);
+	/** The colour value touching `pos` on a line that is not a custom property's own: the one the palette serves. */
+	const ruleColourAt = (state, pos) => tokenLineAt(state, pos) ? null : colourValueAtCaret(state, pos, colours);
 	const scrub = (view, s) => options.onScrub?.(view, s);
 	const write = (view, from, to, insert) => {
 		view.dispatch({
@@ -2206,7 +2287,7 @@ function styleAid(options = {}) {
 			this.picking = null;
 			this.settle = null;
 			this.gesture = escapable(document, () => this.drop(), () => !this.picking);
-			({decorations: this.decorations, values: this.values} = decorate(view, strings, widgets.definitionsOf(view.state)));
+			({decorations: this.decorations, values: this.values} = decorate(view, strings, resolverFor(widgets.definitionsOf(view.state))));
 		}
 		update(u) {
 			const p = this.picking;
@@ -2218,10 +2299,18 @@ function styleAid(options = {}) {
 				};
 				if (!this.picking) this.gesture.to("idle");
 			}
-			if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) ({decorations: this.decorations, values: this.values} = decorate(u.view, strings, widgets.definitionsOf(u.state)));
+			if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) ({decorations: this.decorations, values: this.values} = decorate(u.view, strings, resolverFor(widgets.definitionsOf(u.state))));
 		}
-		/** Open the picker on a value; a token's swatch moves the caret to its definition instead. */
+		/** Open the picker on a value; a token's swatch moves the caret to its definition instead, and a rule line's value puts the caret in it, which opens the palette. */
 		open(v) {
+			const head = this.view.state.selection.main.head;
+			if (ruleColourAt(this.view.state, v.from)) {
+				if (head < v.from || head > v.to) this.view.dispatch({
+					selection: { anchor: v.from },
+					scrollIntoView: true
+				});
+				return;
+			}
 			if (v.token) {
 				if (v.token.definedAt !== null) this.view.dispatch({
 					selection: { anchor: v.token.definedAt },
@@ -2352,7 +2441,7 @@ function styleAid(options = {}) {
 			return true;
 		} }
 	});
-	const valueAt = (state, from, to) => collectColourValues(state, from, to).find((v) => v.from === from && v.to === to);
+	const valueAt = (state, from, to) => collect(state, from, to, resolverFor(definitions(state))).find((v) => v.from === from && v.to === to);
 	const widgets = tokenWidgets({
 		swatch: (state, from, to) => {
 			const v = valueAt(state, from, to);
@@ -2367,15 +2456,16 @@ function styleAid(options = {}) {
 		},
 		write,
 		scrub,
+		ruleColour: (state, pos) => ruleColourAt(state, pos),
 		strings,
 		tokenTable: options.tokenTable
 	});
 	const openAtCaret = (view) => {
 		const instance = view.plugin(plugin);
-		const value = colourValueAtCaret(view.state);
+		const value = colourValueAtCaret(view.state, view.state.selection.main.head, colours);
 		if (!instance || !value) return focusTokenWidget(view);
 		instance.open(value);
-		return true;
+		return !ruleColourAt(view.state, value.from) || focusTokenWidget(view);
 	};
 	return [
 		plugin,

@@ -13,6 +13,12 @@ export interface Declared { value: string }
 /** One choice: the token that holds it and what it holds. */
 export interface TokenChoice { name: string; label: string; value: string }
 
+/** A palette swatch: the choice, and the colour literal it stands for. */
+export interface PaletteChoice extends TokenChoice { css: string }
+
+/** What the widget under a colour value on a rule line offers: the site's colour tokens, written as `var()`. */
+export interface PaletteKind { kind: 'palette'; choices: PaletteChoice[]; byVar: true }
+
 export type TokenKind =
   | { kind: 'colour' }
   /** `byVar`: the line names its choice as `var(--name)` rather than writing the value out. */
@@ -84,6 +90,34 @@ function spacingSteps(table: TokenTable): { name: string; value: string }[] {
   return (table.spacing ?? []).map((t) => ({ name: `--${t.name}`, value: t.value })).sort((a, b) => parseFloat(a.value) - parseFloat(b.value));
 }
 
+/** The table's tokens, then the file's: a token's value is the file's own definition, else the table's default; the table's order is kept. */
+export function seeded(defs: ReadonlyMap<string, Declared>, entries: readonly { name: string; value: string }[]): Map<string, Declared> {
+  const all = new Map<string, Declared>(entries.map((b) => [b.name, { value: b.value }]));
+  for (const [name, def] of defs) all.set(name, def);
+  return all;
+}
+
+/** The table's colour tokens as custom properties: the `--moss-color-*` ones. */
+export function tableColours(table: TokenTable): { name: string; value: string }[] {
+  return (table.color ?? []).filter((t) => t.name.startsWith('moss-color-')).map((t) => ({ name: `--${t.name}`, value: t.value }));
+}
+
+/**
+ * The site's colour tokens the file can point a colour at: the table's `--moss-color-*` and every colour the file
+ * defines itself, each with the colour it resolves to. A token that is not a colour is not offered.
+ */
+export function colourPalette(defs: ReadonlyMap<string, Declared>, table: TokenTable = {}): PaletteChoice[] {
+  const own = tableColours(table);
+  const all = seeded(defs, own);
+  const choices: PaletteChoice[] = [];
+  for (const name of new Set([...own.map((t) => t.name), ...defs.keys()])) {
+    const value = all.get(name)!.value.trim();
+    const css = followVar(value, all);
+    if (css !== null && parseColour(css)) choices.push({ name, label: name.replace(/^--(?:moss-color-)?/, ''), value, css });
+  }
+  return choices;
+}
+
 /**
  * The kind of each token, and its choices, read from every declaration in its
  * file; the file's scales are read once. The host's `table` supplies the steps
@@ -91,10 +125,7 @@ function spacingSteps(table: TokenTable): { name: string; value: string }[] {
  * step wins. A step's own line is a free value, as in a scale the file declares.
  */
 export function tokenKinds(defs: ReadonlyMap<string, Declared>, table: TokenTable = {}): (name: string) => TokenKind {
-  const steps = spacingSteps(table);
-  // The table's steps come first, so the scale keeps its order; the file's declaration replaces a step's value in place.
-  const all = new Map<string, Declared>(steps.map((b) => [b.name, { value: b.value }]));
-  for (const [name, def] of defs) all.set(name, def);
+  const all = seeded(defs, spacingSteps(table));
   const scaleMap = scales(all);
   return (name) => tokenKind(name, all, scaleMap);
 }

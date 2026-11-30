@@ -117,13 +117,13 @@ describe('styleAid in the editor', () => {
 
   test('a pick is written in the value\'s own syntax, as one instrument edit with the host\'s annotations', () => {
     const marker = Annotation.define<true>();
-    const doc = 'p { color: rgba(255, 0, 136, .5); }';
+    const doc = ':root { --c: rgba(255, 0, 136, .5); }';
     const { view, writes } = mount(doc, { writeAnnotations: () => [marker.of(true)] });
     press(swatches(view)[0]);
     const input = picker(view);
     expect(input.value).toBe('#ff0088');
     pick(input, '#102030', 'change');
-    expect(view.state.doc.toString()).toBe('p { color: rgba(16, 32, 48, .5); }');
+    expect(view.state.doc.toString()).toBe(':root { --c: rgba(16, 32, 48, .5); }');
     expect(writes).toHaveLength(1);
     expect(writes[0].isUserEvent('input.instrument')).toBe(true);
     expect(writes[0].annotation(marker)).toBe(true);
@@ -131,7 +131,7 @@ describe('styleAid in the editor', () => {
 
   test('a moving picker recolours the swatch and writes once it settles', () => {
     vi.useFakeTimers();
-    const { view, writes } = mount('a { color: #f08; }');
+    const { view, writes } = mount(':root { --c: #f08; }');
     press(swatches(view)[0]);
     const input = picker(view);
     pick(input, '#00ff00', 'input');
@@ -139,14 +139,14 @@ describe('styleAid in the editor', () => {
     expect(writes).toHaveLength(0);
     expect(view.contentDOM.querySelector<HTMLElement>('.cm-moss-swatch-fill')!.style.backgroundColor).toBe('rgb(170, 187, 204)');
     vi.advanceTimersByTime(PICK_SETTLE_MS);
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }');
     pick(input, '#aabbcc', 'change');
     expect(writes).toHaveLength(1);
   });
 
   test('Escape while the picker moves restores its value and writes nothing, now or later', () => {
     vi.useFakeTimers();
-    const { view, writes } = mount('a { color: #f08; }');
+    const { view, writes } = mount(':root { --c: #f08; }');
     press(swatches(view)[0]);
     const input = picker(view);
     pick(input, '#00ff00', 'input');
@@ -156,22 +156,22 @@ describe('styleAid in the editor', () => {
     vi.advanceTimersByTime(PICK_SETTLE_MS * 2);
     pick(input, '#00ff00', 'change');
     expect(writes).toHaveLength(0);
-    expect(view.state.doc.toString()).toBe('a { color: #f08; }');
+    expect(view.state.doc.toString()).toBe(':root { --c: #f08; }');
   });
 
   test('closing a pick mid-move removes the Escape listener', () => {
-    const { view } = mount('a { color: #f08; }');
+    const { view } = mount(':root { --c: #f08; }');
     press(swatches(view)[0]);
     pick(picker(view), '#00ff00', 'input');
     const removed = vi.spyOn(document, 'removeEventListener');
-    view.dispatch({ changes: { from: 12, to: 15, insert: '123' } });
+    view.dispatch({ changes: { from: 14, to: 17, insert: '123' } });
     expect(removed.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
     removed.mockRestore();
   });
 
   test('a picker that moves back to its opening value schedules no write', () => {
     vi.useFakeTimers();
-    const { view } = mount('a { color: #f08; }');
+    const { view } = mount(':root { --c: #f08; }');
     press(swatches(view)[0]);
     const input = picker(view);
     pick(input, '#00ff00', 'input');
@@ -180,7 +180,7 @@ describe('styleAid in the editor', () => {
   });
 
   test('closing the picker on the same colour writes nothing', () => {
-    const { view, writes } = mount('a { color: oklch(70% 0.4 150); }');
+    const { view, writes } = mount(':root { --c: oklch(70% 0.4 150); }');
     press(swatches(view)[0]);
     const input = picker(view);
     pick(input, input.value, 'change');
@@ -188,29 +188,29 @@ describe('styleAid in the editor', () => {
   });
 
   test('a pick never overwrites text that changed under the open picker', () => {
-    const { view, writes } = mount('a { color: #f08; }');
+    const { view, writes } = mount(':root { --c: #f08; }');
     press(swatches(view)[0]);
-    view.dispatch({ changes: { from: 12, to: 15, insert: '123' } });
+    view.dispatch({ changes: { from: 14, to: 17, insert: '123' } });
     pick(picker(view), '#000000', 'change');
-    expect(view.state.doc.toString()).toBe('a { color: #123; }');
+    expect(view.state.doc.toString()).toBe(':root { --c: #123; }');
     expect(writes).toHaveLength(1);
   });
 
   test('deleting the value under an open picker closes it, even when identical text survives elsewhere', () => {
-    const { view, writes } = mount('a{color:#f00}a{color:#f00}');
+    const { view, writes } = mount(':root{--c:#f00}:root{--c:#f00}');
     press(swatches(view)[0]);
-    view.dispatch({ changes: { from: 0, to: 13 } });
+    view.dispatch({ changes: { from: 0, to: 15 } });
     pick(picker(view), '#00ff00', 'change');
-    expect(view.state.doc.toString()).toBe('a{color:#f00}');
+    expect(view.state.doc.toString()).toBe(':root{--c:#f00}');
     expect(writes).toHaveLength(1);
   });
 
   test('an edit before an open picker moves it with the value', () => {
-    const { view } = mount('a { color: #f08; }');
+    const { view } = mount(':root { --c: #f08; }');
     press(swatches(view)[0]);
     view.dispatch({ changes: { from: 0, insert: 'b, ' } });
     pick(picker(view), '#000000', 'change');
-    expect(view.state.doc.toString()).toBe('b, a { color: #000; }');
+    expect(view.state.doc.toString()).toBe('b, :root { --c: #000; }');
   });
 
   test('a token\'s swatch moves the caret to where the token is defined', () => {
@@ -222,8 +222,8 @@ describe('styleAid in the editor', () => {
     expect(view.dom.querySelector('input.cm-moss-colour-input')).toBeNull();
   });
 
-  test('the keyboard command opens the picker on the colour at the caret, and declines elsewhere', () => {
-    const doc = 'a { color: #f08; display: block; }';
+  test('the keyboard command opens the picker on the colour at the caret of a token\'s line, and declines elsewhere', () => {
+    const doc = ':root { --c: #f08; }\na { display: block; }';
     const { view } = mount(doc, {}, doc.indexOf('#f08') + 2);
     expect(openStyleAid(view)).toBe(true);
     expect(picker(view).value).toBe('#ff0088');

@@ -601,6 +601,8 @@ interface TokenWidgetStrings {
   steps: (name: string) => string;
   /** Accessible name of a token's value field. */
   value: (name: string) => string;
+  /** Accessible name of the palette under a colour value on a rule line. */
+  palette: () => string;
 }
 /**
  * `at` is the start of the token line's value. `value` is null when the
@@ -621,6 +623,11 @@ interface TokenWidgetHost {
   pickColour: (view: EditorView, from: number, to: number) => void;
   write: (view: EditorView, from: number, to: number, insert: string) => void;
   scrub: (view: EditorView, scrub: TokenScrub) => void;
+  /** The colour value touching `pos` outside a custom property's own line: the palette's target. */
+  ruleColour: (state: EditorState, pos: number) => {
+    from: number;
+    to: number;
+  } | null;
   strings: TokenWidgetStrings;
   /** The build's token table, for the choices a file does not declare. */
   tokenTable?: TokenTable;
@@ -645,7 +652,7 @@ interface StyleAidOptions {
   /** A token line's value as a gesture moves it (the picker, the step slider), and the value the aid writes there. */
   onScrub?: (view: EditorView, scrub: TokenScrub) => void;
   strings?: Partial<StyleAidStrings>;
-  /** The build's token table: its spacing scale is offered as steps for a token the file declares none of. */
+  /** The build's token table: its spacing scale is offered as steps for a token the file declares none of, and its colours as the palette. */
   tokenTable?: TokenWidgetHost['tokenTable'];
 }
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
@@ -675,7 +682,10 @@ interface ContrastMark {
  */
 declare function collectContrastMarks(state: EditorState, from?: number, to?: number): ContrastMark[];
 /** The colour value under (or touching) the caret, if any. */
-declare function colourValueAtCaret(state: EditorState): ColourValue | null;
+declare function colourValueAtCaret(state: EditorState, head?: number, colours?: readonly {
+  name: string;
+  value: string;
+}[]): ColourValue | null;
 declare function styleAid(options?: StyleAidOptions): Extension;
 /** The "act at the caret" command, for the host to bind to a key and a menu. */
 declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>;

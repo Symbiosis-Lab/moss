@@ -124,6 +124,7 @@ function styleEditing(onScrub?: StyleAidOptions['onScrub'], tokenTable?: StyleAi
         faces: (name) => t('editor.style_faces', { name }),
         steps: (name) => t('editor.style_steps', { name }),
         value: (name) => t('editor.style_value', { name }),
+        palette: () => t('editor.style_palette'),
       },
     }),
     // ⌘K acts on what is at the caret, as it opens a link's card in a page: the picker at a colour, else the token's widget.

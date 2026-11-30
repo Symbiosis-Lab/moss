@@ -6,13 +6,14 @@
  *
  * A colour's widget is the aid's own swatch and picker. Faces and steps write
  * the theme's own choice in the form the line already uses; a scrub over the
- * steps is reported, and only its release is written.
+ * steps is reported, and only its release is written. Under a colour value on
+ * a rule line the widget is instead the site's palette, which writes `var()`.
  */
 
 import { Decoration, EditorView, WidgetType, runScopeHandlers, type DecorationSet } from '@codemirror/view';
 import { EditorSelection, EditorState, StateField, type Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { choiceText, chosenIndex, tokenKinds, type TokenKind, type TokenTable } from '../style-tokens.js';
+import { choiceText, chosenIndex, colourPalette, tokenKinds, type PaletteKind, type TokenKind, type TokenTable } from '../style-tokens.js';
 
 /** A drag or pick in progress: `moving` once a value was shown since the last write; `dropped` once Escape ended it, so the rest of it is not written. */
 export type Gesture = 'idle' | 'moving' | 'dropped';
@@ -84,6 +85,8 @@ export interface TokenWidgetStrings {
   steps: (name: string) => string;
   /** Accessible name of a token's value field. */
   value: (name: string) => string;
+  /** Accessible name of the palette under a colour value on a rule line. */
+  palette: () => string;
 }
 
 /**
@@ -99,6 +102,8 @@ export interface TokenWidgetHost {
   pickColour: (view: EditorView, from: number, to: number) => void;
   write: (view: EditorView, from: number, to: number, insert: string) => void;
   scrub: (view: EditorView, scrub: TokenScrub) => void;
+  /** The colour value touching `pos` outside a custom property's own line: the palette's target. */
+  ruleColour: (state: EditorState, pos: number) => { from: number; to: number } | null;
   strings: TokenWidgetStrings;
   /** The build's token table, for the choices a file does not declare. */
   tokenTable?: TokenTable;
@@ -121,7 +126,7 @@ export function tokenLineAt(state: EditorState, pos = state.selection.main.head)
   return found.find((t) => t.from <= pos && pos <= t.to) ?? found[0] ?? null;
 }
 
-interface Open { line: TokenLine; kind: TokenKind; value: string; swatch: { css: string; label: string } | null }
+interface Open { line: TokenLine; kind: TokenKind | PaletteKind; value: string; swatch: { css: string; label: string } | null }
 
 class TokenWidget extends WidgetType {
   constructor(readonly open: Open, readonly host: TokenWidgetHost, readonly field: StateField<WidgetState>) { super(); }
@@ -168,6 +173,20 @@ class TokenWidget extends WidgetType {
         if (open) this.host.pickColour(view, open.line.from, open.line.to);
       });
       box.append(button);
+    } else if (kind.kind === 'palette') {
+      const group = control('div', 'cm-moss-token-choices');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', strings.palette());
+      for (const choice of kind.choices) {
+        const chip = control('button', 'cm-moss-token-chip');
+        chip.title = choice.name;
+        chip.setAttribute('aria-label', choice.name);
+        chip.append(Object.assign(document.createElement('span'), { className: 'cm-moss-swatch-fill' }));
+        chip.querySelector<HTMLElement>('.cm-moss-swatch-fill')!.style.backgroundColor = choice.css;
+        chip.addEventListener('click', () => this.write(view, choiceText(choice, true)));
+        group.append(chip);
+      }
+      box.append(group);
     } else if (kind.kind === 'font') {
       const group = control('div', 'cm-moss-token-choices');
       group.setAttribute('role', 'group');
@@ -242,6 +261,9 @@ class TokenWidget extends WidgetType {
       button.setAttribute('aria-label', swatch?.label ?? '');
       button.dataset.from = String(this.open.line.from);
       button.querySelector<HTMLElement>('.cm-moss-swatch-fill')!.style.backgroundColor = swatch?.css ?? '';
+    } else if (kind.kind === 'palette') {
+      const at = chosenIndex(kind.choices, true, value);
+      box.querySelectorAll('.cm-moss-token-chip').forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
     } else if (kind.kind === 'font') {
       const at = chosenIndex(kind.choices, kind.byVar, value);
       box.querySelectorAll('.cm-moss-token-face').forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
@@ -275,14 +297,19 @@ function valueText(range: HTMLInputElement, kind: Extract<TokenKind, { kind: 'st
 /** The file's tokens and their kinds are read once per parse; a caret move only reopens the widget. */
 interface WidgetState { defs: ReadonlyMap<string, Definition>; kindOf: (name: string) => TokenKind; open: Open | null; deco: DecorationSet }
 
+const RULE_LINE = '';
+
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; definitionsOf: (state: EditorState) => ReadonlyMap<string, Definition> } {
   const build = (state: EditorState, defs: ReadonlyMap<string, Definition>, kindOf = tokenKinds(defs, host.tokenTable)): WidgetState => {
-    const line = tokenLineAt(state);
+    const token = tokenLineAt(state);
+    const colour = token ? null : host.ruleColour(state, state.selection.main.head);
+    const choices = colour ? colourPalette(defs, host.tokenTable) : [];
+    const line = token ?? (choices.length && colour ? { name: RULE_LINE, ...colour } : null);
     if (!line) return { defs, kindOf, open: null, deco: Decoration.none };
     const open: Open = {
       line,
-      kind: kindOf(line.name),
+      kind: colour ? { kind: 'palette', choices, byVar: true } : kindOf(line.name),
       value: state.sliceDoc(line.from, line.to),
       swatch: host.swatch(state, line.from, line.to),
     };
@@ -304,7 +331,8 @@ export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; def
   // scrolls to a position's text and the widget has none, so the target is the start of the line after it.
   const reveal = EditorState.transactionExtender.of((tr) => {
     if (!tr.selection || tr.docChanged) return null;
-    const line = tokenLineAt(tr.startState, tr.newSelection.main.head);
+    const head = tr.newSelection.main.head;
+    const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head);
     if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
     const doc = tr.startState.doc;
     const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
@@ -358,6 +386,17 @@ const tokenWidgetTheme = EditorView.baseTheme({
   },
   '.cm-moss-token :focus-visible': { outline: '2px solid var(--moss-focus-ring, Highlight)', outlineOffset: '1px' },
   '.cm-moss-token-choices': { display: 'flex', flexWrap: 'wrap', gap: '4px' },
+  '.cm-moss-token .cm-moss-token-chip': {
+    width: '32px',
+    padding: '3px',
+    background: 'repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box',
+  },
+  '.cm-moss-token .cm-moss-token-chip[aria-pressed="true"]': {
+    background: 'repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box',
+    borderColor: 'var(--moss-color-text, CanvasText)',
+    boxShadow: '0 0 0 1px var(--moss-color-text, CanvasText)',
+  },
+  '.cm-moss-token-chip .cm-moss-swatch-fill': { display: 'block', height: '20px', borderRadius: '3px' },
   '.cm-moss-token .cm-moss-token-swatch': {
     width: '44px',
     padding: '3px',
