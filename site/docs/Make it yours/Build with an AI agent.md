@@ -6,7 +6,7 @@ weight: 23
 description: "One line for your AI agent."
 translationKey: docs-agents
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Themes]]", "[[When moss changes]]", "[[Command line]]"]
+goes_on_to: ["[[Themes]]", "[[Plugins]]", "[[When moss changes]]"]
 ---
 
 Give your AI agent this one line:

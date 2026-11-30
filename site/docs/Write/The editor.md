@@ -38,3 +38,5 @@ The chips above the page are its [[Page settings]]: date, cover, whether it show
 Right-click a page, a folder or the site's name and choose **Versions…**. **Save a version**, name it if you like, and confirm. moss also saves one each time you publish. Open a version to see what changed and restore it; moss saves where you are first, so a restore can be undone. [▶](#scene=versions)
 
 Bold, italic and link take the usual shortcuts: ⌘B, ⌘I and ⌘K (Ctrl on Windows and Linux).
+
+Details: [[Writing syntax]]

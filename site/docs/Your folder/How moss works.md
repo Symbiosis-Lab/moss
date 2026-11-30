@@ -4,7 +4,7 @@ url: how-moss-works
 uid: b4d68dc8
 weight: 1
 description: "How a folder of files becomes a website."
-goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]"]
+goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]", "[[Sites in several languages]]"]
 ---
 
 Your website is a folder on your computer. Each page you write goes in it, moss shows the site beside you as you write, and when you're ready it puts the site on the web. Nothing to set up first.

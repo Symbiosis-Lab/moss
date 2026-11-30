@@ -23,6 +23,6 @@ Anyone can subscribe and read, unless you'd rather choose. You can limit it to r
 
 ## Where it works
 
-Members-only pages need a host that checks who's subscribed, so they work on sites published with moss (see [[Hosting]]); on another host, everyone sees the public version. Search, feeds, lists and embeds show the public version too. If a publish would open a page that was members-only to everyone, moss asks first.
+Members-only pages need a host that checks who's subscribed, so they work on sites published with moss (see [[Hosting]]); on another host, everyone sees the public version. [[Search on your site|Search]], feeds, lists and embeds show the public version too. If a publish would open a page that was members-only to everyone, moss asks first.
 
 Details: [[Writing syntax]], [[Configuration]]

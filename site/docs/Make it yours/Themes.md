@@ -6,7 +6,7 @@ weight: 24
 description: "How the site looks, kept apart from your words."
 translationKey: docs-design
 builds_on: ["[[How moss works]]", "[[Page blocks]]"]
-goes_on_to: ["[[Theme reference]]", "[[When moss changes]]"]
+goes_on_to: ["[[Build with an AI agent]]", "[[When moss changes]]"]
 ---
 
 A theme is the look of your site: its colours, type, spacing and small touches of movement. moss starts you with a look that is ready the day you begin, and a theme only replaces what you want different. It lives in your folder next to your pages but apart from them, so changing the look never touches your words and editing a page never touches the look.

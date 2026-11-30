@@ -27,6 +27,6 @@ If answers are sent on to another service, the **Delivery** view shows what was 
 
 To collect answers somewhere else, ask your AI agent to give each form that service's address. On a site on another host, a form only shows once it has one. Answers stay where they were sent: those already in your folder stay when you change the address, and those sent to another service stay with it.
 
-Details: [[Writing syntax]], [[Configuration]], [[Data files]]
-
 [^host]: From moss 0.15.30. Before that, every form needs an address of its own.
+
+Details: [[Writing syntax]], [[Configuration]], [[Data files]]

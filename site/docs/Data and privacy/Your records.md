@@ -12,7 +12,7 @@ Your data is what your readers do on a site published with moss: the visits, the
 
 The lists copy in when you publish, or when you open **Analytics** or **Subscribers**. Open your folder in the file browser to find them; to bring them all up to date at any time, ask your AI agent.
 
-These files include your readers' emails. They're never published and are left out of git, but a folder synced with iCloud or Google Drive carries them along, so keep that folder private.
+These files include your readers' emails. They're never published and are left out of git, but a folder synced with iCloud or Google Drive carries them along, so keep that folder private. What moss itself collects, and why, is in [[Privacy]].
 
 Where each post was sent on other networks is kept beside it in your folder and travels with it (see [[Channels]]).
 

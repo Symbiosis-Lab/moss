@@ -11,11 +11,6 @@ goes_on_to: ["[[Media and files]]", "[[Page blocks]]"]
 
 To link to another page, write its name in double square brackets. To show a picture, video or any other file in the page, put a `!` in front. moss finds the page or file wherever it is in your folder and keeps the link right when you move it, rename it or publish the site somewhere new. In the editor, type `[[` and pick from the list.
 
-```markdown
-Read [[Folders and pages]] first.
-![[sunset.jpg]]
-```
-
 Ordinary Markdown links and pictures work too, so use whichever you like. A link to another site opens in a new tab.
 
 ## What a link can point at

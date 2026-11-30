@@ -6,7 +6,7 @@ weight: 25
 description: "Add what moss doesn't do yet."
 translationKey: docs-extend
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Plugin reference]]", "[[Configuration]]"]
+goes_on_to: ["[[When moss changes]]", "[[Build with an AI agent]]"]
 ---
 
 A plugin is a small add-on that does something moss doesn't do by itself: bring in your posts from another service, publish to your own hosting, or send each post to a network moss doesn't know yet. For a different look you don't need one; a theme is enough ([[Themes]]).

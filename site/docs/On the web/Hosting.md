@@ -10,6 +10,7 @@ builds_on:
 goes_on_to:
   - "[[Address]]"
   - "[[Search on your site]]"
+  - "[[AI and search engines]]"
   - "[[Subscribers]]"
 ---
 

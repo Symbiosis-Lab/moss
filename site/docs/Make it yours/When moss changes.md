@@ -4,7 +4,7 @@ url: when-moss-changes
 weight: 26
 description: "Your site keeps building after an update."
 builds_on: ["[[Themes]]"]
-goes_on_to: ["[[Command line]]"]
+goes_on_to: ["[[Themes]]", "[[Plugins]]"]
 ---
 
 When you update moss, your site keeps building. If the new version renames or retires something your theme uses, the build tells you what changed, in which release, and what to use now, and keeps going in the meantime ([[Themes]]).
