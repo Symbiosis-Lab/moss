@@ -14,6 +14,30 @@ import { EditorSelection, EditorState, StateField, type Extension } from '@codem
 import { syntaxTree } from '@codemirror/language';
 import { choiceText, chosenIndex, tokenKinds, type TokenKind } from '../style-tokens.js';
 
+/** A drag or pick in progress: `moving` once a value was shown since the last write; `dropped` once Escape ended it, so the rest of it is not written. */
+export type Gesture = 'idle' | 'moving' | 'dropped';
+
+/** The steps row (the slider and its ticks, with padding), in px; a choices row that wraps is taller, and falls short by its extra lines. */
+const WIDGET_HEIGHT = 72;
+
+/**
+ * The gesture state of one control, and the document-wide Escape it listens for while `moving` (a native picker or a dragged slider
+ * may not hold focus). `stale` says the control is gone: the listener then removes itself.
+ */
+export function escapable(doc: Document, onEscape: () => void, stale: () => boolean = () => false) {
+  let state: Gesture = 'idle';
+  const heard = (e: KeyboardEvent) => {
+    if (stale()) to('idle');
+    else if (e.key === 'Escape') { e.preventDefault(); onEscape(); }
+  };
+  const to = (next: Gesture) => {
+    if (next === 'moving') doc.addEventListener('keydown', heard, true);
+    else doc.removeEventListener('keydown', heard, true);
+    state = next;
+  };
+  return { get state() { return state; }, to };
+}
+
 export interface Definition { value: string; at: number; count: number }
 
 /** A custom property declaration: its name and the range of its value, without `!important`. */
@@ -160,34 +184,23 @@ class TokenWidget extends WidgetType {
       Object.assign(range, { type: 'range', min: '0', max: String(kind.choices.length - 1), step: '1' });
       range.setAttribute('aria-label', strings.steps(line.name));
       const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
-      // `moving`: a value was shown since the last write. `dropped`: Escape ended this drag, so the rest of it is not written.
-      // Escape is heard from the whole document while moving: WebKit does not focus a slider it drags.
-      let gesture: 'idle' | 'moving' | 'dropped' = 'idle';
-      const escape = (e: KeyboardEvent) => {
-        if (!range.isConnected) to('idle');
-        else if (e.key === 'Escape') { e.preventDefault(); putBack('dropped'); }
-      };
-      const to = (next: typeof gesture) => {
-        if (next === 'moving') range.ownerDocument.addEventListener('keydown', escape, true);
-        else range.ownerDocument.removeEventListener('keydown', escape, true);
-        gesture = next;
-      };
-      const putBack = (then: typeof gesture) => {
+      const gesture = escapable(range.ownerDocument, () => putBack('dropped'), () => !range.isConnected);
+      const putBack = (then: Gesture) => {
         const open = live();
         if (open) showStep(range, kind, open.value);
-        if (open && gesture === 'moving') this.host.scrub(view, { at: open.line.from, value: null });
-        to(then);
+        if (open && gesture.state === 'moving') this.host.scrub(view, { at: open.line.from, value: null });
+        gesture.to(then);
       };
-      for (const start of ['pointerdown', 'focus']) range.addEventListener(start, () => { if (gesture === 'dropped') to('idle'); });
+      for (const start of ['pointerdown', 'focus']) range.addEventListener(start, () => { if (gesture.state === 'dropped') gesture.to('idle'); });
       range.addEventListener('input', () => {
         const open = live();
-        if (gesture === 'dropped' || !open) { putBack(gesture); return; }
+        if (gesture.state === 'dropped' || !open) { putBack(gesture.state); return; }
         valueText(range, kind);
-        to('moving');
+        gesture.to('moving');
         this.host.scrub(view, { at: open.line.from, value: text() });
       });
       range.addEventListener('change', () => {
-        if (gesture === 'dropped' || !this.write(view, text())) putBack('idle'); else to('idle');
+        if (gesture.state === 'dropped' || !this.write(view, text())) putBack('idle'); else gesture.to('idle');
       });
       const ticks = control('div', 'cm-moss-token-ticks');
       ticks.setAttribute('aria-hidden', 'true');
@@ -291,8 +304,11 @@ export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; def
     if (!tr.selection || tr.docChanged) return null;
     const line = tokenLineAt(tr.startState, tr.newSelection.main.head);
     if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
-    const below = Math.min(tr.startState.doc.lineAt(line.to).to + 1, tr.startState.doc.length);
-    return { effects: EditorView.scrollIntoView(EditorSelection.cursor(below, 1), { y: 'nearest' }) };
+    const doc = tr.startState.doc;
+    const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
+    // On the file's last line there is no line after, so the margin is the widget's own height.
+    const yMargin = below === doc.lineAt(line.to).to ? WIDGET_HEIGHT : undefined;
+    return { effects: EditorView.scrollIntoView(EditorSelection.cursor(below, 1), { y: 'nearest', yMargin }) };
   });
   return { extension: [field, reveal, tokenWidgetTheme], definitionsOf: (state) => state.field(field).defs };
 }

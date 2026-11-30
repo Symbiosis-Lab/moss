@@ -6,8 +6,14 @@ import { CmEditor } from '../cm-editor';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
 import { EDITOR_PICTURE_ACT } from '../session/editor-position';
 import { engine } from '../../engine';
+import { tokenReach } from '../cm/token-reach';
 
 import { host } from "../../host";
+
+vi.mock('../cm/token-reach', async (original) => {
+  const actual = await original<typeof import('../cm/token-reach')>();
+  return { ...actual, tokenReach: vi.fn(actual.tokenReach) };
+});
 
 const emit = vi.fn();
 host.bus = { emit, on: () => () => {} };
@@ -117,6 +123,16 @@ describe('colour aids', () => {
     const swatches = (e: CmEditor) => e.getView().contentDOM.querySelectorAll('.cm-moss-swatch').length;
     expect([swatches(css), swatches(html), swatches(md)]).toEqual([1, 1, 0]);
     [css, html, md].forEach((e) => e.destroy());
+  });
+
+  test('reach is built for a stylesheet only', () => {
+    const built = (file: string) => {
+      vi.mocked(tokenReach).mockClear();
+      const editor = mount('a { color: #f08; }', file);
+      editor.destroy();
+      return vi.mocked(tokenReach).mock.calls.length;
+    };
+    expect(['.moss/theme/style.css', 'a.md', '.moss/theme/article.html', 'app.js'].map(built)).toEqual([1, 0, 0, 0]);
   });
 
   test('a stylesheet keeps the bottom band\'s room as a scroll margin, as a page does', () => {

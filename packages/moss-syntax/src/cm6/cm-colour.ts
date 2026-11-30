@@ -23,7 +23,7 @@ import { Facet, RangeSetBuilder, type EditorState, type Extension, type Transact
 import { syntaxTree } from '@codemirror/language';
 import { COLOUR_FUNCTIONS, contrastRatio, formatColour, isNamedColour, parseColour, toHex, type ParsedColour } from '../colour.js';
 import { followVar, varName } from '../style-tokens.js';
-import { definitions, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenScrub, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
+import { definitions, escapable, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenScrub, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
 
 export interface StyleAidStrings extends TokenWidgetStrings {
   /** Label of a swatch that opens the picker. */
@@ -265,8 +265,7 @@ function decorate(view: EditorView, strings: StyleAidStrings, defs: ReadonlyMap<
 }
 
 /** The picker open on one value, its range mapped through other edits so a pick lands only on that value; `token` names the custom property it is the whole value of. */
-/** `moved`: a value was shown for the token since the last write. */
-interface Picking { from: number; to: number; colour: ParsedColour; hex: string; token: string | null; moved?: boolean }
+interface Picking { from: number; to: number; colour: ParsedColour; hex: string; token: string | null }
 
 /** The colour value under (or touching) the caret, if any. */
 export function colourValueAtCaret(state: EditorState): ColourValue | null {
@@ -296,6 +295,8 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
       input: HTMLInputElement | null = null;
       picking: Picking | null = null;
       settle: ReturnType<typeof setTimeout> | null = null;
+      // Escape is heard from the whole document while moving: the native picker takes focus.
+      gesture = escapable(document, () => this.drop(), () => !this.picking);
 
       constructor(readonly view: EditorView) {
         ({ decorations: this.decorations, values: this.values } = decorate(view, strings, widgets.definitionsOf(view.state)));
@@ -306,6 +307,7 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
         // Follow the open value through other edits; an edit to the value itself closes the pick.
         if (p && u.docChanged) {
           this.picking = u.changes.touchesRange(p.from, p.to) ? null : { ...p, from: u.changes.mapPos(p.from), to: u.changes.mapPos(p.to, -1) };
+          if (!this.picking) this.gesture.to('idle');
         }
         if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
           ({ decorations: this.decorations, values: this.values } = decorate(u.view, strings, widgets.definitionsOf(u.state)));
@@ -322,6 +324,7 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
         const line = tokenLineAt(this.view.state, v.from);
         const token = line?.from === v.from && line.to === v.to ? line.name : null;
         this.picking = { from: v.from, to: v.to, colour: v.colour, hex, token };
+        this.gesture.to('idle');
         const input = this.pickerInput();
         input.value = hex;
         // The native picker opens beside its input, so the input sits under the swatch.
@@ -342,9 +345,11 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
         input.tabIndex = -1;
         input.setAttribute('aria-hidden', 'true');
         input.addEventListener('input', () => {
+          const p = this.picking;
+          if (!p || this.gesture.state === 'dropped') return;
           this.preview(input.value);
-          if (this.settle) clearTimeout(this.settle);
-          this.settle = setTimeout(() => this.commit(input.value), PICK_SETTLE_MS);
+          this.clearSettle();
+          if (input.value.toLowerCase() !== p.hex) this.settle = setTimeout(() => this.commit(input.value), PICK_SETTLE_MS);
         });
         input.addEventListener('change', () => this.commit(input.value));
         this.view.dom.append(input);
@@ -352,37 +357,58 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
         return input;
       }
 
+      clearSettle(): void {
+        if (this.settle) { clearTimeout(this.settle); this.settle = null; }
+      }
+
+      drop(): void {
+        const p = this.picking;
+        if (!p) return;
+        this.clearSettle();
+        this.paint(p.hex);
+        if (this.input) this.input.value = p.hex;
+        if (p.token) scrub(this.view, { at: p.from, value: null });
+        this.gesture.to('dropped');
+      }
+
+      /** The inline swatch and the token widget's, which carry the value's start. */
+      paint(hex: string): void {
+        if (!this.picking) return;
+        this.view.contentDOM.querySelectorAll<HTMLElement>(`[data-from="${this.picking.from}"] .cm-moss-swatch-fill`).forEach((fill) => { fill.style.backgroundColor = hex; });
+      }
+
       /** Recolour the open swatch while the picker moves, without touching the text. */
       preview(hex: string): void {
         const p = this.picking;
         const picked = parseColour(hex);
         if (!p || !picked) return;
-        // The inline swatch and the token widget's, which carry the value's start.
-        this.view.contentDOM.querySelectorAll<HTMLElement>(`[data-from="${p.from}"] .cm-moss-swatch-fill`).forEach((fill) => { fill.style.backgroundColor = hex; });
+        this.paint(hex);
+        this.gesture.to('moving');
         if (!p.token) return;
-        p.moved = true;
         scrub(this.view, { at: p.from, value: formatColour(p.colour, picked.rgb) });
       }
 
       commit(hex: string): void {
-        if (this.settle) { clearTimeout(this.settle); this.settle = null; }
+        this.clearSettle();
         const p = this.picking;
         const picked = parseColour(hex);
-        if (!p || !picked) return;
+        if (!p || !picked || this.gesture.state === 'dropped') return;
         if (hex.toLowerCase() === p.hex) {
           // Back where it started (the picker cancelled): nothing is written, so the line's own value stands.
-          if (p.moved) scrub(this.view, { at: p.from, value: null });
-          p.moved = false;
+          if (this.gesture.state === 'moving' && p.token) scrub(this.view, { at: p.from, value: null });
+          this.gesture.to('idle');
           return;
         }
+        this.gesture.to('idle');
         const insert = formatColour(p.colour, picked.rgb);
         write(this.view, p.from, p.to, insert);
         // Set after the dispatch: the update above closes a pick whose value changed, this one included.
-        this.picking = { ...p, to: p.from + insert.length, hex: hex.toLowerCase(), colour: parseColour(insert) ?? p.colour, moved: false };
+        this.picking = { ...p, to: p.from + insert.length, hex: hex.toLowerCase(), colour: parseColour(insert) ?? p.colour };
       }
 
       destroy(): void {
-        if (this.settle) clearTimeout(this.settle);
+        this.clearSettle();
+        this.gesture.to('idle');
         this.input?.remove();
       }
     },

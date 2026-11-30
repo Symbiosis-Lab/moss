@@ -1524,6 +1524,33 @@ function chosenIndex(choices, byVar, value) {
 * the theme's own choice in the form the line already uses; a scrub over the
 * steps is reported, and only its release is written.
 */
+/** The steps row (the slider and its ticks, with padding), in px; a choices row that wraps is taller, and falls short by its extra lines. */
+const WIDGET_HEIGHT = 72;
+/**
+* The gesture state of one control, and the document-wide Escape it listens for while `moving` (a native picker or a dragged slider
+* may not hold focus). `stale` says the control is gone: the listener then removes itself.
+*/
+function escapable(doc, onEscape, stale = () => false) {
+	let state = "idle";
+	const heard = (e) => {
+		if (stale()) to("idle");
+		else if (e.key === "Escape") {
+			e.preventDefault();
+			onEscape();
+		}
+	};
+	const to = (next) => {
+		if (next === "moving") doc.addEventListener("keydown", heard, true);
+		else doc.removeEventListener("keydown", heard, true);
+		state = next;
+	};
+	return {
+		get state() {
+			return state;
+		},
+		to
+	};
+}
 /** The custom property a `Declaration` node declares, or null for any other declaration. */
 function tokenDeclaration(state, node) {
 	const prop = node.firstChild;
@@ -1647,47 +1674,35 @@ var TokenWidget = class extends WidgetType {
 			});
 			range.setAttribute("aria-label", strings.steps(line.name));
 			const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
-			let gesture = "idle";
-			const escape = (e) => {
-				if (!range.isConnected) to("idle");
-				else if (e.key === "Escape") {
-					e.preventDefault();
-					putBack("dropped");
-				}
-			};
-			const to = (next) => {
-				if (next === "moving") range.ownerDocument.addEventListener("keydown", escape, true);
-				else range.ownerDocument.removeEventListener("keydown", escape, true);
-				gesture = next;
-			};
+			const gesture = escapable(range.ownerDocument, () => putBack("dropped"), () => !range.isConnected);
 			const putBack = (then) => {
 				const open = live();
 				if (open) showStep(range, kind, open.value);
-				if (open && gesture === "moving") this.host.scrub(view, {
+				if (open && gesture.state === "moving") this.host.scrub(view, {
 					at: open.line.from,
 					value: null
 				});
-				to(then);
+				gesture.to(then);
 			};
 			for (const start of ["pointerdown", "focus"]) range.addEventListener(start, () => {
-				if (gesture === "dropped") to("idle");
+				if (gesture.state === "dropped") gesture.to("idle");
 			});
 			range.addEventListener("input", () => {
 				const open = live();
-				if (gesture === "dropped" || !open) {
-					putBack(gesture);
+				if (gesture.state === "dropped" || !open) {
+					putBack(gesture.state);
 					return;
 				}
 				valueText(range, kind);
-				to("moving");
+				gesture.to("moving");
 				this.host.scrub(view, {
 					at: open.line.from,
 					value: text()
 				});
 			});
 			range.addEventListener("change", () => {
-				if (gesture === "dropped" || !this.write(view, text())) putBack("idle");
-				else to("idle");
+				if (gesture.state === "dropped" || !this.write(view, text())) putBack("idle");
+				else gesture.to("idle");
 			});
 			const ticks = control("div", "cm-moss-token-ticks");
 			ticks.setAttribute("aria-hidden", "true");
@@ -1803,8 +1818,13 @@ function tokenWidgets(host) {
 				if (!tr.selection || tr.docChanged) return null;
 				const line = tokenLineAt(tr.startState, tr.newSelection.main.head);
 				if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
-				const below = Math.min(tr.startState.doc.lineAt(line.to).to + 1, tr.startState.doc.length);
-				return { effects: EditorView.scrollIntoView(EditorSelection.cursor(below, 1), { y: "nearest" }) };
+				const doc = tr.startState.doc;
+				const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
+				const yMargin = below === doc.lineAt(line.to).to ? WIDGET_HEIGHT : void 0;
+				return { effects: EditorView.scrollIntoView(EditorSelection.cursor(below, 1), {
+					y: "nearest",
+					yMargin
+				}) };
 			}),
 			tokenWidgetTheme
 		],
@@ -2169,15 +2189,19 @@ function styleAid(options = {}) {
 			this.input = null;
 			this.picking = null;
 			this.settle = null;
+			this.gesture = escapable(document, () => this.drop(), () => !this.picking);
 			({decorations: this.decorations, values: this.values} = decorate(view, strings, widgets.definitionsOf(view.state)));
 		}
 		update(u) {
 			const p = this.picking;
-			if (p && u.docChanged) this.picking = u.changes.touchesRange(p.from, p.to) ? null : {
-				...p,
-				from: u.changes.mapPos(p.from),
-				to: u.changes.mapPos(p.to, -1)
-			};
+			if (p && u.docChanged) {
+				this.picking = u.changes.touchesRange(p.from, p.to) ? null : {
+					...p,
+					from: u.changes.mapPos(p.from),
+					to: u.changes.mapPos(p.to, -1)
+				};
+				if (!this.picking) this.gesture.to("idle");
+			}
 			if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) ({decorations: this.decorations, values: this.values} = decorate(u.view, strings, widgets.definitionsOf(u.state)));
 		}
 		/** Open the picker on a value; a token's swatch moves the caret to its definition instead. */
@@ -2199,6 +2223,7 @@ function styleAid(options = {}) {
 				hex,
 				token
 			};
+			this.gesture.to("idle");
 			const input = this.pickerInput();
 			input.value = hex;
 			const at = this.view.coordsAtPos(v.from);
@@ -2221,58 +2246,81 @@ function styleAid(options = {}) {
 			input.tabIndex = -1;
 			input.setAttribute("aria-hidden", "true");
 			input.addEventListener("input", () => {
+				const p = this.picking;
+				if (!p || this.gesture.state === "dropped") return;
 				this.preview(input.value);
-				if (this.settle) clearTimeout(this.settle);
-				this.settle = setTimeout(() => this.commit(input.value), PICK_SETTLE_MS);
+				this.clearSettle();
+				if (input.value.toLowerCase() !== p.hex) this.settle = setTimeout(() => this.commit(input.value), PICK_SETTLE_MS);
 			});
 			input.addEventListener("change", () => this.commit(input.value));
 			this.view.dom.append(input);
 			this.input = input;
 			return input;
 		}
+		clearSettle() {
+			if (this.settle) {
+				clearTimeout(this.settle);
+				this.settle = null;
+			}
+		}
+		drop() {
+			const p = this.picking;
+			if (!p) return;
+			this.clearSettle();
+			this.paint(p.hex);
+			if (this.input) this.input.value = p.hex;
+			if (p.token) scrub(this.view, {
+				at: p.from,
+				value: null
+			});
+			this.gesture.to("dropped");
+		}
+		/** The inline swatch and the token widget's, which carry the value's start. */
+		paint(hex) {
+			if (!this.picking) return;
+			this.view.contentDOM.querySelectorAll(`[data-from="${this.picking.from}"] .cm-moss-swatch-fill`).forEach((fill) => {
+				fill.style.backgroundColor = hex;
+			});
+		}
 		/** Recolour the open swatch while the picker moves, without touching the text. */
 		preview(hex) {
 			const p = this.picking;
 			const picked = parseColour(hex);
 			if (!p || !picked) return;
-			this.view.contentDOM.querySelectorAll(`[data-from="${p.from}"] .cm-moss-swatch-fill`).forEach((fill) => {
-				fill.style.backgroundColor = hex;
-			});
+			this.paint(hex);
+			this.gesture.to("moving");
 			if (!p.token) return;
-			p.moved = true;
 			scrub(this.view, {
 				at: p.from,
 				value: formatColour(p.colour, picked.rgb)
 			});
 		}
 		commit(hex) {
-			if (this.settle) {
-				clearTimeout(this.settle);
-				this.settle = null;
-			}
+			this.clearSettle();
 			const p = this.picking;
 			const picked = parseColour(hex);
-			if (!p || !picked) return;
+			if (!p || !picked || this.gesture.state === "dropped") return;
 			if (hex.toLowerCase() === p.hex) {
-				if (p.moved) scrub(this.view, {
+				if (this.gesture.state === "moving" && p.token) scrub(this.view, {
 					at: p.from,
 					value: null
 				});
-				p.moved = false;
+				this.gesture.to("idle");
 				return;
 			}
+			this.gesture.to("idle");
 			const insert = formatColour(p.colour, picked.rgb);
 			write(this.view, p.from, p.to, insert);
 			this.picking = {
 				...p,
 				to: p.from + insert.length,
 				hex: hex.toLowerCase(),
-				colour: parseColour(insert) ?? p.colour,
-				moved: false
+				colour: parseColour(insert) ?? p.colour
 			};
 		}
 		destroy() {
-			if (this.settle) clearTimeout(this.settle);
+			this.clearSettle();
+			this.gesture.to("idle");
 			this.input?.remove();
 		}
 	}, {

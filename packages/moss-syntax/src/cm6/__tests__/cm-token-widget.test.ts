@@ -194,3 +194,24 @@ describe('the token widget', () => {
     expect(openStyleAid(v)).toBe(false);
   });
 });
+
+describe('revealing the widget', () => {
+  const scrollMargin = (v: EditorView, anchor: number) => {
+    const tr = v.state.update({ selection: { anchor } });
+    return tr.effects.map((e) => (e.value as { yMargin?: number }).yMargin).filter((m) => m !== undefined);
+  };
+
+  test('a widget under the last line of the file scrolls in with room for its height', () => {
+    const doc = 'a { color: red; }\n:root { --gap: 0.5rem; }';
+    const v = at('--gap', doc);
+    v.dispatch({ selection: { anchor: 0 } });
+    expect(scrollMargin(v, doc.indexOf('--gap') + 2)[0]).toBeGreaterThanOrEqual(40);
+  });
+
+  test('a widget above further lines keeps the default margin', () => {
+    const doc = ':root { --gap: 0.5rem; }\na { color: red; }';
+    const v = at('--gap', doc);
+    v.dispatch({ selection: { anchor: doc.length } });
+    expect(scrollMargin(v, doc.indexOf('--gap') + 2)[0]).toBe(5);
+  });
+});

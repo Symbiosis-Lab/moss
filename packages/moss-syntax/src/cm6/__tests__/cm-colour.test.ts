@@ -144,6 +144,41 @@ describe('styleAid in the editor', () => {
     expect(writes).toHaveLength(1);
   });
 
+  test('Escape while the picker moves restores its value and writes nothing, now or later', () => {
+    vi.useFakeTimers();
+    const { view, writes } = mount('a { color: #f08; }');
+    press(swatches(view)[0]);
+    const input = picker(view);
+    pick(input, '#00ff00', 'input');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(input.value).toBe('#ff0088');
+    expect(view.contentDOM.querySelector<HTMLElement>('.cm-moss-swatch-fill')!.style.backgroundColor).toBe('rgb(255, 0, 136)');
+    vi.advanceTimersByTime(PICK_SETTLE_MS * 2);
+    pick(input, '#00ff00', 'change');
+    expect(writes).toHaveLength(0);
+    expect(view.state.doc.toString()).toBe('a { color: #f08; }');
+  });
+
+  test('closing a pick mid-move removes the Escape listener', () => {
+    const { view } = mount('a { color: #f08; }');
+    press(swatches(view)[0]);
+    pick(picker(view), '#00ff00', 'input');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    view.dispatch({ changes: { from: 12, to: 15, insert: '123' } });
+    expect(removed.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+    removed.mockRestore();
+  });
+
+  test('a picker that moves back to its opening value schedules no write', () => {
+    vi.useFakeTimers();
+    const { view } = mount('a { color: #f08; }');
+    press(swatches(view)[0]);
+    const input = picker(view);
+    pick(input, '#00ff00', 'input');
+    pick(input, '#ff0088', 'input');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   test('closing the picker on the same colour writes nothing', () => {
     const { view, writes } = mount('a { color: oklch(70% 0.4 150); }');
     press(swatches(view)[0]);

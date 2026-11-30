@@ -55,7 +55,7 @@ import { roomBelowLastLine } from './cm-scroll-sync';
 import { dropExtension, type DestinationFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
-import { tokenReach, type TokenReach } from './cm/token-reach';
+import { tokenReach } from './cm/token-reach';
 import { engine } from '../engine';
 
 export { MARKDOWN_EXTENSIONS } from './cm';
@@ -87,8 +87,8 @@ export function resolveCachedImage(
   };
 }
 
-/** `reach` goes with CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
-function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, reach: TokenReach): Extension {
+/** Reach is built for CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
+function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, currentPath: () => string): Extension {
   switch (fileType) {
     case 'html': return [html(), styleEditing()];
     case 'javascript': {
@@ -98,7 +98,10 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
         jsx: ext === 'jsx' || ext === 'tsx',
       });
     }
-    case 'css': return [css(), styleEditing(reach.onScrub), reach.extension];
+    case 'css': {
+      const reach = tokenReach(currentPath, uiHost.bus);
+      return [css(), styleEditing(reach.onScrub), reach.extension];
+    }
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
     case 'plain': return [];
@@ -304,7 +307,6 @@ export class CmEditor {
     const fromFile = options.getFromFile?.();
     const fileType = fromFile ? detectFileType(fromFile) : 'markdown';
     const isMarkdown = fileType === 'markdown';
-    const hasInsertBar = isMarkdown && !!options.insertBar;
 
     const extensions: Extension[] = [
       this.heldCompartment.of([]),
@@ -316,7 +318,7 @@ export class CmEditor {
       // which REPLACES dropCursor() for tree→editor drags.
       ...(isMarkdown ? [] : [dropCursor()]),
       search({ top: false }),
-      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, tokenReach(() => options.getFromFile?.() ?? '', uiHost.bus)), mossHighlightExtension()]),
+      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, () => options.getFromFile?.() ?? ''), mossHighlightExtension()]),
       // Single-click reveal wash from the preview (any file type — a css/js
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
@@ -357,7 +359,7 @@ export class CmEditor {
         // Keep the caret clear of the fixed bottom band (36px pill + 16px
         // inset) so typing near the viewport bottom never puts fresh text
         // under it.
-        const bottom = hasInsertBar || options.bottomBand ? 64 : 0;
+        const bottom = options.bottomBand ? 64 : 0;
         if (top <= 0 && bottom <= 0) return null;
         return { top: Math.max(0, top), bottom };
       }),
