@@ -31,6 +31,7 @@ import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wi
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
 import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
+import { ownFolderPage } from './cm-slash-menu';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
@@ -196,6 +197,8 @@ export interface CmEditorOptions {
   getFromFile?: () => string;
   /** The build's token table, from the engine's bootstrap. */
   tokenTable?: StyleAidOptions['tokenTable'];
+  /** Whether the open file is its folder's home as the tree lists it (`EntryRecord.isHome`). */
+  getIsHome?: () => boolean;
   /**
    * Getter for the absolute project root (vault folder), or `null` when no
    * folder is open. Threaded into the reference card's link/image providers
@@ -612,6 +615,7 @@ export class CmEditor {
         onComment: options.comments !== false ? insertCommentAndEdit : undefined,
       }));
       extensions.push(mediaHooksFacet.of({ ...options.insertBar, destinationFor: options.destinationFor }));
+      extensions.push(ownFolderPage.of(() => options.getIsHome?.() ?? false));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
       extensions.push(quietChromeExtension());

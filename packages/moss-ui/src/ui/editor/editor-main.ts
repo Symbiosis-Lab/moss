@@ -2791,6 +2791,7 @@ async function loadFileBody(
     // link-resolution RPC is wired from here.
     getFromFile: () => currentFilePath() ?? filePath,
     tokenTable,
+    getIsHome: () => registry?.recordAt(currentFilePath() ?? filePath)?.isHome === true,
     // The reference card's link/image providers: a page-link
     // card's backend call and an image card's Replace… picker both need the
     // project root, the same accessor shape the insert bar's media picker

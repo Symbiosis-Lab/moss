@@ -13,7 +13,7 @@
 
 // popup-dismiss: closes when the caret leaves the '/' trigger and on editor blur (slashBlurHandler); never anchored away from the text.
 import { EditorView, ViewPlugin, ViewUpdate, keymap } from '@codemirror/view';
-import { Extension, Prec, StateEffect, StateField, type EditorState } from '@codemirror/state';
+import { Extension, Facet, Prec, StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { collectShortcodeBlocks, flattenBlocks, shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
 import {
   SLASH_CATALOG, applyShortcodeTemplate, menuMeta, specLabel,
@@ -104,16 +104,24 @@ function matchRank(spec: SlashCommandSpec, q: string): number | null {
   return terms.some((w) => w.includes(q)) ? 1 : null;
 }
 
+/** Whether the page being edited is its folder's home, the tree's own election: there `![[./]]` lists that folder. Read live, as the open file changes. */
+export const ownFolderPage = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
+
 export type MenuRow = { group: MenuGroup } | { spec: SlashCommandSpec };
 
 /**
  * What the menu lists. An empty query shows the six-item first screen, then
- * the rest by group; a context entry (a grid's cell) leads where it applies.
+ * the rest by group; a context entry (a grid's cell, a folder page's own
+ * listing) leads where it applies.
  * A query lists matches on name, label and aliases, best first.
  */
 export function menuRows(state: EditorState, query: string, at = state.selection.main.head): MenuRow[] {
   const grid = insideGrid(state, at);
-  const offered = SLASH_CATALOG.filter((s) => !menuMeta(s).within || grid);
+  const folder = state.facet(ownFolderPage)();
+  const offered = SLASH_CATALOG.filter((s) => {
+    const within = menuMeta(s).within;
+    return !within || (within === 'grid' ? grid : folder);
+  });
   const q = query.toLowerCase();
   if (q) {
     return offered

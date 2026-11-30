@@ -660,7 +660,7 @@ export interface MenuMeta {
   /** Opens the host's picker (cm/media-insert.ts) instead of writing a template. */
   picker?: MediaPickKind;
   /** Offered only where the caret is, and then first. */
-  within?: 'grid';
+  within?: 'grid' | 'folder';
 }
 
 /** The menu's entries; an authorable shortcode absent here (`recent`) stays out of the menu. */
@@ -668,6 +668,7 @@ const MENU_META: Record<string, MenuMeta> = {
   page: { group: 'pages', first: 0, writes: '![[…]]', aliases: ['include', 'embed', 'transclude', 'link', 'folder'] },
   part: { group: 'pages', writes: '![[Page#Heading]]', aliases: ['include', 'embed', 'transclude', 'section'] },
   folderpages: { group: 'pages', writes: '![[Folder/]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list'] },
+  ownpages: { group: 'pages', writes: '![[./]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'folder'], within: 'folder' },
   latest: { group: 'pages', writes: '![[News/|limit:3]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'recent', 'news', 'posts'] },
   media: { group: 'media', first: 1, writes: '![](…)', aliases: ['image', 'photo', 'img', 'video', 'audio', 'pdf', 'upload'], picker: 'media' },
   h2: { group: 'text', first: 2, writes: '## ', aliases: ['title', 'heading 2'] },

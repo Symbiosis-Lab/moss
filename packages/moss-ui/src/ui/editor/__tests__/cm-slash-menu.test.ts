@@ -285,7 +285,7 @@ describe('SLASH_CATALOG', () => {
 
 // ── The one menu: rows, grouping, filtering, picker ───────────────────────
 
-import { menuRows, openSlashMenu, slashMenuExtension } from '../cm-slash-menu';
+import { menuRows, openSlashMenu, ownFolderPage, slashMenuExtension } from '../cm-slash-menu';
 import { insertPlusExtension } from '../cm/insert-plus';
 import { menuMeta, specLabel } from '../cm-shortcode-catalog';
 import { mediaHooksFacet } from '../cm/media-insert';
@@ -341,6 +341,14 @@ describe('menuRows', () => {
     expect(byLabel).toEqual(['media']);
     const lists = names(menuRows(menuState(''), 'list'));
     expect(lists.indexOf('ul')).toBeLessThan(lists.indexOf('page') === -1 ? 99 : lists.indexOf('page'));
+  });
+
+  test("on a folder's own page its own listing leads; elsewhere it is not offered", () => {
+    const onIndex = SlashEditorState.create({ doc: '', extensions: [ownFolderPage.of(() => true)] });
+    expect(names(menuRows(onIndex, ''))[0]).toBe('ownpages');
+    expect(names(menuRows(menuState(''), ''))).not.toContain('ownpages');
+    const own = SLASH_CATALOG.find((s) => s.name === 'ownpages')!;
+    expect(menuMeta(own).writes).toBe('![[./]]');
   });
 
   test('inside a :::grid a cell leads; elsewhere it is not offered', () => {
