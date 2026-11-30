@@ -556,3 +556,80 @@ fn a_seal_records_the_stores_size_as_its_generations_plus_a_stage_like_the_curre
     crate::build::collect_build_store(&mp, "bbbb", &HashSet::new());
     assert_eq!(recorded_store_size(&build), Some(100 + 250 + 250));
 }
+
+// ---------------------------------------------------------------------------
+// Removal off the seal's path
+// ---------------------------------------------------------------------------
+
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).map_or(Vec::new(), |d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).collect());
+    v.sort();
+    v
+}
+
+/// The seal holds its guard for a rename: the doomed generation leaves
+/// `generations/` at once and waits, whole, for the sweep.
+#[test]
+fn a_doomed_generation_is_moved_aside_for_the_sweep() {
+    let (_tmp, gens) = make_generations(&["old", "new"]);
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    let gone = names_in(&gone_dir(&gens));
+    assert_eq!(gone.len(), 1);
+    assert!(gone[0].starts_with("old."), "{gone:?}");
+    assert!(gone_dir(&gens).join(&gone[0]).join("index.html").exists());
+}
+
+/// While the sweep is behind, the next generation is removed in place, so
+/// no more than one generation ever waits for it.
+#[test]
+fn a_sweep_still_behind_makes_the_gc_remove_in_place() {
+    let (_tmp, gens) = make_generations(&["older", "old", "new"]);
+    std::fs::create_dir_all(gone_dir(&gens).join("earlier.x")).unwrap();
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    assert_eq!(names_in(&gone_dir(&gens)), vec!["earlier.x"]);
+}
+
+/// A trim runs because the store is over budget or the disk is short, so it
+/// frees the space before it returns.
+#[test]
+fn a_trim_leaves_nothing_waiting_for_the_sweep() {
+    let (tmp, gens) = make_generations(&["old", "new"]);
+    std::fs::write(current_marker(&gens), "new").unwrap();
+    trim_to_current(tmp.path(), None).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    assert!(names_in(&gone_dir(&gens)).is_empty());
+}
+
+/// A CLI build and the app, or a sweep and the store collector, may remove
+/// the same tree at once; both finish without an error.
+#[test]
+fn two_removers_on_one_tree_both_succeed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("tree");
+    for d in 0..20 {
+        let dir = root.join(format!("d{d}")).join("inner");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in 0..200 {
+            std::fs::write(dir.join(format!("f{f}")), b"x").unwrap();
+        }
+    }
+    let racers: Vec<_> = (0..2).map(|_| { let root = root.clone(); std::thread::spawn(move || remove_tree_paced(&root)) }).collect();
+    for racer in racers {
+        racer.join().unwrap().unwrap();
+    }
+    assert!(!root.exists());
+}
+
+#[test]
+fn a_background_sweep_empties_what_the_gc_moved_aside() {
+    let (_tmp, gens) = make_generations(&["old", "new"]);
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    sweep_in_background(gone_dir(&gens));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while gone_dir(&gens).exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!gone_dir(&gens).exists());
+}

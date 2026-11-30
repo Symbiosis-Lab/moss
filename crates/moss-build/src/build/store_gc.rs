@@ -619,6 +619,11 @@ pub fn gc_old_generations(
     // Sort newest first.
     entries.sort_by(|a, b| b.0.cmp(&a.0));
 
+    let gone = gone_dir(generations_dir);
+    // Back-pressure: while a sweep is still emptying `gone`, removal happens
+    // in place, so at most one generation ever waits for the sweep.
+    let mut may_rename = std::fs::read_dir(&gone).map_or(true, |mut d| d.next().is_none());
+
     let mut removed: Vec<String> = Vec::new();
     for (idx, (_, path)) in entries.iter().enumerate() {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -654,10 +659,9 @@ pub fn gc_old_generations(
                 hook(path);
             }
         });
-        // allow:unlink an old or abandoned generation that is neither current,
-        // pinned by a deploy, nor being indexed, removed under its write lock
-        match crate::build::io_utils::remove_output_dir_all(path) {
-            Ok(()) => {
+        match take_out(path, &gone, may_rename) {
+            Ok(renamed) => {
+                may_rename &= !renamed;
                 for receipt in [
                     crate::build::manifest::preview_originals::receipt_path(generations_dir, name),
                     crate::build::manifest::publish_view::receipt_path(generations_dir, name),
@@ -669,7 +673,7 @@ pub fn gc_old_generations(
                     let _ = std::fs::remove_file(receipt);
                 }
                 lock.finish();
-                removed.push(name.to_string());
+                removed.push(if renamed { name.to_string() } else { format!("{name} (in place)") });
             }
             // Dropped without finishing: the lock file stays, so the next GC
             // retries this half-removed directory as abandoned.
@@ -682,6 +686,91 @@ pub fn gc_old_generations(
         log::info!("generation GC: removed [{}], kept roots [{}]", removed.join(", "), kept.join(", "));
     }
     Ok(())
+}
+
+/// Where [`gc_old_generations`] moves the generations it dooms, for a sweep
+/// to remove off the build's path. Beside `generations/`, so the move is a
+/// rename on one volume.
+pub(crate) fn gone_dir(generations_dir: &Path) -> PathBuf {
+    generations_dir.with_file_name("generations-gone")
+}
+
+/// Take a doomed generation out of `generations/`, under its write lock:
+/// renamed into `gone` when `rename` allows, else removed in place, as also
+/// when the rename fails (an open handle on Windows). Whether it was renamed.
+fn take_out(path: &Path, gone: &Path, rename: bool) -> std::io::Result<bool> {
+    if rename {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("generation");
+        let to = gone.join(format!("{name}.{}", uuid::Uuid::new_v4().simple()));
+        // allow:unlink an old or abandoned generation that is neither current,
+        // pinned by a deploy, nor being indexed, moved out under its write lock
+        if crate::build::io_utils::create_output_dir_all(gone).and_then(|()| std::fs::rename(path, &to)).is_ok() {
+            return Ok(true);
+        }
+    }
+    // allow:unlink the same generation, removed in place
+    crate::build::io_utils::remove_output_dir_all(path).map(|()| false)
+}
+
+/// Files [`remove_tree_paced`] unlinks between pauses. Each unlink is an
+/// event the file-system indexers (`fseventsd`, Spotlight) process.
+const SWEEP_BATCH: usize = 2048;
+const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Remove the tree at `root`, pausing between batches of files. Another
+/// remover may work on the same tree at once, so a path already gone counts
+/// as removed. Never follows a symlink.
+pub(crate) fn remove_tree_paced(root: &Path) -> std::io::Result<()> {
+    remove_paced(root, &mut 0)
+}
+
+fn remove_paced(dir: &Path, removed: &mut usize) -> std::io::Result<()> {
+    let gone = |r: std::io::Result<()>| match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_paced(&path, removed)?;
+            continue;
+        }
+        // allow:unlink a file of a tree already taken out of the build output
+        gone(std::fs::remove_file(&path))?;
+        *removed += 1;
+        if removed.is_multiple_of(SWEEP_BATCH) {
+            std::thread::sleep(SWEEP_PAUSE);
+        }
+    }
+    // allow:unlink the emptied directory of that tree
+    gone(std::fs::remove_dir(dir))
+}
+
+/// [`remove_tree_paced`] on a background thread at background priority,
+/// unless this process is already removing `root`. The tree is its own
+/// progress record: a sweep cut off by the process exiting resumes on the next.
+pub(crate) fn sweep_in_background(root: PathBuf) {
+    static SWEEPING: std::sync::LazyLock<std::sync::Mutex<HashSet<PathBuf>>> = std::sync::LazyLock::new(Default::default);
+    let sweeping = || SWEEPING.lock().unwrap_or_else(|e| e.into_inner());
+    if root.symlink_metadata().is_err() || !sweeping().insert(root.clone()) {
+        return;
+    }
+    let key = root.clone();
+    let spawned = std::thread::Builder::new().name("moss-tree-sweep".into()).spawn(move || {
+        #[cfg(target_os = "macos")]
+        crate::infra::qos::set_background(true);
+        if let Err(e) = remove_tree_paced(&root) {
+            log::info!("could not remove {}: {e}", root.display());
+        }
+        sweeping().remove(&root);
+    });
+    if spawned.is_err() {
+        sweeping().remove(&key);
+    }
 }
 
 /// A store's recorded size, beside its generations.
@@ -723,7 +812,11 @@ pub fn trim_to_current(build_dir: &Path, last_deployed: Option<&str>) -> std::io
     let marker = build_dir.join("current.generation");
     let current = std::fs::read_to_string(&marker)?;
     let roots = gc_roots(current.trim(), &HashSet::new(), last_deployed);
-    gc_old_generations(&build_dir.join("generations"), &marker, &roots, 0)?;
+    let generations = build_dir.join("generations");
+    gc_old_generations(&generations, &marker, &roots, 0)?;
+    // A trim runs because the store is over budget or the disk is short, so
+    // what it took out is gone before it returns.
+    remove_tree_paced(&gone_dir(&generations))?;
     record_store_size(build_dir);
     Ok(())
 }

@@ -854,6 +854,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // that came with it.
     let build_root = lifecycle_paths.resolve_build_root()?;
     crate::build::lifecycle::tree_migration::move_output_out(&lifecycle_paths);
+    // A sweep an earlier run's exit cut off resumes during this build.
+    crate::build::store_gc::sweep_in_background(crate::build::store_gc::gone_dir(&lifecycle_paths.generations_dir()));
     log::info!(target: "build", "build.root {}", build_root.display());
     let cache_lease = std::sync::Arc::new(std::sync::Mutex::new(Some(
         crate::build::lifecycle::cache_write_lease(&lifecycle_paths),
@@ -2303,6 +2305,7 @@ pub(crate) fn collect_build_store(
     if let Err(e) = store_gc::gc_old_generations(&mp.generations_dir(), &mp.current_generation_marker(), &roots, keep) {
         log::info!("generation GC failed (non-fatal): {}", e);
     }
+    store_gc::sweep_in_background(store_gc::gone_dir(&mp.generations_dir()));
     store_gc::record_store_size(&mp.build_dir());
     crate::infra::folder_store::touch_use(&mp.record_dir());
     store_gc::maybe_gc_cache(mp);
