@@ -437,7 +437,9 @@ pub fn generate_blocking_content_for_build(
         &project_structure.passthrough_roots,
     );
     let reserved_dirs = crate::build::scan::classify::reserved_home_dirs(&project_structure.html_files, &project_structure.passthrough_roots);
-    let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs);
+    let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
+    let mut frontmatter_scan_cache = FrontmatterScanCache::load(&frontmatter_scan_cache_path);
+    let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs, &frontmatter_scan_cache);
     // The theme's stylesheet, read before the pages render (a faded closing
     // picture is measured over its page colour); hashed and copied to the
     // output with the CSS/JS assets below. Canonical location:
@@ -482,8 +484,6 @@ pub fn generate_blocking_content_for_build(
     // at all. Before this, both scans ran full-corpus on EVERY build
     // regardless of what changed: measured on a 226-page vault, ~150ms +
     // ~180ms on a rebuild that touched exactly one file.
-    let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
-    let mut frontmatter_scan_cache = FrontmatterScanCache::load(&frontmatter_scan_cache_path);
     let (page_map, dir_overrides, external_url_map) = build_page_map_and_external_urls_cached(
         &project_structure.markdown_files,
         source_path_buf,

@@ -207,8 +207,8 @@ pub(crate) fn config_declares_members(root: &Path) -> bool {
 pub(crate) fn load(files: &[FileInfo], root: &crate::vault::paths::VaultRoot, is_evicted: &dyn Fn(&Path) -> bool) -> MemberCascade {
     let locate = |p: &str| on_disk(Path::new(root.path()), p);
     // No reserved folders: a home they would displace still restricts here.
-    let (overrides, winners) = page_map::elect_homes_with_evicted(files, root, &HashSet::new(), &locate, is_evicted);
     let scanned = page_map::FrontmatterScanCache::load(&crate::moss_paths::MossPaths::new(root.path()).cache_frontmatter_scan());
+    let (overrides, winners) = page_map::elect_homes_with_evicted(files, root, &HashSet::new(), &locate, is_evicted, &scanned);
     let uses_members = config_declares_members(root.path()) || scanned.declares_members(files);
     MemberCascade::from_homes(page_map::folder_homes(&winners, &overrides, root.name()).into_iter().map(|home| {
         let path = locate(home);
