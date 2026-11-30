@@ -1299,6 +1299,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn source_path(&self) -> Option<&str> { self.source_path.as_deref() }
     fn lang(&self) -> crate::i18n::Language { self.lang }
     fn edition(&self) -> &str { &self.edition }
+    // Reached only before `render::lang_roots::fill_missing_lang_tags` gives every page the site's tag.
     fn content_lang(&self) -> &str { self.lang_tag.as_deref().unwrap_or_else(|| self.lang.as_bcp47_attr()) }
     fn is_root_level(&self) -> bool { self.is_root_level }
     fn partial(&self) -> bool { self.is_partial() }

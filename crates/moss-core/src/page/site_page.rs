@@ -41,7 +41,7 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn lang(&self) -> Language;
     /// The language edition the page is in, `""` for the site's own.
     fn edition(&self) -> &str;
-    /// The language the page's text is in: its declared tag, else its interface language's.
+    /// The language the page's text is in: its declared tag, else the site's own.
     fn content_lang(&self) -> &str;
     /// At the top of its edition: the site root, or directly in a language tree.
     fn is_root_level(&self) -> bool;
@@ -367,7 +367,6 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
 
     let site_langs = SiteLangs { site: site_lang, folders: folder_languages(&paths, &read, bundle) };
     let mut pages = Vec::with_capacity(paths.len());
-    let mut lang_tags = Vec::with_capacity(paths.len());
     let mut translation_keys = Vec::with_capacity(paths.len());
     let mut cascades = Vec::with_capacity(paths.len());
     let mut colors = Vec::with_capacity(paths.len());
@@ -378,12 +377,11 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         fill_inferred(&mut fm, &path, texts, &graph, bundle);
         let text = &texts[path.as_str()];
         let (term_facts, claims) = term_facts(&fm, text, &bundle.terms);
-        let (mut page, lang_tag) = one_page(&path, url_path, fm, &body, root_name, &site_langs, bundle);
+        let mut page = one_page(&path, url_path, fm, &body, root_name, &site_langs, bundle);
         page.terms = TermFacts { claims: claims.into_iter().map(|(f, c)| (f, c.name(&page.title).to_string())).collect(), ..term_facts };
         // An empty `start:` parses to nothing, yet it still marks an event waiting for its date.
         page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(text).iter().any(|(key, _)| key == "start");
         pages.push(page);
-        lang_tags.push(lang_tag);
     }
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
@@ -397,7 +395,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     }
 
     place_in_editions(&mut pages, &bundle.lang, &passthrough, &dir_overrides);
-    mark_home_translations(&mut pages, &paths, lang_tags, translation_keys);
+    mark_home_translations(&mut pages, &paths, translation_keys);
 
     let hidden = super::inherit::hidden_homes(pages.iter().map(|p| (p.url_path.as_str(), p.is_folder_index && p.search_engines == Some(false))));
     for (page, home) in pages.iter_mut().zip(hidden) {
@@ -452,13 +450,13 @@ fn place_in_editions(pages: &mut [PageFacts], site_lang: &str, passthrough: &std
 }
 
 /// Marks each page that is a translation of the site's home page.
-fn mark_home_translations(pages: &mut [PageFacts], paths: &[&str], lang_tags: Vec<String>, translation_keys: Vec<Option<String>>) {
-    let translations = crate::i18n::link::build_translation_links(&pages.iter().zip(paths).zip(lang_tags).zip(translation_keys).enumerate()
-        .map(|(index, (((p, path), lang_tag), translation_key))| crate::i18n::link::DocumentInfo {
+fn mark_home_translations(pages: &mut [PageFacts], paths: &[&str], translation_keys: Vec<Option<String>>) {
+    let translations = crate::i18n::link::build_translation_links(&pages.iter().zip(paths).zip(translation_keys).enumerate()
+        .map(|(index, ((p, path), translation_key))| crate::i18n::link::DocumentInfo {
             index,
             clean_stem: p.clean_stem.clone(),
             directory: translation_directory(path),
-            lang_tag,
+            lang_tag: p.content_lang.clone(),
             url_path: p.url_path.clone(),
             translation_key,
         })
@@ -714,7 +712,7 @@ fn one_page(
     root_name: &str,
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
-) -> (PageFacts, String) {
+) -> PageFacts {
     use crate::heading;
     fm.normalize();
     // `sidebar:` lists a folder in the rail, read as `children_source`.
@@ -731,9 +729,7 @@ fn one_page(
     let inferred = langs.folders.get(folder).copied();
     let ancestor = crate::i18n::folder_language(path, inferred, slot_only);
     let (lang, clean_stem) = crate::i18n::resolve_document_language(fm.lang.as_deref(), if stem.is_empty() { "untitled" } else { stem }, langs.site, ancestor);
-    let declared = crate::i18n::declared_lang_tag(fm.lang.as_deref(), stem, path, ancestor);
-    let content_lang = declared.clone().unwrap_or_else(|| lang.as_bcp47_attr().to_string());
-    let lang_tag = declared.unwrap_or_else(|| crate::i18n::lang_tag(&bundle.lang));
+    let content_lang = crate::i18n::declared_lang_tag(fm.lang.as_deref(), stem, path, ancestor).unwrap_or_else(|| crate::i18n::lang_tag(&bundle.lang));
 
     let parent_name = folder.rsplit('/').next().filter(|_| !folder.is_empty()).unwrap_or(root_name);
     let by_name = crate::home::is_home_file(&stem.to_lowercase(), parent_name);
@@ -774,7 +770,7 @@ fn one_page(
         online: event.and(fm.online.clone()),
         subtitle: super::card::trimmed(fm.subtitle.as_deref()),
     };
-    let page = PageFacts {
+    PageFacts {
         date: event_when.or(fm.date),
         weight: fm.weight,
         declared_sort: fm.sort,
@@ -823,8 +819,7 @@ fn one_page(
         event,
         url_path,
         card,
-    };
-    (page, lang_tag)
+    }
 }
 
 #[cfg(test)]

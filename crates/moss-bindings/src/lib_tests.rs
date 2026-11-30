@@ -435,3 +435,19 @@ fn preview_listing_with_an_empty_children_more_draws_no_link() {
         assert!(!posts.contains("moss-embed-more"), "{posts_index:?}: {posts}");
     }
 }
+
+#[test]
+fn preview_rows_in_the_site_s_own_language_carry_no_mark() {
+    let texts = json!({
+        "index.md": "---\ntitle: Notes du port\n---\n",
+        "posts/index.md": "---\ntitle: Billets\n---\n",
+        "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\nlang: fr\n---\nTexte.\n",
+        "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nTexte.\n",
+    });
+    let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "fr"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(posts.contains(r#"href="posts/a/""#), "{posts}");
+    assert!(!posts.contains("moss-lang-mark"), "{posts}");
+}
