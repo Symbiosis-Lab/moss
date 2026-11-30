@@ -3,7 +3,9 @@
  * pointer and walks it (the bridge's `point.ts`); this draws the outline, the
  * label naming the thing and its source line, and the flash on entering, in a
  * layer above the frame, so the previewed page stays the published one.
- * A pick goes to the editor through `EditorLink`, as a caret on the line.
+ * A pick goes to the editor through `EditorLink`, as a caret on the line, and
+ * pins the label on the picked element: a hover label cannot be reached, a
+ * pinned one can, and its second part is the only part that takes the pointer.
  *
  * The toggle's sticky mode lives here, one per window like the preview: the
  * frame forgets it with every document and asks for it again.
@@ -103,6 +105,8 @@ export interface PreviewPoint { destroy(): void }
 export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => string | null, linesAbove: (file: string) => Promise<number>): PreviewPoint {
   const overlay = frameOverlay(iframe, 'moss-point-layer');
   let hovered: HTMLElement[] = [];
+  let pinned: HTMLElement[] = [];
+  let pinKey = '';
   let hovers = 0;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
   let clickable = false;
@@ -122,6 +126,8 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     clickable = false;
     overlay.clear();
     hovered = [];
+    pinned = [];
+    pinKey = '';
     above.clear();
   }
 
@@ -146,7 +152,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
       second.textContent = originLabel(origin);
       second.addEventListener('pointerenter', () => clearTimeout(dropTimer));
       second.addEventListener('pointerleave', () => leave(clear));
-      second.addEventListener('click', () => { host.bus.emit(POINT_OPEN, origin); clear(); });
+      second.addEventListener('click', (e) => { e.stopPropagation(); host.bus.emit(POINT_OPEN, origin); clear(); });
       label.append(second);
       clickable = true;
     }
@@ -158,23 +164,46 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     return label;
   }
 
-  function hover(at: { target: PreviewSourceTarget; rect: Box; style?: PointStyle | null } | null): void {
-    const seq = ++hovers;
-    clearTimeout(dropTimer);
-    if (!at) {
-      leave(() => { hovers++; clickable = false; hovered.forEach((el) => el.remove()); hovered = []; });
-      return;
-    }
-    clickable = false;
-    hovered.forEach((el) => el.remove());
-    hovered = [];
+  type Owner = { target: PreviewSourceTarget; rect: Box; style?: PointStyle | null };
+
+  /** Outline `at` and, once its file's frontmatter is known, name it; the drawn elements are kept by `keep`. */
+  function show(at: Owner, label: boolean, keep: (el: HTMLElement) => void, current: () => boolean): void {
     const drawn = overlay.outline(at.rect, 'moss-point-outline');
     const root = overlay.root!;
-    hovered = [drawn];
+    keep(drawn);
+    if (!label) return;
     const file = at.target.path ?? pageFile();
     void aboveIn(file).then((n) => {
-      if (seq === hovers && overlay.root === root) hovered.push(drawLabel(root, drawn, pointLabel(at.target, file, n), originTarget(at.target, at.style)));
+      if (current() && overlay.root === root) keep(drawLabel(root, drawn, pointLabel(at.target, file, n), originTarget(at.target, at.style)));
     });
+  }
+
+  /** The pinned owner stays drawn, with its label, until another is pinned or the frame unpins. */
+  function pin(at: Owner | null): void {
+    const key = at ? JSON.stringify(at) : '';
+    if (key === pinKey) return;
+    pinKey = key;
+    pinned.forEach((el) => el.remove());
+    pinned = [];
+    clickable = false;
+    if (at) show(at, true, (el) => pinned.push(el), () => key === pinKey);
+  }
+
+  function hover(at: Owner | null, pinAt: Owner | null): void {
+    const seq = ++hovers;
+    clearTimeout(dropTimer);
+    pin(pinAt);
+    const drop = () => { hovers++; hovered.forEach((el) => el.remove()); hovered = []; };
+    if (!at) {
+      if (pinAt) drop();
+      else leave(() => { clickable = false; drop(); });
+      return;
+    }
+    hovered.forEach((el) => el.remove());
+    hovered = [];
+    // Under a pin the hover only outlines; the pinned label stays where it was drawn.
+    if (!pinAt) clickable = false;
+    show(at, !pinAt, (el) => hovered.push(el), () => seq === hovers);
   }
 
   function flash(rects: Box[]): void {
@@ -185,7 +214,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   }
 
   const onMessage = (e: MessageEvent) => {
-    const data = e.data as { type?: unknown; on?: unknown; flash?: unknown; at?: unknown } | null;
+    const data = e.data as { type?: unknown; on?: unknown; flash?: unknown; at?: unknown; pin?: unknown } | null;
     if (!fromFrame(e) || typeof data?.type !== 'string') return;
     switch (data.type) {
       case 'moss-point-request': above.clear(); sendSticky(); break;
@@ -193,7 +222,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
         if (data.on === true && Array.isArray(data.flash)) flash(data.flash as Box[]);
         else leave(clear);
         break;
-      case 'moss-point-hover': hover(data.at as Parameters<typeof hover>[0]); break;
+      case 'moss-point-hover': hover((data.at ?? null) as Owner | null, (data.pin ?? null) as Owner | null); break;
       case 'moss-navigation': clear(); break;
     }
   };

@@ -2,7 +2,7 @@
  * Pointing at the page from the frame: the mode a held Alt and the shell's
  * toggle make, the walk over source owners, and what a pick or hover posts.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installPoint, nextMode, ownerNode, ownerTree, pointing, walk, type PointInput, type PointMode, type Tree } from "../point";
 
 const run = (inputs: PointInput[], from: PointMode = { sticky: false, held: false }) => inputs.reduce(nextMode, from);
@@ -72,6 +72,16 @@ describe("the walk", () => {
 
 describe("installPoint", () => {
   let posted: { type: string; [k: string]: unknown }[];
+  // installPoint listens on the window for good; earlier installs would answer too.
+  const added: [string, EventListenerOrEventListenerObject, unknown][] = [];
+  beforeEach(() => {
+    const add = window.addEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((type: string, fn: never, opts?: never) => { added.push([type, fn, opts]); add(type, fn, opts); });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const [type, fn, opts] of added.splice(0)) window.removeEventListener(type, fn, opts as never);
+  });
   beforeEach(() => {
     posted = [];
     document.body.innerHTML =
@@ -125,5 +135,43 @@ describe("installPoint", () => {
     document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
     expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
     expect(document.documentElement.className).toBe("");
+  });
+
+  describe("a pick pins the label", () => {
+    const hovers = () => posted.filter((m) => m.type === "moss-point-hover");
+    function pinned() {
+      vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
+      installPoint(window);
+      fire(document.getElementById("a")!, "pointermove", { altKey: true });
+      fire(document.getElementById("a")!, "click", { altKey: true });
+    }
+
+    it("keeps the label on the picked owner while hover outlines another", () => {
+      pinned();
+      expect(hovers().at(-1)).toMatchObject({ at: null, pin: { target: { line: 6 } } });
+      fire(document.getElementById("h")!, "pointermove", { altKey: true });
+      expect(hovers().at(-1)).toMatchObject({ at: { target: { line: 4 } }, pin: { target: { line: 6 } } });
+    });
+
+    it("ends on Escape, and on another pick", () => {
+      pinned();
+      fire(document.body, "keydown", { key: "Escape", altKey: true });
+      expect(hovers().at(-1)).toMatchObject({ pin: null });
+
+      fire(document.getElementById("h")!, "click", { altKey: true });
+      expect(hovers().at(-1)).toMatchObject({ pin: { target: { line: 4 } } });
+      fire(document.getElementById("a")!, "click", { altKey: true });
+      expect(hovers().at(-1)).toMatchObject({ pin: { target: { line: 6 } } });
+    });
+
+    it("ends with pointing, without a hover message that would pull the label from the pointer", () => {
+      pinned();
+      const before = hovers().length;
+      document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
+      expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
+      expect(hovers().length).toBe(before);
+      fire(document.getElementById("a")!, "pointermove", { altKey: true });
+      expect(hovers().at(-1)).toMatchObject({ pin: null });
+    });
   });
 });

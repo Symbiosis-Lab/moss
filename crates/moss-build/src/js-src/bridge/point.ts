@@ -4,7 +4,9 @@
  * While pointing is on, the pointer picks instead of clicking: hover reports
  * the source owner under it (its target and box) to the shell, which draws the
  * outline and the label above the frame; a click reports the pick and does
- * nothing else; arrow keys walk the owners. Nothing is drawn in the page: its
+ * nothing else; arrow keys walk the owners. A pick pins: the label stays on the
+ * picked owner, where its second part can be clicked, while hover goes on
+ * outlining other owners; Escape, leaving pointing or another pick ends it. Nothing is drawn in the page: its
  * only marks are a cursor stylesheet and, while pointing, two classes on `<html>`.
  *
  * Pointing is on while Alt is held over the frame, or while the shell's toggle
@@ -116,6 +118,7 @@ export function installPoint(win: Window): void {
   const post = (msg: object) => win.parent.postMessage(msg, "*");
   let mode: PointMode = { sticky: false, held: false };
   let current: Element | null = null;
+  let pinned: Element | null = null;
   let scrollFrame = 0;
 
   const style = doc.createElement("style");
@@ -127,7 +130,17 @@ export function installPoint(win: Window): void {
     html.toggle("moss-pointing", pointing(mode));
     html.toggle("moss-point-inert", inert && pointing(mode));
   };
-  const postHover = () => post({ type: "moss-point-hover", at: current ? describeOwner(current) : null });
+  /** The hovered owner, unless it is the pinned one, which `pin` carries. */
+  const postHover = () => post({
+    type: "moss-point-hover",
+    at: current && current !== pinned ? describeOwner(current) : null,
+    pin: pinned ? describeOwner(pinned) : null,
+  });
+  const pick = (el: Element) => {
+    current = pinned = el;
+    postHover();
+    post({ type: "moss-point-pick", target: ownersOf(el)[0] });
+  };
 
   function apply(input: PointInput): void {
     const was = pointing(mode);
@@ -135,7 +148,7 @@ export function installPoint(win: Window): void {
     const now = pointing(mode);
     if (was === now) return;
     marks(false);
-    if (!now) current = null;
+    if (!now) current = pinned = null;
     // Entering flashes every owner in view once, so the person sees what can be picked.
     const flash = now ? Array.from(doc.body?.querySelectorAll(ANNOTATED) ?? []).filter(ownsItself).map(boxOf).filter(inView) : [];
     post({ type: "moss-point", on: now, flash });
@@ -157,7 +170,8 @@ export function installPoint(win: Window): void {
 
   doc.documentElement.addEventListener("pointerleave", () => {
     apply({ kind: "leave" });
-    if (current) { current = null; postHover(); }
+    // Pointing that just ended told the shell, which keeps the label a moment for the pointer to reach it.
+    if (current) { current = null; if (pointing(mode)) postHover(); }
   });
 
   // Window capture runs before the document-capture link interceptor, the viewer guard and site scripts.
@@ -171,28 +185,32 @@ export function installPoint(win: Window): void {
   win.addEventListener("click", (e) => {
     if (!swallow(e)) return;
     current = ownerNode(e.target instanceof Element ? e.target : null);
-    postHover();
-    if (current) post({ type: "moss-point-pick", target: ownersOf(current)[0] });
+    if (current) pick(current);
+    else postHover();
   }, true);
   win.addEventListener("dblclick", swallow, true);
   win.addEventListener("auxclick", swallow, true);
 
   win.addEventListener("keydown", (e) => {
     apply({ kind: "key", alt: e.altKey });
+    if (e.key === "Escape" && pinned) {
+      pinned = null;
+      postHover();
+      return;
+    }
     const step = STEPS[e.key];
     if (!step || !pointing(mode) || !current || !doc.body) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    current = walk(ownerTree(doc.body), current, step);
-    current.scrollIntoView({ block: "nearest" });
-    postHover();
-    post({ type: "moss-point-pick", target: ownersOf(current)[0] });
+    const next = walk(ownerTree(doc.body), current, step);
+    next.scrollIntoView({ block: "nearest" });
+    pick(next);
   }, true);
   win.addEventListener("keyup", (e) => apply({ kind: "key", alt: e.altKey }), true);
   win.addEventListener("blur", () => apply({ kind: "leave" }));
 
   win.addEventListener("scroll", () => {
-    if (!current || scrollFrame) return;
+    if (!(current || pinned) || scrollFrame) return;
     scrollFrame = win.requestAnimationFrame(() => { scrollFrame = 0; postHover(); });
   }, { passive: true });
 

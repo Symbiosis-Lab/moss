@@ -105,4 +105,50 @@ describe('the drawn label', () => {
     expect(label.querySelector('button')).toBeNull();
     point.destroy();
   });
+
+  describe('a pinned label', () => {
+    const nav = { target: { kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }, rect, style: { selector: 'a' } };
+    const heading = { target: { kind: 'body-line', line: 4, element: 'h1' }, rect: { ...rect, top: 40 }, style: { selector: 'h1' } };
+
+    async function pinned() {
+      const iframe = document.createElement('iframe');
+      document.body.append(iframe);
+      const point = bindPreviewPoint(iframe, () => 'index.md', async () => 0);
+      const send = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data: { type: 'moss-point-hover', ...(data as object) } }));
+      send({ at: null, pin: nav });
+      await vi.waitFor(() => expect(document.querySelector('.moss-point-label')).not.toBeNull());
+      return { point, send };
+    }
+    const names = () => Array.from(document.querySelectorAll('.moss-point-label-name'), (n) => n.textContent);
+
+    test('stays on the picked element while hover outlines another, which gets no label', async () => {
+      const { point, send } = await pinned();
+      const second = document.querySelector('.moss-point-label-origin');
+      send({ at: heading, pin: nav });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(names()).toEqual(['Nav item · About.md']);
+      expect(document.querySelector('.moss-point-label-origin')).toBe(second);
+      expect(document.querySelectorAll('.moss-point-outline')).toHaveLength(2);
+      point.destroy();
+    });
+
+    test('a click on its second part is the label\'s and goes no further', async () => {
+      emit.mockClear();
+      const { point } = await pinned();
+      const reached = vi.fn();
+      document.body.addEventListener('click', reached);
+      (document.querySelector('.moss-point-label-origin') as HTMLElement).click();
+      document.body.removeEventListener('click', reached);
+      expect(emit).toHaveBeenCalledWith('preview:point-open', { kind: 'tree', reveal: 'About.md' });
+      expect(reached).not.toHaveBeenCalled();
+      point.destroy();
+    });
+
+    test('goes when the frame unpins', async () => {
+      const { point, send } = await pinned();
+      send({ at: null, pin: null });
+      expect(document.querySelector('.moss-point-label')).toBeNull();
+      point.destroy();
+    });
+  });
 });
