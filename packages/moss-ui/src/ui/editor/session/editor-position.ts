@@ -14,19 +14,20 @@ export interface PictureActRequest { act: PictureAct; picture: number }
 
 export type EditorPosition =
   | { kind: 'line'; line: number; act?: PictureActRequest; focus?: false }
-  | { kind: 'field'; field: string; seed?: unknown; focus?: false }
-  | { kind: 'rule'; selector: string }
+  | { kind: 'field'; field: string; focus?: false }
+  | { kind: 'rule'; selector: string; token?: string }
+  | { kind: 'tree'; path: string }
   | { kind: 'preflight'; open: OpenFileInEditorEvent };
 
 /** The position a preview source target maps to, or null for a bare page. */
-export function sourceTargetPosition(target: { kind: string; line?: number; startLine?: number; field?: string; act?: PictureActRequest; focus?: false }): EditorPosition | null {
+export function sourceTargetPosition(target: { kind: string; line?: number; startLine?: number; field?: string; selector?: string; token?: string; reveal?: string; act?: PictureActRequest; focus?: false }): EditorPosition | null {
   const line = target.kind === 'body-line' ? target.line : target.kind === 'body-range' ? target.startLine : undefined;
   const keep = target.focus === false ? { focus: false as const } : {};
   if (typeof line === 'number') return { kind: 'line', line, ...(target.act ? { act: target.act } : {}), ...keep };
-  if (target.kind === 'frontmatter' && typeof target.field === 'string') {
-    // No schema default: nav's effective value depends on where the page sits, and a page drawn in the nav is in it.
-    return { kind: 'field', field: target.field, ...(target.field === 'nav' ? { seed: true } : {}), ...keep };
-  }
+  // Nav membership lives in the file tree, not in a chip.
+  if (target.kind === 'frontmatter' && typeof target.field === 'string' && target.field !== 'nav') return { kind: 'field', field: target.field, ...keep };
+  if (target.kind === 'style' && target.selector) return { kind: 'rule', selector: target.selector, ...(target.token ? { token: target.token } : {}) };
+  if (target.kind === 'tree' && target.reveal) return { kind: 'tree', path: target.reveal };
   return null;
 }
 
@@ -36,6 +37,7 @@ export const EDITOR_PICTURE_ACT = 'editor:picture-act';
 export const EDITOR_OPEN_FIELD = 'editor:open-field';
 export const EDITOR_REVEAL_FIELD = 'editor:reveal-field';
 export const EDITOR_GOTO_RULE = 'editor:goto-rule';
+export const EDITOR_REVEAL_IN_TREE = 'editor:reveal-in-tree';
 export const EDITOR_OPEN_PUBLISH_PREFLIGHT = 'editor:open-publish-preflight';
 
 export function deliverEditorPosition(at: EditorPosition): void {
@@ -45,10 +47,9 @@ export function deliverEditorPosition(at: EditorPosition): void {
   }
   // Opening a field's editor takes the keyboard, so a position that keeps it only points at the field.
   else if (at.kind === 'field' && at.focus === false) host.bus.emit(EDITOR_REVEAL_FIELD, { field: at.field });
-  else if (at.kind === 'field') {
-    host.bus.emit(EDITOR_OPEN_FIELD, at.seed === undefined ? { field: at.field } : { field: at.field, seed: at.seed });
-  }
-  else if (at.kind === 'rule') host.bus.emit(EDITOR_GOTO_RULE, { selector: at.selector });
+  else if (at.kind === 'field') host.bus.emit(EDITOR_OPEN_FIELD, { field: at.field });
+  else if (at.kind === 'rule') host.bus.emit(EDITOR_GOTO_RULE, at.token ? { selector: at.selector, token: at.token } : { selector: at.selector });
+  else if (at.kind === 'tree') host.bus.emit(EDITOR_REVEAL_IN_TREE, { path: at.path });
   else host.bus.emit(EDITOR_OPEN_PUBLISH_PREFLIGHT, at.open);
 }
 

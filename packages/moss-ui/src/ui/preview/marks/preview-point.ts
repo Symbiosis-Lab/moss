@@ -10,8 +10,9 @@
  */
 
 import { engine } from '../../engine';
+import { host } from '../../host';
 import { t } from '../../i18n/index';
-import { fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
+import { THEME_STYLE_PATH, fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
 import { frameOverlay, type Box } from './frame-overlay';
 
 let sticky = false;
@@ -69,7 +70,28 @@ export async function linesAboveBody(absPath: string): Promise<number> {
   return raw.status === 'ok' && parsed.status === 'ok' ? Math.max(0, lineCount(raw.data) - lineCount(parsed.data.body)) : 0;
 }
 
+/** The shell's bus event for a click on the label's second part; its payload is the target to open. */
+export const POINT_OPEN = 'preview:point-open';
+
+/** Where an owner's style is drawn from, as the frame reports it: the theme rule, and the token its colour or font reads. */
+export interface PointStyle { selector: string; token?: string }
+
+/**
+ * What the label's second part opens. A nav item or a listing card is ordered
+ * by its page's row in the file tree; any other owner by the theme: the token
+ * it is drawn with, else the rule.
+ */
+export function originTarget(target: PreviewSourceTarget, style: PointStyle | null | undefined): PreviewSourceTarget | null {
+  if (target.path && (sourceKind(target) === 'nav' || target.kind === 'page')) return { kind: 'tree', reveal: target.path };
+  return style ? { kind: 'style', path: THEME_STYLE_PATH, selector: style.selector, ...(style.token && { token: style.token }) } : null;
+}
+
+export const originLabel = (origin: PreviewSourceTarget): string =>
+  origin.kind === 'tree' ? t('preview.point_in_tree') : t('preview.point_style', { origin: origin.token ?? origin.selector ?? '' });
+
 const FLASH_MS = 700;
+/** How long the label outlives the pointer leaving its element, so the pointer can cross to its second part. */
+const LABEL_GRACE_MS = 400;
 const LABEL_GAP = 6;
 
 export interface PreviewPoint { destroy(): void }
@@ -82,6 +104,8 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   const overlay = frameOverlay(iframe, 'moss-point-layer');
   let hovered: HTMLElement[] = [];
   let hovers = 0;
+  let dropTimer: ReturnType<typeof setTimeout> | undefined;
+  let clickable = false;
   // Per document: a rebuild can change a file's frontmatter.
   const above = new Map<string, Promise<number>>();
   const aboveIn = (file: string | null): Promise<number> => {
@@ -94,15 +118,35 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   const sendSticky = () => iframe.contentWindow?.postMessage({ type: 'moss-point-sticky', on: sticky }, '*');
 
   function clear(): void {
+    clearTimeout(dropTimer);
+    clickable = false;
     overlay.clear();
     hovered = [];
     above.clear();
   }
 
-  function drawLabel(root: HTMLElement, around: HTMLElement, text: string): HTMLElement {
+  /** Remove what `drop` removes now, or, while the label has a second part to reach, after a grace. */
+  function leave(drop: () => void): void {
+    clearTimeout(dropTimer);
+    if (clickable) dropTimer = setTimeout(drop, LABEL_GRACE_MS);
+    else drop();
+  }
+
+  function drawLabel(root: HTMLElement, around: HTMLElement, text: string, origin: PreviewSourceTarget | null): HTMLElement {
     const label = document.createElement('div');
     label.className = 'moss-point-label';
-    label.textContent = text;
+    label.append(text);
+    if (origin) {
+      const second = document.createElement('button');
+      second.type = 'button';
+      second.className = 'moss-point-label-origin';
+      second.textContent = originLabel(origin);
+      second.addEventListener('pointerenter', () => clearTimeout(dropTimer));
+      second.addEventListener('pointerleave', () => leave(clear));
+      second.addEventListener('click', () => { host.bus.emit(POINT_OPEN, origin); clear(); });
+      label.append(second);
+      clickable = true;
+    }
     root.append(label);
     // Above the outline, or below it when the frame's top edge is in the way; never past either side.
     const top = around.offsetTop - label.offsetHeight - LABEL_GAP;
@@ -111,17 +155,22 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     return label;
   }
 
-  function hover(at: { target: PreviewSourceTarget; rect: Box } | null): void {
+  function hover(at: { target: PreviewSourceTarget; rect: Box; style?: PointStyle | null } | null): void {
     const seq = ++hovers;
+    clearTimeout(dropTimer);
+    if (!at) {
+      leave(() => { hovers++; clickable = false; hovered.forEach((el) => el.remove()); hovered = []; });
+      return;
+    }
+    clickable = false;
     hovered.forEach((el) => el.remove());
     hovered = [];
-    if (!at) return;
     const drawn = overlay.outline(at.rect, 'moss-point-outline');
     const root = overlay.root!;
     hovered = [drawn];
     const file = at.target.path ?? pageFile();
     void aboveIn(file).then((n) => {
-      if (seq === hovers && overlay.root === root) hovered.push(drawLabel(root, drawn, pointLabel(at.target, file, n)));
+      if (seq === hovers && overlay.root === root) hovered.push(drawLabel(root, drawn, pointLabel(at.target, file, n), originTarget(at.target, at.style)));
     });
   }
 
@@ -139,7 +188,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
       case 'moss-point-request': above.clear(); sendSticky(); break;
       case 'moss-point':
         if (data.on === true && Array.isArray(data.flash)) flash(data.flash as Box[]);
-        else clear();
+        else leave(clear);
         break;
       case 'moss-point-hover': hover(data.at as Parameters<typeof hover>[0]); break;
       case 'moss-navigation': clear(); break;

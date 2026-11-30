@@ -9,7 +9,7 @@
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
-import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, REVEAL_FRACTION } from '../cm-scroll-sync';
+import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, findTokenLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, REVEAL_FRACTION } from '../cm-scroll-sync';
 
 /** A 600px editor whose every line sits at `lineTop`, inside the upper band unless moved. */
 const layout = (lineTop = 100) => ({
@@ -547,6 +547,17 @@ describe('computeContentOffset', () => {
       contentDOM: { getBoundingClientRect: () => mkRect(-60) } as unknown as HTMLElement,
     };
     expect(computeContentOffset(view)).toBe(40);
+  });
+});
+
+describe('findTokenLine', () => {
+  test('finds the first declaration of a custom property, not a read of it', () => {
+    const css = 'h1 { color: var(--moss-color-text); }\n:root {\n  --moss-color-text: #222;\n}\n.dark { --moss-color-text: #eee }';
+    expect(findTokenLine(css, '--moss-color-text')).toBe(3);
+  });
+
+  test('does not take a longer name for the token, and is null when undeclared', () => {
+    expect(findTokenLine(':root {\n  --moss-color-text-secondary: #555;\n}', '--moss-color-text')).toBeNull();
   });
 });
 

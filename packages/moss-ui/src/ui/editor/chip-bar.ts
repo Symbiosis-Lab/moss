@@ -433,8 +433,7 @@ export class ChipBar {
   // click-away) drops this and the ghost; nothing was ever written.
   // Provisionality lives here, in UI state, NOT in the store: the store
   // stays the single source of persisted truth.
-  // `seed`: the value the page already has (Nav settings); a seeded ghost previews it.
-  private provisional: { key: string; def: FieldDefinition | null; widget: string; seed?: unknown } | null = null;
+  private provisional: { key: string; def: FieldDefinition | null; widget: string } | null = null;
   // Removes the document-level dismiss listeners of a provisional checkbox
   // ghost (which has no popover to own its dismissal). Null when none armed.
   private provisionalDismissCleanup: (() => void) | null = null;
@@ -705,7 +704,7 @@ export class ChipBar {
    * synthesizing it would silently flip a frontmatter value from a preview
    * gesture, so those fall back to the reveal wash instead.
    */
-  openField(fieldName: string, seed?: unknown): void {
+  openField(fieldName: string): void {
     if (!this.container) return;
     if (this.hiddenFields.some(f => f.key === fieldName)) {
       this.promoteToFront(fieldName);
@@ -717,7 +716,7 @@ export class ChipBar {
     const widget = this.widgetFor(def, this.store.getValues()[fieldName]);
     if (!chip) {
       if (!def || widget !== 'checkbox') return;
-      this.beginProvisionalAdd({ key: fieldName, def, value: undefined }, widget, seed);
+      this.beginProvisionalAdd({ key: fieldName, def, value: undefined }, widget);
       this.revealField(fieldName);
       return;
     }
@@ -1128,9 +1127,7 @@ export class ChipBar {
 
     // Boolean chip: toggle on click; a provisional ghost's first click commits its preview.
     if (widget === 'checkbox') {
-      // A seeded ghost previews the seed and its click writes the flip.
-      const seed = provisional ? this.provisional?.seed : undefined;
-      const preview = seed !== undefined ? !!seed : !!this.defaultValueForWidget('checkbox', def);
+      const preview = !!this.defaultValueForWidget('checkbox', def);
       const isOn = provisional ? preview : !!value;
       c.classList.add(isOn ? 'bool-on' : 'bool-off');
       const ic = document.createElement('span');
@@ -1154,7 +1151,7 @@ export class ChipBar {
         e.stopPropagation();
         if (provisional) {
           // First commit: materialize the ghost with the value it previews.
-          this.commitField(key, seed !== undefined ? !preview : preview, { immediate: true });
+          this.commitField(key, preview, { immediate: true });
           return;
         }
         // Boolean toggle is a discrete gesture → immediate write. Through
@@ -2519,8 +2516,8 @@ export class ChipBar {
    * disk write; dismissing removes the ghost and the file never changed.
    * Checkbox fields skip the popover: the ghost IS the toggle.
    */
-  private beginProvisionalAdd(f: ChipField, widget: string, seed?: unknown): void {
-    this.provisional = { key: f.key, def: f.def, widget, seed };
+  private beginProvisionalAdd(f: ChipField, widget: string): void {
+    this.provisional = { key: f.key, def: f.def, widget };
     this.pendingRefresh = false;
     this.promoteToFront(f.key);
     if (widget === 'checkbox') return;

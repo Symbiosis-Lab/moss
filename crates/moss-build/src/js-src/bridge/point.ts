@@ -18,7 +18,7 @@
  * does not carry as well; what it reports is `resolveSourceTargets`'s first.
  */
 
-import { ANNOTATED, resolveSourceTargets, sameTarget, targetOnNode, type SourceTarget } from "./source-target";
+import { ANNOTATED, resolveSourceTargets, sameTarget, styleOrigin, targetOnNode, type SourceTarget } from "./source-target";
 
 export type Located = Exclude<SourceTarget, { kind: "none" }>;
 
@@ -104,8 +104,8 @@ export const boxOf = (el: Element): Box => {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
-/** One owner as the shell needs it: what it is and where it is drawn. */
-const describeOwner = (el: Element) => ({ target: ownersOf(el)[0], rect: boxOf(el) });
+/** One owner as the shell needs it: what it is, where it is drawn and where its style comes from. */
+const describeOwner = (el: Element) => ({ target: ownersOf(el)[0], rect: boxOf(el), style: styleOrigin(el) });
 
 const CURSOR_CSS =
   "html.moss-pointing,html.moss-pointing *{cursor:crosshair!important;user-select:none!important;-webkit-user-select:none!important}" +

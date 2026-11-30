@@ -22,7 +22,7 @@ import { extractDisplayPath } from '../preview/path-utils';
 import { sameUrlPathname } from '../preview/navigation-manager';
 import { isPreviewCtxMessage, type PreviewCtxPayload, type PreviewSourceTarget } from '../preview/preview-context-menu';
 import type { PreviewManager } from '../preview/preview-manager';
-import { isPointPick } from '../preview/marks/preview-point';
+import { isPointPick, POINT_OPEN } from '../preview/marks/preview-point';
 
 /**
  * How long each direction of the link holds off after it acts, in ms.
@@ -169,6 +169,8 @@ export class EditorLink {
       if (position) uiHost.bus.emit('scroll-sync:preview-to-editor', { type: 'source-line', ...position, answering: payload.sourceFile });
     });
 
+    uiHost.bus.on<PreviewSourceTarget>(POINT_OPEN, (target) => this.open(target));
+
     window.addEventListener('message', (event) => {
       const data = event.data;
       if (data?.type === 'moss-scroll-position') this.scrollEditorToPreview(data);
@@ -216,7 +218,7 @@ export class EditorLink {
    */
   private located(target: PreviewSourceTarget | null): PreviewSourceTarget | null {
     const page = this.node?.sourcePath;
-    if (target?.path || target?.kind === 'none' || !page || this.editorFile === null || !this.host.editorIsOpen()) return target;
+    if (target?.path || target?.kind === 'none' || target?.kind === 'tree' || !page || this.editorFile === null || !this.host.editorIsOpen()) return target;
     const path = toRelative(page, this.host.folderPath() ?? '');
     if (normalizePath(path) === normalizePath(this.editorFile)) return target;
     return { ...(target ?? { kind: 'page' }), path };

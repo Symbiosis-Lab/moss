@@ -14,6 +14,7 @@ import {
   buildPreviewCtxEntries,
   type PreviewCtxPayload,
   type PreviewCtxDeps,
+  type PreviewThemeRule,
 } from '../preview-context-menu';
 import type { CtxMenuItem } from "../../shared/ui/ctx-menu";
 
@@ -42,8 +43,6 @@ function deps(overrides: Partial<PreviewCtxDeps> = {}): PreviewCtxDeps {
     openTarget: vi.fn(),
     copy: vi.fn(),
     openExternal: vi.fn(),
-    openStyle: vi.fn(),
-    showInternal: false,
     ...overrides,
   };
 }
@@ -257,7 +256,7 @@ describe('buildPreviewCtxEntries', () => {
     expect(item(entries, 'Nav settings').detail).toBe('About.md');
     expect(item(entries, 'Edit About page').detail).toBe('About.md');
     item(entries, 'Nav settings').action(click);
-    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' });
+    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'tree', reveal: 'About.md' });
     item(entries, 'Edit About page').action(click);
     expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'page', path: 'About.md' });
   });
@@ -297,22 +296,19 @@ describe('buildPreviewCtxEntries', () => {
 });
 
 describe('buildPreviewCtxEntries style group', () => {
-  it('offers one row per theme rule after the edit rows, opening that selector', () => {
-    const openStyle = vi.fn();
-    const entries = buildPreviewCtxEntries(
-      ctx({ styles: ['.moss-hero h1', 'h1'], targets: [{ kind: 'page', path: 'posts/a.md' }] }),
-      deps({ openStyle, pageFile: 'posts/a.md', showInternal: true }),
-    );
-    const rows = entries.filter((e): e is CtxMenuItem => 'action' in e && e.detail === 'style.css');
-    expect(rows.map((r) => r.label)).toStrictEqual(['Style .moss-hero h1', 'Style h1']);
-    expect(labels(entries).indexOf('Style .moss-hero h1')).toBeGreaterThan(labels(entries).indexOf('Edit a page'));
-    item(entries, 'Style h1').action(new MouseEvent('click'));
-    expect(openStyle).toHaveBeenCalledWith('h1');
-  });
+  const rule = (selector: string, property: PreviewThemeRule['property'] = null): PreviewThemeRule => ({ selector, property, token: null });
 
-  it('offers no theme rule while internal files are hidden', () => {
-    const entries = buildPreviewCtxEntries(ctx({ styles: ['h1'], targets: [{ kind: 'page', path: 'posts/a.md' }] }), deps());
-    expect(labels(entries).some((l) => l.startsWith('Style'))).toBe(false);
+  it('offers one row per theme rule after the edit rows, named for what its declaration changes, opening that rule', () => {
+    const d = deps({ pageFile: 'posts/a.md' });
+    const entries = buildPreviewCtxEntries(
+      ctx({ styles: [rule('.moss-hero h1', 'colour'), rule('.moss-hero', 'background'), rule('h1', 'font'), rule('.moss-hero h1 a')], targets: [{ kind: 'page', path: 'posts/a.md' }] }),
+      d,
+    );
+    expect(labels(entries).filter((l) => /colour|Background|Font|Style/.test(l))).toStrictEqual(['Text colour', 'Background', 'Font', 'Style .moss-hero h1 a']);
+    expect(labels(entries).indexOf('Text colour')).toBeGreaterThan(labels(entries).indexOf('Edit a page'));
+    expect(item(entries, 'Text colour').detail).toBe('.moss-hero h1');
+    item(entries, 'Font').action(new MouseEvent('click'));
+    expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'style', path: '.moss/theme/style.css', selector: 'h1' });
   });
 
   it('adds no style group when the element has no theme rule', () => {
@@ -327,7 +323,7 @@ describe('a right-click on a picture', () => {
   const gridCell = [p(12), { kind: 'body-range', startLine: 12, endLine: 12, element: 'div.moss-grid-card' }, { kind: 'body-range', startLine: 11, endLine: 17, element: 'div.moss-grid' }];
   const hero = { kind: 'body-range', startLine: 3, endLine: 5, element: 'section.moss-hero' };
   const menu = (over: Partial<PreviewCtxPayload>, d = deps({ canEdit: true, pageFile: '/site/index.md' })) =>
-    buildPreviewCtxEntries(ctx({ image: IMAGE, imageIndex: 0, styles: ['article img'], ...over }), d);
+    buildPreviewCtxEntries(ctx({ image: IMAGE, imageIndex: 0, ...over }), d);
   const tail = ['---', 'Copy picture address', 'Copy page address', '---', 'Open in browser'];
 
   it.each([
@@ -339,7 +335,7 @@ describe('a right-click on a picture', () => {
     ["a picture in another file's text shown on the page", { targets: [{ ...p(4), path: 'footer.md' }] }, ['Edit paragraph', 'Edit footer page', ...tail]],
     ['a folder cover from the front matter', { targets: [{ kind: 'frontmatter', field: 'cover', element: 'div.moss-collection-cover' }] }, ['Edit cover', ...tail]],
     ['a picture the theme draws', { targets: [{ kind: 'none' }] }, tail.slice(1)],
-  ])('%s: the rows it can act on, each once, no grid or style rows', (_kind, over, expected) => {
+  ])('%s: the rows it can act on, each once, no grid rows', (_kind, over, expected) => {
     const shown = labels(menu(over as Partial<PreviewCtxPayload>));
     expect(shown).toEqual(expected);
     const rows = shown.filter((l) => l !== '---');

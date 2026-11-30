@@ -71,7 +71,6 @@ export async function startShell(
       siteUrl: null,
       copy: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
       openExternal: (url) => void window.open(url, '_blank', 'noopener'),
-      openStyle: (selector) => openAt('.moss/theme/style.css', { kind: 'rule', selector }),
     }),
   });
 

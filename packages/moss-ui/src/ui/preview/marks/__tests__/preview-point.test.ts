@@ -2,7 +2,8 @@
  * The shell's half of pointing: the label it draws and the toggle's command.
  */
 import { describe, expect, test, vi } from 'vitest';
-import { isPointPick, isPointSticky, onPointSticky, pointLabel, setPointSticky } from '../preview-point';
+import { host } from '../../../host';
+import { bindPreviewPoint, isPointPick, isPointSticky, onPointSticky, originLabel, originTarget, pointLabel, setPointSticky } from '../preview-point';
 
 describe('pointLabel', () => {
   test('names the thing, its file and its line', () => {
@@ -23,6 +24,28 @@ describe('pointLabel', () => {
   });
 });
 
+describe('the label\'s second part', () => {
+  const style = { selector: 'h1', token: '--moss-color-text' };
+
+  test('on content it names the token the style is drawn with, else the rule, and opens the theme there', () => {
+    const heading = { kind: 'body-line', line: 2, element: 'h1' };
+    const withToken = originTarget(heading, style)!;
+    expect(withToken).toStrictEqual({ kind: 'style', path: '.moss/theme/style.css', selector: 'h1', token: '--moss-color-text' });
+    expect(originLabel(withToken)).toBe('Style · --moss-color-text');
+    const rule = originTarget(heading, { selector: '.moss-hero h1' })!;
+    expect(rule).toStrictEqual({ kind: 'style', path: '.moss/theme/style.css', selector: '.moss-hero h1' });
+    expect(originLabel(rule)).toBe('Style · .moss-hero h1');
+    expect(originTarget(heading, null)).toBeNull();
+  });
+
+  test('on a nav item or a listing card it is the file tree, whatever the theme says', () => {
+    const nav = originTarget({ kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }, style)!;
+    expect(nav).toStrictEqual({ kind: 'tree', reveal: 'About.md' });
+    expect(originLabel(nav)).toBe('In the file tree');
+    expect(originTarget({ kind: 'page', path: 'notes/first.md', element: 'a' }, style)).toStrictEqual({ kind: 'tree', reveal: 'notes/first.md' });
+  });
+});
+
 test('isPointPick takes only a pick with a target', () => {
   expect(isPointPick({ type: 'moss-point-pick', target: { kind: 'body-line', line: 1 } })).toBe(true);
   expect(isPointPick({ type: 'moss-point-pick' })).toBe(false);
@@ -40,4 +63,46 @@ test('the toggle command tells its listeners once per change', () => {
   setPointSticky(true);
   expect(heard.mock.calls).toEqual([[true], [false]]);
   setPointSticky(false);
+});
+
+describe('the drawn label', () => {
+  const emit = vi.fn();
+  host.bus = { ...host.bus, emit };
+
+  async function hover(at: unknown) {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const point = bindPreviewPoint(iframe, () => 'index.md', async () => 0);
+    window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data: { type: 'moss-point-hover', at } }));
+    await vi.waitFor(() => expect(document.querySelector('.moss-point-label')).not.toBeNull());
+    return { label: document.querySelector('.moss-point-label') as HTMLElement, point };
+  }
+  const rect = { left: 0, top: 0, width: 10, height: 10 };
+
+  test('a heading gets a second part that opens the theme at its token', async () => {
+    emit.mockClear();
+    const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'h1' }, rect, style: { selector: 'h1', token: '--moss-color-text' } });
+    expect(label.firstChild?.textContent).toBe('Heading · index.md:4');
+    const second = label.querySelector('button') as HTMLButtonElement;
+    expect(second.textContent).toBe('Style · --moss-color-text');
+    second.click();
+    expect(emit).toHaveBeenCalledWith('preview:point-open', { kind: 'style', path: '.moss/theme/style.css', selector: 'h1', token: '--moss-color-text' });
+    point.destroy();
+  });
+
+  test('a nav item gets "In the file tree", which reveals its page', async () => {
+    emit.mockClear();
+    const { label, point } = await hover({ target: { kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }, rect, style: { selector: 'a' } });
+    const second = label.querySelector('button') as HTMLButtonElement;
+    expect(second.textContent).toBe('In the file tree');
+    second.click();
+    expect(emit).toHaveBeenCalledWith('preview:point-open', { kind: 'tree', reveal: 'About.md' });
+    point.destroy();
+  });
+
+  test('an owner with no theme rule has only its first part', async () => {
+    const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'p' }, rect, style: null });
+    expect(label.querySelector('button')).toBeNull();
+    point.destroy();
+  });
 });

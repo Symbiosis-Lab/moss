@@ -2298,7 +2298,7 @@ describe('ChipBar internal-field denylist', () => {
       renderer.destroy();
     });
 
-    describe('nav settings: a seeded ghost for a field the page never wrote', () => {
+    describe('a boolean field the page never wrote', () => {
       function renderNav() {
         const schema = makeSchema({
           title: { type: 'string', widget: 'text-input', priority: 10 },
@@ -2309,22 +2309,6 @@ describe('ChipBar internal-field denylist', () => {
         renderer.render(container);
         return { store, write, renderer };
       }
-
-      test('openField(nav, true) shows the ghost on, and one click writes nav: false', () => {
-        const { store, write, renderer } = renderNav();
-        renderer.openField('nav', true);
-
-        const ghost = container.querySelector('.chip--provisional[data-key="nav"]') as HTMLElement;
-        expect(ghost).toBeTruthy();
-        expect(ghost.classList.contains('bool-on')).toBe(true);
-        expect(store.getValues()).not.toHaveProperty('nav');
-        expect(write).not.toHaveBeenCalled();
-
-        ghost.click();
-        expect(store.getValues().nav).toBe(false);
-        expect(write).toHaveBeenCalledTimes(1);
-        renderer.destroy();
-      });
 
       test('openField on an unwritten text field does nothing', () => {
         const schema = makeSchema({
@@ -2343,9 +2327,9 @@ describe('ChipBar internal-field denylist', () => {
         renderer.destroy();
       });
 
-      test('dismissing the seeded ghost with Escape writes nothing', async () => {
+      test('dismissing its ghost with Escape writes nothing', async () => {
         const { store, write, renderer } = renderNav();
-        renderer.openField('nav', true);
+        renderer.openField('nav');
         await new Promise(r => setTimeout(r, 0));
 
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

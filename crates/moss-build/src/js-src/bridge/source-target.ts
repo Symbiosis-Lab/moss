@@ -109,15 +109,41 @@ function themeSheet(): CSSStyleSheet | null {
   return Array.from(document.styleSheets).find((s) => !!s.href && THEME_SHEET_PATH.test(new URL(s.href).pathname)) ?? null;
 }
 
+export type StyleProperty = 'colour' | 'background' | 'font';
+
+/** A theme rule that styles an element: what its colour, background or font declaration is drawn with. */
+export interface ThemeRule {
+  selector: string;
+  /** The first of colour, background and font the rule declares; null when it declares none. */
+  property: StyleProperty | null;
+  /** The custom property that declaration reads, `--moss-color-text`. */
+  token: string | null;
+}
+
+const DECLARATIONS: [string, StyleProperty][] = [
+  ['color', 'colour'], ['background-color', 'background'], ['background', 'background'], ['font-family', 'font'], ['font', 'font'],
+];
+
+function declaration(style: CSSStyleDeclaration): Pick<ThemeRule, 'property' | 'token'> {
+  for (const [name, property] of DECLARATIONS) {
+    const value = style.getPropertyValue(name);
+    if (value) return { property, token: /var\(\s*(--[\w-]+)/.exec(value)?.[1] ?? null };
+  }
+  return { property: null, token: null };
+}
+
 /**
- * Style-rule selectors in sheet order, descending into @layer / @media /
- * @supports. A style rule is checked first: under CSS nesting it has
- * `cssRules` too, and its nested selectors are relative to it.
+ * Style rules in sheet order, one per selector of a list, descending into
+ * @layer / @media / @supports. A style rule is checked first: under CSS
+ * nesting it has `cssRules` too, and its nested selectors are relative to it.
  */
-function collectSelectors(rules: CSSRuleList, out: string[]): string[] {
+function collectRules(rules: CSSRuleList, out: ThemeRule[]): ThemeRule[] {
   for (const rule of Array.from(rules)) {
-    if ("selectorText" in rule) out.push(...splitSelectorList((rule as CSSStyleRule).selectorText));
-    else if ("cssRules" in rule) collectSelectors((rule as CSSGroupingRule).cssRules, out);
+    if ("selectorText" in rule) {
+      const { selectorText, style } = rule as CSSStyleRule;
+      const found = declaration(style);
+      for (const selector of splitSelectorList(selectorText)) out.push({ selector, ...found });
+    } else if ("cssRules" in rule) collectRules((rule as CSSGroupingRule).cssRules, out);
   }
   return out;
 }
@@ -148,27 +174,39 @@ function matchesSafely(el: Element, selector: string): boolean {
 }
 
 /**
- * The theme-sheet selectors that style what was clicked: walking up from `el`
- * (stopping before body), the first element that any rule matches wins, and
- * its matching selectors are returned in sheet order, at most three. The
- * nearest element is the one that was clicked, so an outer rule that only
- * matches an ancestor is left out.
+ * The theme rules that style what was clicked: walking up from `el` (stopping
+ * before body), the first element that any rule matches wins, and its matching
+ * rules are returned in sheet order, at most three, one per selector (a later
+ * rule only fills in what an earlier one with the same selector declares none
+ * of). The nearest element is the one that was clicked, so an outer rule that
+ * only matches an ancestor is left out.
  */
-export function themeSelectors(el: Element | null, sheet = themeSheet()): string[] {
+export function themeRules(el: Element | null, sheet = themeSheet()): ThemeRule[] {
   if (!el || !sheet) return [];
-  let selectors: string[];
+  let rules: ThemeRule[];
   try {
-    selectors = collectSelectors(sheet.cssRules, []);
+    rules = collectRules(sheet.cssRules, []);
   } catch {
     return [];
   }
   for (let node: Element | null = el; node && node.tagName !== "BODY"; node = node.parentElement) {
-    const matched = selectors.filter((sel) => matchesSafely(node, sel));
-    if (matched.length > 0) {
-      return Array.from(new Set(matched)).slice(0, MAX_THEME_SELECTORS);
+    const matched = new Map<string, ThemeRule>();
+    for (const rule of rules) {
+      if (matchesSafely(node, rule.selector) && !matched.get(rule.selector)?.property) matched.set(rule.selector, rule);
     }
+    if (matched.size > 0) return Array.from(matched.values()).slice(0, MAX_THEME_SELECTORS);
   }
   return [];
+}
+
+/** Where an element's style comes from: the token its colour or font reads, else the rule. */
+export interface StyleOrigin { selector: string; token?: string }
+
+export function styleOrigin(el: Element | null, sheet?: CSSStyleSheet | null): StyleOrigin | null {
+  const rules = themeRules(el, sheet);
+  const drawn = rules.find((r) => r.token);
+  if (drawn) return { selector: drawn.selector, token: drawn.token! };
+  return rules[0] ? { selector: rules[0].selector } : null;
 }
 
 /**

@@ -78,7 +78,7 @@ import { insertEntryEmbedsAtCoords, embedFor, type DestinationFor } from './cm-d
 import { mountNoContentPane, SOURCE_PENDING_EVENT, type SourcePendingPayload } from './session/no-content-pane';
 import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
 import { createOutsideFile } from './session/outside-file';
-import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD } from './session/editor-position';
+import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD, EDITOR_REVEAL_IN_TREE } from './session/editor-position';
 import { runAction } from "../shared/ui/run-action";
 import { mountFolderMode, unmountFolderMode } from './folder-mode/folder-mode';
 import { makeCardClickHandler, dispatchCard } from './folder-mode/folder-mode-handlers';
@@ -96,6 +96,7 @@ import {
   computeContentOffset,
   gotoLine,
   findRuleLine,
+  findTokenLine,
   selectTextNearLine,
 } from './cm-scroll-sync';
 import { preflightHints, revealLines, revealPublishPreflight, shouldPreserveEditorPosition, type PublishPreflightOpen } from './cm-reveal-flash';
@@ -1311,11 +1312,17 @@ async function init(): Promise<void> {
     }),
   );
   pendingListeners.push(
-    uiHost.bus.on<{ selector: string }>(EDITOR_GOTO_RULE, (payload) => {
+    uiHost.bus.on<{ selector: string; token?: string }>(EDITOR_GOTO_RULE, (payload) => {
       const view = cmEditor?.getView();
-      const line = view && findRuleLine(view.state.doc.toString(), payload.selector);
+      const source = view?.state.doc.toString() ?? '';
+      // A token the theme file does not declare is drawn by another sheet: land on the rule that reads it.
+      const line = view && ((payload.token && findTokenLine(source, payload.token)) || findRuleLine(source, payload.selector));
       if (view && line) { holdJump(); uiHost.focusView?.(); gotoLine(view, line); }
     }),
+  );
+
+  pendingListeners.push(
+    uiHost.bus.on<{ path: string }>(EDITOR_REVEAL_IN_TREE, (payload) => fileTree?.revealNewFile(payload.path)),
   );
 
   // Listen for text selection sync from preview. A read gesture: the keyboard
@@ -1344,11 +1351,11 @@ async function init(): Promise<void> {
   // A DOUBLE click on the same chrome commits to the edit: open the chip's
   // editor, exactly as clicking the chip itself would — keyboard included.
   pendingListeners.push(
-    uiHost.bus.on<{ field: string; seed?: unknown }>(EDITOR_OPEN_FIELD, (payload) => {
+    uiHost.bus.on<{ field: string }>(EDITOR_OPEN_FIELD, (payload) => {
       if (!chipBar) return;
       followPreview();
       uiHost.focusView?.();
-      chipBar.openField(payload.field, payload.seed);
+      chipBar.openField(payload.field);
     }),
   );
 

@@ -25,7 +25,7 @@
  * `installContextMenu`.
  */
 
-import { resolveSourceTargets, themeSelectors, type SourceTarget } from "./source-target";
+import { resolveSourceTargets, themeRules, type SourceTarget } from "./source-target";
 
 /** What the shell needs to build the menu. Posted to window.parent. */
 export interface PreviewContextPayload {
@@ -146,7 +146,7 @@ export function buildContextPayload(
     y: opts.y,
     page: opts.pageHref,
     targets: resolveSourceTargets(el),
-    styles: themeSelectors(el),
+    styles: themeRules(el),
     link,
     image,
     imageIndex: img ? pictureIndex(img) : null,

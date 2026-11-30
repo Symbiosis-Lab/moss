@@ -7058,6 +7058,23 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The label's second part: the one place the layer takes the pointer. */
+.moss-point-label-origin {
+  margin: -4px -8px -4px 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--moss-color-bg) 35%, transparent);
+  border-radius: 0 calc(var(--moss-border-radius) / 2) calc(var(--moss-border-radius) / 2) 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.moss-point-label-origin:hover,
+.moss-point-label-origin:focus-visible {
+  background: color-mix(in srgb, var(--moss-color-bg) 18%, transparent);
+}
 @media (prefers-reduced-motion: reduce) {
   .moss-point-flash { animation: none; }
 }
