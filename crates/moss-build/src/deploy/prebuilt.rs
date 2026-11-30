@@ -206,6 +206,7 @@ async fn push_prebuilt_inner(
     // plugin routes' own "_inner" bodies, so all three read the same way.
     // moss rendered no page of this directory, so none of it is restricted.
     crate::build::site_config::publish_door(project_folder, false)?;
+    let embeddable_on = crate::build::site_config::embeddable_on(project_folder)?;
 
     sink.stage(
         progress::DeployStage::Preparing,
@@ -260,6 +261,7 @@ async fn push_prebuilt_inner(
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,
+        embeddable_on: &embeddable_on,
     };
     let opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
     crate::identity::verify_email::refresh_recorded_email(project_folder, identity, opened.account.as_deref());

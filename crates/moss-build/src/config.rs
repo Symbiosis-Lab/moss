@@ -151,12 +151,15 @@ impl ConfigFile {
         crate::plugins::discovery::ChannelsConfig::from_raw(&self.root)
     }
 
+    /// A field under `[site]`, untyped. Read `[site]` keys through a `site_*`
+    /// helper: describe's drift test finds an unlisted key only there.
+    pub fn site_value(&self, field: &str) -> Option<&Value> {
+        self.root.get("site").and_then(|site| site.get(field))
+    }
+
     /// A string field under `[site]`, e.g. `typesetting`.
     pub fn site_str(&self, field: &str) -> Option<&str> {
-        self.root
-            .get("site")
-            .and_then(|site| site.get(field))
-            .and_then(|v| v.as_str())
+        self.site_value(field).and_then(|v| v.as_str())
     }
 
     /// The site's one authored address: `[site].url`, path included, or, in a
@@ -187,7 +190,7 @@ impl ConfigFile {
     /// A list-of-strings field under `[site]`, e.g. `me`; one string is a
     /// list of one. Entries that are not strings are skipped.
     pub fn site_strings(&self, field: &str) -> Vec<String> {
-        match self.root.get("site").and_then(|site| site.get(field)) {
+        match self.site_value(field) {
             Some(toml::Value::String(one)) => vec![one.clone()],
             Some(toml::Value::Array(items)) => items.iter().filter_map(|v| v.as_str()).map(str::to_string).collect(),
             _ => Vec::new(),
@@ -199,10 +202,7 @@ impl ConfigFile {
     /// `None` means the key is absent — which is not the same as `false`.
     /// Most of these knobs default to ON, so the caller supplies the default.
     pub fn site_bool(&self, field: &str) -> Option<bool> {
-        self.root
-            .get("site")
-            .and_then(|site| site.get(field))
-            .and_then(|v| v.as_bool())
+        self.site_value(field).and_then(|v| v.as_bool())
     }
 
     /// What the build says about this config without calling it a problem.

@@ -90,6 +90,12 @@ pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
             description: "The site's own one-line credit, inline Markdown, shown before moss's mark in the colophon: `Designed by [Example Studio](https://example.org) · (mark)`. Not shown when `colophon` is false.",
         },
         SiteSettingInfo {
+            name: "embeddable_on",
+            r#type: "string[]",
+            default: None,
+            description: "Other sites that may show this one in an `<iframe>`, as origins, e.g. `[\"https://example.org\"]`; at most 10. Sent with each publish to mosspub.com hosting, which otherwise lets only the site itself frame its pages. A value that is not a list of origins stops the publish.",
+        },
+        SiteSettingInfo {
             name: "floating_nav",
             r#type: "bool",
             default: Some("false"),

@@ -1244,7 +1244,7 @@ const SUPERSEDED_SENTENCE: &str = "Another publish of this site started after th
 async fn failed_open(status: usize, body: &'static str) -> SetaError {
     let server = StandIn::json(status, body).await;
     MossSetaClient::with_identity_and_url(&test_identity(), &server.url())
-        .open_deploy("s1", &Default::default(), &Default::default(), false, None)
+        .open_deploy("s1", &Default::default(), &Default::default(), false, None, &[])
         .await
         .expect_err("a refusal is an error")
 }
@@ -1500,7 +1500,7 @@ signed_call! {
     assign_domain_is_signed: "PUT" "/api/domains/example.com/assign" => |c| c.assign_domain("example.com", "s1");
     get_domain_status_is_signed: "GET" "/api/domains/example.com/status" => |c| c.get_domain_status_for_host("example.com");
     register_site_is_signed: "POST" "/api/sites" => |c| c.register_site("s1");
-    open_deploy_is_signed: "POST" "/api/sites/s1/deploys" => |c| c.open_deploy("s1", &[("a.html".to_string(), "h".to_string())].into(), &[("a.html".to_string(), 1)].into(), false, None);
+    open_deploy_is_signed: "POST" "/api/sites/s1/deploys" => |c| c.open_deploy("s1", &[("a.html".to_string(), "h".to_string())].into(), &[("a.html".to_string(), 1)].into(), false, None, &[]);
     send_to_deploy_is_signed: "POST" "/api/sites/s1/deploys/d%2F1/files" => |c| c.send_to_deploy("s1", "d/1", &[("h".to_string(), b"<p>".to_vec())]);
     commit_deploy_is_signed: "POST" "/api/sites/s1/deploys/d1/commit" => |c| c.commit_deploy("s1", "d1");
     upload_symlink_is_signed: "PUT" "/api/sites/s1/files/latest" => |c| c.upload_symlink("s1", "latest", "v2".into(), "g1");

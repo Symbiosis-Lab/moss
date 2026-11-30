@@ -166,6 +166,7 @@ async fn push_site_inner_impl(
     // Refuse before touching the network, through the door guard every
     // publish route shares (`site_config::publish_door`).
     crate::build::site_config::publish_door(folder_path, sealed.restricts_pages())?;
+    let embeddable_on = crate::build::site_config::embeddable_on(folder_path)?;
 
     // `AppState::active_environment()` is `resolve_environment(project_path)`
     // and nothing else, and this function has the folder in hand. Reading it
@@ -197,6 +198,7 @@ async fn push_site_inner_impl(
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,
+        embeddable_on: &embeddable_on,
     };
 
     // A server that cannot serve members-only files to members alone refuses

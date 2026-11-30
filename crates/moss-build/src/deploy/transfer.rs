@@ -39,6 +39,8 @@ pub(crate) struct Transfer<'a> {
     /// What the server checks the deploy against: refused when another copy
     /// of the folder published after this one last did. `None` publishes over anything.
     pub base: Option<&'a crate::build::manifest::change_set::PublishedSnapshot>,
+    /// `[site] embeddable_on` ([`crate::build::site_config::embeddable_on`]), sent even when empty.
+    pub embeddable_on: &'a [String],
 }
 
 /// One request's worth of the files a deploy needs.
@@ -60,7 +62,7 @@ impl Transfer<'_> {
             }
         }
         profile::count("manifest_kb", sizes.values().sum::<u64>().div_ceil(1024));
-        profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base)).await
+        profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on)).await
     }
 
     /// Sends what `answer` needs until the deploy is live. A file that changed

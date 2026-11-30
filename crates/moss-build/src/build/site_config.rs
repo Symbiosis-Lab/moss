@@ -206,6 +206,52 @@ pub fn publish_door(project_path: &Path, restricts_pages: bool) -> Result<(), St
     Ok(())
 }
 
+/// The most origins `[site] embeddable_on` may name; the host refuses more.
+const MAX_EMBED_ORIGINS: usize = 10;
+
+/// `[site] embeddable_on`: the other sites allowed to show this one in a frame.
+/// moss sends the list with every publish to a moss host, `[]` when the key is
+/// absent, and the host answers each page with a matching `frame-ancestors`
+/// header (browsers ignore `frame-ancestors` in a `<meta>` tag).
+///
+/// The origins, lower-cased, each once. A value that
+/// is not a list of origins stops the publish: sending `[]` in its place would
+/// clear what the host has.
+pub(crate) fn embeddable_on(project: &Path) -> Result<Vec<String>, String> {
+    let config = read_project_config(&project.to_string_lossy())?;
+    embed_origins(config.site_value("embeddable_on"))
+}
+
+fn embed_origins(value: Option<&toml::Value>) -> Result<Vec<String>, String> {
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let Some(entries) = value.as_array() else {
+        return Err("[site] embeddable_on must be a list of origins, such as [\"https://example.org\"].".into());
+    };
+    if entries.len() > MAX_EMBED_ORIGINS {
+        return Err(format!("[site] embeddable_on names {} origins; at most {MAX_EMBED_ORIGINS}.", entries.len()));
+    }
+    let mut origins: Vec<String> = Vec::new();
+    for entry in entries {
+        let origin = entry.as_str().map(str::to_ascii_lowercase).filter(|o| is_embed_origin(o));
+        let Some(origin) = origin else {
+            return Err(format!("[site] embeddable_on: {entry} is not an origin. Write https:// and a host, with an optional port and nothing after it, such as \"https://example.org\"."));
+        };
+        if !origins.contains(&origin) {
+            origins.push(origin);
+        }
+    }
+    Ok(origins)
+}
+
+/// `https://` + a host of letters, digits, dots and hyphens + an optional port:
+/// the host's own rule, since the value goes into its server config.
+fn is_embed_origin(origin: &str) -> bool {
+    let Some(rest) = origin.strip_prefix("https://") else { return false };
+    let (host, port) = rest.split_once(':').unwrap_or((rest, ""));
+    let port_ok = rest.len() == host.len() || (!port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit()));
+    !host.is_empty() && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-') && port_ok
+}
+
 /// The `[services]` table of an already-read config, so a build that has parsed
 /// `.moss/config.toml` once does not read it again.
 pub(crate) fn parse_services(config: &crate::config::ConfigFile) -> Result<ServicesConfig, String> {
@@ -829,5 +875,46 @@ mod frontmatter_analytics_tests {
         let dir = site("[services.analytics]\nprovider = \"goatcounter\"\nscript = \"https://own.example/count\"\n");
         let services = get_services_config(dir.path().to_str().unwrap()).unwrap();
         assert_eq!(services.analytics.unwrap().script.as_deref(), Some("https://own.example/count"));
+    }
+}
+
+#[cfg(test)]
+mod embeddable_on_tests {
+    use super::embed_origins as origins;
+
+    fn read(toml: &str) -> Result<Vec<String>, String> {
+        let table: toml::Table = toml.parse().unwrap();
+        origins(table.get("embeddable_on"))
+    }
+
+    #[test]
+    fn absent_is_an_empty_list() {
+        assert_eq!(origins(None), Ok(vec![]));
+        assert_eq!(read("embeddable_on = []"), Ok(vec![]));
+    }
+
+    #[test]
+    fn origins_are_lower_cased_and_kept_once() {
+        assert_eq!(
+            read(r#"embeddable_on = ["https://Example.org", "https://www.example.org:8443", "https://example.org"]"#),
+            Ok(vec!["https://example.org".to_string(), "https://www.example.org:8443".to_string()])
+        );
+    }
+
+    // The same vectors the host refuses.
+    #[test]
+    fn refuses_anything_but_an_origin_naming_it() {
+        for entry in [r#""https://a.de\"\n}""#, r#""http://a.de""#, r#""https://a.de/""#, r#""https://a.de/path""#,
+            r#""https://*.a.de""#, r#""https://a.de https://b.de""#, r#""""#, "7", r#""https://a.de:""#, r#""https://a.de:123456""#] {
+            let err = read(&format!("embeddable_on = [{entry}]")).unwrap_err();
+            assert!(err.contains("is not an origin"), "{entry}: {err}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_value_that_is_not_a_list_and_more_than_ten() {
+        assert!(read(r#"embeddable_on = "https://a.de""#).is_err());
+        let many: Vec<String> = (0..11).map(|i| format!("\"https://a{i}.de\"")).collect();
+        assert!(read(&format!("embeddable_on = [{}]", many.join(", "))).unwrap_err().contains("at most 10"));
     }
 }

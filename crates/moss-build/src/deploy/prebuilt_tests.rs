@@ -250,7 +250,7 @@ async fn a_version_ahead_config_refuses_before_hashing_the_directory() {
 /// over its storage cap stops the publish before any upload with its own
 /// sentence.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_prebuilt_open_sends_sizes_and_shows_the_storage_cap_refusal() {
+async fn a_prebuilt_open_sends_sizes_and_embeddable_on_and_shows_the_storage_cap_refusal() {
     use crate::deploy::push::deploy_resource_tests::{is_deploy_send, is_open, DeployStandIn, Reply};
     let _lock = PUBLISH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
@@ -260,6 +260,8 @@ async fn a_prebuilt_open_sends_sizes_and_shows_the_storage_cap_refusal() {
     let prebuilt = tmp_dir();
     let page = b"<html>a page</html>";
     std::fs::write(prebuilt.path().join("index.html"), page).unwrap();
+    std::fs::create_dir_all(project.path().join(".moss")).unwrap();
+    std::fs::write(project.path().join(".moss/config.toml"), "[site]\nembeddable_on = [\"https://example.org\"]\n").unwrap();
 
     const SENTENCE: &str = "This folder is over the 1 GB limit. Remove some files and try again.";
     let seta = DeployStandIn::start(4 << 20, Box::new(|r, _| {
@@ -280,6 +282,7 @@ async fn a_prebuilt_open_sends_sizes_and_shows_the_storage_cap_refusal() {
     let manifest = seta.opened();
     let entry = manifest["files"]["index.html"].as_str().unwrap();
     assert_eq!(manifest["sizes"], serde_json::json!({ entry: page.len() }));
+    assert_eq!(manifest["embeddable_on"], serde_json::json!(["https://example.org"]));
 }
 
 // ── Removal gate: an upload may not take a served address offline ───────────

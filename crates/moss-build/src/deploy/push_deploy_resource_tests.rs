@@ -593,3 +593,43 @@ async fn a_live_answer_wins_over_a_sibling_send_that_failed() {
     assert!(first.lock().unwrap().is_some(), "no send was failed");
     assert_published(&result, &seta.requests());
 }
+
+/// The open names the sites allowed to frame this one, and `[]` when the
+/// config names none, so the host clears a list the author deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_manifest_always_carries_embeddable_on() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    for (config, sent) in [
+        ("[site]\nembeddable_on = [\"https://Example.org\"]\n", serde_json::json!(["https://example.org"])),
+        ("", serde_json::json!([])),
+    ] {
+        let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let sealed = generation(dir.path(), PAGES, &[]);
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), config).unwrap();
+
+        let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+        let seen = seta.requests();
+        assert_published(&result, &seen);
+        assert_eq!(manifest_part(seen.iter().find(|r| is_open(r)).unwrap())["embeddable_on"], sent);
+    }
+}
+
+/// A list moss cannot send stops the publish before any request, naming the entry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_embeddable_on_entry_that_is_not_an_origin_stops_the_publish() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), PAGES, &[]);
+    std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    std::fs::write(dir.path().join(".moss/config.toml"), "[site]\nembeddable_on = [\"example.org\"]\n").unwrap();
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+    let err = result.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("\"example.org\" is not an origin"), "got {err}");
+    assert!(seta.requests().iter().all(|r| !is_open(r)), "no deploy was opened");
+}
