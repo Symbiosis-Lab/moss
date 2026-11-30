@@ -621,7 +621,7 @@ pub fn install_plugin_allowing(plugin_id: &str, project_path: &str, preview_on: 
 
     // Idempotent: if already installed, return success
     let plugin_dir = crate::plugins::plugin_dir(project_path, plugin_id);
-    if plugin_dir.exists() && plugin_dir.join("manifest.json").exists() {
+    if has_copy(&plugin_dir) {
         return Ok(());
     }
 
@@ -670,6 +670,11 @@ pub fn install_plugin_allowing(plugin_id: &str, project_path: &str, preview_on: 
     install_bundled_plugin(plugin_id, project_path)
 }
 
+/// Whether `plugin_dir` holds a copy, which an install keeps as it is.
+pub(crate) fn has_copy(plugin_dir: &std::path::Path) -> bool {
+    plugin_dir.join("manifest.json").exists()
+}
+
 /// A plugin its publisher marks `preview` is installed only for a user who
 /// turned on Preview features. The catalog already hides it; this stops a
 /// typed `moss plugin install` from going round the catalog. A copy already
@@ -699,9 +704,9 @@ fn published_entry(plugin_id: &str) -> Result<IndexEntry, String> {
 
 /// Take the version the catalog offers for an already-installed plugin.
 ///
-/// Reached only from a click on a badge, and there is no caller that takes an
-/// update without one: every surveyed supply-chain incident rode an automatic
-/// one, so the decision is the user's and moss only offers.
+/// Reached only from a click on a badge or a typed `moss plugin update`, and no
+/// build path takes an update: every surveyed supply-chain incident rode an
+/// automatic one, so the decision is the user's and moss only offers.
 ///
 /// The offer is re-derived here rather than taken from the caller. The badge
 /// asked [`catalog::offerable_version`] whenever the catalog was last built,
@@ -717,21 +722,37 @@ pub fn update_plugin(plugin_id: &str, project_path: &str) -> Result<String, Stri
     // `annotate_available_updates` refuses to badge one — that rule lives at
     // the offer, so it cannot be broken after the user has already pressed.
     let plugin_dir = crate::plugins::plugin_dir(project_path, plugin_id);
-    let installed = crate::plugins::bundled::read_installed_manifest(&plugin_dir)
-        .ok_or_else(|| format!("'{plugin_id}' is not installed here"))?;
+    let have = installed_version(&plugin_dir).ok_or_else(|| format!("'{plugin_id}' is not installed here"))?;
 
     let entry = published_entry(plugin_id)?;
 
     // Not `>`: this is the same function the badge called, so it also carries
     // the kill list and the version floor. An update that installs a revoked
     // or too-new version is the one outcome an update button must not have.
-    catalog::offerable_version(&installed.version, &entry)
+    catalog::offerable_version(&have, &entry)
         .ok_or_else(|| format!("There is nothing newer for '{plugin_id}' to take"))?;
 
     // The same download, hash-check and unpack the install used. The receipt
     // written there is what lets this one replace the code without taking the
     // plugin's own files with it.
     artifact::install_from_registry(&entry, project_path)
+}
+
+/// The version [`update_plugin`] would take over the copy in `plugin_dir`, or `None`.
+pub fn offered_update(plugin_id: &str, plugin_dir: &std::path::Path) -> Option<String> {
+    catalog::offerable_version(&installed_version(plugin_dir)?, &published_entry(plugin_id).ok()?)
+}
+
+/// The version of the copy in `plugin_dir`, read without the full manifest
+/// parse: a copy this moss refuses to load (a contribution it no longer
+/// reads) is exactly the one an update must be able to replace. The receipt
+/// names the bytes the last install laid down; a copy put there by hand has
+/// only its manifest.
+pub(crate) fn installed_version(plugin_dir: &std::path::Path) -> Option<String> {
+    crate::plugins::install::registry_client::receipt::read(plugin_dir)
+        .map(|r| r.version)
+        .or_else(|| crate::plugins::bundled::read_installed_floor(plugin_dir).map(|f| f.version))
+        .filter(|v| !v.is_empty())
 }
 
 /// Uninstall a plugin

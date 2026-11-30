@@ -6,11 +6,11 @@
 
 use std::path::Path;
 
-const USAGE: &str = "Usage: moss plugin hash <plugin-dir> [--json]\n       moss plugin install <id> [<folder>]";
+const USAGE: &str = "Usage: moss plugin hash <plugin-dir> [--json]\n       moss plugin install <id> [<folder>]\n       moss plugin update <id> [<folder>]";
 
-/// The `moss plugin` verbs: `hash` here, `install` in [`super::install_cli`].
+/// The `moss plugin` verbs: `hash` here, `install` and `update` in [`super::install_cli`].
 pub fn run(args: &[String]) -> i32 {
-    if args.first().map(String::as_str) == Some("install") {
+    if matches!(args.first().map(String::as_str), Some("install" | "update")) {
         return super::install_cli::run(args);
     }
     if args.first().map(String::as_str) == Some("secret") {

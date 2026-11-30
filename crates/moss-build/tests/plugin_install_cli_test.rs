@@ -8,8 +8,8 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use moss_build::plugins::install::install_cli::install;
-use moss_build::plugins::install::registry_client::trust;
+use moss_build::plugins::install::install_cli::{install, update};
+use moss_build::plugins::install::registry_client::{receipt, trust};
 use sha2::{Digest, Sha256};
 
 type Routes = Arc<Mutex<HashMap<&'static str, Vec<u8>>>>;
@@ -130,18 +130,22 @@ fn installing_checks_the_catalog_every_time_and_trusts_nothing() {
     let in_site: Vec<_> = walk(&site).into_iter().filter(|p| p.contains("trust") || p.contains("approval")).collect();
     assert!(in_site.is_empty(), "no trust is written into the site: {in_site:?}");
 
-    // In a folder the app trusts, the line is the install alone.
+    // In a folder the app trusts, the line has no trust clause. A copy already
+    // here is kept, and the line says so rather than claiming an install.
     let mut record = trust::TrustRecord::default();
     record.set(site.canonicalize().unwrap(), None, true);
     trust::save(&app_data, &record).unwrap();
     let done = install("alpha", &site, &origin, &[]).unwrap();
-    assert_eq!(done.line, format!("Installed alpha 1.2.0 into {}", site.display()));
+    assert_eq!(done.line, format!("alpha 1.2.0 is already installed in {}", site.display()));
 
     // The catalog moved since the last look: a plugin listed only now installs,
     // so the index was fetched again rather than read from the cache.
     routes.lock().unwrap().insert("/index.json", index(&origin, 2, &["alpha", "gamma"]));
     let done = install("gamma", &site, &origin, &[]).unwrap();
     assert!(done.notice.is_none() && site.join(".moss/plugins/gamma/main.js").exists());
+    assert_eq!(done.line, format!("Installed gamma 1.2.0 into {}", site.display()));
+
+    kept_copies_are_named(&site, &origin);
 
     // Unreachable: the cached catalog serves, and the notice says so.
     let dead = {
@@ -191,6 +195,68 @@ fn installing_checks_the_catalog_every_time_and_trusts_nothing() {
     for id in ["delta-preview", "github"] {
         install(id, &site, &origin, &[]).unwrap_or_else(|e| panic!("installed {id} refused: {e}"));
     }
+}
+
+/// Run inside the one test, with alpha installed at 1.2.0 and offered at 1.2.0.
+fn kept_copies_are_named(site: &Path, origin: &str) {
+    let alpha = site.join(".moss/plugins/alpha");
+    let err = update("beta", site, origin, &[]).err().expect("nothing to update");
+    assert!(err.contains("'beta' is not installed here"), "{err}");
+
+    // An older copy stays, and the line names the newer published one and the verb that takes it.
+    let old = r#"{"name":"alpha","version":"1.0.0","entry":"main.js"}"#;
+    as_installed(&alpha, old, "1.0.0");
+    let done = install("alpha", site, origin, &[]).unwrap();
+    assert_eq!(
+        done.line,
+        format!("alpha 1.0.0 is already installed in {}; 1.2.0 is published, and `moss plugin update alpha` installs it", site.display())
+    );
+    assert_eq!(std::fs::read_to_string(alpha.join("manifest.json")).unwrap(), old);
+
+    // The update takes it and keeps what the plugin wrote beside its code.
+    std::fs::write(alpha.join("state.json"), "{}").unwrap();
+    let done = update("alpha", site, origin, &[]).unwrap();
+    assert_eq!(done.line, format!("Updated alpha to 1.2.0 in {}", site.display()));
+    assert!(std::fs::read_to_string(alpha.join("manifest.json")).unwrap().contains("1.2.0"));
+    assert!(alpha.join("state.json").exists());
+    let err = update("alpha", site, origin, &[]).err().expect("nothing newer");
+    assert!(err.contains("nothing newer"), "{err}");
+
+    // A copy the loader refuses is named with the loader's reason, never as an
+    // empty version, and the update replaces it.
+    let refused = r#"{"name":"alpha","version":"1.0.0","contributes":{"newsletter_service":{}}}"#;
+    as_installed(&alpha, refused, "1.0.0");
+    let line = install("alpha", site, origin, &[]).unwrap().line;
+    let head = format!("alpha 1.0.0 is already installed in {}, but this moss does not run it (", site.display());
+    assert!(line.starts_with(&head) && line.ends_with("); `moss plugin update alpha` replaces it") && line.contains("needs an `entry`"), "{line}");
+    update("alpha", site, origin, &[]).unwrap();
+    assert!(moss_build::plugins::bundled::read_installed_manifest(&alpha).is_some() && alpha.join("state.json").exists());
+
+    // With nothing newer to take, the way out is to install again.
+    as_installed(&alpha, &refused.replace("1.0.0", "1.2.0"), "1.2.0");
+    let line = install("alpha", site, origin, &[]).unwrap().line;
+    assert!(line.ends_with(&format!("; remove {} and run this again", alpha.display())), "{line}");
+    std::fs::remove_dir_all(&alpha).unwrap();
+    let done = install("alpha", site, origin, &[]).unwrap();
+    assert_eq!(done.line, format!("Installed alpha 1.2.0 into {}", site.display()));
+
+    // A removed copy comes back as it was, and the line still names the newer one.
+    as_installed(&alpha, old, "1.0.0");
+    std::fs::create_dir_all(site.join(".moss/plugins-removed")).unwrap();
+    std::fs::rename(&alpha, site.join(".moss/plugins-removed/alpha")).unwrap();
+    let done = install("alpha", site, origin, &[]).unwrap();
+    assert_eq!(
+        done.line,
+        format!("Installed alpha 1.0.0 into {}; 1.2.0 is published, and `moss plugin update alpha` installs it", site.display())
+    );
+}
+
+/// The copy an install of `version` would have left: its manifest and its receipt.
+fn as_installed(dir: &Path, manifest: &str, version: &str) {
+    std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+    let mut r = receipt::read(dir).expect("installed from the registry");
+    r.version = version.to_string();
+    receipt::write_at(dir, receipt::RECEIPT, &r).unwrap();
 }
 
 fn walk(dir: &Path) -> Vec<String> {

@@ -229,7 +229,7 @@ pub fn load_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
 }
 
 /// A plugin's manifest and folder, before anyone has asked whether it may run.
-fn read_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
+pub(crate) fn read_plugin(plugin_dir: &Path) -> Result<Plugin, String> {
     let manifest_path = plugin_dir.join("manifest.json");
 
     // Check if manifest.json exists

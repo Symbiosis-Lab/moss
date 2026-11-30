@@ -51,9 +51,12 @@ fn install_without_an_id_or_outside_a_site_fails_before_any_network() {
     assert!(String::from_utf8_lossy(&none.stderr).contains("moss plugin install <id> [<folder>]"));
 
     let tmp = tempfile::tempdir().unwrap();
-    let outside = moss(&["install", "lantern", tmp.path().to_str().unwrap()]);
-    assert_eq!(outside.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&outside.stderr).contains("not a moss site root"));
+    for verb in ["install", "update"] {
+        let outside = moss(&[verb, "lantern", tmp.path().to_str().unwrap()]);
+        assert_eq!(outside.status.code(), Some(1), "{verb}");
+        let stderr = String::from_utf8_lossy(&outside.stderr);
+        assert!(stderr.contains(&format!("moss plugin {verb}: ")) && stderr.contains("not a moss site root"), "{stderr}");
+    }
 }
 
 #[test]
