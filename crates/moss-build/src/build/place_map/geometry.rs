@@ -116,6 +116,12 @@ impl Frame {
         Self::fitting(points, STREET_MIN_FRAME_DEGREES).filter(|frame| frame.tier == FrameTier::Local)
     }
 
+    /// The frame of an outline: its own padded bounds. An outline is the
+    /// area's real extent, so no privacy floor widens it.
+    pub fn of_outline(points: &[ProjectedPoint]) -> Option<Self> {
+        Self::fitting(points, 0.0)
+    }
+
     fn fitting(points: &[ProjectedPoint], floor: f64) -> Option<Self> {
         if points.is_empty() {
             return None;
