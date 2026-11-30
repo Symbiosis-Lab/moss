@@ -233,7 +233,7 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
             } else if ctx.standard_form() {
                 relative_destination(ctx.from_rel, source)
             } else if exact {
-                let rel = source.replace('\\', "/");
+                let rel = crate::slug::normalize_separators(source);
                 rel.strip_suffix(".md").unwrap_or(&rel).to_string()
             } else {
                 stem_of(source).to_string()
@@ -241,7 +241,7 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
         }
         Target::Asset { source } => {
             if ctx.url_space() {
-                format!("/{}", source.replace('\\', "/"))
+                format!("/{}", crate::slug::normalize_separators(source))
             } else if ctx.standard_form() {
                 relative_destination(ctx.from_rel, source)
             } else if exact {
@@ -251,7 +251,7 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
             }
         }
         Target::Folder { source } => {
-            let path = source.replace('\\', "/");
+            let path = crate::slug::normalize_separators(source);
             let path = if ctx.standard_form() { crate::resolve::fuzzy_path::escape_md_destination(&path, false) } else { path };
             format!("{path}/")
         }
@@ -341,7 +341,7 @@ fn parse_query(prefix: &str) -> Query {
     // `my%20ph` finds `my photo.jpg`: the destination the author sees written
     // after accepting a row is percent-encoded, and they edit it in that form.
     // An escape still being typed (`my%`, `my%2`) is left out until complete.
-    let typed = prefix.replace('\\', "/");
+    let typed = crate::slug::normalize_separators(prefix);
     let raw = crate::resolve::fuzzy_path::percent_decode_path(without_partial_escape(&typed));
     Query {
         path_qualified: raw.contains('/'),
@@ -443,8 +443,8 @@ pub fn relative_destination(from_rel: &str, target: &str) -> String {
 /// the page's own subtree (`ContentGraph::resolve_path` tries the path from
 /// the page's folder first), `/`-rooted otherwise (pinned by its step 1).
 fn asset_ref_relative(from_rel: &str, rel_path: &str) -> String {
-    let rel = rel_path.replace('\\', "/");
-    let from = from_rel.replace('\\', "/");
+    let rel = crate::slug::normalize_separators(rel_path);
+    let from = crate::slug::normalize_separators(from_rel);
     let from_dir = crate::resolve::parent_dir(&from);
     source_relative(from_dir, &rel).unwrap_or_else(|| format!("/{rel}"))
 }

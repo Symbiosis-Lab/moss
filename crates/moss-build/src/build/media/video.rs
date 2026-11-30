@@ -1850,7 +1850,7 @@ pub(crate) fn register_existing_posters(staging: &Path, registry: &crate::types:
     for entry in walkdir::WalkDir::new(staging).into_iter().filter_map(Result::ok) {
         let path = entry.path();
         let Ok(rel) = path.strip_prefix(staging) else { continue };
-        let url = rel.to_string_lossy().replace('\\', "/");
+        let url = moss_core::slug::slashed(rel);
         if moss_core::asset_paths::poster_stem(&url).is_none() || !crate::build::io_utils::output_present(path) {
             continue;
         }

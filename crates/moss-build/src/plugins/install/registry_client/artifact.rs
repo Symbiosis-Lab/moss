@@ -389,7 +389,7 @@ fn relative_paths(root: &Path) -> Result<Vec<PathBuf>, String> {
 /// in it — would otherwise be looked up under a name it does not have and
 /// silently left behind to be deleted.
 fn receipt_name(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
+    moss_core::slug::slashed(path)
 }
 
 /// Where downloaded archives are kept between attempts.

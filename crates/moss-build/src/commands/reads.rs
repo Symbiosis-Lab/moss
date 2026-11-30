@@ -239,7 +239,7 @@ pub struct AttachmentDirArgs {
 pub async fn resolve_attachment_dir(host: &dyn CommandHost, a: AttachmentDirArgs) -> Result<String, String> {
     resolve(host, &a.page_relative_path)?;
     let raw = crate::build::site_config::load_attachment_folder(&lossy(host.root()));
-    Ok(moss_core::attachment::attachment_dir_for_page(&raw, &a.page_relative_path.as_written().replace('\\', "/")))
+    Ok(moss_core::attachment::attachment_dir_for_page(&raw, &moss_core::slug::normalize_separators(a.page_relative_path.as_written())))
 }
 
 #[derive(serde::Deserialize, specta::Type)]

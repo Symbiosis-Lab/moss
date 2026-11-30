@@ -148,7 +148,7 @@ fn set_folder_derivation_in(site_root: &Path, folder: &str, choice: FolderDeriva
             set_folder_decision(&site, &folder_path, Decision::Show(vec![entry.derivation_id.clone()]))?;
             Ok(write_stubs(&folder_path, entry)
                 .into_iter()
-                .filter_map(|p| p.strip_prefix(site_root).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
+                .filter_map(|p| p.strip_prefix(site_root).ok().map(moss_core::slug::slashed))
                 .collect())
         }
     }

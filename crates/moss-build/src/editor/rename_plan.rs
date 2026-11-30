@@ -638,7 +638,7 @@ fn walk_all_files(canonical_root: &Path) -> Vec<String> {
         .filter_entry(|e| crate::build::scan::classify::left_out_of_site(e).is_none())
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
-        .filter_map(|e| Some(e.path().strip_prefix(canonical_root).ok()?.to_string_lossy().replace('\\', "/")))
+        .filter_map(|e| Some(moss_core::slug::slashed(e.path().strip_prefix(canonical_root).ok()?)))
         .collect()
 }
 
@@ -668,7 +668,7 @@ fn pages_to_rewrite(canonical_root: &Path, site_files: &[String], moves: &[Resol
             })
             .filter_map(|e| e.ok())
             .filter(|e| e.file_type().is_file())
-            .filter_map(|e| Some(e.path().strip_prefix(canonical_root).ok()?.to_string_lossy().replace('\\', "/")))
+            .filter_map(|e| Some(moss_core::slug::slashed(e.path().strip_prefix(canonical_root).ok()?)))
             .collect()
     };
     let agent_files = files_under("", 1, false).into_iter().filter(|p| crate::build::scan::classify::is_agent_config_name(p));
@@ -681,7 +681,7 @@ fn root_relative_existing(canonical_root: &Path, abs: &Path) -> Result<String, S
     let canon = std::fs::canonicalize(abs).map_err(|e| format!("Cannot canonicalize '{}': {}", abs.display(), e))?;
     canon
         .strip_prefix(canonical_root)
-        .map(|r| r.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
         .map_err(|_| format!("'{}' is not inside the project root", abs.display()))
 }
 
@@ -698,7 +698,7 @@ fn root_relative_new(canonical_root: &Path, new_path: &str) -> Result<String, St
     canonical_parent
         .join(file_name)
         .strip_prefix(canonical_root)
-        .map(|r| r.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
         .map_err(|_| format!("'{}' is not inside the project root", new_path.display()))
 }
 

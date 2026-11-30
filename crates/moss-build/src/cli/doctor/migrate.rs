@@ -282,7 +282,7 @@ fn migrate(folder: &Path, args: &Args) -> Result<Report, String> {
 fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
     let pages: Vec<(String, String)> = super::markdown_files(folder)
         .into_iter()
-        .filter_map(|p| Some((site_relative(folder, &p), std::fs::read_to_string(&p).ok()?)))
+        .filter_map(|p| Some((super::surface::site_relative(folder, &p), std::fs::read_to_string(&p).ok()?)))
         .collect();
     let config_text = match std::fs::read_to_string(folder.join(CONFIG)) {
         Ok(text) => text,
@@ -523,10 +523,6 @@ fn theme_mentions(folder: &Path, class: &str) -> bool {
         .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("css"))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .any(|css| crate::cli::describe::css_query::mentions(&css, &format!(".{class}")))
-}
-
-fn site_relative(folder: &Path, file: &Path) -> String {
-    file.strip_prefix(folder).unwrap_or(file).to_string_lossy().replace('\\', "/")
 }
 
 impl Report {

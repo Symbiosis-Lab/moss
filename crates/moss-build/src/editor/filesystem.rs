@@ -131,7 +131,7 @@ pub fn walk_source_files(dir: &str, project_path: &str, visit: &mut dyn FnMut(&D
         }
         let rel = std::path::Path::new(&entry.path)
             .strip_prefix(project_path)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .map(moss_core::slug::slashed)
             .unwrap_or_else(|_| entry.name.clone());
         visit(&entry, &rel);
     }
@@ -189,7 +189,7 @@ fn tree_listing(
 ) -> Result<(Vec<moss_core::source_edit::ListingEntry>, moss_core::source_edit::TreeOptions), crate::build::cloud_readiness::storage::Unavailable> {
     let root = crate::vault_root::VaultRoot::resolve(project_path);
     let directory = crate::vault_root::VaultRoot::resolve(path);
-    let relative = directory.path().strip_prefix(root.path()).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    let relative = directory.path().strip_prefix(root.path()).map(moss_core::slug::slashed).unwrap_or_default();
     let options = moss_core::source_edit::TreeOptions {
         root_name: root.name().to_string(),
         path_prefix: project_path.to_string(),
@@ -912,7 +912,7 @@ mod listing_parity_tests {
             let raw: Vec<_> = walkdir::WalkDir::new(dir.path()).into_iter().map(|entry| {
                 let entry = entry.unwrap();
                 let meta = entry.metadata().unwrap();
-                let relative = entry.path().strip_prefix(dir.path()).unwrap().to_string_lossy().replace('\\', "/");
+                let relative = moss_core::slug::slashed(entry.path().strip_prefix(dir.path()).unwrap());
                 moss_core::source_edit::ListingEntry {
                     path: relative, is_dir: meta.is_dir(), size: meta.len(),
                     modified: meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()),

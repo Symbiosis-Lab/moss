@@ -154,7 +154,7 @@ fn imported_sheets(folder: &Path, sheets: &[(String, String)]) -> Vec<(String, S
                     _ => {}
                 }
             }
-            let rel_import = path.to_string_lossy().replace('\\', "/");
+            let rel_import = moss_core::slug::slashed(&path);
             if !seen.insert(rel_import.clone()) {
                 continue;
             }

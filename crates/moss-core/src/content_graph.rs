@@ -31,7 +31,7 @@ pub fn normalize_component(s: &str) -> String {
 /// with the resolver on whether two spellings name the same file (the
 /// completion ranker, a reader that lists folders itself) folds with it.
 pub fn normalize_path(path: &str) -> String {
-    path.replace('\\', "/")
+    crate::slug::normalize_separators(path)
         .split('/')
         .filter(|c| !c.is_empty())
         .map(normalize_component)
@@ -55,7 +55,7 @@ fn filename_stem(normalized: &str) -> &str {
 /// separators normalized, in the letter case written; `None` when it climbs
 /// above the site root.
 pub fn join_written(base_dir: &str, target: &str) -> Option<String> {
-    let joined = format!("{base_dir}/{target}").replace('\\', "/");
+    let joined = crate::slug::normalize_separators(&format!("{base_dir}/{target}"));
     let mut parts: Vec<&str> = Vec::new();
     for seg in joined.split('/') {
         match seg {
@@ -154,7 +154,7 @@ fn lang_tree_match(candidate: &str, from_lang: Option<&str>) -> u8 {
 /// - `"视频/视频.md"` -> `"视频/视频"`  (non-ASCII passes through)
 pub fn generate_slug(relative_path: &str) -> String {
     // Compose (NFC) first: macOS/iCloud names are decomposed and a combining mark is not alphanumeric.
-    let normalized = relative_path.nfc().collect::<String>().replace('\\', "/");
+    let normalized = crate::slug::normalize_separators(&relative_path.nfc().collect::<String>());
 
     // Strip extension only when the last `.` lives inside the trailing
     // segment AND has at least one character before it. This preserves the
@@ -534,7 +534,7 @@ impl ContentGraph {
         ties: &mut Vec<String>,
         matched: &mut PathMatch,
     ) -> Option<String> {
-        let from = from_path.replace('\\', "/");
+        let from = crate::slug::normalize_separators(from_path);
         let written = join_written(crate::resolve::parent_dir(&from), reference)?;
         let joined = normalize_path(&written);
         if let Some(&idx) = self.path_index.get(&joined) {

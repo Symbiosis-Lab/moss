@@ -91,7 +91,7 @@ impl FolderLangCache {
 /// components for all of them, so it can only ever agree.
 pub(crate) fn folder_of(file_path: &str) -> String {
     match Path::new(file_path).parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_string_lossy().replace('\\', "/"),
+        Some(p) if !p.as_os_str().is_empty() => moss_core::slug::slashed(p),
         _ => String::new(),
     }
 }

@@ -120,11 +120,8 @@ pub(crate) fn page_css_regions(content: &str) -> Vec<CssRegionSpan> {
 }
 
 /// Site-relative path with forward slashes, e.g. `Prints/Okabe.md`.
-fn site_relative(folder: &Path, file: &Path) -> String {
-    file.strip_prefix(folder)
-        .unwrap_or(file)
-        .to_string_lossy()
-        .replace('\\', "/")
+pub(super) fn site_relative(folder: &Path, file: &Path) -> String {
+    moss_core::slug::slashed(file.strip_prefix(folder).unwrap_or(file))
 }
 
 fn folder_of(rel: &str) -> String {

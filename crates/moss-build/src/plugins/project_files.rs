@@ -142,7 +142,7 @@ pub fn annotate_home_files_marked(
 /// `notes/a.md` must see `notes/a.md` back when listing) and any
 /// string-keyed lookups built on `/`-shaped paths.
 pub fn portable_rel_path(rel: &Path) -> String {
-    moss_core::slug::normalize_separators(&rel.to_string_lossy())
+    moss_core::slug::slashed(rel)
 }
 
 /// Build a plugin storage file path.
@@ -599,7 +599,7 @@ pub fn list_site_files_with_sizes_impl(project_path: &std::path::Path) -> Vec<Si
 
 /// A site file's key in the manifest: forward slashes, no leading `./`.
 fn sandboxed_key(relative_path: &str) -> String {
-    relative_path.replace('\\', "/").trim_start_matches("./").to_string()
+    moss_core::slug::normalize_separators(relative_path).trim_start_matches("./").to_string()
 }
 
 #[cfg(test)]

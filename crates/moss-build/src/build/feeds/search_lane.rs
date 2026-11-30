@@ -323,7 +323,7 @@ fn gc_holding(index_dir: &Path, keep: PageSetFp, kept: &BundleReceipt) {
     let named: HashSet<&str> = kept.files.iter().map(|(rel, _)| rel.as_str()).collect();
     let keep_dir = index_dir.join(&keep);
     for entry in walkdir::WalkDir::new(&keep_dir).into_iter().filter_map(Result::ok).filter(|e| e.file_type().is_file()) {
-        let rel = entry.path().strip_prefix(&keep_dir).ok().and_then(|p| p.to_str()).map(|p| p.replace('\\', "/"));
+        let rel = entry.path().strip_prefix(&keep_dir).ok().and_then(|p| p.to_str()).map(moss_core::slug::normalize_separators);
         if rel.is_some_and(|rel| !named.contains(rel.as_str())) {
             // allow:unlink the search index under .moss/build.nosync/index, not staging
             let _ = std::fs::remove_file(entry.path());

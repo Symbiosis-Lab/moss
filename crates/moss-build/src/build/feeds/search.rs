@@ -139,7 +139,7 @@ fn canonical_entry(bytes: &[u8]) -> serde_json::Result<Vec<u8>> {
 /// entry file moss cannot put in that order fails the index: shipped in
 /// Pagefind's order it would differ from run to run and machine to machine.
 fn bundle_file(file: pagefind::api::SyntheticFile) -> Result<SearchIndexFile, String> {
-    let rel_path = file.filename.to_string_lossy().replace('\\', "/");
+    let rel_path = moss_core::slug::slashed(&file.filename);
     let mut bytes = file.contents;
     if rel_path == ENTRY_FILE {
         bytes = canonical_entry(&bytes).map_err(|e| format!("search index entry file has an unknown shape: {e}"))?;
@@ -470,7 +470,7 @@ pub(crate) fn read_pages(site_dir: &Path) -> PageRead {
             };
             // The not-found page, at both of its addresses, is not content a
             // reader searches for.
-            if crate::build::served_path::is_not_found_address(&moss_core::slug::normalize_separators(&rel.to_string_lossy())) {
+            if crate::build::served_path::is_not_found_address(&moss_core::slug::slashed(rel)) {
                 left_out += 1;
                 return None;
             }

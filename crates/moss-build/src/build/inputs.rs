@@ -337,7 +337,7 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
     // record too. Cards in the site folder are a materialized row.
     let link_meta = crate::moss_paths::MossPaths::new(folder).cache_link_meta();
     let materialized = walkdir::WalkDir::new(&moss).sort_by_file_name().into_iter().filter_entry(|e| {
-        let rel = e.path().strip_prefix(folder).map(|r| moss_core::slug::normalize_separators(&r.to_string_lossy())).unwrap_or_default();
+        let rel = e.path().strip_prefix(folder).map(moss_core::slug::slashed).unwrap_or_default();
         !e.file_type().is_dir() || crate::ops::watch::sweep::walk::should_descend(&rel, &e.file_name().to_string_lossy())
     });
     let cards = walkdir::WalkDir::new(&link_meta).max_depth(1).sort_by_file_name().into_iter();
@@ -382,7 +382,7 @@ fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     if let Ok(card) = path.strip_prefix(link_meta) {
         return is_card_name(&card.to_string_lossy()).then(|| format!("link-meta/{}", card.to_string_lossy()));
     }
-    let rel = moss_core::slug::normalize_separators(&path.strip_prefix(folder).ok()?.to_string_lossy());
+    let rel = moss_core::slug::slashed(path.strip_prefix(folder).ok()?);
     // Proved through `state_rest` and `generations` instead.
     let proved_otherwise = rel == ".moss/state.toml" || rel.strip_prefix(".moss/deploy/records/").is_some_and(is_record_name);
     (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise).then_some(rel)

@@ -87,7 +87,7 @@ fn missing_parents(path: &Path, root: &Path) -> Vec<String> {
         .ancestors()
         .skip(1)
         .take_while(|a| a.symlink_metadata().is_err())
-        .filter_map(|a| Some(a.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/")))
+        .filter_map(|a| Some(moss_core::slug::slashed(a.strip_prefix(root).ok()?)))
         .collect();
     dirs.reverse();
     dirs

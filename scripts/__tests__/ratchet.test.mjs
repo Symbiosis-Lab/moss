@@ -89,6 +89,7 @@ const fullBaseline = (value, deps = {}) => ({
   raw_radius_shadow_ui: { letter: 'i', disposition: 'permanent', armed: true, value: 0 },
   raw_env_reads: { letter: 'j', disposition: 'permanent', armed: true, value: 0 },
   artifact_bytes: { letter: 'k', disposition: 'permanent', armed: true, value: {} },
+  inline_separators: { letter: 'l', disposition: 'permanent', armed: true, value: 0 },
 });
 
 /** a and b are over their baselines, c sits exactly at its own. */
@@ -1680,5 +1681,40 @@ describe('row (k) artifact_bytes', () => {
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.match(r.stdout, /\(k\) artifact_bytes\s+measured by `ratchet\.mjs size`/);
     });
+  });
+});
+
+describe('row (l) inline_separators', () => {
+  const INLINE = "fn f(p: &str) -> String { p.replace('\\\\', \"/\") }\n";
+  const run = (files) => {
+    const t = tree(files, fullBaseline({}));
+    try {
+      return t.run('check');
+    } finally {
+      t.done();
+    }
+  };
+
+  it('an inline replace in production code is red', () => {
+    const r = run({ 'crates/c/src/a.rs': INLINE });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /RED \(l\) inline_separators\s+1 > 0/);
+  });
+
+  it('the string and char spellings of the same replace are red', () => {
+    const r = run({
+      'crates/c/src/a.rs': "fn f(p: &str) -> String { p.replace(\"\\\\\", \"/\") }\n",
+      'crates/c/src/b.rs': "fn g(p: &str) -> String { p.replace('\\\\', '/') }\n",
+    });
+    assert.match(r.stdout, /RED \(l\) inline_separators\s+2 > 0/);
+  });
+
+  it('the owner module, test modules and test siblings are not counted', () => {
+    const r = run({
+      'crates/moss-core/src/slug.rs': INLINE,
+      'crates/c/src/b.rs': `fn g() {}\n#[cfg(test)]\nmod tests {\n    ${INLINE}}\n`,
+      'crates/c/src/b_tests.rs': INLINE,
+    });
+    assert.match(r.stdout, /OK {2}\(l\) inline_separators\s+0 <= 0/);
   });
 });

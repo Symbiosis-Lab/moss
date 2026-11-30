@@ -148,8 +148,8 @@ pub fn relative_asset_path(from_path: &str, to_path: &str) -> String {
 /// `關於2/x.png` is not read as living inside `關於`. A target that is
 /// `from_path`'s own folder comes out as its last component.
 pub(crate) fn relative_path(from_path: &str, to_path: &str) -> String {
-    let from = from_path.replace('\\', "/");
-    let to = to_path.replace('\\', "/");
+    let from = crate::slug::normalize_separators(from_path);
+    let to = crate::slug::normalize_separators(to_path);
     let from_dir: Vec<&str> = parent_dir(&from).split('/').filter(|s| !s.is_empty()).collect();
     let to: Vec<&str> = to.split('/').filter(|s| !s.is_empty()).collect();
     let common = from_dir.iter().zip(&to).take_while(|(a, b)| a == b).count();

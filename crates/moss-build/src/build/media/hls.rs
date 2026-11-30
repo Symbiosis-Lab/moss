@@ -720,7 +720,7 @@ pub fn register_existing_ladders(
             // Bare, like every other registry writer. The key space no longer
             // has to be guessed — `variant_key` normalizes both forms — so this
             // takes the form the rest of the tree uses.
-            let url = format!("{}/{}", rel_dir.to_string_lossy().replace('\\', "/"), name);
+            let url = format!("{}/{}", moss_core::slug::slashed(rel_dir), name);
             registry.set_pending(url.clone(), None, None);
             registry.set_ready(url);
         }

@@ -664,7 +664,7 @@ impl PluginPath {
             ));
         }
         relative_segment_rules(relative_path)?;
-        let normalized = relative_path.replace('\\', "/");
+        let normalized = moss_core::slug::normalize_separators(relative_path);
         let segments: Vec<&str> = normalized
             .split('/')
             .filter(|seg| !seg.is_empty() && *seg != ".")
@@ -719,8 +719,7 @@ impl PluginPath {
         // First, so `storage("ipfs", "../../manifest.json")` is reported as
         // the traversal it is rather than as the named file it was aimed at.
         relative_segment_rules(relative_path)?;
-        let leaf = relative_path
-            .replace('\\', "/")
+        let leaf = moss_core::slug::normalize_separators(relative_path)
             .rsplit('/')
             .next()
             .unwrap_or(relative_path)
@@ -878,7 +877,7 @@ fn relative_segment_rules(relative_path: &str) -> Result<(), String> {
 /// way, and compares case-insensitively so `.MOSS/x` does too (macOS and
 /// Windows both have case-insensitive filesystems in the default setup).
 fn first_segment_is_moss(relative_path: &str) -> bool {
-    let normalized = relative_path.replace('\\', "/");
+    let normalized = moss_core::slug::normalize_separators(relative_path);
     normalized
         .split('/')
         .find(|seg| !seg.is_empty() && *seg != ".")

@@ -188,6 +188,12 @@
       "value": {
         "moss-linux-x86_64": 74501088
       }
+    },
+    "inline_separators": {
+      "letter": "l",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
     }
   }
 }

@@ -1806,7 +1806,7 @@ mod tests {
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
-                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                let rel = moss_core::slug::slashed(path.strip_prefix(root).unwrap());
                 if path.is_dir() {
                     dirs.push(path);
                     out.insert(rel, None);

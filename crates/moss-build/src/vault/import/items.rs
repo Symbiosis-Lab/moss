@@ -60,7 +60,7 @@ impl ImportedPages {
                 _ => continue,
             };
             let Some(key) = origin_key(&address) else { continue };
-            let relative = relative.to_string_lossy().replace('\\', "/");
+            let relative = moss_core::slug::slashed(relative);
             // Of two pages from one address (copies an older import made), the shorter name.
             if held.pages.get(&key).is_none_or(|p| p.path.len() > relative.len()) {
                 held.pages.insert(key, HeldPage { path: relative, placeholder, state: PageState::Earlier });

@@ -39,7 +39,7 @@ pub(super) fn reference_input(root: &Path, scope: EditorScope, from: &str, targe
     } else {
         let mut folders = std::collections::BTreeSet::from([String::new()]);
         for target in targets {
-            folders.extend(named_folders(&target.text.replace('\\', "/"), from).iter()
+            folders.extend(named_folders(&moss_core::slug::normalize_separators(&target.text), from).iter()
                 .filter_map(|folder| moss_core::content_graph::join_written("", folder)));
         }
         let files = folders.iter().filter_map(|folder| read_folder_files(root, folder)).flatten()

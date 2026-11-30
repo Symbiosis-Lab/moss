@@ -279,7 +279,7 @@ fn hash_tree(dir: &Path) -> Option<FileSet> {
         } else {
             file_entry(&give_up_on_err(compute_binary_hash_file(entry.path()), dir)?)
         };
-        files.insert(rel.replace('\\', "/"), value);
+        files.insert(moss_core::slug::normalize_separators(rel), value);
     }
     Some(files)
 }

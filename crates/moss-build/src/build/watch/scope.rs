@@ -271,9 +271,9 @@ pub fn all_paths_moss_written(root: &Path, paths: &[PathBuf]) -> bool {
 /// The `/` boundary check is what keeps `…/site-backup/x` from stripping
 /// against a root of `…/site`.
 fn vault_rel(root: &Path, path: &Path) -> Option<String> {
-    let root_str = moss_core::slug::normalize_separators(&root.to_string_lossy());
+    let root_str = moss_core::slug::slashed(root);
     let root_str = root_str.trim_end_matches('/');
-    let path_str = moss_core::slug::normalize_separators(&path.to_string_lossy());
+    let path_str = moss_core::slug::slashed(path);
     if root_str.is_empty() {
         return Some(path_str);
     }
@@ -311,7 +311,7 @@ fn rel_or_whole(root: &Path, path: &Path) -> (Option<PathBuf>, String) {
                     root.display()
                 );
             });
-            (None, moss_core::slug::normalize_separators(&path.to_string_lossy()))
+            (None, moss_core::slug::slashed(path))
         }
     }
 }

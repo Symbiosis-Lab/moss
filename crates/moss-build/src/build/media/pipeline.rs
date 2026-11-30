@@ -575,7 +575,7 @@ pub(crate) fn remove_stale_files(
         if let Ok(rel) = entry.path().strip_prefix(dir) {
             // Normalize `\`→`/`: key is compared against the `/`-form
             // `site_hashes` maps/sets (video/image/notebook outputs + files).
-            let key = moss_core::slug::normalize_separators(&rel.to_string_lossy());
+            let key = moss_core::slug::slashed(rel);
             remove_if_stale(entry.path(), &key, entry.path_is_symlink(), site_hashes, label, permit, &mut report);
         }
     }
@@ -663,7 +663,7 @@ pub(crate) fn remove_emptied_dirs(
     }
     let mut removed = 0;
     for rel in parents.into_iter().rev() {
-        let append_only = crate::build::served_path::is_append_only(&format!("{}/", moss_core::slug::normalize_separators(&rel.to_string_lossy())));
+        let append_only = crate::build::served_path::is_append_only(&format!("{}/", moss_core::slug::slashed(rel)));
         if !append_only && !permit.keeps_dir(rel) && fs::remove_dir(dir.join(rel)).is_ok() {
             removed += 1;
         }
@@ -702,7 +702,7 @@ pub(crate) fn remove_stale_dirs(
         // A hosted-picture family is append-only: a build whose pages no
         // longer carry math or diagrams computes no expected entry for its
         // dir, but the PNGs inside are referenced by already-sent emails.
-        let rel = moss_core::slug::normalize_separators(&d.to_string_lossy());
+        let rel = moss_core::slug::slashed(d);
         if crate::build::served_path::is_append_only(&format!("{rel}/")) {
             continue;
         }

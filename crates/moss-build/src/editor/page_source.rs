@@ -514,15 +514,11 @@ mod tests {
         use super::*;
         use crate::editor::resolve::takeover::TakeoverKind;
 
-        fn slashed(s: &str) -> String {
-            s.replace('\\', "/")
-        }
-
         /// The (dir, display) a `FolderHome` takeover would write its home into.
         fn folder_home(ps: &PageSource) -> Option<(String, String)> {
             let t = ps.takeover.as_ref()?;
             assert_eq!(t.kind, TakeoverKind::FolderHome);
-            Some((slashed(&t.files.last()?.dir), t.display.clone()))
+            Some((moss_core::slug::normalize_separators(&t.files.last()?.dir), t.display.clone()))
         }
 
         fn write_map(dir: &Path, map: serde_json::Value) {
@@ -586,7 +582,7 @@ mod tests {
             let r = resolve_page_source("open-shelf/", dir.path()).unwrap();
             assert_eq!(r.source_path, None);
             assert!(r.is_dir);
-            let want = format!("{}/Open Shelf", slashed(&dir.path().to_string_lossy()));
+            let want = format!("{}/Open Shelf", moss_core::slug::slashed(dir.path()));
             assert_eq!(folder_home(&r), Some((want, "Open Shelf".into())));
         }
 
@@ -602,7 +598,7 @@ mod tests {
             );
             let r = resolve_page_source("photos/", dir.path()).unwrap();
             assert!(r.is_dir);
-            let want = format!("{}/写真", slashed(&dir.path().to_string_lossy()));
+            let want = format!("{}/写真", moss_core::slug::slashed(dir.path()));
             assert_eq!(folder_home(&r), Some((want, "写真".into())));
         }
 

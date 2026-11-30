@@ -40,7 +40,7 @@ pub(crate) fn nfc_name_order(a: &walkdir::DirEntry, b: &walkdir::DirEntry) -> Or
 /// (Windows lists `\\`) and composed (NFC), so every machine names a file
 /// alike however its disk spells an accented name. The inverse of [`on_disk`].
 pub(crate) fn logical_path(rel: impl AsRef<Path>) -> String {
-    moss_core::slug::normalize_separators(&rel.as_ref().to_string_lossy()).nfc().collect()
+    moss_core::slug::slashed(rel.as_ref()).nfc().collect()
 }
 
 /// Two spellings of one accented name get one [`logical_path`], so the walk
@@ -61,7 +61,7 @@ impl Spellings {
             by_logical.entry(logical_path(file.strip_prefix(root).unwrap_or(file))).or_default().push(file);
         }
         let mut found = Self::default();
-        let stored = |p: &Path| moss_core::slug::normalize_separators(&p.strip_prefix(root).unwrap_or(p).to_string_lossy());
+        let stored = |p: &Path| moss_core::slug::slashed(p.strip_prefix(root).unwrap_or(p));
         let mut groups: Vec<_> = by_logical.into_iter().filter(|(_, files)| files.len() > 1).collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
         for (logical, mut files) in groups {

@@ -107,7 +107,7 @@ fn collect_targets(project_path: &str, map: &ArticleMap, scope: EditorScope) -> 
     let mut targets = Vec::new();
     let mut folders = BTreeSet::new();
     let mut visit = |rel: &str| {
-        let source = rel.replace('\\', "/");
+        let source = moss_core::slug::normalize_separators(rel);
         for (i, _) in source.match_indices('/') {
             folders.insert(source[..i].to_string());
         }
@@ -262,8 +262,8 @@ fn ext_of(path: &str) -> String {
 /// or out-of-tree path falls through unchanged.
 fn rel_to_root(path: &Path, root: &Path) -> String {
     path.strip_prefix(root)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
+        .unwrap_or_else(|_| moss_core::slug::slashed(path))
 }
 
 #[cfg(test)]

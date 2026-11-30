@@ -63,7 +63,7 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
             .map_err(|e| format!("strip_prefix error: {}", e))?;
         // Forward-slash-only on the wire; Windows-style backslashes break
         // server-side path joins.
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let rel_str = moss_core::slug::slashed(rel);
         // A folder another tool built names no reader, so nothing in it is sent as members-only.
         if crate::build::emit::members::gated_address(&rel_str).is_some() {
             continue;

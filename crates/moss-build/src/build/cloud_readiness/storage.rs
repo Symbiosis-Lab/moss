@@ -345,7 +345,7 @@ pub(crate) fn await_publication_in(pool: &crate::build::cloud_prefetch::Prefetch
 /// while constructing this owned request.
 pub(crate) fn directory_operation(path: &Path, project: &Path, show_internal: bool) -> Operation {
     let root = path.to_path_buf();
-    let parent_policy = path.strip_prefix(project).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    let parent_policy = path.strip_prefix(project).map(moss_core::slug::slashed).unwrap_or_default();
     std::sync::Arc::new(move || {
             use crate::build::cloud_readiness::{StorageFailure, StorageOperation};
             let raw = crate::build::cloud_readiness::collect_directory_entries(&root, |p| std::fs::read_dir(p))?;

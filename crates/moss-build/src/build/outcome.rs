@@ -425,7 +425,7 @@ fn moss_relative_tail(path: &Path) -> Option<String> {
             tail = Some(components.clone().collect::<std::path::PathBuf>());
         }
     }
-    Some(tail?.to_string_lossy().replace('\\', "/"))
+    Some(moss_core::slug::slashed(&tail?))
 }
 
 #[cfg(test)]

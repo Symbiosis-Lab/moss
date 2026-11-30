@@ -48,6 +48,11 @@
 //                             measured on the pull request's build of the
 //                             recipe that ships. `check` only validates the
 //                             row's shape; `size` measures it.
+//   (l) inline_separators   — `.replace('\\', "/")` in production Rust under
+//                             crates/*/src outside moss-core's `slug.rs`. A path
+//                             becomes a `/`-separated string through
+//                             `slug::slashed` or `slug::normalize_separators`,
+//                             so Windows separators have one owner.
 //
 // Roots: this repo's own `crates/*/src` and `packages/*/src` (rows a/b);
 // mirror_markers never scanned packages.
@@ -712,6 +717,27 @@ const collectors = {
     return { kind: 'scalar', ...countAcross(root, files, [/\benv::var(?:_os)?\s*\(/g], prodCode) };
   },
 
+  // (l) inline backslash-to-slash replacements in production Rust, the
+  // owner's module excepted.
+  inline_separators(root) {
+    const owner = path.join(root, 'crates', 'moss-core', 'src', 'slug.rs');
+    const cratesDir = path.join(root, 'crates');
+    const files = isDir(cratesDir)
+      ? walkFiles(cratesDir).filter((f) => {
+          const parts = path.relative(cratesDir, f).split(path.sep);
+          return parts[1] === 'src' && f.endsWith('.rs') && !parts.includes('tests') && !isRustTestSibling(f) && f !== owner;
+        })
+      : [];
+    // Literals survive here (stripNonCode would empty the ones the pattern names);
+    // only the test modules are blanked.
+    const prodCode = (text) => {
+      const lines = text.split('\n');
+      for (const [from, to] of rustCfgTestRanges(stripNonCode(text, true).split('\n'))) for (let k = from; k <= to; k++) lines[k] = '';
+      return lines.join('\n');
+    };
+    return { kind: 'scalar', ...countAcross(root, files, [/\.replace\(\s*(?:'\\\\'|"\\\\")\s*,\s*(?:"\/"|'\/')\s*\)/g], prodCode) };
+  },
+
   // (f) distinct production dependencies per crate → map {Cargo.toml: count}.
   // A tree without a root Cargo.toml has no crates to count.
   direct_deps_per_crate(root) {
@@ -751,6 +777,7 @@ const ROWS = {
   raw_radius_shadow_ui: { letter: 'i', disposition: 'permanent' },
   raw_env_reads: { letter: 'j', disposition: 'permanent' },
   artifact_bytes: { letter: 'k', disposition: 'permanent' },
+  inline_separators: { letter: 'l', disposition: 'permanent' },
 };
 
 export function collectCurrent(root, baseline) {

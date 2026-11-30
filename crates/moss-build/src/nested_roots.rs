@@ -571,7 +571,7 @@ fn nested_root_info(dir: &Path, root: &Path, data_in: Option<&MossCopy>) -> Nest
         None => read_publish_state(dir),
     };
     NestedRootInfo {
-        rel_path: moss_core::slug::normalize_separators(&rel.to_string_lossy()),
+        rel_path: moss_core::slug::slashed(rel),
         abs_path: dir.to_string_lossy().into_owned(),
         name: dir
             .file_name()

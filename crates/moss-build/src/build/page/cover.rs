@@ -265,7 +265,7 @@ fn cover_from_filename_convention(
             let rel = path.strip_prefix(source_root).ok()?;
             // Normalize `\`→`/` (Windows strip_prefix yields backslashes) before
             // building the ServedPath, so the cover URL matches the output tree.
-            let rel_str = moss_core::slug::normalize_separators(&rel.to_string_lossy());
+            let rel_str = moss_core::slug::slashed(rel);
             return ServedPath::from_source(&rel_str).ok();
         }
     }

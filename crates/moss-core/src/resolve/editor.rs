@@ -39,7 +39,7 @@ pub fn resolve_references(input: &ResolveInput) -> Vec<EditorReferenceResolution
     let facts = FolderFacts::from_map(map.unwrap_or(&empty_map));
     let listed: std::collections::HashSet<&str> = input.files.iter().map(String::as_str).collect();
     input.targets.iter().map(|target| {
-        let norm = target.text.replace('\\', "/");
+        let norm = crate::slug::normalize_separators(&target.text);
         let loose;
         let assets = match &graph {
             Some(graph) => graph,
@@ -112,7 +112,7 @@ impl UrlIndex for FolderPages<'_> {
 /// winner for an ambiguous name; the batch envelope keeps the ambiguity.
 pub fn resolve_asset(input: &ResolveInput, target: &str) -> Option<ResolvedAsset> {
     let input = &input.members();
-    let target = target.replace('\\', "/");
+    let target = crate::slug::normalize_separators(target);
     let graph = files::scope_graph(&input.files, input.scope, &input.from_source, &target);
     let picked = files::spelled_out_file(&target, &input.from_source, &input.files)
         .unwrap_or_else(|| resolve_file_target(&target, &input.from_source, &graph));
