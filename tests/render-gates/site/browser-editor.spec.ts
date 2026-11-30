@@ -959,6 +959,28 @@ test("a folder's own page listing its folder by name is not marked missing", asy
   await expect(marked('meetings')).toHaveCount(0);
 });
 
+test('the margin + of an empty line stands in the column of the hung #, at rest, hovered and with its menu open', async ({ page, browserName }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="fences.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
+  const empty = editor.locator('.cm-line:has-text("# Heading") + .cm-line');
+  await empty.click();
+  const plus = empty.locator('.cm-plus');
+  await expect(plus).toHaveCSS('opacity', '1');
+  const centre = (loc: typeof plus) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const hash = editor.locator('.cm-line:has-text("# Heading") .cm-hang');
+  const [p, h] = [await centre(plus), await centre(hash)];
+  expect(Math.abs(p.x - h.x), `the + and the # share a column (${p.x} vs ${h.x})`).toBeLessThanOrEqual(8);
+  await shots(page, 'plus-rest', browserName);
+  await plus.hover();
+  await shots(page, 'plus-hover', browserName);
+  await plus.click();
+  await expect(editor.locator('.cm-slash-menu')).toBeVisible();
+  await shots(page, 'plus-menu', browserName);
+});
+
 /** Follow the home page's link to the page two folders down, so the breadcrumb
  *  re-seats on it, and wait for the build's count to reach its row. */
 async function openCasePage(page: Page) {
