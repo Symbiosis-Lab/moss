@@ -1,6 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
+import { forceParsing } from '@codemirror/language';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from '../cm-editor';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
@@ -120,7 +121,12 @@ describe('colour aids', () => {
     const css = mount('a { color: #f08; }', '.moss/theme/style.css');
     const html = mount('<style>a { color: #f08; }</style>', '.moss/theme/article.html');
     const md = mount('A page about #f08 and red.', 'a.md');
-    const swatches = (e: CmEditor) => e.getView().contentDOM.querySelectorAll('.cm-moss-swatch').length;
+    const swatches = (e: CmEditor) => {
+      const view = e.getView();
+      // The swatches follow the syntax tree; under load the parse can still be running.
+      forceParsing(view, view.state.doc.length, 5000);
+      return view.contentDOM.querySelectorAll('.cm-moss-swatch').length;
+    };
     expect([swatches(css), swatches(html), swatches(md)]).toEqual([1, 1, 0]);
     [css, html, md].forEach((e) => e.destroy());
   });
