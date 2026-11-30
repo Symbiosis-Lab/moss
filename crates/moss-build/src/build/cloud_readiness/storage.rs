@@ -402,7 +402,12 @@ pub(crate) fn await_operation(
     let managed_context = managed_context(path);
     #[cfg(test)]
     let deadline = if deadline == UNTIL_CANCELLED { deadline } else { test_faults().roots.get(path).copied().unwrap_or(deadline) };
-    if managed_context && !crate::platform::dataless_reads_fail_fast() {
+    let reads_fail_fast = crate::platform::dataless_reads_fail_fast();
+    // A planted fault models a provider whose reads wait, whatever I/O policy
+    // the test process inherited from its parent (macOS defaults to fail-fast).
+    #[cfg(test)]
+    let reads_fail_fast = reads_fail_fast && !test_faults().roots.contains_key(path);
+    if managed_context && !reads_fail_fast {
         let operation = match policy { OperationPolicy::EditorDirectory { .. } => StorageOperation::ReadDirOpen, OperationPolicy::SourceWalk | OperationPolicy::SweepWalk { .. } => StorageOperation::WalkEntry, OperationPolicy::WatchTargets => StorageOperation::ReadDirOpen, OperationPolicy::CachePublication { .. } => StorageOperation::CachePublish };
         let waiting = Arc::new(StorageFailure::new(Some(path.to_path_buf()), operation,
             io::Error::new(io::ErrorKind::WouldBlock, "waiting for the cloud directory operation")));
