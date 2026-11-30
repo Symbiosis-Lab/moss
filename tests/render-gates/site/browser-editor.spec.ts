@@ -69,7 +69,7 @@
  * `browser-editor:preview`. Config: playwright/browser-editor.config.ts.
  */
 import { test, expect, type Frame, type Page } from '../../support/browser-test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { png } from '../../e2e/helpers/contents-ruler-site';
@@ -220,6 +220,21 @@ async function openTreeRoot(editor: Frame) {
   if ((await root.getAttribute('aria-expanded')) === 'false') await root.click();
   await expect(root).toHaveAttribute('aria-expanded', 'true');
   await editor.waitForFunction(() => document.querySelector('.nav-surface')?.getAnimations().length === 0);
+}
+
+/**
+ * Whether a file under `dir` has a name matching `name`. The encoder removes its
+ * scratch folders while a build runs, so a folder gone mid-walk holds nothing.
+ */
+function holds(dir: string, name: RegExp): boolean {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw e;
+  }
+  return entries.some((e) => (e.isDirectory() ? holds(join(dir, e.name), name) : name.test(e.name)));
 }
 
 /** Sign in, wait for the home page in the preview, and open the editor beside it. */
@@ -1152,7 +1167,7 @@ test(PICTURE_GATE, async ({ page }) => {
     await shown('harbour');
     // A build that seals while the picture still encodes is the one that dropped the
     // sizes, so they are read from the first paint until the encode has staged its files.
-    const encoded = () => existsSync(serve.buildDir) && readdirSync(serve.buildDir, { recursive: true, encoding: 'utf8' }).some((f) => /harbour[^/]*\.webp$/.test(f));
+    const encoded = () => holds(serve.buildDir, /harbour[^/]*\.webp$/);
     for (const until = Date.now() + 120_000; ; ) {
       const [p, done] = [await picture('harbour'), encoded()];
       if (p) expect(p.sources, 'a build made while the picture encodes dropped its sizes').toBeGreaterThan(0);
