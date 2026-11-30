@@ -2,8 +2,7 @@
 // The docs front's contents, in Chromium and WebKit, in all three languages: each group's name sits
 // right above its pages, the groups fill the left column and then the right from 900px up and stack
 // in one column below, nothing is numbered, and the reference is not listed. Also the one line for an
-// agent: its Copy button copies without moving anything, and without JavaScript the line stays and the
-// button is gone. Usage:
+// agent is shown on its page, with and without JavaScript. Usage:
 //   MOSS_BIN=target/debug/moss-cli node scripts/check-docs-contents.mjs [preview-url]
 
 import { loadPlaywright, resolveBaseURL, trackErrors } from './landing-harness.mjs';
@@ -68,7 +67,6 @@ for (const engine of ['chromium', 'webkit']) {
 
   for (const javaScriptEnabled of [true, false]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 900 }, javaScriptEnabled });
-    if (engine === 'chromium' && javaScriptEnabled) await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     for (const path of AGENT_PAGES) {
       const page = await context.newPage();
       await page.goto(new URL(path, baseURL).href, { waitUntil: 'load' });
@@ -76,26 +74,6 @@ for (const engine of ['chromium', 'webkit']) {
       const expect = (ok, what) => { if (!ok) failures.push(`${where}: ${what}`); };
       const line = page.locator('article p > code').filter({ hasText: 'mosspub.com/start.md' }).first();
       expect(await line.isVisible(), 'the one line is shown');
-      const link = page.locator('article a[href="#copy"]');
-      const button = page.locator('article button[data-copy]');
-      if (!javaScriptEnabled) {
-        expect(await button.count() === 0 && (await link.count() === 0 || !(await link.first().isVisible())), 'no Copy control without JavaScript');
-      } else {
-        expect(await button.count() === 1 && await link.count() === 0, 'the Copy link became one button');
-        if (await button.count() === 1) {
-          const before = await button.boundingBox();
-          const lineBefore = await line.boundingBox();
-          await button.click();
-          await page.waitForFunction(() => document.querySelector('article button[data-copy]')?.dataset.copy === 'done', null, { timeout: 2000 }).catch(() => {});
-          await page.mouse.move(0, 0);
-          await page.waitForTimeout(300); // the press scale's transition
-          const after = await button.boundingBox();
-          expect(await button.getAttribute('data-copy') === 'done', 'pressing Copy shows the copied word');
-          expect(Math.round(before.width) === Math.round(after.width) && Math.round(lineBefore.width) === Math.round((await line.boundingBox()).width), `nothing moves when the label changes (${before.width} -> ${after.width})`);
-          if (engine === 'chromium') expect(await page.evaluate(() => navigator.clipboard.readText()) === (await line.textContent()), 'the line is on the clipboard');
-          expect(Math.round(after.height) >= 40, `the button is at least 40px tall (${after.height})`);
-        }
-      }
       await page.close();
     }
     await context.close();

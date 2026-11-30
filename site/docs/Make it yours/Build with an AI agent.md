@@ -11,7 +11,7 @@ goes_on_to: ["[[Themes]]", "[[Plugins]]", "[[When moss changes]]"]
 
 Give your AI agent this one line:
 
-`Design a website with moss: mosspub.com/start.md` [Copy](#copy "Copied")
+`Design a website with moss: mosspub.com/start.md`
 
 That is the whole request: the address holds everything the agent needs, so there is nothing else to paste.
 

@@ -12,7 +12,7 @@ goes_on_to: ["[[主題]]", "[[When moss changes]]", "[[Command line]]"]
 
 把這一行交給你的 AI 助理：
 
-`用 moss 做一個網站：mosspub.com/start.md` [複製](#copy "已複製")
+`用 moss 做一個網站：mosspub.com/start.md`
 
 在 Linux 上，請先安裝 [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)（Ubuntu 22.04 或更新版本），它會附帶 `moss` 指令。
 
