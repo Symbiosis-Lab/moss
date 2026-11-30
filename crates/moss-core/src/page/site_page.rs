@@ -622,7 +622,7 @@ impl SitePages {
             .and_then(|path| Some(super::render_fill(path, texts.get(path)?, inputs).body_html))
             .unwrap_or_default();
         let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
-        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))
+        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false, None))
     }
 
     /// The site's name on a page in `lang`: its edition home's own title, else the site name.

@@ -639,6 +639,10 @@ pub fn generate_native_slots<'m>(
             stale_footer_buckets.join(", ")
         );
     }
+    if let Some(footer) = footer_by_lang.get(crate::build::slots::Slot::Footer.as_str()) {
+        let mut sources = footer.sources.clone();
+        slots.set_footer_sources(sources.remove(""), sources);
+    }
     for (slot_name, footer) in &footer_by_lang {
         let content = if footer.by_lang.is_empty() {
             match &footer.default {

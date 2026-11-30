@@ -138,6 +138,7 @@ mod outbound_http_proxy_invariant_test;
 mod output_write_invariant_test;
 mod own_listing_test;
 mod page_chrome_none_test;
+mod point_chrome_test;
 mod page_owned_assets_test;
 mod page_subtitle_test;
 mod passthrough_listing_alias_test;

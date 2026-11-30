@@ -89,6 +89,28 @@ pub struct ResolvedSlots {
     /// pipeline once the source copy it describes is written.
     #[serde(skip_serializing_if = "Option::is_none")]
     edition: Option<crate::build::emit::archival::Edition>,
+    /// The files filling `footer-left`: the site's own, and one per language tree.
+    #[serde(skip_serializing_if = "FooterSources::is_empty")]
+    footer_sources: FooterSources,
+}
+
+/// Where the footer's fill came from, as `by_lang`'s keys and `default` select it.
+#[derive(Debug, Clone, Default, Serialize)]
+struct FooterSources {
+    default: Option<String>,
+    by_lang: HashMap<String, String>,
+}
+
+impl FooterSources {
+    fn is_empty(&self) -> bool {
+        self.default.is_none() && self.by_lang.is_empty()
+    }
+}
+
+/// The entry for a page's language tree, else `default`.
+fn for_language<'a, T>(default: Option<&'a T>, by_lang: &'a HashMap<String, T>, page_path: &str) -> Option<&'a T> {
+    let lang = moss_core::home::lang_tree_prefix(page_path).map(|s| s.to_lowercase());
+    lang.as_deref().and_then(|l| by_lang.get(l)).or(default)
 }
 
 impl ResolvedSlots {
@@ -100,7 +122,13 @@ impl ResolvedSlots {
             listings: HashMap::new(),
             listing_host: None,
             edition: None,
+            footer_sources: FooterSources::default(),
         }
+    }
+
+    /// Record the files `footer.md` or a `slot: footer-left` page fill the footer from.
+    pub(crate) fn set_footer_sources(&mut self, default: Option<String>, by_lang: HashMap<String, String>) {
+        self.footer_sources = FooterSources { default, by_lang };
     }
 
     /// Turn the edition blocks on for every page.
@@ -193,13 +221,7 @@ impl ResolvedSlots {
                     // Select by the page path's language-tree prefix
                     // (e.g. `zh-hans/index.html` → "zh-hans"), falling back to
                     // `default` for root pages and languages without an entry.
-                    let lang = moss_core::home::lang_tree_prefix(page_path)
-                        .map(|s| s.to_lowercase());
-                    let chosen = lang
-                        .as_deref()
-                        .and_then(|l| by_lang.get(l))
-                        .or(default.as_ref());
-                    if let Some(html) = chosen {
+                    if let Some(html) = for_language(default.as_ref(), by_lang, page_path) {
                         parts.push(html.as_str());
                     }
                 }
@@ -254,7 +276,8 @@ pub fn inject_slots(html: &str, slots: &ResolvedSlots, page_path: &str) -> Strin
         result = placed;
         edition_placed = true;
     }
-    strip_empty_footer(result, footer_left_has_content, footer_end_has_content || edition_placed)
+    let source = for_language(slots.footer_sources.default.as_ref(), &slots.footer_sources.by_lang, page_path);
+    strip_empty_footer(result, footer_left_has_content, footer_end_has_content || edition_placed, source.map(String::as_str))
 }
 
 /// How every slot marker begins.

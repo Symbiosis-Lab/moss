@@ -25,6 +25,8 @@ use std::sync::Mutex;
 pub struct FooterByLanguage {
     pub default: Option<String>,
     pub by_lang: HashMap<String, String>,
+    /// The file each fill came from, by language tree (`""` for `default`).
+    pub sources: HashMap<String, String>,
 }
 
 /// A slot partial that fills its slot for one folder and the folders beneath it.
@@ -88,7 +90,9 @@ pub fn collect_footer_slots_by_language(
         // values would collide with the host page's and pull the editor's
         // scroll-sync to the footer.
         let html = crate::build::ship::strip_source_annotations(page.slot_fill()).into_owned();
+        let source = page.source_path.clone().unwrap_or_default();
         let footer = out.entry(slot.as_str().to_string()).or_default();
+        footer.sources.insert(tree.clone(), source);
         if tree.is_empty() {
             footer.default = Some(html);
         } else {
@@ -238,6 +242,13 @@ struct CachedSlots {
     by_folder: FolderSlots,
 }
 
+/// The cached fill's file goes with its html.
+fn copy_source(into: &mut FooterByLanguage, from: &FooterByLanguage, tree: &str) {
+    if let Some(source) = from.sources.get(tree) {
+        into.sources.insert(tree.to_string(), source.clone());
+    }
+}
+
 fn with_cache<R>(f: impl FnOnce(&mut HashMap<String, CachedSlots>) -> R) -> R {
     let mut guard = FOOTER_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(HashMap::new))
@@ -293,17 +304,21 @@ pub fn apply_last_known_good_fallback(
                 .map(|f| f.by_lang.clone())
                 .unwrap_or_default();
 
+            let produced_sources = fresh.get(slot_name).map(|f| f.sources.clone()).unwrap_or_default();
+
             if let Some(cached_footer) = cached_for_folder.get(slot_name) {
                 let entry = fresh.entry(slot_name.clone()).or_default();
                 if entry.default.is_none() {
                     if let Some(html) = &cached_footer.default {
                         entry.default = Some(html.clone());
+                        copy_source(entry, cached_footer, "");
                         stale.push(format!("{slot_name} (default)"));
                     }
                 }
                 for (lang, html) in &cached_footer.by_lang {
                     if !entry.by_lang.contains_key(lang) {
                         entry.by_lang.insert(lang.clone(), html.clone());
+                        copy_source(entry, cached_footer, lang);
                         stale.push(format!("{slot_name} ({lang})"));
                     }
                 }
@@ -316,6 +331,7 @@ pub fn apply_last_known_good_fallback(
             for (lang, html) in produced_langs {
                 cache_entry.by_lang.insert(lang, html);
             }
+            cache_entry.sources.extend(produced_sources);
         }
 
         stale.sort();
@@ -669,7 +685,7 @@ mod tests {
         let mut fresh = HashMap::new();
         fresh.insert(
             "footer-left".to_string(),
-            FooterByLanguage { default: Some("<p>real footer</p>".to_string()), by_lang: HashMap::new() },
+            FooterByLanguage { default: Some("<p>real footer</p>".to_string()), by_lang: HashMap::new(), ..Default::default() },
         );
         let stale = apply_last_known_good_fallback(&folder, &mut fresh);
         assert!(stale.is_empty(), "nothing fell back on the first build: {stale:?}");
@@ -705,7 +721,7 @@ mod tests {
         let mut fresh = HashMap::new();
         fresh.insert(
             "footer-left".to_string(),
-            FooterByLanguage { default: Some("<p>v1</p>".to_string()), by_lang: HashMap::new() },
+            FooterByLanguage { default: Some("<p>v1</p>".to_string()), by_lang: HashMap::new(), ..Default::default() },
         );
         apply_last_known_good_fallback(&folder, &mut fresh);
 
@@ -719,7 +735,7 @@ mod tests {
         let mut fresh = HashMap::new();
         fresh.insert(
             "footer-left".to_string(),
-            FooterByLanguage { default: Some("<p>v2</p>".to_string()), by_lang: HashMap::new() },
+            FooterByLanguage { default: Some("<p>v2</p>".to_string()), by_lang: HashMap::new(), ..Default::default() },
         );
         let stale = apply_last_known_good_fallback(&folder, &mut fresh);
         assert!(stale.is_empty(), "v2 is real content, not a fallback: {stale:?}");
@@ -741,6 +757,7 @@ mod tests {
             FooterByLanguage {
                 default: Some("<p>EN</p>".to_string()),
                 by_lang: HashMap::from([("zh-hans".to_string(), "<p>ZH</p>".to_string())]),
+                ..Default::default()
             },
         );
         apply_last_known_good_fallback(&folder, &mut fresh);
@@ -754,6 +771,7 @@ mod tests {
             FooterByLanguage {
                 default: Some("<p>EN v2</p>".to_string()),
                 by_lang: HashMap::from([("zh-hant".to_string(), "<p>ZHT</p>".to_string())]),
+                ..Default::default()
             },
         );
         let stale = apply_last_known_good_fallback(&folder, &mut fresh);
