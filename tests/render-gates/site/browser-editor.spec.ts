@@ -88,6 +88,8 @@ const BLOCKS = '---\ntitle: Blocks\n---\nIntro paragraph.\n\n:::callout\nFirst i
 
 const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::\n\nA paragraph.\n\n:::note\n';
 
+const SECTIONS = '---\ntitle: Sections\n---\n## Alpha\n\nalpha text\n\n## Beta\n\nbeta text\n\n### Beta sub\n\nsub text\n\n:::callout\nBeta block.\n:::\n\n## Gamma\n\ngamma text\n';
+
 const DRAG = '---\ntitle: Drag\n---\n# One\n\nIntro.\n\n:::callout\nInside.\n:::\n\nMiddle.\n\n## Sub\n\nsub text\n\n# Two\n\ntwo text\n';
 
 const ONE_PAGE_PDF =
@@ -182,6 +184,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
   writeFileSync(join(site, 'drag.md'), DRAG);
+  writeFileSync(join(site, 'sections.md'), SECTIONS);
   writeFileSync(join(site, 'about.md'), '---\ntitle: About\ntranslationKey: about\n---\nAbout the garden. [Talk](talk.md)\n');
   writeFileSync(join(site, 'zh-hans', '关于.md'), '---\ntitle: 关于\ntranslationKey: about\n---\n关于花园。\n');
   // A published address gives the site its feed, which every page links as
@@ -406,6 +409,31 @@ test('Alt with an arrow moves a ::: block whole from its fence, and keeps a body
   await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Down then Alt-Up on a body line' })
     .toBe('---\ntitle: Blocks\n---\n:::callout\nSecond inside.\n\nFirst inside.\n:::\n\nIntro paragraph.\n\nAfter the block.\n');
   expect(await caretLine(), 'the caret moves with its block').toBe('Second inside.');
+});
+
+test('Alt with an arrow on a heading moves its whole section past its sibling, one undo step per move', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="sections.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('gamma text', { timeout: 15_000 });
+  const file = () => readFileSync(join(serve.site, 'sections.md'), 'utf8');
+  const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  const ALPHA = '## Alpha\n\nalpha text', BETA = '## Beta\n\nbeta text\n\n### Beta sub\n\nsub text\n\n:::callout\nBeta block.\n:::', GAMMA = '## Gamma\n\ngamma text';
+  const doc = (...parts: string[]) => '---\ntitle: Sections\n---\n' + parts.join('\n\n') + '\n';
+  const heading = editor.locator('.cm-line', { hasText: /^#*\s*Beta$/ });
+
+  await heading.click();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Down on a section heading' }).toBe(doc(ALPHA, GAMMA, BETA));
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Up' }).toBe(doc(ALPHA, BETA, GAMMA));
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Up past the first sibling' }).toBe(doc(BETA, ALPHA, GAMMA));
+  await undo();
+  await expect.poll(file, { timeout: 15_000, message: 'one undo restores a single move' }).toBe(doc(ALPHA, BETA, GAMMA));
+  await undo();
+  await expect.poll(file, { timeout: 15_000, message: 'a second undo restores the move before it' }).toBe(doc(ALPHA, GAMMA, BETA));
 });
 
 test('paired ::: fences hang in the margin beside a rail, an unpaired one stays text, and Backspace unwraps the block', async ({ page }) => {
