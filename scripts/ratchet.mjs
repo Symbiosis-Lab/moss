@@ -79,6 +79,10 @@
 //                                             row/key that rose between HEAD's
 //                                             and the staged baseline must have
 //                                             a matching trailer in the message
+//   node scripts/ratchet.mjs verify-accepts --pushed
+//                                             pre-push hook body: the same
+//                                             check for each commit the push
+//                                             adds, read from git's stdin
 //   node scripts/ratchet.mjs docs [--check]  regenerate (or, with --check,
 //                                             only verify) ARCHITECTURE.md's
 //                                             Known-debt block from row (a)'s
@@ -1923,9 +1927,23 @@ function cmdVerifyAcceptsRange(root, rangeArg) {
     console.error('usage: ratchet.mjs verify-accepts --range <A>..<B>');
     process.exit(1);
   }
-  const commitsOut = git(root, ['rev-list', '--reverse', rangeArg]);
+  auditCommits(root, `--range ${rangeArg}`, [rangeArg]);
+}
+
+// verify-accepts --pushed, the pre-push hook's form: audits each pushed commit no remote-tracking ref has yet.
+function cmdVerifyAcceptsPushed(root, input) {
+  const shas = input
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/)[1])
+    .filter((sha) => sha && !/^0+$/.test(sha));
+  if (shas.length) auditCommits(root, '--pushed', [...shas, '--not', '--remotes']);
+}
+
+function auditCommits(root, label, revs) {
+  const name = `verify-accepts ${label}`;
+  const commitsOut = git(root, ['rev-list', '--reverse', ...revs]);
   if (commitsOut === null) {
-    console.error(`verify-accepts --range: could not resolve range '${rangeArg}'`);
+    console.error(`${name}: could not resolve '${revs.join(' ')}'`);
     process.exit(1);
   }
   const commits = commitsOut.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -1947,11 +1965,11 @@ function cmdVerifyAcceptsRange(root, rangeArg) {
   }
 
   if (problems.length) {
-    console.error(`verify-accepts --range ${rangeArg}: acceptance audit failed:`);
+    console.error(`${name}: acceptance audit failed:`);
     for (const p of problems) console.error(`  ${p}`);
     process.exit(1);
   }
-  console.log(`verify-accepts --range ${rangeArg}: OK — every baseline raise after policy adoption is covered by a trailer.`);
+  console.log(`${name}: OK — every baseline raise after policy adoption is covered by a trailer.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1964,6 +1982,7 @@ function main(argv) {
   const only = [];
   let root = process.cwd();
   let range;
+  let pushed = false;
   let checkOnly = false;
   let from;
   let tighten = false;
@@ -1977,6 +1996,7 @@ function main(argv) {
       }
       only.push(args[++i]);
     } else if (args[i] === '--range') range = args[++i];
+    else if (args[i] === '--pushed') pushed = true;
     else if (args[i] === '--check') checkOnly = true;
     else if (args[i] === '--from') from = args[++i];
     else if (args[i] === '--tighten') tighten = true;
@@ -2000,6 +2020,7 @@ function main(argv) {
   else if (cmd === 'accept') cmdAccept(root, positional[1], positional.slice(2).join(' '), only);
   else if (cmd === 'verify-accepts') {
     if (range) cmdVerifyAcceptsRange(root, range);
+    else if (pushed) cmdVerifyAcceptsPushed(root, fs.readFileSync(0, 'utf8'));
     else cmdVerifyAccepts(root, positional[1]);
   } else if (cmd === 'docs') cmdDocs(root, { check: checkOnly });
   else if (cmd === 'slices') cmdSlices(root, { from, tighten, accept });

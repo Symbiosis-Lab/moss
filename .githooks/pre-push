@@ -8,12 +8,16 @@
 # these hooks also install for a plain `pnpm install` in contexts that don't
 # have them wired the same way — never block a push over a missing tool. The
 # ratchet reads crate dependencies through `cargo metadata`; CI runs it with both.
-if ! command -v node >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
-  exit 0
-fi
+command -v node >/dev/null 2>&1 || exit 0
 
 # git hands the pushed refs on stdin; read them before anything else can.
 pushed_refs=$(cat)
+
+# Each commit the push adds carries a trailer for each baseline raise. A rebase
+# or cherry-pick skips the commit-msg hook, so it is checked again here.
+printf '%s\n' "$pushed_refs" | node scripts/ratchet.mjs verify-accepts --pushed || exit 1
+
+command -v cargo >/dev/null 2>&1 || exit 0
 
 node scripts/ratchet.mjs check || exit 1
 
