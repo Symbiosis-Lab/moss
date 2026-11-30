@@ -6,7 +6,7 @@
 //! Each test names its counterpart on the old route. The dry run and
 //! `NeedsSetup` hold on both routes; their tests live beside that code.
 
-use super::{push_site_inner, PushContext};
+use super::{push_without_rebuild, PushContext};
 use crate::build::manifest::{HashBucket, PendingManifest, SealedManifest};
 use crate::types::content::SiteHashes;
 use crate::build::served_path::ServedPath;
@@ -46,11 +46,13 @@ pub(crate) struct Seta {
     pub already_live: bool,
     /// The `cf-ray` every answer carries.
     pub ray: Option<&'static str>,
+    /// The address every answer to an open names, as hosting serves the site.
+    pub url: Option<&'static str>,
 }
 
 impl Default for Seta {
     fn default() -> Self {
-        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None }
+        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None }
     }
 }
 
@@ -129,7 +131,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
     let mut state = state.lock().unwrap();
     let state = &mut *state;
     // A deploy completes once nothing is needed; opening it again finds it live.
-    let answer_for = |state: &mut Pending| {
+    let answer_for_state = |state: &mut Pending| {
         if state.deploy == state.live {
             return serde_json::json!({ "deploy": state.deploy, "state": "live", "needed": [], "live_generation": state.live });
         }
@@ -145,6 +147,13 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
         let needed: Vec<_> = state.needed.iter().map(|(p, (e, s))| serde_json::json!({ "entry": e, "path": p, "size": s })).collect();
         serde_json::json!({ "deploy": state.deploy, "state": "open", "needed": needed,
             "limits": { "request_bytes": seta.request_bytes, "chunk_bytes": 50 << 20, "concurrency_hint": 6 }, "live_generation": null })
+    };
+    let answer_for = |state: &mut Pending| {
+        let mut answer = answer_for_state(state);
+        if let Some(url) = seta.url {
+            answer["url"] = url.into();
+        }
+        answer
     };
     let (send_path, commit_path) = (format!("deploys/{}/files", state.deploy), format!("deploys/{}/commit", state.deploy));
     match req.method.as_str() {
@@ -269,7 +278,7 @@ async fn publish(dir: &std::path::Path, sealed: &SealedManifest, url: &str) -> (
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
     let events_lock = Arc::new(tokio::sync::Mutex::new(()));
     let cx = PushContext { folder_path: dir, identity: &identity, site_id: SITE, sink: &sink, ports: &ports, events_lock: &events_lock };
-    let result = push_site_inner(sealed, &cx).await.map_err(|e| e.to_string());
+    let result = push_without_rebuild(sealed, &cx).await.map_err(|e| e.to_string());
     match prev {
         Some(u) => std::env::set_var("MOSS_SETA_URL", u),
         None => std::env::remove_var("MOSS_SETA_URL"),

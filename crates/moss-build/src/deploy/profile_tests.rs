@@ -115,7 +115,7 @@ async fn deploy_profile_refusal_records_once_without_error_text() {
         ports: &crate::deploy::one_shot::HeadlessDeployPorts, events_lock: &events_lock,
     };
     // The CLI scope and the inner publish must share a single append.
-    let result = record(folder, "seta", false, push::push_site_inner(&sealed, &cx)).await;
+    let result = record(folder, "seta", false, push::push_without_rebuild(&sealed, &cx)).await;
     assert!(result.unwrap_err().to_string().contains("private-note.md"));
     let rows = records(folder);
     assert_eq!(rows.len(), 1);

@@ -30,6 +30,7 @@ All notable changes to moss will be documented here.
 - A heading only screen readers announce, written inside a `:::{.visually-hidden}` div, is no longer listed as the page's one section in the contents bar, which lists the visible headings under it instead.
 - The warning about a site that keeps one language both as `index.fr.md` beside a page and in a `fr/` folder links to the page on sites in several languages at its current address.
 - A PDF embedded with a height (`![[report.pdf|Annual report|100%x100vh]]`) is drawn at that height. A height in `vh` was read as pixels, and a title written before the size made the size part of the title. A 3D model reads `Title|WxH` the same way.
+- A site on moss hosting names the address it is served at in its canonical and share links from the first publish after the hosting service moves it to another name, such as from mosspub.com to mosspub.page. That publish used to name the old address, and only the next one the new.
 
 ## [0.15.30] - 2026-11-27
 

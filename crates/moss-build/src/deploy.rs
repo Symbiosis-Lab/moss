@@ -221,6 +221,15 @@ pub(crate) fn hosted_address(
     None
 }
 
+/// The address a build of `folder` would use now, when a manifest `built` for
+/// another address (`None`: built before manifests recorded one) bakes the
+/// wrong one into every page. A local address never counts: there is nothing
+/// better to bake. A failed resolve is the caller's to judge.
+pub fn moved_site_url(built: Option<&str>, folder: &str) -> Result<Option<crate::build::site_url::SiteUrl>, String> {
+    let now = crate::build::site_url::resolve_for_project(folder, None)?;
+    Ok((now.is_deployed() && built != Some(now.as_str())).then_some(now))
+}
+
 #[cfg(test)]
 mod hosting_address_tests {
     fn folder(site: &str) -> tempfile::TempDir {
@@ -238,6 +247,22 @@ mod hosting_address_tests {
         for ok in ["url = \"https://example.org/\"\n", "domain = \"example.org\"\n", ""] {
             let dir = folder(ok);
             assert!(super::hosting_serves_this_address(dir.path().to_str().unwrap()).is_ok(), "{ok}");
+        }
+    }
+
+    #[test]
+    fn a_build_moved_only_when_its_address_differs_from_a_deployed_one() {
+        let dir = folder("url = \"https://blog.example.org/\"\n");
+        let moved = |built| super::moved_site_url(built, dir.path().to_str().unwrap()).unwrap().map(|url| url.as_str().to_string());
+        let now = Some("https://blog.example.org".to_string());
+        assert_eq!(moved(Some("https://blog.example.org")), None);
+        assert_eq!(moved(None), now, "a manifest that recorded no address rebuilds once");
+        assert_eq!(moved(Some("http://localhost")), now);
+        assert_eq!(moved(Some("https://old.example.com")), now);
+
+        let local = folder("");
+        for built in [None, Some("https://blog.example.org")] {
+            assert_eq!(super::moved_site_url(built, local.path().to_str().unwrap()).unwrap(), None, "never rebuild toward localhost");
         }
     }
 }

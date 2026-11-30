@@ -592,7 +592,7 @@ async fn collision_push(plugin: bool) {
             folder: folder.path(), sealed: Some(&sealed), managers: &managers, sink: &sink, ports: &ports,
         }).await.unwrap_err()
     } else {
-        push::push_site_inner(&sealed, &push::PushContext {
+        push::push_without_rebuild(&sealed, &push::PushContext {
             folder_path: folder.path(), identity: &identity, site_id: "collision-test",
             sink: &sink, ports: &ports, events_lock: &events_lock,
         }).await.unwrap_err().to_string()

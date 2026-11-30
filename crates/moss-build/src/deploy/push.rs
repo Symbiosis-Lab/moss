@@ -46,61 +46,114 @@ pub struct PushContext<'a> {
     pub events_lock: &'a std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
+/// What one push of one sealed manifest came to. `AddressMoved`: hosting's
+/// open named an address other than the one the manifest's pages were built
+/// with. It is stored, nothing was uploaded, and the site must be built again.
+enum Pushed {
+    Done(PushResult),
+    AddressMoved,
+}
+
 /// Map a push outcome to a stable, greppable status label for the
 /// `=== DEPLOY END … status=… ===` boundary marker written to the log.
 ///
 /// Not [`PushResult::landed`] with two names for `false`: this labels the
-/// `Err` arm too, and the three labels are what a log reader greps for —
+/// `Err` arm too, and the labels are what a log reader greps for —
 /// `needs_setup` and `failed` are the same answer to "did bytes land" and
 /// completely different things to find in a log. Its exhaustive match is what
 /// makes a new variant pick a label instead of inheriting one.
-fn deploy_status_label(result: &Result<PushResult, crate::deploy::PublishError>) -> &'static str {
+fn deploy_status_label(result: &Result<Pushed, crate::deploy::PublishError>) -> &'static str {
     match result {
-        Ok(PushResult::Success { .. }) => "success",
-        Ok(PushResult::NeedsSetup) => "needs_setup",
+        Ok(Pushed::Done(PushResult::Success { .. })) => "success",
+        Ok(Pushed::Done(PushResult::NeedsSetup)) => "needs_setup",
+        Ok(Pushed::AddressMoved) => "address_moved",
         Err(_) => "failed",
     }
 }
 
-/// Type-gated entry point for deploy work, and the one all internal callers
-/// (CLI, tests, plugins, future parallel deploy paths) should use. The
-/// `&SealedManifest` parameter is the deploy contract: the signature makes it
-/// impossible to call deploy before all artifacts are registered. The `push_site` Tauri command
-/// resolves the manifest from `AppState` and forwards here.
+/// Type-gated entry point for deploy work, and the one all callers (the app,
+/// the CLI, tests, plugins) use. The `SealedManifest` parameter is the deploy
+/// contract: the signature makes it impossible to call deploy before all
+/// artifacts are registered.
 ///
-/// Brackets the deploy with `=== DEPLOY START/END … status=… ===` boundary
-/// markers so the (now much smaller) failure span is grep-locatable by
-/// `DEPLOY END … status=failed`; `deploy_id` correlates the two lines. A
-/// `NeedsSetup` short-circuits earlier in `push_site_command_body`, so reaching
-/// here is always a genuine deploy attempt.
+/// `rebuild` builds and seals the site again. It is called at most once, when
+/// hosting's answer to the open names an address the manifest was not built
+/// with: every page's canonical and share links name the address, so the
+/// publish stores the new one and ships a build that names it. Returns the
+/// manifest that was published.
+///
+/// Brackets each push with `=== DEPLOY START/END … status=… ===` boundary
+/// markers so the failure span is grep-locatable by deploy id.
 ///
 /// The folder's last publish to this site goes as the base, so the server
 /// refuses a copy behind the live site, as it does for the CLI.
-pub async fn push_site_inner(sealed: &SealedManifest, cx: &PushContext<'_>) -> Result<PushResult, crate::deploy::PublishError> {
+pub async fn push_site_inner<F, Fut>(
+    sealed: SealedManifest,
+    cx: &PushContext<'_>,
+    rebuild: F,
+) -> Result<(PushResult, SealedManifest), crate::deploy::PublishError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<SealedManifest, crate::deploy::PublishError>>,
+{
     let base = crate::deploy::publish_record_for(cx.folder_path, cx.site_id);
-    push_site_accepting(sealed, cx, false, base.as_ref()).await
+    push_site_accepting(sealed, cx, false, base.as_ref(), rebuild).await
+}
+
+/// [`push_site_inner`] for a test that never expects a rebuild: a moved
+/// address fails it.
+#[cfg(test)]
+pub(crate) async fn push_without_rebuild(sealed: &SealedManifest, cx: &PushContext<'_>) -> Result<PushResult, crate::deploy::PublishError> {
+    let rebuild = || async { Err(crate::deploy::PublishError::Other("this test does not rebuild".to_string())) };
+    push_site_inner(sealed.clone(), cx, rebuild).await.map(|(result, _)| result)
 }
 
 /// [`push_site_inner`], publishing even a removal of most of the site when
 /// `accept_removals` (`--accept-removals`) says so, and refused by the server
 /// when another copy published after `base`.
-async fn push_site_accepting(
+async fn push_site_accepting<F, Fut>(
+    mut sealed: SealedManifest,
+    cx: &PushContext<'_>,
+    accept_removals: bool,
+    base: Option<&PublishedSnapshot>,
+    rebuild: F,
+) -> Result<(PushResult, SealedManifest), crate::deploy::PublishError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<SealedManifest, crate::deploy::PublishError>>,
+{
+    let mut rebuild = Some(rebuild);
+    let result = super::profile::record(cx.folder_path, "seta", false, async {
+        loop {
+            match push_once(&sealed, cx, accept_removals, base).await? {
+                Pushed::Done(result) => return Ok(result),
+                Pushed::AddressMoved => match rebuild.take() {
+                    Some(rebuild) => sealed = rebuild().await?,
+                    None => return Err(crate::deploy::PublishError::Other(
+                        "The hosting service moved this site to another address during the publish. Publish again.".to_string(),
+                    )),
+                },
+            }
+        }
+    })
+    .await?;
+    Ok((result, sealed))
+}
+
+async fn push_once(
     sealed: &SealedManifest,
     cx: &PushContext<'_>,
     accept_removals: bool,
     base: Option<&PublishedSnapshot>,
-) -> Result<PushResult, crate::deploy::PublishError> {
-    super::profile::record(cx.folder_path, "seta", false, async {
+) -> Result<Pushed, crate::deploy::PublishError> {
     super::refuse_before_upload(cx.folder_path, sealed)?;
     let full = uuid::Uuid::new_v4().simple().to_string();
     let deploy_id = full.get(..8).unwrap_or(&full);
     let site_id = cx.site_id;
     log::info!("=== DEPLOY START {deploy_id} site={site_id} ===");
-    // Bound the deploy body by STALLING, not by total duration: the 900s
-    // DEPLOY_TIMEOUT this replaces killed publishes that were transferring
-    // perfectly well (57.66 MB over 50 KB/s needs ~1142s — I1, see
-    // deploy/activity.rs). Cancelling is unchanged: the future is dropped,
-    // in-flight requests cancel, locks release, the UI gets a retryable error.
+    // Bounded by stalling, not by total duration: a slow upload that keeps
+    // moving is a working publish (see deploy/activity.rs). A cancel drops the
+    // future, in-flight requests cancel and locks release.
     let result = crate::infra::liveness::bounded_by_stall(
         push_site_inner_impl(sealed, cx, accept_removals, base),
         crate::infra::liveness::STALL_TIMEOUT,
@@ -112,7 +165,6 @@ async fn push_site_accepting(
         deploy_status_label(&result)
     );
     result
-    }).await
 }
 
 /// The bytes are live, so nothing uploads, but a landing's local half can still
@@ -159,7 +211,7 @@ async fn push_site_inner_impl(
     cx: &PushContext<'_>,
     accept_removals: bool,
     base: Option<&PublishedSnapshot>,
-) -> Result<PushResult, crate::deploy::PublishError> {
+) -> Result<Pushed, crate::deploy::PublishError> {
     let PushContext { folder_path, identity, site_id, sink, ports, events_lock } = *cx;
     let folder_path_str = folder_path.to_string_lossy().to_string();
 
@@ -211,10 +263,16 @@ async fn push_site_inner_impl(
     }
     let opened = opened.map_err(super::profile::profiled_refusal)?;
     crate::identity::verify_email::refresh_recorded_email(folder_path, identity, opened.account.as_deref());
+    // Before either arm: a generation already live was built with the
+    // address it names too.
+    if address_moved(&folder_path_str, &environment, &site_id, opened.url.as_deref(), sealed) {
+        log::info!("deploy: hosting serves the site at another address now; building again before uploading");
+        return Ok(Pushed::AddressMoved);
+    }
     // Live with no commit counts: the server was already serving this deploy.
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy: generation {} already live on server, skipping deploy", opened.deploy);
-        return Ok(settle_already_live(sealed, cx, environment, opened.live_generation.as_deref()).await);
+        return Ok(Pushed::Done(settle_already_live(sealed, cx, environment, opened.live_generation.as_deref()).await));
     }
     let total = opened.needed.len() as u32;
 
@@ -386,11 +444,37 @@ async fn push_site_inner_impl(
     // actually publishes under, not the mosspub subdomain.
     let url = view_site_url(&folder_path_str, &site_id, environment);
 
-    Ok(PushResult::Success {
+    Ok(Pushed::Done(PushResult::Success {
         url,
         files_uploaded: total,
         files_removed: commit_result.files_removed.unwrap_or(0),
-    })
+    }))
+}
+
+/// Stores the address hosting `answered` the open with, when it is this
+/// site's and not the stored one, and says whether `sealed` was built with
+/// another address than a build would use now. The build reads the stored
+/// address, so the publish that first hears of a move would otherwise ship
+/// the old one in every page.
+fn address_moved(
+    folder: &str,
+    env: &crate::config::environment::HostingEnvironment,
+    site_id: &str,
+    answered: Option<&str>,
+    sealed: &SealedManifest,
+) -> bool {
+    let Some(hosted) = answered.and_then(|answered| crate::deploy::hosted_address(env, site_id, answered)) else {
+        return false;
+    };
+    let stored = crate::build::site_config::get_domain_config(folder).ok().and_then(|config| config.site_url);
+    if stored.as_deref() == Some(hosted.as_str()) {
+        return false;
+    }
+    if let Err(e) = crate::vault::deployment_state::set_site_url(folder, Some(hosted)) {
+        log::warn!(target: "deploy", "could not store the address hosting serves the site at: {e}");
+        return false;
+    }
+    crate::deploy::moved_site_url(sealed.site_url(), folder).is_ok_and(|moved| moved.is_some())
 }
 
 
@@ -480,15 +564,15 @@ pub async fn run_hosted_deploy(
     sink.stage(progress::DeployStage::Preparing, 0, 0, "Building the site...");
 
     let root = crate::vault::paths::VaultRoot::resolve(folder);
-    let host = host_ports(&folder_str);
-    let taken = super::one_shot::build_and_seal(&root, host, plugins, overrides.accept_removals).await?;
-
-    // Only after the build: the verdict this reads is the build's own, and
-    // asking before it would refuse on the previous run's answer or on none.
-    overrides.accept(folder, taken.as_ref());
-    crate::deploy::refuse_publish(&folder_str)?;
-
-    let sealed = super::one_shot::require_sealed(taken)?;
+    let build = || async {
+        let taken = super::one_shot::build_and_seal(&root, host_ports(&folder_str), plugins, overrides.accept_removals).await?;
+        // Only after the build: the verdict this reads is the build's own, and
+        // asking before it would refuse on the previous run's answer or on none.
+        overrides.accept(folder, taken.as_ref());
+        crate::deploy::refuse_publish(&folder_str)?;
+        Ok::<_, crate::deploy::PublishError>(super::one_shot::require_sealed(taken)?)
+    };
+    let sealed = build().await?;
 
     let ports = super::one_shot::HeadlessDeployPorts;
     let events_lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
@@ -500,7 +584,7 @@ pub async fn run_hosted_deploy(
         ports: &ports,
         events_lock: &events_lock,
     };
-    push_site_accepting(&sealed, &cx, overrides.accept_removals, base.as_ref()).await
+    push_site_accepting(sealed, &cx, overrides.accept_removals, base.as_ref(), build).await.map(|(result, _)| result)
     }).await
 }
 
@@ -530,7 +614,7 @@ mod tests {
             let folder = std::path::PathBuf::new();
             let site_id = String::new();
             let cx = PushContext { folder_path: &folder, identity: &identity, site_id: &site_id, sink: &sink, ports: &*ports, events_lock: &events_lock };
-            let _ = push_site_inner(&sealed, &cx).await;
+            let _ = push_without_rebuild(&sealed, &cx).await;
         });
     }
 
@@ -574,14 +658,15 @@ mod tests {
 
     #[test]
     fn deploy_status_label_maps_outcomes() {
-        let ok = Ok(PushResult::Success {
+        let ok = Ok(Pushed::Done(PushResult::Success {
             url: "https://x.mosspub.com".to_string(),
             files_uploaded: 1,
             files_removed: 0,
-        });
+        }));
         assert_eq!(deploy_status_label(&ok), "success");
-        assert_eq!(deploy_status_label(&Ok(PushResult::NeedsSetup)), "needs_setup");
-        let err: Result<PushResult, crate::deploy::PublishError> = Err("boom".to_string().into());
+        assert_eq!(deploy_status_label(&Ok(Pushed::Done(PushResult::NeedsSetup))), "needs_setup");
+        assert_eq!(deploy_status_label(&Ok(Pushed::AddressMoved)), "address_moved");
+        let err: Result<Pushed, crate::deploy::PublishError> = Err("boom".to_string().into());
         assert_eq!(deploy_status_label(&err), "failed");
     }
 
@@ -676,7 +761,7 @@ mod tests {
             folder_path: dir.path(), identity: &identity, site_id: "pending-test",
             sink: &sink, ports: &spy, events_lock: &events_lock,
         };
-        let result = push_site_inner(&sealed, &cx).await;
+        let result = push_without_rebuild(&sealed, &cx).await;
         match previous_url {
             Some(url) => std::env::set_var("MOSS_SETA_URL", url),
             None => std::env::remove_var("MOSS_SETA_URL"),
@@ -766,7 +851,7 @@ mod tests {
         let spy = SpyPorts::default();
         let events_lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
         let cx = PushContext { folder_path: vault, identity: &identity, site_id: "site-1", sink: &sink, ports: &spy, events_lock: &events_lock };
-        let result = push_site_inner(sealed, &cx).await;
+        let result = push_without_rebuild(sealed, &cx).await;
         match prev_url {
             Some(u) => std::env::set_var("MOSS_SETA_URL", u),
             None => std::env::remove_var("MOSS_SETA_URL"),
@@ -863,7 +948,7 @@ mod tests {
             events_lock: &events_lock,
         };
 
-        let result = push_site_inner(&sealed, &cx).await;
+        let result = push_without_rebuild(&sealed, &cx).await;
 
         match prev_url {
             Some(u) => std::env::set_var("MOSS_SETA_URL", u),
@@ -953,7 +1038,7 @@ mod tests {
             events_lock: &events_lock,
         };
 
-        let result = push_site_inner(&sealed, &cx).await;
+        let result = push_without_rebuild(&sealed, &cx).await;
 
         match prev_url {
             Some(u) => std::env::set_var("MOSS_SETA_URL", u),
@@ -997,7 +1082,7 @@ mod tests {
             folder_path: dir.path(), identity: &identity, site_id: "members-floor-test",
             sink: &sink, ports: &spy, events_lock: &events_lock,
         };
-        let result = push_site_inner(&sealed, &cx).await;
+        let result = push_without_rebuild(&sealed, &cx).await;
         match prev_url {
             Some(u) => std::env::set_var("MOSS_SETA_URL", u),
             None => std::env::remove_var("MOSS_SETA_URL"),
@@ -1333,7 +1418,7 @@ mod tests {
             ports: &spy,
             events_lock: &events_lock,
         };
-        let result = with_seta_url(seta.addr, push_site_inner(&sealed, &cx)).await;
+        let result = with_seta_url(seta.addr, push_without_rebuild(&sealed, &cx)).await;
 
         let err = result.expect_err("a copy behind the live site must not publish");
         assert_eq!(err, crate::deploy::PublishError::StaleCopy { deployed_at: 1790258580 });
@@ -1454,7 +1539,7 @@ mod tests {
             ports: &spy,
             events_lock: &events_lock,
         };
-        let result = with_seta_url(addr, push_site_inner(&sealed, &cx)).await;
+        let result = with_seta_url(addr, push_without_rebuild(&sealed, &cx)).await;
         assert!(matches!(result, Ok(PushResult::Success { files_uploaded: 1, .. })), "got: {result:?}");
         assert_profile_upload_count(dir.path());
     }
@@ -1490,7 +1575,7 @@ mod tests {
             ports: &spy,
             events_lock: &events_lock,
         };
-        let result = with_seta_url(addr, push_site_inner(&sealed, &cx)).await;
+        let result = with_seta_url(addr, push_without_rebuild(&sealed, &cx)).await;
         let Ok(PushResult::Success { url, .. }) = result else { panic!("got: {result:?}") };
         (dir, url)
     }
@@ -1513,6 +1598,52 @@ mod tests {
         let page = "https://her-blog.mosspub.com".to_string();
         assert_eq!(reported, page);
         assert_eq!(recorded_and_built_address(dir.path()), (Some(page.clone()), Some(page.clone()), page));
+    }
+
+    /// A folder that last published at `behind-test.mosspub.com`, published
+    /// to a hosting service that serves the site at `answered` now, with every
+    /// opened deploy `already_live` or not. Returns the result, the home page
+    /// the folder last built, and how many deploys the publish opened.
+    async fn publish_after_hosting_answers(answered: &'static str, already_live: bool) -> (Result<PushResult, String>, String, usize) {
+        let folder = folder_that_last_published(false);
+        std::fs::write(
+            folder.path().join(".moss/state.toml"),
+            "[deployment]\nsite_id = \"behind-test\"\nsite_url = \"https://behind-test.mosspub.com\"\n",
+        )
+        .unwrap();
+        let seta = Seta { url: Some(answered), committed: serde_json::json!({ "url": answered }), already_live, ..Seta::default() };
+        let seta = DeployStandIn::serve(seta, Box::new(|_, _| None)).await;
+        let result = with_seta_url(seta.addr, cli_deploy(folder.path(), false)).await;
+        let home = std::fs::read_to_string(MossPaths::new(folder.path()).current_ptr().join("index.html")).unwrap();
+        let opens = seta.requests().iter().filter(|r| super::deploy_resource_tests::is_open(r)).count();
+        (result, home, opens)
+    }
+
+    /// Hosting moved its sites to another of its names after this folder last
+    /// published. The first publish since then names the new address in its
+    /// pages, whether the open finds the deploy new or already live. Ablated
+    /// by deleting the `address_moved` check in `push_site_inner_impl`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_first_publish_after_hosting_moves_the_site_links_its_new_address() {
+        let _env = crate::PinnedEnvironment::pin(HostingEnvironment::Production);
+        let moved = "https://behind-test.mosspub.page";
+        for already_live in [false, true] {
+            let (result, home, opens) = publish_after_hosting_answers(moved, already_live).await;
+            assert!(matches!(result, Ok(PushResult::Success { .. })), "already_live {already_live}: {result:?}");
+            assert!(home.contains(&format!("<link rel=\"canonical\" href=\"{moved}/")), "already_live {already_live}: {home}");
+            assert!(home.contains(&format!("property=\"og:url\" content=\"{moved}")), "already_live {already_live}: {home}");
+            assert!(!home.contains("behind-test.mosspub.com"), "already_live {already_live}: {home}");
+            assert_eq!(opens, 2, "already_live {already_live}");
+        }
+    }
+
+    /// An answer naming the stored address builds nothing again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_publish_answered_with_the_stored_address_opens_once() {
+        let _env = crate::PinnedEnvironment::pin(HostingEnvironment::Production);
+        let (result, _, opens) = publish_after_hosting_answers("https://behind-test.mosspub.com", false).await;
+        assert!(matches!(result, Ok(PushResult::Success { .. })), "{result:?}");
+        assert_eq!(opens, 1);
     }
 
     /// The answer is another machine's word. One that is not this site's
