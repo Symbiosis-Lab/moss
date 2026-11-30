@@ -633,7 +633,7 @@ impl SetaError {
         let status = response.status().as_u16();
         // Logged below, and the log is what "Send logs" uploads: an auth session
         // id in the path is a bearer for its status route, so it is not written.
-        let url = super::redact::session_id(response.url().as_str());
+        let url = super::redact::url_for_log(response.url().as_str());
         let cf_mitigated = response
             .headers()
             .get("cf-mitigated")

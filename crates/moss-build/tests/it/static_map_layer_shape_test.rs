@@ -5,7 +5,7 @@ use crate::site;
 use site::Site;
 use std::fs;
 
-const PLATE: &str = "tests/fixtures/snapshot-sites/map-layers-plate-site/input/maps/atlas-1930";
+const PLATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/snapshot-sites/map-layers-plate-site/input/maps/atlas-1930");
 const PLACES: &str = "\n[terms.places]\ntype = \"place\"\nfields = [\"location\"]\ntitle = \"Places\"\n";
 const LAYER: &str = "\n[map.layers.atlas-1930]\nkind = \"historical\"\nsource = \"maps/atlas-1930\"\nmax_zoom = 15\nbudget = \"2 MB\"\n";
 
