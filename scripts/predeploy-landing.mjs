@@ -6,7 +6,8 @@
 //      nobody else has seen and that the next deploy from develop silently
 //      reverts.
 //   2. The download button works for a person (check-landing-download.mjs),
-//      not merely an href that looks right.
+//      not merely an href that looks right, and the docs front leads with the
+//      visitor's own system without moving anything (check-docs-download.mjs).
 //   3. The sign-up's copies of moss's subscribe script and state stylesheet
 //      match their source (build-backend-scripts.mjs --check), and every state
 //      of the form looks right (check-landing-subscription.mjs).
@@ -40,6 +41,7 @@ const run = (script, ...args) => spawnSync(process.execPath, [fileURLToPath(new 
 if (!run('build-site-try-it.mjs')) fail('the try-it block did not build; do not deploy.');
 if (!run('build-backend-scripts.mjs', '--check')) fail('site/home/subscribe.js or subscribe-form.css is stale; run node scripts/build-backend-scripts.mjs and commit.');
 if (!run('check-landing-download.mjs', ...process.argv.slice(2))) fail('the download check failed; do not deploy.');
+if (!run('check-docs-download.mjs', ...process.argv.slice(2))) fail('the docs front\'s download buttons failed their check; do not deploy.');
 if (!run('check-landing-subscription.mjs', ...process.argv.slice(2))) fail('the sign-up check failed; do not deploy.');
 if (!run('check-landing-logo.mjs', ...process.argv.slice(2))) fail('the mark at the top of a page does not stand out from its ground in some theme; do not deploy.');
-console.log('predeploy-landing: ok — merged to develop, copies of moss current, download button, sign-up states and the mark in both themes verified.');
+console.log('predeploy-landing: ok — merged to develop, copies of moss current, download buttons, sign-up states and the mark in both themes verified.');

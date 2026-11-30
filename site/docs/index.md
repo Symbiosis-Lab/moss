@@ -9,10 +9,12 @@ children: false
 
 ::::buttons
 [Download for macOS](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg)
+[Download for Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
+[Download for Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
 [[Build with an AI agent|Try it with your AI agent →]]
 ::::
 
-Also for [Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe). If Windows says it protected your PC, click **More info**, then **Run anyway**.
+The Linux download is a .deb for Ubuntu 22.04 or newer. If Windows says it protected your PC, click **More info**, then **Run anyway**.
 
 :::grid 4
 ### 1 Open a folder
@@ -29,7 +31,7 @@ Make a folder and [[How moss works|open it in moss]]. Writing in Obsidian? Open 
 
 ### 3 Publish
 
-[[Hosting|Press Publish]]. Verify your email and pick a name: `name.mosspub.com` is free during the beta, and [[Address|your own domain]] can follow.
+[[Hosting|Press Publish]]. Verify your email and pick a name: name.mosspub.page is free during the beta, and [[Address|your own domain]] can follow.
 
 +++
 

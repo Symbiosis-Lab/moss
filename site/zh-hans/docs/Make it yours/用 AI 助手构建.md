@@ -27,6 +27,8 @@ the guide. Ask me for the site name and email if needed,
 and let me complete verification before publishing.
 ```
 
+在 Linux 上，请先安装 [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)（Ubuntu 22.04 或更新），它会带上 `moss` 命令。
+
 最后你得到一个可以自己继续编辑的 Markdown 页面文件夹，和一个可以看的网站。以后想再看，在文件夹里运行 `moss build . --serve`，打开它打印出的地址；Ctrl-C 停止。
 
 [下载青苔](/zh-hans/#downloads)

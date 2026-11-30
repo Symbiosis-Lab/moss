@@ -19,7 +19,7 @@ Press **Publish**, the green button at the bottom right of the moss window, and 
 
 ## With moss
 
-The first time you publish, moss asks for your email and sends you a sign-in link. Open it, then pick a name, and your site is at name.mosspub.com, free during the beta. After that, Publish just publishes. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**. To use your own domain instead, see [[Address]].
+The first time you publish, moss asks for your email and sends you a sign-in link. Open it, then pick a name, and your site is at name.mosspub.page, free during the beta. After that, Publish just publishes. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**. To use your own domain instead, see [[Address]].
 
 ## Other providers
 

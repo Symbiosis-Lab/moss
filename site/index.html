@@ -385,10 +385,8 @@
   .moss-btn { min-height: 44px; }
   #downloads .download-choice { display: grid; justify-items: center; gap: 7px; min-width: 136px; }
   #downloads .availability { font-size: 11px; opacity: .68; }
-  #downloads button:disabled { opacity: 1; color: rgba(255,255,255,.68); border-color: rgba(255,255,255,.48); cursor: not-allowed; }
-  #downloads button:disabled img { filter: invert(1); opacity: .72; }
-  #downloads a[data-availability] { background: transparent; color: #fff; border-color: #a4a8a2; }
-  #downloads a[data-availability] img { filter: invert(1); }
+  #downloads a[data-role="secondary"] { background: transparent; color: #fff; border-color: #a4a8a2; }
+  #downloads a[data-role="secondary"] img { filter: invert(1); }
   #loop { width: 100vw; height: 100dvh; object-fit: cover; }
   #closing-film { overflow: hidden; }
   #downloads svg, #downloads img { width: 19px; height: 19px; margin-right: 8px; }
@@ -596,8 +594,8 @@
     <div id="install">
       <div id="downloads" aria-label="Download moss">
         <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="Download moss for macOS (universal DMG)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 or later</small></div>
-        <div class="download-choice"><button class="moss-btn" data-role="secondary" data-platform="windows" type="button" title="Windows desktop app coming soon; install the command line below" aria-label="Windows desktop app coming soon; install the command line below" disabled>Windows</button><small class="availability">Command line below</small></div>
-        <div class="download-choice"><button class="moss-btn" data-role="secondary" data-platform="linux" type="button" title="Linux desktop app coming soon; install the command line below" aria-label="Linux desktop app coming soon; install the command line below" disabled>Linux</button><small class="availability">Command line below</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="windows" data-track="download-windows" title="Download moss for Windows (installer)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe" target="_blank" rel="noopener">Windows</a><small class="availability">64-bit installer</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="linux" data-track="download-linux" title="Download moss for Linux (.deb)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb" target="_blank" rel="noopener">Linux</a><small class="availability">Ubuntu 22.04 or later</small></div>
       </div>
       <div id="commands" aria-label="Install from your terminal">
         <div class="command"><code>npm install -g @symbiosis-lab/moss</code><button type="button" data-copy="npm install -g @symbiosis-lab/moss" aria-label="Copy npm install command">Copy</button></div>

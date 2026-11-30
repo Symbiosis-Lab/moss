@@ -9,7 +9,7 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Configuration]]"]
 ---
 
-Everything the moss app does, `moss` does in a terminal, and an agent or a script can run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
+Everything the moss app does, `moss` does in a terminal, and an agent or a script can run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
 
 ## Commands
 

@@ -74,3 +74,17 @@ if (sceneLinks.length > 0) {
       console.error('Could not load the moss demo frame', error);
     });
 }
+
+// Docs front page: the visitor's own system's download moves to the front and becomes the
+// primary button. Phones, an unknown system and readers without JavaScript keep the page's order.
+(() => {
+  if (/iphone|ipad|android/i.test(navigator.userAgent)) return;
+  const platform = navigator.userAgentData?.platform || navigator.platform || '';
+  const file = /win/i.test(platform) ? 'moss-windows-setup.exe' : /linux/i.test(platform) ? 'moss-linux.deb' : null;
+  const mine = file && document.querySelector(`article .moss-buttons a[href$="/releases/latest/download/${file}"]`);
+  const primary = mine?.parentElement.querySelector('[data-role="primary"]');
+  if (!primary || primary === mine) return;
+  primary.dataset.role = 'secondary';
+  mine.dataset.role = 'primary';
+  primary.before(mine);
+})();

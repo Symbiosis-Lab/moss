@@ -9,7 +9,7 @@ builds_on:
   - "[[Hosting]]"
 ---
 
-Every site published with moss has an address at name.mosspub.com. When you'd like your own, such as yourname.com, find it, buy it and connect it without leaving moss.
+Every site published with moss has an address at name.mosspub.page. When you'd like your own, such as yourname.com, find it, buy it and connect it without leaving moss.
 
 ![[custom domain.mp4|loop]]
 
@@ -19,7 +19,7 @@ In your site's Deployment settings, click the **Domain** box and type the name y
 
 You need a moss hosting plan and a verified email to buy. Enter your contact details, which the domain registry requires; moss turns on privacy so they aren't published. Add a card, which is kept for renewals, and buy.
 
-moss then registers the domain, sets its records and gets its certificate, and shows each step as it finishes. It's usually ready in a few minutes. If it takes longer, moss keeps trying, even after your connection drops, and offers **Recheck** if a step doesn't finish. When it's live, your name.mosspub.com address keeps working and sends visitors to the new one.
+moss then registers the domain, sets its records and gets its certificate, and shows each step as it finishes. It's usually ready in a few minutes. If it takes longer, moss keeps trying, even after your connection drops, and offers **Recheck** if a step doesn't finish. When it's live, your name.mosspub.page address keeps working and sends visitors to the new one.
 
 ## A domain you already own
 

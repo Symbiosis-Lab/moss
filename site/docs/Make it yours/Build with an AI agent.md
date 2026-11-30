@@ -26,6 +26,8 @@ the guide. Ask me for the site name and email if needed,
 and let me complete verification before publishing.
 ```
 
+On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) first (Ubuntu 22.04 or newer); it brings the `moss` command.
+
 You end up with a folder of Markdown pages you can keep editing yourself, and a site to look at. To see it again later, run `moss build . --serve` in the folder and open the address it prints; Ctrl-C stops it.
 
 [Download moss](/#downloads)

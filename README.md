@@ -61,7 +61,7 @@ moss build ~/blog/            # build once
 moss build ~/blog/ --serve    # build and serve a local preview; Ctrl-C stops it
 moss list ~/blog/             # inventory every page: kind, URL, title, lang
 moss env production ~/blog/  # choose where this folder publishes: mosspub.com
-moss deploy ~/blog/ --site-id=my-blog --email you@example.com   # signs the folder in, then publishes my-blog.mosspub.com
+moss deploy ~/blog/ --site-id=my-blog --email you@example.com   # signs the folder in, then publishes my-blog.mosspub.page
 moss deploy ~/blog/           # build and publish on every later run
 ```
 

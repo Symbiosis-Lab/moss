@@ -7,9 +7,33 @@
   --moss-border-light: #e5e1da;
   --moss-border-medium: #d1cdc4;
   --moss-font-body: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "PingFang TC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --moss-font-serif: "Iowan Old Style", Athelas, "Palatino Linotype", Palatino, "Book Antiqua", "Songti SC", "Songti TC", "Noto Serif CJK SC", serif;
+  --docs-serif: "Iowan Old Style", Athelas, "Palatino Linotype", Palatino, "Book Antiqua", "Songti SC", "Songti TC", "Noto Serif CJK SC", serif;
+  --moss-font-heading: var(--docs-serif);
+  --moss-font-heading-weight: 400;
   --moss-content-width: 72ch;
+  /* The bar runs the site's full width, like a book's running head, whatever the page's measure. */
+  --moss-nav-width: var(--moss-site-max-width);
+  /* The book's heavy rule: above tables, the steps, the contents and the page turn. */
+  --docs-rule: 2px solid var(--moss-color-text);
+  --docs-hairline: 1px solid var(--moss-border-light);
+  --docs-gutter: 3.5rem;
+  --docs-note-size: .9375rem;
+  --docs-small-size: .875rem;
+  --docs-label-size: .8125rem;
 }
+
+/* English pages read as a book: serif prose at 20px on a 31-em measure. The Chinese pages keep moss's sans until they are rewritten. */
+:root:lang(en) {
+  --moss-reading-size-base: 1.25rem;
+  --moss-read-leading: 1.6;
+  --moss-read-title: calc(var(--moss-reading-size) * 2.4);
+  --moss-read-h2: calc(var(--moss-reading-size) * 1.5);
+  --moss-read-h3: calc(var(--moss-reading-size) * 1.1);
+  --moss-content-width: calc(31 * var(--moss-reading-size));
+}
+:root:lang(en) main article { font-family: var(--docs-serif); }
+/* Mono runs large beside the serif's small x-height. */
+:root:lang(en) article :not(pre) > code { font-size: .8em; }
 
 @font-face {
   font-family: "Moss Long Cang";
@@ -30,7 +54,7 @@
 }
 
 body { background: var(--moss-color-bg); color: var(--moss-color-text); }
-h1, h2, h3, .article-title { font-family: var(--moss-font-serif); font-weight: 400; letter-spacing: -.01em; }
+h1, h2, h3 { font-family: var(--moss-font-heading); letter-spacing: -.01em; text-wrap: balance; }
 .nav-content { border-bottom: 1px solid var(--moss-border-light); }
 .site-name { font-weight: 600; letter-spacing: -.01em; }
 /* The page's theme, not the OS setting, picks the mark: a reader can choose a theme against their OS. */
@@ -38,10 +62,16 @@ h1, h2, h3, .article-title { font-family: var(--moss-font-serif); font-weight: 4
 html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Moss Long Cang", var(--moss-font-body); font-size: 1.08em; font-weight: 400; letter-spacing: .02em; }
 header { padding-bottom: var(--moss-space-lg); }
 article img[src$=".gif"] { max-width: min(600px, 100%); margin-inline: auto; }
-.moss-buttons + p { margin-top: .5rem; color: var(--moss-color-muted); font-size: .8rem; }
+.moss-buttons + p { margin-top: .5rem; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); }
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
+/* Docs pages close like the book: the mark, then one small centred line. The site-wide subscribe prompt stays on the other pages. */
+body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-hant/docs/"]) footer.container {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  & > p { order: 1; margin: 0; font-family: var(--moss-font-body); font-size: var(--docs-label-size); color: var(--moss-color-muted); }
+  & > .moss-subscribe { display: none; }
+}
 /* The old `vertical-align: text-bottom` sat the icon ~1.5px below the
    optical center of the adjacent footer text, and CSS `middle` (which
    aligns to the parent's baseline + half its x-height, not to the text's
@@ -59,10 +89,92 @@ footer.container .footer-github { position: relative; display: inline-flex; alig
 footer.container .footer-github::before { content: ""; display: block; width: 1em; height: 1em; opacity: .72; background: currentColor; -webkit-mask: url("/assets/platforms/github.svg") center / contain no-repeat; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
 footer.container .footer-github::after { content: ""; position: absolute; inset: -4px; }
 
+/* Docs pages: the apparatus around the prose is set in sans, quieter than the text. */
+:is(.moss-facts, article table, .moss-sidenote, .moss-card-description, .moss-field-end-label, .moss-series-nav, .moss-btn) { font-family: var(--moss-font-body); }
+
+/* Builds on: one line under the title, as in the book, rather than moss's box in the margin. */
+article > .moss-facts[data-beside] {
+  float: none; inline-size: auto; margin: 0 0 1.6em; padding: 0; border: 0; font-size: var(--docs-note-size); color: var(--moss-color-muted);
+  & > div { display: flex; flex-wrap: wrap; gap: 0 .5em; padding: 0; border: 0; }
+  & :is(dt, dd) { margin: 0; font-weight: 400; }
+  & dd + dd::before { content: "· "; }
+}
+
+/* Booktabs: three horizontal rules, no verticals, no fills. */
+article {
+  & .moss-table-scroll { border: 0; box-shadow: none; background: none; }
+  & table { width: 100%; border-collapse: collapse; border-block: var(--docs-rule); font-size: var(--docs-note-size); line-height: 1.4; }
+  & :is(th, td) { padding: .6em 1.2em .6em 0; border: 0; background: none; text-align: start; vertical-align: baseline; }
+  & thead th { border-block-end: 1px solid var(--moss-color-text); font-size: var(--docs-label-size); font-weight: 600; color: var(--moss-color-muted); }
+  & tbody td:first-child { font-weight: 500; }
+}
+
+.moss-sidenote { font-size: var(--docs-small-size); line-height: 1.45; color: var(--moss-color-muted); }
+
+/* Goes on to, under a hairline. */
+.moss-field-end { margin-block-start: var(--docs-gutter); padding-block-start: 1rem; border-block-start: var(--docs-hairline); }
+.moss-field-end-label { margin: 0 0 .5rem; font-size: var(--docs-label-size); font-weight: 600; letter-spacing: 0; color: var(--moss-color-muted); }
+
+/* Goes on to and the docs contents list pages, not cards: no boxes, no covers, no gaps between them. */
+:is(.moss-field-end, body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) article) {
+  & .moss-cards { gap: 0; }
+  & .moss-card { padding: .4375rem 0; border: 0; background: none; box-shadow: none; }
+  & .moss-card-cover { display: none; }
+  & .moss-card-title { margin: 0; font-family: var(--docs-serif); font-size: 1.125rem; line-height: 1.35; font-weight: 400; }
+  & .moss-card-description { margin: 0; font-size: var(--docs-small-size); line-height: 1.35; color: var(--moss-color-muted); }
+  & .moss-card:hover .moss-card-title { color: var(--moss-color-accent); text-decoration: underline; }
+}
+
+/* Page turn: previous and next under a heavy rule. */
+.moss-series-nav { border-block-start: 0; }
+.moss-series-nav-links { padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
+.moss-series-nav-title { font-family: var(--docs-serif); font-size: 1.375rem; color: var(--moss-color-text); }
+
+/* Docs front page: the title beside the plate, the four steps, then the contents with each group's name beside its pages. */
+body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) {
+  /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
+  --moss-sidenote-reserve: 0px;
+  & main > article.container { max-inline-size: calc(1100px + 2 * var(--moss-container-padding)); }
+  & article::before { content: ""; display: block; inline-size: 10rem; aspect-ratio: 4 / 5; margin-block-end: 1.75rem; background: url("/assets/brand/docs-plate.svg") center / cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 4px rgb(0 0 0 / .08), 0 24px 56px rgb(40 35 28 / .28); }
+  & .moss-folder-title { font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.035em; }
+
+  & .moss-grid[data-columns="4"] {
+    gap: 1.5rem 2rem; margin-block: 3rem; padding-block-start: 1.375rem; border-block-start: var(--docs-rule);
+    & > .moss-grid-card { padding: 0; border: 0; background: none; box-shadow: none; font-size: 1.0625rem; line-height: 1.55; color: var(--moss-color-muted); }
+    & a { color: var(--moss-color-text); text-decoration-color: var(--moss-border-medium); }
+    & h3 { margin: 0 0 .35em; font-size: 1.375rem; line-height: 1.25; color: var(--moss-color-text); }
+    /* Each step's heading starts with its number; floated, the number's end margin leaves the name no room beside it, so the name drops to the next line. */
+    & h3::first-letter { float: left; margin-inline-end: 100%; margin-block-end: .25rem; color: var(--moss-color-accent); font-size: 1.55em; line-height: 1; font-variant-numeric: oldstyle-nums; }
+  }
+
+  & article > h2 { margin-block: 3rem 0; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: clamp(2.125rem, 4.4vw, 3rem); line-height: 1.05; letter-spacing: -.02em; }
+  & article > h3 { margin: 0; padding-block: 1.375rem .5rem; font-size: 1.5rem; }
+  & article > .moss-cards-container { margin: 0; padding-block: 0 1.125rem; border-block-end: var(--docs-hairline); }
+  & article > .moss-cards-container .moss-cards { display: grid; column-gap: 2.5rem; }
+
+  /* One button per row on a phone, so moving the visitor's download to the front can't rewrap the row. */
+  @media (max-width: 640px) {
+    & .moss-buttons { flex-direction: column; align-items: flex-start; }
+  }
+
+  @media (min-width: 900px) {
+    /* The first three children are the title, the buttons and the line under them. The plate spans four rows and the outer two take its extra height, so that block sits centred beside it. */
+    & article { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 1fr auto auto 1fr; align-items: start; }
+    & article > * { grid-column: 1 / -1; }
+    & article::before { grid-column: 3; grid-row: 1 / span 4; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
+    & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons + p) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
+    & .moss-folder-title { align-self: end; }
+    /* No column gap, so each group's rule runs unbroken under its name and its pages. */
+    & article > h3 { grid-column: 1; align-self: stretch; padding-block-end: 1.125rem; padding-inline-end: var(--docs-gutter); border-block-end: var(--docs-hairline); font-size: 1.625rem; }
+    & article > .moss-cards-container { grid-column: 2 / -1; padding-block-start: 1.375rem; }
+    & article > .moss-cards-container .moss-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}
+
 .moss-grid.sc-demo { margin-block: 0; overflow: hidden; border: 1px solid var(--moss-border-light); border-radius: 6px; gap: 0; }
 .moss-grid.sc-demo > .moss-grid-card { padding: 1.25rem; }
 .moss-grid.sc-demo > .moss-grid-card:first-child { position: relative; background: var(--moss-code-background, var(--moss-color-surface)); }
-.moss-grid.sc-demo > .moss-grid-card:first-child::before { content: "Markdown"; display: block; margin-bottom: .6rem; color: var(--moss-color-muted); font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.moss-grid.sc-demo > .moss-grid-card:first-child::before { content: "Markdown"; display: block; font-family: var(--moss-font-body); margin-bottom: .6rem; color: var(--moss-color-muted); font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .moss-grid.sc-demo > .moss-grid-card:first-child pre, .moss-grid.sc-demo > .moss-grid-card:first-child pre code { margin: 0; border: 0; background: transparent; }
 .moss-grid.sc-demo > .moss-grid-card:last-child { align-self: center; border-left: 1px solid var(--moss-border-light); background: var(--moss-color-bg); }
 .moss-grid.sc-demo .moss-grid { margin-block: revert; overflow: visible; border: 0; border-radius: 0; background: transparent; }
