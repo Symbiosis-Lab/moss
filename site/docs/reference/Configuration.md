@@ -343,6 +343,22 @@ Declares a page setting of your own, such as a year, a role or a place, so moss 
 | `card` | `true` also shows it on the page's card in listings. Not on a `group`. |
 | `pictures` | With `place = "end"`, how many pictures each linked page shows, 1 to 12. |
 
+What a page writes for each type, and what plugins receive:
+
+| Type | A page writes | Plugins receive |
+|---|---|---|
+| `text` | any text | the text |
+| `number` | `48.1` | the number |
+| `date` | `1930-10-12`, `1930-10` or `1930`; `1923?` uncertain, `~1930` approximate, `1930%` both | `{ value, precision, qualifier }` |
+| `url` | `https://…` or `/path/` | the address |
+| `choice` | one of the values in `of` | `{ value, label }`, the label in the page's language |
+| `period` | `1927/1933` or `1927–1933`, `1927/..` for an open end, or one date | `{ start, end, open, text }`, each date as `{ value, precision, qualifier }`; `open` is true only for an interval with no end |
+| `count` | `1,382 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
+| `page`, `pages` | `"[[Page name]]"` or `"[[Page name\|text]]"`, or an `https://` address for a page elsewhere | `{ target, alias? }` per page of the site, `{ url }` per address |
+| `group` | no value of its own: it names other fields in `of` and is drawn as one element (see below) | nothing; a page that writes a value for it gets a warning |
+
+Quote a page link in frontmatter, since unquoted `[[…]]` reads as a nested list.
+
 moss's own page settings can't be declared again, apart from `description`, `publisher` and `tagline`, which take a `place` and a `label`.
 
 ## Map layers
