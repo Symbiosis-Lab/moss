@@ -24,7 +24,11 @@ import { fileURLToPath } from "node:url";
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
 const code = (s) => "`" + s + "`";
-const cell = (s) => String(s ?? "").replace(/\|/g, "\\|").replace(/\n+/g, " ").trim();
+// describe's text is prose, not markdown: a wikilink, link or tag it quotes is set as code so the
+// page shows it rather than resolving or swallowing it. Odd split parts are already code.
+const literal = (s) =>
+  s.split("`").map((part, i) => (i % 2 ? part : part.replace(/!?\[\[[^\]]+\]\]|\[[^\]]*\]\([^)]*\)|<\/?[a-z][^>]*>/g, code))).join("`");
+const cell = (s) => literal(String(s ?? "")).replace(/\|/g, "\\|").replace(/\n+/g, " ").trim();
 const table = (headers, rows) =>
   [
     "| " + headers.join(" | ") + " |",
