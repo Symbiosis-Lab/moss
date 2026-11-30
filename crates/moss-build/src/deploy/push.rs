@@ -262,7 +262,7 @@ async fn push_site_inner_impl(
         opened = transfer.open(&manifest).await;
     }
     let opened = opened.map_err(super::profile::profiled_refusal)?;
-    crate::identity::verify_email::refresh_recorded_email(folder_path, identity, opened.account.as_deref());
+    crate::identity::verify_email::refresh_recorded_email(folder_path, identity, &client, opened.account.as_deref()).await;
     // Before either arm: a generation already live was built with the
     // address it names too.
     if address_moved(&folder_path_str, &environment, &site_id, opened.url.as_deref(), sealed) {

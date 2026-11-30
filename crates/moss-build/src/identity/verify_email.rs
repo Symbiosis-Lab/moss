@@ -232,16 +232,28 @@ pub async fn verify_folder_email(
 /// Record in the folder the account its key belongs to now, as a deploy's
 /// open answer names it. `public.json` holds only a local copy of that, and a
 /// key can change accounts: a site transfer moves it on the receiver's grant.
-/// `None` (a key linked to no account, or a server that does not say) changes nothing.
-pub fn refresh_recorded_email(folder: &Path, identity: &super::keypair::Identity, email: Option<&str>) {
-    let Some(email) = email else { return };
+/// A server that predates the answer's `account` is asked `/auth/whoami`
+/// instead; any failure, or a key linked to no account, changes nothing.
+pub async fn refresh_recorded_email(
+    folder: &Path,
+    identity: &super::keypair::Identity,
+    client: &crate::seta::client::MossSetaClient,
+    account: Option<&str>,
+) {
+    let email = match account {
+        Some(email) => email.to_string(),
+        None => match client.whoami().await.map(|who| who.email) {
+            Ok(Some(email)) => email,
+            _ => return,
+        },
+    };
     match identity.email.as_deref() {
-        Some(old) if old.eq_ignore_ascii_case(email) => return,
+        Some(old) if old.eq_ignore_ascii_case(&email) => return,
         Some(old) => eprintln!("This folder's key now belongs to {email}, not {old}."),
         None => {}
     }
     let mut updated = identity.clone();
-    updated.link_email(email.to_string());
+    updated.link_email(email);
     let _ = updated.save_public(folder);
 }
 

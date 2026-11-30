@@ -1613,10 +1613,27 @@ mod email_wiring_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_server_whose_open_does_not_name_the_account_is_asked_whoami() {
+        let seta = Seta::start(1, "verified").await;
+        let folder = Folder::new(&seta);
+        std::fs::write(folder.dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"my-site\"\n").unwrap();
+        *seta.account.lock().unwrap() = Some("moved@example.test");
+        seta.open_names_account.store(false, std::sync::atomic::Ordering::SeqCst);
+        seta.polls.store(1, std::sync::atomic::Ordering::SeqCst);
+
+        let result = deploy(&folder, None).await;
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(crate::identity::Identity::read_email(folder.dir.path()).as_deref(), Some("moved@example.test"));
+        assert_eq!(seta.count_exact("GET /auth/whoami"), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_unchanged_deploy_is_one_request() {
         let seta = Seta::start(1, "verified").await;
         let folder = Folder::new(&seta);
         std::fs::write(folder.dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"my-site\"\n").unwrap();
+        *seta.account.lock().unwrap() = Some("ada@example.test");
         seta.polls.store(1, std::sync::atomic::Ordering::SeqCst);
 
         let result = deploy(&folder, None).await;

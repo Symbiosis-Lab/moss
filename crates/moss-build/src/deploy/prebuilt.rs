@@ -264,7 +264,7 @@ async fn push_prebuilt_inner(
         embeddable_on: &embeddable_on,
     };
     let opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
-    crate::identity::verify_email::refresh_recorded_email(project_folder, identity, opened.account.as_deref());
+    crate::identity::verify_email::refresh_recorded_email(project_folder, identity, &client, opened.account.as_deref()).await;
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy(prebuilt): generation {} already live on server, skipping deploy", opened.deploy);
         // Complete comes from `with_publish_guard` on the way out.

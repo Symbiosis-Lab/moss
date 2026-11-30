@@ -150,6 +150,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
     };
     let answer_for = |state: &mut Pending| {
         let mut answer = answer_for_state(state);
+        answer["account"] = "owner@example.test".into();
         if let Some(url) = seta.url {
             answer["url"] = url.into();
         }
