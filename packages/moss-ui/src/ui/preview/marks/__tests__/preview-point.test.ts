@@ -69,19 +69,21 @@ describe('the drawn label', () => {
   const emit = vi.fn();
   host.bus = { ...host.bus, emit };
 
-  async function hover(at: unknown) {
+  /** The frame's hover message for `owner`, as a hover or, with `pinned`, as the pick that pins it. */
+  async function hover(owner: unknown, pinned = false) {
     const iframe = document.createElement('iframe');
     document.body.append(iframe);
     const point = bindPreviewPoint(iframe, () => 'index.md', async () => 0);
-    window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data: { type: 'moss-point-hover', at } }));
+    const data = pinned ? { type: 'moss-point-hover', at: null, pin: owner } : { type: 'moss-point-hover', at: owner };
+    window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data }));
     await vi.waitFor(() => expect(document.querySelector('.moss-point-label')).not.toBeNull());
     return { label: document.querySelector('.moss-point-label') as HTMLElement, point };
   }
   const rect = { left: 0, top: 0, width: 10, height: 10 };
 
-  test('a heading gets a second part that opens the theme at its token', async () => {
+  test('a pinned heading gets a second part that opens the theme at its token', async () => {
     emit.mockClear();
-    const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'h1' }, rect, style: { selector: 'h1', token: '--moss-color-text' } });
+    const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'h1' }, rect, style: { selector: 'h1', token: '--moss-color-text' } }, true);
     expect(label.querySelector('.moss-point-label-name')?.textContent).toBe('Heading · index.md:4');
     const second = label.querySelector('button') as HTMLButtonElement;
     expect(second.textContent).toBe('Style · --moss-color-text');
@@ -90,9 +92,9 @@ describe('the drawn label', () => {
     point.destroy();
   });
 
-  test('a nav item gets "In the file tree", which reveals its page', async () => {
+  test('a pinned nav item gets "In the file tree", which reveals its page', async () => {
     emit.mockClear();
-    const { label, point } = await hover({ target: { kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }, rect, style: { selector: 'a' } });
+    const { label, point } = await hover({ target: { kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }, rect, style: { selector: 'a' } }, true);
     const second = label.querySelector('button') as HTMLButtonElement;
     expect(second.textContent).toBe('In the file tree');
     second.click();
@@ -100,8 +102,15 @@ describe('the drawn label', () => {
     point.destroy();
   });
 
-  test('an owner with no theme rule has only its first part', async () => {
-    const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'p' }, rect, style: null });
+  test('a hover label is plain text: it has no second part to click', async () => {
+    const { label, point } = await hover({ target: { kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }, rect });
+    expect(label.querySelector('.moss-point-label-name')?.textContent).toBe('Nav item · About.md');
+    expect(label.querySelector('button')).toBeNull();
+    point.destroy();
+  });
+
+  test('a pinned owner with no theme rule has only its first part', async () => {
+    const { label, point } = await hover({ target: { kind: 'body-line', line: 4, element: 'p' }, rect, style: null }, true);
     expect(label.querySelector('button')).toBeNull();
     point.destroy();
   });
@@ -141,6 +150,19 @@ describe('the drawn label', () => {
       document.body.removeEventListener('click', reached);
       expect(emit).toHaveBeenCalledWith('preview:point-open', { kind: 'tree', reveal: 'About.md' });
       expect(reached).not.toHaveBeenCalled();
+      point.destroy();
+    });
+
+    test('is not redrawn when only its box moves, as on scroll: the label and its second part stay, the outline follows', async () => {
+      const { point, send } = await pinned();
+      const label = document.querySelector('.moss-point-label');
+      const second = document.querySelector('.moss-point-label-origin');
+      const outline = document.querySelector('.moss-point-outline');
+      send({ at: null, pin: { ...nav, rect: { ...rect, top: 30 } } });
+      expect(document.querySelector('.moss-point-label')).toBe(label);
+      expect(document.querySelector('.moss-point-label-origin')).toBe(second);
+      expect(document.querySelector('.moss-point-outline')).not.toBe(outline);
+      expect(document.querySelectorAll('.moss-point-outline')).toHaveLength(1);
       point.destroy();
     });
 

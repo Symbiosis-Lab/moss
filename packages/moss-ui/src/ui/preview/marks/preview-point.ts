@@ -105,11 +105,10 @@ export interface PreviewPoint { destroy(): void }
 export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => string | null, linesAbove: (file: string) => Promise<number>): PreviewPoint {
   const overlay = frameOverlay(iframe, 'moss-point-layer');
   let hovered: HTMLElement[] = [];
-  let pinned: HTMLElement[] = [];
-  let pinKey = '';
+  /** The pinned owner's marks: its outline, and its label once the file's frontmatter is known. */
+  let pinned: { key: string; rect: string; outline: HTMLElement; label: HTMLElement | null; secondPart: boolean } | null = null;
   let hovers = 0;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
-  let clickable = false;
   // Per document: a rebuild can change a file's frontmatter.
   const above = new Map<string, Promise<number>>();
   const aboveIn = (file: string | null): Promise<number> => {
@@ -123,21 +122,28 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
 
   function clear(): void {
     clearTimeout(dropTimer);
-    clickable = false;
     overlay.clear();
     hovered = [];
-    pinned = [];
-    pinKey = '';
+    pinned = null;
     above.clear();
   }
 
-  /** Remove what `drop` removes now, or, while the label has a second part to reach, after a grace. */
+  /** Remove what `drop` removes now, or, while the pinned label has a second part to reach, after a grace. */
   function leave(drop: () => void): void {
     clearTimeout(dropTimer);
-    if (clickable) dropTimer = setTimeout(drop, LABEL_GRACE_MS);
+    if (pinned?.secondPart) dropTimer = setTimeout(drop, LABEL_GRACE_MS);
     else drop();
   }
 
+  /** The label above the outline, or below it when the frame's top edge is in the way; never past either side. */
+  function placeLabel(label: HTMLElement, around: HTMLElement): void {
+    const root = overlay.root!;
+    const top = around.offsetTop - label.offsetHeight - LABEL_GAP;
+    const left = Math.max(LABEL_GAP, Math.min(around.offsetLeft, root.clientWidth - label.offsetWidth - LABEL_GAP));
+    Object.assign(label.style, { left: `${left}px`, top: `${top >= 0 ? top : around.offsetTop + around.offsetHeight + LABEL_GAP}px` });
+  }
+
+  /** The label's first part, and for a pinned label its second, the one place the layer takes the pointer. */
   function drawLabel(root: HTMLElement, around: HTMLElement, text: string, origin: PreviewSourceTarget | null): HTMLElement {
     const label = document.createElement('div');
     label.className = 'moss-point-label';
@@ -154,56 +160,65 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
       second.addEventListener('pointerleave', () => leave(clear));
       second.addEventListener('click', (e) => { e.stopPropagation(); host.bus.emit(POINT_OPEN, origin); clear(); });
       label.append(second);
-      clickable = true;
     }
     root.append(label);
-    // Above the outline, or below it when the frame's top edge is in the way; never past either side.
-    const top = around.offsetTop - label.offsetHeight - LABEL_GAP;
-    const left = Math.max(LABEL_GAP, Math.min(around.offsetLeft, root.clientWidth - label.offsetWidth - LABEL_GAP));
-    Object.assign(label.style, { left: `${left}px`, top: `${top >= 0 ? top : around.offsetTop + around.offsetHeight + LABEL_GAP}px` });
+    placeLabel(label, around);
     return label;
   }
 
   type Owner = { target: PreviewSourceTarget; rect: Box; style?: PointStyle | null };
 
-  /** Outline `at` and, once its file's frontmatter is known, name it; the drawn elements are kept by `keep`. */
-  function show(at: Owner, label: boolean, keep: (el: HTMLElement) => void, current: () => boolean): void {
+  /** Outline `at` and, once its file's frontmatter is known, hand `label` the drawn label. */
+  function show(at: Owner, origin: PreviewSourceTarget | null, label: ((el: HTMLElement) => void) | null, current: () => boolean): HTMLElement {
     const drawn = overlay.outline(at.rect, 'moss-point-outline');
     const root = overlay.root!;
-    keep(drawn);
-    if (!label) return;
-    const file = at.target.path ?? pageFile();
-    void aboveIn(file).then((n) => {
-      if (current() && overlay.root === root) keep(drawLabel(root, drawn, pointLabel(at.target, file, n), originTarget(at.target, at.style)));
-    });
+    if (label) {
+      const file = at.target.path ?? pageFile();
+      void aboveIn(file).then((n) => {
+        if (current() && overlay.root === root) label(drawLabel(root, drawn, pointLabel(at.target, file, n), origin));
+      });
+    }
+    return drawn;
   }
 
-  /** The pinned owner stays drawn, with its label, until another is pinned or the frame unpins. */
+  /**
+   * The pinned owner stays drawn, with its label and the label's second part,
+   * until another is pinned or the frame unpins. The same owner scrolled only
+   * moves its outline and label; the second part is not rebuilt.
+   */
   function pin(at: Owner | null): void {
-    const key = at ? JSON.stringify(at) : '';
-    if (key === pinKey) return;
-    pinKey = key;
-    pinned.forEach((el) => el.remove());
-    pinned = [];
-    clickable = false;
-    if (at) show(at, true, (el) => pinned.push(el), () => key === pinKey);
+    if (!at) {
+      pinned?.outline.remove();
+      pinned?.label?.remove();
+      pinned = null;
+      return;
+    }
+    const key = JSON.stringify([at.target, at.style]);
+    const rect = JSON.stringify(at.rect);
+    if (pinned?.key === key) {
+      if (pinned.rect === rect) return;
+      pinned.outline.remove();
+      pinned.outline = overlay.outline(at.rect, 'moss-point-outline');
+      pinned.rect = rect;
+      if (pinned.label) placeLabel(pinned.label, pinned.outline);
+      return;
+    }
+    pinned?.outline.remove();
+    pinned?.label?.remove();
+    const origin = originTarget(at.target, at.style);
+    const mine = { key, rect, outline: null as unknown as HTMLElement, label: null as HTMLElement | null, secondPart: origin !== null };
+    pinned = mine;
+    mine.outline = show(at, origin, (el) => { mine.label = el; }, () => pinned === mine);
   }
 
   function hover(at: Owner | null, pinAt: Owner | null): void {
     const seq = ++hovers;
     clearTimeout(dropTimer);
     pin(pinAt);
-    const drop = () => { hovers++; hovered.forEach((el) => el.remove()); hovered = []; };
-    if (!at) {
-      if (pinAt) drop();
-      else leave(() => { clickable = false; drop(); });
-      return;
-    }
     hovered.forEach((el) => el.remove());
     hovered = [];
     // Under a pin the hover only outlines; the pinned label stays where it was drawn.
-    if (!pinAt) clickable = false;
-    show(at, !pinAt, (el) => hovered.push(el), () => seq === hovers);
+    if (at) hovered.push(show(at, null, pinAt ? null : (el) => hovered.push(el), () => seq === hovers));
   }
 
   function flash(rects: Box[]): void {

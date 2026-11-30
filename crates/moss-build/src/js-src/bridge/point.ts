@@ -106,8 +106,8 @@ export const boxOf = (el: Element): Box => {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
 
-/** One owner as the shell needs it: what it is, where it is drawn and where its style comes from. */
-const describeOwner = (el: Element) => ({ target: ownersOf(el)[0], rect: boxOf(el), style: styleOrigin(el) });
+/** What the hover label needs of an owner: what it is, and where it is drawn. */
+const describeOwner = (el: Element) => ({ target: ownersOf(el)[0], rect: boxOf(el) });
 
 const CURSOR_CSS =
   "html.moss-pointing,html.moss-pointing *{cursor:crosshair!important;user-select:none!important;-webkit-user-select:none!important}" +
@@ -118,7 +118,8 @@ export function installPoint(win: Window): void {
   const post = (msg: object) => win.parent.postMessage(msg, "*");
   let mode: PointMode = { sticky: false, held: false };
   let current: Element | null = null;
-  let pinned: Element | null = null;
+  /** The picked owner, with where its style comes from, which only the pinned label's second part uses. */
+  let pinned: { el: Element; target: Located | undefined; style: ReturnType<typeof styleOrigin> } | null = null;
   let scrollFrame = 0;
 
   const style = doc.createElement("style");
@@ -133,13 +134,15 @@ export function installPoint(win: Window): void {
   /** The hovered owner, unless it is the pinned one, which `pin` carries. */
   const postHover = () => post({
     type: "moss-point-hover",
-    at: current && current !== pinned ? describeOwner(current) : null,
-    pin: pinned ? describeOwner(pinned) : null,
+    at: current && current !== pinned?.el ? describeOwner(current) : null,
+    pin: pinned && { target: pinned.target, rect: boxOf(pinned.el), style: pinned.style },
   });
   const pick = (el: Element) => {
-    current = pinned = el;
+    const target = ownersOf(el)[0];
+    current = el;
+    pinned = { el, target, style: styleOrigin(el) };
     postHover();
-    post({ type: "moss-point-pick", target: ownersOf(el)[0] });
+    post({ type: "moss-point-pick", target });
   };
 
   function apply(input: PointInput): void {
