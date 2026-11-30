@@ -114,6 +114,15 @@ function regionsFor(d) {
     ),
   };
 
+  // Page settings — [Field, Type, Group, Description], in the editor's groups
+  out["page-fields"] = {
+    page: REF + "Page settings reference.md",
+    md: table(
+      ["Field", "Type", "Group", "Description"],
+      (d.frontmatter ?? []).map((f) => [code(f.name), f.type || "", f.group || "", f.description || ""]),
+    ),
+  };
+
   // [site] keys — [Key, Type, Default, Description]
   out["site-settings"] = {
     page: REF + "Configuration.md",

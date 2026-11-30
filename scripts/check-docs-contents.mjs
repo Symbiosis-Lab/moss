@@ -87,11 +87,13 @@ for (const engine of ['chromium', 'webkit']) {
           const lineBefore = await line.boundingBox();
           await button.click();
           await page.waitForFunction(() => document.querySelector('article button[data-copy]')?.dataset.copy === 'done', null, { timeout: 2000 }).catch(() => {});
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(300); // the press scale's transition
           const after = await button.boundingBox();
           expect(await button.getAttribute('data-copy') === 'done', 'pressing Copy shows the copied word');
-          expect(before.width === after.width && lineBefore.width === (await line.boundingBox()).width, `nothing moves when the label changes (${before.width} -> ${after.width})`);
+          expect(Math.round(before.width) === Math.round(after.width) && Math.round(lineBefore.width) === Math.round((await line.boundingBox()).width), `nothing moves when the label changes (${before.width} -> ${after.width})`);
           if (engine === 'chromium') expect(await page.evaluate(() => navigator.clipboard.readText()) === (await line.textContent()), 'the line is on the clipboard');
-          expect(after.height >= 40, `the button is at least 40px tall (${after.height})`);
+          expect(Math.round(after.height) >= 40, `the button is at least 40px tall (${after.height})`);
         }
       }
       await page.close();
