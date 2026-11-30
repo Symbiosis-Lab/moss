@@ -50,6 +50,8 @@ const GERMAN_IDENTICAL = [
   'deployment.label.server', // Server
   // brand and product names
   'launcher.wordmark',
+  'insert.group.text', // Text
+  'insert.group.layout', // Layout
   'channels.name.matters',
   'channels.name.github',
   'channels.name.onionpress',

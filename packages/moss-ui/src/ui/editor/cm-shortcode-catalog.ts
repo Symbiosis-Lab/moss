@@ -1,14 +1,15 @@
 /**
- * The shortcode catalog: what the slash menu, the insert bar and the fence
- * completion offer, how each entry is presented (localized strings), and the
+ * The shortcode catalog: what the insert menu (`/` and the margin `+`) and the
+ * fence completion offer, how each entry is presented (localized strings), and the
  * one template-insertion path they all share. Data, with one function; the
  * completion flow that reads it is `cm-completion.ts`.
  */
 
-import { snippet } from '@codemirror/autocomplete';
+import { snippet, startCompletion } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import { getLocale } from "../i18n/index";
 import type { AppLocale } from "../i18n/index";
+import type { MediaPickKind } from './media-pick-kind';
 import type { ExtKind } from '@symbiosis-lab/moss-syntax';
 import { SHORTCODES } from '@symbiosis-lab/moss-syntax';
 
@@ -59,39 +60,31 @@ export type SlashKey =
   | 'slash.form.next_hint'
   | 'slash.form.button_hint'
   | 'slash.h1.label'
-  | 'slash.h1.detail'
   | 'slash.h2.label'
-  | 'slash.h2.detail'
   | 'slash.h3.label'
-  | 'slash.h3.detail'
   | 'slash.ul.label'
-  | 'slash.ul.detail'
   | 'slash.task.label'
-  | 'slash.task.detail'
   | 'slash.ol.label'
-  | 'slash.ol.detail'
   | 'slash.bq.label'
-  | 'slash.bq.detail'
   | 'slash.callout.label'
-  | 'slash.callout.detail'
   | 'slash.code.label'
-  | 'slash.code.detail'
   | 'slash.math.label'
-  | 'slash.math.detail'
   | 'slash.imath.label'
-  | 'slash.imath.detail'
   | 'slash.hr.label'
-  | 'slash.hr.detail'
-  | 'slash.img.label'
-  | 'slash.img.detail';
+  | 'slash.page.label'
+  | 'slash.media.label'
+  | 'slash.part.label'
+  | 'slash.folderpages.label'
+  | 'slash.latest.label'
+  | 'slash.cell.label';
 
-/** The ONE table for slash/insert-bar strings. Exported for the untranslated-
+/** The ONE table for the shortcode names the menu and the fence completion show. Exported for the untranslated-
  * leakage guard (`i18n/no-untranslated-leakage.test.ts`), which used to see
  * only `UI_STRINGS` — so the six block-name labels sat untranslated here while
  * the guard reported a clean sweep. */
 export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
   en: {
-    'slash.grid.label': 'Grid',
+    'slash.grid.label': 'Columns',
     'slash.grid.detail': 'Multi-column layout for text and images',
     'slash.grid.per_line_hint': 'How many cards fit along one line',
     'slash.grid.wide_hint': 'width token: body | wide | page | screen',
@@ -129,32 +122,24 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.form.detail': 'Request form, one field per line',
     'slash.form.next_hint': 'page shown after sending',
     'slash.form.button_hint': 'button label text',
-    'slash.h1.label': 'Heading 1',
-    'slash.h1.detail': 'Large section heading',
-    'slash.h2.label': 'Heading 2',
-    'slash.h2.detail': 'Medium section heading',
-    'slash.h3.label': 'Heading 3',
-    'slash.h3.detail': 'Small section heading',
-    'slash.ul.label': 'Bullet List',
-    'slash.ul.detail': 'Unordered list',
+    'slash.h1.label': 'Large heading',
+    'slash.h2.label': 'Heading',
+    'slash.h3.label': 'Small heading',
+    'slash.ul.label': 'List',
     'slash.task.label': 'Task',
-    'slash.task.detail': 'Checkbox item',
     'slash.ol.label': 'Numbered List',
-    'slash.ol.detail': 'Ordered list',
     'slash.bq.label': 'Quote',
-    'slash.bq.detail': 'Block quotation',
     'slash.callout.label': 'Callout',
-    'slash.callout.detail': 'Highlighted note box',
     'slash.code.label': 'Code Block',
-    'slash.code.detail': 'Fenced code block',
     'slash.math.label': 'Math Block',
-    'slash.math.detail': 'Display math equation ($$…$$)',
     'slash.imath.label': 'Inline Math',
-    'slash.imath.detail': 'Math within a line ($…$)',
     'slash.hr.label': 'Divider',
-    'slash.hr.detail': 'Horizontal rule',
-    'slash.img.label': 'Image',
-    'slash.img.detail': 'Inline image',
+    'slash.page.label': "Page or folder",
+    'slash.media.label': "Picture or file",
+    'slash.part.label': "Part of a page",
+    'slash.folderpages.label': "A folder's pages",
+    'slash.latest.label': "Latest from a folder",
+    'slash.cell.label': "Cell",
   },
   de: {
     'slash.grid.label': 'Spalten',
@@ -195,32 +180,24 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.form.detail': 'Anfrageformular, ein Feld pro Zeile',
     'slash.form.next_hint': 'Seite nach dem Absenden',
     'slash.form.button_hint': 'Beschriftung des Buttons',
-    'slash.h1.label': 'Überschrift 1',
-    'slash.h1.detail': 'Große Abschnittsüberschrift',
-    'slash.h2.label': 'Überschrift 2',
-    'slash.h2.detail': 'Mittlere Abschnittsüberschrift',
-    'slash.h3.label': 'Überschrift 3',
-    'slash.h3.detail': 'Kleine Abschnittsüberschrift',
-    'slash.ul.label': 'Aufzählung',
-    'slash.ul.detail': 'Ungeordnete Liste',
+    'slash.h1.label': 'Große Überschrift',
+    'slash.h2.label': 'Überschrift',
+    'slash.h3.label': 'Kleine Überschrift',
+    'slash.ul.label': 'Liste',
     'slash.task.label': 'Aufgabe',
-    'slash.task.detail': 'Element mit Kontrollkästchen',
     'slash.ol.label': 'Nummerierte Liste',
-    'slash.ol.detail': 'Geordnete Liste',
     'slash.bq.label': 'Zitat',
-    'slash.bq.detail': 'Zitatblock',
     'slash.callout.label': 'Hinweisbox',
-    'slash.callout.detail': 'Hervorgehobener Hinweis',
     'slash.code.label': 'Codeblock',
-    'slash.code.detail': 'Umzäunter Codeblock',
     'slash.math.label': 'Formelblock',
-    'slash.math.detail': 'Abgesetzte Formel ($$…$$)',
     'slash.imath.label': 'Formel im Text',
-    'slash.imath.detail': 'Formel innerhalb einer Zeile ($…$)',
     'slash.hr.label': 'Trennlinie',
-    'slash.hr.detail': 'Horizontale Linie',
-    'slash.img.label': 'Bild',
-    'slash.img.detail': 'Bild im Text',
+    'slash.page.label': "Seite oder Ordner",
+    'slash.media.label': "Bild oder Datei",
+    'slash.part.label': "Teil einer Seite",
+    'slash.folderpages.label': "Seiten eines Ordners",
+    'slash.latest.label': "Neueste aus einem Ordner",
+    'slash.cell.label': "Zelle",
   },
   'zh-hans': {
     'slash.grid.label': '分栏',
@@ -261,32 +238,24 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.form.detail': '申请表单，每行一个字段',
     'slash.form.next_hint': '提交后显示的页面',
     'slash.form.button_hint': '按钮文字',
-    'slash.h1.label': '一级标题',
-    'slash.h1.detail': '大号章节标题',
-    'slash.h2.label': '二级标题',
-    'slash.h2.detail': '中号章节标题',
-    'slash.h3.label': '三级标题',
-    'slash.h3.detail': '小号章节标题',
-    'slash.ul.label': '项目符号列表',
-    'slash.ul.detail': '无序列表',
+    'slash.h1.label': '大标题',
+    'slash.h2.label': '标题',
+    'slash.h3.label': '小标题',
+    'slash.ul.label': '列表',
     'slash.task.label': '任务',
-    'slash.task.detail': '待办事项',
     'slash.ol.label': '编号列表',
-    'slash.ol.detail': '有序列表',
     'slash.bq.label': '引用',
-    'slash.bq.detail': '块引用',
     'slash.callout.label': '标注',
-    'slash.callout.detail': '高亮提示框',
     'slash.code.label': '代码块',
-    'slash.code.detail': '围栏代码块',
     'slash.math.label': '公式块',
-    'slash.math.detail': '块级数学公式（$$…$$）',
     'slash.imath.label': '行内公式',
-    'slash.imath.detail': '行内数学公式（$…$）',
     'slash.hr.label': '分隔线',
-    'slash.hr.detail': '水平分割线',
-    'slash.img.label': '图片',
-    'slash.img.detail': '行内图片',
+    'slash.page.label': "页面或文件夹",
+    'slash.media.label': "图片或文件",
+    'slash.part.label': "页面的一部分",
+    'slash.folderpages.label': "文件夹中的页面",
+    'slash.latest.label': "文件夹的最新内容",
+    'slash.cell.label': "单元格",
   },
   'zh-hant': {
     'slash.grid.label': '分欄',
@@ -327,32 +296,24 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.form.detail': '申請表單，每行一個欄位',
     'slash.form.next_hint': '送出後顯示的頁面',
     'slash.form.button_hint': '按鈕文字',
-    'slash.h1.label': '一級標題',
-    'slash.h1.detail': '大號章節標題',
-    'slash.h2.label': '二級標題',
-    'slash.h2.detail': '中號章節標題',
-    'slash.h3.label': '三級標題',
-    'slash.h3.detail': '小號章節標題',
-    'slash.ul.label': '項目符號列表',
-    'slash.ul.detail': '無序列表',
+    'slash.h1.label': '大標題',
+    'slash.h2.label': '標題',
+    'slash.h3.label': '小標題',
+    'slash.ul.label': '列表',
     'slash.task.label': '任務',
-    'slash.task.detail': '待辦事項',
     'slash.ol.label': '編號列表',
-    'slash.ol.detail': '有序列表',
     'slash.bq.label': '引用',
-    'slash.bq.detail': '塊引用',
     'slash.callout.label': '標註',
-    'slash.callout.detail': '高亮提示框',
     'slash.code.label': '代碼塊',
-    'slash.code.detail': '圍欄代碼塊',
     'slash.math.label': '公式塊',
-    'slash.math.detail': '塊級數學公式（$$…$$）',
     'slash.imath.label': '行內公式',
-    'slash.imath.detail': '行內數學公式（$…$）',
     'slash.hr.label': '分隔線',
-    'slash.hr.detail': '水平分割線',
-    'slash.img.label': '圖片',
-    'slash.img.detail': '行內圖片',
+    'slash.page.label': "頁面或資料夾",
+    'slash.media.label': "圖片或檔案",
+    'slash.part.label': "頁面的一部分",
+    'slash.folderpages.label': "資料夾中的頁面",
+    'slash.latest.label': "資料夾的最新內容",
+    'slash.cell.label': "儲存格",
   },
 };
 
@@ -405,7 +366,6 @@ export interface BlockCommandSpec {
   kind: 'block';
   name: string;
   labelKey: SlashKey;
-  detailKey: SlashKey;
   apply(view: EditorView, triggerFrom: number, triggerTo: number): void;
 }
 
@@ -433,33 +393,41 @@ function applyLinePrefix(
   });
 }
 
+/** A block command that inserts a tab-stop template through the one snippet path. */
+function snippetBlock(name: string, labelKey: SlashKey, template: string): BlockCommandSpec {
+  return {
+    kind: 'block', name, labelKey,
+    apply(view, triggerFrom, triggerTo) { snippet(template)(view, { label: name }, triggerFrom, triggerTo); },
+  };
+}
+
 export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
   {
-    kind: 'block', name: 'h1', labelKey: 'slash.h1.label', detailKey: 'slash.h1.detail',
+    kind: 'block', name: 'h1', labelKey: 'slash.h1.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '# '); },
   },
   {
-    kind: 'block', name: 'h2', labelKey: 'slash.h2.label', detailKey: 'slash.h2.detail',
+    kind: 'block', name: 'h2', labelKey: 'slash.h2.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '## '); },
   },
   {
-    kind: 'block', name: 'h3', labelKey: 'slash.h3.label', detailKey: 'slash.h3.detail',
+    kind: 'block', name: 'h3', labelKey: 'slash.h3.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '### '); },
   },
   {
-    kind: 'block', name: 'ul', labelKey: 'slash.ul.label', detailKey: 'slash.ul.detail',
+    kind: 'block', name: 'ul', labelKey: 'slash.ul.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '- '); },
   },
   {
-    kind: 'block', name: 'task', labelKey: 'slash.task.label', detailKey: 'slash.task.detail',
+    kind: 'block', name: 'task', labelKey: 'slash.task.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '- [ ] '); },
   },
   {
-    kind: 'block', name: 'ol', labelKey: 'slash.ol.label', detailKey: 'slash.ol.detail',
+    kind: 'block', name: 'ol', labelKey: 'slash.ol.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '1. '); },
   },
   {
-    kind: 'block', name: 'bq', labelKey: 'slash.bq.label', detailKey: 'slash.bq.detail',
+    kind: 'block', name: 'bq', labelKey: 'slash.bq.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '> '); },
   },
   {
@@ -467,11 +435,11 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     // prior Obsidian knowledge — an inventory gap. The line-prefix insert lands
     // the cursor after "> [!note] ", ready for the callout text; the type word
     // is plain text the author can retype (tip/warning/…).
-    kind: 'block', name: 'callout', labelKey: 'slash.callout.label', detailKey: 'slash.callout.detail',
+    kind: 'block', name: 'callout', labelKey: 'slash.callout.label',
     apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '> [!note] '); },
   },
   {
-    kind: 'block', name: 'code', labelKey: 'slash.code.label', detailKey: 'slash.code.detail',
+    kind: 'block', name: 'code', labelKey: 'slash.code.label',
     apply(view, triggerFrom, triggerTo) {
       const insert = '```\n\n```';
       view.dispatch({
@@ -482,7 +450,7 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     },
   },
   {
-    kind: 'block', name: 'math', labelKey: 'slash.math.label', detailKey: 'slash.math.detail',
+    kind: 'block', name: 'math', labelKey: 'slash.math.label',
     apply(view, triggerFrom, triggerTo) {
       // Display math, mirroring the code-fence insert: `$$` / blank line / `$$`
       // with the cursor on the middle line. Highlight-only in the editor — the
@@ -496,7 +464,7 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     },
   },
   {
-    kind: 'block', name: 'imath', labelKey: 'slash.imath.label', detailKey: 'slash.imath.detail',
+    kind: 'block', name: 'imath', labelKey: 'slash.imath.label',
     apply(view, triggerFrom, triggerTo) {
       // Inline math: `$$` with the cursor between the dollars → typing yields
       // `$x$`. NOTE the empty pair alone parses as an (empty) DisplayMath until
@@ -509,7 +477,7 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     },
   },
   {
-    kind: 'block', name: 'hr', labelKey: 'slash.hr.label', detailKey: 'slash.hr.detail',
+    kind: 'block', name: 'hr', labelKey: 'slash.hr.label',
     apply(view, triggerFrom, _triggerTo) {
       const line = view.state.doc.lineAt(triggerFrom);
       // Replace the current line content with "---".
@@ -523,15 +491,41 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     },
   },
   {
-    kind: 'block', name: 'img', labelKey: 'slash.img.label', detailKey: 'slash.img.detail',
+    // The picture or file picker is the host's (cm/media-insert.ts); without one the caret lands in the destination, where the completion writes the path from the page.
+    kind: 'block', name: 'media', labelKey: 'slash.media.label',
     apply(view, triggerFrom, triggerTo) {
-      // The standard form; the caret lands in the destination, where the
-      // completion writes the path from the page.
-      const insert = '![]()';
+      view.dispatch({
+        changes: { from: triggerFrom, to: triggerTo, insert: '![]()' },
+        selection: { anchor: triggerFrom + 4 },
+      });
+    },
+  },
+  {
+    // `![[` opens the same site search typing it does (cm-completion.ts).
+    kind: 'block', name: 'page', labelKey: 'slash.page.label',
+    apply(view, triggerFrom, triggerTo) {
+      view.dispatch({
+        changes: { from: triggerFrom, to: triggerTo, insert: '![[' },
+        selection: { anchor: triggerFrom + 3 },
+      });
+      startCompletion(view);
+    },
+  },
+  snippetBlock('part', 'insert.part_of_page', '![[${1:Page}#${2:Heading}]]'),
+  snippetBlock('folderpages', 'insert.folder_pages', '![[${1:Folder}/]]'),
+  // Offered only on a folder's own page (MENU_META.ownpages.within): the page's own folder.
+  snippetBlock('ownpages', 'insert.folder_pages', '![[./]]'),
+  snippetBlock('latest', 'insert.latest', '![[${1:News}/|limit:3]]'),
+  {
+    // Offered only inside a `:::grid` (MENU_META.cell.within): a new cell is a `+++` line.
+    kind: 'block', name: 'cell', labelKey: 'slash.cell.label',
+    apply(view, triggerFrom, triggerTo) {
+      const line = view.state.doc.lineAt(triggerFrom);
+      const lead = view.state.sliceDoc(line.from, triggerFrom).trim() === '' ? '' : '\n';
+      const insert = `${lead}+++\n`;
       view.dispatch({
         changes: { from: triggerFrom, to: triggerTo, insert },
-        // Cursor between the parentheses (offset +4)
-        selection: { anchor: triggerFrom + 4 },
+        selection: { anchor: triggerFrom + insert.length },
       });
     },
   },
@@ -652,11 +646,66 @@ export const SHORTCODE_CATALOG: ShortcodeSpec[] = Object.entries(SHORTCODE_PRESE
   },
 );
 
-/** Combined catalog: block commands first, then shortcodes. */
-export const SLASH_CATALOG: SlashCommandSpec[] = [
-  ...BLOCK_COMMAND_CATALOG,
-  ...SHORTCODE_CATALOG,
-];
+export type MenuGroup = 'pages' | 'text' | 'media' | 'layout' | 'forms';
+
+/** How the one insert menu presents a catalog entry. */
+export interface MenuMeta {
+  group: MenuGroup;
+  /** Place on the six-item first screen. */
+  first?: number;
+  /** Extra words the filter matches besides the name and label. */
+  aliases: readonly string[];
+  /** The text the row writes, shown beside its name. */
+  writes: string;
+  /** Opens the host's picker (cm/media-insert.ts) instead of writing a template. */
+  picker?: MediaPickKind;
+  /** Offered only where the caret is, and then first. */
+  within?: 'grid';
+}
+
+/** The menu's entries; an authorable shortcode absent here (`recent`) stays out of the menu. */
+const MENU_META: Record<string, MenuMeta> = {
+  page: { group: 'pages', first: 0, writes: '![[…]]', aliases: ['include', 'embed', 'transclude', 'link', 'folder'] },
+  part: { group: 'pages', writes: '![[Page#Heading]]', aliases: ['include', 'embed', 'transclude', 'section'] },
+  folderpages: { group: 'pages', writes: '![[Folder/]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list'] },
+  latest: { group: 'pages', writes: '![[News/|limit:3]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'recent', 'news', 'posts'] },
+  media: { group: 'media', first: 1, writes: '![](…)', aliases: ['image', 'photo', 'img', 'video', 'audio', 'pdf', 'upload'], picker: 'media' },
+  h2: { group: 'text', first: 2, writes: '## ', aliases: ['title', 'heading 2'] },
+  ul: { group: 'text', first: 3, writes: '- ', aliases: ['bullet', 'list', 'unordered'] },
+  grid: { group: 'layout', first: 4, writes: ':::grid', aliases: ['columns', 'cards', 'grid', 'list'] },
+  callout: { group: 'text', first: 5, writes: '> [!note]', aliases: ['note', 'aside', 'warning', 'tip'] },
+  h1: { group: 'text', writes: '# ', aliases: ['title', 'heading 1'] },
+  h3: { group: 'text', writes: '### ', aliases: ['heading 3'] },
+  task: { group: 'text', writes: '- [ ] ', aliases: ['todo', 'checkbox', 'checklist'] },
+  ol: { group: 'text', writes: '1. ', aliases: ['ordered', 'list'] },
+  bq: { group: 'text', writes: '> ', aliases: ['blockquote', 'quotation'] },
+  code: { group: 'text', writes: '```', aliases: ['fence', 'snippet'] },
+  math: { group: 'text', writes: '$$', aliases: ['equation', 'formula', 'latex'] },
+  imath: { group: 'text', writes: '$…$', aliases: ['equation', 'formula', 'latex', 'inline'] },
+  hr: { group: 'text', writes: '---', aliases: ['rule', 'line', 'separator', 'horizontal'] },
+  gallery: { group: 'media', writes: ':::gallery', aliases: ['photos', 'images', 'grid'], picker: 'gallery' },
+  hero: { group: 'media', writes: ':::hero', aliases: ['banner', 'cover', 'header'], picker: 'hero' },
+  cell: { group: 'layout', writes: '+++', aliases: ['column', 'divider'], within: 'grid' },
+  buttons: { group: 'layout', writes: ':::buttons', aliases: ['button', 'link', 'call to action'] },
+  subscribe: { group: 'forms', writes: ':::subscribe', aliases: ['email', 'newsletter', 'signup'] },
+  form: { group: 'forms', writes: ':::form', aliases: ['request', 'contact', 'input'] },
+};
+
+const ALL_SPECS: SlashCommandSpec[] = [...BLOCK_COMMAND_CATALOG, ...SHORTCODE_CATALOG];
+
+/** The one catalog behind `/` and the margin `+`. */
+export const SLASH_CATALOG: SlashCommandSpec[] = Object.keys(MENU_META).map((name) => {
+  const spec = ALL_SPECS.find((s) => s.name === name);
+  if (!spec) throw new Error(`menu entry "${name}" is not in the catalog`);
+  return spec;
+});
+
+export const menuMeta = (spec: SlashCommandSpec): MenuMeta => MENU_META[spec.name];
+
+/** A row's name in the current locale. */
+export function specLabel(spec: SlashCommandSpec): string {
+  return ts(spec.labelKey);
+}
 
 /**
  * THE one shortcode insertion path — both the fence autocomplete (here) and

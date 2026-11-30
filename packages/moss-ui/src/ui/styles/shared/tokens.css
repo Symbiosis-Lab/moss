@@ -205,6 +205,7 @@
      the nav-pill/control-panel weld transition, where two elements must
      read the identical literal mid-animation — a capsule token that
      recomputes per box would desync that weld. */
+  --moss-radius-sm: 4px;
   --moss-radius-capsule: 9999px;
   /* ── Windows Caption Button Tokens ── */
   --moss-caption-btn-w: 46px;

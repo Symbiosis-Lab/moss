@@ -953,7 +953,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   pointer-events: none;
 }
 .editor-band.moss-quiet-chrome-faded .insert-bar.visible,
-.editor-band.moss-quiet-chrome-faded .insert-bar-page.active,
 .editor-band.moss-quiet-chrome-faded .doc-state-cluster {
   pointer-events: none;
 }
@@ -1041,9 +1040,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1); /* nav-pill curve */
 }
 
-/* Pages stack in the pill; the active one is interactive, the others sit a
-   few px off-axis for the cross-fade slide. Width comes from the controller
-   (explicit px both sides of the width transition). */
 .insert-bar-page {
   position: absolute;
   left: 5px;
@@ -1053,13 +1049,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   display: flex;
   align-items: center;
   gap: 1px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(8px);
-  transition: opacity 160ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.insert-bar-page--format { transform: translateX(-8px); }
-.insert-bar-page.active { opacity: 1; pointer-events: auto; transform: translateX(0); }
 
 .insert-bar-pill button {
   display: flex;
@@ -1077,44 +1067,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 }
 .insert-bar-pill button:hover { background: var(--moss-hover-overlay); color: var(--moss-color-text); }
 .insert-bar-pill button svg { width: 19px; height: 19px; display: block; }
-.insert-bar-sep { width: 1px; height: 19px; background: var(--moss-border-medium); margin: 0 4px; flex: none; }
-
-/* Measurement wrapper for the catalog page's fixed lead — fitWidth reserves its
-   real width so the scrolling chip list gets the room that is actually left.
-   Layout-neutral: the page is already a flex row and this carries the same
-   alignment, so the rendered result is identical to the flat siblings it
-   replaced. `flex: none` keeps it from being squeezed by the chip list. */
-.insert-bar-lead { display: flex; align-items: center; gap: 1px; flex: none; }
-
-.insert-bar-chips {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, transparent, black 14px, black calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to right, transparent, black 14px, black calc(100% - 14px), transparent);
-}
-.insert-bar-chips::-webkit-scrollbar { display: none; }
-
-.insert-bar-pill button.insert-bar-chip {
-  width: auto;
-  /* Wider than the icon-only base's 9px: at 28px tall the capsule's
-     half-height is 14px, and this variant carries a text label that a
-     tighter pad would crowd against the rounded ends. */
-  padding: 0 14px;
-  gap: 6px;
-  font-size: 13px;
-  font-family: inherit;
-  white-space: nowrap;
-}
-.insert-bar-pill button.insert-bar-chip svg { width: 16px; height: 16px; }
-/* The 6% hover overlay reads on a 28px icon but disappears under a wide
-   labeled chip, so hovered chips need this explicit background. */
-.insert-bar-pill button.insert-bar-chip:hover { background: var(--moss-active-overlay); }
 @media (prefers-reduced-motion: reduce) {
-  .insert-bar, .insert-bar-pill, .insert-bar-page { transition: none !important; }
+  .insert-bar, .insert-bar-pill { transition: none !important; }
 }
 
 /* ── Context menu ──────────────────────────────────────────────────────
@@ -1783,9 +1737,29 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   overscroll-behavior: contain;
   scrollbar-width: thin; /* subtle scrollbar, matching .omenu */
 }
-.cm-slash-menu-item { display: flex; flex-direction: column; gap: 2px; }
-.cm-slash-menu-item-label { font-size: 13px; font-weight: 500; color: var(--moss-color-text); }
-.cm-slash-menu-item-detail { font-size: 11px; color: var(--moss-color-text-secondary); }
+.cm-slash-menu-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 10px 4px;
+  font-size: 11px; color: var(--moss-color-text-secondary);
+}
+/* The tooltip's key chip (data-tooltip-kbd, tooltip.css), drawn for a light surface. */
+.cm-slash-menu-key {
+  padding: 0 4px;
+  border-radius: var(--moss-radius-sm);
+  border: 1px solid var(--moss-border-medium);
+  font-family: inherit; font-size: 10px; font-weight: 500; line-height: 1.5;
+}
+.cm-slash-menu-group {
+  padding: 8px 10px 2px;
+  font-size: 11px; color: var(--moss-color-muted);
+}
+.cm-slash-menu-item { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.cm-slash-menu-item-label { font-size: 13px; font-weight: 500; color: var(--moss-color-text); white-space: nowrap; }
+.cm-slash-menu-item-writes {
+  font-family: var(--moss-font-mono);
+  font-size: 11px; color: var(--moss-color-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 
 /* Node-class pane-state: the one surface for every non-content node. */
 .moss-pane-state {

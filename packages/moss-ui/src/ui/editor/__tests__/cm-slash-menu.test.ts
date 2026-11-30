@@ -150,11 +150,11 @@ describe('applyInsert (block commands)', () => {
     container.remove();
   });
 
-  test('img: inserts the standard form "![]()" with the cursor in the destination (offset +4)', () => {
+  test('media without a host picker: inserts the standard form "![]()" with the cursor in the destination (offset +4)', () => {
     // doc = "/img", cursor at 4, triggerFrom = 0, triggerTo = 4
-    const { view, container } = makeView('/img', 4);
-    const spec = BLOCK_COMMAND_CATALOG.find(s => s.name === 'img')!;
-    applyInsert(view, spec, { active: true, query: 'img', triggerFrom: 0, selectedIndex: 0 });
+    const { view, container } = makeView('/media', 6);
+    const spec = BLOCK_COMMAND_CATALOG.find(s => s.name === 'media')!;
+    applyInsert(view, spec, { active: true, query: 'media', triggerFrom: 0, selectedIndex: 0 });
     expect(view.state.doc.toString()).toBe('![]()');
     // Cursor between the parentheses: "![](" = offset 4
     expect(view.state.selection.main.anchor).toBe(4);
@@ -260,14 +260,7 @@ describe('removeTriggerAndClose', () => {
 // ── SLASH_CATALOG shape ───────────────────────────────────────────────────
 
 describe('SLASH_CATALOG', () => {
-  test('block commands come before shortcodes', () => {
-    const firstShortcodeIdx = SLASH_CATALOG.findIndex(s => s.kind === 'shortcode');
-    const lastBlockIdx = [...SLASH_CATALOG].reverse().findIndex(s => s.kind === 'block');
-    // All blocks should appear before any shortcode
-    expect(firstShortcodeIdx).toBeGreaterThan(lastBlockIdx);
-  });
-
-  test('contains all 13 block commands', () => {
+  test('contains the text block commands', () => {
     const blockNames = SLASH_CATALOG.filter(s => s.kind === 'block').map(s => s.name);
     expect(blockNames).toContain('h1');
     expect(blockNames).toContain('h2');
@@ -281,13 +274,162 @@ describe('SLASH_CATALOG', () => {
     expect(blockNames).toContain('math');
     expect(blockNames).toContain('imath');
     expect(blockNames).toContain('hr');
-    expect(blockNames).toContain('img');
     // 'link' intentionally excluded — the selection toolbar already provides Link.
-    expect(blockNames.length).toBe(13);
   });
 
   test('grid shortcode has kind "shortcode"', () => {
     const grid = SLASH_CATALOG.find(s => s.name === 'grid');
     expect(grid?.kind).toBe('shortcode');
+  });
+});
+
+// ── The one menu: rows, grouping, filtering, picker ───────────────────────
+
+import { menuRows, openSlashMenu, slashMenuExtension } from '../cm-slash-menu';
+import { insertPlusExtension } from '../cm/insert-plus';
+import { menuMeta, specLabel } from '../cm-shortcode-catalog';
+import { mediaHooksFacet } from '../cm/media-insert';
+import { shortcodeBlockExtension } from '@symbiosis-lab/moss-syntax/cm6';
+import { MARKDOWN_EXTENSIONS } from '../cm/source-extensions';
+import { markdown } from '@codemirror/lang-markdown';
+import { startCompletion } from '@codemirror/autocomplete';
+import { vi } from 'vitest';
+
+vi.mock('@codemirror/autocomplete', async (orig) => ({
+  ...(await orig<typeof import('@codemirror/autocomplete')>()),
+  startCompletion: vi.fn(() => true),
+}));
+
+function menuState(doc: string, anchor = doc.length) {
+  return SlashEditorState.create({
+    doc, selection: { anchor },
+    extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension()],
+  });
+}
+const names = (rows: ReturnType<typeof menuRows>) => rows.flatMap((r) => ('spec' in r ? [r.spec.name] : []));
+
+describe('menuRows', () => {
+  test('the first screen is six items, then the groups', () => {
+    const rows = menuRows(menuState(''), '');
+    expect(names(rows).slice(0, 6)).toEqual(['page', 'media', 'h2', 'ul', 'grid', 'callout']);
+    expect(rows.slice(6)[0]).toEqual({ group: 'pages' });
+    expect(rows.flatMap((r) => ('group' in r ? [r.group] : []))).toEqual(['pages', 'text', 'media', 'layout', 'forms']);
+  });
+
+  test('the Pages group offers the three embed forms after Page or folder', () => {
+    const rows = menuRows(menuState(''), '');
+    const pages = rows.slice(rows.findIndex((r) => 'group' in r && r.group === 'pages') + 1);
+    expect(names(pages).slice(0, 3)).toEqual(['part', 'folderpages', 'latest']);
+    expect(['part', 'folderpages', 'latest'].map((n) => menuMeta(SLASH_CATALOG.find((s) => s.name === n)!).writes))
+      .toEqual(['![[Page#Heading]]', '![[Folder/]]', '![[News/|limit:3]]']);
+  });
+
+  test('recent is not offered, and each row shows what it writes', () => {
+    expect(SLASH_CATALOG.some((s) => s.name === 'recent')).toBe(false);
+    for (const spec of SLASH_CATALOG) expect(menuMeta(spec).writes.length).toBeGreaterThan(0);
+  });
+
+  test.each([['include', 'page'], ['embed', 'folderpages'], ['transclude', 'latest'], ['cards', 'grid'], ['list', 'ul']])(
+    'the alias %s finds %s', (alias, name) => {
+      expect(names(menuRows(menuState(''), alias))).toContain(name);
+    },
+  );
+
+  test('a query matches the name and the label, prefixes first', () => {
+    expect(names(menuRows(menuState(''), 'h2'))[0]).toBe('h2');
+    const byLabel = names(menuRows(menuState(''), 'pict'));
+    expect(byLabel).toEqual(['media']);
+    const lists = names(menuRows(menuState(''), 'list'));
+    expect(lists.indexOf('ul')).toBeLessThan(lists.indexOf('page') === -1 ? 99 : lists.indexOf('page'));
+  });
+
+  test('inside a :::grid a cell leads; elsewhere it is not offered', () => {
+    const doc = ':::grid 2\n\n:::';
+    expect(names(menuRows(menuState(doc, 10), ''))[0]).toBe('cell');
+    expect(names(menuRows(menuState(''), ''))).not.toContain('cell');
+    expect(names(menuRows(menuState(doc, 0), ''))).not.toContain('cell');
+  });
+});
+
+describe('one menu behind / and +', () => {
+  function mountMenu(doc: string, hooks?: { pickMedia: (k: string) => Promise<string[] | null>; destinationFor?: (t: string) => Promise<string | null>; afterMediaInsert?: () => void }) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const view = new SlashEditorView({
+      state: SlashEditorState.create({
+        doc, selection: { anchor: doc.length },
+        extensions: [
+          markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension(),
+          slashMenuExtension(), insertPlusExtension(),
+          ...(hooks ? [mediaHooksFacet.of(hooks as never)] : []),
+        ],
+      }),
+      parent: container,
+    });
+    return { view, cleanup: () => { view.destroy(); container.remove(); } };
+  }
+  const rowNames = () => [...document.querySelectorAll('.cm-slash-menu-item')].map((e) => (e as HTMLElement).dataset.name);
+
+  test('pressing the + opens the same menu as typing the slash', async () => {
+    const typed = mountMenu('');
+    openSlashMenu(typed.view, 0);
+    await Promise.resolve();
+    const fromKey = rowNames();
+    typed.cleanup();
+
+    const { view, cleanup } = mountMenu('');
+    view.contentDOM.querySelector('.cm-plus')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    expect(view.state.doc.toString()).toBe('/');
+    expect(rowNames()).toEqual(fromKey);
+    expect(rowNames().length).toBeGreaterThan(6);
+    expect(document.querySelector('.cm-slash-menu-key')?.textContent).toBe('/');
+    expect(view.contentDOM.querySelector('.cm-plus--open')).not.toBeNull();
+    cleanup();
+  });
+
+  test('the Picture row opens the host picker and inserts what it returns', async () => {
+    const pickMedia = vi.fn(async () => ['photo.jpg']);
+    const afterMediaInsert = vi.fn();
+    const { view, cleanup } = mountMenu('', { pickMedia, afterMediaInsert, destinationFor: async (t) => t });
+    openSlashMenu(view, 0);
+    await Promise.resolve();
+    const row = document.querySelector('.cm-slash-menu-item[data-name="media"]') as HTMLElement;
+    expect(specLabel(SLASH_CATALOG.find((s) => s.name === 'media')!)).toBe('Picture or file');
+    const pending = applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'media')!, { active: true, query: '', triggerFrom: 0, selectedIndex: 0 });
+    await pending;
+    expect(row).not.toBeNull();
+    expect(pickMedia).toHaveBeenCalledWith('media');
+    expect(view.state.doc.toString()).toBe('![](photo.jpg)');
+    expect(afterMediaInsert).toHaveBeenCalledTimes(1);
+    cleanup();
+  });
+
+  test('Gallery and Hero also go through the picker', async () => {
+    for (const [name, kind] of [['gallery', 'gallery'], ['hero', 'hero']]) {
+      const pickMedia = vi.fn(async () => ['a.jpg']);
+      const { view, cleanup } = mountMenu('/', { pickMedia });
+      await applyInsert(view, SLASH_CATALOG.find((s) => s.name === name)!, { active: true, query: '', triggerFrom: 0, selectedIndex: 0 });
+      expect(pickMedia).toHaveBeenCalledWith(kind);
+      cleanup();
+    }
+  });
+
+  test('Page or folder writes ![[ and starts the site search', () => {
+    const { view, cleanup } = mountMenu('/');
+    applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'page')!, { active: true, query: '', triggerFrom: 0, selectedIndex: 0 });
+    expect(view.state.doc.toString()).toBe('![[');
+    expect(view.state.selection.main.head).toBe(3);
+    expect(startCompletion).toHaveBeenCalled();
+    cleanup();
+  });
+
+  test('Part of a page writes the template with Page selected', () => {
+    const { view, cleanup } = mountMenu('/');
+    applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'part')!, { active: true, query: '', triggerFrom: 0, selectedIndex: 0 });
+    expect(view.state.doc.toString()).toBe('![[Page#Heading]]');
+    const sel = view.state.selection.main;
+    expect(view.state.doc.sliceString(sel.from, sel.to)).toBe('Page');
+    cleanup();
   });
 });

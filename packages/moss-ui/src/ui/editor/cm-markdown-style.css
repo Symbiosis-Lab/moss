@@ -51,6 +51,25 @@
   font-weight: normal;
   white-space: pre;
 }
+/* The `+` of an empty line stands in the hung `#` column. Hidden at rest except on the caret's line; hovering the line, or the `+` itself, shows it. The 24px box is the hit area; the fill appears on hover and while the menu is open. */
+.cm-plus {
+  position: absolute;
+  top: 50%;
+  transform: translate(calc(-100% - 0.35 * var(--moss-editor-reading-size) + 6px), -50%);
+  box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px;
+  border-radius: var(--moss-radius-sm);
+  color: var(--moss-color-muted);
+  font-size: calc(0.8 * var(--moss-editor-reading-size));
+  font-weight: normal;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0;
+}
+.cm-line:hover > .cm-plus, .cm-plus:hover, .cm-plus--caret, .cm-plus--open { opacity: 1; }
+.cm-plus:hover, .cm-plus--open { background: var(--moss-color-accent-quiet); color: var(--moss-color-text); }
 /* The several indicators of one line (`> # h`) hang as one box, side by side: inside it each is an ordinary inline span. */
 .cm-hang-run > .cm-hang { position: static; transform: none; color: inherit; }
 /* A heading's or quote's indicator is also a control: it brightens on hover

@@ -1,7 +1,8 @@
 /**
- * Slash command menu for shortcode and block command insertion.
- * '/' at line start OR after whitespace opens a floating menu; selecting
- * inserts the appropriate syntax.
+ * The insert menu for shortcode and block command insertion.
+ * '/' at line start OR after whitespace opens a floating menu, and so does the
+ * margin `+` (cm/insert-plus.ts), which types that '/' for the person;
+ * selecting inserts the appropriate syntax.
  *
  * Architecture notes:
  * - coordsAtPos() MUST NOT be called inside ViewPlugin.update() — throws
@@ -12,9 +13,15 @@
 
 // popup-dismiss: closes when the caret leaves the '/' trigger and on editor blur (slashBlurHandler); never anchored away from the text.
 import { EditorView, ViewPlugin, ViewUpdate, keymap } from '@codemirror/view';
-import { Extension, Prec, StateEffect, StateField } from '@codemirror/state';
-import { SLASH_CATALOG, applyShortcodeTemplate, ts, type SlashCommandSpec } from './cm-shortcode-catalog.js';
+import { Extension, Prec, StateEffect, StateField, type EditorState } from '@codemirror/state';
+import { collectShortcodeBlocks, flattenBlocks, shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
+import {
+  SLASH_CATALOG, applyShortcodeTemplate, menuMeta, specLabel,
+  type MenuGroup, type SlashCommandSpec,
+} from './cm-shortcode-catalog.js';
+import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
+import { t } from "../i18n/index";
 
 export type SlashContext = { query: string; from: number } | null;
 
@@ -80,11 +87,53 @@ export const slashMenuField = StateField.define<SlashMenuState>({
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-function filteredItems(query: string): SlashCommandSpec[] {
-  const q = query.toLowerCase();
-  return SLASH_CATALOG.filter(s =>
-    s.name.startsWith(q) || ts(s.labelKey).toLowerCase().startsWith(q)
+const GROUP_ORDER: readonly MenuGroup[] = ['pages', 'text', 'media', 'layout', 'forms'];
+
+/** The innermost `:::grid` whose body holds `pos`, for the entries that only make sense there. */
+function insideGrid(state: EditorState, pos: number): boolean {
+  if (!state.field(shortcodeBlockField, false)) return false;
+  return flattenBlocks(collectShortcodeBlocks(state)).some(
+    (b) => b.name === 'grid' && pos > state.doc.lineAt(b.from).to && pos <= b.closeFrom,
   );
+}
+
+/** 0 when a term starts with the query, 1 when it holds it, null when nothing does. */
+function matchRank(spec: SlashCommandSpec, q: string): number | null {
+  const terms = [spec.name, specLabel(spec), ...menuMeta(spec).aliases].map((w) => w.toLowerCase());
+  if (terms.some((w) => w.startsWith(q))) return 0;
+  return terms.some((w) => w.includes(q)) ? 1 : null;
+}
+
+export type MenuRow = { group: MenuGroup } | { spec: SlashCommandSpec };
+
+/**
+ * What the menu lists. An empty query shows the six-item first screen, then
+ * the rest by group; a context entry (a grid's cell) leads where it applies.
+ * A query lists matches on name, label and aliases, best first.
+ */
+export function menuRows(state: EditorState, query: string, at = state.selection.main.head): MenuRow[] {
+  const grid = insideGrid(state, at);
+  const offered = SLASH_CATALOG.filter((s) => !menuMeta(s).within || grid);
+  const q = query.toLowerCase();
+  if (q) {
+    return offered
+      .map((spec) => ({ spec, rank: matchRank(spec, q) }))
+      .filter((m): m is { spec: SlashCommandSpec; rank: number } => m.rank !== null)
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ spec }) => ({ spec }));
+  }
+  const lead = offered.filter((s) => menuMeta(s).within);
+  const first = offered.filter((s) => menuMeta(s).first !== undefined).sort((a, b) => menuMeta(a).first! - menuMeta(b).first!);
+  const rows: MenuRow[] = [...lead, ...first].map((spec) => ({ spec }));
+  for (const group of GROUP_ORDER) {
+    const rest = offered.filter((s) => menuMeta(s).group === group && !lead.includes(s) && !first.includes(s));
+    if (rest.length) rows.push({ group }, ...rest.map((spec) => ({ spec })));
+  }
+  return rows;
+}
+
+function filteredItems(state: EditorState, query: string): SlashCommandSpec[] {
+  return menuRows(state, query).flatMap((r) => ('spec' in r ? [r.spec] : []));
 }
 
 /**
@@ -93,10 +142,18 @@ function filteredItems(query: string): SlashCommandSpec[] {
  * - block command: spec.apply() (plain dispatch, no Tab-stop conflicts)
  * Exported for unit tests.
  */
-export function applyInsert(view: EditorView, spec: SlashCommandSpec, state: SlashMenuState): void {
+export function applyInsert(view: EditorView, spec: SlashCommandSpec, state: SlashMenuState): Promise<void> | void {
   const triggerTo = state.triggerFrom + 1 + state.query.length;
   // Close the menu first.
   view.dispatch({ effects: setSlashMenu.of(CLOSED) });
+  const picker = menuMeta(spec)?.picker;
+  const hooks = view.state.facet(mediaHooksFacet);
+  if (picker && hooks) {
+    // The host's picker runs after the trigger text is gone, so the caret sits where the line was.
+    view.dispatch({ changes: { from: state.triggerFrom, to: triggerTo, insert: '' } });
+    view.focus();
+    return pickAndInsert(view, picker, hooks).catch((err) => console.error('media pick failed', err));
+  }
   if (spec.kind === 'block') {
     spec.apply(view, state.triggerFrom, triggerTo);
   } else {
@@ -233,8 +290,8 @@ class SlashMenuPlugin {
   private releaseTooltips: (() => void) | null = null;
 
   private renderMenu(state: SlashMenuState) {
-    const items = filteredItems(state.query);
-    if (items.length === 0) { this.hideMenu(); return; }
+    const rows = menuRows(this.view.state, state.query);
+    if (rows.length === 0) { this.hideMenu(); return; }
 
     if (!this.dom) {
       this.dom = document.createElement('div');
@@ -249,27 +306,44 @@ class SlashMenuPlugin {
     }
 
     this.dom.innerHTML = '';
-    items.forEach((item, i) => {
+    const head = document.createElement('div');
+    head.className = 'cm-slash-menu-head';
+    const title = document.createElement('span');
+    title.textContent = t('insert.title');
+    const key = document.createElement('kbd');
+    key.className = 'cm-slash-menu-key';
+    key.textContent = '/';
+    head.append(title, key);
+    this.dom.appendChild(head);
+    let i = 0;
+    for (const row of rows) {
+      if ('group' in row) {
+        const grp = document.createElement('div');
+        grp.className = 'cm-slash-menu-group';
+        grp.textContent = t(`insert.group.${row.group}`);
+        this.dom.appendChild(grp);
+        continue;
+      }
+      const item = row.spec;
       const el = document.createElement('div');
-      el.className = 'cm-slash-menu-item moss-menu-row' +
-        (i === state.selectedIndex ? ' is-active' : '');
+      el.className = 'cm-slash-menu-item moss-menu-row' + (i++ === state.selectedIndex ? ' is-active' : '');
+      el.dataset.name = item.name;
 
       const label = document.createElement('span');
       label.className = 'cm-slash-menu-item-label';
-      label.textContent = ts(item.labelKey);
+      label.textContent = specLabel(item);
 
-      const detail = document.createElement('span');
-      detail.className = 'cm-slash-menu-item-detail';
-      detail.textContent = ts(item.detailKey);
+      const writes = document.createElement('span');
+      writes.className = 'cm-slash-menu-item-writes';
+      writes.textContent = menuMeta(item).writes;
 
-      el.appendChild(label);
-      el.appendChild(detail);
+      el.append(label, writes);
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
         applyInsert(this.view, item, state);
       });
-      this.dom?.appendChild(el);
-    });
+      this.dom.appendChild(el);
+    }
   }
 
   private hideMenu() {
@@ -283,6 +357,20 @@ class SlashMenuPlugin {
 
 // ── Input handler ───────────────────────────────────────────────────────
 
+/** Type the '/' at `from` and open the menu on it: the one way in for the key and the margin `+`. */
+export function openSlashMenu(view: EditorView, from: number, to = from): void {
+  view.dispatch({
+    changes: { from, to, insert: '/' },
+    // Place the caret AFTER the inserted "/". Without an explicit selection,
+    // CM6 maps the cursor to BEFORE the insertion (default association -1), so
+    // the ViewPlugin computes cursorInLine=0, parseSlashContext returns null,
+    // and the menu is closed (as "cursor left the slash") before it can render.
+    selection: { anchor: from + 1 },
+    effects: setSlashMenu.of({ active: true, query: '', triggerFrom: from, selectedIndex: 0 }),
+    userEvent: 'input.type',
+  });
+}
+
 function slashInputHandler(): Extension {
   return EditorView.inputHandler.of((view, from, to, text) => {
     if (text !== '/') return false;
@@ -291,16 +379,7 @@ function slashInputHandler(): Extension {
     // Blocks "http://", "path/to", and mid-word slashes.
     const prevCh = from > line.from ? view.state.doc.sliceString(from - 1, from) : '';
     if (from !== line.from && !/\s/.test(prevCh)) return false;
-    view.dispatch({
-      changes: { from, to, insert: '/' },
-      // Place the caret AFTER the inserted "/". Without an explicit selection,
-      // CM6 maps the cursor to BEFORE the insertion (default association -1), so
-      // the ViewPlugin computes cursorInLine=0, parseSlashContext returns null,
-      // and the menu is closed (as "cursor left the slash") before it can render.
-      selection: { anchor: from + 1 },
-      effects: setSlashMenu.of({ active: true, query: '', triggerFrom: from, selectedIndex: 0 }),
-      userEvent: 'input.type',
-    });
+    openSlashMenu(view, from, to);
     return true;
   });
 }
@@ -320,7 +399,7 @@ function slashKeyHandler(): Extension {
   // otherwise, so the binding falls through to the default keymap.
   const shownState = (view: EditorView): SlashMenuState | null => {
     const state = view.state.field(slashMenuField);
-    if (!state.active || filteredItems(state.query).length === 0) return null;
+    if (!state.active || filteredItems(view.state, state.query).length === 0) return null;
     return state;
   };
   return keymap.of([
@@ -329,7 +408,7 @@ function slashKeyHandler(): Extension {
       run: (view) => {
         const state = shownState(view);
         if (!state) return false;
-        const items = filteredItems(state.query);
+        const items = filteredItems(view.state, state.query);
         view.dispatch({ effects: setSlashMenu.of({
           ...state, selectedIndex: Math.min(state.selectedIndex + 1, items.length - 1),
         }) });
@@ -352,7 +431,7 @@ function slashKeyHandler(): Extension {
       run: (view) => {
         const state = shownState(view);
         if (!state) return false;
-        const selected = filteredItems(state.query)[state.selectedIndex];
+        const selected = filteredItems(view.state, state.query)[state.selectedIndex];
         if (selected) applyInsert(view, selected, state);
         return true;
       },

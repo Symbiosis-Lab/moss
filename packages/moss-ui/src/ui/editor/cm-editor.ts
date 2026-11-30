@@ -29,7 +29,8 @@ import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
-import { insertBarExtension, type InsertBarHooks } from './cm-insert-bar';
+import { insertBarExtension } from './cm-insert-bar';
+import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
@@ -219,7 +220,7 @@ export interface CmEditorOptions {
    * editor-main, per file-first architecture); the comment action is wired
    * here from cm-comment. See cm-insert-bar.ts.
    */
-  insertBar?: Omit<InsertBarHooks, 'onComment'>;
+  insertBar?: MediaHooks;
   /** The host draws its bottom band (undo, redo, the insert bar) over the editor's foot, whatever the file. */
   bottomBand?: boolean;
   /**
@@ -608,10 +609,9 @@ export class CmEditor {
     // UI is enabled (default).
     if (isMarkdown && options.insertBar) {
       extensions.push(insertBarExtension({
-        ...options.insertBar,
-        destinationFor: options.destinationFor,
         onComment: options.comments !== false ? insertCommentAndEdit : undefined,
       }));
+      extensions.push(mediaHooksFacet.of({ ...options.insertBar, destinationFor: options.destinationFor }));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
       extensions.push(quietChromeExtension());
