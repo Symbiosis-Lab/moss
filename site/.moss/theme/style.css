@@ -125,12 +125,32 @@ article {
   & .moss-card:hover .moss-card-title { color: var(--moss-color-accent); text-decoration: underline; }
 }
 
+/* The one line for an agent, with its Copy button (script.js). */
+article a[href="#copy"] { display: none; }
+article p:has(> code + button[data-copy]) {
+  display: flex; align-items: center; gap: .625rem; max-inline-size: 34rem;
+  padding: .5rem .5rem .5rem .875rem; border: 1px solid var(--moss-border-medium); border-radius: 8px;
+  & > code { flex: 1; padding: 0; background: none; font-size: .875rem; overflow-wrap: anywhere; }
+}
+button[data-copy] {
+  display: grid; min-block-size: 2.5rem; padding-inline: .875rem; border: 1px solid currentColor; border-radius: 4px;
+  background: none; color: inherit; font: 600 .8125rem/1 var(--moss-font-body); white-space: nowrap; cursor: pointer;
+  transition: scale 200ms ease-out;
+  & > span[aria-hidden], & > span:first-child { grid-area: 1 / 1; align-self: center; }
+  & > span[aria-hidden], &[data-copy="done"] > span:first-child { visibility: hidden; }
+  &[data-copy="done"] > span[aria-hidden] { visibility: visible; }
+  &:active { scale: .97; }
+  &:focus-visible { outline: 2px solid var(--moss-color-accent); outline-offset: 2px; }
+  @media (hover: hover) { &:hover { color: var(--moss-color-accent); } }
+  @media (pointer: coarse) { min-block-size: 2.75rem; }
+}
+
 /* Page turn: previous and next under a heavy rule. */
 .moss-series-nav { border-block-start: 0; }
 .moss-series-nav-links { padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
 .moss-series-nav-title { font-family: var(--docs-serif); font-size: 1.375rem; color: var(--moss-color-text); }
 
-/* Docs front page: the title beside the plate, the four steps, then the contents with each group's name beside its pages. */
+/* Docs front page: the title beside the plate, the four steps, then the contents: each group's name right above its pages, the groups filling the left column, then the right. */
 body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) {
   /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
   --moss-sidenote-reserve: 0px;
@@ -148,9 +168,16 @@ body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant
   }
 
   & article > h2 { margin-block: 3rem 0; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: clamp(2.125rem, 4.4vw, 3rem); line-height: 1.05; letter-spacing: -.02em; }
-  & article > h3 { margin: 0; padding-block: 1.375rem .5rem; font-size: 1.5rem; }
-  & article > .moss-cards-container { margin: 0; padding-block: 0 1.125rem; border-block-end: var(--docs-hairline); }
-  & article > .moss-cards-container .moss-cards { display: grid; column-gap: 2.5rem; }
+  & article > h2 + .moss-grid[data-columns="2"] {
+    gap: 0 4rem; margin-block: 0; padding-block-start: .375rem;
+    & > .moss-grid-card { padding: 0; border: 0; background: none; box-shadow: none; }
+    & > .moss-grid-card > h3 { margin: 0; padding-block: 1.25rem .25rem; font-size: 1.5rem; line-height: 1.2; }
+    & .moss-cards-container { margin: 0; padding-block-end: .875rem; }
+    & .moss-card { min-block-size: 2.75rem; }
+  }
+  @media (max-width: 899.98px) {
+    & article > h2 + .moss-grid[data-columns="2"] { --moss-grid-ratio: minmax(0, 1fr); }
+  }
 
   /* One button per row on a phone, so moving the visitor's download to the front can't rewrap the row. */
   @media (max-width: 640px) {
@@ -164,10 +191,7 @@ body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant
     & article::before { grid-column: 3; grid-row: 1 / span 4; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
     & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons + p) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
     & .moss-folder-title { align-self: end; }
-    /* No column gap, so each group's rule runs unbroken under its name and its pages. */
-    & article > h3 { grid-column: 1; align-self: stretch; padding-block-end: 1.125rem; padding-inline-end: var(--docs-gutter); border-block-end: var(--docs-hairline); font-size: 1.625rem; }
-    & article > .moss-cards-container { grid-column: 2 / -1; padding-block-start: 1.375rem; }
-    & article > .moss-cards-container .moss-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & article > h2 + .moss-grid[data-columns="2"] > .moss-grid-card > h3 { font-size: 1.625rem; }
   }
 }
 

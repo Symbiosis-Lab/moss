@@ -44,6 +44,7 @@ Linux 版是 .deb 安装包，适用于 Ubuntu 22.04 或更新。如果 Windows 
 
 ## 发布
 
+:::grid 2
 ### 你的文件夹
 
 ![[Your folder/]]
@@ -51,6 +52,8 @@ Linux 版是 .deb 安装包，适用于 Ubuntu 22.04 或更新。如果 Windows 
 ### 写作
 
 ![[Write/]]
+
++++
 
 ### 在网上
 
@@ -63,12 +66,15 @@ Linux 版是 .deb 安装包，适用于 Ubuntu 22.04 或更新。如果 Windows 
 ### 数据与隐私
 
 ![[Data and privacy/]]
+:::
 
 ## 搭建
 
+:::grid 2
 ### 改成你的样子
 
 ![[Make it yours/]]
+:::
 
 其余页面目前只有英文版：[英文文档](/docs/)
 

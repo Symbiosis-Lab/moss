@@ -1,5 +1,5 @@
 ---
-title: Your records
+title: Your data
 url: records
 uid: "ead7128b"
 weight: 21

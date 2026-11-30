@@ -42,6 +42,7 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 
 ## Publishing
 
+:::grid 2
 ### Your folder
 
 ![[Your folder/]]
@@ -49,6 +50,8 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 ### Write
 
 ![[Write/]]
+
++++
 
 ### On the web
 
@@ -61,11 +64,14 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 ### Data and privacy
 
 ![[Data and privacy/]]
+:::
 
 ## Building
 
+:::grid 2
 ### Make it yours
 
 ![[Make it yours/]]
+:::
 
 Rather have it made? [symbiosis-lab.org →](https://symbiosis-lab.org)

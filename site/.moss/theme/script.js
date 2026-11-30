@@ -88,3 +88,32 @@ if (sceneLinks.length > 0) {
   mine.dataset.role = 'primary';
   primary.before(mine);
 })();
+
+// `code` followed by `[Copy](#copy "Copied")` in one paragraph: the link becomes a button that copies the
+// code. Its two words come from the page, so each language writes its own; both labels sit in one grid cell,
+// so the swap can't change the button's width. Without JavaScript the link stays hidden (style.css).
+for (const link of document.querySelectorAll('article a[href="#copy"]')) {
+  const code = link.previousElementSibling;
+  if (code?.tagName !== 'CODE') continue;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.copy = '';
+  const idle = document.createElement('span');
+  idle.textContent = link.textContent;
+  const done = document.createElement('span');
+  done.textContent = link.title || link.textContent;
+  done.setAttribute('aria-hidden', 'true');
+  const status = document.createElement('span');
+  status.className = 'visually-hidden';
+  status.setAttribute('role', 'status');
+  button.append(idle, done, status);
+  let timer;
+  button.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(code.textContent);
+    button.dataset.copy = 'done';
+    status.textContent = done.textContent;
+    clearTimeout(timer);
+    timer = setTimeout(() => { button.dataset.copy = ''; status.textContent = ''; }, 2000);
+  });
+  link.replaceWith(button);
+}
