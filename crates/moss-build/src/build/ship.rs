@@ -46,7 +46,7 @@ pub use crate::build::served_path::{transform_for, ShipTransform};
 /// longer produces, and deploy, which byte-verifies each upload against the
 /// manifest hash, refuses the whole publish. This constant is part of the cache
 /// key, so bumping it invalidates those records instead.
-pub const SHIP_TRANSFORM_REV: u32 = 4;
+pub const SHIP_TRANSFORM_REV: u32 = 5;
 
 /// What a cache of shipped-bytes hashes is keyed on: [`SHIP_TRANSFORM_REV`],
 /// and the mount when there is one (an author can move the site between two
@@ -56,10 +56,10 @@ pub fn shipped_key(mount: &crate::build::site_meta::mount::Mount) -> String {
 }
 
 /// Strips preview-only `data-source-*` attributes from HTML.
-/// Matches: data-source-line="N", data-source-range="N-M", data-source-fm="field",
-/// data-source-file="path", data-source-none.
+/// Matches: data-source-line="N", data-source-end="N", data-source-range="N-M",
+/// data-source-fm="field", data-source-file="path", data-source-none.
 static STRIP_SOURCE_LINE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r#"\s+data-source-(?:line="\d+"|range="\d+-\d+"|fm="[^"]*"|file="[^"]*"|none)"#).unwrap()
+    regex::Regex::new(r#"\s+data-source-(?:line="\d+"|end="\d+"|range="\d+-\d+"|fm="[^"]*"|file="[^"]*"|none)"#).unwrap()
 });
 
 /// Strips the preview-only `data-moss-preview` attribute from `<body>`.
@@ -996,6 +996,13 @@ mod tests {
         let html = r#"<p data-source-line="42">hello</p>"#;
         let stripped = apply_transform(ShipTransform::StripPreviewAttrs, &Default::default(), html.as_bytes());
         assert_eq!(std::str::from_utf8(&stripped).unwrap(), r#"<p>hello</p>"#);
+    }
+
+    #[test]
+    fn apply_strip_removes_data_source_end() {
+        let html = r#"<ul data-source-line="3" data-source-end="7"><li>x</li></ul>"#;
+        let stripped = apply_transform(ShipTransform::StripPreviewAttrs, &Default::default(), html.as_bytes());
+        assert_eq!(std::str::from_utf8(&stripped).unwrap(), r#"<ul><li>x</li></ul>"#);
     }
 
     #[test]

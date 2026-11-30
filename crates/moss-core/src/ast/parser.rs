@@ -321,8 +321,9 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
             // Compute source_line from the first event's byte offset, if
             // we collected offsets and a lookup is in scope.
             let source_line = line_ctx.line_at_event(event_start_idx);
+            let source_end_line = line_ctx.last_line_of_events(event_start_idx..event_start_idx + advance.max(1));
             blocks.push(b);
-            block_meta.push(BlockMeta { source_line });
+            block_meta.push(BlockMeta { source_line, source_end_line });
         }
         i += advance.max(1);
     }
@@ -641,6 +642,17 @@ impl<'a> LineCtx<'a> {
     fn line_at_event(&self, event_index: usize) -> Option<usize> {
         let range = self.offsets.get(event_index)?;
         Some(self.lookup?.line_at(range.start))
+    }
+
+    /// The line the last non-blank byte of these events sits on: a block's
+    /// own last line, its closing fence included. A list's range runs on
+    /// through the blank line after it, which is not the list's.
+    fn last_line_of_events(&self, events: std::ops::Range<usize>) -> Option<usize> {
+        let lookup = self.lookup?;
+        let events = events.start..events.end.min(self.offsets.len());
+        let end = self.offsets.get(events)?.iter().map(|r| r.end).max()?;
+        let written = self.source.get(..end)?.trim_end().len();
+        Some(lookup.line_at(written.saturating_sub(1)))
     }
 
     /// The first image's bracket text as written in the source, so an escape

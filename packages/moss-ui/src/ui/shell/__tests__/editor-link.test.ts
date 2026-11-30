@@ -207,6 +207,13 @@ describe('EditorLink', () => {
     expect(emitted).toEqual([['editor:reveal-line', { startLine: 4, endLine: 6 }]]);
   });
 
+  test('a click on a block over several lines reveals all of them, and on a one-line block just its line', () => {
+    link({ editorIsOpen: () => true });
+    post({ type: 'moss-source-target', target: { kind: 'body-line', line: 5, endLine: 8 }, interaction: 'click' });
+    post({ type: 'moss-source-target', target: { kind: 'body-line', line: 9 }, interaction: 'click' });
+    expect(emitted).toEqual([['editor:reveal-line', { startLine: 5, endLine: 8 }], ['editor:reveal-line', { startLine: 9, endLine: 9 }]]);
+  });
+
   test.each([
     ['click', { kind: 'body-line', line: 70 }],
     ['select', { kind: 'body-range', startLine: 70, endLine: 71, text: 'Entry 70' }],

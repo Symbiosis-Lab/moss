@@ -1,6 +1,7 @@
+import { r as ParsedColour } from "../colour-BFqfeHZr.mjs";
 import { HighlightStyle, syntaxTree } from "@codemirror/language";
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
-import { EditorState, Extension, StateField } from "@codemirror/state";
+import { EditorState, Extension, Facet, StateField, TransactionSpec } from "@codemirror/state";
 
 //#region src/cm6/cm-active-lines.d.ts
 
@@ -585,4 +586,56 @@ declare const footnoteViewPluginForTest: ViewPlugin<{
  */
 declare function footnoteExtension(): Extension;
 //#endregion
-export { CMType, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, TreeNode, buildLinkDecorations, childrenNamed, collectShortcodeBlocks, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, topLevelLegacyDividerCount, widthFromPipe };
+//#region src/cm6/cm-colour.d.ts
+interface ColourAidStrings {
+  /** Label of a swatch that opens the picker. */
+  pick: () => string;
+  /** Label of a token's swatch: what it resolves to. */
+  token: (name: string, value: string) => string;
+  /** The same, for a token this file defines more than once (a dark-mode override, say): the swatch shows the first. */
+  tokenFirstOf: (name: string, value: string, count: number) => string;
+  /** The contrast ratio as the mark shows it (`4.4`; a host formats it for its locale). */
+  ratio: (value: number) => string;
+  /** Label of the contrast mark, given the ratio as `ratio` formats it. */
+  contrast: (ratio: string) => string;
+}
+interface ColourAidOptions {
+  /** Annotations for the picker's edit, e.g. the host's history isolation so one pick is one undo step. */
+  writeAnnotations?: () => TransactionSpec['annotations'];
+  strings?: Partial<ColourAidStrings>;
+}
+/** A colour value in the document: a literal, or a `var()` that resolves to one. */
+interface ColourValue {
+  from: number;
+  to: number;
+  colour: ParsedColour;
+  /** Set for a `var()`: the property's name, where this file first defines it (null when only the host knows it), and how often. */
+  token?: Token;
+}
+/** A pick is written once the picker has been still this long, so a drag is one edit, not hundreds. */
+declare const PICK_SETTLE_MS = 400;
+interface Token {
+  name: string;
+  definedAt: number | null;
+  definitions: number;
+}
+/** The colour values between `from` and `to`. */
+declare function collectColourValues(state: EditorState, from?: number, to?: number): ColourValue[];
+interface ContrastMark {
+  at: number;
+  ratio: number;
+}
+/**
+ * Rules that set both `color` and an opaque single background colour whose
+ * contrast is under 4.5:1. The mark goes after the `color` value.
+ */
+declare function collectContrastMarks(state: EditorState, from?: number, to?: number): ContrastMark[];
+/** The colour value under (or touching) the caret, if any. */
+declare function colourValueAtCaret(state: EditorState): ColourValue | null;
+declare function colourAid(options?: ColourAidOptions): Extension;
+/** The "open the colour picker at the caret" command, for the host to bind to a key and a menu. */
+declare const colourAidCommand: Facet<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>;
+/** Open the picker for the colour at the caret; false when there is none (so a keymap falls through). */
+declare function openColourPicker(view: EditorView): boolean;
+//#endregion
+export { CMType, ColourAidOptions, ColourAidStrings, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourAid, colourAidCommand, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openColourPicker, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, topLevelLegacyDividerCount, widthFromPipe };

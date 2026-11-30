@@ -13,7 +13,7 @@ import { StreamLanguage } from '@codemirror/language';
 import { isolateHistory, historyField } from '@codemirror/commands';
 import type { EditorReferenceResolution } from '@symbiosis-lab/moss-ui';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
-import { t } from "../i18n/index";
+import { getLocale, t } from "../i18n/index";
 import { UNDO_KEY, REDO_KEY } from "../utils/kbd-label";
 import { installBackgroundClickCaret } from './cm-background-click';
 import { shortcodeDivergenceCheck } from './cm-shortcode-scanner';
@@ -21,6 +21,8 @@ import {
   shortcodeBlockExtension,
   mossHighlightExtension,
   linkClickableExtension,
+  colourAid,
+  openColourPicker,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
@@ -85,7 +87,7 @@ export function resolveCachedImage(
 
 function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath?: string): Extension {
   switch (fileType) {
-    case 'html': return html();
+    case 'html': return [html(), colourEditing()];
     case 'javascript': {
       const ext = filePath?.split('.').pop()?.toLowerCase();
       return javascript({
@@ -93,11 +95,29 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
         jsx: ext === 'jsx' || ext === 'tsx',
       });
     }
-    case 'css': return css();
+    case 'css': return [css(), colourEditing()];
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
     case 'plain': return [];
   }
+}
+
+/** Colour swatches and the picker in theme CSS and templates' `<style>`; a pick is one undo step. */
+function colourEditing(): Extension {
+  return [
+    colourAid({
+      writeAnnotations: () => [isolateHistory.of('full')],
+      strings: {
+        pick: () => t('editor.colour_pick'),
+        token: (name, value) => t('editor.colour_token', { name, value }),
+        tokenFirstOf: (name, value, count) => t('editor.colour_token_first', { name, value, count }),
+        ratio: (value) => value.toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+        contrast: (ratio) => t('editor.colour_contrast', { ratio }),
+      },
+    }),
+    // ⌘K acts on what is at the caret, as it opens a link's card in a page.
+    keymap.of([{ key: 'Mod-k', run: openColourPicker }]),
+  ];
 }
 
 // Marks a transaction as originating from outside the user — a file-changed

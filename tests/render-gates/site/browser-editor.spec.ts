@@ -109,6 +109,8 @@ const PICTURES = ['---', 'title: Pictures', '---',
   '![[picnotes/|style:summary]]', ''].join('\n');
 const PICTURE_MENU = 'a right-click on a picture in the preview';
 
+const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
+
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
 /** A PNG of a diagonal gradient, large enough that its encode outlasts the build after it. */
@@ -148,7 +150,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   // Long enough that its last lines start outside both panes.
   writeFileSync(join(site, 'almanac.md'), '---\ntitle: Almanac\n---\n' +
     Array.from({ length: 80 }, (_, i) => `Entry ${i + 1} of the almanac.\n\n`).join('') +
-    ':::grid 2\nFrost comes early.\n\nSnow stays late.\n+++\nCranes pass over.\n\nThe pond freezes last.\n:::\n');
+    ':::grid 2\nFrost comes early.\n\nSnow stays late.\n+++\nCranes pass over.\n\nThe pond freezes last.\n:::\n\nThe shed holds a spade,\na rake\nand a hoe.\n');
   mkdirSync(join(site, 'events'));
   mkdirSync(join(site, 'Workshops'));
   writeFileSync(join(site, 'Workshops', 'index.md'), '---\ntitle: Workshops\n---\nAll workshops.\n');
@@ -176,6 +178,10 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     mkdirSync(join(site, 'picnotes'));
     writeFileSync(join(site, 'picnotes', 'first.md'), '---\ntitle: First\ncover: ../room.png\n---\nA first note.\n');
   }
+  if (testInfo.title === COLOUR_GATE) {
+    mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
+  }
   if (testInfo.title === PICTURE_GATE) {
     mkdirSync(join(site, 'pictures'));
     writeFileSync(join(site, 'pictures', 'door.png'), gradient(800, 600, 40));
@@ -189,7 +195,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   writeFileSync(join(site, 'zh-hans', '关于.md'), '---\ntitle: 关于\ntranslationKey: about\n---\n关于花园。\n');
   // A published address gives the site its feed, which every page links as
   // `alternate`, and a dated note is in that feed.
-  mkdirSync(join(site, '.moss'));
+  mkdirSync(join(site, '.moss'), { recursive: true });
   writeFileSync(join(site, '.moss', 'config.toml'), '[site]\nurl = "https://garden.example.org"\n');
   mkdirSync(join(site, 'notes'));
   writeFileSync(join(site, 'notes', 'first-frost.md'), '---\ntitle: First frost\ndate: 2026-10-01\n---\nThe beds are covered.\n');
@@ -383,6 +389,39 @@ test('a click on text in the page washes its line in the editor and brings it in
   await preview.locator('.moss-grid-card p:has-text("The pond freezes last.")').click();
   await expect.poll(washed, { timeout: 10_000, message: 'the washed lines after a click inside a grid column' })
     .toEqual([{ text: 'The pond freezes last.', shown: true }]);
+
+  // A paragraph written over several lines lights all of them.
+  await preview.locator('p:has-text("The shed holds")').click();
+  await expect.poll(async () => (await washed()).map((line) => line.text), { timeout: 10_000, intervals: [50], message: 'the washed lines after a click on a paragraph over three lines' })
+    .toEqual(['The shed holds a spade,', 'a rake', 'and a hoe.']);
+});
+
+test(COLOUR_GATE, async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await editor.evaluate(() => {
+    localStorage.setItem('moss-editor-show-internal', 'true');
+    document.dispatchEvent(new CustomEvent('editor:internal-toggle-changed', { detail: true }));
+  });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path=".moss"]:not(.bc)');
+  await editor.click('.seg[data-path=".moss/theme"]:not(.bc)');
+  await editor.click('.seg[data-path=".moss/theme/style.css"]');
+  await expect(editor.locator('.cm-content')).toContainText('#f08', { timeout: 15_000 });
+
+  const swatch = editor.locator('.cm-moss-swatch');
+  await expect(swatch).toHaveCount(1);
+  await swatch.click();
+  await expect(editor.locator('input.cm-moss-colour-input')).toHaveCount(1);
+  // The platform's own picker cannot be driven; its input is, as the picker sets it.
+  await editor.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+    input.value = '#a1b2c3';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('change'));
+  });
+  await expect.poll(() => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8'), { timeout: 15_000 })
+    .toBe('a {\n  color: #a1b2c3;\n}\n');
 });
 
 test('Alt with an arrow moves a ::: block whole from its fence, and keeps a body block inside it', async ({ page }) => {

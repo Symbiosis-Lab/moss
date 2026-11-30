@@ -1,27 +1,5 @@
 import { describe, test, expect } from 'vitest'
-import { effectiveChromeTheme, relativeLuminance } from '../chrome-theme'
-
-describe('relativeLuminance', () => {
-  test('parses #rrggbb', () => {
-    expect(relativeLuminance('#ffffff')).toBeCloseTo(1, 2)
-    expect(relativeLuminance('#000000')).toBeCloseTo(0, 2)
-  })
-  test('parses #rgb shorthand', () => {
-    expect(relativeLuminance('#fff')).toBeCloseTo(1, 2)
-  })
-  test('parses rgb() and rgba()', () => {
-    expect(relativeLuminance('rgb(255,255,255)')).toBeCloseTo(1, 2)
-    expect(relativeLuminance('rgba(0, 0, 0, 1)')).toBeCloseTo(0, 2)
-  })
-  test('returns null for unparseable (hsl, named, garbage)', () => {
-    expect(relativeLuminance('hsl(30 12% 97%)')).toBeNull()
-    expect(relativeLuminance('rebeccapurple')).toBeNull()
-    expect(relativeLuminance('')).toBeNull()
-  })
-  test('returns null for percentage rgb (NaN channels)', () => {
-    expect(relativeLuminance('rgb(100% 50% 0%)')).toBeNull()
-  })
-})
+import { effectiveChromeTheme } from '../chrome-theme'
 
 describe('effectiveChromeTheme', () => {
   test('cream backdrop -> light chrome (dark glyphs)', () => {
@@ -38,7 +16,18 @@ describe('effectiveChromeTheme', () => {
   })
   test('null/unparseable -> null (caller mirrors intended theme)', () => {
     expect(effectiveChromeTheme(null, 'dark')).toBeNull()
-    expect(effectiveChromeTheme('hsl(0 0% 0%)', 'light')).toBeNull()
+    expect(effectiveChromeTheme('', 'dark')).toBeNull()
+    expect(effectiveChromeTheme('not a colour', 'light')).toBeNull()
+  })
+  test('reads every CSS colour syntax, not only hex and rgb()', () => {
+    expect(effectiveChromeTheme('hsl(0 0% 0%)', 'light')).toBe('dark')
+    expect(effectiveChromeTheme('rgb(100% 100% 100%)', 'dark')).toBe('light')
+    expect(effectiveChromeTheme('ivory', 'dark')).toBe('light')
+    expect(effectiveChromeTheme('oklch(0.2 0.02 250)', 'light')).toBe('dark')
+  })
+  test('rgb() and rgba() as getComputedStyle writes them', () => {
+    expect(effectiveChromeTheme('rgb(250, 248, 245)', null)).toBe('light')
+    expect(effectiveChromeTheme('rgba(0, 0, 0, 1)', null)).toBe('dark')
   })
   test('hysteresis: inside dead-band keeps previous', () => {
     // L(#767676) ~ 0.181, inside dead-band [0.119, 0.239] -> keep previous

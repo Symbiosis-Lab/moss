@@ -2326,8 +2326,8 @@ fn process_markdown_file_emits_data_source_range_on_shortcode_when_flag_on() {
         doc.html_content
     );
     assert!(
-        doc.html_content.contains(r#"data-source-range="4-5"><p data-source-line="4">left"#),
-        "the cell should carry its range and the line of its paragraph, got: {}",
+        doc.html_content.contains(r#"data-source-range="4-5"><p data-source-line="4" data-source-end="5">left"#),
+        "the cell should carry its range and its paragraph's lines, got: {}",
         doc.html_content
     );
 }

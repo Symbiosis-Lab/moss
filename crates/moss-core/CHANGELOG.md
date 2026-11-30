@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `media::color` holds moss's colour arithmetic (`wcag` contrast, `oklab` OKLCH and gamut mapping, `accent` with a section's readable text colour in each theme), and `page::card::section_accents` resolves each page's section accent from its folder homes' `color:` and its own, generic over `SitePage`. `PageFacts` carries the result as `section`, `SitePage` gains `section()`, and a host's preview listing tints each card by its section as the build does. `SectionAccent` derives `Serialize`.
 - `terms::cards` works out what terms put on a listing card, generic over `SitePage`: `term_cards` gives each term's card (its page count and picture) and the page that draws it, and `card_credits` the names a kind with `cards = true` credits on a page. A host's preview listing now draws both as the build does. `TermCardFacts` derives `PartialEq`.
 - `page::nav::footer` draws the site footer (`footer_html`, `strip_empty_footer`, `section_footer_blocks`), and `page::nav::slot` holds `Slot`, `SourceRole` (what a file's body is for) and `slot_sources` (which page fills each slot per language tree), all generic over `SitePage`, which gains `footer()` and `slot()`. `SitePages::footer(path, texts, inputs)` draws a page's footer as the build does, without the feed link, the subscribe form and plugin widgets.
+- `BlockMeta::source_end_line`: a top-level block's last line, beside `source_line`, set when source lines are tracked. The renderer emits it as `data-source-end` next to a block's `data-source-line` when the block spans more than one line.
+- `ExtractionResult::line_anchors`: where the extracted text's lines stop matching the input's, around fenced divs.
 
 ### Changed
 
@@ -20,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
 - `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
+
+### Fixed
+
+- Source lines after a fenced div (`::: {.class}`) are the author's lines; they were two lines late, one inside the div.
 
 ## [0.30.0] - 2026-11-27
 

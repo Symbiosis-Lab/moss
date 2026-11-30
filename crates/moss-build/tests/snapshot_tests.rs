@@ -184,23 +184,11 @@ fn normalize_html(content: &str) -> String {
     let og_hash_re = regex::Regex::new(r#"/_moss/og/[a-f0-9]+\.png"#).unwrap();
     normalized = og_hash_re.replace_all(&normalized, "/_moss/og/[OG_HASH].png").to_string();
 
-    // Strip staging/ preview annotation attributes so snapshot golden files
-    // remain valid. staging/ carries data-source-line, data-source-fm,
-    // data-source-file, data-source-none, and data-moss-preview for editor scroll-sync.
-    // ship_phase strips them for deploy-ready output; normalize_html must
-    // strip them too so snapshots are portable between staging/ and deploy.
-    let anno_line_re = regex::Regex::new(r#" data-source-line="\d+""#).unwrap();
-    normalized = anno_line_re.replace_all(&normalized, "").to_string();
-    let anno_fm_re = regex::Regex::new(r#" data-source-fm="[^"]*""#).unwrap();
-    normalized = anno_fm_re.replace_all(&normalized, "").to_string();
-    let anno_file_re = regex::Regex::new(r#" data-source-file="[^"]*""#).unwrap();
-    normalized = anno_file_re.replace_all(&normalized, "").to_string();
-    let anno_none_re = regex::Regex::new(r#" data-source-none"#).unwrap();
-    normalized = anno_none_re.replace_all(&normalized, "").to_string();
-    let anno_preview_re = regex::Regex::new(r#" data-moss-preview"#).unwrap();
-    normalized = anno_preview_re.replace_all(&normalized, "").to_string();
-    let anno_range_re = regex::Regex::new(r#" data-source-range="[^"]*""#).unwrap();
-    normalized = anno_range_re.replace_all(&normalized, "").to_string();
+    // staging/ carries the preview-only annotations (data-source-*,
+    // data-moss-preview); strip them with ship's own transform, so snapshots
+    // match deploy output and a new annotation cannot slip past a copied list.
+    let shipped = moss_build::build::ship::apply_transform(moss_build::build::ship::ShipTransform::StripPreviewAttrs, &Default::default(), normalized.as_bytes());
+    normalized = String::from_utf8(shipped).expect("normalized HTML stays UTF-8");
 
     // Normalize dates in format "YYYY · M · D" or "YYYY · M" (used in article listings)
     // This ensures tests don't fail when run on different dates

@@ -17,3 +17,4 @@ export * from './cm-highlight.js';
 export * from './cm-shortcode-block.js';
 export * from './cm-link-clickable.js';
 export * from './cm-footnote.js';
+export * from './cm-colour.js';

@@ -130,9 +130,15 @@ pub(super) fn split_lines(doc: &mut Document, captioned: &dyn Fn(&[Inline]) -> O
             block_meta.push(meta);
             continue;
         };
-        for (offset, piece) in pieces {
+        // A piece ends on the line before the next one starts; the last ends with the paragraph.
+        let starts: Vec<usize> = pieces.iter().map(|(offset, _)| *offset).collect();
+        for (i, (offset, piece)) in pieces.into_iter().enumerate() {
             blocks.push(piece);
-            block_meta.push(BlockMeta { source_line: meta.source_line.map(|line| line + offset) });
+            let source_end_line = match starts.get(i + 1) {
+                Some(next) => meta.source_line.map(|line| line + next - 1),
+                None => meta.source_end_line,
+            };
+            block_meta.push(BlockMeta { source_line: meta.source_line.map(|line| line + offset), source_end_line });
         }
     }
     doc.blocks = blocks;

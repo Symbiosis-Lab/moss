@@ -1,5 +1,6 @@
 import { describe, test, expect, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
+import { undo } from '@codemirror/commands';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from '../cm-editor';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
@@ -99,5 +100,54 @@ describe('cm-editor wiring', () => {
     editor.destroy();
     host.bus = { emit, on: () => () => {} };
     vi.restoreAllMocks();
+  });
+});
+
+describe('colour aids', () => {
+  const mount = (content: string, file: string, onChange: (gestureEnd: boolean) => void = () => {}) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    return new CmEditor({ content, container, onChange, getFromFile: () => file });
+  };
+
+  test('a theme stylesheet and a template get swatches; a page does not', () => {
+    const css = mount('a { color: #f08; }', '.moss/theme/style.css');
+    const html = mount('<style>a { color: #f08; }</style>', '.moss/theme/article.html');
+    const md = mount('A page about #f08 and red.', 'a.md');
+    const swatches = (e: CmEditor) => e.getView().contentDOM.querySelectorAll('.cm-moss-swatch').length;
+    expect([swatches(css), swatches(html), swatches(md)]).toEqual([1, 1, 0]);
+    [css, html, md].forEach((e) => e.destroy());
+  });
+
+  test('Mod-K at a colour opens the picker; elsewhere it does nothing here', () => {
+    const editor = mount('a { color: #f08; display: block; }', '.moss/theme/style.css');
+    const view = editor.getView();
+    const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    view.dispatch({ selection: { anchor: 13 } });
+    press();
+    expect(view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')?.value).toBe('#ff0088');
+    view.dispatch({ selection: { anchor: 28 } });
+    press();
+    expect(view.state.doc.toString()).toBe('a { color: #f08; display: block; }');
+    editor.destroy();
+  });
+
+  test('a pick is saved at once and is its own undo step', () => {
+    const seen: boolean[] = [];
+    const editor = mount('a { color: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const view = editor.getView();
+    view.contentDOM.querySelector('.cm-moss-swatch')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    const input = view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+    input.value = '#aabbcc';
+    input.dispatchEvent(new Event('change'));
+    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    // Typing right after the value: without isolation, history would fold it into the pick.
+    view.dispatch({ changes: { from: 15, insert: ' ' }, userEvent: 'input.type' });
+    expect(seen).toEqual([true, false]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('a { color: #f08; }\n');
+    editor.destroy();
   });
 });

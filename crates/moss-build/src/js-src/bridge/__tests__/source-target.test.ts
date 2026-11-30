@@ -49,6 +49,12 @@ describe("resolveSourceTargets", () => {
     ]);
   });
 
+  it("names a block's last line when it spans several, so the editor can light all of it", () => {
+    document.body.innerHTML = '<p data-source-line="5" data-source-end="7"><b id="t">x</b></p><p id="one" data-source-line="9">y</p>';
+    expect(resolveSourceTarget(document.getElementById("t"))).toEqual({ kind: "body-line", line: 5, endLine: 7 });
+    expect(resolveSourceTarget(document.getElementById("one"))).toEqual({ kind: "body-line", line: 9 });
+  });
+
   it("lists a line once when nested elements carry the same one", () => {
     document.body.innerHTML = '<li data-source-line="3"><p id="t" data-source-line="3">x</p></li>';
     expect(resolveSourceTargets(document.getElementById("t"))).toEqual([

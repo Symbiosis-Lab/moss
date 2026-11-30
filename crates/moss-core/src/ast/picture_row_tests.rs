@@ -233,11 +233,11 @@ mod lines {
     }
 
     #[test]
-    fn each_piece_carries_its_own_source_line() {
+    fn each_piece_carries_its_own_source_lines() {
         let doc = parse_with_config("Intro.\n\nOne.\n*across\nlines*\n![](a.jpg)\nThree.", &breaks());
         assert_eq!(shape(&doc.blocks), "ttPt");
-        let lines: Vec<_> = doc.block_meta.iter().map(|m| m.source_line).collect();
-        assert_eq!(lines, [Some(1), Some(3), Some(6), Some(7)]);
+        let lines: Vec<_> = doc.block_meta.iter().map(|m| (m.source_line, m.source_end_line)).collect();
+        assert_eq!(lines, [(Some(1), Some(1)), (Some(3), Some(5)), (Some(6), Some(6)), (Some(7), Some(7))]);
 
         // CommonMark breaks: the soft break is a space, the backslash break splits.
         let plain = ParseConfig { emit_source_lines: true, ..Default::default() };

@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `childrenNamed` (`cm6`): the direct children of a syntax node with a given name, in order, as the footnote extension reads a footnote's label and marks.
 - `parseWikilinkPhase` (`completion-core`) gains a `'width'` `CompletionPhase` variant: a `|` typed inside an OPEN embed target (`![[cover.png|5`) is a width percentage, not free-text alias. A non-embed wikilink's `|alias` is unaffected — aliases stay the `wikilink` phase.
+- CSS colour aids (`cm6/cm-colour`): `colourAid()` draws a swatch before every colour value in CSS (hex, `rgb()`, `hsl()`, `oklch()`, a colour name where the property takes a colour, and a `var()` that resolves to one in the same file), opens the platform colour picker on a click or `openColourPicker` at the caret, and writes the pick back in the value's own syntax as one `input.instrument` edit. A rule whose text colour is under 4.5:1 against its own opaque background gets a ratio mark. `collectColourValues`, `collectContrastMarks` and `colourValueAtCaret` expose what it finds.
+- Colour values (`colour`): `parseColour`, `formatColour` (write a colour in another literal's syntax), `toHex`, `inSrgbGamut`, `rgbToOklch`, `oklchToRgb`, `relativeLuminance` and `contrastRatio` (WCAG 2).
 
 ### Removed
 

@@ -13,10 +13,9 @@
  * identity unless it is checked for explicitly and treated as absence.
  */
 
+import { rgbToOklch } from '@symbiosis-lab/moss-syntax';
 import { describe, it, expect } from "vitest";
 import {
-  srgbToOklch,
-  oklchToSrgb,
   deriveSiteTint,
   TINT_L,
   TINT_C_MAX,
@@ -34,33 +33,11 @@ function parseRgbString(s: string): [number, number, number] {
 // default-accent guard tested separately.
 const CUSTOM_ACCENT = "rgb(80, 40, 120)";
 
-describe("srgbToOklch / oklchToSrgb", () => {
-  it("round-trips representative colours", () => {
-    for (const [r, g, b] of [
-      [45, 90, 45],
-      [244, 241, 236],
-      [36, 32, 24],
-      [255, 0, 0],
-      [128, 128, 128],
-    ] as const) {
-      const { L, C, H } = srgbToOklch(r, g, b);
-      const back = oklchToSrgb(L, C, H);
-      expect(Math.abs(back[0] - r)).toBeLessThanOrEqual(1);
-      expect(Math.abs(back[1] - g)).toBeLessThanOrEqual(1);
-      expect(Math.abs(back[2] - b)).toBeLessThanOrEqual(1);
-    }
-  });
-
-  it("reports known lightness landmarks", () => {
-    // White and black anchor the scale; the default light accent sits mid-dark
-    // (the number behind the design's stain-vs-glow finding).
-    expect(srgbToOklch(255, 255, 255).L).toBeCloseTo(1.0, 1);
-    expect(srgbToOklch(0, 0, 0).L).toBeCloseTo(0.0, 1);
-    const accent = srgbToOklch(45, 90, 45); // #2d5a2d
-    expect(accent.L).toBeGreaterThan(0.35);
-    expect(accent.L).toBeLessThan(0.55);
-  });
-});
+/** A tint's OKLCH, in the 0..255 channels the tint is written in. */
+const srgbToOklch = (r: number, g: number, b: number) => {
+  const { l, c, h } = rgbToOklch({ r: r / 255, g: g / 255, b: b / 255 });
+  return { L: l, C: c, H: h };
+};
 
 describe("deriveSiteTint", () => {
   it("lifts a dark light-theme accent to surface lightness (the stain case)", () => {

@@ -331,7 +331,8 @@ export class EditorLink {
       case 'body-line':
       case 'body-range': {
         const startLine = target.kind === 'body-line' ? target.line : target.startLine;
-        const endLine = target.kind === 'body-line' ? target.line : target.endLine;
+        // A block over several lines carries its last one, so the whole source of what was clicked lights.
+        const endLine = target.kind === 'body-line' ? (target.endLine ?? target.line) : target.endLine;
         // Each gesture scrolls its line into view; the preview's report of a scroll just before it can arrive after, and would move the line away.
         this.hold('scrollSync');
         if (interaction === 'select' && target.text) uiHost.bus.emit('editor:select-text', { text: target.text, startLine, endLine });

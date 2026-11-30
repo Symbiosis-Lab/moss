@@ -4,7 +4,8 @@
  * Annotations, checked per node:
  *   data-source-fm="field"   frontmatter field
  *   data-source-range="N-M"  shortcode line range
- *   data-source-line="N"     body markdown line
+ *   data-source-line="N"     body markdown line where the block starts
+ *   data-source-end="M"      beside it, the block's last line when it spans several
  *   data-source-file="path"  site-relative file that owns the element
  *   data-source-none         template chrome, stops the walk; reported as
  *                            `{ kind: 'none' }` when nothing nearer was found
@@ -21,7 +22,7 @@
 export type SourceTarget =
   | { kind: 'frontmatter'; field: string; path?: string; element?: string }
   | { kind: 'body-range'; startLine: number; endLine: number; path?: string; element?: string }
-  | { kind: 'body-line'; line: number; path?: string; element?: string }
+  | { kind: 'body-line'; line: number; endLine?: number; path?: string; element?: string }
   | { kind: 'page'; path: string; element?: string }
   | { kind: 'none' };
 
@@ -45,7 +46,9 @@ function bodyRange(node: Element): Located | null {
 
 function bodyLine(node: Element): Located | null {
   const n = parseInt(node.getAttribute('data-source-line')!, 10);
-  return n > 0 ? { kind: 'body-line', line: n, ...pathOf(node) } : null;
+  if (!(n > 0)) return null;
+  const end = parseInt(node.getAttribute('data-source-end') ?? '', 10);
+  return { kind: 'body-line', line: n, ...(end > n && { endLine: end }), ...pathOf(node) };
 }
 
 /** `tag` or `tag.moss-class`, the element's own moss component if it has one. */

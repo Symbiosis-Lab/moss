@@ -2,7 +2,7 @@
   "name": "@symbiosis-lab/moss-syntax",
   "version": "0.1.0",
   "private": true,
-  "description": "moss's markdown syntax layer — shortcode/wikilink/math grammars and pure line parsers, shared by the moss editor and the Obsidian plugin",
+  "description": "moss's editor syntax layer — shortcode/wikilink/math grammars, pure line parsers and CSS colour aids, shared by the moss editor and the Obsidian plugin",
   "type": "module",
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
@@ -52,6 +52,7 @@
     "@lezer/markdown": "^1"
   },
   "devDependencies": {
+    "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-markdown": "^6.5.1",
     "@codemirror/language": "^6.12.4",
     "@codemirror/state": "^6.7.1",
