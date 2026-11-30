@@ -70,7 +70,7 @@
 .cm-line:hover > .cm-plus, .cm-plus:hover, .cm-plus--caret, .cm-plus--open { opacity: 1; }
 .cm-editor.cm-typing .cm-plus:not(.cm-plus--open) { opacity: 0; }
 .cm-plus:hover, .cm-plus--open { background: var(--moss-hover-overlay); color: var(--moss-color-text); }
-.cm-plus--pressed { background: var(--moss-hover-overlay); color: var(--moss-color-text); transform: translate(calc(-100% - 0.35 * var(--moss-editor-reading-size) + 6px), -50%) scale(0.92); }
+.cm-plus--pressed { background: var(--moss-hover-overlay); color: var(--moss-color-text); scale: 0.92; }
 @media (prefers-reduced-motion: reduce) { .cm-plus { transition: none; } }
 /* The several indicators of one line (`> # h`) hang as one box, side by side: inside it each is an ordinary inline span. */
 .cm-hang-run > .cm-hang { position: static; transform: none; color: inherit; }

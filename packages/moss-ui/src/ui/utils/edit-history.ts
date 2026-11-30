@@ -52,9 +52,3 @@ export function initEditHistoryMenu(handler?: EditHistoryHandler): () => void {
     for (const p of unlisten) void p.then((off) => off());
   };
 }
-
-/** The app menu's Insert item (`menu:edit-insert`): answered in the focused webview only. */
-export function initInsertMenu(run: () => void): () => void {
-  const off = onMossSignal('menu:edit-insert', () => { if (document.hasFocus()) run(); });
-  return () => { void off.then((fn) => fn()); };
-}

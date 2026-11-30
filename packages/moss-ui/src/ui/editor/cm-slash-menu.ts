@@ -23,6 +23,7 @@ import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
 import { INSERT_KEY } from "../utils/kbd-label";
+import { onMossSignal } from "../utils/moss-events";
 
 export type SlashContext = { query: string; from: number } | null;
 
@@ -67,6 +68,8 @@ export interface SlashMenuState {
   active: boolean;
   query: string;
   triggerFrom: number;
+  /** Where the opener's insertion starts (a newline before the '/' when it opened a line); closing deletes from here. */
+  openedFrom?: number;
   selectedIndex: number;
 }
 
@@ -182,9 +185,9 @@ export function applyInsert(view: EditorView, spec: SlashCommandSpec, state: Sla
 export function removeTriggerAndClose(view: EditorView): void {
   const state = view.state.field(slashMenuField);
   if (!state.active) return;
-  const from = state.triggerFrom;
-  const to = Math.min(from + 1 + state.query.length, view.state.doc.length);
-  const startsWithSlash = view.state.doc.sliceString(from, from + 1) === '/';
+  const from = state.openedFrom ?? state.triggerFrom;
+  const to = Math.min(state.triggerFrom + 1 + state.query.length, view.state.doc.length);
+  const startsWithSlash = view.state.doc.sliceString(state.triggerFrom, state.triggerFrom + 1) === '/';
   view.dispatch({
     changes: startsWithSlash ? { from, to, insert: '' } : undefined,
     effects: setSlashMenu.of(CLOSED),
@@ -367,7 +370,7 @@ export function openSlashMenu(view: EditorView, from: number, to = from, lead = 
     // the ViewPlugin computes cursorInLine=0, parseSlashContext returns null,
     // and the menu is closed (as "cursor left the slash") before it can render.
     selection: { anchor: trigger + 1 },
-    effects: setSlashMenu.of({ active: true, query: '', triggerFrom: trigger, selectedIndex: 0 }),
+    effects: setSlashMenu.of({ active: true, query: '', triggerFrom: trigger, openedFrom: from, selectedIndex: 0 }),
     userEvent: 'input.type',
   });
 }
@@ -473,4 +476,10 @@ export function slashMenuExtension(): Extension {
     slashBlurHandler(),
     ViewPlugin.fromClass(SlashMenuPlugin),
   ];
+}
+
+/** The app menu's Insert item (`menu:edit-insert`): answered in the focused webview only. */
+export function initInsertMenu(run: () => void): () => void {
+  const off = onMossSignal('menu:edit-insert', () => { if (document.hasFocus()) run(); });
+  return () => { void off.then((fn) => fn()); };
 }

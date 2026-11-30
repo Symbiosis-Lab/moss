@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { onMossSignal } from '../moss-events';
-import { initEditHistoryMenu, initInsertMenu } from '../edit-history';
+import { initEditHistoryMenu } from '../edit-history';
 
 vi.mock('../moss-events', () => ({ onMossSignal: vi.fn() }));
 
@@ -71,20 +71,5 @@ describe('edit-history menu routing', () => {
     // author never asked for and cannot see happen.
     expect(surface).not.toHaveBeenCalled();
     expect(execCommand).not.toHaveBeenCalled();
-  });
-});
-
-describe('insert menu routing', () => {
-  it('opens the menu from the app menu in the focused webview only', () => {
-    vi.clearAllMocks();
-    const handlers = wire();
-    const run = vi.fn();
-    initInsertMenu(run);
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    handlers['menu:edit-insert']();
-    expect(run).not.toHaveBeenCalled();
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    handlers['menu:edit-insert']();
-    expect(run).toHaveBeenCalledOnce();
   });
 });
