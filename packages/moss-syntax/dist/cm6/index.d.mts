@@ -594,6 +594,11 @@ type TokenTable = Readonly<Record<string, readonly {
 }[]>>;
 //#endregion
 //#region src/cm6/cm-token-widget.d.ts
+interface Definition {
+  value: string;
+  at: number;
+  count: number;
+}
 interface TokenWidgetStrings {
   /** Accessible name of a font token's faces. */
   faces: (name: string) => string;
@@ -624,7 +629,7 @@ interface TokenWidgetHost {
   write: (view: EditorView, from: number, to: number, insert: string) => void;
   scrub: (view: EditorView, scrub: TokenScrub) => void;
   /** The colour value touching `pos` outside a custom property's own line: the palette's target. */
-  ruleColour: (state: EditorState, pos: number) => {
+  ruleColour: (state: EditorState, pos: number, defs: ReadonlyMap<string, Definition>) => {
     from: number;
     to: number;
   } | null;

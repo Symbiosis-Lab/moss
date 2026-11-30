@@ -273,8 +273,11 @@ interface Picking { from: number; to: number; colour: ParsedColour; hex: string;
 
 /** The colour value under (or touching) the caret, if any. */
 export function colourValueAtCaret(state: EditorState, head = state.selection.main.head, colours: readonly { name: string; value: string }[] = []): ColourValue | null {
-  return collect(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1), resolver(definitions(state), colours))
-    .find((v) => v.from <= head && head <= v.to) ?? null;
+  return colourTouching(state, head, resolver(definitions(state), colours));
+}
+
+function colourTouching(state: EditorState, head: number, resolve: Resolver): ColourValue | null {
+  return collect(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1), resolve).find((v) => v.from <= head && head <= v.to) ?? null;
 }
 
 export function styleAid(options: StyleAidOptions = {}): Extension {
@@ -282,7 +285,7 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
   const colours = tableColours(options.tokenTable ?? {});
   const resolverFor = (defs: ReadonlyMap<string, Definition>) => resolver(defs, colours);
   /** The colour value touching `pos` on a line that is not a custom property's own: the one the palette serves. */
-  const ruleColourAt = (state: EditorState, pos: number) => (tokenLineAt(state, pos) ? null : colourValueAtCaret(state, pos, colours));
+  const ruleColourAt = (state: EditorState, pos: number, defs: ReadonlyMap<string, Definition> = definitions(state)) => (tokenLineAt(state, pos) ? null : colourTouching(state, pos, resolverFor(defs)));
   // The aid's one write: a pick, a face, a step or a typed value is one instrument edit.
   const scrub = (view: EditorView, s: TokenScrub) => options.onScrub?.(view, s);
   const write = (view: EditorView, from: number, to: number, insert: string) => {
@@ -324,12 +327,12 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
       /** Open the picker on a value; a token's swatch moves the caret to its definition instead, and a rule line's value puts the caret in it, which opens the palette. */
       open(v: ColourValue): void {
         const head = this.view.state.selection.main.head;
-        if (ruleColourAt(this.view.state, v.from)) {
-          if (head < v.from || head > v.to) this.view.dispatch({ selection: { anchor: v.from }, scrollIntoView: true });
-          return;
-        }
         if (v.token) {
           if (v.token.definedAt !== null) this.view.dispatch({ selection: { anchor: v.token.definedAt }, scrollIntoView: true });
+          return;
+        }
+        if (ruleColourAt(this.view.state, v.from)) {
+          if (head < v.from || head > v.to) this.view.dispatch({ selection: { anchor: v.from }, scrollIntoView: true });
           return;
         }
         const hex = toHex(v.colour.rgb);
@@ -454,7 +457,7 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
     },
     write,
     scrub,
-    ruleColour: (state, pos) => ruleColourAt(state, pos),
+    ruleColour: ruleColourAt,
     strings,
     tokenTable: options.tokenTable,
   });
@@ -463,8 +466,9 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
     const instance = view.plugin(plugin);
     const value = colourValueAtCaret(view.state, view.state.selection.main.head, colours);
     if (!instance || !value) return focusTokenWidget(view);
+    const onRule = !value.token && ruleColourAt(view.state, value.from);
     instance.open(value);
-    return !ruleColourAt(view.state, value.from) || focusTokenWidget(view);
+    return !onRule || focusTokenWidget(view);
   };
 
   return [plugin, widgets.extension, colourAidTheme, styleAidCommand.of(openAtCaret)];

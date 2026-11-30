@@ -243,6 +243,18 @@ describe('the palette under a colour value on a rule line', () => {
     expect(chips(at('var(--moss-color-bg)', RULE, PALETTE)).map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
   });
 
+  test('a caret move without an edit reads the palette once, not again per move', () => {
+    let reads = 0;
+    const table = { get color() { reads++; return PALETTE.color; } };
+    const v = at('#336699', RULE, table);
+    for (const token of ['var(--moss-color-bg)', '#336699', 'var(--moss-color-bg)']) v.dispatch({ selection: { anchor: RULE.indexOf(token) + 2 } });
+    expect(widgets(v).map((w) => w.dataset.kind)).toEqual(['palette']);
+    // One read sets up the resolver, one builds the palette.
+    expect(reads).toBe(2);
+    v.dispatch({ changes: { from: 0, insert: ' ' } });
+    expect(reads).toBe(3);
+  });
+
   test('a token\'s own line keeps the picker, and a line without a colour has no palette', () => {
     expect(widgets(at('--ink', RULE, PALETTE)).map((w) => w.dataset.kind)).toEqual(['colour']);
     expect(widgets(at('a {', RULE, PALETTE))).toEqual([]);

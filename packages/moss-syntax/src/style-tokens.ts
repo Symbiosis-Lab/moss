@@ -17,7 +17,7 @@ export interface TokenChoice { name: string; label: string; value: string }
 export interface PaletteChoice extends TokenChoice { css: string }
 
 /** What the widget under a colour value on a rule line offers: the site's colour tokens, written as `var()`. */
-export interface PaletteKind { kind: 'palette'; choices: PaletteChoice[]; byVar: true }
+export interface PaletteKind { kind: 'palette'; choices: PaletteChoice[] }
 
 export type TokenKind =
   | { kind: 'colour' }

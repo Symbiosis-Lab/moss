@@ -13,7 +13,7 @@
 import { Decoration, EditorView, WidgetType, runScopeHandlers, type DecorationSet } from '@codemirror/view';
 import { EditorSelection, EditorState, StateField, type Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { choiceText, chosenIndex, colourPalette, tokenKinds, type PaletteKind, type TokenKind, type TokenTable } from '../style-tokens.js';
+import { choiceText, chosenIndex, colourPalette, tokenKinds, type PaletteChoice, type PaletteKind, type TokenKind, type TokenTable } from '../style-tokens.js';
 
 /** A drag or pick in progress: `moving` once a value was shown since the last write; `dropped` once Escape ended it, so the rest of it is not written. */
 export type Gesture = 'idle' | 'moving' | 'dropped';
@@ -103,7 +103,7 @@ export interface TokenWidgetHost {
   write: (view: EditorView, from: number, to: number, insert: string) => void;
   scrub: (view: EditorView, scrub: TokenScrub) => void;
   /** The colour value touching `pos` outside a custom property's own line: the palette's target. */
-  ruleColour: (state: EditorState, pos: number) => { from: number; to: number } | null;
+  ruleColour: (state: EditorState, pos: number, defs: ReadonlyMap<string, Definition>) => { from: number; to: number } | null;
   strings: TokenWidgetStrings;
   /** The build's token table, for the choices a file does not declare. */
   tokenTable?: TokenTable;
@@ -126,7 +126,10 @@ export function tokenLineAt(state: EditorState, pos = state.selection.main.head)
   return found.find((t) => t.from <= pos && pos <= t.to) ?? found[0] ?? null;
 }
 
-interface Open { line: TokenLine; kind: TokenKind | PaletteKind; value: string; swatch: { css: string; label: string } | null }
+/** What the widget is open on: a token's line, or (no name) a colour value on a rule line. */
+interface Target { name?: string; from: number; to: number }
+
+interface Open { line: Target; kind: TokenKind | PaletteKind; value: string; swatch: { css: string; label: string } | null }
 
 class TokenWidget extends WidgetType {
   constructor(readonly open: Open, readonly host: TokenWidgetHost, readonly field: StateField<WidgetState>) { super(); }
@@ -141,13 +144,14 @@ class TokenWidget extends WidgetType {
   /** Write `insert` over the value of this token's line as it is now; false when there was nothing to write. */
   private write(view: EditorView, insert: string): boolean {
     const line = view.state.field(this.field).open?.line;
-    if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
+    if (!line || line.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
     this.host.write(view, line.from, line.to, insert);
     return true;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const { line, kind } = this.open;
+    const name = line.name ?? '';
     const { strings } = this.host;
     // The row takes the text column's inset and owns the vertical gap: CodeMirror measures a block widget without its margins.
     const row = document.createElement('div');
@@ -190,7 +194,7 @@ class TokenWidget extends WidgetType {
     } else if (kind.kind === 'font') {
       const group = control('div', 'cm-moss-token-choices');
       group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', strings.faces(line.name));
+      group.setAttribute('aria-label', strings.faces(name));
       for (const choice of kind.choices) {
         const button = control('button', 'cm-moss-token-face');
         button.textContent = choice.label;
@@ -203,7 +207,7 @@ class TokenWidget extends WidgetType {
     } else if (kind.kind === 'steps') {
       const range = control('input', 'cm-moss-token-steps');
       Object.assign(range, { type: 'range', min: '0', max: String(kind.choices.length - 1), step: '1' });
-      range.setAttribute('aria-label', strings.steps(line.name));
+      range.setAttribute('aria-label', strings.steps(name));
       const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
       const gesture = escapable(range.ownerDocument, () => putBack('dropped'), () => !range.isConnected);
       const putBack = (then: Gesture) => {
@@ -230,7 +234,7 @@ class TokenWidget extends WidgetType {
     } else {
       const field = control('input', 'cm-moss-token-value');
       Object.assign(field, { type: 'text', spellcheck: false, autocomplete: 'off' });
-      field.setAttribute('aria-label', strings.value(line.name));
+      field.setAttribute('aria-label', strings.value(name));
       field.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); field.dispatchEvent(new Event('change')); }
         if (e.key === 'Escape') field.value = live()?.value ?? field.value;
@@ -295,26 +299,29 @@ function valueText(range: HTMLInputElement, kind: Extract<TokenKind, { kind: 'st
 }
 
 /** The file's tokens and their kinds are read once per parse; a caret move only reopens the widget. */
-interface WidgetState { defs: ReadonlyMap<string, Definition>; kindOf: (name: string) => TokenKind; open: Open | null; deco: DecorationSet }
-
-const RULE_LINE = '';
+interface WidgetState { defs: ReadonlyMap<string, Definition>; kindOf: (name: string) => TokenKind; palette: () => PaletteChoice[]; open: Open | null; deco: DecorationSet }
 
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; definitionsOf: (state: EditorState) => ReadonlyMap<string, Definition> } {
-  const build = (state: EditorState, defs: ReadonlyMap<string, Definition>, kindOf = tokenKinds(defs, host.tokenTable)): WidgetState => {
+  /** The palette is read from the table and the file's tokens once per parse, and only when a caret asks for it. */
+  const paletteOf = (defs: ReadonlyMap<string, Definition>) => {
+    let choices: PaletteChoice[] | null = null;
+    return () => (choices ??= colourPalette(defs, host.tokenTable));
+  };
+  const build = (state: EditorState, defs: ReadonlyMap<string, Definition>, kindOf = tokenKinds(defs, host.tokenTable), palette = paletteOf(defs)): WidgetState => {
     const token = tokenLineAt(state);
-    const colour = token ? null : host.ruleColour(state, state.selection.main.head);
-    const choices = colour ? colourPalette(defs, host.tokenTable) : [];
-    const line = token ?? (choices.length && colour ? { name: RULE_LINE, ...colour } : null);
-    if (!line) return { defs, kindOf, open: null, deco: Decoration.none };
+    const colour = token ? null : host.ruleColour(state, state.selection.main.head, defs);
+    const choices = colour ? palette() : [];
+    const line: Target | null = token ?? (choices.length ? colour : null);
+    if (!line) return { defs, kindOf, palette, open: null, deco: Decoration.none };
     const open: Open = {
       line,
-      kind: colour ? { kind: 'palette', choices, byVar: true } : kindOf(line.name),
+      kind: colour ? { kind: 'palette', choices } : kindOf(line.name!),
       value: state.sliceDoc(line.from, line.to),
       swatch: host.swatch(state, line.from, line.to),
     };
     const widget = Decoration.widget({ widget: new TokenWidget(open, host, field), block: true, side: 1 });
-    return { defs, kindOf, open, deco: Decoration.set(widget.range(state.doc.lineAt(line.to).to)) };
+    return { defs, kindOf, palette, open, deco: Decoration.set(widget.range(state.doc.lineAt(line.to).to)) };
   };
 
   const field: StateField<WidgetState> = StateField.define<WidgetState>({
@@ -322,7 +329,7 @@ export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; def
     update(prev, tr) {
       const reparsed = tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState);
       if (!reparsed && !tr.selection) return prev;
-      return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf);
+      return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf, prev.palette);
     },
     provide: (f) => EditorView.decorations.from(f, (s) => s.deco),
   });
@@ -332,7 +339,7 @@ export function tokenWidgets(host: TokenWidgetHost): { extension: Extension; def
   const reveal = EditorState.transactionExtender.of((tr) => {
     if (!tr.selection || tr.docChanged) return null;
     const head = tr.newSelection.main.head;
-    const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head);
+    const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head, tr.startState.field(field).defs);
     if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
     const doc = tr.startState.doc;
     const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
@@ -350,6 +357,9 @@ export function focusTokenWidget(view: EditorView): boolean {
   target?.focus();
   return !!target;
 }
+
+/** A checkerboard under a swatch's fill shows a translucent colour as translucent. */
+const CHECKER = 'repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box';
 
 const tokenWidgetTheme = EditorView.baseTheme({
   '.cm-moss-token-row': { padding: '4px var(--moss-editor-line-inset, 0) 8px' },
@@ -389,10 +399,10 @@ const tokenWidgetTheme = EditorView.baseTheme({
   '.cm-moss-token .cm-moss-token-chip': {
     width: '32px',
     padding: '3px',
-    background: 'repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box',
+    background: CHECKER,
   },
   '.cm-moss-token .cm-moss-token-chip[aria-pressed="true"]': {
-    background: 'repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box',
+    background: CHECKER,
     borderColor: 'var(--moss-color-text, CanvasText)',
     boxShadow: '0 0 0 1px var(--moss-color-text, CanvasText)',
   },
@@ -400,8 +410,7 @@ const tokenWidgetTheme = EditorView.baseTheme({
   '.cm-moss-token .cm-moss-token-swatch': {
     width: '44px',
     padding: '3px',
-    // A checkerboard under the fill shows a translucent colour as translucent.
-    background: 'repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box',
+    background: CHECKER,
   },
   '.cm-moss-token-swatch .cm-moss-swatch-fill': { display: 'block', height: '20px', borderRadius: '3px' },
   '.cm-moss-token-steps': { flex: '1 1 100%', accentColor: 'var(--moss-color-accent, auto)' },

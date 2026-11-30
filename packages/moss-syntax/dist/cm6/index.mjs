@@ -1668,12 +1668,13 @@ var TokenWidget = class extends WidgetType {
 	/** Write `insert` over the value of this token's line as it is now; false when there was nothing to write. */
 	write(view, insert) {
 		const line = view.state.field(this.field).open?.line;
-		if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
+		if (!line || line.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
 		this.host.write(view, line.from, line.to, insert);
 		return true;
 	}
 	toDOM(view) {
 		const { line, kind } = this.open;
+		const name = line.name ?? "";
 		const { strings } = this.host;
 		const row = document.createElement("div");
 		row.className = "cm-moss-token-row";
@@ -1716,7 +1717,7 @@ var TokenWidget = class extends WidgetType {
 		} else if (kind.kind === "font") {
 			const group = control("div", "cm-moss-token-choices");
 			group.setAttribute("role", "group");
-			group.setAttribute("aria-label", strings.faces(line.name));
+			group.setAttribute("aria-label", strings.faces(name));
 			for (const choice of kind.choices) {
 				const button = control("button", "cm-moss-token-face");
 				button.textContent = choice.label;
@@ -1734,7 +1735,7 @@ var TokenWidget = class extends WidgetType {
 				max: String(kind.choices.length - 1),
 				step: "1"
 			});
-			range.setAttribute("aria-label", strings.steps(line.name));
+			range.setAttribute("aria-label", strings.steps(name));
 			const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
 			const gesture = escapable(range.ownerDocument, () => putBack("dropped"), () => !range.isConnected);
 			const putBack = (then) => {
@@ -1780,7 +1781,7 @@ var TokenWidget = class extends WidgetType {
 				spellcheck: false,
 				autocomplete: "off"
 			});
-			field.setAttribute("aria-label", strings.value(line.name));
+			field.setAttribute("aria-label", strings.value(name));
 			field.addEventListener("keydown", (e) => {
 				if (e.key === "Enter") {
 					e.preventDefault();
@@ -1839,20 +1840,22 @@ function valueText(range, kind) {
 	const choice = kind.choices[Number(range.value)];
 	range.setAttribute("aria-valuetext", `${choice.label} · ${choice.value}`);
 }
-const RULE_LINE = "";
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 function tokenWidgets(host) {
-	const build = (state, defs, kindOf = tokenKinds(defs, host.tokenTable)) => {
+	/** The palette is read from the table and the file's tokens once per parse, and only when a caret asks for it. */
+	const paletteOf = (defs) => {
+		let choices = null;
+		return () => choices ??= colourPalette(defs, host.tokenTable);
+	};
+	const build = (state, defs, kindOf = tokenKinds(defs, host.tokenTable), palette = paletteOf(defs)) => {
 		const token = tokenLineAt(state);
-		const colour = token ? null : host.ruleColour(state, state.selection.main.head);
-		const choices = colour ? colourPalette(defs, host.tokenTable) : [];
-		const line = token ?? (choices.length && colour ? {
-			name: RULE_LINE,
-			...colour
-		} : null);
+		const colour = token ? null : host.ruleColour(state, state.selection.main.head, defs);
+		const choices = colour ? palette() : [];
+		const line = token ?? (choices.length ? colour : null);
 		if (!line) return {
 			defs,
 			kindOf,
+			palette,
 			open: null,
 			deco: Decoration.none
 		};
@@ -1860,8 +1863,7 @@ function tokenWidgets(host) {
 			line,
 			kind: colour ? {
 				kind: "palette",
-				choices,
-				byVar: true
+				choices
 			} : kindOf(line.name),
 			value: state.sliceDoc(line.from, line.to),
 			swatch: host.swatch(state, line.from, line.to)
@@ -1874,6 +1876,7 @@ function tokenWidgets(host) {
 		return {
 			defs,
 			kindOf,
+			palette,
 			open,
 			deco: Decoration.set(widget.range(state.doc.lineAt(line.to).to))
 		};
@@ -1883,7 +1886,7 @@ function tokenWidgets(host) {
 		update(prev, tr) {
 			const reparsed = tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState);
 			if (!reparsed && !tr.selection) return prev;
-			return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf);
+			return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf, prev.palette);
 		},
 		provide: (f) => EditorView.decorations.from(f, (s) => s.deco)
 	});
@@ -1893,7 +1896,7 @@ function tokenWidgets(host) {
 			EditorState.transactionExtender.of((tr) => {
 				if (!tr.selection || tr.docChanged) return null;
 				const head = tr.newSelection.main.head;
-				const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head);
+				const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head, tr.startState.field(field).defs);
 				if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
 				const doc = tr.startState.doc;
 				const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
@@ -1915,6 +1918,8 @@ function focusTokenWidget(view) {
 	target?.focus();
 	return !!target;
 }
+/** A checkerboard under a swatch's fill shows a translucent colour as translucent. */
+const CHECKER = "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box";
 const tokenWidgetTheme = EditorView.baseTheme({
 	".cm-moss-token-row": { padding: "4px var(--moss-editor-line-inset, 0) 8px" },
 	".cm-moss-token": {
@@ -1964,10 +1969,10 @@ const tokenWidgetTheme = EditorView.baseTheme({
 	".cm-moss-token .cm-moss-token-chip": {
 		width: "32px",
 		padding: "3px",
-		background: "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box"
+		background: CHECKER
 	},
 	".cm-moss-token .cm-moss-token-chip[aria-pressed=\"true\"]": {
-		background: "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box",
+		background: CHECKER,
 		borderColor: "var(--moss-color-text, CanvasText)",
 		boxShadow: "0 0 0 1px var(--moss-color-text, CanvasText)"
 	},
@@ -1979,7 +1984,7 @@ const tokenWidgetTheme = EditorView.baseTheme({
 	".cm-moss-token .cm-moss-token-swatch": {
 		width: "44px",
 		padding: "3px",
-		background: "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box"
+		background: CHECKER
 	},
 	".cm-moss-token-swatch .cm-moss-swatch-fill": {
 		display: "block",
@@ -2251,7 +2256,10 @@ function decorate(view, strings, resolve) {
 }
 /** The colour value under (or touching) the caret, if any. */
 function colourValueAtCaret(state, head = state.selection.main.head, colours = []) {
-	return collect(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1), resolver(definitions(state), colours)).find((v) => v.from <= head && head <= v.to) ?? null;
+	return colourTouching(state, head, resolver(definitions(state), colours));
+}
+function colourTouching(state, head, resolve) {
+	return collect(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1), resolve).find((v) => v.from <= head && head <= v.to) ?? null;
 }
 function styleAid(options = {}) {
 	const strings = {
@@ -2261,7 +2269,7 @@ function styleAid(options = {}) {
 	const colours = tableColours(options.tokenTable ?? {});
 	const resolverFor = (defs) => resolver(defs, colours);
 	/** The colour value touching `pos` on a line that is not a custom property's own: the one the palette serves. */
-	const ruleColourAt = (state, pos) => tokenLineAt(state, pos) ? null : colourValueAtCaret(state, pos, colours);
+	const ruleColourAt = (state, pos, defs = definitions(state)) => tokenLineAt(state, pos) ? null : colourTouching(state, pos, resolverFor(defs));
 	const scrub = (view, s) => options.onScrub?.(view, s);
 	const write = (view, from, to, insert) => {
 		view.dispatch({
@@ -2304,16 +2312,16 @@ function styleAid(options = {}) {
 		/** Open the picker on a value; a token's swatch moves the caret to its definition instead, and a rule line's value puts the caret in it, which opens the palette. */
 		open(v) {
 			const head = this.view.state.selection.main.head;
-			if (ruleColourAt(this.view.state, v.from)) {
-				if (head < v.from || head > v.to) this.view.dispatch({
-					selection: { anchor: v.from },
+			if (v.token) {
+				if (v.token.definedAt !== null) this.view.dispatch({
+					selection: { anchor: v.token.definedAt },
 					scrollIntoView: true
 				});
 				return;
 			}
-			if (v.token) {
-				if (v.token.definedAt !== null) this.view.dispatch({
-					selection: { anchor: v.token.definedAt },
+			if (ruleColourAt(this.view.state, v.from)) {
+				if (head < v.from || head > v.to) this.view.dispatch({
+					selection: { anchor: v.from },
 					scrollIntoView: true
 				});
 				return;
@@ -2456,7 +2464,7 @@ function styleAid(options = {}) {
 		},
 		write,
 		scrub,
-		ruleColour: (state, pos) => ruleColourAt(state, pos),
+		ruleColour: ruleColourAt,
 		strings,
 		tokenTable: options.tokenTable
 	});
@@ -2464,8 +2472,9 @@ function styleAid(options = {}) {
 		const instance = view.plugin(plugin);
 		const value = colourValueAtCaret(view.state, view.state.selection.main.head, colours);
 		if (!instance || !value) return focusTokenWidget(view);
+		const onRule = !value.token && ruleColourAt(view.state, value.from);
 		instance.open(value);
-		return !ruleColourAt(view.state, value.from) || focusTokenWidget(view);
+		return !onRule || focusTokenWidget(view);
 	};
 	return [
 		plugin,

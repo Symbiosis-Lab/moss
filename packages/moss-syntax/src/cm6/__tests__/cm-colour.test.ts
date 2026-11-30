@@ -214,7 +214,7 @@ describe('styleAid in the editor', () => {
   });
 
   test('a token\'s swatch moves the caret to where the token is defined', () => {
-    const doc = ':root { --accent: #ff0088; } a { color: var(--accent); }';
+    const doc = ':root { --accent: #ff0088; }\na { color: var(--accent); }';
     const { view, writes } = mount(doc);
     press(swatches(view)[1]);
     expect(view.state.selection.main.head).toBe(doc.indexOf(' #ff0088'));
