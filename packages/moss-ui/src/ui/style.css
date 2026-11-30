@@ -7078,7 +7078,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   border-radius: calc(var(--moss-border-radius) / 2);
   background: var(--moss-color-bg);
   color: var(--moss-color-text);
-  box-shadow: var(--moss-elevation-2);
+  box-shadow: var(--moss-elevation-1);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
