@@ -159,12 +159,14 @@ export function bindPreviewInstruments(
     for (const [snap, x] of [['start', hero.left], ['center', hero.left + hero.width / 2], ['end', hero.left + hero.width]] as const) {
       const g = document.createElement('div');
       g.className = 'moss-instrument-guide';
+      g.setAttribute('aria-hidden', 'true');
       Object.assign(g.style, { left: `${x}px`, top: `${hero.top}px`, height: `${hero.height}px` });
       guides.set(snap, g);
       root.append(g);
     }
     const box = document.createElement('div');
     box.className = 'moss-instrument-words';
+    box.setAttribute('aria-hidden', 'true');
     box.dataset.tooltip = t('instrument.words_hint');
     Object.assign(box.style, { left: `${words.left}px`, top: `${words.top}px`, width: `${words.width}px`, height: `${words.height}px` });
     root.append(box);
