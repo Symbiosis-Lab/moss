@@ -2165,7 +2165,7 @@ html[data-preview-mode="mobile"] .moss-device-toggle .mobile-icon { display: non
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
+  transition: filter 0.15s ease, background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   cursor: pointer;
   color: var(--moss-chrome-icon-color);
   border: none;
