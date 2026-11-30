@@ -302,7 +302,8 @@ async fn push_site_inner_impl(
         // Each part's paging loop is unbounded and bumps liveness per page,
         // so silence here is a genuine hang and the stall watchdog judges it.
         let _guard = events_lock.lock().await;
-        let sources = crate::vault::read_back::Sources::new(&client, &environment, &site_id, folder_path);
+        let mut sources = crate::vault::read_back::Sources::new(&client, &environment, &site_id, folder_path);
+        sources.newest = commit_result.newest.clone();
         for (part, pulled) in crate::vault::read_back::pull(&sources, folder_path, &crate::vault::read_back::Part::ALL).await {
             if let Err(e) = pulled {
                 log::warn!(target: "deploy", "{} read-back after publish failed: {}", part.name(), e);

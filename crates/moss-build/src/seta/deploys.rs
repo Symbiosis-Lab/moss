@@ -59,6 +59,9 @@ pub struct DeployAnswer {
     /// The account the signing key belongs to now; `None` from a server that
     /// predates the field or for a key linked to no account.
     pub account: Option<String>,
+    /// On a commit, each read-back stream's newest key by part name. A stream
+    /// it leaves out, or a server that predates it, is pulled as before.
+    pub newest: Option<std::collections::BTreeMap<String, u64>>,
 }
 
 /// A part's form-data name is its manifest entry; the filename is required

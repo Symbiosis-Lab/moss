@@ -633,3 +633,60 @@ async fn an_embeddable_on_entry_that_is_not_an_origin_stops_the_publish() {
     assert!(err.contains("\"example.org\" is not an origin"), "got {err}");
     assert!(seta.requests().iter().all(|r| !is_open(r)), "no deploy was opened");
 }
+
+/// Publishes the three pages, then edits one too large to go inline with the
+/// open, against a seta whose commit answers with `newest`; what the edit asked.
+async fn one_page_edit(newest: serde_json::Value) -> (Vec<String>, String) {
+    let seta = DeployStandIn::serve(Seta { committed: newest, ..Seta::default() }, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = publish(dir.path(), &generation(dir.path(), PAGES, &[]), &seta.url).await;
+    assert_published(&first, &seta.requests());
+    let before = seta.requests().len();
+    let edited = vec![b'e'; 1 << 21];
+    let pages: Vec<(&str, &[u8])> = PAGES.iter().map(|&(p, b)| if p == "a/index.html" { (p, edited.as_slice()) } else { (p, b) }).collect();
+
+    let (result, _) = publish(dir.path(), &generation(dir.path(), &pages, &[]), &seta.url).await;
+
+    assert!(matches!(result, Ok(PushResult::Success { .. })), "got {result:?}");
+    let seen = &seta.requests()[before..];
+    let line = |r: &Received| format!("{} {}", r.method, r.path_and_query.split('?').next().unwrap_or(""));
+    let send = seen.iter().find(|r| is_deploy_send(r)).map(line).expect("the edit was never sent");
+    (seen.iter().map(line).collect(), send)
+}
+
+/// A quiet site: the commit names every stream at what the folder holds, so the
+/// read-back asks nothing and the edit is its open and the send that commits it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_one_page_edit_with_no_new_records_is_two_requests() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let quiet = serde_json::json!({ "newest": { "newsletter": 0, "forms": 0, "comments": 0, "analytics": 0 } });
+
+    let (asked, send) = one_page_edit(quiet).await;
+
+    assert_eq!(asked, [format!("POST /api/sites/{SITE}/deploys"), send]);
+}
+
+/// Only analytics moved: one page of it comes home, and nothing else is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_one_page_edit_after_new_visits_reads_back_only_analytics() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let visited = serde_json::json!({ "newest": { "newsletter": 0, "forms": 0, "comments": 0, "analytics": 7 } });
+
+    let (asked, send) = one_page_edit(visited).await;
+
+    assert_eq!(asked, [format!("POST /api/sites/{SITE}/deploys"), send, format!("GET /api/sites/{SITE}/events")]);
+}
+
+/// A seta that predates `newest`: every stream is read back, as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_one_page_edit_against_an_older_seta_reads_every_stream_back() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+
+    let (asked, _) = one_page_edit(serde_json::json!({})).await;
+
+    let gets: Vec<&str> = asked.iter().filter_map(|l| l.strip_prefix("GET ")).collect();
+    assert_eq!(gets, [
+        format!("/api/sites/{SITE}/subscriber-events"), format!("/api/sites/{SITE}/form-entries"),
+        format!("/api/sites/{SITE}/comment-records"), format!("/api/sites/{SITE}/events"),
+    ]);
+}

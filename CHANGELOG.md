@@ -17,6 +17,7 @@ All notable changes to moss will be documented here.
 - In a site's settings, the folder for "In one site-wide folder" under Asset path is chosen in the folder dialog instead of typed. A folder outside the site is refused.
 - A site's feeds (`rss.xml`, `feed.xml`, `feed.json`) list the newest 20 articles instead of every article, so a feed stays small for its subscribers, and editing an older article no longer sends the feeds again when you publish.
 - Publishing to mosspub.com makes one request fewer: a publish with nothing new is a single request.
+- After a publish to mosspub.com, moss brings home only the records that changed: a one-page edit on a site with no new subscribers, form entries, comments or visits is two requests instead of six.
 
 ### Fixed
 

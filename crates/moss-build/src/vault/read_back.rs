@@ -70,19 +70,22 @@ impl Part {
     }
 }
 
-/// A stream file and the field each of its records is keyed by.
+/// A stream file, the field each of its records is keyed by, and the name a
+/// commit's `newest` gives its head (`None`: the commit never names it).
 struct Stream {
     file: &'static str,
     key: &'static str,
+    newest_key: Option<&'static str>,
 }
 
-const ANALYTICS: Stream = Stream { file: ".moss/data/events.jsonl", key: "id" };
-const SUBSCRIBER: Stream = Stream { file: ".moss/data/email/events.jsonl", key: "seq" };
+const ANALYTICS: Stream = Stream { file: ".moss/data/events.jsonl", key: "id", newest_key: Some("analytics") };
+const SUBSCRIBER: Stream = Stream { file: ".moss/data/email/events.jsonl", key: "seq", newest_key: Some("newsletter") };
 // Not under `data/social/`: that folder is watched and read by comment plugins,
 // and these lines carry commenters' emails.
-const COMMENTS: Stream = Stream { file: ".moss/data/comments/comment.jsonl", key: "id" };
-const BOOKINGS: Stream = Stream { file: ".moss/data/booking/bookings.jsonl", key: "changeSeq" };
-const FORM_ENTRIES: Stream = Stream { file: ".moss/data/forms/entries.jsonl", key: "seq" };
+const COMMENTS: Stream = Stream { file: ".moss/data/comments/comment.jsonl", key: "id", newest_key: Some("comments") };
+// Served by commerce, not seta, so the commit never names it.
+const BOOKINGS: Stream = Stream { file: ".moss/data/booking/bookings.jsonl", key: "changeSeq", newest_key: None };
+const FORM_ENTRIES: Stream = Stream { file: ".moss/data/forms/entries.jsonl", key: "seq", newest_key: Some("forms") };
 const COMMENT_ANSWERS: &str = ".moss/data/comments/approved.jsonl";
 const FORMS_DIR: &str = ".moss/data/forms";
 /// Where analytics kept its cursor before the stream's tail became it.
@@ -119,6 +122,8 @@ pub struct Sources<'a> {
     pub seta: &'a MossSetaClient,
     pub commerce: Option<MossSetaClient>,
     pub site_id: &'a str,
+    /// A commit's `newest`: a stream whose head is not past the folder's tail is not asked.
+    pub newest: Option<BTreeMap<String, u64>>,
 }
 
 impl<'a> Sources<'a> {
@@ -129,7 +134,7 @@ impl<'a> Sources<'a> {
         let offers_bookings = crate::build::site_config::read_project_config(&root.to_string_lossy())
             .map_or(true, |config| crate::config::services::booking::read(&config).is_some());
         let commerce = env.service_url("commerce").filter(|_| offers_bookings).map(|url| seta.at(url));
-        Sources { seta, commerce, site_id }
+        Sources { seta, commerce, site_id, newest: None }
     }
 }
 
@@ -182,7 +187,7 @@ pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Out
             Part::Comments => pull_comments(sources, root).await,
             Part::Bookings => match &sources.commerce {
                 Some(commerce) => {
-                    let pulled = pull_stream(root, &BOOKINGS, 1, |since, _| commerce.pull_bookings(sources.site_id, since, PAGE_LIMIT), |_| {}).await;
+                    let pulled = pull_stream(sources, root, &BOOKINGS, 0, |since, _| commerce.pull_bookings(sources.site_id, since, PAGE_LIMIT), |_| {}).await;
                     match pulled {
                         // Commerce knows only the sites that take bookings.
                         Err(SetaError::Api { status: 404, message }) if message.contains("unknown_site") => Ok(0),
@@ -194,7 +199,7 @@ pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Out
             Part::Analytics => {
                 let old = root.join(OLD_ANALYTICS_CURSOR);
                 let _ = blocking(move || fs::remove_file(&old)).await;
-                pull_stream(root, &ANALYTICS, 1, |since, _| sources.seta.pull_events(sources.site_id, since, PAGE_LIMIT), |_| {})
+                pull_stream(sources, root, &ANALYTICS, 0, |since, _| sources.seta.pull_events(sources.site_id, since, PAGE_LIMIT), |_| {})
                     .await
                     .map(|(n, _)| n)
             }
@@ -209,7 +214,7 @@ pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Out
 async fn pull_subscriber(sources: &Sources<'_>, root: &Path) -> Result<SubscriberPull, SetaError> {
     let mut entries = 0;
     let fetch = |since: u64, _: usize| sources.seta.pull_subscriber_events(sources.site_id, since, PAGE_LIMIT);
-    let (added, _) = pull_stream(root, &SUBSCRIBER, 1, fetch, |fresh| entries += fresh.iter().filter(|e| is_form_entry(e)).count()).await?;
+    let (added, _) = pull_stream(sources, root, &SUBSCRIBER, 0, fetch, |fresh| entries += fresh.iter().filter(|e| is_form_entry(e)).count()).await?;
     if entries > 0 {
         let r = root.to_path_buf();
         blocking(move || write_forms_view(&r)).await?;
@@ -220,7 +225,7 @@ async fn pull_subscriber(sources: &Sources<'_>, root: &Path) -> Result<Subscribe
 /// Request form entries, then their views when any arrived.
 async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, SetaError> {
     let fetch = |since: u64, _: usize| sources.seta.pull_form_entries(sources.site_id, since, PAGE_LIMIT);
-    let added = match pull_stream(root, &FORM_ENTRIES, 1, fetch, |_| {}).await {
+    let added = match pull_stream(sources, root, &FORM_ENTRIES, 0, fetch, |_| {}).await {
         Ok((n, _)) => n,
         // A seta from before request forms has no such route, and so no entries.
         Err(SetaError::Api { status: 404, .. }) => 0,
@@ -247,17 +252,20 @@ async fn pull_comments(sources: &Sources<'_>, root: &Path) -> Result<usize, Seta
     let pending = blocking(move || unanswered_pending(&r)).await?;
     let asks: Vec<&[u64]> = pending.chunks(PENDING_PER_ASK).collect();
     let fetch = |since: u64, n: usize| sources.seta.pull_comment_records(sources.site_id, since, PAGE_LIMIT, asks.get(n).copied().unwrap_or(&[]));
-    let (added, answers) = pull_stream(root, &COMMENTS, asks.len(), fetch, |_| {}).await?;
+    let (added, answers) = pull_stream(sources, root, &COMMENTS, asks.len(), fetch, |_| {}).await?;
     let r = root.to_path_buf();
     blocking(move || append_answers(&r, answers)).await?;
     Ok(added)
 }
 
 /// Page one stream from its tail to the server's end, appending each page,
-/// and make at least `pages` requests. `fetch` is given the cursor and the
-/// request's index; `seen` each page's new records. Returns the records added
-/// and every page's `answers`.
+/// making at least one request and at least `pages`, the requests owed whatever
+/// the head says (0 for every stream but comments). `fetch` is given the cursor
+/// and the request's index; `seen` each page's new records. Returns the records
+/// added and every page's `answers`. A stream the commit's `newest` names at or
+/// below its tail, with no request owed, is not asked at all.
 async fn pull_stream<F, Fut>(
+    sources: &Sources<'_>,
     root: &Path,
     stream: &'static Stream,
     pages: usize,
@@ -271,6 +279,10 @@ where
     let path = root.join(stream.file);
     let p = path.clone();
     let mut since = blocking(move || tail_key(&p, stream.key)).await?;
+    let head = stream.newest_key.and_then(|name| sources.newest.as_ref()?.get(name).copied());
+    if pages == 0 && head.is_some_and(|head| head <= since) {
+        return Ok((0, Vec::new()));
+    }
     let mut added = 0;
     let mut answers = Vec::new();
     for n in 0.. {
