@@ -1215,8 +1215,8 @@ async function init(): Promise<void> {
 
   // Listen for direct file load events
   pendingListeners.push(
-    uiHost.bus.on<{ filePath: string }>('editor:load-file', async (payload) => {
-      await loadFile(payload.filePath);
+    uiHost.bus.on<{ filePath: string; from?: 'point' }>('editor:load-file', async (payload) => {
+      await (payload.from === 'point' && previewFollower ? previewFollower.openingWithoutFollowing(payload.filePath, () => loadFile(payload.filePath)) : loadFile(payload.filePath));
     }),
   );
 

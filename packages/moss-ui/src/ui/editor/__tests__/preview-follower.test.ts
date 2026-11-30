@@ -137,6 +137,22 @@ describe('PreviewFollower', () => {
     expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' });
   });
 
+  test('a file opened for a point pick is not followed; a normal open still is', async () => {
+    const registry = new EntryRegistry();
+    const picked = registry.upsert('about.md', false);
+    const normal = registry.upsert('blocks.md', false);
+    mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/x/' });
+    const follower = mkFollower(registry);
+    follower.start();
+
+    await follower.openingWithoutFollowing('/tmp/proj/about.md', async () => registry.setActive(picked));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockEmit).not.toHaveBeenCalled();
+
+    registry.setActive(normal);
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/x/' }));
+  });
+
   test('start() emits for an already-active entry (initial sync)', async () => {
     const registry = new EntryRegistry();
     const id = registry.upsert('posts/hello.md', false);

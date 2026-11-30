@@ -103,6 +103,8 @@ export class PreviewFollower {
   private openingFromPreview: string | null = null;
   /** The generation of the follow that answers that load. */
   private echoGen: number | null = null;
+  /** The file the editor is opening for a point pick, which must leave the preview on the page being pointed at. */
+  private stayingOn: string | null = null;
 
   constructor(opts: PreviewFollowerOptions) {
     this.registry = opts.registry;
@@ -201,9 +203,20 @@ export class PreviewFollower {
     }
   }
 
+  /** Run the editor's load of `sourcePath` for a point pick: the preview does not follow it. */
+  async openingWithoutFollowing<T>(sourcePath: string, load: () => Promise<T>): Promise<T> {
+    const path = normalizePath(toRelative(sourcePath, this.projectRoot));
+    this.stayingOn = path;
+    try {
+      return await load();
+    } finally {
+      if (this.stayingOn === path) this.stayingOn = null;
+    }
+  }
+
   private onPathChanged(newPath: string | null): void {
     const gen = this.bumpGeneration(newPath);
-    if (newPath === null) return;
+    if (newPath === null || normalizePath(newPath) === this.stayingOn) return;
     // Selecting an asset is not opening it ("Show in file list" selects a picture
     // and must leave the page on screen): only navigate() follows one.
     if (previewProspect(newPath, null) === 'asset') {

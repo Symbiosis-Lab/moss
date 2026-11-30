@@ -48,6 +48,8 @@ export interface PreviewSourceTarget {
   act?: PictureActRequest;
   /** False: put the caret on the line and leave the keyboard where it is, as a pick from the preview does. */
   focus?: false;
+  /** `point`: opened by a pick, which must leave the preview on the page being pointed at. */
+  from?: 'point';
 }
 
 /** A theme rule that styles the element, and the declaration that names what it changes. */
