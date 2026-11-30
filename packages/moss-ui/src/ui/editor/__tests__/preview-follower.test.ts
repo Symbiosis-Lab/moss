@@ -121,16 +121,16 @@ describe('PreviewFollower', () => {
     const follower = mkFollower(registry);
     follower.start();
 
-    await follower.openingPreviewPage('/tmp/proj/posts/hello.md', async () => registry.setActive(page));
+    await follower.opening('/tmp/proj/posts/hello.md', 'echo', async () => registry.setActive(page));
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/posts/x/', echo: true }));
 
-    await follower.openingPreviewPage('/tmp/proj/posts/draft.md', async () => registry.setActive(draft));
+    await follower.opening('/tmp/proj/posts/draft.md', 'echo', async () => registry.setActive(draft));
     await vi.waitFor(() => expect(fileChangedCallbacks).toHaveLength(1));
     mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/posts/draft/' });
     fireFileChanged();
     await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/', echo: true }));
 
-    await follower.openingPreviewPage('/tmp/proj/posts/hello.md', async () => registry.setActive(other));
+    await follower.opening('/tmp/proj/posts/hello.md', 'echo', async () => registry.setActive(other));
     await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' }));
     registry.setActive(page);
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledTimes(4));
@@ -145,7 +145,7 @@ describe('PreviewFollower', () => {
     const follower = mkFollower(registry);
     follower.start();
 
-    await follower.openingWithoutFollowing('/tmp/proj/about.md', async () => registry.setActive(picked));
+    await follower.opening('/tmp/proj/about.md', 'stay', async () => registry.setActive(picked));
     await new Promise((r) => setTimeout(r, 20));
     expect(mockEmit).not.toHaveBeenCalled();
 

@@ -1216,7 +1216,7 @@ async function init(): Promise<void> {
   // Listen for direct file load events
   pendingListeners.push(
     uiHost.bus.on<{ filePath: string; from?: 'point' }>('editor:load-file', async (payload) => {
-      await (payload.from === 'point' && previewFollower ? previewFollower.openingWithoutFollowing(payload.filePath, () => loadFile(payload.filePath)) : loadFile(payload.filePath));
+      await (payload.from === 'point' && previewFollower ? previewFollower.opening(payload.filePath, 'stay', () => loadFile(payload.filePath)) : loadFile(payload.filePath));
     }),
   );
 
@@ -2317,7 +2317,7 @@ async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Pr
 
   if (surface.kind === 'content') {
     const load = () => loadContentPageDeduped(surface.sourcePath);
-    await (previewsPage && previewFollower ? previewFollower.openingPreviewPage(surface.sourcePath, load) : load());
+    await (previewsPage && previewFollower ? previewFollower.opening(surface.sourcePath, 'echo', load) : load());
     return;
   }
   applyEditorSurface(surface);
