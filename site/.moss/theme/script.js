@@ -109,7 +109,8 @@ for (const link of document.querySelectorAll('article a[href="#copy"]')) {
   button.append(idle, done, status);
   let timer;
   button.addEventListener('click', async () => {
-    await navigator.clipboard.writeText(code.textContent);
+    // A refused write (no permission, plain http) selects the line instead, ready to copy by hand.
+    try { await navigator.clipboard.writeText(code.textContent); } catch { getSelection().selectAllChildren(code); return; }
     button.dataset.copy = 'done';
     status.textContent = done.textContent;
     clearTimeout(timer);
