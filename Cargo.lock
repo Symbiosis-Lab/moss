@@ -3372,7 +3372,7 @@ dependencies = [
 
 [[package]]
 name = "moss-cli"
-version = "0.15.31-dev"
+version = "0.15.31"
 dependencies = [
  "base64 0.21.7",
  "dotenvy",
@@ -3388,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "moss-core"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "basic-toml",
  "proptest",
