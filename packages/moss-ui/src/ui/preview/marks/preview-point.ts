@@ -168,9 +168,8 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
 
   type Owner = { target: PreviewSourceTarget; rect: Box; style?: PointStyle | null };
 
-  /** Outline `at` and, once its file's frontmatter is known, hand `label` the drawn label. */
-  function show(at: Owner, origin: PreviewSourceTarget | null, label: ((el: HTMLElement) => void) | null, current: () => boolean): HTMLElement {
-    const drawn = overlay.outline(at.rect, 'moss-point-outline');
+  /** Once `at`'s file's frontmatter is known, hand `label` the label drawn around `drawn`. */
+  function name(at: Owner, drawn: HTMLElement, origin: PreviewSourceTarget | null, label: ((el: HTMLElement) => void) | null, current: () => boolean): void {
     const root = overlay.root!;
     if (label) {
       const file = at.target.path ?? pageFile();
@@ -178,7 +177,6 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
         if (current() && overlay.root === root) label(drawLabel(root, drawn, pointLabel(at.target, file, n), origin));
       });
     }
-    return drawn;
   }
 
   /**
@@ -197,8 +195,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     const rect = JSON.stringify(at.rect);
     if (pinned?.key === key) {
       if (pinned.rect === rect) return;
-      pinned.outline.remove();
-      pinned.outline = overlay.outline(at.rect, 'moss-point-outline');
+      overlay.move(pinned.outline, at.rect);
       pinned.rect = rect;
       if (pinned.label) placeLabel(pinned.label, pinned.outline);
       return;
@@ -206,9 +203,10 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     pinned?.outline.remove();
     pinned?.label?.remove();
     const origin = originTarget(at.target, at.style);
-    const mine = { key, rect, outline: null as unknown as HTMLElement, label: null as HTMLElement | null, secondPart: origin !== null };
+    const outline = overlay.outline(at.rect, 'moss-point-outline');
+    const mine = { key, rect, outline, label: null as HTMLElement | null, secondPart: origin !== null };
     pinned = mine;
-    mine.outline = show(at, origin, (el) => { mine.label = el; }, () => pinned === mine);
+    name(at, outline, origin, (el) => { mine.label = el; }, () => pinned === mine);
   }
 
   function hover(at: Owner | null, pinAt: Owner | null): void {
@@ -218,7 +216,11 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     hovered.forEach((el) => el.remove());
     hovered = [];
     // Under a pin the hover only outlines; the pinned label stays where it was drawn.
-    if (at) hovered.push(show(at, null, pinAt ? null : (el) => hovered.push(el), () => seq === hovers));
+    if (at) {
+      const outline = overlay.outline(at.rect, 'moss-point-outline');
+      hovered.push(outline);
+      name(at, outline, null, pinAt ? null : (el) => hovered.push(el), () => seq === hovers);
+    }
   }
 
   function flash(rects: Box[]): void {

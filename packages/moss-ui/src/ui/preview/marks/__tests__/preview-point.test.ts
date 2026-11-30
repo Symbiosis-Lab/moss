@@ -161,8 +161,17 @@ describe('the drawn label', () => {
       send({ at: null, pin: { ...nav, rect: { ...rect, top: 30 } } });
       expect(document.querySelector('.moss-point-label')).toBe(label);
       expect(document.querySelector('.moss-point-label-origin')).toBe(second);
-      expect(document.querySelector('.moss-point-outline')).not.toBe(outline);
+      expect(document.querySelector('.moss-point-outline')).toBe(outline);
       expect(document.querySelectorAll('.moss-point-outline')).toHaveLength(1);
+      point.destroy();
+    });
+
+    test('exposes the pinned label to assistive tech: nothing focusable sits under aria-hidden, and the button has its name', async () => {
+      const { point } = await pinned();
+      const layer = document.querySelector('.moss-point-layer')!;
+      expect(layer.hasAttribute('aria-hidden')).toBe(false);
+      expect(layer.querySelectorAll('[aria-hidden="true"] button, [aria-hidden="true"] a, [aria-hidden="true"][tabindex]')).toHaveLength(0);
+      expect(layer.querySelector('.moss-point-label-origin')?.textContent).toBe('In the file tree');
       point.destroy();
     });
 
