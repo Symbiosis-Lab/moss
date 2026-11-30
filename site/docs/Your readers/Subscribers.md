@@ -34,6 +34,6 @@ The newsletter sends from sites published with moss. A site on another host can 
 
 ## Taking your list with you
 
-Every sign-up and unsubscribe is copied into your folder, and **Export CSV** saves everyone with their status as a spreadsheet. Wanting the same letter to also reach other networks? See [[Channels]]. Pages only your list can open: [[Members-only pages]].
+Every sign-up and unsubscribe is copied into your folder, and **Export CSV** saves everyone with their status as a spreadsheet. People who read in a feed reader can follow without signing up: turn on **RSS feed** in the **Site** tab of your site's settings, and the feed's link shows in your footer. Wanting the same letter to also reach other networks? See [[Channels]]. Pages only your list can open: [[Members-only pages]].
 
 Details: [[Data files]], [[Configuration]]
