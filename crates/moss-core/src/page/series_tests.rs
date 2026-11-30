@@ -244,6 +244,7 @@ impl SitePage for Page {
     fn source_path(&self) -> Option<&str> { None }
     fn lang(&self) -> crate::i18n::Language { crate::i18n::Language::En }
     fn edition(&self) -> &str { "" }
+    fn content_lang(&self) -> &str { "en" }
     fn is_root_level(&self) -> bool { false }
     fn partial(&self) -> bool { false }
     fn nav(&self) -> Option<bool> { None }

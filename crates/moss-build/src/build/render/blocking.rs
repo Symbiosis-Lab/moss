@@ -2303,7 +2303,7 @@ pub fn generate_blocking_content_for_build(
                 // A generated index has no sort: it lists by date and is never typed.
                 None,
                 site_config.math,
-                &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(folder_doc.lang_tag.as_deref().unwrap_or_else(|| folder_lang.as_bcp47_attr())), host_url_path: &folder_doc.url_path, ..Default::default() },
+                &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(moss_core::page::site_page::SitePage::content_lang(folder_doc)), host_url_path: &folder_doc.url_path, ..Default::default() },
                 now,
             );
             // The generated half of the same split the claimed term page gets

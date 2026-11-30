@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use super::card::{CardHost, SectionAccent, TermCardFacts};
 use super::card_pictures::{card_pictures_after_cover, PagePictures};
-use super::site_page::{PageFacts, SitePages};
+use super::site_page::{PageFacts, SitePage, SitePages};
 use super::SiteInputs;
 use crate::content_graph::ContentGraph;
 use crate::render::cards::listing;
@@ -121,6 +121,7 @@ impl SitePages {
                 let mut props = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize), cards.body(page), math);
                 props.marquee = fm.children_motion.is_some();
                 props.count_setting = props.count_setting.take().or_else(|| fm.children_count.clone());
+                props.lang = super::card::RowLang::of(*page, host.content_lang(), host.lang);
                 props
             })
             .collect();

@@ -357,3 +357,23 @@ fn preview_cards_carry_their_section_s_colour() {
     let card = &work[work.find(r#"href="work/a/""#).unwrap_or_else(|| panic!("{work}"))..];
     assert!(card[..card.find('>').unwrap()].contains("--moss-section-color: #ffdd00"), "{card}");
 }
+
+#[test]
+fn preview_rows_mark_a_page_in_another_language() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "posts/index.md": "---\ntitle: Posts\n---\n",
+        "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+        "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\nlang: de\n---\nText.\n",
+    });
+    let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let card = |href: &str| {
+        let at = &posts[posts.find(href).unwrap_or_else(|| panic!("{href} missing from {posts}"))..];
+        at[..at.find("</article>").unwrap_or(at.len())].to_string()
+    };
+    assert!(card(r#"href="posts/b/""#).contains(r#"<span class="moss-lang-mark" lang="en">German</span>"#), "{posts}");
+    assert!(!card(r#"href="posts/a/""#).contains("moss-lang-mark"), "{posts}");
+}

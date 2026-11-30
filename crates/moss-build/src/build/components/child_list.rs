@@ -10,16 +10,6 @@ pub use moss_core::page::card::{root_attrs, source_file_attr, ChildItemProps, Ro
 pub use moss_core::render::cards::row::ArticleListItemProps;
 pub(crate) use moss_core::render::cards::link_or_box;
 
-/// Set when `doc` is written in another language than the page listing it.
-pub(crate) fn row_lang(doc: &ParsedDocument, listing_tag: &str, ui: crate::i18n::Language) -> Option<RowLang> {
-    let tag = doc.lang_tag.as_deref().unwrap_or_else(|| doc.lang.as_bcp47_attr());
-    (!tag.eq_ignore_ascii_case(listing_tag)).then(|| RowLang {
-        tag: tag.to_string(),
-        name: crate::i18n::language_name(ui, tag),
-        listing_tag: listing_tag.to_string(),
-    })
-}
-
 /// The page's `subtitle:` frontmatter, trimmed; `None` when absent or blank.
 pub(crate) fn card_subtitle(doc: &ParsedDocument) -> Option<String> {
     moss_core::page::card::trimmed(doc.raw_frontmatter.get("subtitle").and_then(|v| v.as_str()))

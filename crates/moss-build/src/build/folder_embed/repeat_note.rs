@@ -28,7 +28,7 @@ impl ListingHost {
         let own_html = format!("{}{}", doc.hero_html.as_deref().unwrap_or_default(), doc.html_content);
         Self {
             url_path: doc.url_path.clone(),
-            lang_tag: doc.lang_tag.clone().unwrap_or_else(|| doc.lang.as_bcp47_attr().to_string()),
+            lang_tag: moss_core::page::site_page::SitePage::content_lang(doc).to_string(),
             urls: Default::default(),
             stream: Cell::new(false),
             streamed: Default::default(),

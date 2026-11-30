@@ -312,7 +312,7 @@ pub(crate) fn generate_children(
             let mut props = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures, &doc.content, math);
             props.marquee = rows.marquee;
             props.count_setting = props.count_setting.take().or_else(|| rows.count.cloned());
-            props.lang = rows.listing_tag.and_then(|tag| components::child_list::row_lang(doc, tag, lang));
+            props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
             props
         })
         .collect();

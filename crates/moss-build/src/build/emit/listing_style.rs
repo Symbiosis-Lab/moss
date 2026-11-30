@@ -164,10 +164,6 @@ fn listing_folders<'a>(page: &ParsedDocument, documents: &'a [ParsedDocument], l
         .collect()
 }
 
-fn lang_tag(doc: &ParsedDocument) -> String {
-    doc.lang_tag.clone().unwrap_or_else(|| doc.lang.as_bcp47_attr().to_string())
-}
-
 /// The page's frontmatter as moss resolved it: the inherited values applied
 /// and the title filled in.
 fn resolved_frontmatter(doc: &ParsedDocument) -> BTreeMap<String, serde_json::Value> {
@@ -226,7 +222,7 @@ fn record(doc: &ParsedDocument, listing_dir: &[String], with_body: bool) -> Page
         title: doc.title.clone(),
         url_path: doc.url_path.clone(),
         url,
-        lang: lang_tag(doc),
+        lang: doc.content_lang().to_string(),
         translations: doc
             .translations
             .iter()
@@ -352,7 +348,7 @@ pub(crate) fn apply(
             pages: children.iter().map(|d| record(d, &listing_dir, true)).collect(),
             folders: in_listing_order(page, documents, &folders, now).iter().map(|d| record(d, &listing_dir, true)).collect(),
             terms: term_addresses(&children, terms, &listing_dir),
-            declarations: declarations(field_decls, &lang_tag(page)),
+            declarations: declarations(field_decls, page.content_lang()),
         };
         let result = match host.as_ref().map_or(Err("plugins are off".to_string()), |h| h.call(loaded, plugin, &ctx)) {
             Ok(result) => result,

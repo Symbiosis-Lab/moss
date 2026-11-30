@@ -41,6 +41,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn lang(&self) -> Language;
     /// The language edition the page is in, `""` for the site's own.
     fn edition(&self) -> &str;
+    /// The language the page's text is in: its declared tag, else its interface language's.
+    fn content_lang(&self) -> &str;
     /// At the top of its edition: the site root, or directly in a language tree.
     fn is_root_level(&self) -> bool;
     /// `partial: true`.
@@ -173,6 +175,7 @@ pub struct PageFacts {
     pub source_path: Option<String>,
     pub lang: Language,
     pub edition: String,
+    pub content_lang: String,
     pub is_root_level: bool,
     pub partial: bool,
     pub nav: Option<bool>,
@@ -227,6 +230,7 @@ impl PageFacts {
             source_path: page.source_path().map(str::to_string),
             lang: page.lang(),
             edition: page.edition().to_string(),
+            content_lang: page.content_lang().to_string(),
             is_root_level: page.is_root_level(),
             partial: page.partial(),
             nav: page.nav(),
@@ -285,6 +289,7 @@ impl SitePage for PageFacts {
     fn source_path(&self) -> Option<&str> { self.source_path.as_deref() }
     fn lang(&self) -> Language { self.lang }
     fn edition(&self) -> &str { &self.edition }
+    fn content_lang(&self) -> &str { &self.content_lang }
     fn is_root_level(&self) -> bool { self.is_root_level }
     fn partial(&self) -> bool { self.partial }
     fn nav(&self) -> Option<bool> { self.nav }
@@ -724,7 +729,9 @@ fn one_page(
     let inferred = langs.folders.get(folder).copied();
     let ancestor = crate::i18n::folder_language(path, inferred, slot_only);
     let (lang, clean_stem) = crate::i18n::resolve_document_language(fm.lang.as_deref(), if stem.is_empty() { "untitled" } else { stem }, langs.site, ancestor);
-    let lang_tag = crate::i18n::declared_lang_tag(fm.lang.as_deref(), stem, path, ancestor).unwrap_or_else(|| crate::i18n::lang_tag(&bundle.lang));
+    let declared = crate::i18n::declared_lang_tag(fm.lang.as_deref(), stem, path, ancestor);
+    let content_lang = declared.clone().unwrap_or_else(|| lang.as_bcp47_attr().to_string());
+    let lang_tag = declared.unwrap_or_else(|| crate::i18n::lang_tag(&bundle.lang));
 
     let parent_name = folder.rsplit('/').next().filter(|_| !folder.is_empty()).unwrap_or(root_name);
     let by_name = crate::home::is_home_file(&stem.to_lowercase(), parent_name);
@@ -785,6 +792,7 @@ fn one_page(
         source_path: Some(path.to_string()),
         lang,
         edition: String::new(),
+        content_lang,
         is_root_level: crate::home::is_edition_top_level(path, &bundle.lang),
         partial: slot_only && fm.partial == Some(true) && fm.draft != Some(true),
         nav: fm.nav,

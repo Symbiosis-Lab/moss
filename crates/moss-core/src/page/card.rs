@@ -72,6 +72,18 @@ pub struct RowLang {
     pub listing_tag: String,
 }
 
+impl RowLang {
+    /// Set when `page` is written in another language than the page listing it.
+    pub fn of(page: &(impl SitePage + ?Sized), listing_tag: &str, ui: Language) -> Option<Self> {
+        let tag = page.content_lang();
+        (!tag.eq_ignore_ascii_case(listing_tag)).then(|| Self {
+            tag: tag.to_string(),
+            name: crate::i18n::language_name(ui, tag),
+            listing_tag: listing_tag.to_string(),
+        })
+    }
+}
+
 /// A page's own facts a card reads, from its frontmatter.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct CardFacts {
