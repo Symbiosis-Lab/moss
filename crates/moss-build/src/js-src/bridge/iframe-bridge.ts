@@ -26,6 +26,7 @@ import type { ThemeSettled } from "./theme-settled";
 import { classifyClickGesture, installViewerGuard, loadsDocument, shouldLeaveClickToPage } from "./click-vocabulary";
 import { installContextMenu } from "./context-menu";
 import { installPoint } from "./point";
+import { installReach, type ReachRequest } from "./reach";
 import { installPlainTabReload } from "./plain-tab-reload";
 import { installSelectionSync, resolveSourceTarget } from "./source-target";
 import { installCaptureResponder } from "./capture/responder";
@@ -209,6 +210,8 @@ import { installCaptureResponder } from "./capture/responder";
   // Handles RPC calls from the parent window for navigation control.
   // Uses explicit method dispatch to prevent arbitrary code execution.
 
+  const reach = installReach(window);
+
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.data?.type !== "moss-rpc-call") return;
 
@@ -286,6 +289,16 @@ import { installCaptureResponder } from "./capture/responder";
           const styleEl = document.querySelector(styleSelector) as HTMLElement;
           if (!styleEl) throw new Error(`Element not found: ${styleSelector}`);
           styleEl.style.setProperty(styleProp, styleValue);
+          result = true;
+          break;
+
+        // What a theme token styles on this page, measured without keeping any change.
+        case "reach.probe":
+          result = reach.probe(args[0] as ReachRequest);
+          break;
+
+        case "reach.clear":
+          reach.clear();
           result = true;
           break;
 

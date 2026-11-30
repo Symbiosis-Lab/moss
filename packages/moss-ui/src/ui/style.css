@@ -7009,15 +7009,18 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 
 /* Pointing at the page (preview-point.ts): a neutral outline and a label on
    what the pointer is over, and one flash of everything pickable on entering.
-   It lives while pointed at, so it stacks with the hints. */
-.moss-point-layer {
+   It lives while pointed at, so it stacks with the hints. Reach (preview-reach.ts)
+   draws in the same way: an outline on everything a theme token styles, and its count. */
+.moss-point-layer,
+.moss-reach-layer {
   position: fixed;
   z-index: var(--z-popup);
   overflow: hidden;
   pointer-events: none;
 }
 .moss-point-outline,
-.moss-point-flash {
+.moss-point-flash,
+.moss-reach-outline {
   --outset: var(--moss-space-2xs);
   position: absolute;
   /* The element's box, set off its glyphs; the sides stay inside the frame,
@@ -7057,4 +7060,26 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 }
 @media (prefers-reduced-motion: reduce) {
   .moss-point-flash { animation: none; }
+}
+/* Many at once: thinner, with a ring of the page colour so it reads on any page. */
+.moss-reach-outline {
+  border-width: 1px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--moss-color-bg) 70%, transparent);
+}
+.moss-reach-label {
+  position: absolute;
+  left: var(--moss-space-xs);
+  bottom: var(--moss-space-xs);
+  max-width: calc(100% - 2 * var(--moss-space-xs));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 9px;
+  border: 1px solid var(--moss-border-medium);
+  border-radius: calc(var(--moss-border-radius) / 2);
+  background: var(--moss-color-bg);
+  color: var(--moss-color-text);
+  box-shadow: var(--moss-elevation-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

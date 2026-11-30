@@ -9,11 +9,10 @@
  * frame forgets it with every document and asks for it again.
  */
 
-import { engine } from '../engine';
-import { t } from '../i18n/index';
-import { fileName, sourceKind, translateIframePoint, type PreviewSourceTarget, type SourceKind } from './preview-context-menu';
-
-interface Box { left: number; top: number; width: number; height: number }
+import { engine } from '../../engine';
+import { t } from '../../i18n/index';
+import { fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
+import { frameOverlay, type Box } from './frame-overlay';
 
 let sticky = false;
 const stickyListeners = new Set<(on: boolean) => void>();
@@ -80,7 +79,7 @@ export interface PreviewPoint { destroy(): void }
  * no other file; `linesAbove` answers {@link linesAboveBody} for one of them.
  */
 export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => string | null, linesAbove: (file: string) => Promise<number>): PreviewPoint {
-  let layer: HTMLElement | null = null;
+  const overlay = frameOverlay(iframe, 'moss-point-layer');
   let hovered: HTMLElement[] = [];
   let hovers = 0;
   // Per document: a rebuild can change a file's frontmatter.
@@ -94,36 +93,8 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   const fromFrame = (e: MessageEvent) => e.source !== null && e.source === iframe.contentWindow;
   const sendSticky = () => iframe.contentWindow?.postMessage({ type: 'moss-point-sticky', on: sticky }, '*');
 
-  /** The layer over the frame, placed where the frame is now. */
-  function layerOver(): { root: HTMLElement; place: (r: Box) => Box } {
-    const frame = iframe.getBoundingClientRect();
-    if (!layer) {
-      layer = document.createElement('div');
-      layer.className = 'moss-point-layer';
-      layer.setAttribute('aria-hidden', 'true');
-      document.body.append(layer);
-    }
-    Object.assign(layer.style, { left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
-    const place = (r: Box): Box => {
-      const a = translateIframePoint(iframe, r.left, r.top);
-      const b = translateIframePoint(iframe, r.left + r.width, r.top + r.height);
-      return { left: a.x - frame.left, top: a.y - frame.top, width: b.x - a.x, height: b.y - a.y };
-    };
-    return { root: layer, place };
-  }
-
-  /** An outline around `box`; the stylesheet sets it off the element's edges. */
-  const outline = (root: HTMLElement, box: Box, className: string): HTMLElement => {
-    const el = document.createElement('div');
-    el.className = className;
-    for (const [k, v] of Object.entries(box)) el.style.setProperty(`--${k}`, `${v}px`);
-    root.append(el);
-    return el;
-  };
-
   function clear(): void {
-    layer?.remove();
-    layer = null;
+    overlay.clear();
     hovered = [];
     above.clear();
   }
@@ -145,19 +116,18 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     hovered.forEach((el) => el.remove());
     hovered = [];
     if (!at) return;
-    const { root, place } = layerOver();
-    const drawn = outline(root, place(at.rect), 'moss-point-outline');
+    const drawn = overlay.outline(at.rect, 'moss-point-outline');
+    const root = overlay.root!;
     hovered = [drawn];
     const file = at.target.path ?? pageFile();
     void aboveIn(file).then((n) => {
-      if (seq === hovers && layer === root) hovered.push(drawLabel(root, drawn, pointLabel(at.target, file, n)));
+      if (seq === hovers && overlay.root === root) hovered.push(drawLabel(root, drawn, pointLabel(at.target, file, n)));
     });
   }
 
   function flash(rects: Box[]): void {
-    const { root, place } = layerOver();
     for (const r of rects) {
-      const el = outline(root, place(r), 'moss-point-flash');
+      const el = overlay.outline(r, 'moss-point-flash');
       setTimeout(() => el.remove(), FLASH_MS);
     }
   }

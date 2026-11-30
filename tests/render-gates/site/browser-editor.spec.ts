@@ -145,6 +145,31 @@ const STYLES_THEME = [':root {',
   '}',
   'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
   'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
+// A theme with one colour token, redefined for the dark theme, a length token,
+// a zero and a keyword, at known lines; and a page whose elements use them each
+// a different way, long enough to scroll.
+const REACH_THEME = [
+  ':root {',
+  '  --fixture-ink: #2a3b4c;',
+  '  --fixture-gap: 1.5rem;',
+  '}',
+  ':root[data-theme="dark"] {',
+  '  --fixture-ink: #c4d5e6;',
+  '}',
+  'h2 { color: var(--fixture-ink); }',
+  'h3 { color: var(--fixture-ink); transition: color 2s; padding-block-start: var(--fixture-gap); }',
+  'blockquote::before { content: "\\201C"; color: var(--fixture-ink); }',
+  ':root {',
+  '  --fixture-radius: 0;',
+  '  --fixture-shadow: none;',
+  '}',
+  'blockquote { border-radius: var(--fixture-radius); }',
+  'h2 { box-shadow: var(--fixture-shadow); }',
+  '',
+].join('\n');
+// Two headings (one with an inner word that only inherits the colour), a heading that fades, a quote with a mark before it.
+const REACH_PAGE = '---\ntitle: Reach\n---\n## First heading\n\nPlain words.\n\n## Second *inner* heading\n\n### Fading heading\n\n> A quote.\n\n' + Array.from({ length: 40 }, (_, i) => `Filler ${i}.`).join('\n\n') + '\n';
+const REACH = 'the reach of a theme token';
 
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
@@ -242,6 +267,11 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   // A page that owns a script, which draws into it as a theme's map does. In a folder, so the tree the drag test measures keeps its length.
   writeFileSync(join(site, 'notes', 'drawn.md'), '---\ntitle: Drawn\n---\n' + Array.from({ length: 80 }, (_, i) => `Row ${i} of the drawn page.`).join('\n\n') + '\n');
   writeFileSync(join(site, 'notes', 'drawn.js'), "document.querySelector('main').append(Object.assign(document.createElement('figure'), { className: 'drawn' }));\n");
+  if (testInfo.titlePath.includes(REACH)) {
+    writeFileSync(join(site, 'reach.md'), REACH_PAGE);
+    mkdirSync(join(site, '.moss', 'theme'));
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), REACH_THEME);
+  }
 }, {
   // The new-page test reads the rename's own request from the log.
   MOSS_LOG_LEVEL: 'info',
@@ -1630,5 +1660,143 @@ test.describe(POINT, () => {
     await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
     await preview.click(BODY_LINK);
     await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+  });
+});
+
+test.describe(REACH, () => {
+  const layer = (shell: Frame) => shell.locator('.moss-reach-layer');
+  const label = (shell: Frame) => shell.locator('.moss-reach-label');
+  const OUTSET = 4;
+
+  /** The reach page in the preview and the theme stylesheet in the editor, opened from the heading's style row. */
+  async function onReach(page: Page, width: number) {
+    const frames = await openEditorFrames(page, serve, 'Hello garden', { width, height: 900 });
+    const onPage = () => frames.preview.evaluate(() => {
+      const w = window as { reaching?: true };
+      if (location.pathname !== '/reach/' && !w.reaching) { w.reaching = true; location.assign('/reach/'); }
+      return location.pathname === '/reach/' && document.querySelector('blockquote') !== null;
+    }).catch(() => false);
+    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await frames.shell.evaluate(() => localStorage.setItem('moss-editor-show-internal', 'true'));
+    // A build landing as the page settles can close the menu under the click: open it again until the stylesheet is in the editor.
+    await expect(async () => {
+      await frames.preview.locator('h2').first().click({ button: 'right', position: { x: 6, y: 6 } });
+      await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Style h2' }).first().click({ timeout: 5_000 });
+      await expect(frames.editor.locator('.cm-content')).toContainText('--fixture-gap', { timeout: 5_000 });
+    }).toPass({ timeout: 45_000 });
+    return frames;
+  }
+  const caretOn = (editor: Frame, text: string) => editor.locator('.cm-line', { hasText: text }).first().click();
+
+  /** What the page shows and holds: computed styles, the theme rules' text, extra sheets and style attributes, animations. */
+  const pageState = (preview: Frame) => preview.evaluate(() => {
+    const els = Array.from(document.querySelectorAll('*'));
+    const styles = els.map((el) => ['', '::before'].map((p) => { const cs = getComputedStyle(el, p || null); return `${cs.color}|${cs.paddingBlockStart}|${cs.transitionProperty}`; }).join(';')).join('\n');
+    const theme = Array.from(document.styleSheets).filter((s) => s.href?.includes('/_moss/theme/')).flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join('\n');
+    return { styles, theme, adopted: document.adoptedStyleSheets.length, styleAttrs: document.querySelectorAll('[style]').length, html: document.documentElement.getAttribute('style'), animations: document.getAnimations().length };
+  });
+
+  /** The outlines' boxes in the shell, and the boxes of the elements they should be around, each set off by the outset. */
+  async function outlinedMatch(shell: Frame, preview: Frame, selectors: string[]) {
+    const outlines = shell.locator('.moss-reach-outline');
+    const drawn = await Promise.all(Array.from({ length: await outlines.count() }, async (_, i) => (await outlines.nth(i).boundingBox())!));
+    const want = await Promise.all(selectors.map(async (sel) => {
+      const b = (await preview.locator(sel).boundingBox())!;
+      return { x: b.x - OUTSET, y: b.y - OUTSET, width: b.width + 2 * OUTSET, height: b.height + 2 * OUTSET };
+    }));
+    const byTop = (a: { y: number }, b: { y: number }) => a.y - b.y;
+    drawn.sort(byTop);
+    want.sort(byTop);
+    expect(drawn.length, 'one outline per element reached').toBe(want.length);
+    // A full-width element's outline stays inside the frame, so only the tops and heights are compared.
+    drawn.forEach((d, i) => {
+      expect(Math.abs(d.y - want[i].y), `outline ${i}'s top`).toBeLessThan(1.5);
+      expect(Math.abs(d.height - want[i].height), `outline ${i}'s height`).toBeLessThan(1.5);
+    });
+  }
+
+  for (const width of [840, 1280]) {
+    test(`at ${width}px: the caret on a token's line outlines what it styles, counted where it is set, and leaves the page as it was`, async ({ page }) => {
+      const { shell, editor, preview } = await onReach(page, width);
+      const before = await pageState(preview);
+
+      await caretOn(editor, '--fixture-ink: #2a3b4c;');
+      // Both headings, the heading that fades in its colour, and the quote by its mark; not the inner word that inherits.
+      await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
+      await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
+      expect(await pageState(preview), 'the page right after the probe').toEqual(before);
+
+      // A length token reaches the box it sizes, not what moves below it.
+      await caretOn(editor, '--fixture-gap: 1.5rem;');
+      await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+      await outlinedMatch(shell, preview, ['h3']);
+
+      // A zero is probed as a length, so the quote it rounds counts.
+      await caretOn(editor, '--fixture-radius: 0;');
+      await expect(label(shell)).toHaveText('--fixture-radius · style.css:12 · 1 here');
+      await outlinedMatch(shell, preview, ['blockquote']);
+
+      // A keyword has no other value of its kind, so it gets no count.
+      await caretOn(editor, '--fixture-shadow: none;');
+      await expect(label(shell)).toHaveText('--fixture-shadow · style.css:13');
+      await expect(shell.locator('.moss-reach-outline')).toHaveCount(0);
+
+      // Off a token's line, nothing is drawn.
+      await caretOn(editor, 'h2 { color');
+      await expect(layer(shell)).toHaveCount(0);
+      expect(await pageState(preview), 'the page after the caret left').toEqual(before);
+    });
+  }
+
+  test('the outlines follow a scroll, and a rebuild and a reload are measured again', async ({ page }) => {
+    const { shell, editor, preview } = await onReach(page, 1280);
+    const four = ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'];
+    await caretOn(editor, '--fixture-ink: #2a3b4c;');
+    await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
+    await outlinedMatch(shell, preview, four);
+
+    await preview.evaluate(() => window.scrollTo(0, 200));
+    expect(await preview.evaluate(() => window.scrollY)).toBe(200);
+    await expect(() => outlinedMatch(shell, preview, four)).toPass({ timeout: 5_000 });
+
+    // A saved value is measured again once the rebuild lands: the heading it pads grows, and its outline with it.
+    const padding = () => preview.locator('h3').evaluate((el) => getComputedStyle(el).paddingBlockStart);
+    const save = async (from: string, to: string) => {
+      await caretOn(editor, `--fixture-gap: ${from};`);
+      await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+      const was = await padding();
+      await page.keyboard.press('End');
+      for (let i = 0; i <= from.length; i++) await page.keyboard.press('Backspace');
+      await page.keyboard.type(`${to};`);
+      await expect.poll(padding, { timeout: 30_000 }).not.toBe(was);
+      await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+      await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+    };
+    const kept = () => preview.evaluate(() => (window as { kept?: true }).kept === true);
+    await preview.evaluate(() => { (window as { kept?: true }).kept = true; });
+    await save('1.5rem', '6rem');
+    expect(await kept(), 'the first rebuild updates the page in place').toBe(true);
+    // The editor follows the preview to another page's source, so a new document under the stylesheet is a reload, measured once it has loaded.
+    await preview.evaluate(() => location.reload());
+    await expect.poll(() => preview.evaluate(() => !(window as { kept?: true }).kept && document.readyState === 'complete').catch(() => false), { timeout: 30_000 }).toBe(true);
+    await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+    await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+  });
+
+  test("under the dark theme, the light line reaches nothing and the dark line's rule is the one probed", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const { shell, editor, preview } = await onReach(page, 1280);
+    expect(await preview.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+    const before = await pageState(preview);
+
+    // Probed through its own rule, the light definition is outranked by the dark one: set on the root, it would reach all four.
+    await caretOn(editor, '--fixture-ink: #2a3b4c;');
+    await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 0 here');
+    await expect(shell.locator('.moss-reach-outline')).toHaveCount(0);
+
+    await caretOn(editor, '--fixture-ink: #c4d5e6;');
+    await expect(label(shell)).toHaveText('--fixture-ink · style.css:6 · 4 here');
+    await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
+    expect(await pageState(preview)).toEqual(before);
   });
 });

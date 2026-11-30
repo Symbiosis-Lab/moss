@@ -54,6 +54,7 @@ import { roomBelowLastLine } from './cm-scroll-sync';
 import { dropExtension, type DestinationFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
+import { tokenReachExtension } from './cm/token-reach';
 import { engine } from '../engine';
 
 export { MARKDOWN_EXTENSIONS } from './cm';
@@ -635,6 +636,8 @@ export class CmEditor {
     if (isMarkdown && options.assetBrowse) {
       extensions.push(assetBrowseExtension(options.assetBrowse));
     }
+
+    if (fileType === 'css') extensions.push(tokenReachExtension(() => options.getFromFile?.() ?? '', uiHost.bus));
 
     // Caller-supplied extensions go last so they can augment or override any
     // built-in facet (e.g. email-guard rules added by the composer).

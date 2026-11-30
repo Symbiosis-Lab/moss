@@ -39,7 +39,8 @@ import { t } from "../i18n/index";
 import { PreviewZoomController, ZoomBadge } from './preview-zoom';
 import { toAbsolute, toRelative } from '../editor/path-domain';
 import { bindPreviewInstruments, type PreviewInstruments } from './preview-instruments';
-import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './preview-point';
+import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './marks/preview-point';
+import { bindPreviewReach, type PreviewReach } from './marks/preview-reach';
 import { count as diagCount } from "../lib/diag";
 import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
 import { engine } from '../engine';
@@ -97,6 +98,7 @@ export class PreviewManager {
   private configReadyUnlisten: (() => void) | null = null;
   private instruments: PreviewInstruments | null = null;
   private point: PreviewPoint | null = null;
+  private reach: PreviewReach | null = null;
   /** Preview features are on, so editing instruments may draw on the preview. Off until the host reads the setting. */
   private editsOnPreview = false;
   /** Unlisten for the deploy-progress→hairline wiring; removed in destroy(). */
@@ -412,6 +414,7 @@ export class PreviewManager {
     };
     this.instruments = bindPreviewInstruments(this.navigationManager, this.iframe, pageFile, () => this.editsOnPreview);
     this.point = this.iframe && bindPreviewPoint(this.iframe, pageFile, (file) => linesAboveBody(toAbsolute(file, this.folderPath ?? '')));
+    this.reach = this.iframe && bindPreviewReach(this.navigationManager, this.iframe);
 
     // The current request owns any covered generation-publication rechecks.
     this.navigationManager.setNavigationResultListener((info) =>
@@ -1884,6 +1887,7 @@ export class PreviewManager {
    */
   private onRefreshApplied(): void {
     this.instruments?.refresh();
+    this.reach?.refresh();
     // The paint is when the preview has updated, not BuildComplete, which
     // waits for every media worker (a video encode can take minutes).
     this.progressPanel?.showUpdated();
@@ -2050,6 +2054,8 @@ export class PreviewManager {
     this.instruments = null;
     this.point?.destroy();
     this.point = null;
+    this.reach?.destroy();
+    this.reach = null;
     // Remove the document-level Escape key listener (ref stored to
     // avoid creating a new closure that won't match the original for removal).
     if (this.escapeKeyHandler) {

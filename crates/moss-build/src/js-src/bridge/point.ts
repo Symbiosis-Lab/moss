@@ -98,8 +98,8 @@ export function ownerTree(root: Element): Tree<Element> {
   };
 }
 
-interface Box { left: number; top: number; width: number; height: number }
-const boxOf = (el: Element): Box => {
+export interface Box { left: number; top: number; width: number; height: number }
+export const boxOf = (el: Element): Box => {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };

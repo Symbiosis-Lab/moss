@@ -22,7 +22,7 @@ import { extractDisplayPath } from '../preview/path-utils';
 import { sameUrlPathname } from '../preview/navigation-manager';
 import { isPreviewCtxMessage, type PreviewCtxPayload, type PreviewSourceTarget } from '../preview/preview-context-menu';
 import type { PreviewManager } from '../preview/preview-manager';
-import { isPointPick } from '../preview/preview-point';
+import { isPointPick } from '../preview/marks/preview-point';
 
 /**
  * How long each direction of the link holds off after it acts, in ms.

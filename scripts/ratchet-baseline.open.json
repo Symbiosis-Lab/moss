@@ -62,7 +62,7 @@
         "crates/moss-build/src/build": 82,
         "crates/moss-build/src/build/media": 22,
         "crates/moss-build/src/deploy": 24,
-        "crates/moss-build/src/js-src/bridge": 19,
+        "crates/moss-build/src/js-src/bridge": 20,
         "crates/moss-build/src/js-src/site": 29,
         "crates/moss-build/src/plugins": 19,
         "crates/moss-core/src": 49,

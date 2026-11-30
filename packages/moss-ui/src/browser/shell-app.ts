@@ -11,7 +11,7 @@ import { EditorPanelView } from '../ui/editor/editor-panel-view';
 import { openFileInEditor } from '../ui/editor/session/open-file-request';
 import { deliverEditorPosition, EditorHandshake, sourceTargetPosition, type EditorPosition } from '../ui/editor/session/editor-position';
 import { openPreviewCtxMenu } from '../ui/preview/preview-context-menu';
-import { isPointSticky, onPointSticky, setPointSticky } from '../ui/preview/preview-point';
+import { isPointSticky, onPointSticky, setPointSticky } from '../ui/preview/marks/preview-point';
 import { isMacPlatform } from '../ui/utils/kbd-label';
 import { toRelative } from '../ui/editor/path-domain';
 import type { PreviewManager } from '../ui/preview/preview-manager';
