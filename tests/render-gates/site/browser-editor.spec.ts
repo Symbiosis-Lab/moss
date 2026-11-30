@@ -1372,7 +1372,7 @@ test(PICTURE_GATE, async ({ page }) => {
     await expect.poll(() => readFileSync(join(serve.site, 'album.md'), 'utf8'), { timeout: 15_000 }).toMatch(/Last line\.\n\n/);
     const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
     await editor.click('.cm-plus--caret');
-    await page.click('.cm-slash-menu-item[data-name="media"]');
+    await editor.click('.cm-slash-menu-item[data-name="media"]');
     await (await chooser).setFiles({ name: 'harbour.png', mimeType: 'image/png', buffer: gradient(3600, 2400, 120) });
     await shown('harbour');
     // A build that seals while the picture still encodes is the one that dropped the
