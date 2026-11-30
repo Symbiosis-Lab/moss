@@ -75,6 +75,12 @@
  * follows the link, and the toggle in the title bar keeps pointing on and,
  * at a phone width, clear of the address pill.
  *
+ * Then, at a phone and a desktop width, the widget under a theme stylesheet's
+ * token line: a colour's swatch writes a pick, a font token offers the faces
+ * the file declares, a spacing token offers the file's own steps and writes
+ * one from the keyboard, one undo takes it back, and a value with no choices
+ * gets a plain field. Each write leaves every other byte of the file as it was.
+ *
  * Ports: playwright/gate-ports.ts, keys `browser-editor:ui` /
  * `browser-editor:preview`. Config: playwright/browser-editor.config.ts.
  */
@@ -123,6 +129,22 @@ const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick fro
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
 const POINT = 'pointing at the page';
+
+const STYLES_GATE = 'a widget under a theme token line edits only that value';
+// Invented tokens of every kind: a colour, two faces and a token naming one, a spacing scale and a token on one of its steps, and a value with no choices.
+const STYLES_THEME = [':root {',
+  '  --ledger-ink: #2b6a4f;',
+  '  --ledger-face-text: "Fieldwork Sans", system-ui, sans-serif;',
+  "  --ledger-face-display: 'Orchard Serif', Georgia, serif;",
+  '  --ledger-body-face: var(--ledger-face-text);',
+  '  --ledger-space-1: 0.25rem;',
+  '  --ledger-space-2: 0.5rem;',
+  '  --ledger-space-3: 1rem;',
+  '  --ledger-gap: var(--ledger-space-2);',
+  '  --ledger-ease: cubic-bezier(0.2, 0, 0, 1);',
+  '}',
+  'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
+  'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
 
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
@@ -196,6 +218,10 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
   }
   if (testInfo.titlePath.includes(POINT)) writeFileSync(join(site, 'point.md'), POINT_PAGE);
+  if (testInfo.title.startsWith(STYLES_GATE)) {
+    mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), STYLES_THEME);
+  }
   if (testInfo.title === PICTURE_GATE) {
     mkdirSync(join(site, 'pictures'));
     writeFileSync(join(site, 'pictures', 'door.png'), gradient(800, 600, 40));
@@ -425,8 +451,8 @@ test('a click on text in the page washes its line in the editor and brings it in
     .toEqual(['The shed holds a spade,', 'a rake', 'and a hoe.']);
 });
 
-test(COLOUR_GATE, async ({ page }) => {
-  const { editor } = await openEditor(page);
+/** Show the folder's internal files and open the theme stylesheet. */
+async function openThemeCss(editor: Frame, text: string) {
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await editor.evaluate(() => {
     localStorage.setItem('moss-editor-show-internal', 'true');
@@ -436,7 +462,12 @@ test(COLOUR_GATE, async ({ page }) => {
   await editor.click('.seg[data-path=".moss"]:not(.bc)');
   await editor.click('.seg[data-path=".moss/theme"]:not(.bc)');
   await editor.click('.seg[data-path=".moss/theme/style.css"]');
-  await expect(editor.locator('.cm-content')).toContainText('#f08', { timeout: 15_000 });
+  await expect(editor.locator('.cm-content')).toContainText(text, { timeout: 15_000 });
+}
+
+test(COLOUR_GATE, async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await openThemeCss(editor, '#f08');
 
   const swatch = editor.locator('.cm-moss-swatch');
   await expect(swatch).toHaveCount(1);
@@ -452,6 +483,92 @@ test(COLOUR_GATE, async ({ page }) => {
   await expect.poll(() => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8'), { timeout: 15_000 })
     .toBe('a {\n  color: #a1b2c3;\n}\n');
 });
+
+for (const width of [420, 1280]) {
+  test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
+    // The editor opens beside the preview only at a desktop width; the width is set once it is open.
+    const { editor } = await openEditor(page);
+    await page.setViewportSize({ width, height: 900 });
+    await openThemeCss(editor, '--ledger-ink');
+    const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
+    const widget = editor.locator('.cm-moss-token');
+    /** Put the caret on a token's line, past its text, and wait for the widget of that kind, whole in view and in the text column. */
+    const onLine = async (token: string, kind: string) => {
+      await editor.locator(`.cm-line:has-text("${token}:")`).click({ position: { x: 4, y: 4 } });
+      await expect(widget).toHaveAttribute('data-kind', kind);
+      await expect(widget).toHaveCount(1);
+      await expect(widget).toBeInViewport({ ratio: 1 });
+      await expect(async () => {
+        const g = await editor.evaluate((name) => {
+          const box = document.querySelector('.cm-moss-token')!.getBoundingClientRect();
+          const scroller = document.querySelector<HTMLElement>('.cm-scroller')!;
+          const area = scroller.getBoundingClientRect();
+          const line = [...document.querySelectorAll<HTMLElement>('.cm-line')].find((l) => l.textContent!.includes(`${name}:`))!;
+          const next = document.querySelector('.cm-moss-token-row')!.nextElementSibling!.getBoundingClientRect();
+          return {
+            left: box.left - (line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft)),
+            rightRoom: area.left + scroller.clientWidth - box.right,
+            nextBelow: next.top - box.bottom,
+            barRoom: area.bottom - box.bottom,
+          };
+        }, token);
+        // The text column's left edge, inside the scroller, above the next line, and clear of the 64 px insert bar.
+        expect(Math.abs(g.left), JSON.stringify(g)).toBeLessThanOrEqual(1);
+        expect(g.rightRoom, JSON.stringify(g)).toBeGreaterThanOrEqual(0);
+        expect(g.nextBelow, JSON.stringify(g)).toBeGreaterThanOrEqual(0);
+        expect(g.barRoom, JSON.stringify(g)).toBeGreaterThanOrEqual(64);
+      }).toPass({ timeout: 5_000 });
+    };
+    /** The theme file with one line replaced and every other byte as it was. */
+    const withLine = (from: string, to: string) => {
+      expect(STYLES_THEME.split(from).length, `${from} is one whole line of the fixture`).toBe(2);
+      return STYLES_THEME.replace(from, to);
+    };
+
+    // A colour: the aid's swatch opens its picker, and the pick rewrites that one line.
+    await onLine('--ledger-ink', 'colour');
+    const swatch = widget.locator('button.cm-moss-token-swatch');
+    await expect(swatch).toHaveAccessibleName('Pick a colour');
+    await swatch.click();
+    await expect(editor.locator('input.cm-moss-colour-input')).toHaveCount(1);
+    // The platform's own picker cannot be driven; its input is, as the picker sets it.
+    await editor.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+      input.value = '#a1b2c3';
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+    });
+    const afterColour = withLine('  --ledger-ink: #2b6a4f;', '  --ledger-ink: #a1b2c3;');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour);
+
+    // Faces: the two the theme declares, the token's own one pressed.
+    await onLine('--ledger-body-face', 'font');
+    await expect(widget.getByRole('group', { name: 'Face for --ledger-body-face' })).toBeVisible();
+    await expect(widget.locator('button.cm-moss-token-face')).toHaveText(['Fieldwork Sans', 'Orchard Serif']);
+    await expect(widget.locator('button[aria-pressed="true"]')).toHaveText('Fieldwork Sans');
+
+    // Steps: the theme's own scale, reached from the keyboard, writes the next step in the line's own var() form.
+    await onLine('--ledger-gap', 'steps');
+    const steps = widget.getByRole('slider', { name: 'Step for --ledger-gap' });
+    await expect(widget.locator('.cm-moss-token-ticks span')).toHaveText(['1', '2', '3']);
+    await expect(steps).toHaveAttribute('aria-valuetext', '2 · 0.5rem');
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(steps).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    const afterStep = afterColour.replace('  --ledger-gap: var(--ledger-space-2);', '  --ledger-gap: var(--ledger-space-3);');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterStep);
+    await expect(steps).toHaveAttribute('aria-valuetext', '3 · 1rem');
+
+    // One undo takes back the step and nothing before it.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour);
+
+    // A value with nothing to choose from: a plain field holding it.
+    await onLine('--ledger-ease', 'value');
+    await expect(widget.getByRole('textbox', { name: 'Value of --ledger-ease' })).toHaveValue('cubic-bezier(0.2, 0, 0, 1)');
+  });
+}
 
 test('Alt with an arrow moves a ::: block whole from its fence, and keeps a body block inside it', async ({ page }) => {
   const { editor } = await openEditor(page);

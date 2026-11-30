@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Annotation, EditorState, type Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { css } from '@codemirror/lang-css';
-import { collectColourValues, collectContrastMarks, colourAid, openColourPicker, PICK_SETTLE_MS, type ColourAidOptions } from '../cm-colour.js';
+import { collectColourValues, collectContrastMarks, styleAid, openStyleAid, PICK_SETTLE_MS, type StyleAidOptions } from '../cm-colour.js';
 
 const THEME = `:root {
   --accent: #ff0088;
@@ -90,11 +90,11 @@ Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 let view: EditorView | null = null;
 afterEach(() => { view?.destroy(); view = null; vi.useRealTimers(); });
 
-function mount(doc: string, options: ColourAidOptions = {}, anchor = 0) {
+function mount(doc: string, options: StyleAidOptions = {}, anchor = 0) {
   const writes: Transaction[] = [];
   view = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc, selection: { anchor }, extensions: [css(), colourAid(options), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))] }),
+    state: EditorState.create({ doc, selection: { anchor }, extensions: [css(), styleAid(options), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))] }),
   });
   return { view, writes };
 }
@@ -104,7 +104,7 @@ const picker = (v: EditorView) => v.dom.querySelector<HTMLInputElement>('input.c
 const press = (el: HTMLElement) => el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
 const pick = (input: HTMLInputElement, hex: string, event: 'input' | 'change') => { input.value = hex; input.dispatchEvent(new Event(event)); };
 
-describe('colourAid in the editor', () => {
+describe('styleAid in the editor', () => {
   test('draws one swatch per colour, a token\'s as a dot, and the contrast mark', () => {
     const { view } = mount(THEME);
     const all = swatches(view);
@@ -190,9 +190,9 @@ describe('colourAid in the editor', () => {
   test('the keyboard command opens the picker on the colour at the caret, and declines elsewhere', () => {
     const doc = 'a { color: #f08; display: block; }';
     const { view } = mount(doc, {}, doc.indexOf('#f08') + 2);
-    expect(openColourPicker(view)).toBe(true);
+    expect(openStyleAid(view)).toBe(true);
     expect(picker(view).value).toBe('#ff0088');
     view.dispatch({ selection: { anchor: doc.indexOf('block') } });
-    expect(openColourPicker(view)).toBe(false);
+    expect(openStyleAid(view)).toBe(false);
   });
 });

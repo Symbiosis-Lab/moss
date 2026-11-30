@@ -1,8 +1,10 @@
 /**
- * Colour aids for CSS in the editor: a swatch before every colour value, a
+ * The style aid for CSS in the editor: a swatch before every colour value, a
  * picker that writes the chosen colour back in the value's own syntax, the
- * colour a `var(--token)` resolves to, and a quiet contrast mark on a rule
- * whose text colour is too faint for its background.
+ * colour a `var(--token)` resolves to, a quiet contrast mark on a rule whose
+ * text colour is too faint for its background, and under a custom property's
+ * line the control for its kind (`cm-token-widget`), of which the swatch and
+ * picker are the colour one.
  *
  * Everything reads the CSS syntax tree, so it works in a `.css` file, in an
  * HTML file's `<style>`, and in any nested CSS the host's languages parse.
@@ -20,8 +22,10 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { Facet, RangeSetBuilder, type EditorState, type Extension, type TransactionSpec } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { COLOUR_FUNCTIONS, contrastRatio, formatColour, isNamedColour, parseColour, toHex, type ParsedColour } from '../colour.js';
+import { followVar, varName } from '../style-tokens.js';
+import { definitions, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
 
-export interface ColourAidStrings {
+export interface StyleAidStrings extends TokenWidgetStrings {
   /** Label of a swatch that opens the picker. */
   pick: () => string;
   /** Label of a token's swatch: what it resolves to. */
@@ -34,18 +38,23 @@ export interface ColourAidStrings {
   contrast: (ratio: string) => string;
 }
 
-const DEFAULT_STRINGS: ColourAidStrings = {
+const DEFAULT_STRINGS: StyleAidStrings = {
   pick: () => 'Pick a colour',
   token: (name, value) => `${name} is ${value}`,
   tokenFirstOf: (name, value, count) => `${name} is ${value} where it is first defined, one of ${count} definitions in this file`,
   ratio: (value) => value.toFixed(1),
   contrast: (ratio) => `Text contrast ${ratio}:1 against this rule's background; body text needs 4.5:1`,
+  faces: (name) => `Face for ${name}`,
+  steps: (name) => `Step for ${name}`,
+  value: (name) => `Value of ${name}`,
 };
 
-export interface ColourAidOptions {
-  /** Annotations for the picker's edit, e.g. the host's history isolation so one pick is one undo step. */
+export interface StyleAidOptions {
+  /** Annotations for the aid's edits, e.g. the host's history isolation so one pick is one undo step. */
   writeAnnotations?: () => TransactionSpec['annotations'];
-  strings?: Partial<ColourAidStrings>;
+  /** A token's value while a gesture is still moving (the picker, the step slider); only its end is written. */
+  onScrub?: (token: string, value: string) => void;
+  strings?: Partial<StyleAidStrings>;
 }
 
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
@@ -59,63 +68,23 @@ export interface ColourValue {
 
 /** AA for body text (WCAG 2, 1.4.3). */
 const MIN_CONTRAST = 4.5;
-const MAX_TOKEN_DEPTH = 8;
 /** A pick is written once the picker has been still this long, so a drag is one edit, not hundreds. */
 export const PICK_SETTLE_MS = 400;
 
 interface Token { name: string; definedAt: number | null; definitions: number }
 
-interface Definition { value: string; at: number; count: number }
-
-/**
- * Every custom property this document declares. The first declaration is the
- * one shown: a theme states its base values first and overrides them later
- * (a dark scheme, a breakpoint), and which override applies depends on the
- * page, which a source view cannot know. The count says there are others.
- */
-function definitions(state: EditorState): Map<string, Definition> {
-  const defs = new Map<string, Definition>();
-  syntaxTree(state).iterate({
-    enter(node) {
-      if (node.name !== 'Declaration') return;
-      const name = node.node.firstChild;
-      if (name?.name !== 'VariableName') return false;
-      const colon = name.nextSibling;
-      if (!colon) return false;
-      const key = state.sliceDoc(name.from, name.to);
-      const seen = defs.get(key);
-      if (seen) seen.count++;
-      else defs.set(key, { value: state.sliceDoc(colon.to, node.to).trim(), at: colon.to, count: 1 });
-      return false;
-    },
-  });
-  return defs;
-}
-
-const VAR = /^var\(\s*(--[\w-]+)\s*(?:,\s*([^]*))?\)$/;
-
 type Resolver = (text: string) => { colour: ParsedColour; token?: Token } | null;
 
-function resolver(defs: Map<string, Definition>): Resolver {
-  const resolve = (text: string, depth: number): ParsedColour | null => {
-    const literal = parseColour(text);
-    if (literal || depth > MAX_TOKEN_DEPTH) return literal;
-    const m = VAR.exec(text.trim());
-    if (!m) return null;
-    const value = defs.get(m[1])?.value ?? m[2];
-    return value === undefined ? null : resolve(value, depth + 1);
-  };
+function resolver(defs: ReadonlyMap<string, Definition>): Resolver {
   return (text) => {
-    const m = VAR.exec(text.trim());
-    const colour = resolve(text, 0);
-    if (!colour) return null;
-    const def = m ? defs.get(m[1]) : undefined;
-    return m ? { colour, token: { name: m[1], definedAt: def?.at ?? null, definitions: def?.count ?? 0 } } : { colour };
+    const target = followVar(text, defs);
+    const colour = target === null ? null : parseColour(target);
+    const name = varName(text);
+    if (!colour || !name) return colour && { colour };
+    const def = defs.get(name);
+    return { colour, token: { name, definedAt: def?.at ?? null, definitions: def?.count ?? 0 } };
   };
 }
-
-/** The slice of a Lezer node this file reads; the package does not import `@lezer/common`. */
-interface TreeNode { name: string; from: number; to: number; parent: TreeNode | null; firstChild: TreeNode | null; nextSibling: TreeNode | null; getChild(name: string): TreeNode | null }
 
 /** Properties whose value can hold a colour; a colour name anywhere else (`font-family: Tan`) is just a word. */
 const COLOUR_PROPERTY = /(?:^|-)colou?r$|^background|^border|^outline|shadow$|^fill$|^stroke$|^column-rule|^text-decoration|^text-emphasis/;
@@ -264,9 +233,14 @@ function toCss(c: ParsedColour): string {
   return c.alpha === 1 ? toHex(c.rgb) : `color-mix(in srgb, ${toHex(c.rgb)} ${Math.round(c.alpha * 100)}%, transparent)`;
 }
 
-function decorate(view: EditorView, strings: ColourAidStrings): { decorations: DecorationSet; values: ColourValue[] } {
+function swatchLabel(strings: StyleAidStrings, v: ColourValue): string {
+  const t = v.token;
+  return !t ? strings.pick() : t.definitions > 1 ? strings.tokenFirstOf(t.name, toHex(v.colour.rgb), t.definitions) : strings.token(t.name, toHex(v.colour.rgb));
+}
+
+function decorate(view: EditorView, strings: StyleAidStrings, defs: ReadonlyMap<string, Definition>): { decorations: DecorationSet; values: ColourValue[] } {
   const state = view.state;
-  const resolve = resolver(definitions(state));
+  const resolve = resolver(defs);
   const values: ColourValue[] = [];
   const marks: ContrastMark[] = [];
   for (const { from, to } of view.visibleRanges) {
@@ -275,9 +249,7 @@ function decorate(view: EditorView, strings: ColourAidStrings): { decorations: D
   }
   const ranges: { at: number; side: number; deco: Decoration }[] = [];
   for (const v of values) {
-    const t = v.token;
-    const label = !t ? strings.pick() : t.definitions > 1 ? strings.tokenFirstOf(t.name, toHex(v.colour.rgb), t.definitions) : strings.token(t.name, toHex(v.colour.rgb));
-    ranges.push({ at: v.from, side: -1, deco: Decoration.widget({ widget: new SwatchWidget(swatchCss(state, v), v.from, label, !v.token), side: -1 }) });
+    ranges.push({ at: v.from, side: -1, deco: Decoration.widget({ widget: new SwatchWidget(swatchCss(state, v), v.from, swatchLabel(strings, v), !v.token), side: -1 }) });
   }
   for (const m of marks) {
     // Rounded down, so a ratio just under 4.5 never reads as 4.5.
@@ -290,8 +262,8 @@ function decorate(view: EditorView, strings: ColourAidStrings): { decorations: D
   return { decorations: builder.finish(), values };
 }
 
-/** The picker open on one value, its range mapped through other edits so a pick lands only on that value. */
-interface Picking { from: number; to: number; colour: ParsedColour; hex: string }
+/** The picker open on one value, its range mapped through other edits so a pick lands only on that value; `token` names the custom property it is the whole value of. */
+interface Picking { from: number; to: number; colour: ParsedColour; hex: string; token: string | null }
 
 /** The colour value under (or touching) the caret, if any. */
 export function colourValueAtCaret(state: EditorState): ColourValue | null {
@@ -300,8 +272,15 @@ export function colourValueAtCaret(state: EditorState): ColourValue | null {
     .find((v) => v.from <= head && head <= v.to) ?? null;
 }
 
-export function colourAid(options: ColourAidOptions = {}): Extension {
-  const strings: ColourAidStrings = { ...DEFAULT_STRINGS, ...options.strings };
+export function styleAid(options: StyleAidOptions = {}): Extension {
+  const strings: StyleAidStrings = { ...DEFAULT_STRINGS, ...options.strings };
+  // The aid's one write: a pick, a face, a step or a typed value is one instrument edit.
+  const write = (view: EditorView, from: number, to: number, insert: string) => view.dispatch({
+    changes: { from, to, insert },
+    userEvent: 'input.instrument',
+    annotations: options.writeAnnotations?.(),
+  });
+  const scrub = (token: string, value: string) => options.onScrub?.(token, value);
 
   const plugin = ViewPlugin.fromClass(
     class {
@@ -312,7 +291,7 @@ export function colourAid(options: ColourAidOptions = {}): Extension {
       settle: ReturnType<typeof setTimeout> | null = null;
 
       constructor(readonly view: EditorView) {
-        ({ decorations: this.decorations, values: this.values } = decorate(view, strings));
+        ({ decorations: this.decorations, values: this.values } = decorate(view, strings, widgets.definitionsOf(view.state)));
       }
 
       update(u: ViewUpdate): void {
@@ -322,7 +301,7 @@ export function colourAid(options: ColourAidOptions = {}): Extension {
           this.picking = u.changes.touchesRange(p.from, p.to) ? null : { ...p, from: u.changes.mapPos(p.from), to: u.changes.mapPos(p.to, -1) };
         }
         if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
-          ({ decorations: this.decorations, values: this.values } = decorate(u.view, strings));
+          ({ decorations: this.decorations, values: this.values } = decorate(u.view, strings, widgets.definitionsOf(u.state)));
         }
       }
 
@@ -333,7 +312,9 @@ export function colourAid(options: ColourAidOptions = {}): Extension {
           return;
         }
         const hex = toHex(v.colour.rgb);
-        this.picking = { from: v.from, to: v.to, colour: v.colour, hex };
+        const line = tokenLineAt(this.view.state, v.from);
+        const token = line?.from === v.from && line.to === v.to ? line.name : null;
+        this.picking = { from: v.from, to: v.to, colour: v.colour, hex, token };
         const input = this.pickerInput();
         input.value = hex;
         // The native picker opens beside its input, so the input sits under the swatch.
@@ -367,8 +348,11 @@ export function colourAid(options: ColourAidOptions = {}): Extension {
       /** Recolour the open swatch while the picker moves, without touching the text. */
       preview(hex: string): void {
         const p = this.picking;
-        const fill = p && this.view.contentDOM.querySelector<HTMLElement>(`.cm-moss-swatch[data-from="${p.from}"] .cm-moss-swatch-fill`);
-        if (fill) fill.style.backgroundColor = hex;
+        const picked = parseColour(hex);
+        if (!p || !picked) return;
+        // The inline swatch and the token widget's, which carry the value's start.
+        this.view.contentDOM.querySelectorAll<HTMLElement>(`[data-from="${p.from}"] .cm-moss-swatch-fill`).forEach((fill) => { fill.style.backgroundColor = hex; });
+        if (p.token) scrub(p.token, formatColour(p.colour, picked.rgb));
       }
 
       commit(hex: string): void {
@@ -377,11 +361,7 @@ export function colourAid(options: ColourAidOptions = {}): Extension {
         const picked = parseColour(hex);
         if (!p || !picked || hex.toLowerCase() === p.hex) return;
         const insert = formatColour(p.colour, picked.rgb);
-        this.view.dispatch({
-          changes: { from: p.from, to: p.to, insert },
-          userEvent: 'input.instrument',
-          annotations: options.writeAnnotations?.(),
-        });
+        write(this.view, p.from, p.to, insert);
         // Set after the dispatch: the update above closes a pick whose value changed, this one included.
         this.picking = { ...p, to: p.from + insert.length, hex: hex.toLowerCase(), colour: parseColour(insert) ?? p.colour };
       }
@@ -408,25 +388,41 @@ export function colourAid(options: ColourAidOptions = {}): Extension {
     },
   );
 
+  const valueAt = (state: EditorState, from: number, to: number) => collectColourValues(state, from, to).find((v) => v.from === from && v.to === to);
+
+  const widgets = tokenWidgets({
+    swatch: (state, from, to) => {
+      const v = valueAt(state, from, to);
+      return v ? { css: swatchCss(state, v), label: swatchLabel(strings, v) } : null;
+    },
+    pickColour: (view, from, to) => {
+      const v = valueAt(view.state, from, to);
+      if (v) view.plugin(plugin)?.open(v);
+    },
+    write,
+    scrub,
+    strings,
+  });
+
   const openAtCaret = (view: EditorView): boolean => {
     const instance = view.plugin(plugin);
     const value = colourValueAtCaret(view.state);
-    if (!instance || !value) return false;
+    if (!instance || !value) return focusTokenWidget(view);
     instance.open(value);
     return true;
   };
 
-  return [plugin, colourAidTheme, colourAidCommand.of(openAtCaret)];
+  return [plugin, widgets.extension, colourAidTheme, styleAidCommand.of(openAtCaret)];
 }
 
-/** The "open the colour picker at the caret" command, for the host to bind to a key and a menu. */
-export const colourAidCommand = Facet.define<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>({
+/** The "act at the caret" command, for the host to bind to a key and a menu. */
+export const styleAidCommand = Facet.define<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>({
   combine: (values) => values[0] ?? null,
 });
 
-/** Open the picker for the colour at the caret; false when there is none (so a keymap falls through). */
-export function openColourPicker(view: EditorView): boolean {
-  return view.state.facet(colourAidCommand)?.(view) ?? false;
+/** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
+export function openStyleAid(view: EditorView): boolean {
+  return view.state.facet(styleAidCommand)?.(view) ?? false;
 }
 
 const colourAidTheme = EditorView.baseTheme({

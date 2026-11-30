@@ -586,8 +586,18 @@ declare const footnoteViewPluginForTest: ViewPlugin<{
  */
 declare function footnoteExtension(): Extension;
 //#endregion
+//#region src/cm6/cm-token-widget.d.ts
+interface TokenWidgetStrings {
+  /** Accessible name of a font token's faces. */
+  faces: (name: string) => string;
+  /** Accessible name of a token's step slider. */
+  steps: (name: string) => string;
+  /** Accessible name of a token's value field. */
+  value: (name: string) => string;
+}
+//#endregion
 //#region src/cm6/cm-colour.d.ts
-interface ColourAidStrings {
+interface StyleAidStrings extends TokenWidgetStrings {
   /** Label of a swatch that opens the picker. */
   pick: () => string;
   /** Label of a token's swatch: what it resolves to. */
@@ -599,10 +609,12 @@ interface ColourAidStrings {
   /** Label of the contrast mark, given the ratio as `ratio` formats it. */
   contrast: (ratio: string) => string;
 }
-interface ColourAidOptions {
-  /** Annotations for the picker's edit, e.g. the host's history isolation so one pick is one undo step. */
+interface StyleAidOptions {
+  /** Annotations for the aid's edits, e.g. the host's history isolation so one pick is one undo step. */
   writeAnnotations?: () => TransactionSpec['annotations'];
-  strings?: Partial<ColourAidStrings>;
+  /** A token's value while a gesture is still moving (the picker, the step slider); only its end is written. */
+  onScrub?: (token: string, value: string) => void;
+  strings?: Partial<StyleAidStrings>;
 }
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
 interface ColourValue {
@@ -632,10 +644,10 @@ interface ContrastMark {
 declare function collectContrastMarks(state: EditorState, from?: number, to?: number): ContrastMark[];
 /** The colour value under (or touching) the caret, if any. */
 declare function colourValueAtCaret(state: EditorState): ColourValue | null;
-declare function colourAid(options?: ColourAidOptions): Extension;
-/** The "open the colour picker at the caret" command, for the host to bind to a key and a menu. */
-declare const colourAidCommand: Facet<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>;
-/** Open the picker for the colour at the caret; false when there is none (so a keymap falls through). */
-declare function openColourPicker(view: EditorView): boolean;
+declare function styleAid(options?: StyleAidOptions): Extension;
+/** The "act at the caret" command, for the host to bind to a key and a menu. */
+declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>;
+/** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
+declare function openStyleAid(view: EditorView): boolean;
 //#endregion
-export { CMType, ColourAidOptions, ColourAidStrings, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourAid, colourAidCommand, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openColourPicker, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, topLevelLegacyDividerCount, widthFromPipe };
+export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

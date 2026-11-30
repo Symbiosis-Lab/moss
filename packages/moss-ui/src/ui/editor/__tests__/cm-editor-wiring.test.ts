@@ -119,6 +119,19 @@ describe('colour aids', () => {
     [css, html, md].forEach((e) => e.destroy());
   });
 
+  test('a stylesheet keeps the bottom band\'s room as a scroll margin, as a page does', () => {
+    const bottom = (file: string, bottomBand?: boolean) => {
+      const container = document.createElement('div');
+      document.body.append(container);
+      const editor = new CmEditor({ content: 'a { color: #f08; }', container, onChange: () => {}, getFromFile: () => file, bottomBand });
+      const view = editor.getView();
+      const margins = view.state.facet(EditorView.scrollMargins).map((f) => f(view)?.bottom ?? 0);
+      editor.destroy();
+      return Math.max(0, ...margins);
+    };
+    expect([bottom('.moss/theme/style.css', true), bottom('a.md', true), bottom('.moss/theme/style.css')]).toEqual([64, 64, 0]);
+  });
+
   test('Mod-K at a colour opens the picker; elsewhere it does nothing here', () => {
     const editor = mount('a { color: #f08; display: block; }', '.moss/theme/style.css');
     const view = editor.getView();
@@ -148,6 +161,23 @@ describe('colour aids', () => {
     expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
     undo(view);
     expect(view.state.doc.toString()).toBe('a { color: #f08; }\n');
+    editor.destroy();
+  });
+
+  test('a step chosen under a token line is saved at once, named in the UI language, and undone in one step', () => {
+    const doc = ':root {\n  --space-1: 0.5rem;\n  --space-2: 1rem;\n  --gap: var(--space-1);\n}\n';
+    const seen: boolean[] = [];
+    const editor = mount(doc, '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const view = editor.getView();
+    view.dispatch({ selection: { anchor: doc.indexOf('--gap') } });
+    const range = view.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')!;
+    expect(range.getAttribute('aria-label')).toBe('Step for --gap');
+    range.value = '1';
+    range.dispatchEvent(new Event('change'));
+    expect(view.state.doc.toString()).toBe(doc.replace('var(--space-1);\n}', 'var(--space-2);\n}'));
+    expect(seen).toEqual([true]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 });

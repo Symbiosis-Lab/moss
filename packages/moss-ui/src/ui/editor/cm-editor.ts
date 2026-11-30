@@ -21,8 +21,8 @@ import {
   shortcodeBlockExtension,
   mossHighlightExtension,
   linkClickableExtension,
-  colourAid,
-  openColourPicker,
+  styleAid,
+  openStyleAid,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
@@ -87,7 +87,7 @@ export function resolveCachedImage(
 
 function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath?: string): Extension {
   switch (fileType) {
-    case 'html': return [html(), colourEditing()];
+    case 'html': return [html(), styleEditing()];
     case 'javascript': {
       const ext = filePath?.split('.').pop()?.toLowerCase();
       return javascript({
@@ -95,17 +95,17 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
         jsx: ext === 'jsx' || ext === 'tsx',
       });
     }
-    case 'css': return [css(), colourEditing()];
+    case 'css': return [css(), styleEditing()];
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
     case 'plain': return [];
   }
 }
 
-/** Colour swatches and the picker in theme CSS and templates' `<style>`; a pick is one undo step. */
-function colourEditing(): Extension {
+/** The style aid in theme CSS and templates' `<style>`: colour swatches and the picker, and the widget under a token's line; each pick is one undo step. */
+function styleEditing(): Extension {
   return [
-    colourAid({
+    styleAid({
       writeAnnotations: () => [isolateHistory.of('full')],
       strings: {
         pick: () => t('editor.colour_pick'),
@@ -113,10 +113,13 @@ function colourEditing(): Extension {
         tokenFirstOf: (name, value, count) => t('editor.colour_token_first', { name, value, count }),
         ratio: (value) => value.toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
         contrast: (ratio) => t('editor.colour_contrast', { ratio }),
+        faces: (name) => t('editor.style_faces', { name }),
+        steps: (name) => t('editor.style_steps', { name }),
+        value: (name) => t('editor.style_value', { name }),
       },
     }),
-    // ⌘K acts on what is at the caret, as it opens a link's card in a page.
-    keymap.of([{ key: 'Mod-k', run: openColourPicker }]),
+    // ⌘K acts on what is at the caret, as it opens a link's card in a page: the picker at a colour, else the token's widget.
+    keymap.of([{ key: 'Mod-k', run: openStyleAid }]),
   ];
 }
 
@@ -206,6 +209,8 @@ export interface CmEditorOptions {
    * here from cm-comment. See cm-insert-bar.ts.
    */
   insertBar?: Omit<InsertBarHooks, 'onComment'>;
+  /** The host draws its bottom band (undo, redo, the insert bar) over the editor's foot, whatever the file. */
+  bottomBand?: boolean;
   /**
    * Called from `destroy()` BEFORE the underlying `EditorView.destroy()`
    * nukes the scrollDOM. Use this to hand off any DOM children that have
@@ -345,10 +350,10 @@ export class CmEditor {
       // default (no margin).
       EditorView.scrollMargins.of(view => {
         const top = view.contentDOM.offsetTop;
-        // Keep the caret clear of the fixed bottom insert bar (36px pill +
-        // 16px inset) so typing near the viewport bottom never puts fresh
-        // text under it.
-        const bottom = hasInsertBar ? 64 : 0;
+        // Keep the caret clear of the fixed bottom band (36px pill + 16px
+        // inset) so typing near the viewport bottom never puts fresh text
+        // under it.
+        const bottom = hasInsertBar || options.bottomBand ? 64 : 0;
         if (top <= 0 && bottom <= 0) return null;
         return { top: Math.max(0, top), bottom };
       }),

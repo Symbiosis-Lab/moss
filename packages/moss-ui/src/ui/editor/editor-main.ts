@@ -2794,6 +2794,7 @@ async function loadFileBody(
       locations: toNameList(frontmatterStore?.getValues().location),
       revealLocations: () => { chipBar?.revealField('location'); },
     }),
+    bottomBand: true,
     // Bottom toolbar (insert + format). Picker-backed inserts import like an
     // OS drop, then flush so ONE watcher rebuild sees asset + embed together.
     insertBar: isMarkdown
