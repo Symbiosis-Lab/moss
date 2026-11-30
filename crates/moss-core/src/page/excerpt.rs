@@ -815,9 +815,25 @@ fn hold_escapes(text: &str) -> String {
 
 const HELD_ESCAPE: u32 = 0xE000;
 
+fn held(c: char) -> Option<char> {
+    (c as u32).checked_sub(HELD_ESCAPE).and_then(char::from_u32).filter(char::is_ascii_punctuation)
+}
+
 fn release_escapes(text: &str) -> String {
-    let release = |c: char| (c as u32).checked_sub(HELD_ESCAPE).and_then(char::from_u32).filter(char::is_ascii_punctuation);
-    text.chars().map(|c| release(c).unwrap_or(c)).collect()
+    text.chars().map(|c| held(c).unwrap_or(c)).collect()
+}
+
+/// [`release_escapes`] into HTML: a held `<`, `>`, `&` or quote comes out as
+/// its entity.
+fn release_escapes_html(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    for c in html.chars() {
+        match held(c) {
+            Some(h) => out.push_str(&crate::media::html_escape(h.encode_utf8(&mut [0; 4]))),
+            None => out.push(c),
+        }
+    }
+    out
 }
 
 /// Whether `b` is a byte CommonMark's intraword-underscore rule would treat
@@ -1104,7 +1120,7 @@ pub fn render_description_html_in_link(text: &str) -> String {
 }
 
 fn render_description(text: &str, keep_links: bool) -> String {
-    let escaped = crate::media::html_escape(text);
+    let escaped = crate::media::html_escape(&hold_escapes(text));
     let mut result = resolve_wikilinks(&escaped);
     // `href` is emitted as-is, with no scheme allowlist/blocklist — the same
     // choice the body's own link renderer makes (moss-core's
@@ -1130,7 +1146,7 @@ fn render_description(text: &str, keep_links: bool) -> String {
     while result.contains("  ") {
         result = result.replace("  ", " ");
     }
-    result.trim().to_string()
+    release_escapes_html(result.trim())
 }
 
 /// Extract preview text from article content.

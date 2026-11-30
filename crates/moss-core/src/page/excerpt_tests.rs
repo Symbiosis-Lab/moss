@@ -207,6 +207,15 @@ fn render_description_html_in_link_renders_inline_markdown_but_drops_the_anchor(
 }
 
 #[test]
+fn a_backslash_escape_in_a_card_shows_its_character_and_no_backslash() {
+    assert_eq!(render_description_html_in_link(r"**\* readers in mainland China**"), "<strong>* readers in mainland China</strong>");
+    assert_eq!(render_description_html_in_link(r"\_not italic\_ and \[not a link\](u)"), "_not italic_ and [not a link](u)");
+    assert_eq!(render_description_html_in_link(r"1 \< 2 \& done"), "1 &lt; 2 &amp; done");
+    assert_eq!(render_description_html_in_link(r"C:\Users stays"), r"C:\Users stays");
+    assert_eq!(render_description_html_in_link(r"run `\*` as written"), r"run <code>\*</code> as written");
+}
+
+#[test]
 fn strip_markdown_inline_handles_underscore_emphasis_without_corrupting_snake_case() {
     assert_eq!(strip_markdown_inline("_italic_ and __bold__ text"), "italic and bold text");
     // The bug's exact reported case.

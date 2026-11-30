@@ -34,6 +34,7 @@ All notable changes to moss will be documented here.
 - A site on moss hosting names the address it is served at in its canonical and share links from the first publish after the hosting service moves it to another name, such as from mosspub.com to mosspub.page. That publish used to name the old address, and only the next one the new.
 - A link reaches a page whose file name starts or ends with spaces (`  Field Notes.md`), and the page keeps the address it had.
 - A card no longer shows a block reference's anchor (`^id`) as text at the end of its excerpt.
+- A card's text shows a character escaped with a backslash, such as `\*`, as that character; the backslash used to show too.
 - A page renamed twice between publishes keeps every older address forwarding to it. Before, an address from before the first rename forwarded to the name the page had after it, which no longer existed.
 - A theme that styles `hr` draws the divider for `---` alone; moss's three dots no longer show on top of a line the theme draws. A divider in the footer is the footer's hairline, as before.
 
