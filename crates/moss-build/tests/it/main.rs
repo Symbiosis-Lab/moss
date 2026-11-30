@@ -63,6 +63,7 @@ mod closing_picture_theme_note_test;
 mod colophon_switch_test;
 mod comment_moderation_gate_test;
 mod comment_refresh_on_request_test;
+mod comments_without_service_test;
 mod composed_asset_name_test;
 mod concurrent_build_problems_test;
 mod content_lock_test;

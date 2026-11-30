@@ -1187,6 +1187,27 @@ pub fn make_empty_folder_advisory(folders: &[String]) -> Option<PipelineEvent> {
     advisory_event("scan", advisories)
 }
 
+/// Every page that sets `comments: true` on a site with no comments service:
+/// comments are opt-in through `[services.comments]`, so such a page renders
+/// none. Each is a counted problem and an advisory on the page; a site with
+/// the service, or with no such page, gets the "comments" task's clear tick.
+pub fn report_comments_without_service(
+    reporter: &dyn super::ports::reporter::BuildReporter,
+    pages: &[crate::build::types::ParsedDocument],
+    service_on: bool,
+) {
+    let asking = pages.iter().filter(|p| !service_on && p.comments == Some(true)).filter_map(|p| p.source_path.as_deref());
+    let advisories: Vec<Advisory> = asking
+        .map(|page| {
+            let what = crate::infra::app_advisory::fmt("comments_need_service", &[("page", page)]);
+            crate::build::cli_output::log_warn_problem!(target: "comments", "{what}");
+            // Not `Advisory::for_source`, whose own uncounted warning would say it twice.
+            Advisory { scope: Scope::File, severity: Severity::ShippedDegraded, item: Some(page.to_string()), what, action: Action::None }
+        })
+        .collect();
+    reporter.report(&advisory_event("comments", advisories).unwrap_or_else(|| clear_tick("comments")));
+}
+
 /// The other half of [`advisory_event`]: an explicit "this build's check ran
 /// and found nothing" signal for `task` — a `completed: true` tick with an
 /// EMPTY `advisories` vec, in place of `advisory_event`'s `None`.
@@ -1696,6 +1717,25 @@ mod route_tests {
             rec.0.lock().unwrap().is_empty(),
             "an unreadable config is not evidence either way — neither the advisory nor a clear"
         );
+    }
+
+    #[test]
+    fn a_comments_page_without_the_service_gets_an_advisory_and_with_it_a_clear() {
+        let page = |path: &str, comments: Option<bool>| crate::build::types::ParsedDocument { source_path: Some(path.into()), comments, ..Default::default() };
+        let pages = [page("talk.md", Some(true)), page("quiet.md", None)];
+        let ticks = |service_on: bool| {
+            let rec = RecordingReporter(std::sync::Mutex::new(Vec::new()));
+            report_comments_without_service(&rec, &pages, service_on);
+            let events = rec.0.into_inner().unwrap();
+            assert_eq!(events.len(), 1);
+            match events.into_iter().next() {
+                Some(PipelineEvent::BackgroundProgress { task, completed: true, advisories, .. }) if task == "comments" => advisories,
+                other => panic!("expected the comments task's tick, got {other:?}"),
+            }
+        };
+        let off = ticks(false);
+        assert_eq!(off.iter().map(|a| a.item.as_deref()).collect::<Vec<_>>(), [Some("talk.md")]);
+        assert!(ticks(true).is_empty(), "the service on: a clear tick");
     }
 
     // I4 pluralization fix: "1 symlink(s)" → "1 symlink", "3 symlinks(s)" → "3 symlinks"

@@ -691,6 +691,9 @@ impl SetaError {
     }
 }
 
+/// seta's 404 `error` for a site id it has never registered.
+pub(crate) const SITE_NOT_FOUND: &str = "Site not found";
+
 /// seta's 403 `error` for a key that does not own the site, from an account
 /// that is not the owner's or from no account yet.
 pub(crate) const NOT_OWNER: &str = "Not authorized for this site";

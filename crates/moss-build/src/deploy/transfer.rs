@@ -15,7 +15,7 @@ use std::sync::Arc;
 use futures::StreamExt as _;
 
 use crate::deploy::{profile, progress, upload, PublishError};
-use crate::seta::client::{MossSetaClient, SetaError};
+use crate::seta::client::{MossSetaClient, SetaError, SITE_NOT_FOUND};
 use crate::seta::deploys::{DeployAnswer, DeployState, Limits, Need};
 use crate::seta::upload_policy::Throughput;
 use crate::types::content::{parse_entry, MODE_FILE, MODE_SYMLINK};
@@ -62,7 +62,17 @@ impl Transfer<'_> {
             }
         }
         profile::count("manifest_kb", sizes.values().sum::<u64>().div_ceil(1024));
-        profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on)).await
+        let open = || profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on));
+        match open().await {
+            // The folder names a site this server never registered: written by
+            // hand, or carried from another environment. Register it as a first
+            // publish would, so a site the server knows still costs one request.
+            Err(SetaError::Api { status: 404, message }) if message == SITE_NOT_FOUND => {
+                self.client.register_site(self.site_id).await?;
+                open().await
+            }
+            answer => answer,
+        }
     }
 
     /// Sends what `answer` needs until the deploy is live. A file that changed

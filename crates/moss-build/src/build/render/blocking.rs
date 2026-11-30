@@ -1080,6 +1080,8 @@ pub fn generate_blocking_content_for_build(
     if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
         reporter.report(&event);
     }
+    // `selection_comments` is whether the comments service is on.
+    crate::build::progress::report_comments_without_service(reporter, &documents, site_config.selection_comments);
 
     let missing_references = flatten_occurrences(&documents, |d| &d.missing_reference_occurrences);
     let remote_pictures = flatten_occurrences(&documents, |d| &d.remote_picture_occurrences);

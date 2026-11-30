@@ -707,3 +707,29 @@ async fn a_one_page_edit_against_an_older_seta_reads_every_stream_back() {
         format!("/api/sites/{SITE}/comment-records"), format!("/api/sites/{SITE}/events"),
     ]);
 }
+
+/// A folder whose `state.toml` names a site the server never registered: the
+/// open is answered "Site not found", so the publish registers that id and
+/// opens again, and the site goes live rather than the publish ending in a 404.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_site_the_server_never_registered_is_registered_and_published() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let registered = Arc::new(Mutex::new(false));
+    let known = Arc::clone(&registered);
+    let seta = DeployStandIn::start(4 << 20, Box::new(move |r, _| {
+        if r.method == "POST" && r.path_and_query == "/api/sites" {
+            *known.lock().unwrap() = true;
+            return Some(Reply::Json(201, serde_json::json!({ "id": SITE })));
+        }
+        (is_open(r) && !*known.lock().unwrap()).then(|| Reply::Json(404, serde_json::json!({ "error": "Site not found" })))
+    })).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), PAGES, &[]);
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    let seen = seta.requests();
+    assert_published(&result, &seen);
+    let register = seen.iter().filter(|r| r.method == "POST" && r.path_and_query == "/api/sites").collect::<Vec<_>>();
+    assert_eq!(register.len(), 1, "{:?}", seen.iter().map(|r| &r.path_and_query).collect::<Vec<_>>());
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&register[0].body).unwrap()["id"], SITE);
+}
