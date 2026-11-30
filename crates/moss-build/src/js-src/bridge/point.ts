@@ -47,7 +47,8 @@ export const pointing = (m: PointMode): boolean => m.available && (m.sticky || m
 
 export function nextMode(m: PointMode, input: PointInput): PointMode {
   switch (input.kind) {
-    case "shell": return { ...m, sticky: input.sticky, available: input.available };
+    // The toggle's off message also ends a held Alt: its keyup may have gone to another webview.
+    case "shell": return { sticky: input.sticky, available: input.available, held: m.held && !(m.sticky && !input.sticky) };
     case "pointer": return { ...m, held: input.alt };
     case "key": return { ...m, held: m.held && input.alt };
     case "leave": return { ...m, held: false };
