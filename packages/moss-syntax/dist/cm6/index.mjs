@@ -1590,11 +1590,12 @@ var TokenWidget = class extends WidgetType {
 	eq(other) {
 		return other.shape === this.shape && other.open.value === this.open.value && other.open.swatch?.css === this.open.swatch?.css;
 	}
-	/** Write `insert` over the value of this token's line as it is now. */
+	/** Write `insert` over the value of this token's line as it is now; false when there was nothing to write. */
 	write(view, insert) {
 		const line = view.state.field(this.field).open?.line;
-		if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return;
+		if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
 		this.host.write(view, line.from, line.to, insert);
+		return true;
 	}
 	toDOM(view) {
 		const { line, kind } = this.open;
@@ -1646,11 +1647,48 @@ var TokenWidget = class extends WidgetType {
 			});
 			range.setAttribute("aria-label", strings.steps(line.name));
 			const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
-			range.addEventListener("input", () => {
-				valueText(range, kind);
-				this.host.scrub(line.name, text());
+			let gesture = "idle";
+			const escape = (e) => {
+				if (!range.isConnected) to("idle");
+				else if (e.key === "Escape") {
+					e.preventDefault();
+					putBack("dropped");
+				}
+			};
+			const to = (next) => {
+				if (next === "moving") range.ownerDocument.addEventListener("keydown", escape, true);
+				else range.ownerDocument.removeEventListener("keydown", escape, true);
+				gesture = next;
+			};
+			const putBack = (then) => {
+				const open = live();
+				if (open) showStep(range, kind, open.value);
+				if (open && gesture === "moving") this.host.scrub(view, {
+					at: open.line.from,
+					value: null
+				});
+				to(then);
+			};
+			for (const start of ["pointerdown", "focus"]) range.addEventListener(start, () => {
+				if (gesture === "dropped") to("idle");
 			});
-			range.addEventListener("change", () => this.write(view, text()));
+			range.addEventListener("input", () => {
+				const open = live();
+				if (gesture === "dropped" || !open) {
+					putBack(gesture);
+					return;
+				}
+				valueText(range, kind);
+				to("moving");
+				this.host.scrub(view, {
+					at: open.line.from,
+					value: text()
+				});
+			});
+			range.addEventListener("change", () => {
+				if (gesture === "dropped" || !this.write(view, text())) putBack("idle");
+				else to("idle");
+			});
 			const ticks = control("div", "cm-moss-token-ticks");
 			ticks.setAttribute("aria-hidden", "true");
 			for (const choice of kind.choices) ticks.append(Object.assign(document.createElement("span"), {
@@ -1699,11 +1737,8 @@ var TokenWidget = class extends WidgetType {
 		} else if (kind.kind === "font") {
 			const at = chosenIndex(kind.choices, kind.byVar, value);
 			box.querySelectorAll(".cm-moss-token-face").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
-		} else if (kind.kind === "steps") {
-			const range = box.querySelector(".cm-moss-token-steps");
-			range.value = String(Math.max(0, chosenIndex(kind.choices, kind.byVar, value)));
-			valueText(range, kind);
-		} else {
+		} else if (kind.kind === "steps") showStep(box.querySelector(".cm-moss-token-steps"), kind, value);
+		else {
 			const field = box.querySelector(".cm-moss-token-value");
 			if (field.ownerDocument.activeElement !== field) field.value = value;
 		}
@@ -1714,6 +1749,11 @@ function control(tag, className) {
 	el.className = className;
 	if (el instanceof HTMLButtonElement) el.type = "button";
 	return el;
+}
+/** Put the slider on the step `value` names. */
+function showStep(range, kind, value) {
+	range.value = String(Math.max(0, chosenIndex(kind.choices, kind.byVar, value)));
+	valueText(range, kind);
 }
 function valueText(range, kind) {
 	const choice = kind.choices[Number(range.value)];
@@ -2105,16 +2145,24 @@ function styleAid(options = {}) {
 		...DEFAULT_STRINGS,
 		...options.strings
 	};
-	const write = (view, from, to, insert) => view.dispatch({
-		changes: {
-			from,
-			to,
-			insert
-		},
-		userEvent: "input.instrument",
-		annotations: options.writeAnnotations?.()
-	});
-	const scrub = (token, value) => options.onScrub?.(token, value);
+	const scrub = (view, s) => options.onScrub?.(view, s);
+	const write = (view, from, to, insert) => {
+		view.dispatch({
+			changes: {
+				from,
+				to,
+				insert
+			},
+			userEvent: "input.instrument",
+			annotations: options.writeAnnotations?.()
+		});
+		const line = tokenLineAt(view.state, from);
+		if (line?.from === from && line.to === from + insert.length) scrub(view, {
+			at: from,
+			value: insert,
+			written: true
+		});
+	};
 	const plugin = ViewPlugin.fromClass(class {
 		constructor(view) {
 			this.view = view;
@@ -2190,7 +2238,12 @@ function styleAid(options = {}) {
 			this.view.contentDOM.querySelectorAll(`[data-from="${p.from}"] .cm-moss-swatch-fill`).forEach((fill) => {
 				fill.style.backgroundColor = hex;
 			});
-			if (p.token) scrub(p.token, formatColour(p.colour, picked.rgb));
+			if (!p.token) return;
+			p.moved = true;
+			scrub(this.view, {
+				at: p.from,
+				value: formatColour(p.colour, picked.rgb)
+			});
 		}
 		commit(hex) {
 			if (this.settle) {
@@ -2199,14 +2252,23 @@ function styleAid(options = {}) {
 			}
 			const p = this.picking;
 			const picked = parseColour(hex);
-			if (!p || !picked || hex.toLowerCase() === p.hex) return;
+			if (!p || !picked) return;
+			if (hex.toLowerCase() === p.hex) {
+				if (p.moved) scrub(this.view, {
+					at: p.from,
+					value: null
+				});
+				p.moved = false;
+				return;
+			}
 			const insert = formatColour(p.colour, picked.rgb);
 			write(this.view, p.from, p.to, insert);
 			this.picking = {
 				...p,
 				to: p.from + insert.length,
 				hex: hex.toLowerCase(),
-				colour: parseColour(insert) ?? p.colour
+				colour: parseColour(insert) ?? p.colour,
+				moved: false
 			};
 		}
 		destroy() {

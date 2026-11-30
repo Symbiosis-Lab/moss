@@ -297,6 +297,11 @@ import { installCaptureResponder } from "./capture/responder";
           result = reach.probe(args[0] as ReachRequest);
           break;
 
+        // A widget's value for the token, shown through its line's rule; null puts the page's own back.
+        case "reach.set":
+          result = reach.set(args[0] as ReachRequest, args[1] as string | null);
+          break;
+
         case "reach.clear":
           reach.clear();
           result = true;

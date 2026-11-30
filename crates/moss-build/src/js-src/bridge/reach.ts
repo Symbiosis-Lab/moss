@@ -13,6 +13,9 @@
  * count. Transitions are off while it reads, or `transition: color` would
  * report the old colour; animations are left running, since the timeline does
  * not move within a task and switching them off would restart them.
+ *
+ * While a widget moves the token, `set` shows each value through the same
+ * rule, and keeps it until it is put back.
  */
 
 import { boxOf, type Box } from "./point";
@@ -209,8 +212,8 @@ export function installReach(win: Window) {
     return owned;
   }
 
-  function probe(req: ReachRequest): ReachAnswer {
-    const t0 = win.performance.now();
+  /** Every readable sheet's rules, and the rule of the request's line among the theme sheet's. */
+  function lineRule(req: ReachRequest): { sheets: CSSRule[][]; rule: StyleRuleLike | null } {
     const sheets: CSSRule[][] = [];
     const theme: CSSRule[] = [];
     for (const sheet of Array.from(doc.styleSheets)) {
@@ -220,7 +223,29 @@ export function installReach(win: Window) {
         if (isThemeSheet(sheet.href, req.sheet)) theme.push(...rules);
       } catch { /* another origin's */ }
     }
-    const rule = findRule(theme, req);
+    return { sheets, rule: findRule(theme, req) };
+  }
+
+  const html = doc.documentElement;
+  /** The token's value as `rule` declares it, or the root's style where there is no rule. */
+  const declared = (rule: StyleRuleLike | null, token: string) => (rule?.style ?? html.style).getPropertyValue(token).trim();
+
+  /** Set `token` through `rule`, or on the root where there is none, keeping its priority; the returned function puts it back. */
+  function setToken(rule: StyleRuleLike | null, token: string, value: string): () => void {
+    const target = rule?.style ?? html.style;
+    const old = target.getPropertyValue(token);
+    const priority = target.getPropertyPriority(token);
+    const hadStyle = html.hasAttribute("style");
+    target.setProperty(token, value, priority);
+    return () => {
+      if (old) target.setProperty(token, old, priority); else target.removeProperty(token);
+      if (!rule && !hadStyle) html.removeAttribute("style");
+    };
+  }
+
+  function probe(req: ReachRequest): ReachAnswer {
+    const t0 = win.performance.now();
+    const { sheets, rule } = lineRule(req);
 
     const owned = candidates(sheets, req.token);
     const hosts = Array.from(owned).filter(([el]) => el.getClientRects().length > 0);
@@ -232,12 +257,8 @@ export function installReach(win: Window) {
       return props.map((p) => cs.getPropertyValue(p));
     });
 
-    const html = doc.documentElement;
-    const target = rule?.style ?? html.style;
-    const old = target.getPropertyValue(req.token);
-    const priority = target.getPropertyPriority(req.token);
-    const hadStyle = html.hasAttribute("style");
-    const resolved = old.includes("var(") || !old ? win.getComputedStyle(html).getPropertyValue(req.token) : old;
+    const own = declared(rule, req.token);
+    const resolved = own.includes("var(") || !own ? win.getComputedStyle(html).getPropertyValue(req.token) : own;
     const value = probeValue(resolved, (v) => CSS.supports("color", v));
     if (value === null) {
       reached = [];
@@ -250,13 +271,13 @@ export function installReach(win: Window) {
     doc.adoptedStyleSheets = [...adopted, calm];
     let before: string[][] = [];
     let after: string[][] = [];
+    let restore = () => {};
     try {
       before = read();
-      target.setProperty(req.token, value);
+      restore = setToken(rule, req.token, value);
       after = read();
     } finally {
-      if (old) target.setProperty(req.token, old, priority); else target.removeProperty(req.token);
-      if (!rule && !hadStyle) html.removeAttribute("style");
+      restore();
       // Restyle the whole page with the token back while transitions are still off, so none starts from the probe.
       html.getBoundingClientRect();
       doc.adoptedStyleSheets = adopted;
@@ -265,8 +286,23 @@ export function installReach(win: Window) {
     return { count: reached.length, rects: boxes(), via: rule ? "rule" : "root", ms: win.performance.now() - t0 };
   }
 
+  /** The token as a widget moves it: shown through the line's rule until put back. */
+  let live: (() => void) | null = null;
+  /** Show `value` for the line's token, or put the page's own back for null; answers the value the line's rule declares, `via: "root"` where that rule was not found. */
+  function set(req: ReachRequest, value: string | null): { own: string; via: ReachAnswer["via"] } {
+    live?.();
+    live = null;
+    const { rule } = lineRule(req);
+    const own = declared(rule, req.token);
+    if (value !== null) live = setToken(rule, req.token, value);
+    // A length moves what it sizes: the outlines follow.
+    follow();
+    return { own, via: rule ? "rule" : "root" };
+  }
+
   return {
     probe,
+    set,
     clear: () => { reached = []; },
   };
 }

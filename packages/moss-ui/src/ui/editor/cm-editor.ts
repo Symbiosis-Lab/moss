@@ -23,6 +23,7 @@ import {
   linkClickableExtension,
   styleAid,
   openStyleAid,
+  type StyleAidOptions,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
@@ -54,7 +55,7 @@ import { roomBelowLastLine } from './cm-scroll-sync';
 import { dropExtension, type DestinationFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
-import { tokenReachExtension } from './cm/token-reach';
+import { tokenReach, type TokenReach } from './cm/token-reach';
 import { engine } from '../engine';
 
 export { MARKDOWN_EXTENSIONS } from './cm';
@@ -86,7 +87,8 @@ export function resolveCachedImage(
   };
 }
 
-function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath?: string): Extension {
+/** `reach` goes with CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
+function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, reach: TokenReach): Extension {
   switch (fileType) {
     case 'html': return [html(), styleEditing()];
     case 'javascript': {
@@ -96,7 +98,7 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
         jsx: ext === 'jsx' || ext === 'tsx',
       });
     }
-    case 'css': return [css(), styleEditing()];
+    case 'css': return [css(), styleEditing(reach.onScrub), reach.extension];
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
     case 'plain': return [];
@@ -104,10 +106,11 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
 }
 
 /** The style aid in theme CSS and templates' `<style>`: colour swatches and the picker, and the widget under a token's line; each pick is one undo step. */
-function styleEditing(): Extension {
+function styleEditing(onScrub?: StyleAidOptions['onScrub']): Extension {
   return [
     styleAid({
       writeAnnotations: () => [isolateHistory.of('full')],
+      onScrub,
       strings: {
         pick: () => t('editor.colour_pick'),
         token: (name, value) => t('editor.colour_token', { name, value }),
@@ -313,7 +316,7 @@ export class CmEditor {
       // which REPLACES dropCursor() for tree→editor drags.
       ...(isMarkdown ? [] : [dropCursor()]),
       search({ top: false }),
-      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile), mossHighlightExtension()]),
+      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, tokenReach(() => options.getFromFile?.() ?? '', uiHost.bus)), mossHighlightExtension()]),
       // Single-click reveal wash from the preview (any file type — a css/js
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
@@ -636,8 +639,6 @@ export class CmEditor {
     if (isMarkdown && options.assetBrowse) {
       extensions.push(assetBrowseExtension(options.assetBrowse));
     }
-
-    if (fileType === 'css') extensions.push(tokenReachExtension(() => options.getFromFile?.() ?? '', uiHost.bus));
 
     // Caller-supplied extensions go last so they can augment or override any
     // built-in facet (e.g. email-guard rules added by the composer).

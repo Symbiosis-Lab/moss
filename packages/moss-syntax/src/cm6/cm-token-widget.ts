@@ -62,12 +62,19 @@ export interface TokenWidgetStrings {
   value: (name: string) => string;
 }
 
+/**
+ * `at` is the start of the token line's value. `value` is null when the
+ * gesture ends without a write, so the line's own value stands again; `written`
+ * marks the value the aid has just written over it.
+ */
+export interface TokenScrub { at: number; value: string | null; written?: true }
+
 /** What the style aid lends its widget: the file's tokens, its colour swatch and picker, its one write and its scrub. */
 export interface TokenWidgetHost {
   swatch: (state: EditorState, from: number, to: number) => { css: string; label: string } | null;
   pickColour: (view: EditorView, from: number, to: number) => void;
   write: (view: EditorView, from: number, to: number, insert: string) => void;
-  scrub: (name: string, value: string) => void;
+  scrub: (view: EditorView, scrub: TokenScrub) => void;
   strings: TokenWidgetStrings;
 }
 
@@ -100,11 +107,12 @@ class TokenWidget extends WidgetType {
     return other.shape === this.shape && other.open.value === this.open.value && other.open.swatch?.css === this.open.swatch?.css;
   }
 
-  /** Write `insert` over the value of this token's line as it is now. */
-  private write(view: EditorView, insert: string): void {
+  /** Write `insert` over the value of this token's line as it is now; false when there was nothing to write. */
+  private write(view: EditorView, insert: string): boolean {
     const line = view.state.field(this.field).open?.line;
-    if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return;
+    if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
     this.host.write(view, line.from, line.to, insert);
+    return true;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -152,8 +160,35 @@ class TokenWidget extends WidgetType {
       Object.assign(range, { type: 'range', min: '0', max: String(kind.choices.length - 1), step: '1' });
       range.setAttribute('aria-label', strings.steps(line.name));
       const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
-      range.addEventListener('input', () => { valueText(range, kind); this.host.scrub(line.name, text()); });
-      range.addEventListener('change', () => this.write(view, text()));
+      // `moving`: a value was shown since the last write. `dropped`: Escape ended this drag, so the rest of it is not written.
+      // Escape is heard from the whole document while moving: WebKit does not focus a slider it drags.
+      let gesture: 'idle' | 'moving' | 'dropped' = 'idle';
+      const escape = (e: KeyboardEvent) => {
+        if (!range.isConnected) to('idle');
+        else if (e.key === 'Escape') { e.preventDefault(); putBack('dropped'); }
+      };
+      const to = (next: typeof gesture) => {
+        if (next === 'moving') range.ownerDocument.addEventListener('keydown', escape, true);
+        else range.ownerDocument.removeEventListener('keydown', escape, true);
+        gesture = next;
+      };
+      const putBack = (then: typeof gesture) => {
+        const open = live();
+        if (open) showStep(range, kind, open.value);
+        if (open && gesture === 'moving') this.host.scrub(view, { at: open.line.from, value: null });
+        to(then);
+      };
+      for (const start of ['pointerdown', 'focus']) range.addEventListener(start, () => { if (gesture === 'dropped') to('idle'); });
+      range.addEventListener('input', () => {
+        const open = live();
+        if (gesture === 'dropped' || !open) { putBack(gesture); return; }
+        valueText(range, kind);
+        to('moving');
+        this.host.scrub(view, { at: open.line.from, value: text() });
+      });
+      range.addEventListener('change', () => {
+        if (gesture === 'dropped' || !this.write(view, text())) putBack('idle'); else to('idle');
+      });
       const ticks = control('div', 'cm-moss-token-ticks');
       ticks.setAttribute('aria-hidden', 'true');
       for (const choice of kind.choices) ticks.append(Object.assign(document.createElement('span'), { textContent: choice.label, title: choice.value }));
@@ -196,9 +231,7 @@ class TokenWidget extends WidgetType {
       const at = chosenIndex(kind.choices, kind.byVar, value);
       box.querySelectorAll('.cm-moss-token-face').forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
     } else if (kind.kind === 'steps') {
-      const range = box.querySelector<HTMLInputElement>('.cm-moss-token-steps')!;
-      range.value = String(Math.max(0, chosenIndex(kind.choices, kind.byVar, value)));
-      valueText(range, kind);
+      showStep(box.querySelector<HTMLInputElement>('.cm-moss-token-steps')!, kind, value);
     } else {
       const field = box.querySelector<HTMLInputElement>('.cm-moss-token-value')!;
       if (field.ownerDocument.activeElement !== field) field.value = value;
@@ -211,6 +244,12 @@ function control<K extends 'button' | 'div' | 'input'>(tag: K, className: string
   el.className = className;
   if (el instanceof HTMLButtonElement) el.type = 'button';
   return el;
+}
+
+/** Put the slider on the step `value` names. */
+function showStep(range: HTMLInputElement, kind: Extract<TokenKind, { kind: 'steps' }>, value: string): void {
+  range.value = String(Math.max(0, chosenIndex(kind.choices, kind.byVar, value)));
+  valueText(range, kind);
 }
 
 function valueText(range: HTMLInputElement, kind: Extract<TokenKind, { kind: 'steps' }>): void {

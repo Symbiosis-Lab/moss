@@ -8,7 +8,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { inPageBus } from '../../../host';
 import { TOKEN_REACH, type TokenAt } from '../../session/instrument-events';
-import { tokenOnLine, tokenReachExtension } from '../token-reach';
+import { tokenOnLine, tokenReach } from '../token-reach';
 
 const SHEET = [
   '/* tokens */',                              // 1
@@ -42,7 +42,7 @@ describe('telling the shell', () => {
     const bus = inPageBus();
     const heard: TokenAt[] = [];
     bus.on<TokenAt>(TOKEN_REACH, (at) => heard.push(at));
-    const view = new EditorView({ state: EditorState.create({ doc: SHEET, extensions: [css(), tokenReachExtension(() => '.moss/theme/style.css', bus)] }) });
+    const view = new EditorView({ state: EditorState.create({ doc: SHEET, extensions: [css(), tokenReach(() => '.moss/theme/style.css', bus).extension] }) });
     const caretTo = (line: number) => view.dispatch({ selection: { anchor: view.state.doc.line(line).from + 2 } });
     caretTo(3);
     caretTo(3);

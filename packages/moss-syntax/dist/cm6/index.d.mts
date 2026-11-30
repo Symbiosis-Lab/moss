@@ -595,6 +595,16 @@ interface TokenWidgetStrings {
   /** Accessible name of a token's value field. */
   value: (name: string) => string;
 }
+/**
+ * `at` is the start of the token line's value. `value` is null when the
+ * gesture ends without a write, so the line's own value stands again; `written`
+ * marks the value the aid has just written over it.
+ */
+interface TokenScrub {
+  at: number;
+  value: string | null;
+  written?: true;
+}
 //#endregion
 //#region src/cm6/cm-colour.d.ts
 interface StyleAidStrings extends TokenWidgetStrings {
@@ -612,8 +622,8 @@ interface StyleAidStrings extends TokenWidgetStrings {
 interface StyleAidOptions {
   /** Annotations for the aid's edits, e.g. the host's history isolation so one pick is one undo step. */
   writeAnnotations?: () => TransactionSpec['annotations'];
-  /** A token's value while a gesture is still moving (the picker, the step slider); only its end is written. */
-  onScrub?: (token: string, value: string) => void;
+  /** A token line's value as a gesture moves it (the picker, the step slider), and the value the aid writes there. */
+  onScrub?: (view: EditorView, scrub: TokenScrub) => void;
   strings?: Partial<StyleAidStrings>;
 }
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
@@ -650,4 +660,4 @@ declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: Edit
 /** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
 declare function openStyleAid(view: EditorView): boolean;
 //#endregion
-export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

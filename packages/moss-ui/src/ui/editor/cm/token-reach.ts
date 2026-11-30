@@ -2,13 +2,18 @@
  * Reach, editor half: with the caret on a custom property's line in a
  * stylesheet (`--accent: #c33;`), the shell outlines what that token styles on
  * the previewed page. This only says where the caret is; it writes nothing.
+ *
+ * The preview holds a value the style aid wrote until the page rebuilt from
+ * it arrives. Any other edit of that line (an undo, a redo, typing) is said
+ * as the line's own value standing again, so the hold yields to it.
  */
 
 import type { Bus } from "../../host";
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { TOKEN_REACH, type TokenAt, type TokenLine } from '../session/instrument-events';
+import type { TokenScrub } from '@symbiosis-lab/moss-syntax/cm6';
+import { TOKEN_REACH, TOKEN_SCRUB, type TokenAt, type TokenLine, type TokenScrubAt } from '../session/instrument-events';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -49,9 +54,37 @@ export function tokenOnLine(state: EditorState, lineNo: number): TokenLine | nul
   return { token, selector: state.sliceDoc(ruleSet.from, block.from).trim(), ordinal };
 }
 
+type Written = Omit<TokenScrubAt, 'value' | 'written'>;
+
+/** One editor's reach: the plugin that says the caret's line, and the style aid's scrubs it pairs with. */
+export interface TokenReach {
+  extension: Extension;
+  onScrub: (view: EditorView, scrub: TokenScrub) => void;
+}
+
 /** `path` is the editor file's project-relative path. */
-export function tokenReachExtension(path: () => string, host: Bus): Extension {
-  return ViewPlugin.fromClass(class {
+export function tokenReach(path: () => string, host: Bus): TokenReach {
+  /** The aid's last write the preview may still hold: where its line starts, and the line as said. */
+  let held: { pos: number; at: Written } | null = null;
+
+  /** Follow that write through `u`, and when another edit touches its line, say that line's own value stands. */
+  function yieldWrite(u: ViewUpdate): void {
+    if (!held) return;
+    for (const tr of u.transactions) {
+      if (!tr.docChanged) continue;
+      const line = tr.startState.doc.lineAt(held.pos);
+      let touched = false;
+      tr.changes.iterChangedRanges((from, to) => { touched ||= from <= line.to && to >= line.from; });
+      if (touched && !tr.isUserEvent('input.instrument')) {
+        host.emit(TOKEN_SCRUB, { ...held.at, value: null } satisfies TokenScrubAt);
+        held = null;
+        return;
+      }
+      held.pos = tr.changes.mapPos(held.pos);
+    }
+  }
+
+  const extension = ViewPlugin.fromClass(class {
     private said = '';
 
     constructor(private readonly view: EditorView) {
@@ -59,6 +92,7 @@ export function tokenReachExtension(path: () => string, host: Bus): Extension {
     }
 
     update(u: ViewUpdate): void {
+      if (u.docChanged) yieldWrite(u);
       if (u.selectionSet || u.docChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.say();
     }
 
@@ -81,4 +115,16 @@ export function tokenReachExtension(path: () => string, host: Bus): Extension {
       host.emit(TOKEN_REACH, at);
     }
   });
+
+  /** Said to the shell with the line that finds the token's rule. */
+  const onScrub = (view: EditorView, { at, value, written }: TokenScrub): void => {
+    const line = view.state.doc.lineAt(at).number;
+    const token = tokenOnLine(view.state, line);
+    if (!token) return;
+    const said: Written = { path: path(), line, ...token };
+    if (written) held = { pos: view.state.doc.line(line).from, at: said };
+    host.emit(TOKEN_SCRUB, { ...said, value, ...(written && { written }) } satisfies TokenScrubAt);
+  };
+
+  return { extension, onScrub };
 }

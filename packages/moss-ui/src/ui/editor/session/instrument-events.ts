@@ -44,3 +44,10 @@ export const TOKEN_REACH = 'instrument:token-reach';
  */
 export interface TokenLine { token: string; selector: string; ordinal: number }
 export type TokenAt = { path: string; line: null } | ({ path: string; line: number } & TokenLine);
+/**
+ * editor → shell: a widget is moving the token on this line; show `value` on
+ * the preview, or the page's own again for null. `written` marks the value the
+ * release wrote: the shell keeps it until a rebuilt page shows it.
+ */
+export const TOKEN_SCRUB = 'instrument:token-scrub';
+export type TokenScrubAt = { path: string; line: number; value: string | null; written?: true } & TokenLine;

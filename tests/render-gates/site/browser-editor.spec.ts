@@ -146,7 +146,7 @@ const STYLES_THEME = [':root {',
   'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
   'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
 // A theme with one colour token, redefined for the dark theme, a length token,
-// a zero and a keyword, at known lines; and a page whose elements use them each
+// a zero, a keyword and a token on a spacing scale's step, at known lines; and a page whose elements use them each
 // a different way, long enough to scroll.
 const REACH_THEME = [
   ':root {',
@@ -165,6 +165,13 @@ const REACH_THEME = [
   '}',
   'blockquote { border-radius: var(--fixture-radius); }',
   'h2 { box-shadow: var(--fixture-shadow); }',
+  ':root {',
+  '  --fixture-step-1: 0.5rem;',
+  '  --fixture-step-2: 1rem;',
+  '  --fixture-step-3: 2rem;',
+  '  --fixture-pad: var(--fixture-step-1);',
+  '}',
+  'blockquote { padding-inline-start: var(--fixture-pad); }',
   '',
 ].join('\n');
 // Two headings (one with an inner word that only inherits the colour), a heading that fades, a quote with a mark before it.
@@ -1745,6 +1752,124 @@ test.describe(REACH, () => {
       await caretOn(editor, 'h2 { color');
       await expect(layer(shell)).toHaveCount(0);
       expect(await pageState(preview), 'the page after the caret left').toEqual(before);
+    });
+  }
+
+  for (const width of [840, 1280]) {
+    test(`at ${width}px: a token's widget restyles the page while it moves, under the outlines, and only its release is written`, async ({ page, browserName }) => {
+      const logged: string[] = [];
+      page.on('console', (m) => logged.push(m.text()));
+      const { shell, editor, preview } = await onReach(page, width);
+      const file = join(serve.site, '.moss', 'theme', 'style.css');
+      const source = readFileSync(file, 'utf8');
+      const onDisk = () => readFileSync(file, 'utf8');
+      const pad = () => preview.locator('blockquote').evaluate((el) => getComputedStyle(el).paddingInlineStart);
+
+      await caretOn(editor, '--fixture-pad: var(--fixture-step-1);');
+      await expect(label(shell)).toHaveText('--fixture-pad · style.css:21 · 1 here');
+      const range = editor.locator('.cm-moss-token-steps');
+      const track = (await range.boundingBox())!;
+      const y = track.y + track.height / 2;
+      const at = (step: number) => track.x + 4 + (track.width - 8) * step / 2;
+      expect(await pad()).toBe('8px');
+
+      // A drag across the steps restyles the quote before release; the file waits, and the outline stays, around the quote as it is now.
+      await page.mouse.move(at(0), y);
+      await page.mouse.down();
+      await page.mouse.move(at(1), y, { steps: 4 });
+      await expect.poll(pad, { timeout: 5_000 }).toBe('16px');
+      expect(onDisk(), 'the file mid-drag').toBe(source);
+      await expect(label(shell)).toHaveText('--fixture-pad · style.css:21 · 1 here');
+      await expect(() => outlinedMatch(shell, preview, ['blockquote'])).toPass({ timeout: 5_000 });
+
+      // Escape mid-drag puts the page's own value back, and the rest of the drag writes nothing.
+      await page.keyboard.press('Escape');
+      await expect.poll(pad, { timeout: 5_000 }).toBe('8px');
+      await page.mouse.move(at(2), y, { steps: 4 });
+      await page.mouse.up();
+      expect(await pad()).toBe('8px');
+      expect(onDisk(), 'the file after a cancelled drag').toBe(source);
+
+      // A drag to the last step and its release: one line written, the page shows it after the rebuild with nothing laid over it.
+      const sheetMark = () => preview.evaluate(() => { for (const s of Array.from(document.styleSheets)) if (s.href?.includes('/_moss/theme/')) (s as { marked?: true }).marked = true; });
+      const rebuiltWith = (value: string, token = '--fixture-pad') => preview.evaluate(([t, v]) => Array.from(document.styleSheets).some((s) => s.href?.includes('/_moss/theme/') && !(s as { marked?: true }).marked
+        && Array.from(s.cssRules).some((r) => (r as CSSStyleRule).style?.getPropertyValue(t).trim() === v)), [token, value]).catch(() => false);
+      await sheetMark();
+      await page.mouse.move(at(0), y);
+      await page.mouse.down();
+      await page.mouse.move(at(2), y, { steps: 6 });
+      await expect.poll(pad, { timeout: 5_000 }).toBe('32px');
+      expect(onDisk(), 'the file mid-drag').toBe(source);
+      await page.mouse.up();
+      const written = source.replace('--fixture-pad: var(--fixture-step-1);', '--fixture-pad: var(--fixture-step-3);');
+      await expect.poll(onDisk, { timeout: 10_000 }).toBe(written);
+      await expect.poll(() => rebuiltWith('var(--fixture-step-3)'), { timeout: 30_000, message: 'the rebuilt stylesheet' }).toBe(true);
+      expect(await pad()).toBe('32px');
+      // One undo restores the line, and its rebuild shows on the page: the value the release wrote was let go once the rebuild showed it.
+      await sheetMark();
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+      await expect.poll(onDisk, { timeout: 10_000 }).toBe(source);
+      await expect.poll(() => rebuiltWith('var(--fixture-step-1)'), { timeout: 30_000, message: 'the stylesheet rebuilt after the undo' }).toBe(true);
+      await expect.poll(pad, { timeout: 5_000 }).toBe('8px');
+
+      // The colour picker: each value it moves through recolours the light rule's elements, the dark rule's value stays its own, and the file waits until the pick ends.
+      await caretOn(editor, '--fixture-ink: #2a3b4c;');
+      await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
+      await editor.locator('button.cm-moss-token-swatch').click();
+      const picker = editor.locator('input.cm-moss-colour-input');
+      // Moved again within the settle time, as a picker being dragged is, so the file is read while the pick is still open.
+      await picker.evaluate((input: HTMLInputElement) => {
+        input.value = '#aa3311';
+        const move = () => input.dispatchEvent(new Event('input'));
+        move();
+        (window as { moving?: ReturnType<typeof setInterval> }).moving = setInterval(move, 150);
+      });
+      const inks = () => preview.evaluate(() => {
+        const h2 = document.querySelector('h2')!;
+        const light = getComputedStyle(h2).color;
+        const html = document.documentElement;
+        const was = html.getAttribute('data-theme');
+        html.setAttribute('data-theme', 'dark');
+        const dark = getComputedStyle(h2).color;
+        if (was === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', was);
+        return [light, dark];
+      });
+      await expect.poll(inks, { timeout: 5_000 }).toEqual(['rgb(170, 51, 17)', 'rgb(196, 213, 230)']);
+      expect(onDisk(), 'the file mid-pick').toBe(source);
+      await expect(() => outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'])).toPass({ timeout: 5_000 });
+
+      if (browserName === 'chromium' && width === 1280) {
+        // From a value moving to the frame that paints it, across the editor's frame and the preview's, on one clock.
+        const ms: number[] = [];
+        for (let i = 0; i < 20; i++) {
+          const hex = i % 2 ? '#aa3311' : '#1133aa';
+          const want = i % 2 ? 'rgb(170, 51, 17)' : 'rgb(17, 51, 170)';
+          await preview.evaluate((w) => {
+            const h2 = document.querySelector('h2')!;
+            (window as { painted?: Promise<number> }).painted = new Promise((resolve) => {
+              const tick = () => (getComputedStyle(h2).color === w ? resolve(performance.timeOrigin + performance.now()) : requestAnimationFrame(tick));
+              requestAnimationFrame(tick);
+            });
+          }, want);
+          const sent = await picker.evaluate((input: HTMLInputElement, h) => {
+            input.value = h;
+            const t = performance.timeOrigin + performance.now();
+            input.dispatchEvent(new Event('input'));
+            return t;
+          }, hex);
+          ms.push((await preview.evaluate(() => (window as { painted?: Promise<number> }).painted!)) - sent);
+        }
+        console.log(`scrub to restyled frame: mean ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms over ${ms.length}, max ${Math.max(...ms).toFixed(1)} ms`);
+      }
+      await sheetMark();
+      await picker.evaluate((input: HTMLInputElement) => { clearInterval((window as { moving?: ReturnType<typeof setInterval> }).moving); input.value = '#aa3311'; input.dispatchEvent(new Event('change')); });
+      const picked = source.replace('--fixture-ink: #2a3b4c;', '--fixture-ink: #aa3311;');
+      await expect.poll(onDisk, { timeout: 10_000 }).toBe(picked);
+      // The rebuilt page carries the value as written, so its one comparison with the pick finds no difference.
+      await expect.poll(() => rebuiltWith('#aa3311', '--fixture-ink'), { timeout: 30_000, message: 'the stylesheet rebuilt after the pick' }).toBe(true);
+      await page.waitForTimeout(500);
+      expect(await inks()).toEqual(['rgb(170, 51, 17)', 'rgb(196, 213, 230)']);
+      expect(logged.filter((l) => l.includes('[reach]')), 'a rebuilt page that differs from the written value').toEqual([]);
     });
   }
 

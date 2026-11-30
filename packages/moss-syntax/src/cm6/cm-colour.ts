@@ -23,7 +23,7 @@ import { Facet, RangeSetBuilder, type EditorState, type Extension, type Transact
 import { syntaxTree } from '@codemirror/language';
 import { COLOUR_FUNCTIONS, contrastRatio, formatColour, isNamedColour, parseColour, toHex, type ParsedColour } from '../colour.js';
 import { followVar, varName } from '../style-tokens.js';
-import { definitions, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
+import { definitions, focusTokenWidget, tokenLineAt, tokenWidgets, type Definition, type TokenScrub, type TokenWidgetStrings, type TreeNode } from './cm-token-widget.js';
 
 export interface StyleAidStrings extends TokenWidgetStrings {
   /** Label of a swatch that opens the picker. */
@@ -49,11 +49,13 @@ const DEFAULT_STRINGS: StyleAidStrings = {
   value: (name) => `Value of ${name}`,
 };
 
+export type { TokenScrub };
+
 export interface StyleAidOptions {
   /** Annotations for the aid's edits, e.g. the host's history isolation so one pick is one undo step. */
   writeAnnotations?: () => TransactionSpec['annotations'];
-  /** A token's value while a gesture is still moving (the picker, the step slider); only its end is written. */
-  onScrub?: (token: string, value: string) => void;
+  /** A token line's value as a gesture moves it (the picker, the step slider), and the value the aid writes there. */
+  onScrub?: (view: EditorView, scrub: TokenScrub) => void;
   strings?: Partial<StyleAidStrings>;
 }
 
@@ -263,7 +265,8 @@ function decorate(view: EditorView, strings: StyleAidStrings, defs: ReadonlyMap<
 }
 
 /** The picker open on one value, its range mapped through other edits so a pick lands only on that value; `token` names the custom property it is the whole value of. */
-interface Picking { from: number; to: number; colour: ParsedColour; hex: string; token: string | null }
+/** `moved`: a value was shown for the token since the last write. */
+interface Picking { from: number; to: number; colour: ParsedColour; hex: string; token: string | null; moved?: boolean }
 
 /** The colour value under (or touching) the caret, if any. */
 export function colourValueAtCaret(state: EditorState): ColourValue | null {
@@ -275,12 +278,16 @@ export function colourValueAtCaret(state: EditorState): ColourValue | null {
 export function styleAid(options: StyleAidOptions = {}): Extension {
   const strings: StyleAidStrings = { ...DEFAULT_STRINGS, ...options.strings };
   // The aid's one write: a pick, a face, a step or a typed value is one instrument edit.
-  const write = (view: EditorView, from: number, to: number, insert: string) => view.dispatch({
-    changes: { from, to, insert },
-    userEvent: 'input.instrument',
-    annotations: options.writeAnnotations?.(),
-  });
-  const scrub = (token: string, value: string) => options.onScrub?.(token, value);
+  const scrub = (view: EditorView, s: TokenScrub) => options.onScrub?.(view, s);
+  const write = (view: EditorView, from: number, to: number, insert: string) => {
+    view.dispatch({
+      changes: { from, to, insert },
+      userEvent: 'input.instrument',
+      annotations: options.writeAnnotations?.(),
+    });
+    const line = tokenLineAt(view.state, from);
+    if (line?.from === from && line.to === from + insert.length) scrub(view, { at: from, value: insert, written: true });
+  };
 
   const plugin = ViewPlugin.fromClass(
     class {
@@ -352,18 +359,26 @@ export function styleAid(options: StyleAidOptions = {}): Extension {
         if (!p || !picked) return;
         // The inline swatch and the token widget's, which carry the value's start.
         this.view.contentDOM.querySelectorAll<HTMLElement>(`[data-from="${p.from}"] .cm-moss-swatch-fill`).forEach((fill) => { fill.style.backgroundColor = hex; });
-        if (p.token) scrub(p.token, formatColour(p.colour, picked.rgb));
+        if (!p.token) return;
+        p.moved = true;
+        scrub(this.view, { at: p.from, value: formatColour(p.colour, picked.rgb) });
       }
 
       commit(hex: string): void {
         if (this.settle) { clearTimeout(this.settle); this.settle = null; }
         const p = this.picking;
         const picked = parseColour(hex);
-        if (!p || !picked || hex.toLowerCase() === p.hex) return;
+        if (!p || !picked) return;
+        if (hex.toLowerCase() === p.hex) {
+          // Back where it started (the picker cancelled): nothing is written, so the line's own value stands.
+          if (p.moved) scrub(this.view, { at: p.from, value: null });
+          p.moved = false;
+          return;
+        }
         const insert = formatColour(p.colour, picked.rgb);
         write(this.view, p.from, p.to, insert);
         // Set after the dispatch: the update above closes a pick whose value changed, this one included.
-        this.picking = { ...p, to: p.from + insert.length, hex: hex.toLowerCase(), colour: parseColour(insert) ?? p.colour };
+        this.picking = { ...p, to: p.from + insert.length, hex: hex.toLowerCase(), colour: parseColour(insert) ?? p.colour, moved: false };
       }
 
       destroy(): void {

@@ -3,6 +3,7 @@ import { EditorState, type Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { css } from '@codemirror/lang-css';
 import { openStyleAid, styleAid } from '../cm-colour.js';
+import { tokenLineAt } from '../cm-token-widget.js';
 
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 Range.prototype.getClientRects ??= () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
@@ -22,7 +23,8 @@ const THEME = `:root {
 `;
 
 let view: EditorView | null = null;
-let scrubs: [string, string][] = [];
+/** Each scrub as the token it names, its value, and `written` for a write. */
+let scrubs: (string | null)[][] = [];
 let writes: Transaction[] = [];
 afterEach(() => { view?.destroy(); view = null; scrubs = []; writes = []; });
 
@@ -33,7 +35,7 @@ function at(token: string, doc = THEME) {
     state: EditorState.create({
       doc,
       selection: { anchor: doc.indexOf(token) + 2 },
-      extensions: [css(), styleAid({ onScrub: (t, v) => scrubs.push([t, v]) }), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))],
+      extensions: [css(), styleAid({ onScrub: (ed, s) => scrubs.push([tokenLineAt(ed.state, s.at)!.name, s.value, ...(s.written ? ['written'] : [])]) }), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))],
     }),
   });
   return view;
@@ -85,7 +87,38 @@ describe('the token widget', () => {
     range.dispatchEvent(new Event('change'));
     onlyLineChanged(before, lines(v), 8);
     expect(lines(v)[8]).toBe('  --gap: var(--space-3);');
+    expect(scrubs[scrubs.length - 1]).toEqual(['--gap', 'var(--space-3)', 'written']);
     expect(v.contentDOM.querySelector('.cm-moss-token-steps')).toBe(range);
+  });
+
+  test('Escape during a scrub puts the line\'s own value back, and the rest of that drag writes nothing', () => {
+    const v = at('--gap');
+    const before = lines(v);
+    const range = v.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')!;
+    range.value = '2';
+    range.dispatchEvent(new Event('input'));
+    // From anywhere in the document: WebKit leaves the focus where it was when a slider is dragged.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(scrubs).toEqual([['--gap', 'var(--space-3)'], ['--gap', null]]);
+    expect(range.value).toBe('1');
+    range.value = '0';
+    range.dispatchEvent(new Event('input'));
+    range.dispatchEvent(new Event('change'));
+    expect([lines(v), writes.length, scrubs.length, range.value]).toEqual([before, 0, 2, '1']);
+    // The next drag writes again.
+    range.dispatchEvent(new Event('pointerdown'));
+    range.value = '0';
+    range.dispatchEvent(new Event('input'));
+    range.dispatchEvent(new Event('change'));
+    expect(lines(v)[8]).toBe('  --gap: var(--space-1);');
+  });
+
+  test('a scrub released where it started writes nothing and puts the line\'s own value back', () => {
+    const v = at('--gap');
+    const range = v.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')!;
+    for (const step of ['2', '1']) { range.value = step; range.dispatchEvent(new Event('input')); }
+    range.dispatchEvent(new Event('change'));
+    expect([writes.length, scrubs]).toEqual([0, [['--gap', 'var(--space-3)'], ['--gap', 'var(--space-2)'], ['--gap', null]]]);
   });
 
   test('a value equal to a step snaps to the step\'s value, not a var()', () => {
@@ -126,6 +159,18 @@ describe('the token widget', () => {
     input.dispatchEvent(new Event('change'));
     onlyLineChanged(before, lines(v), 1);
     expect(lines(v)[1]).toBe('  --ink: #336699;');
+    // The picker closing on the value it wrote says nothing more.
+    input.dispatchEvent(new Event('change'));
+    expect(scrubs).toEqual([['--ink', '#336699'], ['--ink', '#336699', 'written']]);
+  });
+
+  test('a pick that ends on the colour it started from writes nothing and puts the line\'s own value back', () => {
+    const v = at('--ink');
+    v.contentDOM.querySelector<HTMLButtonElement>('.cm-moss-token-swatch')!.click();
+    const input = v.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+    for (const hex of ['#336699', '#1d2b24']) { input.value = hex; input.dispatchEvent(new Event('input')); }
+    input.dispatchEvent(new Event('change'));
+    expect([writes.length, scrubs[scrubs.length - 1]]).toEqual([0, ['--ink', null]]);
   });
 
   test('a pick is reported as a token\'s value only when the colour is that whole value', () => {
