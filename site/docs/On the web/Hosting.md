@@ -13,46 +13,20 @@ goes_on_to:
   - "[[Subscribers]]"
 ---
 
-Press **Publish**, the green button at the bottom right of the moss window, and your folder goes online. moss builds the site on your computer and sends only the finished pages, so your folder stays where it is.
+Hosting is the computer that keeps your site online so anyone can open it. Press **Publish**, the green button at the bottom right of the moss window, and your folder goes online. moss builds the site on your computer and sends only the finished pages, so your folder stays where it is.
 
 ![[first time publish.mp4|loop|100%|First publish: verify your email and pick a name]]
 
-## With moss
+## Your first publish
 
-The first time you publish, moss asks for your email and sends you a sign-in link. Open it, then pick a name, and your site is at name.mosspub.page, free during the beta. After that, Publish just publishes. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**. To use your own domain instead, see [[Address]].
+moss asks for your email and sends you a sign-in link. Open it, then pick a name, and your site is at name.mosspub.page, free during the beta. After that, **Publish** just publishes. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**. To use your own domain instead, see [[Address]].
 
-## Other providers
+## Another host
 
-| Host | Status | What it takes |
-|---|---|---|
-| moss | Built in | An email address |
-| GitHub Pages | Plugin | A GitHub account |
-| IPFS | Plugin | A Pinata account, or your own IPFS node |
-| OnionPress | Plugin | Nothing: the site gets a `.onion` address on the Tor network |
-| Your own server | Coming soon | A server you can reach over SSH or SFTP |
-| Any other host | Any service | Upload the folder `moss build` writes |
+moss is one place to publish; GitHub Pages, IPFS and OnionPress are others, and your own server is coming. Pick one under **Deployment** in your site's settings, and the next **Publish** goes there. Your folder keeps everything, and the old host keeps the last copy you sent it until you take it down there. To use any other host, ask your AI agent to build the site into plain files you can upload.
 
-**GitHub Pages.** Open your site's settings with the globe button at the right edge of the window, and add it with the **+** under the tabs. moss shows a code; enter it on GitHub to sign in. moss creates the repository if it doesn't exist, turns on Pages and pushes the built site to it.
+Your [[Subscribers]] list, [[Members-only pages]] and visit counts ([[Analytics]]) need moss to host the site; [[Comments]] and [[Forms]] work elsewhere too.
 
-**Any other host.** `moss build <folder>` writes the finished site into a folder of plain files and prints where it is. Upload that folder to any web host. Subscribers, members-only pages and visit counts need moss to host the site; comments and forms work elsewhere too (see [[Comments]] and [[Forms]]).
+If a publish would take an address offline that other sites link to, moss stops and lists it, so nothing disappears by accident. To try a publish without sending anything, ask your AI agent.
 
-## Switching
-
-Choose a host in your site's settings under **Deployment**, or write it in `.moss/config.toml`:
-
-```toml
-[hooks]
-deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
-```
-
-Your folder keeps everything, and the next Publish goes to the new host. The old host keeps the last copy you sent it until you take it down there.
-
-## When a publish would take an address offline
-
-If a publish would stop serving an address that other sites link to, and you didn't delete its page, moss stops and lists each one with what happened to it, such as a page that now lives somewhere else.
-
-Keep the address working with the redirect moss prints (see [[Folders and pages#When an address moves]]), then publish again. Or let those addresses go: `moss deploy <folder> --accept-removals` accepts exactly the ones listed, so a different address that goes offline later asks again. Pages you deleted never ask.
-
-## Try a publish first
-
-`moss deploy <folder> --dry-run` builds the site exactly as a publish would and lists the pages that would be added, changed and deleted, the addresses that would go offline, and how many files would be uploaded. It uploads nothing, though it does ask the server whether another copy of your folder has published since.
+Details: [[Configuration]], [[Command line]]

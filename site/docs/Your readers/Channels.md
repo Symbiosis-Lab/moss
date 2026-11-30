@@ -3,7 +3,7 @@ title: Channels
 url: channels
 uid: "541650b9"
 weight: 16
-description: "Send each post to the networks you're on."
+description: "Post everywhere: each post goes to the networks you're on."
 translationKey: docs-start-syndicate
 builds_on:
   - "[[Hosting]]"
@@ -12,46 +12,20 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Write once in your folder, then send each post to the networks you're on. Every copy links back to the page on your site.
+Write a post once in your folder, then post it everywhere you are: each post goes to the networks you're on, and every copy links back to the page on your site. The app calls this **Channels**.
 
 ![[publish-fanout.html]]
 
-## Send a post
+## Post to a network
 
-Add a network with **+** in settings and sign in to it once. Then open a post, switch the network on in the publish panel, and press **Publish**. Your site goes online first, then moss sends the copy. Switching a network on sends nothing by itself, and a post that's already been sent isn't sent twice.
+In settings, open **Install plugin**, pick **Channels** and click a network's tile to add it. You sign in to the network once. Then open a post, switch the network on in the publish panel and press **Publish**. Your site goes online first (see [[Hosting]]), then moss sends the copy. Switching a network on sends nothing by itself, and a post already sent isn't sent twice. When you change a post, moss updates its copy too, where the network lets a post be edited.
 
-When a post changes, moss updates its copy too, where the network lets a post be edited.
+Email to your subscribers is the same switch: it's the **Email Newsletter** tile, covered in [[Subscribers]]. Bluesky, Mastodon, X, LinkedIn, Threads and Matters are add-ons you install. On Bluesky a short post goes whole and a longer one as a thread. On Matters a short post becomes a moment, and an article becomes a draft that opens in your browser for you to publish; replies there come back to your folder.
 
-| Network | Status |
-|---|---|
-| Email to your subscribers | Built in (see [[Subscribers]]) |
-| Bluesky | Plugin |
-| Mastodon | Plugin |
-| X | Plugin |
-| LinkedIn | Plugin |
-| Threads | Plugin |
-| Matters | Plugin |
+## Every post in a folder
 
-**Bluesky, as an example.** Sign in with your handle and an app password. moss sends a short post whole, a longer one as a thread where you've split it with `---`, or else the title, the page's description and its link. It can also make your domain your Bluesky handle.
+To send every post in a folder to the same networks, or to keep one post on your site alone, ask your AI agent to set it. Posts already online before you added a network aren't sent, and moss sends at most ten new posts per network each time you publish; the rest go next time. A network you add later starts with no copies.
 
-**Matters** works a little differently: a short post goes to Matters as a moment, and an article becomes a draft that opens in your browser, for you to publish there. Once it's up, moss adds the link back to your site.
+Where each copy went is kept in your folder, so moss can update it from any computer your folder is on (see [[Your records|your data]]). To post a copy without the link back, ask your agent too.
 
-## A whole folder at once
-
-To send every post in a folder to the same networks, write the list once on the folder's home page:
-
-```yaml
----
-title: Notes
-cascade:
-  syndicate: [bluesky, mastodon]
----
-```
-
-A post's own `syndicate:` replaces its folder's list, and `syndicate: false` keeps a post to your site. Posts that were online before you named a network aren't sent. moss sends at most ten new posts per network each time you publish, and the rest go next time.
-
-Copies link back on their own. To leave the link off, set `link_back = false` under `[syndication]` in `.moss/config.toml`, or under `[channels.<name>]` for one network.
-
-## Switching
-
-moss keeps one small record for each copy in your folder, in `.moss/deploy/copies/`: where it went, its address there, and whether it was sent. That's how it finds a copy to update, from any computer your folder is on. A network you add later starts with no copies, and earlier posts stay on your site until you send them. Replies on Matters come back to your folder; replies on the other networks stay there for now.
+Details: [[Writing syntax]], [[Configuration]], [[Data files]]

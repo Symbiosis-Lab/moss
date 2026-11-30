@@ -10,46 +10,18 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Turn on **Comments** in your site's Site settings, and readers can reply under each post with a name, and an email or website if they like. No account needed. Comments are off until you turn them on.
-
-```toml
-[services.comments]
-enabled = true
-```
+Comments let readers reply under a post, with a name, and an email or website if they like. No account needed. They're off until you turn them on: in settings, open **Site** and switch on **Comments**.
 
 ## With moss
 
-On a site published with moss, moss runs the comments for you. Each time you build or publish, moss brings in the comments that have arrived, so they show on your pages from the next publish on.
+On a site published with moss, moss runs the comments for you. Each time you publish, it brings in the comments that have arrived (see [[Hosting]]), so they show from that publish on. A page can opt out with its **Comments** chip (see [[Page settings]]).
 
-## Review before you publish
+## Review them
 
-Nothing reviews a comment before it goes live: everything that has arrived appears at the next publish, spam included. In the preview, hover a comment and click **Hide**. From the terminal:
+Nothing reviews a comment before it goes live: everything that has arrived appears at the next publish, spam included. In your preview, hover a comment and press **Hide**, then **Show** to bring it back. **Spam** hides it and can block the links in it. A hidden comment and the replies under it leave the site at the next publish. A hide is signed with your site's own key, so it applies on any computer your folder is on.
 
-```
-moss comments list <folder>
-moss comments hide <folder> <id>
-moss comments unhide <folder> <id>
-```
+## Another comment server
 
-`list` shows every comment, newest first, with its page, its writer, the start of its text and whether it's hidden. A hidden comment and the replies under it leave the site at the next publish, and `unhide` brings it back.
+To use your own Artalk server instead, on any host, ask your AI agent to point **Comments** at its address. Comments live with the server that received them, and moss copies them into your folder (see [[Your records|your data]]). A new server starts with no comments; the copies already in your folder stay.
 
-Hiding is signed with your site's own key in `.moss/identity`, so a hide applies on any computer your folder is on, and fails on a folder without the key.
-
-## Other providers
-
-| Provider | Status | What it takes |
-|---|---|---|
-| moss | Built in | Nothing to set |
-| Your own Artalk server | Any service | Its address |
-
-To use your own [Artalk](https://artalk.js.org/) server, on any host, give its address:
-
-```toml
-[services.comments]
-enabled = true
-server_url = "https://comments.example.com"
-```
-
-## Switching
-
-Comments live with the server that received them, and moss copies them into your folder (see [[Your records]]). A new server starts with no comments, and the copies already in your folder stay there.
+Details: [[Configuration]], [[Command line]], [[Data files]]

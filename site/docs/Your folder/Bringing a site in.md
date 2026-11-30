@@ -9,42 +9,24 @@ goes_on_to: ["[[Hosting]]", "[[Folders and pages]]"]
 translationKey: docs-start-from-matters
 ---
 
-Your site can come with you. moss copies its pages and pictures into a folder, and from then on the folder is the site. Nothing changes on the old site.
+Your site can come with you. moss copies its pages and pictures into a folder on your computer, and from then on the folder is the site. Nothing changes on the old site.
 
 ![[folder-to-site.html]]
 
 ## From an address
 
-Open an empty folder in moss and choose **URL**. Paste your site's address, and moss copies each page in as a Markdown file, with its title, date, cover and pictures. The preview fills in as pages arrive.
+Open moss and choose **New site…**, then **From an existing site**. Type your site's address in **Website address**, press **Continue**, then **Bring it in**. Or open an empty folder and choose **URL**. moss copies each page in with its title, date, cover and pictures, and the preview fills in as pages arrive.
 
-## From an export
+## With more than the public pages
 
-Some platforms keep more than their public pages show. Give moss the export file instead, or beside the address:
-
-| From | Give moss | It also brings |
-|---|---|---|
-| WordPress | the address, then the export (Tools → Export → All content) | drafts, private pages, categories and tags, the menu, old addresses |
-| Ghost | the export folder or the All data zip | drafts, tags, which posts were for members, the member list for [[Subscribers]] |
-| Douban | the backup zip from the 豆伴 browser extension | notes, reviews and the rest a crawl can't reach |
-
-Keep the export outside the folder you import into. What didn't come across is listed in `.moss/data/import/report.md`.
-
-### On the command line
-
-```
-moss import https://studio.example/ my-site --recursive
-moss import https://studio.example/ my-site --export studio.WordPress.xml
-moss import ghost-export.zip my-journal
-```
-
-`--recursive` follows the site's links under that address, up to 200 pages, plus any its sitemap lists. Every option is in [[Command line]].
+Some platforms keep more than their public pages show. WordPress, Ghost and Douban can hand moss an export, and moss then also brings drafts, private pages, tags and categories, which posts were for members, and the people who followed you, ready for [[Subscribers]]. Choose **Export** instead of **Website** and give moss the file, kept outside the folder you import into. For Ghost, **Sign in to Ghost to bring everything** does it without a file. What didn't come across is listed in a report in the folder.
 
 ## From Matters
 
-Open an empty folder and choose **Plugin**, then **Matters**. Log in on the Matters page that opens; after you do, the window waits about twenty seconds, then closes by itself.
-
-moss copies your published posts with their covers, pictures, and comment and like counts. Drafts stay on Matters. Posts go in a folder named **文章** if you write in Chinese, or **articles** otherwise. The first copy takes a while; later ones bring only what's new or changed.
+Open an empty folder and choose **Plugin**, then **Matters**, and log in on the page that opens. moss copies your published posts with their covers, pictures, and comment and like counts; drafts stay on Matters. The first copy takes a while, and later ones bring only what's new.
 
 ## Publish it
 
-The preview is only on your computer until you [[Hosting|press Publish]]. Press it again any time to bring in newer Matters posts.
+The preview is only on your computer until you [[Hosting|press Publish]]. For visitors who saved an old address, see [[Address]]. Press Publish again any time to bring in newer Matters posts.
+
+Details: [[Command line]], [[Data files]]

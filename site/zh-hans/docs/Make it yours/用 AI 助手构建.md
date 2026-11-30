@@ -10,22 +10,9 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[主题]]", "[[When moss changes]]", "[[Command line]]"]
 ---
 
-在 Claude Code、Codex 或 Cursor 这样的编程助手里打开你的文件夹，粘贴：
+把这一行交给你的 AI 助手：
 
-```text
-Install moss if it is missing:
-`npm install -g @symbiosis-lab/moss`
-Read moss guide and moss describe --json. Help me make
-a website in this folder. Ask what the site is for and
-what content I want, then create plain Markdown pages
-and keep styling in .moss/theme/. Follow the guide for
-any settings. Run moss build . --strict and fix any
-problems. Run moss build . --serve and give me the
-preview URL it prints so I can review the site. When I
-am ready to publish, help me use moss deploy . following
-the guide. Ask me for the site name and email if needed,
-and let me complete verification before publishing.
-```
+`用 moss 做一个网站：mosspub.com/start.md` [复制](#copy "已复制")
 
 在 Linux 上，请先安装 [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)（Ubuntu 22.04 或更新），它会带上 `moss` 命令。
 

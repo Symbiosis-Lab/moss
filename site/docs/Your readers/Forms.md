@@ -11,43 +11,22 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-A form is a list in your page: each item is a field, and readers' answers come back to your folder.
+A form is a set of questions on one of your pages, such as a sign-up, an enquiry or an entry. Readers' answers come back to your folder. It's similar to a Google Form, except the answers are yours. For a plain email sign-up, use a subscribe box instead ([[Subscribers]]).
 
-```markdown
-:::form {#enquiry next=/thanks/ button="Ask"}
-- Your name * {autocomplete=name}
-- Email * {type=email}
-- Session * {type=radio}
-  - Portrait
-  - Family
-- Anything we should know {type=textarea}
-:::
-```
+## Add a form
 
-A `*` makes a field required. `{type=…}` sets what it takes: `text` (the default), `email`, `tel`, `textarea`, `select`, `radio`, `checkbox` or `date`, and a nested list gives the choices. `#enquiry` names the form, `next=` is the page readers land on after sending, and `button=` is the button's words. The guide for agents lists every option: run `moss guide`.
+Type `/` and choose **Form**: it adds a form with one question per line, which you then reword (see [[Page blocks]]). A question can be marked required, and can take text, an email address, a choice, a date and more. You can also set the page readers land on after sending and the button's words. To work out those options, ask your AI agent.
 
-## With moss
+## Read the answers
 
-On a site published with moss[^host], a form needs no setting. Entries arrive at moss and show in your site's **Forms** settings, and each publish copies them into your folder, one spreadsheet row per entry in `.moss/data/forms/enquiry.csv` (see [[Your records]]).
+On a site published with moss[^host], a form needs no setting. Open **Forms** in settings: each form is listed with its **Page** and **Responses**, and you can open one answer whole, use **Edit questions**, or **Export all** as a spreadsheet. Each publish also copies the answers into your folder, one row per answer (see [[Your records|your data]]).
 
-## Other providers
+If answers are sent on to another service, the **Delivery** view shows what was **Sent**, what's **Waiting for confirmation** and what's **Not sent**, with **Retry**.
 
-| Provider | Status | What it takes |
-|---|---|---|
-| moss | Built in | Nothing to set |
-| Any form service | Any service | The address it takes entries at |
+## Another service
 
-To send entries to another service, give its address. Each form posts to that address followed by `/` and the form's name:
+To collect answers somewhere else, ask your AI agent to give each form that service's address. On a site on another host, a form only shows once it has one. Answers stay where they were sent: those already in your folder stay when you change the address, and those sent to another service stay with it.
 
-```toml
-[services.forms]
-endpoint = "https://forms.example/f"
-```
+Details: [[Writing syntax]], [[Configuration]], [[Data files]]
 
-On a site on another host, a form shows only once an endpoint is set. `enabled = false` under `[services.forms]` turns every form off.
-
-## Switching
-
-Entries stay where they were sent. Those already in your folder stay there when you change the endpoint, and entries sent to another service stay with that service.
-
-[^host]: From moss 0.15.30. Before that, every form needs an `endpoint`.
+[^host]: From moss 0.15.30. Before that, every form needs an address of its own.

@@ -19,7 +19,7 @@ The Linux download is a .deb for Ubuntu 22.04 or newer. If Windows says it prote
 :::grid 4
 ### 1 Open a folder
 
-Make a folder and [[How moss works|open it in moss]]. Writing in Obsidian? Open your vault. Already have a site? [[Bringing a site in|Choose URL and paste its address]].
+Make a folder and [[How moss works|open it in moss]]. Writing in Obsidian? Make the folder inside your vault. Already have a site? [[Bringing a site in|Choose URL and paste its address]].
 
 +++
 
@@ -67,9 +67,5 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 ### Make it yours
 
 ![[Make it yours/]]
-
-### Reference
-
-![[reference/]]
 
 Rather have it made? [symbiosis-lab.org →](https://symbiosis-lab.org)
