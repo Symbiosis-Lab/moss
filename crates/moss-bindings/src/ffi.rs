@@ -58,6 +58,10 @@ impl MossSite {
         self.site().set_texts(&texts_json, &root_name).map_err(|message| MossError::InvalidJson { message })
     }
 
+    pub fn set_now(&self, minute: String) {
+        self.site().set_now(&minute)
+    }
+
     pub fn stylesheet(&self) -> String {
         self.site().stylesheet().to_owned()
     }

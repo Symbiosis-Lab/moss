@@ -17,7 +17,7 @@ export interface PictureActOptions {
   /** Replace…, as the reference card does it. */
   replace(view: EditorView, picture: ImageTarget): Promise<void>;
   /** Show the file a reference resolves to in the file list. */
-  reveal(reference: string): void;
+  reveal(reference: string): Promise<void>;
 }
 
 /** The `picture`th image reference on `line`, in document order. */
@@ -78,7 +78,7 @@ export function pictureActExtension(opts: PictureActOptions): Extension {
         return;
       }
       case 'reveal':
-        opts.reveal(picture.target);
+        void opts.reveal(picture.target);
         return;
     }
   };

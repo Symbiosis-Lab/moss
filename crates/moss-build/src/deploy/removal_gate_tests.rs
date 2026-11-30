@@ -508,6 +508,39 @@ fn a_source_carrying_only_the_note_id_stamped_after_its_publish_is_not_older_con
     assert!(check(&other).is_err(), "a stamp naming another uid is not this publish's");
 }
 
+/// The latest publish recorded the page before moss stamped it, and an earlier
+/// publish already holds the stamped bytes.
+fn stamped_after_its_publish_is_not_older_content(unstamped: &str, stamped_shape: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let hash = |text: &str| crate::build::render::blocking::source_metadata(None, text.as_bytes()).hash;
+    let stamped = super::landed::with_uid_stamp(unstamped, "a1b2c3d4").unwrap().unwrap();
+    assert_eq!(stamped, stamped_shape);
+    publish_version(dir.path(), &hash(&stamped), Some((100, 0)), 1);
+    publish_version(dir.path(), &hash(unstamped), Some((200, 0)), 2);
+    let check = |text: &str| {
+        std::fs::write(dir.path().join("note.md"), text).unwrap();
+        super::removal_gate::refuse_stale_generation(dir.path(), &source_version_of(&hash(text), Some((300, 0)), Some("a1b2c3d4")))
+    };
+    assert!(check(&stamped).is_ok(), "the published page with moss's own stamp");
+    let older = super::landed::with_uid_stamp("Another page.\n", "a1b2c3d4").unwrap().unwrap();
+    publish_version(dir.path(), &hash(&older), Some((50, 0)), 3);
+    publish_version(dir.path(), &hash(unstamped), Some((200, 0)), 4);
+    assert!(check(&older).is_err(), "other stamped content is still older");
+}
+
+#[test]
+fn a_page_whose_empty_uid_moss_filled_after_its_publish_is_not_older_content() {
+    stamped_after_its_publish_is_not_older_content(
+        "---\ntitle: Note\nuid:\ndate: 2024-01-01\n---\nFinal words.\n",
+        "---\ntitle: Note\nuid: a1b2c3d4\ndate: 2024-01-01\n---\nFinal words.\n",
+    );
+}
+
+#[test]
+fn a_page_moss_gave_front_matter_for_its_uid_after_its_publish_is_not_older_content() {
+    stamped_after_its_publish_is_not_older_content("Final words.\n", "---\nuid: a1b2c3d4\n---\nFinal words.\n");
+}
+
 #[test]
 fn stale_content_first_publish_new_pages_and_legacy_records_have_no_timestamp_opinion() {
     let dir = tempfile::tempdir().unwrap();
@@ -559,7 +592,7 @@ async fn collision_push(plugin: bool) {
             folder: folder.path(), sealed: Some(&sealed), managers: &managers, sink: &sink, ports: &ports,
         }).await.unwrap_err()
     } else {
-        push::push_site_inner(&sealed, &push::PushContext {
+        push::push_without_rebuild(&sealed, &push::PushContext {
             folder_path: folder.path(), identity: &identity, site_id: "collision-test",
             sink: &sink, ports: &ports, events_lock: &events_lock,
         }).await.unwrap_err().to_string()

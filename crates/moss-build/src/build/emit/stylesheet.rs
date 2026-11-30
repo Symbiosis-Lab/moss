@@ -26,7 +26,9 @@
 //! declares must either carry a `.class`/`[attr]` token that appears in no
 //! core selector, or declare only custom properties core never declares.
 //! A rule that can only match elements core has never heard of cannot change
-//! the outcome of any contest core takes part in.
+//! the outcome of any contest core takes part in. A partial may instead open
+//! `@layer base`, below every core rule, for a default of a plain element
+//! (the divider): it loses each contest, so it needs no ownership.
 //!
 //! That test is the gate for adding a partial, and it is what made the
 //! `search` extraction safe rather than assumed. The section's comment header
@@ -128,6 +130,11 @@ pub const CSS_PARTIALS: &[CssPartial] = &[
         name: "diagrams",
         source: include_str!("../../assets/css/site/diagrams.css"),
         gate: |a| a.diagrams,
+    },
+    CssPartial {
+        name: "divider",
+        source: include_str!("../../assets/css/site/divider.css"),
+        gate: |a| !a.theme_hr,
     },
     CssPartial {
         name: "map-layers",

@@ -106,6 +106,7 @@ pub struct CoreConfig {
     disabled: Vec<String>,
     nav: Vec<(String, Option<i32>)>,
     math: Option<bool>,
+    series_position: Option<bool>,
     passthrough: Vec<String>,
 }
 
@@ -121,6 +122,8 @@ impl CoreConfig {
             "[site] lang", "text", &mut warnings));
         config.math = site.and_then(|site| read(site.get("math"), ConfigValue::boolean,
             "[site] math", "true or false", &mut warnings));
+        config.series_position = site.and_then(|site| read(site.get("series_position"), ConfigValue::boolean,
+            "[site] series_position", "true or false", &mut warnings));
         let build = read(table.get("build"), ConfigValue::table, "[build]", "a table", &mut warnings);
         config.passthrough = build.and_then(|b| read(b.get("passthrough"), ConfigValue::array,
             "[build] passthrough", "a list", &mut warnings))
@@ -153,6 +156,11 @@ impl CoreConfig {
     /// `[site].math`, on unless set to false.
     pub fn math(&self) -> bool {
         self.math.unwrap_or(true)
+    }
+
+    /// `[site].series_position`, on unless set to false.
+    pub fn series_position(&self) -> bool {
+        self.series_position.unwrap_or(true)
     }
 
     /// `[build].passthrough` in order; entries that are not text are dropped.

@@ -11,10 +11,9 @@ use super::node::Block;
 /// [`Document`] so existing pattern matches over `Block` don't need to
 /// unwrap a meta wrapper.
 ///
-/// Today the only field is `source_line` (set by the parser when
-/// [`crate::ast::ParseConfig::emit_source_lines`] is true). Additional
-/// per-block annotations (block IDs, custom attrs, etc.) land here too
-/// when needed.
+/// `source_line` and `source_end_line` are set by the parser when
+/// [`crate::ast::ParseConfig::emit_source_lines`] is true. Other per-block
+/// annotations land here too when needed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BlockMeta {
     /// 1-based source line where this block begins, or `None` when source
@@ -25,6 +24,15 @@ pub struct BlockMeta {
     /// opening tag, which the preview's `cm-scroll-sync` consumes for
     /// paragraph-level editor↔preview scroll sync.
     pub source_line: Option<usize>,
+    /// 1-based last line of this block, inclusive, in the same coordinates
+    /// as `source_line`; `None` when tracking is off. With `source_line` it
+    /// is the one record of a top-level block's source range. Lines, not
+    /// bytes: shortcode extraction keeps every line in place but not every
+    /// byte. Rendered as `data-source-end` beside `data-source-line` rather
+    /// than as `data-source-range`, because scroll sync reads the line
+    /// attribute and the range attribute names a shortcode's wrapper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_end_line: Option<usize>,
 }
 
 /// A parsed markdown document body.

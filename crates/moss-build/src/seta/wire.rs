@@ -98,6 +98,7 @@ pub(super) fn parse_coded_refusal(status: u16, body: &str) -> Option<SetaError> 
             live_files: json.get("live_files")?.as_u64()? as usize,
             removed: json.get("removed")?.as_u64()? as usize,
         }),
+        (409, "stale_copy") => Some(SetaError::StaleCopy { deployed_at: json.get("deployed_at")?.as_i64()? }),
         (422, "gated_not_enforceable") => Some(SetaError::GatedNotEnforceable { message: text("error")? }),
         (403, "folder_not_signed_in") => Some(SetaError::NotSignedIn { site: text("site")? }),
         (409, "key_has_other_site") => Some(SetaError::KeyHasOtherSite { site: text("site")? }),

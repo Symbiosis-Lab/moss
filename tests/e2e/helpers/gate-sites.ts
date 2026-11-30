@@ -2005,8 +2005,52 @@ A page that cites nothing. It must centre exactly as it would on a site with
 no footnotes anywhere — the gutter is reserved for notes it does not have, and
 a reserved gutter is not by itself a reason to move the page.
 `,
+    // A note cited in a paragraph the theme ends short of the column, just
+    // above a grid that fills it. A theme does this without meaning to by
+    // setting `--moss-content-width` in `ch` and a paragraph in smaller type:
+    // the measure is counted in the paragraph's own font. A note pulled from
+    // the paragraph's edge lands over the grid's last column.
+    "Fine.md": `---
+title: Fine print
+uid: "ftg00105"
+---
+
+# Fine print
+
+:::{.fine}
+Also for another system.[^w]
+:::
+
+:::grid 4
+### One
+
+A cell.
+
++++
+
+### Two
+
+A cell.
+
++++
+
+### Three
+
+A cell.
+
++++
+
+### Four
+
+A cell that fills the column's last quarter, where the note must not sit.
+:::
+
+[^w]: A note long enough to run over several lines of the margin, as a step
+    for one system does.
+`,
     ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
-    ".moss/theme/style.css": null,
+    ".moss/theme/style.css": `.fine p { font-size: 0.8rem; max-inline-size: 36rem; }
+`,
   },
 };
 

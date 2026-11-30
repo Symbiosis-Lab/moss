@@ -145,3 +145,24 @@ describe("an event's meta line, card and row", () => {
     expect(document.body.innerHTML).toBe(before);
   });
 });
+
+describe("the soonest end still to come", () => {
+  test("is returned, so a page left open can turn at it", () => {
+    document.body.innerHTML =
+      `<span data-when="upcoming" data-ends="2030-06-01T11:00">a</span>` +
+      `<span data-when="upcoming" data-ends="2030-06-01T14:00">b</span>` +
+      `<span data-when="upcoming" data-ends="2030-06-01T13:00">c</span>` +
+      `<span data-when="upcoming" data-ends="soon">d</span>`;
+    expect(initEventEnds(document, NOW)).toBe(new Date("2030-06-01T13:00").getTime());
+  });
+
+  test("counts a hero's end", () => {
+    page("2030-06-01T12:30");
+    expect(initEventEnds(document, NOW)).toBe(new Date("2030-06-01T12:30").getTime());
+  });
+
+  test("is undefined once everything has ended", () => {
+    events("2030-06-01T12:00");
+    expect(initEventEnds(document, NOW)).toBeUndefined();
+  });
+});

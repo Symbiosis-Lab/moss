@@ -37,6 +37,11 @@ impl MossSite {
         self.0.set_texts(texts_json, root_name).map_err(|e| JsValue::from_str(&e))
     }
 
+    #[wasm_bindgen(js_name = setNow)]
+    pub fn set_now(&mut self, minute: &str) {
+        self.0.set_now(minute)
+    }
+
     pub fn stylesheet(&self) -> String {
         self.0.stylesheet().to_owned()
     }
@@ -119,6 +124,11 @@ pub fn editor_scan(text: &str) -> Result<String, JsValue> {
 #[wasm_bindgen(js_name = freeName)]
 pub fn free_name(dir: &str, name: &str, taken_json: &str) -> Result<String, JsValue> {
     crate::free_name(dir, name, taken_json).map_err(|e| JsValue::from_str(&e))
+}
+
+#[wasm_bindgen(js_name = relativeDestination)]
+pub fn relative_destination(from: &str, target: &str) -> String {
+    crate::relative_destination(from, target)
 }
 
 #[wasm_bindgen(js_name = imageExtensions)]

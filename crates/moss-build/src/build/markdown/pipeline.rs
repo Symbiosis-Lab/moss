@@ -35,6 +35,16 @@ fn parse_ready_body(content: &str) -> String {
     moss_core::resolve::prepare_markdown_source(&moss_core::frontmatter::read_page(content).1, 0).0
 }
 
+/// The body's opening, kept only for a page with no description and no byline,
+/// the one page whose cards show it.
+pub(crate) fn card_opening(description: Option<&str>, byline: Option<&[String]>, content: &str, math: bool) -> Option<String> {
+    let first_byline = byline.and_then(<[String]>::first).map(String::as_str);
+    if moss_core::page::card::card_text(description, first_byline, || None).is_some() {
+        return None;
+    }
+    moss_core::page::excerpt::opening(content, math)
+}
+
 /// Builds a [`moss_core::asset_snapshot::AssetSnapshot`] from the desktop
 /// app's in-flight asset state. Packages the data moss-core's
 /// pure-Rust resolve/synthesize layers need (dimensions, LQIP, dominant
@@ -651,10 +661,8 @@ pub fn process_markdown_file(
     // `partial: true` joins the reserved name here: a transclusion source is
     // parsed like any page but never emitted, listed, or given a folder index,
     // and every one of those gates already keys off this flag.
-    let is_slot_only = crate::build::footer::is_slot_only(
-        file_path,
-        crate::build::footer::ShipFacts { partial: frontmatter.partial == Some(true) },
-    );
+    let role = moss_core::page::nav::slot::SourceRole::of(file_path, frontmatter.partial == Some(true), frontmatter.slot.as_deref());
+    let is_slot_only = role.slot_only;
 
     let ancestor_lang = crate::i18n::folder_language(file_path, page.folder_lang, is_slot_only);
     let (doc_lang, clean_stem) = crate::i18n::resolve_document_language(
@@ -750,10 +758,7 @@ pub fn process_markdown_file(
     // injected byte-identically into every page at every depth, so a URL relative
     // to this file's own position is wrong everywhere it lands — page links go out
     // root-absolute. Asset links already do (`pinned_url`), hence only one branch.
-    let injects_into_every_page =
-        crate::build::footer::targets_a_slot(file_path, frontmatter.slot.as_deref());
-    let fills_footer = injects_into_every_page
-        && frontmatter.slot.as_deref() != Some(crate::build::slots::Slot::BeforeArticleEnd.as_str());
+    let injects_into_every_page = role.injects_into_every_page();
 
     let resolve_link = |href: &str| -> String {
         // By the time hrefs reach this closure, `moss-core`'s resolve pipeline
@@ -1035,7 +1040,7 @@ pub fn process_markdown_file(
     };
 
     // A footer that ends in a hero closes the page with it.
-    let closes_page = fills_footer && crate::build::footer::ends_in_hero(&doc);
+    let closes_page = role.closes_page(&doc);
     super::hero_ink::note_forced_ink(&doc, media_lookup, file_path, closes_page);
     super::hero_ink::warn_closing_options(&doc, closes_page, file_path, &media_lookup.map(|l| l.page_ground().type_theme).unwrap_or_default());
     super::body_plan::warn_uncountable_cards(&doc, file_path);
@@ -1064,7 +1069,7 @@ pub fn process_markdown_file(
     let hero_drawn_from = hero_extraction.as_ref().and_then(|h| h.drawn_from.clone());
     let hero_html = hero_extraction.as_ref().map(|h| h.html.clone()).filter(|_| !hero_drawn_from.as_ref().is_some_and(|d| !d.shortcode.has_own_content()));
     // The block that opens the page, a hero or else a `screen` band, may take the site header over it.
-    let band_over = super::hero_ink::mark_opening_band(&mut doc, hero_extraction.is_none() && !fills_footer, media_lookup);
+    let band_over = super::hero_ink::mark_opening_band(&mut doc, hero_extraction.is_none() && !role.fills_footer(), media_lookup);
     let header_over = match &hero_extraction {
         Some(h) => super::typed_renderers::hero_header_over(&h.shortcode, media_lookup).filter(|_| hero_html.is_some()),
         None => band_over,
@@ -1096,16 +1101,8 @@ pub fn process_markdown_file(
         crate::build::cli_output::log_note!("Image: {warning} — on '{file_path}'");
     }
 
-    // 5b. A slot document that is never emitted as a page is injected beside
-    //    other pages' own headings, so its headings carry no id. In a footer
-    //    each one also starts a column. A `partial: true` file is a slot
-    //    document too, but only one that targets a slot is injected.
-    if is_slot_only && injects_into_every_page {
-        moss_core::ast::clear_heading_ids(&mut doc);
-        if fills_footer {
-            crate::build::footer::section_footer_blocks(&mut doc, closes_page);
-        }
-    }
+    // 5b. A slot document's headings carry no id; a footer's become columns.
+    role.prepare_fill(&mut doc, closes_page);
 
     // 5c. Which text names each `:::subscribe` input, once the footer's blocks are final.
     doc.label_subscribe_prompts(is_slot_only.then_some(file_path));
@@ -1155,6 +1152,14 @@ pub fn process_markdown_file(
             }
         });
     }
+    // A page that also fills a slot draws a fill's copy there, not itself. A
+    // fill claims no eager slot, so the copy keeps every embed lazy.
+    let fill_doc = role.fill_of_page().map(|fill| {
+        let mut fill_doc = doc.clone();
+        fill.prepare_fill(&mut fill_doc, closes_page);
+        fill_doc.label_subscribe_prompts(Some(file_path));
+        fill_doc
+    });
 
     // Subscribe-form presence: read from the typed AST (descends into
     // shortcode bodies). Replaces the `has_inline_subscribe` flag the
@@ -1303,7 +1308,7 @@ pub fn process_markdown_file(
     // Extract analytics configuration from frontmatter
     let analytics = frontmatter.analytics;
 
-    let cover_opted_out = frontmatter.cover.as_deref().is_some_and(|c| c.trim() == "false");
+    let cover_opted_out = moss_core::frontmatter_typed::cover_opted_out(frontmatter.cover.as_deref());
     let cover = frontmatter.cover.as_deref().and_then(|c| moss_core::page::card::frontmatter_cover(c, &url_path));
 
     let card_cover = pictures.card_cover(frontmatter.cover.as_deref());
@@ -1313,6 +1318,7 @@ pub fn process_markdown_file(
     let draft = frontmatter.draft;
     let listed = frontmatter.listed;
     let description = frontmatter.description;
+    let opening = card_opening(description.as_deref(), frontmatter.byline.as_deref(), &markdown_content_raw, site.math);
     // Doc-level tag union — rules owned by `moss_core::terms::merge_tag_lists`
     // (frontmatter first, inline #tags appended case-insensitively; both
     // absent stays None so the folder cascade still fills). The pre-merge
@@ -1389,8 +1395,8 @@ pub fn process_markdown_file(
     // The plan is edited in order: sweep, title, then the pretty-URL depth, which
     // must see the title too. Non-index files are wrapped in a subdirectory
     // (article.md → article/index.html), so their relative paths need one extra "../".
-    let body_plan = {
-        let mut plan = super::body_plan::render_segmented(&doc, &pipeline_hooks);
+    let render_body = |doc: &moss_core::ast::Document, title_h1: Option<String>| {
+        let mut plan = super::body_plan::render_segmented(doc, &pipeline_hooks);
         // `Block::Other` raw HTML (e.g. `<div class="callout">`) is opaque to the
         // AST renderer and may still carry `moss-resolved:` / `wikilink:` /
         // `moss-newtab:` hrefs. Idempotent on already-decoded hrefs.
@@ -1403,6 +1409,8 @@ pub fn process_markdown_file(
         }
         plan
     };
+    let body_plan = render_body(&doc, title_h1);
+    let fill_html = fill_doc.map(|fill_doc| render_body(&fill_doc, None).to_html());
     // A diagram's note links are dependency edges like a prose link's.
     let outgoing_links: Vec<_> = outgoing_links.into_iter().chain(diagram_links.take()).collect();
 
@@ -1444,6 +1452,7 @@ pub fn process_markdown_file(
         title,
         content: markdown_content_raw,
         html_content,
+        fill_html,
         url_path,
         date,
         reading_time,
@@ -1454,6 +1463,7 @@ pub fn process_markdown_file(
         logo: frontmatter.logo,
         cover,
         card_cover,
+        opening,
         cover_opted_out,
         term_card: None,
         cover_type: frontmatter.cover_type,

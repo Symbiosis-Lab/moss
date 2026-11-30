@@ -10,27 +10,20 @@ pub use moss_core::page::card::{root_attrs, source_file_attr, ChildItemProps, Ro
 pub use moss_core::render::cards::row::ArticleListItemProps;
 pub(crate) use moss_core::render::cards::link_or_box;
 
-/// Set when `doc` is written in another language than the page listing it.
-pub(crate) fn row_lang(doc: &ParsedDocument, listing_tag: &str, ui: crate::i18n::Language) -> Option<RowLang> {
-    let tag = doc.lang_tag.as_deref().unwrap_or_else(|| doc.lang.as_bcp47_attr());
-    (!tag.eq_ignore_ascii_case(listing_tag)).then(|| RowLang {
-        tag: tag.to_string(),
-        name: crate::i18n::language_name(ui, tag),
-        listing_tag: listing_tag.to_string(),
-    })
-}
-
 /// The page's `subtitle:` frontmatter, trimmed; `None` when absent or blank.
 pub(crate) fn card_subtitle(doc: &ParsedDocument) -> Option<String> {
     moss_core::page::card::trimmed(doc.raw_frontmatter.get("subtitle").and_then(|v| v.as_str()))
 }
 
-/// The text a card shows when the author wrote no excerpt: the frontmatter
-/// `description:`, else the page's first `byline:` row. The folder listing's
-/// excerpt fallback and the incremental listing hash read it too, so a card's
-/// text is chosen here and nowhere else.
+/// The text every card of the page shows ([`moss_core::page::card::card_text`]).
+pub(crate) fn card_text(doc: &ParsedDocument) -> Option<String> {
+    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || doc.opening.clone())
+}
+
+/// The text the page's author wrote for it: `description:`, else the first
+/// `byline:` row. A hero drawn from the page shows this, never the opening.
 pub(crate) fn explicit_card_text(doc: &ParsedDocument) -> Option<String> {
-    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str))
+    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || None)
 }
 
 /// What a card reads from the build beyond the page's own facts: the path
@@ -52,6 +45,7 @@ impl moss_core::page::card::CardHost<ParsedDocument> for BuildCards<'_> {
     fn resolve_url(&self, path: &str) -> String { self.resolver.resolve_url(path) }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
     fn now(&self) -> &str { &self.now }
+    fn event_offset(&self, doc: &ParsedDocument, at: &str) -> Option<String> { doc.event.as_ref()?.offset_at(at) }
     fn term_card(&self, doc: &ParsedDocument) -> Option<moss_core::page::card::TermCardFacts> {
         doc.term_card.clone()
     }

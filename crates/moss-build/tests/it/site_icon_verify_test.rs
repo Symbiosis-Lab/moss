@@ -37,6 +37,23 @@ fn no_icon_or_an_ico_gives_no_site_icon() {
     assert_eq!(site_icon(&ico.root, SITE), None);
 }
 
+#[test]
+fn an_svg_icon_is_also_served_at_the_root_favicon_ico() {
+    let site = Site::with_config(CONFIG, &pages_with(&[("assets/favicon.svg", SVG)]));
+    let ico = std::fs::read(site.output("favicon.ico")).expect("/favicon.ico is written");
+    assert_eq!(ico[..4], [0, 0, 1, 0], "an ICO header");
+}
+
+#[test]
+fn an_authors_own_root_favicon_ico_is_served_as_written() {
+    const OWN: &str = "the author's own favicon.ico";
+    let site = Site::with_config(CONFIG, &pages_with(&[("assets/favicon.svg", SVG), ("favicon.ico", OWN)]));
+    let served = || std::fs::read(site.output("favicon.ico")).expect("/favicon.ico is served");
+    assert_eq!(served(), OWN.as_bytes());
+    site.rebuild();
+    assert_eq!(served(), OWN.as_bytes(), "after a rebuild");
+}
+
 fn record(url_path: &str, site_url: &str, verify: Verification) -> CopyRecord {
     let mut r = CopyRecord::due("aa11aa11", "bsky", "notes.md", url_path);
     r.site_url = Some(site_url.into());
@@ -126,3 +143,4 @@ fn a_record_added_after_the_build_reaches_a_page_the_rebuild_would_carry() {
     rebuild_after_editing_other(&site, "Welcome again.");
     assert!(head(&site.html("notes/index.html")).contains(&link()), "the record re-renders the page it names");
 }
+

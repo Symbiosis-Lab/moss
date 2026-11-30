@@ -582,7 +582,7 @@ mod tests {
         }
     }
 
-    /// `site/docs/reference/hooks.md`'s `<!-- auto:start:hooks -->` table is
+    /// `site/docs/reference/Plugin reference.md`'s `<!-- auto:start:hooks -->` table is
     /// meant to be regenerated from `plugin_hooks()` by
     /// `scripts/sync-reference.mjs`, but nothing runs that script in CI (it
     /// needs a built `moss` binary on PATH) — a hand-edit, or a
@@ -594,7 +594,7 @@ mod tests {
     #[test]
     fn hooks_doc_matches_plugin_hooks() {
         let doc_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../site/docs/reference/hooks.md");
+            .join("../../site/docs/reference/Plugin reference.md");
         let doc = std::fs::read_to_string(&doc_path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", doc_path.display()));
 
@@ -617,7 +617,7 @@ mod tests {
 
         assert_eq!(
             doc_names, code_names,
-            "site/docs/reference/hooks.md's hook table has drifted from plugin_hooks() — \
+            "site/docs/reference/Plugin reference.md's hook table has drifted from plugin_hooks() — \
              regenerate with `node scripts/sync-reference.mjs --write` (needs a built `moss` \
              on PATH) or hand-edit the table to match"
         );

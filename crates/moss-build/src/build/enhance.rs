@@ -18,7 +18,7 @@
 
 use crate::build::lifecycle::cas_heal::{Placement, StagedLinks};
 use crate::build::outcome::{io_stop, BuildStopped};
-use crate::build::components::nav::footer::strip_empty_footer;
+use moss_core::page::nav::footer::strip_empty_footer;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

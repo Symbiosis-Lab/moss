@@ -118,53 +118,44 @@ pub fn current_build_urls(current_article_map: &ArticleMap) -> HashSet<String> {
         .collect()
 }
 
-/// Merge new renames into an existing redirect map.
+/// Merge new renames into the stored rename history.
 ///
-/// - Starts with existing redirects
-/// - Adds new renames (new entries override existing ones for the same key)
-/// - Resolves chains: if A→B and B→C, collapses to A→C (iterates until stable)
-/// - Removes stale entries: if an old-path now exists in `current_build_urls`
-/// - Removes self-loops: if A→A after chain resolution
+/// Each rename stays its own edge, `old → new`, and is never collapsed here:
+/// a rename detected against the last publish replaces its edge on every
+/// build, so an address that only an unpublished build served must not end
+/// up as some other entry's target. Collapsing is [`resolve_chains`]' job.
+///
+/// - New entries override existing ones for the same key
+/// - An entry whose old address the current build serves again is dropped
+/// - An entry caught in a cycle is dropped
 pub fn merge_redirects(
     existing: &BTreeMap<String, String>,
     new_renames: &HashMap<String, String>,
     current_build_urls: &HashSet<String>,
 ) -> BTreeMap<String, String> {
-    // Start with existing, override with new
-    let mut merged: BTreeMap<String, String> = existing.clone();
-    for (k, v) in new_renames {
-        merged.insert(k.clone(), v.clone());
-    }
+    let mut history = existing.clone();
+    history.extend(new_renames.iter().map(|(k, v)| (k.clone(), v.clone())));
+    history.retain(|old_path, _| !current_build_urls.contains(old_path));
+    let resolved = resolve_chains(&history);
+    history.retain(|old_path, _| resolved.contains_key(old_path));
+    history
+}
 
-    // Chain resolution: for each entry, follow the chain to its final target.
-    // Uses cycle detection (visited set) to handle A→B→A gracefully.
-    let keys: Vec<String> = merged.keys().cloned().collect();
-    for key in &keys {
-        let mut target = match merged.get(key) {
-            Some(t) => t.clone(),
-            None => continue,
-        };
-        let mut visited = HashSet::new();
-        visited.insert(key.clone());
-        while let Some(next) = merged.get(&target) {
-            if visited.contains(&target) {
-                // Cycle detected — collapse to self-loop (will be removed below)
-                target = key.clone();
-                break;
+/// Each entry followed to its final target (A→B and B→C give A→C), so every
+/// stub forwards in one hop. An entry that loops back on itself has none.
+pub fn resolve_chains(history: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let follow = |key: &String| {
+        let mut target = history.get(key)?;
+        let mut visited = HashSet::from([key]);
+        while let Some(next) = history.get(target) {
+            if !visited.insert(target) {
+                return None;
             }
-            visited.insert(target.clone());
-            target = next.clone();
+            target = next;
         }
-        merged.insert(key.clone(), target);
-    }
-
-    // Remove stale: old-path now exists as a real page in the current build
-    merged.retain(|old_path, _| !current_build_urls.contains(old_path));
-
-    // Remove self-loops
-    merged.retain(|k, v| k != v);
-
-    merged
+        (target != key).then(|| (key.clone(), target.clone()))
+    };
+    history.keys().filter_map(follow).collect()
 }
 
 /// How every redirect stub begins, so [`is_redirect_stub`] can tell one from a page.
@@ -294,13 +285,13 @@ pub fn emit_redirect_table(
         let folders = folder_forwards(&new_renames, projection, &previous.files, &by_uid, &current_urls);
         new_renames.extend(folders);
     }
-    let mut merged = merge_redirects(existing.as_ref().unwrap_or(&BTreeMap::new()), &new_renames, &current_urls);
+    let mut history = merge_redirects(existing.as_ref().unwrap_or(&BTreeMap::new()), &new_renames, &current_urls);
     // QR codes are derived from the stubs on every build; drop the ones older builds saved.
-    merged.retain(|from, _| !from.starts_with("qr/"));
+    history.retain(|from, _| !from.starts_with("qr/"));
 
     match existing {
         Some(_) => {
-            if let Err(e) = save_redirects(paths, &merged, pending.input_evidence().as_ref()) {
+            if let Err(e) = save_redirects(paths, &history, pending.input_evidence().as_ref()) {
                 log::info!("Failed to save redirects.json: {}", e);
             }
         }
@@ -319,7 +310,7 @@ pub fn emit_redirect_table(
     if inputs.has_deployed_url {
         candidates.extend(table::FORMER_PATHS.iter().map(|(from, to)| trusted(from, to)));
     }
-    candidates.extend(merged.iter().map(|(from, to)| trusted(from, to)));
+    candidates.extend(resolve_chains(&history).iter().map(|(from, to)| trusted(from, to)));
     candidates.extend(inputs.term_stubs.iter().map(|(from, to)| trusted(from, to)));
     candidates.extend(
         inputs.declared.iter().map(|(from, to)| Candidate { from: from.clone(), to: to.clone(), declared: true }),
@@ -842,9 +833,26 @@ mod tests {
 
         let current_urls = HashSet::new();
 
-        let result = merge_redirects(&existing, &new_renames, &current_urls);
+        let history = merge_redirects(&existing, &new_renames, &current_urls);
+        assert_eq!(history.get("a/").unwrap(), "b/", "the history keeps each rename as its own edge");
+        let result = resolve_chains(&history);
         assert_eq!(result.get("a/").unwrap(), "c/");
         assert_eq!(result.get("b/").unwrap(), "c/");
+    }
+
+    /// Two builds between publishes, with the page renamed in each: the
+    /// second build's rename replaces the first's edge from the published
+    /// address, and an older entry through that address follows it to the
+    /// page's newest address, not the one only the first build served.
+    #[test]
+    fn an_unpublished_rename_does_not_strand_an_older_entry() {
+        let existing = BTreeMap::from([("old/".to_string(), "published/".to_string())]);
+        let none = HashSet::new();
+        let first = merge_redirects(&existing, &HashMap::from([("published/".to_string(), "draft/".to_string())]), &none);
+        let second = merge_redirects(&first, &HashMap::from([("published/".to_string(), "final/".to_string())]), &none);
+        let resolved = resolve_chains(&second);
+        assert_eq!(resolved.get("old/").map(String::as_str), Some("final/"));
+        assert_eq!(resolved.get("published/").map(String::as_str), Some("final/"));
     }
 
     #[test]
@@ -915,7 +923,7 @@ mod tests {
 
         let current_urls = HashSet::new();
 
-        let result = merge_redirects(&existing, &new_renames, &current_urls);
+        let result = resolve_chains(&merge_redirects(&existing, &new_renames, &current_urls));
         // All should point to the final destination
         assert_eq!(result.get("a/").unwrap(), "d/");
         assert_eq!(result.get("b/").unwrap(), "d/");

@@ -231,12 +231,29 @@ fn the_members_notice_speaks_the_site_language() {
     assert_public(&site);
 }
 
+/// Subscribing cannot open a paid page, so its notice offers no subscribe form.
+#[test]
+fn a_paid_page_says_who_it_is_for_and_offers_no_subscribe_form() {
+    let site = site::Site::new(&[
+        (".moss/config.toml", CONFIG),
+        ("index.md", "---\ntitle: Start\n---\nWelcome."),
+        ("ledger.md", &format!("---\ntitle: Ledger\nmembers: paid\n---\nPreview.\n<!--members-only-->\n{SECRET}\n")),
+        ("written.md", ":::subscribe {members=\"paid\"}\n:::\n"),
+    ]);
+    for page in ["ledger/index.html", "written/index.html"] {
+        let html = site.html(page);
+        assert!(html.contains("Paid members only."), "{page}");
+        assert!(!html.contains("moss-subscribe-form"), "{page} offers a form that opens nothing");
+    }
+    assert_public(&site);
+}
+
 /// Each members notice names its own field, so ids stay unique on a page
 /// that shows several: a stream listing, or a page writing the notice twice.
 #[test]
 fn members_notices_keep_unique_ids_where_a_page_shows_several() {
     let post = |title: &str| format!("---\ntitle: {title}\ndate: 2026-03-01\nmembers: subscribers\n---\nPreview of {title}.\n<!--members-only-->\n{SECRET}\n");
-    let twice = ":::subscribe {members=\"paid\"}\n:::\n\nBetween.\n\n:::subscribe {members=\"paid\"}\n:::\n";
+    let twice = ":::subscribe {members=\"subscribers\"}\n:::\n\nBetween.\n\n:::subscribe {members=\"subscribers\"}\n:::\n";
     let site = site::Site::new(&[
         (".moss/config.toml", CONFIG),
         ("index.md", "---\ntitle: Journal\n---\n![[posts/|style:stream]]\n"),

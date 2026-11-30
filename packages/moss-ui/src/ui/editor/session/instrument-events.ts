@@ -34,3 +34,20 @@ export interface HeroAlignRequest { line: number; align: HeroAlign }
 
 /** A line number that crossed a webview boundary, before it reaches a selector. */
 export const isLine = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0;
+
+/** editor → shell: the caret is on the line of a custom property in a stylesheet (`line: null`: it is not, or the editor is gone). */
+export const TOKEN_REACH = 'instrument:token-reach';
+/**
+ * Where the token is set: the property, the selector of its rule as written,
+ * and how many earlier style rules in the file declare it, which is how the
+ * preview finds the rule among the stylesheet's.
+ */
+export interface TokenLine { token: string; selector: string; ordinal: number }
+export type TokenAt = { path: string; line: null } | ({ path: string; line: number } & TokenLine);
+/**
+ * editor → shell: a widget is moving the token on this line; show `value` on
+ * the preview, or the page's own again for null. `written` marks the value the
+ * release wrote: the shell keeps it until a rebuilt page shows it.
+ */
+export const TOKEN_SCRUB = 'instrument:token-scrub';
+export type TokenScrubAt = { path: string; line: number; value: string | null; written?: true } & TokenLine;

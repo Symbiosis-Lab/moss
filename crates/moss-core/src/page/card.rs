@@ -41,7 +41,7 @@ pub fn detect_cover_type(url: &str, explicit: Option<&str>) -> CoverType {
 }
 
 /// The accent a folder's `color:` gives the pages under it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SectionAccent {
     /// The validated colour, as written (`#rgb` or `#rrggbb`).
     pub color: String,
@@ -72,12 +72,25 @@ pub struct RowLang {
     pub listing_tag: String,
 }
 
+impl RowLang {
+    /// Set when `page` is written in another language than the page listing it.
+    pub fn of(page: &(impl SitePage + ?Sized), listing_tag: &str, ui: Language) -> Option<Self> {
+        let tag = page.content_lang();
+        (!tag.eq_ignore_ascii_case(listing_tag)).then(|| Self {
+            tag: tag.to_string(),
+            name: crate::i18n::language_name(ui, tag),
+            listing_tag: listing_tag.to_string(),
+        })
+    }
+}
+
 /// A page's own facts a card reads, from its frontmatter.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct CardFacts {
     /// `date:` as posted, which a folder's card shows over an event's start.
     pub posted_date: Option<String>,
-    /// `description:`, else the first `byline:` row, trimmed.
+    /// [`card_text`]: `description:`, else the first `byline:` row, else the
+    /// body's opening.
     pub text: Option<String>,
     /// `cover:` as written.
     pub cover: Option<String>,
@@ -125,10 +138,10 @@ pub fn trimmed(s: Option<&str>) -> Option<String> {
     s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// The text a card shows when the author wrote no excerpt: `description:`,
-/// else the first `byline:` row.
-pub fn card_text(description: Option<&str>, first_byline: Option<&str>) -> Option<String> {
-    trimmed(description).or_else(|| trimmed(first_byline))
+/// The text every card shows: `description:`, else the first `byline:` row,
+/// else the opening of the page's body.
+pub fn card_text(description: Option<&str>, first_byline: Option<&str>, opening: impl FnOnce() -> Option<String>) -> Option<String> {
+    trimmed(description).or_else(|| trimmed(first_byline)).or_else(opening)
 }
 
 /// Where a card links instead of its page: a valid `external_url:`, or for a
@@ -140,12 +153,61 @@ pub fn outlet_href(external_url: Option<&str>, pageless: bool) -> Option<String>
 }
 
 /// The count and picture a term's pseudo-folder card shows.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TermCardFacts {
     pub count: usize,
     pub cover: Option<String>,
     /// The term kind's `count` wording for the card's language; `None` keeps the default.
     pub count_setting: Option<ChildrenCount>,
+}
+
+/// `color:` as the accent of a section. The home page of a folder may
+/// declare `color:`; every page in that folder, its home included, then
+/// carries the colour, and the nearest coloured ancestor wins. An ordinary
+/// page that declares `color:` carries it itself, over any colour the folder
+/// gives, and no other page does.
+///
+/// Each page's accent, by index, from its folder homes' `color:` and its own
+/// (`colors`, one per page); and the indexes of the pages whose `color:` is
+/// not a hex colour, which is ignored.
+pub fn section_accents<P: SitePage>(pages: &[P], colors: &[Option<&str>]) -> (Vec<Option<SectionAccent>>, Vec<usize>) {
+    // (folder prefix such as "work/" or "" for the root, accent), deepest last.
+    let mut folders: Vec<(&str, SectionAccent)> = Vec::new();
+    let mut own: Vec<(usize, SectionAccent)> = Vec::new();
+    let mut invalid = Vec::new();
+    for (index, (page, color)) in pages.iter().zip(colors).enumerate() {
+        let Some(raw) = color.map(str::trim).filter(|c| !c.is_empty()) else {
+            continue;
+        };
+        let prefix = page.url_path().strip_suffix("index.html").filter(|_| page.is_folder_index());
+        if page.is_folder_index() && prefix.is_none() {
+            continue;
+        }
+        let Some(accent) = crate::media::color::accent(raw, String::new()) else {
+            invalid.push(index);
+            continue;
+        };
+        let path = prefix.map_or_else(|| crate::resolve::output_url::to_pretty_url(page.url_path()), str::to_string);
+        let segment = path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+        let accent = SectionAccent { segment, ..accent };
+        match prefix {
+            Some(prefix) => folders.push((prefix, accent)),
+            None => own.push((index, accent)),
+        }
+    }
+    folders.sort_by_key(|(prefix, _)| prefix.len());
+    let mut accents: Vec<Option<SectionAccent>> = pages
+        .iter()
+        .map(|page| folders.iter().rev().find(|(prefix, _)| page.url_path().starts_with(prefix)).map(|(_, accent)| accent.clone()))
+        .collect();
+    // A page's own colour replaces only the colour: `data-section` keeps naming
+    // the coloured folder the page sits in, and the page's own name stands in
+    // only where no folder is coloured.
+    for (index, accent) in own {
+        let segment = accents[index].as_ref().map_or(accent.segment.clone(), |folder| folder.segment.clone());
+        accents[index] = Some(SectionAccent { segment, ..accent });
+    }
+    (accents, invalid)
 }
 
 /// What a card needs that is not the page's own: what the host resolves, and
@@ -158,6 +220,11 @@ pub trait CardHost<P> {
     fn typesetting(&self) -> Option<&str>;
     /// The minute events are compared with, `YYYY-MM-DDTHH:MM`.
     fn now(&self) -> &str;
+    /// The UTC offset (`-08:00`) of the page's event zone at the wall-clock
+    /// minute `at`; moss-core has no zone database to work it out.
+    fn event_offset(&self, _page: &P, _at: &str) -> Option<String> {
+        None
+    }
     /// The card of a term page, from the term's members.
     fn term_card(&self, page: &P) -> Option<TermCardFacts>;
     /// The picture the body gives a page with no `cover:`.
@@ -345,8 +412,7 @@ pub fn folder_latest_date<P: SitePage, D: Borrow<P>>(folder: &P, all: &[D]) -> O
 
 /// One card's props from the page it describes.
 ///
-/// `description` is the card text (`description:`, else the first byline
-/// row); a listing that falls back to the page's excerpt overrides it.
+/// `description` is the card text ([`card_text`]).
 /// `pictures` is the strip a listing asked for (`pictures:N`).
 pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D], host: &H, pictures: Option<usize>) -> ChildItemProps {
     let facts = page.card_facts();
@@ -424,7 +490,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
             }
             html
         }),
-        when: event.map(|e| EventWhen::of(e, now)),
+        when: event.map(|e| EventWhen::of(e, now).zoned(|at| host.event_offset(page, at))),
         credits: host.credits(page),
         tickets: event.and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now)).map(str::to_string),
         online: event.and(facts.online.clone()),

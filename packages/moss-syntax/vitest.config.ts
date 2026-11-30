@@ -10,6 +10,8 @@ const DOM_TESTS = [
   "src/cm6/__tests__/cm-shortcode-block.test.ts",
   "src/cm6/__tests__/cm-criticmarkup.test.ts",
   "src/cm6/__tests__/cm-link-clickable.test.ts",
+  "src/cm6/__tests__/cm-colour.test.ts",
+  "src/cm6/__tests__/cm-token-widget.test.ts",
 ];
 
 export default defineConfig({

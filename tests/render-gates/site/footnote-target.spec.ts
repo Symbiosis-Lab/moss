@@ -293,6 +293,32 @@ test.describe("margin sidenotes", () => {
     // `clientWidth` does not.
   });
 
+  test("a note in a paragraph that ends short of the column sits past the column, clear of the grid below it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/fine/");
+    const { note, grid, columnRight, paraRight } = await page.evaluate(() => {
+      const box = (el: Element | null) => {
+        if (!el) throw new Error("fixture /fine/ is missing a note, a grid or its paragraph");
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      };
+      const article = document.querySelector("main article")!;
+      const cs = getComputedStyle(article);
+      return {
+        note: box(document.querySelector(".moss-sidenote")),
+        grid: box(document.querySelector(".moss-grid")),
+        columnRight: article.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth),
+        paraRight: box(document.querySelector(".fine p")).right,
+      };
+    });
+    expect(paraRight, "the fixture's paragraph should end short of the column").toBeLessThan(columnRight - 50);
+    expect(note.left).toBeGreaterThanOrEqual(columnRight);
+    const overlaps = note.left < grid.right && note.right > grid.left && note.top < grid.bottom && note.bottom > grid.top;
+    expect(overlaps, `note ${JSON.stringify(note)} over grid ${JSON.stringify(grid)}`).toBe(false);
+  });
+
   test("notes cited a few words apart stack instead of overlapping", async ({
     page,
   }) => {

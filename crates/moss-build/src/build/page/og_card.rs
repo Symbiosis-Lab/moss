@@ -304,7 +304,7 @@ pub fn render_card(
     if let Some((picture, rect)) = layout::theme_strip(inputs) {
         draw_plate(&mut pixmap, &picture.image, rect)?;
     }
-    if let Some((logo, rect)) = layout::theme_logo(inputs, inputs.plate.is_some()) {
+    if let Some((logo, rect)) = layout::theme_logo(inputs) {
         draw_plate(&mut pixmap, &logo.image, rect)?;
     }
     let bytes = pixmap.encode_png().map_err(|e| CardError::Encode(e.to_string()))?;
@@ -387,6 +387,11 @@ fn content_hash(inputs: &CardInputs, script: Option<CardScript>) -> String {
     // on a horizontal site is re-rendered for a layout it does not use.
     if inputs.vertical {
         h.update(b"\0vertical");
+    }
+    // A centred card is a new layout under the same version, so it takes its
+    // own token rather than a version bump that would re-render every card.
+    if layout::centred(inputs) {
+        h.update(b"\0centred");
     }
     // The key holds the picture's content digest, not its mtime: mtime
     // changes whenever a folder is copied or synced, which renamed the card
@@ -726,18 +731,40 @@ mod tests {
         n
     }
 
-    /// The horizontal layout is untouched by the vertical one: same SVG shape
-    /// and, because the vertical token is appended only when set, the same
-    /// cache key — so no card on a horizontal site is re-rendered.
+    /// The horizontal layout is untouched by the vertical one, and each has
+    /// its own cache key.
     #[test]
     fn horizontal_cards_keep_their_layout_and_cache_key() {
-        assert_eq!(hash_of(&sample_inputs()), "098b107c06c928de");
         let svg = build_svg(&sample_inputs(), None);
         assert!(!svg.contains("writing-mode"), "{svg}");
-        assert!(svg.contains(r#"<text x="80" y="280""#), "{svg}");
+        assert!(svg.contains(r#"<text x="600" y="280" text-anchor="middle""#), "{svg}");
+        assert_eq!(hash_of(&sample_inputs()), "50ca2822bd430a3e");
+        let plate = plate_inputs(std::path::Path::new("unused"), 800, 600, false);
+        assert_eq!(hash_of(&plate), "5a1ae909d84d4a79", "a plate card keeps the key it had");
         let mut v = sample_inputs();
         v.vertical = true;
         assert_ne!(hash_of(&v), hash_of(&sample_inputs()));
+    }
+
+    /// A card with only words on it keeps them in the centre square WeChat
+    /// crops its thumbnail to (x 285..915): the title's middle and the site
+    /// name, with nothing left of the square but the spine.
+    #[test]
+    fn a_text_card_keeps_its_words_in_the_centre_square() {
+        // 25 CJK characters and 50 letters: what two full-width 72px lines
+        // held, now three 56px lines inside the square, whole.
+        let mut cjk = sample_inputs();
+        cjk.title = "线性注意力背后的视角转换与量子力学的启示和未来之路";
+        let mut latin = sample_inputs();
+        latin.title = "The Long History of Automating the Things We Loved";
+        for inputs in [sample_inputs(), cjk, latin] {
+            assert!(!build_svg(&inputs, None).contains('\u{2026}'), "ellipsized: {}", inputs.title);
+            let pixmap = rasterize(&build_svg(&inputs, None), 1200, 630, None, None).expect("render");
+            assert!(ink(&pixmap, 285, 915, 200, 300) > 2000, "no title in the square: {}", inputs.title);
+            assert!(ink(&pixmap, 285, 915, 505, 550) > 300, "no site name in the square: {}", inputs.title);
+            assert_eq!(ink(&pixmap, 20, 285, 20, 630), 0, "ink left of the square: {}", inputs.title);
+            assert_eq!(ink(&pixmap, 915, 1200, 20, 630), 0, "ink right of the square: {}", inputs.title);
+        }
     }
 
     /// A vertical page's title card is ONE centred block — the title column
@@ -1093,14 +1120,14 @@ mod tests {
         let mut inputs = sample_inputs();
         inputs.title = &long_title;
 
-        // Width-aware layout: an unbroken 200-char run fills two lines and
-        // ellipsizes. ASCII estimates at 0.5em → ≤ 2 × 28 chars survive.
+        // Width-aware layout: an unbroken 200-char run fills three lines and
+        // ellipsizes. ASCII estimates at 0.5em → ≤ 3 × 19 chars survive.
         let svg = build_svg(&inputs, None);
         assert!(svg.contains('\u{2026}'), "expected ellipsis in truncated SVG");
         let z_run = svg.chars().filter(|c| *c == 'Z').count();
         assert!(
-            z_run <= 58 && z_run >= 40,
-            "expected ~2 lines of Z (40..=58), got {}",
+            (45..=58).contains(&z_run),
+            "expected ~3 lines of Z (45..=58), got {}",
             z_run
         );
 
@@ -1113,25 +1140,24 @@ mod tests {
 
     #[test]
     fn cjk_title_wraps_to_a_second_line_by_width() {
-        // 20 full-width chars ≈ 20em — over one 14.4em line, under two.
-        // The old 40-CHAR cap would have crammed all 20 onto one overflowing
-        // line; width-aware layout must split without an ellipsis.
+        // 12 full-width chars ≈ 12em — over one 9.8em line, under two;
+        // width-aware layout must split without an ellipsis.
         let mut inputs = sample_inputs();
-        inputs.title = "线性注意力背后的视角转换与量子力学的启示";
+        inputs.title = "线性注意力背后的视角转换";
         let svg = build_svg(&inputs, None);
-        let title_tspans = svg.matches(r#"<tspan x="80""#).count();
+        let title_tspans = svg.matches(r#"<tspan x="600""#).count();
         assert_eq!(title_tspans, 2, "expected 2 title lines: {}", svg);
-        assert!(!svg.contains('\u{2026}'), "20 CJK chars fit 2 lines, no ellipsis");
+        assert!(!svg.contains('\u{2026}'), "12 CJK chars fit 2 lines, no ellipsis");
     }
 
     #[test]
-    fn overlong_cjk_title_ellipsizes_on_the_second_line() {
-        // 34 full-width chars ≈ 34em — beyond two 14.4em lines.
+    fn overlong_cjk_title_ellipsizes_on_the_third_line() {
+        // 34 full-width chars ≈ 34em — beyond three 9.8em lines.
         let mut inputs = sample_inputs();
         inputs.title = "这是一个特别特别特别特别特别特别特别特别特别特别特别特别特别特别特别长的标题";
         let svg = build_svg(&inputs, None);
-        let title_tspans = svg.matches(r#"<tspan x="80""#).count();
-        assert_eq!(title_tspans, 2, "title never exceeds 2 lines");
+        let title_tspans = svg.matches(r#"<tspan x="600""#).count();
+        assert_eq!(title_tspans, 3, "title never exceeds 3 lines");
         assert!(svg.contains('\u{2026}'), "overlong CJK title must ellipsize");
     }
 
@@ -1139,18 +1165,18 @@ mod tests {
     fn latin_title_prefers_space_breaks() {
         // A long Latin title should break at a word gap, not mid-word.
         let mut inputs = sample_inputs();
-        inputs.title = "The Long History of Automating the Things We Love Doing Every Day";
+        inputs.title = "History of Automating";
         let svg = build_svg(&inputs, None);
         // No line may end or begin mid-word: check no tspan content ends
         // with a letter directly followed by a tspan starting mid-word is
         // hard to assert generically — pin the concrete split instead:
-        // 66 chars ≈ 33em → 2 lines; the break must land on a space.
-        let title_tspans = svg.matches(r#"<tspan x="80""#).count();
+        // 21 chars ≈ 10.5em → 2 lines; the break must land on a space.
+        let title_tspans = svg.matches(r#"<tspan x="600""#).count();
         assert_eq!(title_tspans, 2);
         // Extract tspan contents
         let mut contents: Vec<&str> = Vec::new();
         let mut rest = svg.as_str();
-        while let Some(start) = rest.find(r#"<tspan x="80""#) {
+        while let Some(start) = rest.find(r#"<tspan x="600""#) {
             let after = &rest[start..];
             let open = after.find('>').unwrap();
             let close = after.find("</tspan>").unwrap();
@@ -1163,7 +1189,7 @@ mod tests {
         // Words survive intact: every whitespace-split token of the original
         // that appears must appear whole in one of the lines.
         let joined = contents.join(" ");
-        for word in ["History", "Automating", "Things"] {
+        for word in ["History", "Automating"] {
             assert!(joined.contains(word), "word {} broken across lines: {:?}", word, contents);
         }
     }

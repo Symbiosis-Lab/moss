@@ -321,8 +321,9 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
             // Compute source_line from the first event's byte offset, if
             // we collected offsets and a lookup is in scope.
             let source_line = line_ctx.line_at_event(event_start_idx);
+            let source_end_line = line_ctx.last_line_of_events(event_start_idx..event_start_idx + advance.max(1));
             blocks.push(b);
-            block_meta.push(BlockMeta { source_line });
+            block_meta.push(BlockMeta { source_line, source_end_line });
         }
         i += advance.max(1);
     }
@@ -641,6 +642,17 @@ impl<'a> LineCtx<'a> {
     fn line_at_event(&self, event_index: usize) -> Option<usize> {
         let range = self.offsets.get(event_index)?;
         Some(self.lookup?.line_at(range.start))
+    }
+
+    /// The line the last non-blank byte of these events sits on: a block's
+    /// own last line, its closing fence included. A list's range runs on
+    /// through the blank line after it, which is not the list's.
+    fn last_line_of_events(&self, events: std::ops::Range<usize>) -> Option<usize> {
+        let lookup = self.lookup?;
+        let events = events.start..events.end.min(self.offsets.len());
+        let end = self.offsets.get(events)?.iter().map(|r| r.end).max()?;
+        let written = self.source.get(..end)?.trim_end().len();
+        Some(lookup.line_at(written.saturating_sub(1)))
     }
 
     /// The first image's bracket text as written in the source, so an escape
@@ -2236,6 +2248,18 @@ pub fn clear_heading_ids(doc: &mut Document) {
     }
 }
 
+/// Move every heading one level down when any is at level 1, so a document
+/// drawn inside another page adds no second top-level heading to it and keeps
+/// its own outline. Level 6 stays at 6.
+pub(crate) fn demote_level_one_headings(doc: &mut Document) {
+    let mut slots = heading_id_slots(&mut doc.blocks);
+    if slots.iter().any(|slot| *slot.level == 1) {
+        for slot in &mut slots {
+            *slot.level = (*slot.level + 1).min(6);
+        }
+    }
+}
+
 /// Every heading's id slot, in the order the headings appear on the rendered
 /// page: the body first, then each hoisted endnote in endnote order.
 fn heading_id_slots(blocks: &mut [Block]) -> Vec<HeadingSlot<'_>> {
@@ -2262,6 +2286,7 @@ fn heading_id_slots(blocks: &mut [Block]) -> Vec<HeadingSlot<'_>> {
 
 /// A heading's id and the id it had before punctuation was dropped from ids.
 struct HeadingSlot<'a> {
+    level: &'a mut u8,
     id: &'a mut Option<String>,
     legacy_id: &'a mut Option<String>,
     numbered_from: &'a mut Option<HeadingNumber>,
@@ -2344,7 +2369,7 @@ fn collect_heading_id_slots<'a>(
 ) {
     for block in blocks.iter_mut() {
         match block {
-            Block::Heading { id, legacy_id, numbered_from, .. } => sink.push(HeadingSlot { id, legacy_id, numbered_from }),
+            Block::Heading { level, id, legacy_id, numbered_from, .. } => sink.push(HeadingSlot { level, id, legacy_id, numbered_from }),
             Block::FootnoteDefinition { label, children } => {
                 let label = label.clone();
                 // A definition is bucketed as an endnote only when the

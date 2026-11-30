@@ -1,5 +1,6 @@
 //! The agent guide teaches theme selectors that find content by the markup
-//! moss writes for it ("Style by what the content is" in `authoring.md`).
+//! moss writes for it ("Style by what the content is" in `authoring.md`, the
+//! worked example in "Pages stay plain" in `SKILL.md`).
 //! This builds a site holding each shape the guide names and runs every taught
 //! selector on every page, so a change to that markup fails here instead of
 //! leaving the guide wrong.
@@ -10,11 +11,13 @@ use scraper::{Html, Selector};
 use site::Site;
 
 const GUIDE: &str = include_str!("../../src/assets/skills/moss/references/authoring.md");
+const SKILL: &str = include_str!("../../src/assets/skills/moss/SKILL.md");
 
 const HOME: &str = "index.html";
 const SHAPES: &str = "shapes/index.html";
 const PEOPLE: &str = "people/index.html";
-const PAGES: [&str; 3] = [HOME, SHAPES, PEOPLE];
+const SHOW: &str = "show/index.html";
+const PAGES: [&str; 4] = [HOME, SHAPES, PEOPLE, SHOW];
 
 struct Pin {
     /// The selector this one is read inside, where the guide names a part of a block.
@@ -79,6 +82,12 @@ const PINS: &[Pin] = &[
         &["/alex.png"],
     ),
     described(".moss-grid-card:has(> p:first-child > picture:only-child):has(> h3:nth-child(2))", &[PEOPLE], &["/sam.png"]),
+    // A cell that opens with a picture and has words after it, however they are
+    // written; the captioned picture is a `figure` and stays out.
+    pin(".moss-grid-card:has(> p:first-child > picture):has(> :nth-child(2))", &[PEOPLE], &["/alex.png", "/sam.png", "/kim.png"]),
+    // A band across the window; the grid with the same width word stays out.
+    pin(r#"article.container > div[data-width="screen"]:not([class])"#, &[SHAPES], &["A statement across the window"]),
+    pin(".moss-hero-content h1 + p", &[SHOW], &["12 October, Example Hall"]),
 ];
 
 /// 1x1 PNG.
@@ -144,6 +153,27 @@ The gallery seats thirty.
 [See the rooms](/work/lantern/)
 
 [Write to us](/work/orchard/)
+
+::: {screen}
+A statement across the window.
+:::
+
+:::grid 2 {screen}
+The north door.
++++
+The south door.
+:::
+";
+
+const SHOW_MD: &str = "---
+title: Example Show
+---
+
+:::hero {image=hall.png}
+# Example Show
+
+12 October, Example Hall
+:::
 ";
 
 const PEOPLE_MD: &str = "---
@@ -225,6 +255,7 @@ fn built_pages() -> Vec<(&'static str, Html)> {
         ("index.md", HOME_MD),
         ("shapes.md", SHAPES_MD),
         ("people.md", PEOPLE_MD),
+        ("show.md", SHOW_MD),
         ("footer.md", FOOTER_MD),
         ("work/index.md", "---\ntitle: Work\n---\n"),
         ("work/harbour.md", &work("Harbour", "one.png")),
@@ -264,7 +295,10 @@ fn the_guide_prints_each_pinned_selector() {
         .iter()
         .filter(|pin| pin.printed)
         .flat_map(|pin| [pin.within, pin.selector])
-        .filter(|selector| !selector.is_empty() && !GUIDE.contains(&format!("`{selector}`")))
+        .filter(|selector| {
+            let printed = |doc: &str| doc.contains(&format!("`{selector}`")) || doc.contains(&format!("`{selector} {{")) || doc.contains(&format!("\n{selector} {{"));
+            !selector.is_empty() && !printed(GUIDE) && !printed(SKILL)
+        })
         .collect();
-    assert!(missing.is_empty(), "pinned here and not printed in authoring.md: {missing:?}");
+    assert!(missing.is_empty(), "pinned here and printed in neither authoring.md nor SKILL.md: {missing:?}");
 }

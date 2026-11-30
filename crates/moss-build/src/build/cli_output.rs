@@ -86,7 +86,10 @@ pub fn eprint_status_line(args: std::fmt::Arguments<'_>) {
             if !first_time {
                 return;
             }
-            with_problem_count(|n| n[0].fetch_add(1, Ordering::Relaxed));
+            count_problem();
+        }
+        if quiet_now() || !LOGGING_RECORDED.with(std::cell::Cell::get) {
+            in_build(|b| b.lines.push(line.clone()));
         }
         with_printed(|p| {
             p.total += 1;
@@ -125,22 +128,19 @@ impl Problem {
     pub(crate) fn report(&self) {
         match self {
             Problem::Printed(line) => cli_warn!("{line}"),
-            Problem::Logged { target, text } => {
-                note_cli_problem();
-                log::warn!(target: target.as_str(), "{text}");
-            }
+            Problem::Logged { target, text } => record_logged_problem(target, text, || log::warn!(target: target.as_str(), "{text}")),
         }
     }
 }
 
-/// Whether this thread is inside [`recorded_problems`].
-pub(crate) fn recording_problems() -> bool {
-    RECORDING.with(|r| r.borrow().is_some())
-}
-
-/// [`log_warn_problem!`] inside [`recorded_problems`]: record the problem, then
-/// `log` it.
+/// [`log_warn_problem!`]: count the problem with the line the CLI logger prints
+/// for it, so a host's own logger taking the record loses nothing, then `log` it.
 pub(crate) fn record_logged_problem(target: &str, text: &str, log: impl FnOnce()) {
+    note_cli_problem();
+    // Under `quiet` the line is kept when it is printed, if it is new.
+    if !quiet_now() {
+        in_build(|b| b.lines.push(format!("[WARN] {}: {text}", target.trim_end_matches("#counted"))));
+    }
     RECORDING.with(|r| r.borrow_mut().as_mut().map(|(_, problems)| problems.push(Problem::Logged { target: target.to_owned(), text: text.to_owned() })));
     LOGGING_RECORDED.with(|l| l.set(true));
     log();
@@ -310,7 +310,34 @@ pub fn note_cli_problem() {
     if quiet_now() {
         return;
     }
+    count_problem();
+}
+
+/// Count one problem for the process, and for the build it was reported in;
+/// one reported outside any build's scope is counted as unattributed instead.
+fn count_problem() {
     with_problem_count(|n| n[0].fetch_add(1, Ordering::Relaxed));
+    // Not in unit tests: their parallel tests' unscoped problems are never their own.
+    if in_build(|b| b.counted += 1).is_none() && !cfg!(test) {
+        UNATTRIBUTED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// One build's problems: how many it counted, and the line of each it printed.
+#[derive(Debug, Default)]
+pub(crate) struct BuildProblems {
+    counted: usize,
+    lines: Vec<String>,
+}
+
+/// Problems counted where no build's scope reached (a worker thread no build
+/// handed its scope to). Any build running meanwhile may have reported them.
+static UNATTRIBUTED: AtomicUsize = AtomicUsize::new(0);
+
+fn in_build<R>(f: impl FnOnce(&mut BuildProblems) -> R) -> Option<R> {
+    let collector = crate::build::phase::current_collector()?;
+    let mut telemetry = collector.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(f(&mut telemetry.problems))
 }
 
 /// The problem lines this process has printed: how many, how many when the
@@ -342,27 +369,28 @@ fn with_printed<R>(f: impl FnOnce(&mut Printed) -> R) -> R {
     PRINTED.with(|p| f(&mut p.borrow_mut()))
 }
 
-/// Where the problem count and the printed problem lines stood when a build
-/// began.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct ProblemMark {
-    counted: usize,
-    printed: usize,
-}
+/// The build a seal belongs to, and where its problems and the unattributed
+/// count stood when it began; empty outside any build's scope. It holds the
+/// build itself because the seal may run after the build's scope has ended.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ProblemMark(Option<(crate::build::phase::PhaseCollector, usize, usize, usize)>);
 
 pub(crate) fn problem_mark() -> ProblemMark {
-    ProblemMark { counted: with_problem_count(|n| n[0].load(Ordering::Relaxed)), printed: with_printed(|p| p.total) }
+    let collector = crate::build::phase::current_collector();
+    ProblemMark(collector.and_then(|c| {
+        let (counted, printed) = in_build(|b| (b.counted, b.lines.len()))?;
+        Some((c, counted, printed, UNATTRIBUTED.load(Ordering::Relaxed)))
+    }))
 }
 
-/// The problem lines printed since `mark`; `None` when a problem counted
-/// since cannot be printed again, because its line went to a host's own
-/// logger or fell out of the kept window.
-pub(crate) fn problems_since(mark: ProblemMark) -> Option<Vec<String>> {
-    let counted = with_problem_count(|n| n[0].load(Ordering::Relaxed)) - mark.counted;
-    with_printed(|p| {
-        let printed = p.total - mark.printed;
-        (printed == counted && printed <= p.lines.len()).then(|| p.lines.iter().skip(p.lines.len() - printed).cloned().collect())
-    })
+/// The problem lines the marked build printed since its mark; `None` when they
+/// may not be all of its problems: a problem went unattributed meanwhile, or
+/// there is no build to read.
+pub(crate) fn problems_since(mark: &ProblemMark) -> Option<Vec<String>> {
+    let (collector, counted, printed, unattributed) = mark.0.as_ref()?;
+    let b = &collector.lock().unwrap_or_else(std::sync::PoisonError::into_inner).problems;
+    let clean = b.counted - counted == b.lines.len() - printed && UNATTRIBUTED.load(Ordering::Relaxed) == *unattributed;
+    clean.then(|| b.lines[*printed..].to_vec())
 }
 
 /// The problems counted since the last take, which moves the mark: each build
@@ -415,13 +443,8 @@ macro_rules! log_warn_problem {
         $crate::build::cli_output::log_warn_problem!(@ concat!($target, "#counted"), $($arg)*)
     };
     (@ $target:expr, $($arg:tt)*) => {{
-        $crate::build::cli_output::note_cli_problem();
-        if $crate::build::cli_output::recording_problems() {
-            let text = format!($($arg)*);
-            $crate::build::cli_output::record_logged_problem($target, &text, || log::warn!(target: $target, "{text}"));
-        } else {
-            log::warn!(target: $target, $($arg)*);
-        }
+        let text = format!($($arg)*);
+        $crate::build::cli_output::record_logged_problem($target, &text, || log::warn!(target: $target, "{text}"));
     }};
     ($($arg:tt)*) => {
         $crate::build::cli_output::log_warn_problem!(@ concat!(module_path!(), "#counted"), $($arg)*)

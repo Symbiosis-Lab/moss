@@ -105,6 +105,26 @@ describe("site search runtime", () => {
     expect(document.documentElement.style.overflow).toBe("hidden");
   });
 
+  test("a link to `#search` opens the panel and takes focus back on close", () => {
+    document.querySelector("article")!.insertAdjacentHTML("beforeend", `<a href="#search">Search</a>`);
+    const link = document.querySelector<HTMLAnchorElement>('a[href="#search"]')!;
+    link.click();
+    expect(overlay()!.hidden).toBe(false);
+    expect(location.hash).not.toBe("#search");
+
+    overlay()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.activeElement).toBe(link);
+  });
+
+  test("a link to `#search` is left to scroll where the page has its own `#search`", () => {
+    document.querySelector("article")!.insertAdjacentHTML(
+      "beforeend",
+      `<h2 id="search">Search</h2><a href="#search">Search</a>`,
+    );
+    document.querySelector<HTMLAnchorElement>('a[href="#search"]')!.click();
+    expect(overlay()).toBeNull();
+  });
+
   test("`/` opens the panel, but not while focus is in a text field", () => {
     const pageInput = document.querySelector<HTMLInputElement>("#page-input")!;
     pageInput.focus();

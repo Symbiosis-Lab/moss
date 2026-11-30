@@ -65,6 +65,7 @@ pub struct CustomProp {
 /// a hook nothing declares is a hook no agent can find.
 pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp { name: "--moss-subscribe-status-size", owner: "moss-subscribe-form", default: "0.95rem", description: "Font size of a subscribe form's status message; the success circle takes the same size, and a line height as tall as the message's, so the two read as one line. Set it on the form, together with the form's line height." },
+    CustomProp { name: "--moss-embed-height", owner: "moss-embed", default: "unset (16:9 box; 60vh for a local page in its full-screen wrapper)", description: "The height an embed's `|WxH` size asks for (`|100%x600`, `|100%x100vh`), written by moss on the iframe's `style`, and read by moss's iframe rules in place of their default height." },
     CustomProp { name: "--moss-field-edge", owner: "moss-input", default: "var(--moss-border-strong)", description: "Colour of an underline text field's edge. moss sets it to --moss-focus-ring while the field has focus; a stylesheet that draws its own underline reads it with var(--moss-field-edge, <resting colour>) to join in the focus treatment." },
     CustomProp { name: "--moss-country-land", owner: "moss-country-map", default: "#e3dfd6 (dark: #22262a)", description: "Fill of land with no value, and of disputed land, on a country map." },
     CustomProp { name: "--moss-country-fill-low", owner: "moss-country-map", default: "#b85c22 (dark: #a2602f)", description: "Colour of the lowest level of a country map; level i of n is mixed between this and --moss-country-fill-high in OKLCH. The defaults run light to dark on the light theme and dark to light on the dark one, each step 3:1 against the land colour; keep that if you change either end." },
@@ -868,20 +869,20 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
     ScopeAttr {
         selector: "body",
         name: "data-page",
-        values: &["home"],
-        description: "Present as `home` on the front page of EVERY language the site publishes, not just the site-default locale's — a multilingual site's `zh-hans/` front page carries this exactly like the default-locale one at the root. Scope front-page-only rules to `body[data-page=\"home\"]` rather than to something merely unique to your homepage today — a hero that fills the screen, a suppressed footer, a different nav treatment.",
+        values: &["home", "404"],
+        description: "Present as `home` on the front page of EVERY language the site publishes, not just the site-default locale's — a multilingual site's `zh-hans/` front page carries this exactly like the default-locale one at the root. Scope front-page-only rules to `body[data-page=\"home\"]` rather than to something merely unique to your homepage today — a hero that fills the screen, a suppressed footer, a different nav treatment. Present as `404` on the not-found page written from `404.md`, at both `/404/` and `/404.html`: scope its look to `body[data-page=\"404\"]`, not to its address.",
     },
     ScopeAttr {
         selector: "body",
         name: "data-path",
         values: &[],
-        description: "The page's published address, with a leading and trailing slash, exactly as the sitemap and links spell it: `/` on the front page, `/contact/` for a page at that address, `/zh-hans/about/` for a language edition. It is the address as moss writes it, so a folder named `Film & Sound` is `/film-and-sound/`, and characters outside ASCII appear as written, not percent-encoded. Scope one page with `body[data-path=\"/contact/\"]` and a whole section with `body[data-path^=\"/work/\"]`. A selector on an address breaks when the page is renamed, because the address changes with it.",
+        description: "The page's published address, with a leading and trailing slash, exactly as the sitemap and links spell it: `/` on the front page, `/contact/` for a page at that address, `/zh-hans/about/` for a language edition. It is the address as moss writes it, so a folder named `Film & Sound` is `/film-and-sound/`, and characters outside ASCII appear as written, not percent-encoded. It is for a script that needs to know where it runs, not for layout: a theme rule keyed on an address picks a layout the page's writer cannot see, and it breaks when the page is renamed. Write the choice in the page (a shortcode option, `content_width`) and style the structure moss emits.",
     },
     ScopeAttr {
         selector: "body",
         name: "data-section",
         values: &[],
-        description: "The url path segment of the folder whose home page sets `color:` for this page: `work` for every page under `/work/`, the nearest coloured folder when they nest. An ordinary page's own `color:` does not change it; only on a page outside any coloured folder is it the page's own name. Absent on pages with no colour at all, and on a site-wide colour set by the front page. Scope a section with `body[data-section=\"work\"]` and tint it with `var(--moss-section-color)`, instead of `body[data-path^=\"/work/\"]`, which breaks when the folder is renamed.",
+        description: "The url path segment of the folder whose home page sets `color:` for this page: `work` for every page under `/work/`, the nearest coloured folder when they nest. An ordinary page's own `color:` does not change it; only on a page outside any coloured folder is it the page's own name. Absent on pages with no colour at all, and on a site-wide colour set by the front page. Style every coloured section at once with a valueless `body[data-section]` and the section tokens, `var(--moss-section-color)` and `var(--moss-section-text)`, never by a folder's name: `body[data-section=\"work\"]`, like `body[data-path^=\"/work/\"]`, breaks when the folder is renamed, and `moss doctor --surface` reports both.",
     },
     ScopeAttr {
         selector: "blockquote",
@@ -911,7 +912,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "article > [data-width]",
         name: "data-width",
         values: &["body", "wide", "page", "screen"],
-        description: "Set by block shortcodes, and by a fenced div that carries a width word (`:::{.band screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe.",
+        description: "Set by block shortcodes, and by a fenced div that carries a width word (`::: {screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe.",
     },
     ScopeAttr {
         selector: "body > header",
@@ -935,7 +936,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "main :is(div, h1, h2, h3, h4, h5, h6)",
         name: "data-contents-end",
         values: &[],
-        description: "Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {.band screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker.",
+        description: "Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker.",
     },
     ScopeAttr {
         selector: "main :is(h1, h2, h3, h4, h5, h6)",

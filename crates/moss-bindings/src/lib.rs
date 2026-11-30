@@ -38,7 +38,14 @@ impl Site {
     pub fn set_texts(&mut self, texts_json: &str, root_name: &str) -> Result<(), String> {
         self.texts = serde_json::from_str(texts_json).map_err(|e| e.to_string())?;
         self.pages = page::site_page::site_pages(&self.texts, &self.bundle, root_name);
+        self.inputs.root_name = Some(root_name).filter(|n| !n.is_empty()).map(str::to_string);
         Ok(())
+    }
+
+    /// The host's clock, `YYYY-MM-DDTHH:MM`, which a listing reads to tell an
+    /// event that has ended from one to come. Set it before each `preview`.
+    pub fn set_now(&mut self, minute: &str) {
+        self.inputs.now = minute.to_string();
     }
 
     /// The effective schema used by this site's checks.
@@ -84,7 +91,8 @@ impl Site {
             page.body_html.push_str(&nav);
         }
         let masthead = self.pages.masthead(path).unwrap_or_default();
-        let html = page::preview_document(&page, &masthead, &self.inputs.lang, base_href);
+        let footer = self.pages.footer(path, &self.texts, &self.inputs).unwrap_or_default();
+        let html = page::preview_document(&page, &masthead, &footer, &self.inputs.lang, base_href);
         serde_json::to_string(&page::PagePreview {
             revision: page::content_hash(text.as_bytes()),
             html,
@@ -182,6 +190,11 @@ pub fn free_name(dir: &str, name: &str, taken_json: &str) -> Result<String, Stri
     let taken: std::collections::HashSet<std::path::PathBuf> = decode(taken_json)?;
     Ok(moss_core::source_edit::free_name(std::path::Path::new(dir), name.as_ref(), |p| taken.contains(p))
         .to_string_lossy().into_owned())
+}
+
+/// The escaped markdown destination of `target` written from the page `from`, the path the editor writes for a dropped file.
+pub fn relative_destination(from: &str, target: &str) -> String {
+    moss_core::link_completions::relative_destination(from, target)
 }
 
 /// Lowercase extensions, without dots, supported by image embeds.

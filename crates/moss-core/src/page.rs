@@ -78,6 +78,9 @@ pub struct SiteBundle {
     /// `[site].math`; unset means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub math: Option<bool>,
+    /// `[site].series_position`; unset means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_position: Option<bool>,
     /// `[build].passthrough`, in order.
     #[serde(default)]
     pub passthrough: Vec<String>,
@@ -105,7 +108,7 @@ impl SiteBundle {
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))
         }));
-        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms }
+        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, root_name: None, now: String::new() }
     }
 }
 
@@ -123,6 +126,11 @@ pub struct SiteInputs {
     pub blocks: block_names::BlockNames,
     /// The site's term kinds.
     pub terms: Vec<crate::terms::kinds::TermKind>,
+    /// The site folder's name, for its home page's title.
+    pub root_name: Option<String>,
+    /// The host's clock as `YYYY-MM-DDTHH:MM`, which decides whether an event
+    /// has ended; empty reads every event as not yet ended.
+    pub now: String,
 }
 
 /// Check frontmatter, moss syntax and page links. Lines count from the file's start.
@@ -316,6 +324,16 @@ pub struct RenderedPage {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl RenderedPage {
+    /// The body with the article title the build draws above it, if any.
+    pub fn article_html(&self) -> String {
+        match self.title_outcome {
+            TitleOutcome::None => self.body_html.clone(),
+            outcome => heading::inject_article_title_h1(&self.body_html, &self.title, false, outcome == TitleOutcome::Hidden),
+        }
+    }
+}
+
 /// Site-relative note paths needed to expand this page's transclusions.
 /// A host can read these paths into `SiteInputs::notes` before rendering.
 /// Paths are unique and in first-use order; links and media are excluded.
@@ -337,15 +355,29 @@ pub fn embedded_notes(source_path: &str, text: &str, site: &SiteInputs) -> Vec<S
 /// It knows no picture sizes, so a wide opening picture the build makes the
 /// page's banner stays in the body here, with the title above it.
 pub fn render_page(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
+    render(source_path, text, site, false)
+}
+
+/// Render the body a slot's source draws into the slot: a page that is also a
+/// page gives the same fill a slot-only file does, without its title.
+pub(crate) fn render_fill(source_path: &str, text: &str, site: &SiteInputs) -> RenderedPage {
+    render(source_path, text, site, true)
+}
+
+fn render(source_path: &str, text: &str, site: &SiteInputs, as_fill: bool) -> RenderedPage {
     let fields = frontmatter::frontmatter_map(text);
-    let ParsedPage { doc, markdown, diagnostics } = parse_page(source_path, text, site, &graph(site));
+    let ParsedPage { mut doc, markdown, diagnostics } = parse_page(source_path, text, site, &graph(site));
+    let role = nav::slot::SourceRole::of(source_path, fields.get("partial").and_then(|v| v.as_bool()) == Some(true), fields.get("slot").and_then(|v| v.as_str()));
+    let role = if as_fill { role.fill_of_page().unwrap_or(role) } else { role };
+    let closes_page = role.closes_page(&doc);
+    role.prepare_fill(&mut doc, closes_page);
     let inputs = HeadingInputs {
         file_path: source_path,
         frontmatter_title: fields.get("title").and_then(|v| v.as_str()),
         body_markdown: &markdown,
-        root_folder_name: None,
+        root_folder_name: site.root_name.as_deref(),
         is_home_override: fields.get("home").and_then(|v| v.as_bool()) == Some(true),
-        slot_only: source_path == "footer.md",
+        slot_only: role.slot_only,
         dated: fields.contains_key("date") || fields.contains_key("start"),
     };
     let title = heading::compute(inputs).text;
@@ -425,14 +457,11 @@ fn page_url(raw: &str, source_path: &str, graph: &ContentGraph) -> String {
 /// Wrap rendered content in the published article shell for a host preview pane, below
 /// `masthead` (empty for none). It carries no stylesheet: the host adds the site's once, since
 /// it is the same for every page, before the document's only `</head>`.
-pub fn preview_document(page: &RenderedPage, masthead: &str, lang: &str, base_href: &str) -> String {
+pub fn preview_document(page: &RenderedPage, masthead: &str, footer: &str, lang: &str, base_href: &str) -> String {
     let title = &page.title;
-    let body = match page.title_outcome {
-        TitleOutcome::None => page.body_html.clone(),
-        outcome => heading::inject_article_title_h1(&page.body_html, title, false, outcome == TitleOutcome::Hidden),
-    };
+    let body = page.article_html();
     format!(
-        "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><base href=\"{}\"><title>{}</title></head><body>{masthead}<main id=\"main-content\" tabindex=\"-1\"><article class=\"container\">{}</article></main></body></html>",
+        "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><base href=\"{}\"><title>{}</title></head><body>{masthead}<main id=\"main-content\" tabindex=\"-1\"><article class=\"container\">{}</article></main>{footer}</body></html>",
         crate::media::html_escape_attr(lang), crate::media::html_escape_attr(base_href),
         crate::media::html_escape_text(title), body,
     )

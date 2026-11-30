@@ -26,6 +26,8 @@
  * Conversion matrices are Björn Ottosson's reference oklab implementation.
  */
 
+import { inSrgbGamut, oklchToRgb, rgbToOklch } from '@symbiosis-lab/moss-syntax';
+
 /** Tint lightness per app theme: at the light surface's lightness (recolour,
  *  never darken), a lift above the dark surface (a glow, never a hole). */
 export const TINT_L = { light: 0.96, dark: 0.3 } as const;
@@ -53,70 +55,6 @@ function isDefaultAccent(r: number, g: number, b: number): boolean {
   return DEFAULT_ACCENT_RGB.some(([dr, dg, db]) => r === dr && g === dg && b === db);
 }
 
-const srgbToLinear = (c: number) => {
-  const s = c / 255;
-  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-};
-
-const linearToSrgb = (c: number) => {
-  const v = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-  return v * 255;
-};
-
-/** sRGB (0..255) → oklch. H in degrees, 0 for achromatic colours. */
-export function srgbToOklch(
-  r: number,
-  g: number,
-  b: number,
-): { L: number; C: number; H: number } {
-  const lr = srgbToLinear(r);
-  const lg = srgbToLinear(g);
-  const lb = srgbToLinear(b);
-
-  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
-
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
-  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-
-  const C = Math.hypot(a, bb);
-  const H = C < 1e-6 ? 0 : ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
-  return { L, C, H };
-}
-
-/** oklch → sRGB (0..255, clamped). May be out of gamut before clamping —
- *  callers that care use inGamut() and reduce chroma instead. */
-export function oklchToSrgb(L: number, C: number, H: number): [number, number, number] {
-  const rad = (H * Math.PI) / 180;
-  const a = C * Math.cos(rad);
-  const bb = C * Math.sin(rad);
-
-  const l = (L + 0.3963377774 * a + 0.2158037573 * bb) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * bb) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * bb) ** 3;
-
-  const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-  const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-  const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return [clamp(linearToSrgb(lr)), clamp(linearToSrgb(lg)), clamp(linearToSrgb(lb))];
-}
-
-function inGamut(L: number, C: number, H: number): boolean {
-  const rad = (H * Math.PI) / 180;
-  const a = C * Math.cos(rad);
-  const bb = C * Math.sin(rad);
-  const l = (L + 0.3963377774 * a + 0.2158037573 * bb) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * bb) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * bb) ** 3;
-  const lr = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-  const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-  const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-  return [lr, lg, lb].every((v) => v >= -1e-4 && v <= 1.0001);
-}
 
 /**
  * The bridge's normalized forms and nothing else: three integer channels,
@@ -152,11 +90,12 @@ export function deriveSiteTint(
   const b0 = channel(m[3]);
   if (isDefaultAccent(r0, g0, b0)) return null;
 
-  const { C, H } = srgbToOklch(r0, g0, b0);
+  const { c: C, h: H } = rgbToOklch({ r: r0 / 255, g: g0 / 255, b: b0 / 255 });
   const L = TINT_L[theme];
   let c = Math.min(C, TINT_C_MAX);
-  while (c > 0.001 && !inGamut(L, c, H)) c *= 0.7;
+  while (c > 0.001 && !inSrgbGamut(oklchToRgb(L, c, H))) c *= 0.7;
 
-  const [r, g, b] = oklchToSrgb(L, c, H);
-  return `rgba(${r}, ${g}, ${b}, ${VEIL_ALPHA})`;
+  const { r, g, b } = oklchToRgb(L, c, H);
+  const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  return `rgba(${byte(r)}, ${byte(g)}, ${byte(b)}, ${VEIL_ALPHA})`;
 }

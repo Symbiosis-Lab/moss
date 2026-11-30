@@ -146,13 +146,13 @@ pub fn await_local(
         return Outcome::Local { arrived: 0 };
     }
     on_progress(started, total);
+    // The pool's blocking reads deliver about eight files at a time; the system's
+    // request lets the provider fetch them all at once, so it goes first and
+    // the reads only chase what it has not delivered by the next poll.
+    pending.iter().for_each(|p| super::ask_system_for(p));
     let mut last_arrival = Instant::now();
     let mut cursor = 0;
     loop {
-        for offset in 0..PER_POLL.min(pending.len()) {
-            wait.pool.read(&pending[(cursor + offset) % pending.len()]);
-        }
-        cursor = (cursor + PER_POLL) % pending.len();
         std::thread::sleep(wait.poll);
         let before = pending.len();
         pending.retain(|p| (wait.in_cloud)(p));
@@ -174,6 +174,10 @@ pub fn await_local(
                 window: wait.window,
             });
         }
+        for offset in 0..PER_POLL.min(pending.len()) {
+            wait.pool.read(&pending[(cursor + offset) % pending.len()]);
+        }
+        cursor = (cursor + PER_POLL) % pending.len();
     }
 }
 

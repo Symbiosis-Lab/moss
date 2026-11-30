@@ -6,3 +6,4 @@ lang = "en"
 [terms.people]
 fields = ["author", "editor", "jury"]
 title = "People"
+cards = true

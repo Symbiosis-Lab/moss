@@ -39,11 +39,11 @@ fn a_heading_attribute_block_warns_with_file_line_and_remedy() {
     assert!(log.contains("notes/essay.md"), "{log}");
     assert!(log.contains("line 7"), "{log}");
     assert!(log.contains("printed as text"), "{log}");
-    assert!(log.contains(":::{.pictures}"), "the remedy names the fenced div:\n{log}");
+    assert!(!log.contains(":::"), "a heading's class has no fenced-div remedy:\n{log}");
 
     // A lone `{#id}` is the anchor, so it is not warned about; mixed with a class it still is.
     let (_, log) = build("---\ntitle: Essay\n---\n\n## Origins {#a .b}\n", false);
-    assert!(log.contains("line 5") && log.contains(":::{#a .b}"), "{log}");
+    assert!(log.contains("line 5") && log.contains("`{#a .b}` is printed as text"), "{log}");
 }
 
 #[test]

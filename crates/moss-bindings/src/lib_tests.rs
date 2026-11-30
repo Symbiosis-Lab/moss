@@ -193,6 +193,25 @@ fn preview_draws_the_series_navigation_at_the_folder_s_own_address() {
 }
 
 #[test]
+fn preview_leaves_out_the_series_position_when_the_site_turns_it_off() {
+    let texts = json!({
+        "guide/index.md": "---\ntitle: Guide\nsort: weight\nseries: true\n---\n",
+        "guide/one.md": "---\nweight: 1\n---\n# One\n",
+        "guide/two.md": "---\nweight: 2\n---\n# Two\n",
+    });
+    let files = json!(["guide/index.md", "guide/one.md", "guide/two.md"]);
+    let html = |series_position: Option<bool>| {
+        let mut site = Site::from_json(&json!({"files": files, "lang": "en", "series_position": series_position}).to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        json_value(&site.preview("guide/two.md", texts["guide/two.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string()
+    };
+    assert!(html(None).contains("2 of 2"));
+    let off = html(Some(false));
+    assert!(off.contains(r#"rel="prev""#), "{off}");
+    assert!(!off.contains("moss-series-nav-position"), "{off}");
+}
+
+#[test]
 fn preview_draws_the_trail_and_the_nav_bar() {
     let texts = json!({
         "index.md": "---\ntitle: Harbor Notes\n---\n",
@@ -208,6 +227,45 @@ fn preview_draws_the_trail_and_the_nav_bar() {
     assert!(one.contains(r#"<div class="nav-left"><a href="/" class="site-name">Harbor Notes</a></div>"#), "{one}");
     assert!(one.contains(r#"<div class="nav-links" id="nav-links"><a href="/about/""#), "{one}");
     assert!(html("about.md").contains(r#"<a href="/about/" class="active" aria-current="page""#));
+}
+
+#[test]
+fn preview_draws_the_site_footer_without_the_footer_file_s_source_lines() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n\nWelcome.\n",
+        "about.md": "---\nfooter: true\n---\n# About\n",
+        "footer.md": "## Visit\n\nThe quay.\n\n## Write\n\nThe office.\n",
+    });
+    let files = json!(["index.md", "about.md", "footer.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let html = json_value(&site.preview("index.md", texts["index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let footer = &html[html.find(r#"<footer class="container">"#).expect(&html)..];
+    assert!(footer.contains("<section>\n<h2>Visit</h2>"), "{footer}");
+    // The editor's scroll sync reads every `data-source-*` in the page as the edited file's.
+    assert!(!footer.contains("data-source-"), "{footer}");
+    assert!(!footer.contains("footer-link"), "footer.md replaces the page links: {footer}");
+}
+
+#[test]
+fn a_footer_page_adds_no_h1_to_any_preview() {
+    let fill = "Kept by the harbor office.\n\n## Visit\n\nThe quay.\n";
+    for colophon in [format!("---\ntitle: Colophon\nslot: footer-left\n---\n\n{fill}"), format!("---\nslot: footer-left\n---\n\n# Colophon\n\n{fill}")] {
+        let texts = json!({
+            "index.md": "---\ntitle: Harbor Notes\n---\n\nWelcome.\n",
+            "first.md": "---\ntitle: First Post\n---\n\nHello.\n",
+            "colophon.md": colophon,
+        });
+        let files = json!(["index.md", "first.md", "colophon.md"]);
+        let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        for path in ["index.md", "first.md", "colophon.md"] {
+            let html = json_value(&site.preview(path, texts[path].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+            assert_eq!(html.matches("<h1").count(), 1, "{path} from {colophon:?}: {html}");
+            let footer = &html[html.find(r#"<footer class="container">"#).expect(&html)..];
+            assert!(footer.contains("<section>") && footer.contains("The quay."), "the footer is drawn as a fill on {path}: {footer}");
+        }
+    }
 }
 
 #[test]
@@ -260,4 +318,153 @@ fn preview_cards_name_each_page_s_places() {
     site.set_texts(&texts.to_string(), "site").unwrap();
     let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
     assert!(posts.contains("Kyoto"), "{posts}");
+}
+
+#[test]
+fn preview_cards_carry_credits_and_a_term_s_count() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "people/index.md": "---\ntitle: People\n---\n",
+        "people/ada.md": "---\ntitle: Ada Lin\nauthor_page: true\n---\nShe writes.\n",
+        "people/a.md": "---\ntitle: A\ndate: 2026-01-02\nauthor: Ada Lin\n---\nBody.\n",
+        "people/b.md": "---\ntitle: B\ndate: 2026-01-03\nauthor: Ada Lin\n---\nBody.\n",
+    });
+    let files = json!(["index.md", "people/index.md", "people/ada.md", "people/a.md", "people/b.md"]);
+    let sources = json!({"files": files, "texts": texts, "config_toml": "[terms.people]\nfields = [\"author\"]\ncards = true"});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+    let mut site = Site::from_json(&bundle).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let people = json_value(&site.preview("people/index.md", texts["people/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(people.contains(r#"<span class="moss-credit" data-term="people" data-value="ada-lin">Ada Lin</span>"#), "{people}");
+    let ada = &people[people.find(r#"href="people/ada/""#).unwrap_or_else(|| panic!("{people}"))..];
+    assert!(ada[..ada.find("</article>").unwrap_or(ada.len())].contains(">2 articles<"), "the claimed term's card counts its pages: {ada}");
+}
+
+#[test]
+fn preview_term_card_takes_no_member_s_picture_after_cover_false() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "people/index.md": "---\ntitle: People\n---\n",
+        "people/ada.md": "---\ntitle: Ada Lin\nauthor_page: true\ncover: false\n---\nShe writes.\n",
+        "people/a.md": "---\ntitle: A\ndate: 2026-01-02\nauthor: Ada Lin\n---\nBody.\n\n![a mast](mast.jpg)\n",
+    });
+    let files = json!(["index.md", "people/index.md", "people/ada.md", "people/a.md", "people/mast.jpg"]);
+    let sources = json!({"files": files, "texts": texts, "config_toml": "[terms.people]\nfields = [\"author\"]\ncards = true"});
+    let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+    let mut site = Site::from_json(&bundle).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let people = json_value(&site.preview("people/index.md", texts["people/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let card = |href: &str| {
+        let at = &people[people.find(href).unwrap_or_else(|| panic!("{href} missing from {people}"))..];
+        at[..at.find("</article>").unwrap_or(at.len())].to_string()
+    };
+    assert!(card(r#"href="people/a/""#).contains("mast.jpg"), "{people}");
+    assert!(!card(r#"href="people/ada/""#).contains("mast.jpg"), "{people}");
+}
+
+#[test]
+fn preview_cards_carry_their_section_s_colour() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "work/index.md": "---\ntitle: Work\ncolor: \"#ffdd00\"\n---\n",
+        "work/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+    });
+    let files = json!(["index.md", "work/index.md", "work/a.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let work = json_value(&site.preview("work/index.md", texts["work/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let card = &work[work.find(r#"href="work/a/""#).unwrap_or_else(|| panic!("{work}"))..];
+    assert!(card[..card.find('>').unwrap()].contains("--moss-section-color: #ffdd00"), "{card}");
+}
+
+#[test]
+fn preview_rows_mark_a_page_in_another_language() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "posts/index.md": "---\ntitle: Posts\n---\n",
+        "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+        "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\nlang: de\n---\nText.\n",
+    });
+    let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let card = |href: &str| {
+        let at = &posts[posts.find(href).unwrap_or_else(|| panic!("{href} missing from {posts}"))..];
+        at[..at.find("</article>").unwrap_or(at.len())].to_string()
+    };
+    assert!(card(r#"href="posts/b/""#).contains(r#"<span class="moss-lang-mark" lang="en">German</span>"#), "{posts}");
+    assert!(!card(r#"href="posts/a/""#).contains("moss-lang-mark"), "{posts}");
+}
+
+#[test]
+fn preview_listing_cut_by_its_limit_links_to_the_page_children_more_names() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "posts/index.md": "---\ntitle: Posts\nchildren_limit: 1\nchildren_more: \"[[archive]]\"\n---\n",
+        "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+        "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n",
+        "archive.md": "---\ntitle: Old Posts\n---\n",
+    });
+    let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md", "archive.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(posts.contains(r#"<p class="moss-embed-more"><a href="archive/">Old Posts →</a></p>"#), "{posts}");
+}
+
+/// An empty name slugs to `untitled`, so it would link to a vault's stray Untitled note.
+#[test]
+fn preview_listing_with_an_empty_children_more_draws_no_link() {
+    for posts_index in [
+        "---\ntitle: Posts\nchildren_limit: 1\nchildren_more: \"\"\n---\n",
+        "title: Posts\nchildren_limit: 1\nchildren_more:\n---\n",
+    ] {
+        let texts = json!({
+            "index.md": "---\ntitle: Harbor Notes\n---\n",
+            "posts/index.md": posts_index,
+            "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+            "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n",
+            "Untitled.md": "",
+        });
+        let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md", "Untitled.md"]);
+        let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        let posts = json_value(&site.preview("posts/index.md", posts_index, "/"))["html"].as_str().unwrap().to_string();
+        assert!(posts.contains(r#"href="posts/b/""#), "{posts}");
+        assert!(!posts.contains("moss-embed-more"), "{posts_index:?}: {posts}");
+    }
+}
+
+#[test]
+fn preview_rows_in_the_site_s_own_language_carry_no_mark() {
+    let texts = json!({
+        "index.md": "---\ntitle: Notes du port\n---\n",
+        "posts/index.md": "---\ntitle: Billets\n---\n",
+        "posts/a.md": "---\ntitle: A\ndate: 2026-01-02\nlang: fr\n---\nTexte.\n",
+        "posts/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nTexte.\n",
+    });
+    let files = json!(["index.md", "posts/index.md", "posts/a.md", "posts/b.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "fr"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let posts = json_value(&site.preview("posts/index.md", texts["posts/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(posts.contains(r#"href="posts/a/""#), "{posts}");
+    assert!(!posts.contains("moss-lang-mark"), "{posts}");
+}
+
+#[test]
+fn preview_reads_an_event_that_ended_before_the_host_s_clock_as_earlier() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "events/index.md": "---\ntitle: Events\nchildren_group: upcoming\n---\n",
+        "events/concert.md": "---\ntitle: Concert\nstart: \"2026-05-05 10:00\"\n---\nMusic.\n",
+    });
+    let files = json!(["index.md", "events/index.md", "events/concert.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let events = |site: &Site| json_value(&site.preview("events/index.md", texts["events/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    assert!(events(&site).contains(r#"data-group="upcoming""#), "with no clock every event is still to come");
+    site.set_now("2026-06-01T09:00");
+    let html = events(&site);
+    assert!(html.contains(r#"data-group="earlier""#) && !html.contains(r#"data-group="upcoming""#), "{html}");
 }

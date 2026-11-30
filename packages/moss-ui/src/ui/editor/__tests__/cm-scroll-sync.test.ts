@@ -203,6 +203,19 @@ describe('gotoLine', () => {
     expect(mockView.focus).toHaveBeenCalled();
   });
 
+  test('a pick from the preview places the cursor without taking the keyboard', () => {
+    const dispatched: any[] = [];
+    const mockView = {
+      ...layout(),
+      dispatch: (spec: any) => dispatched.push(spec),
+      focus: vi.fn(),
+      state: { doc: { lines: 10, line: (n: number) => ({ from: (n - 1) * 20 }) } },
+    };
+    gotoLine(mockView as any, 3, false);
+    expect(dispatched[0].selection.anchor).toBe(40);
+    expect(mockView.focus).not.toHaveBeenCalled();
+  });
+
   test('clamps line number to valid range', () => {
     const dispatched: any[] = [];
     const mockView = {

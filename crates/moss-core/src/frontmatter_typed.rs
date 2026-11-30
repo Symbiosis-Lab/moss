@@ -101,13 +101,10 @@ impl AnalyticsConfig {
                     self.url
                 )
             }
-            _ => {
-                format!(
-                    r#"<script defer src="{}" data-website-id="{}"></script>"#,
-                    self.url,
-                    self.site_id.as_deref().unwrap_or("")
-                )
-            }
+            _ => match self.site_id.as_deref().filter(|id| !id.is_empty()) {
+                Some(id) => format!(r#"<script defer src="{}" data-website-id="{id}"></script>"#, self.url),
+                None => format!(r#"<script defer src="{}"></script>"#, self.url),
+            },
         }
     }
 
@@ -825,6 +822,11 @@ where
         from_str: |v| Ok(v.to_string()),
         from_number: Some(|text| text),
     })
+}
+
+/// Whether `cover:` says the page has no listing picture, not even its first one.
+pub fn cover_opted_out(cover: Option<&str>) -> bool {
+    cover.is_some_and(|c| c.trim() == "false")
 }
 
 /// Extract a meaningful name from a frontmatter reference that may be either

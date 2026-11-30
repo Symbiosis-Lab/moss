@@ -41,12 +41,18 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn lang(&self) -> Language;
     /// The language edition the page is in, `""` for the site's own.
     fn edition(&self) -> &str;
+    /// The language the page's text is in: its declared tag, else the site's own.
+    fn content_lang(&self) -> &str;
     /// At the top of its edition: the site root, or directly in a language tree.
     fn is_root_level(&self) -> bool;
     /// `partial: true`.
     fn partial(&self) -> bool;
     /// The author's `nav:`.
     fn nav(&self) -> Option<bool>;
+    /// The author's `footer:`: `true` puts a link to the page in the site footer.
+    fn footer(&self) -> Option<bool>;
+    /// The slot the author's `slot:` names, as written.
+    fn slot(&self) -> Option<&str>;
     /// The author's `nav_label:`, trimmed and non-empty.
     fn nav_label(&self) -> Option<&str>;
     /// The page's `external_url:` when it is a valid nav target.
@@ -85,6 +91,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn awaits_event_date(&self) -> bool;
     /// The page's own facts a listing's card reads.
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts>;
+    /// The accent of the section the page sits in.
+    fn section(&self) -> Option<&super::card::SectionAccent>;
 
     /// A partial that says `listed: true`: a row in its own folder's listings
     /// with no page behind it. Only folder listings take it; every surface
@@ -167,9 +175,12 @@ pub struct PageFacts {
     pub source_path: Option<String>,
     pub lang: Language,
     pub edition: String,
+    pub content_lang: String,
     pub is_root_level: bool,
     pub partial: bool,
     pub nav: Option<bool>,
+    pub footer: Option<bool>,
+    pub slot: Option<String>,
     pub nav_label: Option<String>,
     pub nav_link: Option<String>,
     pub breadcrumb: Option<BreadcrumbSetting>,
@@ -193,6 +204,7 @@ pub struct PageFacts {
     pub event: Option<EventSpan>,
     pub awaits_event_date: bool,
     pub card: super::card::CardFacts,
+    pub section: Option<super::card::SectionAccent>,
 }
 
 impl PageFacts {
@@ -218,9 +230,12 @@ impl PageFacts {
             source_path: page.source_path().map(str::to_string),
             lang: page.lang(),
             edition: page.edition().to_string(),
+            content_lang: page.content_lang().to_string(),
             is_root_level: page.is_root_level(),
             partial: page.partial(),
             nav: page.nav(),
+            footer: page.footer(),
+            slot: page.slot().map(str::to_string),
             nav_label: page.nav_label().map(str::to_string),
             nav_link: page.nav_link().map(str::to_string),
             breadcrumb: page.breadcrumb(),
@@ -242,6 +257,7 @@ impl PageFacts {
             event: page.event_span(),
             awaits_event_date: page.awaits_event_date(),
             card: page.card_facts().into_owned(),
+            section: page.section().cloned(),
         }
     }
 }
@@ -273,9 +289,12 @@ impl SitePage for PageFacts {
     fn source_path(&self) -> Option<&str> { self.source_path.as_deref() }
     fn lang(&self) -> Language { self.lang }
     fn edition(&self) -> &str { &self.edition }
+    fn content_lang(&self) -> &str { &self.content_lang }
     fn is_root_level(&self) -> bool { self.is_root_level }
     fn partial(&self) -> bool { self.partial }
     fn nav(&self) -> Option<bool> { self.nav }
+    fn footer(&self) -> Option<bool> { self.footer }
+    fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
     fn nav_link(&self) -> Option<&str> { self.nav_link.as_deref() }
     fn breadcrumb(&self) -> Option<BreadcrumbSetting> { self.breadcrumb }
@@ -305,6 +324,7 @@ impl SitePage for PageFacts {
     fn event_span(&self) -> Option<EventSpan> { self.event }
     fn awaits_event_date(&self) -> bool { self.awaits_event_date }
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts> { std::borrow::Cow::Borrowed(&self.card) }
+    fn section(&self) -> Option<&super::card::SectionAccent> { self.section.as_ref() }
 }
 
 /// Every page of the site as the build sees it once all pages are read: its
@@ -337,6 +357,9 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
     let (overrides, _) = home_overrides(&claims, root_name);
     let winners = home_file_winners(paths.iter().copied().filter(open), root_name, &overrides);
+    use crate::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
+    let members = MemberCascade::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
+        .map(|home| (home, texts.get(home).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(text))))), false);
     let mut dir_overrides = HashMap::new();
     let mut entries: Vec<(String, String, bool)> = paths.iter().zip(&read).map(|(path, (fm, _))| {
         let (url, is_index, dir_override) = page_map_entry(path, fm.url.as_deref(), root_name, &winners, &overrides);
@@ -347,21 +370,24 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
 
     let site_langs = SiteLangs { site: site_lang, folders: folder_languages(&paths, &read, bundle) };
     let mut pages = Vec::with_capacity(paths.len());
-    let mut lang_tags = Vec::with_capacity(paths.len());
     let mut translation_keys = Vec::with_capacity(paths.len());
     let mut cascades = Vec::with_capacity(paths.len());
+    let mut colors = Vec::with_capacity(paths.len());
     for ((path, url_path, _), (mut fm, body)) in entries.into_iter().zip(read) {
         cascades.push(fm.cascade.take());
+        colors.push(fm.color.take());
         translation_keys.push(fm.translation_key.clone());
         fill_inferred(&mut fm, &path, texts, &graph, bundle);
         let text = &texts[path.as_str()];
         let (term_facts, claims) = term_facts(&fm, text, &bundle.terms);
-        let (mut page, lang_tag) = one_page(&path, url_path, fm, &body, root_name, &site_langs, bundle);
+        // A card shows only what the page's public view holds, as the build reads it.
+        let public = text.contains("members").then(|| members.public_source(&path, text));
+        let card_body = public.as_deref().map_or(body.as_str(), crate::frontmatter::body);
+        let mut page = one_page(&path, url_path, fm, &body, card_body, root_name, &site_langs, bundle);
         page.terms = TermFacts { claims: claims.into_iter().map(|(f, c)| (f, c.name(&page.title).to_string())).collect(), ..term_facts };
         // An empty `start:` parses to nothing, yet it still marks an event waiting for its date.
         page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(text).iter().any(|(key, _)| key == "start");
         pages.push(page);
-        lang_tags.push(lang_tag);
     }
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
@@ -375,7 +401,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     }
 
     place_in_editions(&mut pages, &bundle.lang, &passthrough, &dir_overrides);
-    mark_home_translations(&mut pages, &paths, lang_tags, translation_keys);
+    mark_home_translations(&mut pages, &paths, translation_keys);
 
     let hidden = super::inherit::hidden_homes(pages.iter().map(|p| (p.url_path.as_str(), p.is_folder_index && p.search_engines == Some(false))));
     for (page, home) in pages.iter_mut().zip(hidden) {
@@ -383,6 +409,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     }
 
     apply_folder_cascades(&mut pages, &cascades);
+    set_sections(&mut pages, &colors);
     super::inherit::mirror_place_fields_into_location(&mut pages, &bundle.terms, |p| &mut p.card.location);
     super::inherit::inherit_work_locations(&mut pages, |p| &p.card.location, |p| &mut p.card.location);
     let derived = crate::terms::index::derive_index(&pages, bundle.terms.clone());
@@ -402,7 +429,16 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let has_language_trees = content_files().any(|f| crate::home::lang_tree_prefix(f).is_some());
     let home = pages.iter().find(|p| p.url_path == "index.html");
     let site_name = crate::home::site_name(home.and_then(|p| p.source_path.as_deref()), home.map(|p| p.label.as_str()), root_name);
-    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index }
+    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
+}
+
+/// Each page's section accent from the `color:` each page declares.
+fn set_sections(pages: &mut [PageFacts], colors: &[Option<String>]) {
+    let colors: Vec<Option<&str>> = colors.iter().map(Option::as_deref).collect();
+    let (accents, _) = super::card::section_accents(pages, &colors);
+    for (page, accent) in pages.iter_mut().zip(accents) {
+        page.section = accent;
+    }
 }
 
 /// Each page's language edition, and the passthrough folder it sits in,
@@ -420,13 +456,13 @@ fn place_in_editions(pages: &mut [PageFacts], site_lang: &str, passthrough: &std
 }
 
 /// Marks each page that is a translation of the site's home page.
-fn mark_home_translations(pages: &mut [PageFacts], paths: &[&str], lang_tags: Vec<String>, translation_keys: Vec<Option<String>>) {
-    let translations = crate::i18n::link::build_translation_links(&pages.iter().zip(paths).zip(lang_tags).zip(translation_keys).enumerate()
-        .map(|(index, (((p, path), lang_tag), translation_key))| crate::i18n::link::DocumentInfo {
+fn mark_home_translations(pages: &mut [PageFacts], paths: &[&str], translation_keys: Vec<Option<String>>) {
+    let translations = crate::i18n::link::build_translation_links(&pages.iter().zip(paths).zip(translation_keys).enumerate()
+        .map(|(index, ((p, path), translation_key))| crate::i18n::link::DocumentInfo {
             index,
             clean_stem: p.clean_stem.clone(),
             directory: translation_directory(path),
-            lang_tag,
+            lang_tag: p.content_lang.clone(),
             url_path: p.url_path.clone(),
             translation_key,
         })
@@ -515,6 +551,8 @@ pub struct SitePages {
     /// The home page's title, else the folder's name.
     pub site_name: String,
     pub terms: crate::terms::index::TermIndex,
+    /// `[site].series_position`: whether series navigation says "2 of 4".
+    pub series_position: bool,
 }
 
 impl SitePages {
@@ -530,7 +568,7 @@ impl SitePages {
         let i = self.paths.iter().position(|p| p == path)?;
         let page = &self.pages[i];
         let parent = series::series_parent(page, &self.pages)?;
-        series::nav(page, parent, &series::chain(&self.pages, parent), url, page.lang, typesetting)
+        series::nav(page, parent, &series::chain(&self.pages, parent), url, page.lang, typesetting, self.series_position)
     }
 
     /// The masthead the build draws on the page at `path`: the trail, or the
@@ -565,6 +603,26 @@ impl SitePages {
     pub fn folder_heading(&self, path: &str, body_markdown: &str) -> Option<String> {
         let page = &self.pages[self.paths.iter().position(|p| p == path)?];
         page.is_folder_index.then(|| crate::heading::folder_heading(body_markdown, &page.title, false, crate::home::is_language_root(&page.url_path)))
+    }
+
+    /// The footer the build draws on the page at `path`: the links to
+    /// `footer: true` pages, or the language tree's `footer.md` (the site's own
+    /// for a tree with none) rendered from `texts`. It leaves out the feed
+    /// link, which only a published site shows, the subscribe form and plugin
+    /// widgets.
+    pub fn footer(&self, path: &str, texts: &HashMap<String, String>, inputs: &super::SiteInputs) -> Option<String> {
+        use super::nav::{self, footer, slot};
+        let page = &self.pages[self.paths.iter().position(|p| p == path)?];
+        let url = Some(page.url_path.as_str());
+        let element = footer::footer_html(&self.pages, url, nav::chrome_lang(url, page.lang, self.site_lang), &page.edition, self.site_lang, None);
+        let sources = slot::slot_sources(&self.pages);
+        let tree = crate::home::lang_tree_prefix(&page.url_path).map(|t| t.to_lowercase()).unwrap_or_default();
+        let source = [tree, String::new()].into_iter().find_map(|tree| sources.chosen.get(&(tree, slot::Slot::Footer)));
+        let fill = source.and_then(|p| p.source_path.as_deref())
+            .and_then(|path| Some(super::render_fill(path, texts.get(path)?, inputs).body_html))
+            .unwrap_or_default();
+        let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
+        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))
     }
 
     /// The site's name on a page in `lang`: its edition home's own title, else the site name.
@@ -657,10 +715,11 @@ fn one_page(
     url_path: String,
     mut fm: FrontMatter,
     body: &str,
+    card_body: &str,
     root_name: &str,
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
-) -> (PageFacts, String) {
+) -> PageFacts {
     use crate::heading;
     fm.normalize();
     // `sidebar:` lists a folder in the rail, read as `children_source`.
@@ -672,12 +731,12 @@ fn one_page(
     if !dated {
         fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
     }
-    let slot_only = crate::source_edit::policy::is_excluded_from_pages(path) || fm.partial == Some(true);
+    let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
     let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let inferred = langs.folders.get(folder).copied();
     let ancestor = crate::i18n::folder_language(path, inferred, slot_only);
     let (lang, clean_stem) = crate::i18n::resolve_document_language(fm.lang.as_deref(), if stem.is_empty() { "untitled" } else { stem }, langs.site, ancestor);
-    let lang_tag = crate::i18n::declared_lang_tag(fm.lang.as_deref(), stem, path, ancestor).unwrap_or_else(|| crate::i18n::lang_tag(&bundle.lang));
+    let content_lang = crate::i18n::declared_lang_tag(fm.lang.as_deref(), stem, path, ancestor).unwrap_or_else(|| crate::i18n::lang_tag(&bundle.lang));
 
     let parent_name = folder.rsplit('/').next().filter(|_| !folder.is_empty()).unwrap_or(root_name);
     let by_name = crate::home::is_home_file(&stem.to_lowercase(), parent_name);
@@ -708,7 +767,7 @@ fn one_page(
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
         posted_date: fm.date.clone(),
-        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str)),
+        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(card_body, 0).0, bundle.math.unwrap_or(true))),
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),
@@ -718,7 +777,7 @@ fn one_page(
         online: event.and(fm.online.clone()),
         subtitle: super::card::trimmed(fm.subtitle.as_deref()),
     };
-    let page = PageFacts {
+    PageFacts {
         date: event_when.or(fm.date),
         weight: fm.weight,
         declared_sort: fm.sort,
@@ -738,9 +797,12 @@ fn one_page(
         source_path: Some(path.to_string()),
         lang,
         edition: String::new(),
+        content_lang,
         is_root_level: crate::home::is_edition_top_level(path, &bundle.lang),
         partial: slot_only && fm.partial == Some(true) && fm.draft != Some(true),
         nav: fm.nav,
+        footer: fm.footer,
+        slot: fm.slot,
         nav_label,
         nav_link,
         breadcrumb: fm.breadcrumb,
@@ -760,11 +822,11 @@ fn one_page(
         children_off: fm.children == Some(false),
         terms: TermFacts::default(),
         awaits_event_date: false,
+        section: None,
         event,
         url_path,
         card,
-    };
-    (page, lang_tag)
+    }
 }
 
 #[cfg(test)]

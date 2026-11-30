@@ -188,31 +188,32 @@ pub(crate) async fn settled_hash(
     Ok(Some(first))
 }
 
-/// The byte length of every regular-file entry in `manifest`, read from `dir`.
+/// The byte length of every entry in `manifest`, read from `dir`: a file's
+/// content, stat'd through any link on disk as its upload reads it, and a
+/// symlink's target string, which is what its entry hashes and its upload sends.
 ///
-/// Open sends this as `sizes`, so the server can refuse a publish over the
-/// site's storage cap before any upload. A symlink entry carries a target string,
-/// not content, so it has none. A file is stat'd through any link on disk, as
-/// its upload reads it. An entry that cannot be stat'd is left out rather than
-/// reported as 0, and its upload fails with its own error. The stats run off
-/// the async runtime: a large site has thousands.
-pub(crate) async fn regular_file_sizes(
+/// Open sends this as `sizes`. An entry that cannot be read is left out rather
+/// than reported as 0, and the server refuses the open, naming it. The reads
+/// run off the async runtime: a large site has thousands.
+pub(crate) async fn entry_sizes(
     dir: &Path,
     manifest: &std::collections::HashMap<String, String>,
 ) -> Result<std::collections::HashMap<String, u64>, String> {
-    use crate::types::content::{parse_entry, MODE_FILE};
+    use crate::types::content::{parse_entry, MODE_SYMLINK};
     let dir = dir.to_path_buf();
-    let files: Vec<String> = manifest
-        .iter()
-        .filter(|(_, entry)| parse_entry(entry).0 == MODE_FILE)
-        .map(|(path, _)| path.clone())
-        .collect();
+    let entries: Vec<(String, bool)> = manifest.iter().map(|(path, entry)| (path.clone(), parse_entry(entry).0 == MODE_SYMLINK)).collect();
     tokio::task::spawn_blocking(move || {
-        files
+        entries
             .into_iter()
-            .filter_map(|path| {
-                let meta = std::fs::metadata(dir.join(&path)).ok()?;
-                meta.is_file().then(|| (path, meta.len()))
+            .filter_map(|(path, link)| {
+                let at = dir.join(&path);
+                let size = if link {
+                    std::fs::read_link(&at).ok()?.to_string_lossy().len() as u64
+                } else {
+                    let meta = std::fs::metadata(&at).ok()?;
+                    meta.is_file().then_some(meta.len())?
+                };
+                Some((path, size))
             })
             .collect()
     })

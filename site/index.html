@@ -385,10 +385,8 @@
   .moss-btn { min-height: 44px; }
   #downloads .download-choice { display: grid; justify-items: center; gap: 7px; min-width: 136px; }
   #downloads .availability { font-size: 11px; opacity: .68; }
-  #downloads button:disabled { opacity: 1; color: rgba(255,255,255,.68); border-color: rgba(255,255,255,.48); cursor: not-allowed; }
-  #downloads button:disabled img { filter: invert(1); opacity: .72; }
-  #downloads a[data-availability] { background: transparent; color: #fff; border-color: #a4a8a2; }
-  #downloads a[data-availability] img { filter: invert(1); }
+  #downloads a[data-role="secondary"] { background: transparent; color: #fff; border-color: #a4a8a2; }
+  #downloads a[data-role="secondary"] img { filter: invert(1); }
   #loop { width: 100vw; height: 100dvh; object-fit: cover; }
   #closing-film { overflow: hidden; }
   #downloads svg, #downloads img { width: 19px; height: 19px; margin-right: 8px; }
@@ -563,7 +561,7 @@
     <section class="scene" id="c1"><div class="scene-text">
       <h2>Write anywhere.<br>Publish everywhere.</h2>
       <p class="lede">Write in your folder with Markdown files. Collaborate through any cloud drive. One click to preview, another to publish anywhere.</p>
-      <div class="btns"><a class="moss-btn" data-role="primary" data-track="cta-download" href="#downloads">Download moss</a><a class="moss-btn" data-role="secondary" data-track="cta-get-started" href="/get-started/">Get started →</a></div>
+      <div class="btns"><a class="moss-btn" data-role="primary" data-track="cta-download" href="#downloads">Download moss</a><a class="moss-btn" data-role="secondary" data-track="cta-get-started" href="/get-started/">Get started →</a><span id="try-it-open" data-state="idle" hidden><span class="moss-btn-slot"><button class="moss-btn" data-role="secondary" data-track="cta-try-it" type="button"><span class="moss-btn__label">Try it here</span><span class="moss-btn__spinner" aria-hidden="true"></span></button></span></span></div>
     </div></section>
     <section class="scene" id="c2"><div class="scene-text">
       <h2>Friendly for humans.<br>Powerful for machines.</h2>
@@ -596,8 +594,8 @@
     <div id="install">
       <div id="downloads" aria-label="Download moss">
         <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="Download moss for macOS (universal DMG)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 or later</small></div>
-        <div class="download-choice"><button class="moss-btn" data-role="secondary" data-platform="windows" type="button" title="Windows desktop app coming soon; install the command line below" aria-label="Windows desktop app coming soon; install the command line below" disabled>Windows</button><small class="availability">Command line below</small></div>
-        <div class="download-choice"><button class="moss-btn" data-role="secondary" data-platform="linux" type="button" title="Linux desktop app coming soon; install the command line below" aria-label="Linux desktop app coming soon; install the command line below" disabled>Linux</button><small class="availability">Command line below</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="windows" data-track="download-windows" title="Download moss for Windows (installer)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe" target="_blank" rel="noopener">Windows</a><small class="availability">64-bit installer</small></div>
+        <div class="download-choice"><a class="moss-btn" data-role="secondary" data-platform="linux" data-track="download-linux" title="Download moss for Linux (.deb)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb" target="_blank" rel="noopener">Linux</a><small class="availability">Ubuntu 22.04 or later</small></div>
       </div>
       <div id="commands" aria-label="Install from your terminal">
         <div class="command"><code>npm install -g @symbiosis-lab/moss</code><button type="button" data-copy="npm install -g @symbiosis-lab/moss" aria-label="Copy npm install command">Copy</button></div>
@@ -610,10 +608,41 @@
       <p class="static-signup-note">Enable JavaScript to subscribe.</p><form id="beta-form" class="signup moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-button-override="true" data-placeholder-override="true" data-state="idle" method="post" action="https://api.mosspub.com/api/sites/landing/subscribe"><label class="sr-only" for="beta-email">Your email</label><input type="hidden" name="scope" value=""><input id="beta-email" class="moss-input" name="email" type="email" autocomplete="email" placeholder="Your email" required><span class="moss-btn-slot"><button type="submit" class="moss-btn" data-track="subscribe-submit"><span class="moss-btn__label">Subscribe</span><span class="moss-btn__spinner" aria-hidden="true"></span><span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></span><div class="moss-subscribe-status" aria-live="polite"><svg class="moss-subscribe-status__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l8 6 8-6M4 7v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7M4 7l1-1h14l1 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-copy="check-email" hidden></span><span data-copy="already-subscribed" hidden></span><span data-copy="error" hidden></span></div></form>
     </section>
     <footer id="footer">
-      <nav aria-label="Footer"><a href="/privacy/">Privacy</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="moss on GitHub" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
+      <nav aria-label="Footer"><a href="/docs/data-and-privacy/privacy/">Privacy</a><span aria-hidden="true">·</span><a href="https://symbiosis-lab.org/" target="_blank" rel="noopener">Symbiosis Lab</a><span aria-hidden="true">·</span><span>2026</span><a class="github-link" href="https://github.com/Symbiosis-Lab/moss" aria-label="moss on GitHub" target="_blank" rel="noopener"><img src="assets/platforms/github.svg" alt=""></a></nav>
     </footer>
   </div>
 </section>
+
+<!-- Try it: a self-contained block (site/home/try-it/), hosted in a dialog
+     because nothing after the pinned columns can be reached on desktop.
+     closing.js loads its stylesheet and script on the first open, and the block
+     loads moss's renderer on the first press or drop inside it. The words it
+     shows are the template's, so each language's page carries its own. -->
+<dialog id="try-it" aria-labelledby="try-it-h">
+  <div class="try-it-head"><div><h2 id="try-it-h">Nothing to learn first.</h2><p class="try-it-lede">Open a folder and start typing. Drag a picture in.</p></div><button type="button" class="try-it-close" aria-label="Close">×</button></div>
+  <div data-try-it><template data-try-it-words>
+    <span data-word="folder">My site</span>
+    <span data-word="files">Files in My site</span>
+    <span data-word="preview">Preview</span>
+    <span data-word="write">Write</span>
+    <span data-word="text">Page text</span>
+    <span data-word="pick">Choose a picture</span>
+    <span data-word="add">Add a note or picture</span>
+    <span data-word="drop">Drop a note or picture here</span>
+    <span data-word="sample">Add a sample picture</span>
+    <span data-word="sampleName">fish.jpg</span>
+    <span data-word="newPage">Add a page</span>
+    <span data-word="untitled">Untitled</span>
+    <span data-word="zip">Download folder</span>
+    <span data-word="save">Save to a folder</span>
+    <span data-word="saved">Saved to {folder}.</span>
+    <span data-word="notSaved">{folder} was not saved.</span>
+    <span data-word="local">Nothing leaves your device.</span>
+    <span data-word="refused">moss takes .md notes and JPEG, PNG, GIF, WebP, AVIF or SVG pictures.</span>
+    <span data-word="failed">The preview did not load. Reload the page to try again.</span>
+    <span data-word="download">Download moss</span>
+  </template></div>
+</dialog>
 
 <!-- A checked-in build of packages/moss-watercolor (this repo); rebuilt by
      scripts/build-site-watercolor.mjs, checked by check-site-watercolor-freshness.mjs.

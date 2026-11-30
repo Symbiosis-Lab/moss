@@ -66,6 +66,29 @@ fn a_slow_provider_that_keeps_delivering_is_waited_for_past_the_window() {
     assert!(started.elapsed() > Duration::from_millis(400), "premise: the wait outlasted one window");
 }
 
+/// Reads deliver eight files at a time, so a gate that only read took minutes
+/// for a folder of a thousand placeholders; the provider delivers what the
+/// system asks for without them.
+#[test]
+fn the_gate_asks_the_system_for_every_file_at_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let files: Vec<PathBuf> = (0..40).map(|i| tmp.path().join(format!("page-{i}.md"))).collect();
+    let _in_cloud: Vec<_> = files
+        .iter()
+        .map(|f| {
+            std::fs::write(f, "# Page").unwrap();
+            icloud::pretend::evicted_until_requested(f)
+        })
+        .collect();
+    let pool = Prefetcher::with_materializer(1, Arc::new(|_| Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT))), false);
+    let wait = Wait::with(pool, icloud::is_still_in_the_cloud, Duration::from_millis(200), Duration::from_millis(10));
+
+    let outcome = await_local(tmp.path(), files.clone(), &wait, &mut |_, _| {});
+
+    assert!(matches!(outcome, Outcome::Local { arrived: 40 }), "{outcome:?}");
+    assert!(files.iter().all(|f| icloud::pretend::requests_for(f) == 1), "each file asked for once");
+}
+
 #[test]
 fn files_already_on_disk_ask_for_nothing() {
     let (_cloud, in_cloud) = in_cloud(&[]);

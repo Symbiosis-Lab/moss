@@ -63,3 +63,10 @@ fn a_legacy_rss_setting_migrates_without_a_site_note() {
     assert!(out.status.success(), "stderr:\n{stderr}");
     assert!(!stderr.contains("unknown key"), "the migration wrote a key the build does not list:\n{stderr}");
 }
+
+#[test]
+fn an_analytics_script_switched_off_is_noted_since_it_still_runs() {
+    let (out, stderr) = strict_build("[services.analytics]\nscript = \"https://x.example/count.js\"\nenabled = false\n");
+    assert!(out.status.success(), "a note must not fail --strict; stderr:\n{stderr}");
+    assert!(stderr.contains("remove the `script` line"), "stderr:\n{stderr}");
+}

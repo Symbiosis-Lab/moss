@@ -127,7 +127,7 @@ pub(super) fn resolve_folder_languages_with(
     site_lang_declared: bool,
 ) -> HashMap<String, Language> {
     let by_path: HashMap<&str, &crate::types::content::FileInfo> = markdown_files.iter().map(|f| (f.path.as_str(), f)).collect();
-    let slot_only = |path: &str| crate::build::footer::is_slot_only(path, crate::build::footer::ShipFacts { partial: declarations.is_partial(path) });
+    let slot_only = |path: &str| moss_core::page::nav::slot::SourceRole::of(path, declarations.is_partial(path), None).slot_only;
     let declared = |path: &str| declarations.declared_lang(path).map(str::to_string);
     moss_core::i18n::vote::folder_languages(markdown_files.iter().map(|f| f.path.as_str()), &declared, &slot_only, site_lang_declared, &mut |folder, paths| {
         let files: Vec<&crate::types::content::FileInfo> = paths.iter().map(|p| by_path[p]).collect();

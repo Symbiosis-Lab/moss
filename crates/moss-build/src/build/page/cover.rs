@@ -128,6 +128,16 @@ pub fn resolve_cover_chain(inputs: &CoverChainInputs) -> Option<CoverRef> {
         })
         .or_else(|| cover_from_frontmatter(inputs.page_hero_image_url))
         .or_else(|| cover_from_frontmatter(inputs.body_cover_path))
+        // A page with no picture of its own shares the cover of the nearest
+        // folder around it, so one `cover.png` at the root is the whole site's.
+        .or_else(|| {
+            let dir = inputs.bundle_dir?;
+            dir.ancestors()
+                .skip(1)
+                .take_while(|d| d.starts_with(inputs.source_root))
+                .find_map(|d| inputs.filename_covers.get(d, inputs.source_root))
+                .map(CoverRef::Local)
+        })
 }
 
 /// The body image to share: the first candidate a platform can take as-is
@@ -386,6 +396,30 @@ mod tests {
     }
 
     // ---- resolve_cover_chain tests ----
+
+    #[test]
+    fn a_page_with_no_picture_shares_the_nearest_enclosing_folder_cover() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        for dir in ["events/2020", "films"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("cover.png"), b"png").unwrap();
+        std::fs::write(root.join("films/cover.jpg"), b"jpg").unwrap();
+        let covers = FilenameCovers::default();
+        let chosen = |dir: &str, body: Option<&str>| {
+            let bundle = root.join(dir);
+            let inputs = CoverChainInputs { bundle_dir: Some(&bundle), body_cover_path: body, filename_covers: &covers, ..empty_inputs(&root) };
+            match resolve_cover_chain(&inputs) {
+                Some(CoverRef::Local(sp)) => sp.as_str().to_string(),
+                other => panic!("expected a local cover, got {other:?}"),
+            }
+        };
+        assert_eq!(chosen("events/2020", None), "cover.png");
+        assert_eq!(chosen("films", None), "films/cover.jpg");
+        assert_eq!(chosen("events/2020", Some("events/2020/poster.jpg")), "events/2020/poster.jpg", "the page's own picture wins");
+        assert_eq!(chosen("", None), "cover.png");
+    }
 
     // ---- video covers resolve to their thumbnail ----
 

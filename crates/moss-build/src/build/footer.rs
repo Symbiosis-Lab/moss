@@ -1,17 +1,6 @@
-//! Footer file collection: `footer.md` reserved filename + `slot:` frontmatter opt-in.
-//!
-//! Convention: `footer.md` at site root is detected during scan, rendered
-//! through the standard markdown pipeline, and emitted into the
-//! `footer-left` slot. It is excluded from page generation (like `_*.md`).
-//!
-//! Frontmatter-marked files (`slot: footer-left`) are the escape hatch —
-//! useful when the author wants a more meaningful filename or wants the
-//! file to also generate a page.
-//!
-//! Conflict resolution: explicit frontmatter wins. If both `footer.md`
-//! exists AND another file declares `slot: footer-left`, the
-//! frontmatter-marked file takes effect; `footer.md` is skipped (with a
-//! build warning).
+//! The HTML of the files that fill slots: `footer.md` and pages with `slot:`.
+//! Which file fills a slot is moss-core's `slot_sources`; this keeps the
+//! rendered HTML, the warnings and the last-known-good fallback.
 //!
 //! The end of an article is the one authorable slot not scoped to a language
 //! tree: a `slot: before-article-end` partial closes its own folder's
@@ -20,7 +9,6 @@
 use crate::build::cloud_ledger::InputEvidence;
 use crate::build::enhance::{EnhanceContent, EnhanceResult};
 use crate::build::slots::Slot;
-use moss_core::ast::{Block, BlockMeta, Document, Shortcode};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -50,29 +38,6 @@ pub struct FolderBlock {
 /// Folder-scoped slot content by `(slot, the partial's source folder)`.
 pub type FolderSlots = HashMap<(Slot, String), FolderBlock>;
 
-/// Which source kind populated a slot in a given bucket, so a later entry in
-/// the same pass can decide whether to overwrite or skip.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum SlotProvenance {
-    /// Filled by a reserved-name page (`footer.md`). Lower precedence —
-    /// frontmatter-marked pages may overwrite.
-    ReservedName,
-    /// Filled by a `slot:` frontmatter declaration. Higher precedence —
-    /// reserved-name pages cannot overwrite.
-    Frontmatter,
-}
-
-/// Determine the slot identifier (if any) for a path *relative to its language
-/// tree* based on the reserved-name convention.
-///
-/// Returns `Some(Slot::Footer)` only for a `footer.md` at the tree root. The
-/// caller strips any language-tree prefix first (see `language_tree_split`), so
-/// both `footer.md` and `<lang>/footer.md` are recognized, while a deeper
-/// `docs/footer.md` is not.
-pub fn slot_from_filename(rel_path: &str) -> Option<Slot> {
-    moss_core::source_edit::policy::slot_from_filename(rel_path).map(|_| Slot::Footer)
-}
-
 pub use moss_core::source_edit::policy::language_tree_split;
 
 /// Whether a markdown file at this relative path is reserved for slot use
@@ -90,180 +55,47 @@ pub use moss_core::source_edit::policy::is_excluded_from_pages;
 
 /// Reserved filename of the welcome email at a language-tree root. It is
 /// slot-only like `footer.md` but fills no slot: it feeds
-/// `emit::welcome_email` instead, so `slot_from_filename` does not know it.
+/// `emit::welcome_email` instead.
 pub use moss_core::source_edit::policy::WELCOME_EMAIL_FILE;
 
-/// What the frontmatter says about whether a document ships, as the caller knows
-/// it. Callers fill the fields they have and leave the rest at the default, so a
-/// new reason to withhold a page adds a field here and a branch in
-/// [`is_slot_only`] without touching callers that do not know it.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ShipFacts {
-    /// `partial: true`: a transclusion source, never a page.
-    pub partial: bool,
-}
-
-/// Decides whether a document is slot-only: parsed and resolvable, but never
-/// rendered, listed, given an address or counted as a page. Drafts are not
-/// slot-only: they render for the preview and are withheld from publishing
-/// through `PageMeta.draft` (the manifest's publish view). Today that is a reserved slot file (`footer.md`) or a
-/// `partial: true` source. Both producers of `ParsedDocument::slot_only` (the
-/// full parse and the page-map pass) call this, and every other check reads the
-/// flag they set, so a further reason is added here and nowhere else.
-pub fn is_slot_only(rel_path: &str, facts: ShipFacts) -> bool {
-    is_excluded_from_pages(rel_path) || facts.partial
-}
-
-/// Whether this document's rendered HTML lands in a slot — by reserved name
-/// (`footer.md`) or by `slot:` frontmatter.
-///
-/// Slot HTML is rendered once and injected byte-identically into every page at
-/// every depth, so links inside it cannot be relative to the slot file's own
-/// position. Callers that emit URLs consult this to switch to root-absolute.
-/// A `slot:`-marked file that also generates a page gets absolute links on that
-/// page too, which is equally correct there.
-pub fn targets_a_slot(rel_path: &str, slot_frontmatter: Option<&str>) -> bool {
-    is_excluded_from_pages(rel_path)
-        || slot_frontmatter
-            .and_then(Slot::from_str)
-            .is_some_and(|s| s.is_authorable())
-}
-
-/// Resolve footer slots from a set of parsed pages, bucketed by the source
-/// file's language tree.
-///
-/// `pages` should already include every parsed `.md` file (both
-/// would-be-pages and slot-only files; the page generator gates emission
-/// separately, but slot collection looks at every parsed doc).
-///
-/// Returns a map from slot name (e.g. `"footer-left"`) to its
-/// [`FooterByLanguage`] resolution. Both the root `footer.md` (→ `default`)
-/// and per-language `<lang>/footer.md` (→ `by_lang[<lang>]`) reserved files
-/// are recognized, plus any page with `slot: footer-left` frontmatter
-/// (bucketed by that page's source-path language tree).
-///
-/// Conflict resolution within a bucket: explicit frontmatter wins over the
-/// reserved name. Single-pass; precedence per `(bucket, slot)` is tracked via
-/// [`SlotProvenance`] so a late reserved-name page cannot overwrite an earlier
-/// frontmatter-marked slot.
+/// The language-tree-scoped slots' HTML, by slot name (e.g. `"footer-left"`),
+/// from the sources `moss_core::page::nav::slot::slot_sources` chooses: the
+/// root `footer.md` fills `default`, `<lang>/footer.md` fills `by_lang[<lang>]`,
+/// and a page's `slot:` beats either in its own tree. `pages` holds every
+/// parsed file, slot-only ones included, in the build's walk order.
 pub fn collect_footer_slots_by_language(
     pages: &[crate::build::types::ParsedDocument],
 ) -> HashMap<String, FooterByLanguage> {
+    let sources = moss_core::page::nav::slot::slot_sources(pages);
+    let path = |p: &crate::build::types::ParsedDocument| p.source_path.clone().unwrap_or_default();
+    for (page, name) in &sources.unknown {
+        log::warn!(
+            "Page '{}' has slot: \"{}\" but it's not a recognized author-targetable slot. Recognized: {}.",
+            path(page), name, Slot::authorable_names()
+        );
+    }
+    for (slot, tree, kept, replaced) in &sources.replaced {
+        if crate::build::ship::strip_source_annotations(kept.slot_fill()) != crate::build::ship::strip_source_annotations(replaced.slot_fill()) {
+            log::warn!(
+                "Slot '{}' has multiple sources in language bucket '{}'; using frontmatter-marked file '{}'. Remove the duplicate to silence this warning.",
+                slot.as_str(), tree, path(kept),
+            );
+        }
+    }
     let mut out: HashMap<String, FooterByLanguage> = HashMap::new();
-    // Keyed by (language bucket, slot); the default bucket uses "".
-    let mut provenance: HashMap<(String, String), SlotProvenance> = HashMap::new();
-
-    for page in pages {
-        let path = page.source_path.as_deref().unwrap_or("");
-
-        // Bucket by SOURCE path (deterministic, unlike content detection).
-        // `within_tree` strips any language prefix so reserved-name matching
-        // treats `<lang>/footer.md` exactly like a root `footer.md`.
-        let (lang_bucket, within_tree) = language_tree_split(path);
-        let reserved_slot = slot_from_filename(within_tree);
-
-        // Frontmatter detection (higher precedence). `Slot::from_str` only
-        // accepts the canonical names; the `is_authorable()` filter rejects
-        // HeadEnd / FooterEnd which authors must not target.
-        let frontmatter_slot = page.slot.as_deref().and_then(|slot_str| {
-            match Slot::from_str(slot_str).filter(|s| s.is_authorable()) {
-                // Scoped by folder, in `collect_folder_slots`.
-                Some(Slot::BeforeArticleEnd) => None,
-                Some(s) => Some(s),
-                None => {
-                    log::warn!(
-                        "Page '{}' has slot: \"{}\" but it's not a recognized author-targetable slot. Recognized: {}.",
-                        path,
-                        slot_str,
-                        Slot::authorable_names()
-                    );
-                    None
-                }
-            }
-        });
-
-        // Frontmatter always wins; this also covers a reserved-name page that
-        // ALSO carries `slot:` frontmatter (overlap → frontmatter precedence).
-        if let Some(slot) = frontmatter_slot {
-            apply_footer_slot(
-                &mut out,
-                &mut provenance,
-                &lang_bucket,
-                slot.as_str(),
-                &page.html_content,
-                SlotProvenance::Frontmatter,
-                path,
-            );
-        } else if let Some(slot) = reserved_slot {
-            apply_footer_slot(
-                &mut out,
-                &mut provenance,
-                &lang_bucket,
-                slot.as_str(),
-                &page.html_content,
-                SlotProvenance::ReservedName,
-                path,
-            );
+    for ((tree, slot), page) in sources.chosen {
+        // The fill is chrome on every OTHER page, where its own `data-source-line`
+        // values would collide with the host page's and pull the editor's
+        // scroll-sync to the footer.
+        let html = crate::build::ship::strip_source_annotations(page.slot_fill()).into_owned();
+        let footer = out.entry(slot.as_str().to_string()).or_default();
+        if tree.is_empty() {
+            footer.default = Some(html);
+        } else {
+            footer.by_lang.insert(tree, html);
         }
     }
-
     out
-}
-
-/// Insert one footer source into the per-language slot map, honoring
-/// frontmatter-over-reserved precedence within the `(bucket, slot)` pair.
-fn apply_footer_slot(
-    out: &mut HashMap<String, FooterByLanguage>,
-    provenance: &mut HashMap<(String, String), SlotProvenance>,
-    lang_bucket: &Option<String>,
-    slot: &str,
-    html: &str,
-    source: SlotProvenance,
-    source_path: &str,
-) {
-    let prov_key = (lang_bucket.clone().unwrap_or_default(), slot.to_string());
-
-    // Reserved-name must not overwrite a frontmatter-claimed slot in the same
-    // bucket (handles the out-of-order case: frontmatter page seen first).
-    if source == SlotProvenance::ReservedName
-        && provenance.get(&prov_key) == Some(&SlotProvenance::Frontmatter)
-    {
-        return;
-    }
-
-    // Strip preview-only `data-source-*` annotations. The footer is rendered
-    // from footer.md but injected as chrome into every OTHER page, where its
-    // `data-source-line` values (footer.md's own lines) collide with the host
-    // page's — the editor's scroll-sync would resolve e.g. line 1 to the footer
-    // <p> at the page bottom and jump the preview there. The footer is never a
-    // scroll-sync target, so it needs no source annotations.
-    let stripped = crate::build::ship::strip_source_annotations(html);
-    let html: &str = stripped.as_ref();
-
-    let footer = out.entry(slot.to_string()).or_default();
-    let existing = match lang_bucket {
-        Some(l) => footer.by_lang.get(l),
-        None => footer.default.as_ref(),
-    };
-    if source == SlotProvenance::Frontmatter {
-        if let Some(existing) = existing {
-            if existing != html {
-                log::warn!(
-                    "Slot '{}' has multiple sources in language bucket '{}'; using frontmatter-marked file '{}'. Remove the duplicate to silence this warning.",
-                    slot,
-                    prov_key.0,
-                    source_path,
-                );
-            }
-        }
-    }
-    match lang_bucket {
-        Some(l) => {
-            footer.by_lang.insert(l.clone(), html.to_string());
-        }
-        None => footer.default = Some(html.to_string()),
-    }
-    provenance.insert(prov_key, source);
 }
 
 /// The source folder of a site-relative path; `""` at the top of the site.
@@ -525,125 +357,6 @@ pub fn has_cached_folder_slots(folder_path: &str) -> bool {
     with_cache(|cache| cache.get(&cache_key(folder_path)).is_some_and(|cached| !cached.by_folder.is_empty()))
 }
 
-// `footer.md` flows through the same parse pass every other page uses (it is
-// not filtered out of `documents`), so `collect_footer_slots_by_language` has
-// a `ParsedDocument` to consume. Two structural flags drive the right
-// behavior end to end:
-//
-// - `ParsedDocument.slot_only` (set by `is_excluded_from_pages`) tells
-//   the page-emission loop to skip the file, and tells the heading rule
-//   (`moss_core::heading::HeadingInputs.slot_only`) to suppress the
-//   auto-injected H1 — no frontmatter rewriting required.
-// - `pipeline::run` returns `Vec<ParsedDocument>`
-//   so the caller in `build.rs` hands the typed slice to
-//   `generate_native_slots`, where `collect_footer_slots_by_language` walks it.
-
-// Footer columns: each heading in `footer.md` starts a section.
-//
-// The footer is the rendered `footer.md`, injected as chrome into every page.
-// A heading and the content under it, up to the next heading of the same or a
-// higher level, are wrapped in a `<section>`; content before the first
-// heading is a section of its own. A footer with no heading is left as it is,
-// so only a footer that asks for columns changes shape. The default
-// stylesheet lays sibling sections out as columns.
-//
-// Only headings written directly in the footer split it: one inside a list,
-// a quote or a `::: {.x}` block stays with its parent. The split is made on
-// the document's top-level blocks, before rendering, so raw HTML in the
-// footer cannot confuse it.
-//
-// The footer's headings also carry no id and no permalink (the pipeline
-// clears them with `moss_core::ast::clear_heading_ids`). The footer sits beside
-// the page's own headings on every page, so `## Contact` in both would give two
-// elements one id, and a `#` glyph in the footer links to nothing a reader
-// wants. An id the author wrote into a raw `<h2 id="…">` is untouched.
-
-/// Wrap `doc`'s top-level blocks in `<section>`s at its headings, and the
-/// blocks after its first thematic break in a `<div class="footer-bottom">`,
-/// by inserting raw-HTML blocks around each run. The break itself is dropped.
-/// A footer with neither headings nor a break is left as it is; one with a
-/// break but no headings gets its top part as a single section.
-/// `closes_page`: its last block is the closing picture, which stays outside.
-pub(crate) fn section_footer_blocks(doc: &mut Document, closes_page: bool) {
-    // A closing hero stays a direct child of the footer, after its columns.
-    let closing = closes_page.then(|| (doc.blocks.pop(), doc.block_meta.pop()));
-    wrap_footer_sections(doc);
-    if let Some((Some(mut block), Some(meta))) = closing {
-        mark_closing_hero(&mut block);
-        doc.blocks.push(block);
-        doc.block_meta.push(meta);
-    }
-}
-
-/// Whether the document's last block is a `:::hero`.
-pub(crate) fn ends_in_hero(doc: &Document) -> bool {
-    matches!(doc.blocks.last(), Some(Block::Shortcode(Shortcode::Hero(_))))
-}
-
-/// Make a footer's closing hero the page's closing picture: the class
-/// `moss-hero-closing` is what the stylesheet lays out edge to edge, and
-/// `mobile=overlay` keeps the words on the picture on a phone, where a hero
-/// otherwise stacks them below it.
-fn mark_closing_hero(block: &mut Block) {
-    if let Block::Shortcode(Shortcode::Hero(hero)) = block {
-        if !hero.classes.is_empty() {
-            hero.classes.push(' ');
-        }
-        hero.classes.push_str("moss-hero-closing");
-        hero.mobile = Some("overlay".to_string());
-    }
-}
-
-fn wrap_footer_sections(doc: &mut Document) {
-    let brk = doc.blocks.iter().position(|b| matches!(b, Block::ThematicBreak));
-    let top_end = brk.unwrap_or(doc.blocks.len());
-    // A heading opens a section unless it is deeper than the one already open.
-    let mut open_level = 0u8;
-    let mut starts: Vec<usize> = Vec::new();
-    for (i, block) in doc.blocks[..top_end].iter().enumerate() {
-        if let Block::Heading { level, .. } = block {
-            if starts.is_empty() || *level <= open_level {
-                starts.push(i);
-                open_level = *level;
-            }
-        }
-    }
-    if starts.is_empty() && brk.is_none() {
-        return;
-    }
-    let total = doc.blocks.len();
-    let mut cuts = vec![0];
-    cuts.extend(starts);
-    cuts.push(top_end);
-    let mut pending = std::mem::take(&mut doc.blocks).into_iter().zip(std::mem::take(&mut doc.block_meta));
-    let mut wrapped = Vec::with_capacity(total + 2 * cuts.len() + 2);
-    for pair in cuts.windows(2) {
-        push_run(&mut wrapped, &mut pending, "<section>\n", "</section>\n", pair[1] - pair[0]);
-    }
-    if brk.is_some() {
-        pending.next(); // the break
-        push_run(&mut wrapped, &mut pending, "<div class=\"footer-bottom\">\n", "</div>\n", total - top_end - 1);
-    }
-    (doc.blocks, doc.block_meta) = wrapped.into_iter().unzip();
-}
-
-/// Move the next `len` blocks from `pending` into `out`, between two raw-HTML
-/// blocks; nothing when `len` is 0.
-fn push_run(
-    out: &mut Vec<(Block, BlockMeta)>,
-    pending: &mut impl Iterator<Item = (Block, BlockMeta)>,
-    open: &str,
-    close: &str,
-    len: usize,
-) {
-    if len == 0 {
-        return;
-    }
-    out.push((Block::Other(open.to_string()), BlockMeta::default()));
-    out.extend(pending.take(len));
-    out.push((Block::Other(close.to_string()), BlockMeta::default()));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,8 +378,6 @@ mod tests {
         format!("/tmp/moss-footer-fallback-test-{}", uuid::Uuid::new_v4())
     }
 
-    // Note: `Slot` enum round-trip is tested in `crate::build::slots::tests`.
-    // The tests here exercise the footer-specific logic only.
 
     #[test]
     fn test_footer_md_excluded_from_pages() {
@@ -1149,69 +860,5 @@ mod tests {
         let mut fresh = FolderSlots::new();
         assert!(carry_unread_folder_slots(&folder, &mut fresh, Some(&unread)).is_empty());
         assert!(fresh.is_empty());
-    }
-
-    fn doc_of(markdown: &str) -> Document {
-        moss_core::ast::parse(markdown)
-    }
-
-    fn sectioned_html(markdown: &str) -> String {
-        let mut doc = doc_of(markdown);
-        let closes_page = ends_in_hero(&doc);
-        section_footer_blocks(&mut doc, closes_page);
-        moss_core::ast::render_document(&doc, &moss_core::ast::DefaultHooks::new())
-    }
-
-    #[test]
-    fn a_footer_without_headings_is_unchanged() {
-        let md = "Lead text\n\n- One\n";
-        let plain = moss_core::ast::render_document(&doc_of(md), &moss_core::ast::DefaultHooks::new());
-        assert_eq!(sectioned_html(md), plain);
-    }
-
-    #[test]
-    fn each_heading_starts_a_section_and_the_lead_is_its_own() {
-        let out = sectioned_html("Lead\n\n## Site\n\n- A\n\n## Contact\n\nMail\n");
-        assert_eq!(out.matches("<section>").count(), 3, "{out}");
-        assert!(out.starts_with("<section>\n<p>Lead</p>\n</section>\n<section>\n<h2"), "{out}");
-        assert!(out.ends_with("<p>Mail</p>\n</section>\n"), "{out}");
-    }
-
-    #[test]
-    fn a_deeper_heading_stays_in_its_section_and_a_higher_one_closes_it() {
-        let out = sectioned_html("## A\n\n### A1\n\nx\n\n## B\n\n# C\n");
-        assert_eq!(out.matches("<section>").count(), 3, "{out}");
-        assert!(out.contains("</h3>\n<p>x</p>\n</section>"), "{out}");
-    }
-
-    #[test]
-    fn a_heading_inside_another_block_does_not_split() {
-        let out = sectioned_html("- ## Item\n\n> ## Quoted\n\nx\n");
-        assert!(!out.contains("<section>"), "{out}");
-    }
-
-    #[test]
-    fn a_thematic_break_ends_the_columns_and_starts_the_bottom_row() {
-        let out = sectioned_html("## A\n\nx\n\n## B\n\ny\n\n---\n\nLegal text\n\nMore\n");
-        assert_eq!(out.matches("<section>").count(), 2, "{out}");
-        assert!(out.contains("</section>\n<div class=\"footer-bottom\">\n<p>Legal text</p>\n<p>More</p>\n</div>\n"), "{out}");
-        assert!(!out.contains("<hr"), "{out}");
-    }
-
-    #[test]
-    fn a_break_without_headings_makes_the_top_one_section() {
-        let out = sectioned_html("Top\n\n---\n\nBottom\n");
-        assert_eq!(out, "<section>\n<p>Top</p>\n</section>\n<div class=\"footer-bottom\">\n<p>Bottom</p>\n</div>\n");
-    }
-
-    #[test]
-    fn a_trailing_break_leaves_no_empty_bottom_row() {
-        assert!(!sectioned_html("## A\n\nx\n\n---\n").contains("footer-bottom"));
-    }
-
-    #[test]
-    fn raw_html_does_not_change_where_sections_split() {
-        let md = "## One\n\n<script>for(var i=0;i<3;i++){}</script>\n\n## Two\n\n<ul><li>a<li>b</ul>\n\n## Three\n";
-        assert_eq!(sectioned_html(md).matches("<section>").count(), 3);
     }
 }

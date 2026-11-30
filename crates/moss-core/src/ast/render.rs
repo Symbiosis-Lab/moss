@@ -143,7 +143,7 @@ pub fn render_document<H: RenderHooks>(doc: &Document, hooks: &H) -> String {
     let mut fnotes = FootnoteCtx::for_document(&doc.blocks);
     for (i, block) in doc.blocks.iter().enumerate() {
         let meta = doc.block_meta.get(i).copied().unwrap_or_default();
-        render_block(hooks, &mut out, block, &meta, &mut fnotes);
+        render_located_block(hooks, &mut out, block, &meta, &mut fnotes);
     }
     footnotes::render_section(hooks, &mut out, &doc.blocks, &mut fnotes);
     out
@@ -173,7 +173,7 @@ pub fn render_block_with_meta<H: RenderHooks + ?Sized>(
     meta: &BlockMeta,
     fnotes: &mut FootnoteCtx,
 ) {
-    render_block(hooks, out, block, meta, fnotes);
+    render_located_block(hooks, out, block, meta, fnotes);
 }
 
 /// A plugin block's element around its body. Without an element the body
@@ -232,7 +232,7 @@ pub fn render_blocks_with_meta<H: RenderHooks + ?Sized>(
     let mut fnotes = FootnoteCtx::default();
     for (i, block) in blocks.iter().enumerate() {
         let meta = metas.get(i).copied().unwrap_or_default();
-        render_block(hooks, out, block, &meta, &mut fnotes);
+        render_located_block(hooks, out, block, &meta, &mut fnotes);
     }
 }
 
@@ -263,6 +263,33 @@ fn tight_inlines(blocks: &[Block]) -> Option<&[Inline]> {
         [Block::Paragraph(inlines)] => Some(inlines),
         _ => None,
     }
+}
+
+/// A block that carries its source position, with its last line added.
+fn render_located_block<H: RenderHooks + ?Sized>(
+    hooks: &H,
+    out: &mut String,
+    block: &Block,
+    meta: &BlockMeta,
+    fnotes: &mut FootnoteCtx,
+) {
+    let start = out.len();
+    render_block(hooks, out, block, meta, fnotes);
+    push_source_end_attr(out, start, meta);
+}
+
+/// Add ` data-source-end="M"` beside the `data-source-line="N"` the block
+/// just emitted, when the block spans more than its first line. One place
+/// for every arm, the hook-rendered headings, diagrams and shortcodes
+/// included; a block whose output carries no line of its own gets nothing.
+fn push_source_end_attr(out: &mut String, start: usize, meta: &BlockMeta) {
+    let (Some(first), Some(last)) = (meta.source_line, meta.source_end_line) else { return };
+    if last <= first {
+        return;
+    }
+    let line_attr = format!(r#" data-source-line="{first}""#);
+    let Some(at) = out.get(start..).and_then(|block| block.find(&line_attr)) else { return };
+    out.insert_str(start + at + line_attr.len(), &format!(r#" data-source-end="{last}""#));
 }
 
 fn render_block<H: RenderHooks + ?Sized>(

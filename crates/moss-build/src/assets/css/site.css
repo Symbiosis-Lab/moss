@@ -1850,14 +1850,12 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   color: var(--moss-footer-ink, var(--moss-color-text));
 }
 
-/* A footer rule is a plain hairline in the footer's rule colour, not the
-   three-dot ornament. */
+/* A footer rule is a plain hairline in the footer's rule colour. */
 footer.container hr {
   height: 0;
+  margin: var(--moss-space-2xl) 0;
+  border: 0;
   border-block-start: 1px solid var(--moss-footer-rule, var(--moss-border-light));
-}
-footer.container hr::before {
-  content: none;
 }
 
 /* Touch floor: `footer.container a`, not `.footer-link` — the generated
@@ -5997,7 +5995,7 @@ article.container > [data-width="screen"] {
   }
 }
 
-/* A fenced-div band (`:::{.band screen}`) takes the escape width above; its
+/* A fenced-div band (`::: {screen}`) takes the escape width above; its
  * children keep the reading measure, centred, so text inside a full-width
  * band does not run edge to edge. moss's own components carry a `moss-`
  * class and size their children themselves. */
@@ -6235,34 +6233,6 @@ tbody td:last-child {
 
 .moss-col-center {
   text-align: center;
-}
-
-/* Horizontal Rule — three-dot content divider (Matters Town style) */
-hr {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 0.5rem;
-  border: none;
-  background: none;
-  margin: var(--moss-space-2xl) 0;
-}
-
-hr::before {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 3.5rem;
-  height: 0.5rem;
-  margin: 0 auto;
-  content: '';
-  background-image: radial-gradient(
-    circle,
-    var(--moss-border-light) 0.25rem,
-    transparent 0.25rem
-  );
-  background-size: 33.33% 100%;
-  background-repeat-x: repeat;
 }
 
 /* ==========================================================================
@@ -10524,11 +10494,18 @@ main.has-sidebar > .moss-series-nav {
   background: #fff;
 }
 
+/* An authored height (`|100%x600`, `|100%x100vh`) arrives as
+   --moss-embed-height and wins over the 16:9 box. */
 .moss-embed[data-type="iframe"] {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
+  height: var(--moss-embed-height, auto);
   border: 0;
+}
+
+.moss-embed[data-type="pdf"] {
+  height: var(--moss-embed-height, auto);
 }
 
 .lightbox-caption {
@@ -11104,7 +11081,7 @@ main > article.container > iframe.moss-embed[data-type="iframe"] {
 
 main > article.container > .immersive-iframe-wrapper > iframe {
   width: 100%;
-  height: 60vh;
+  height: var(--moss-embed-height, 60vh);
   border: none;
   border-radius: 8px;
   background: var(--moss-color-surface);

@@ -304,9 +304,22 @@ fn run_pipeline_only_through_site_run() {
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.file_name().is_some_and(|n| n != "site.rs"))
-        .filter(|p| fs::read_to_string(p).is_ok_and(|text| text.contains("run_pipeline(")))
+        .filter(|p| fs::read_to_string(p).is_ok_and(|text| bypasses_a_turn(&text)))
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     bypass.sort();
-    assert!(bypass.is_empty(), "these call run_pipeline outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, or site::run with a held site::turn())");
+    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, or site::run, or hold a site::turn() around process_markdown_file)");
+}
+
+/// A file that calls `run_pipeline` itself, or renders a page with
+/// `process_markdown_file` without taking a turn.
+fn bypasses_a_turn(text: &str) -> bool {
+    text.contains("run_pipeline(") || (text.contains("process_markdown_file(") && !text.contains("site::turn()"))
+}
+
+#[test]
+fn a_file_rendering_without_a_turn_is_caught() {
+    assert!(bypasses_a_turn("let html = process_markdown_file(&doc);"));
+    assert!(!bypasses_a_turn("let _turn = crate::site::turn();\nlet html = process_markdown_file(&doc);"));
+    assert!(bypasses_a_turn("run_pipeline(config)"));
 }

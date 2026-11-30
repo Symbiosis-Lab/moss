@@ -508,11 +508,16 @@ fn awkward_site() -> Site {
 fn article(html: &str) -> String {
     let start = html.find("<article").expect("an article");
     let body = &html[start..html.find("</article>").expect("the end of the article")];
+    strip_attr(&strip_attr(body, " data-source-line=\""), " data-source-end=\"")
+}
+
+/// `html` without each `attr` (written up to its opening quote) and its value.
+fn strip_attr(html: &str, attr: &str) -> String {
     let mut out = String::new();
-    let mut rest = body;
-    while let Some(at) = rest.find(" data-source-line=\"") {
+    let mut rest = html;
+    while let Some(at) = rest.find(attr) {
         out.push_str(&rest[..at]);
-        let value = &rest[at + " data-source-line=\"".len()..];
+        let value = &rest[at + attr.len()..];
         rest = &value[value.find('"').unwrap() + 1..];
     }
     out + rest

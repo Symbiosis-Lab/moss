@@ -5114,6 +5114,51 @@ fn concurrent_sized_raster_calls_share_one_encode() {
     assert_eq!(encodes(), 1, "a warm walk must not encode");
 }
 
+/// The page's tags were written for the capped size, so a source over the
+/// cap is served at it even when the capped copy has more bytes, and even
+/// when an earlier build cached the decision to keep it.
+#[test]
+fn a_source_over_the_cap_is_served_resized_even_when_not_smaller() {
+    use crate::build::cache::{ObjectStore, TransformCache};
+    let tmp = tempfile::tempdir().unwrap();
+    let objects_root = tmp.path().join("objects");
+    let objects = ObjectStore::new(objects_root.clone());
+    let transforms = TransformCache::new(tmp.path().join("transforms"), ObjectStore::new(objects_root));
+    let side = FALLBACK_MAX_EDGE + 300;
+    let src = tmp.path().join("over-cap.jpg");
+    let buf: ImageBuffer<Rgb<u8>, Vec<u8>> =
+        ImageBuffer::from_fn(side, side, |x, y| Rgb([((x * 7) % 256) as u8, ((y * 11) % 256) as u8, (((x + y) * 13) % 256) as u8]));
+    let mut low_q: Vec<u8> = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut low_q, 5)
+        .encode(buf.as_raw(), side, side, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    fs::write(&src, &low_q).unwrap();
+    let source_oid = objects.store_file(&src).unwrap();
+    // A cache written by the earlier recipe, which kept this original.
+    transforms
+        .merge(&source_oid, low_q.len() as u64, crate::build::cache::RecordMode::Request, |record| {
+            record.transforms.insert(
+                crate::build::media::fallback_raster::SIZED_RASTER_TRANSFORM.to_string(),
+                crate::build::cache::TransformEntry {
+                    kept_for: None,
+                    validation: None,
+                    oid: source_oid.clone(),
+                    size: low_q.len() as u64,
+                    params: serde_json::json!({"quality": SIZED_JPEG_QUALITY, "max_edge": FALLBACK_MAX_EDGE, "flatten_alpha": true, "format": "jpeg"}),
+                },
+            );
+        })
+        .unwrap();
+
+    let out = sized_raster_oid_for_original(&src, &source_oid, &objects, &transforms, &ImageCompressionConfig::default(), SIZED_JPEG_QUALITY, None)
+        .expect("sized");
+    assert_ne!(out, source_oid, "an over-cap source must not be kept at its own size");
+    let served = fs::read(objects.blob_path(&out)).unwrap();
+    assert!(served.len() >= low_q.len(), "the case under test: the capped copy is not smaller");
+    let served = image::load_from_memory(&served).unwrap();
+    assert_eq!((served.width(), served.height()), crate::build::page::cover::served_dims("over-cap.jpg", (side, side)));
+}
+
 #[test]
 fn sized_raster_oid_keeps_source_when_reencode_not_smaller() {
     use crate::build::cache::{ObjectStore, TransformCache};

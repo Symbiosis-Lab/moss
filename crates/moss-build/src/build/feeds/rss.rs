@@ -112,10 +112,15 @@ fn add_utm_to_internal_links(html: &str, site_url: &str) -> String {
     result
 }
 
-/// The articles a site feed lists: dated, listable, newest first. A linkblog
-/// page (`external_url:`) is left out: its home is the outlet, which has its
-/// own feed. A date shared by several articles orders them by address, never
-/// by the order the disk listed their files.
+/// How many articles a feed lists. A reader keeps the items it has already
+/// fetched, and a feed of every article is a few megabytes each subscriber
+/// downloads on every poll and each publish re-sends whenever any article changes.
+const FEED_ARTICLES: usize = 20;
+
+/// The articles a site feed lists: the newest [`FEED_ARTICLES`] dated,
+/// listable ones, newest first. A linkblog page (`external_url:`) is left out:
+/// its home is the outlet, which has its own feed. A date shared by several
+/// articles orders them by address, never by the order the disk listed their files.
 pub(crate) fn feed_articles(documents: &[ParsedDocument]) -> Vec<&ParsedDocument> {
     let mut articles: Vec<&ParsedDocument> = documents
         .iter()
@@ -124,6 +129,7 @@ pub(crate) fn feed_articles(documents: &[ParsedDocument]) -> Vec<&ParsedDocument
         .filter(|doc| !has_external_url(doc))
         .collect();
     articles.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.url_path.cmp(&b.url_path)));
+    articles.truncate(FEED_ARTICLES);
     articles
 }
 
@@ -133,7 +139,7 @@ pub(crate) fn article_url(site_url: &str, url_path: &str) -> String {
 }
 
 /// The articles both feeds list, each with its body as a feed carries it. Its
-/// ids are scoped, since one feed holds every article and three footnoted ones
+/// ids are scoped, since one feed holds many articles and three footnoted ones
 /// would otherwise each ship an `fn-1`. Math and diagrams become the hosted PNGs
 /// email uses, because feed readers strip inline `<svg>` and the figure would
 /// vanish; refused-math `<code>` passes through. Computed once for `rss.xml`

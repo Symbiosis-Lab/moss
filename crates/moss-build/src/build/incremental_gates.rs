@@ -108,9 +108,9 @@ impl LastSeal {
         self.moss.record.clone()
     }
 
-    /// Where the process's problems stood when this build began.
+    /// Where this build's problems stood when it began.
     pub(crate) fn problems_at_entry(&self) -> crate::build::cli_output::ProblemMark {
-        self.problems_at_entry
+        self.problems_at_entry.clone()
     }
 
     /// Whether `.moss/config.toml` differs from the seal's only in
@@ -449,12 +449,8 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
     let removed = backfill::removed_for_seal(&paths, manifest);
     records.record_removed_addresses(folder, removed.clone());
     let verdict = backfill::for_seal(&paths, Some(manifest)).await;
-    let ask = match (&verdict, &config.host.server_diff) {
-        (Some(backfill::SealVerdict::AskServer), Some(port)) => Some((port, manifest.files().into_owned(), generation)),
-        _ => None,
-    };
     config.host.announcer.adopt_sealed(sealed.clone()).await;
-    config.host.announcer.publish_change_set(config.source(), backfill::settle(verdict, ask, removed).await).await;
+    config.host.announcer.publish_change_set(config.source(), verdict.map(|set| set.with_removed(removed))).await;
     if config.start_server {
         if !matches!(pass.plugins, crate::build::PluginMode::SlotsOnly) {
             let domain = crate::build::site_config::get_domain_config(folder).unwrap_or_default();

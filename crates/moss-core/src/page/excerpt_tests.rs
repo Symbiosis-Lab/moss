@@ -207,6 +207,15 @@ fn render_description_html_in_link_renders_inline_markdown_but_drops_the_anchor(
 }
 
 #[test]
+fn a_backslash_escape_in_a_card_shows_its_character_and_no_backslash() {
+    assert_eq!(render_description_html_in_link(r"**\* readers in mainland China**"), "<strong>* readers in mainland China</strong>");
+    assert_eq!(render_description_html_in_link(r"\_not italic\_ and \[not a link\](u)"), "_not italic_ and [not a link](u)");
+    assert_eq!(render_description_html_in_link(r"1 \< 2 \& done"), "1 &lt; 2 &amp; done");
+    assert_eq!(render_description_html_in_link(r"C:\Users stays"), r"C:\Users stays");
+    assert_eq!(render_description_html_in_link(r"run `\*` as written"), r"run <code>\*</code> as written");
+}
+
+#[test]
 fn strip_markdown_inline_handles_underscore_emphasis_without_corrupting_snake_case() {
     assert_eq!(strip_markdown_inline("_italic_ and __bold__ text"), "italic and bold text");
     // The bug's exact reported case.
@@ -362,9 +371,57 @@ fn a_fragment_does_not_read_on_across_a_heading() {
 
     assert_eq!(
         extract_description(content, true),
-        "- 400g spaghetti - 2 cloves garlic",
+        "Boil water first.",
         "a heading between two paragraphs ends the read-on"
     );
+}
+
+#[test]
+fn a_name_a_date_and_a_labelled_link_give_way_to_the_lede() {
+    let content = "Mara Lind\n\nJuly 10, 2021\n\nRecording: https://video.example/abc\n\n\
+         What does fieldwork teach us? This talk follows one study from start to end.";
+    assert_eq!(
+        extract_description(content, true),
+        "What does fieldwork teach us? This talk follows one study from start to end."
+    );
+}
+
+#[test]
+fn headings_a_label_and_link_lines_give_way_to_the_lede() {
+    let content = "## Series one\n\nRecording:\n\n\
+         Video: [https://video.example/abc](https://video.example/abc)\n\n\
+         Notes: [https://notes.example/a_b.html](https://notes.example/a_b.html) (full text)\n\n\
+         The first evening asked how a city decides what its police are for.";
+    assert_eq!(
+        extract_description(content, true),
+        "The first evening asked how a city decides what its police are for."
+    );
+}
+
+#[test]
+fn a_label_and_its_link_are_not_joined_to_the_sentence_after() {
+    let content = "Recording: https://video.example/abc\n\nThe talk opens with a question.";
+    assert_eq!(extract_description(content, true), "The talk opens with a question.");
+}
+
+#[test]
+fn a_page_with_no_sentence_keeps_its_opening() {
+    let content = "Series one\n\nRecording:\n\nVideo: [https://video.example/abc](https://video.example/abc)";
+    assert_eq!(extract_description(content, true), "Series one Recording:");
+}
+
+#[test]
+fn a_page_with_no_text_falls_back_to_the_home_page() {
+    let inputs = DescriptionChainInputs {
+        page_description: None,
+        page_hero_overlay_text: None,
+        page_content: "![Poster](poster.jpg)\n",
+        homepage_description: None,
+        homepage_hero_overlay_text: None,
+        homepage_content: Some("A salon for curious people."),
+        math: true,
+    };
+    assert_eq!(resolve_page_description_with_fallbacks(&inputs).as_deref(), Some("A salon for curious people."));
 }
 
 #[test]
@@ -1731,5 +1788,28 @@ fn a_hard_break_backslash_does_not_reach_the_description() {
         extract_description_markdown(content, true),
         "**Ada Example** Curator of the garden archive.",
     );
-    assert_eq!(extract_description("A path ends in \\\\\nthen text.\n", true), "A path ends in \\\\ then text.");
+    assert_eq!(extract_description("A path ends in \\\\\nthen text.\n", true), "A path ends in \\ then text.");
+}
+
+#[test]
+fn a_backslash_escape_reads_as_its_character_outside_code() {
+    assert_eq!(
+        extract_description("Video: [https://v.example/watch?v=ab\\_C](https://v.example/watch?v=ab_C) and 3\\*4.", true),
+        "Video: https://v.example/watch?v=ab_C and 3*4.",
+    );
+    assert_eq!(strip_markdown_inline("a\\\\_b then `c\\_d` and $\\{x\\}$"), "a\\_b then c\\_d and $\\{x\\}$");
+}
+
+#[test]
+fn a_card_opening_drops_a_block_anchor_written_or_resolved() {
+    assert_eq!(opening("Boil water first. ^cook-tip\n\nThen salt.", true).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("Boil water first. <span id=\"cook-tip\"></span>\n\nThen salt.", true).as_deref(), Some("Boil water first."));
+}
+
+#[test]
+fn a_page_opening_with_a_heading_or_a_list_gives_text_or_nothing() {
+    assert_eq!(opening("# Pasta\n\nBoil water first.", true).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("## Steps\n", true), None);
+    let list = opening("- flour\n- eggs\n", true);
+    assert!(list.as_deref().is_none_or(|t| !t.trim().is_empty()), "an opening is text or nothing: {list:?}");
 }

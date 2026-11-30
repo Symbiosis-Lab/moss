@@ -22,7 +22,7 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 // short: scene names are locale-independent (docs/reference/docs-demo.md), so en and zh-hant already
 // exercise the same scenes zh-hans would.
 const CHECKED_PAGES = [
-  { path: '/get-started/editor/', source: 'site/Get Started/Meet the editor.md' },
+  { path: '/docs/write/editor/', source: 'site/docs/Write/The editor.md' },
   { path: '/zh-hant/開始使用/editor/', source: 'site/zh-hant/開始使用/認識編輯器.md' },
 ];
 
@@ -150,7 +150,7 @@ async function pressKeyInEditor(page) {
 // playing (every marker reads Play), and the demo frame itself contains no button — the bar is gone;
 // the text is both the list of scenes and the way to start them (docs/reference/docs-demo.md).
 async function checkRestState(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     const counts = await page.evaluate(() => ({
       frames: document.querySelectorAll('moss-editor-demo').length,
@@ -172,7 +172,7 @@ async function checkRestState(browser, engine) {
 // reliably without slowing anything down or adding a production knob; 200ms lands the keypress
 // mid-glide with margin either side, before the dwell/press/hold beats that follow it even start.
 async function checkInterruptStopsPlayback(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     await clickMarker(page, 'tree');
     await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="tree"] .moss-demo-marker__verb-text').textContent === 'Stop', null, { timeout: 5000 });
@@ -213,7 +213,7 @@ async function readVersionsMenuLabel(browser, path) {
 }
 
 async function checkContextMenuFollowsLocale(browser, engine) {
-  const en = await readVersionsMenuLabel(browser, '/get-started/editor/');
+  const en = await readVersionsMenuLabel(browser, '/docs/write/editor/');
   const zhHant = await readVersionsMenuLabel(browser, '/zh-hant/開始使用/editor/');
   assert(en === 'Versions…', `[${engine}] English guide's context-menu versions row reads "${en}", not "Versions…"`);
   assert(zhHant.length > 0 && zhHant !== en && /[一-鿿]/.test(zhHant),
@@ -233,7 +233,7 @@ async function checkFixturesFrameDifferentProjects(browser, engine) {
     });
     return text;
   };
-  const en = await leafPath('/get-started/editor/');
+  const en = await leafPath('/docs/write/editor/');
   const zhHant = await leafPath('/zh-hant/開始使用/editor/');
   assert(en.length > 0 && zhHant.length > 0, `[${engine}] one of the two fixtures framed no open file: en="${en}" zh-hant="${zhHant}"`);
   assert(en !== zhHant, `[${engine}] en and zh-hant framed the same open file: "${en}"`);
@@ -245,7 +245,7 @@ async function checkFixturesFrameDifferentProjects(browser, engine) {
 // shows the OPEN piece's real text, not a fabricated string: captures the live document's text
 // before playing, then asserts the version-detail view (mid-scene) contains a snippet of it.
 async function checkVersionsDiffShowsOwnText(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     const liveText = await editorText(page);
     await clickMarker(page, 'versions');
@@ -270,7 +270,7 @@ async function checkVersionsDiffShowsOwnText(browser, engine) {
 // first step is a `context` (right-click) with a 600ms dwell and a long (reveals: 10) hold, wide
 // enough to sample several points on each side of the press reliably.
 async function checkRightClickHollowTiming(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     const samples = await page.evaluate(() => new Promise((resolve) => {
       const dot = document.querySelector('.moss-demo__pointer-dot');
@@ -303,7 +303,7 @@ async function checkRightClickHollowTiming(browser, engine) {
 // its own on-screen center to the harvested iframe's local coordinate space and assert
 // elementFromPoint there is #divider itself.
 async function checkCollapseTreePointerOnBorder(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     await page.evaluate(() => document.querySelector('moss-demo-marker[name="collapse-tree"] button').click());
 
@@ -351,7 +351,7 @@ async function checkCollapseTreePointerOnBorder(browser, engine) {
 async function checkSecondLoadDoesNotNavigate(browser, engine) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
-    await page.goto(new URL('/get-started/editor/', base).href, { waitUntil: 'load' });
+    await page.goto(new URL('/docs/write/editor/', base).href, { waitUntil: 'load' });
     await page.waitForSelector('moss-editor-demo iframe');
     await waitEditorReady(page); // let the connect-time default-fixture load settle first
 
@@ -405,7 +405,7 @@ async function checkSecondLoadDoesNotNavigate(browser, engine) {
 // fetch from its cache instead of caching the failure forever) rather than replaying the same
 // rejection.
 async function checkLoadFailureRetries(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     let requestCount = 0;
     await page.route('**/ui/demo/scenes/properties.json', (route) => {
@@ -435,7 +435,7 @@ async function checkLoadFailureRetries(browser, engine) {
 // the first paragraph.
 
 async function checkStickyLayout(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     const scrollHeight = await page.evaluate(() => document.querySelector('article').getBoundingClientRect().height + document.querySelector('article').getBoundingClientRect().top + window.scrollY);
     const tops = [];
     for (const frac of [0, 0.1, 0.25, 0.4, 0.55, 0.7]) {
@@ -465,7 +465,7 @@ async function checkStickyLayout(browser, engine) {
   // demo frame's top read -46 in WebKit), so this recomputes the fraction against whatever height the
   // page actually has. 0.4 sits in the middle of the 900px case's own confirmed "stuck" range
   // (0.25-0.7), which is unambiguously pinned in both engines.
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 800 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 800 }, async (page) => {
     const scrollHeight = await page.evaluate(() => document.querySelector('article').getBoundingClientRect().height + document.querySelector('article').getBoundingClientRect().top + window.scrollY);
     await page.evaluate((y) => window.scrollTo(0, y), Math.floor(scrollHeight * 0.4));
     await page.waitForTimeout(150);
@@ -481,7 +481,7 @@ function luminance(rgbString) {
 }
 
 async function checkThemeFollowsPage(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
 
     // A fresh session can start on 'sunlight' (this site's own script.js, "Sunlight is the
@@ -517,7 +517,7 @@ async function checkThemeFollowsPage(browser, engine) {
 // has focus (editor.html's InsertBar#sync reads view.hasFocus). Once shown, it must not be
 // clipped by the demo frame's box.
 async function checkToolbarShowsOnFocusAndFits(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     const frame = page.frameLocator('moss-editor-demo iframe');
     const beforeFocus = await page.evaluate(() => document.querySelector('moss-editor-demo iframe').contentDocument.querySelector('.insert-bar')?.classList.contains('visible'));
@@ -539,7 +539,7 @@ async function checkToolbarShowsOnFocusAndFits(browser, engine) {
 }
 
 async function checkNarrow(browser, engine) {
-  await withPage(browser, '/get-started/editor/', { width: 390, height: 844 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 390, height: 844 }, async (page) => {
     const result = await page.evaluate(() => {
       const demo = document.querySelector('moss-editor-demo');
       const firstParagraph = document.querySelector('article p');
@@ -604,13 +604,13 @@ async function checkDividerWidthsMatchArticle(browser, engine) {
     assert(Math.abs(w.seriesNav.left - w.article.left) <= 1 && Math.abs(w.seriesNav.right - w.article.right) <= 1,
       `[${engine}] series-nav divider does not match the article's width ${label}: ${JSON.stringify(w)}`);
   };
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     const w = await widths(page);
     assertMatch(w, 'on a page with a demo frame');
     assert(Math.abs(w.article.width - w.expectedWideWidth) <= 2,
       `[${engine}] a page with a demo frame is not the wide formula's width (moss's own --moss-site-max-width default would ALSO be wider than a plain page, so this checks the exact value, not just "wider"): got=${w.article.width} expected=${w.expectedWideWidth}`);
   });
-  await withPlainPage(browser, '/docs/writing/structure/', { width: 1440, height: 900 }, async (page) => {
+  await withPlainPage(browser, '/docs/your-folder/folders/', { width: 1440, height: 900 }, async (page) => {
     assertMatch(await widths(page), 'on a page with no demo frame');
   });
 }
@@ -682,7 +682,7 @@ function measureStillness(page, name, durationMs) {
 
 async function checkPlayDoesNotShiftPage(browser, engine) {
   // Marker "tree", at the top of the page: a two-step scene, worst case a little over 4s.
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     const tree = await measureStillness(page, 'tree', await paceBoundMs('tree'));
     assert(
@@ -694,7 +694,7 @@ async function checkPlayDoesNotShiftPage(browser, engine) {
   // Marker "versions", scrolled down into view first (so the demo frame is pinned/sticky — the exact
   // condition that reproduced the ~60px scrollIntoView-vs-sticky jump this check guards against):
   // the longest scene on the page, six steps.
-  await withPage(browser, '/get-started/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     await page.evaluate(() => document.querySelector('moss-demo-marker[name="versions"]').scrollIntoView({ block: 'center' }));
     await page.waitForTimeout(150);

@@ -285,6 +285,58 @@ pub fn generate_favicons(source_svg: &Path, output_root: &Path) -> Result<Vec<u3
     Ok(written)
 }
 
+/// The sizes `/favicon.ico` carries: what a tab or a feed reader that asks
+/// for `/favicon.ico` without reading the page draws.
+const ICO_SIZES: [u32; 2] = [16, 32];
+
+pub(crate) const ROOT_ICO: &str = "favicon.ico";
+
+/// Writes `/favicon.ico`, which browsers and feed readers ask for without
+/// reading the page: the site's own `.ico` icon, else the written 16 and 32
+/// PNGs beside `icon`. An author's own root `favicon.ico` is copied with
+/// their files after this, so theirs is the one served. Returns whether it
+/// was written.
+pub fn write_root_ico(icon: &Path, output_root: &Path) -> std::io::Result<bool> {
+    let ico = match icon.extension().is_some_and(|e| e == "ico") {
+        true => Some(std::fs::read(icon)?),
+        false => icon.parent().and_then(ico_from_written_pngs),
+    };
+    let Some(ico) = ico else { return Ok(false) };
+    crate::build::io_utils::write_output_if_changed(&output_root.join(ROOT_ICO), &ico)?;
+    Ok(true)
+}
+
+/// Packs the written 16 and 32 PNGs into an ICO, each entry a PNG image (read
+/// by every browser since Windows Vista's format change). None when neither
+/// size was written.
+pub fn ico_from_written_pngs(assets_dir: &Path) -> Option<Vec<u8>> {
+    let images: Vec<(u32, Vec<u8>)> = ICO_SIZES
+        .iter()
+        .filter_map(|&size| std::fs::read(assets_dir.join(format!("favicon-{size}.png"))).ok().map(|png| (size, png)))
+        .collect();
+    if images.is_empty() {
+        return None;
+    }
+    let count = images.len() as u16;
+    let mut ico = Vec::new();
+    ico.extend_from_slice(&[0, 0, 1, 0]);
+    ico.extend_from_slice(&count.to_le_bytes());
+    let mut offset = 6 + 16 * u32::from(count);
+    for (size, png) in &images {
+        // A side of 256 or more is written as 0; these never reach it.
+        ico.extend_from_slice(&[*size as u8, *size as u8, 0, 0]);
+        ico.extend_from_slice(&1u16.to_le_bytes());
+        ico.extend_from_slice(&32u16.to_le_bytes());
+        ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&offset.to_le_bytes());
+        offset += png.len() as u32;
+    }
+    for (_, png) in &images {
+        ico.extend_from_slice(png);
+    }
+    Some(ico)
+}
+
 #[derive(Debug)]
 pub enum FaviconError {
     Io(std::io::Error),
@@ -456,6 +508,27 @@ mod tests {
         for &size in SIZES {
             assert_png(&dir.path().join(format!("favicon-{size}.png")), size);
         }
+    }
+
+    #[test]
+    fn the_ico_holds_the_16_and_32_pngs_where_its_directory_says() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let svg_path = dir.path().join("favicon.svg");
+        std::fs::write(&svg_path, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#).unwrap();
+        generate_favicons(&svg_path, dir.path()).expect("generate");
+
+        let ico = ico_from_written_pngs(dir.path()).expect("ico");
+        let u16_at = |i: usize| u16::from_le_bytes([ico[i], ico[i + 1]]);
+        let u32_at = |i: usize| u32::from_le_bytes(ico[i..i + 4].try_into().unwrap());
+        assert_eq!((u16_at(0), u16_at(2), u16_at(4)), (0, 1, 2), "reserved, type icon, two images");
+        for (entry, size) in [16u32, 32].into_iter().enumerate() {
+            let at = 6 + 16 * entry;
+            assert_eq!((u32::from(ico[at]), u32::from(ico[at + 1])), (size, size));
+            let (len, offset) = (u32_at(at + 8) as usize, u32_at(at + 12) as usize);
+            let png = image::load_from_memory_with_format(&ico[offset..offset + len], image::ImageFormat::Png).expect("png");
+            assert_eq!((png.width(), png.height()), (size, size));
+        }
+        assert!(ico_from_written_pngs(&dir.path().join("none")).is_none());
     }
 
     /// A wordmark wider than it is tall fits the square whole and sits on its

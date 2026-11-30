@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! <object class="moss-embed" data-type="pdf"{data-width?} type="application/pdf"
-//!         data="{src}"{width?}{height?}>
+//!         data="{src}"{width?}{style?}>
 //!   <a href="{src}">Download {stem}</a>
 //! </object>
 //! ```
@@ -19,7 +19,7 @@
 
 use crate::asset_snapshot::AssetSnapshot;
 use crate::media::Placement;
-use crate::render::placement::placement_attrs;
+use crate::render::placement::{embed_style_attr, placement_attrs};
 use crate::resolve::embed_renderer::{file_stem, html_escape_attr};
 use crate::resolve::title_params::TitleParams;
 
@@ -30,7 +30,7 @@ use crate::resolve::title_params::TitleParams;
 ///
 /// - `data-width` — canonical wrapper width (`body|wide|page|screen`), spec § P9
 /// - `width` — HTML attribute pixel/percent/vh width (from `|WxH` alias sugar)
-/// - `height` — HTML attribute pixel/percent/vh height (from `|WxH` alias sugar)
+/// - `height` — `--moss-embed-height` in the one `style` attribute (from `|WxH` alias sugar)
 /// - `query` — URL query (appended as `?query` after the path)
 /// - `fragment` — URL fragment (appended as `#fragment` — typically `page=5`)
 ///
@@ -64,24 +64,20 @@ pub fn synthesize_pdf_html(
         None => String::new(),
     };
 
-    let html_height_attr = match params.get("height") {
-        Some(h) => format!(r#" height="{}""#, html_escape_attr(h)),
-        None => String::new(),
-    };
+    let style_attr = embed_style_attr(placement, params.get("height"));
 
     let name = file_stem(src);
 
     // <object> with inline download fallback for browsers that can't render PDFs.
     // Attribute order is part of the byte shape; keep it stable.
     format!(
-        "<object class=\"{}\" data-type=\"pdf\"{}{} type=\"application/pdf\" data=\"{}\"{}{}{}><a href=\"{}\">Download {}</a></object>",
+        "<object class=\"{}\" data-type=\"pdf\"{}{} type=\"application/pdf\" data=\"{}\"{}{}><a href=\"{}\">Download {}</a></object>",
         class_value,
         place.data_width_attr,
         params.label_attr("aria-label"),
         html_escape_attr(&data_url),
         html_width_attr,
-        html_height_attr,
-        place.size_style_attr,
+        style_attr,
         html_escape_attr(src),
         html_escape_attr(&name),
     )
@@ -123,10 +119,11 @@ mod tests {
 
     #[test]
     fn pdf_with_height_param() {
-        let p = params_with(&[("kind", "pdf"), ("width", "400px"), ("height", "800px")]);
+        let p = params_with(&[("kind", "pdf"), ("width", "400px"), ("height", "100vh")]);
         let out = synthesize_pdf_html(&p, &Placement::default(), "doc.pdf", &empty_snapshot());
         assert!(out.contains(r#"width="400px""#), "got: {}", out);
-        assert!(out.contains(r#"height="800px""#), "got: {}", out);
+        assert!(out.contains(r#"style="--moss-embed-height:100vh""#), "got: {}", out);
+        assert!(!out.contains(r#" height=""#), "got: {}", out);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { a as contrastRatio, c as isNamedColour, d as relativeLuminance, f as rgbToOklch, i as Rgb, l as oklchToRgb, n as ColourFormat, o as formatColour, p as toHex, r as ParsedColour, s as inSrgbGamut, t as COLOUR_FUNCTIONS, u as parseColour } from "./colour-BFqfeHZr.mjs";
 import { MarkdownConfig } from "@lezer/markdown";
 
 //#region src/shortcode.d.ts
@@ -483,4 +484,4 @@ declare const SHORTCODES: readonly ShortcodeInfo[];
 
 declare const footnoteConfig: MarkdownConfig;
 //#endregion
-export { AssetPreviewData, AttrKvSpan, CompletionPhase, DocLines, ExtKind, KNOWN_SHORTCODES, LinkSyntax, SHORTCODES, SHORTCODE_OPEN_RE, ShortcodeAssetRef, ShortcodeAttrInfo, ShortcodeBlock, ShortcodeInfo, ShortcodeSpec, TargetKind, WikilinkCompleteOptions, WikilinkCompletionItem, attrValueSpan, findEnclosingBlockName, findUnescapedPipe, footnoteConfig, isCloseFence, isOpenMatch, mathConfig, parseAttrKvSpans, parseAttrPhase, parseFenceLine, parseGalleryBodyLine, parseInlineTarget, parseInlineTargetPhase, parseWikilinkPhase, renderShortcodeAttrValue, scanShortcodeBlocks, shortcodeAssetRef, shortcodeBlockConfig, stripWikilinkBrackets, wikilinkConfig, wikilinkTailLength, wikilinkTarget, wrapEmbedWikilink, wrapWikilink };
+export { AssetPreviewData, AttrKvSpan, COLOUR_FUNCTIONS, ColourFormat, CompletionPhase, DocLines, ExtKind, KNOWN_SHORTCODES, LinkSyntax, ParsedColour, Rgb, SHORTCODES, SHORTCODE_OPEN_RE, ShortcodeAssetRef, ShortcodeAttrInfo, ShortcodeBlock, ShortcodeInfo, ShortcodeSpec, TargetKind, WikilinkCompleteOptions, WikilinkCompletionItem, attrValueSpan, contrastRatio, findEnclosingBlockName, findUnescapedPipe, footnoteConfig, formatColour, inSrgbGamut, isCloseFence, isNamedColour, isOpenMatch, mathConfig, oklchToRgb, parseAttrKvSpans, parseAttrPhase, parseColour, parseFenceLine, parseGalleryBodyLine, parseInlineTarget, parseInlineTargetPhase, parseWikilinkPhase, relativeLuminance, renderShortcodeAttrValue, rgbToOklch, scanShortcodeBlocks, shortcodeAssetRef, shortcodeBlockConfig, stripWikilinkBrackets, toHex, wikilinkConfig, wikilinkTailLength, wikilinkTarget, wrapEmbedWikilink, wrapWikilink };

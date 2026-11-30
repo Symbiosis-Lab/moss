@@ -477,6 +477,11 @@ pub enum SetaError {
     #[error("{message}")]
     DeploySuperseded { message: String },
 
+    /// The live site was published from another copy of this folder after the
+    /// base this deploy named: `409 {code:'stale_copy', live_generation, deployed_at}`.
+    #[error("{}", crate::deploy::stale_copy_text(*deployed_at))]
+    StaleCopy { deployed_at: i64 },
+
     /// The publish would remove most of the live site:
     /// `409 {code:'mass_removal', files, live_files, removed}`.
     #[error("{}", crate::deploy::mass_remove::wipe_refusal(*files, *live_files, *removed))]
@@ -628,7 +633,7 @@ impl SetaError {
         let status = response.status().as_u16();
         // Logged below, and the log is what "Send logs" uploads: an auth session
         // id in the path is a bearer for its status route, so it is not written.
-        let url = super::redact::session_id(response.url().as_str());
+        let url = super::redact::url_for_log(response.url().as_str());
         let cf_mitigated = response
             .headers()
             .get("cf-mitigated")
@@ -685,6 +690,9 @@ impl SetaError {
         SetaError::Api { status, message }
     }
 }
+
+/// seta's 404 `error` for a site id it has never registered.
+pub(crate) const SITE_NOT_FOUND: &str = "Site not found";
 
 /// seta's 403 `error` for a key that does not own the site, from an account
 /// that is not the owner's or from no account yet.

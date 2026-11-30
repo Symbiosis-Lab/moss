@@ -1,8 +1,11 @@
 import { describe, test, expect, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
+import { undo } from '@codemirror/commands';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from '../cm-editor';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
+import { EDITOR_PICTURE_ACT } from '../session/editor-position';
+import { engine } from '../../engine';
 
 import { host } from "../../host";
 
@@ -78,5 +81,103 @@ describe('cm-editor wiring', () => {
     view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
     editor.destroy();
     expect(emit).toHaveBeenCalledWith(HERO_WORDS, { path: 'a.md', line: 2 });
+  });
+
+  // Every load makes a new editor, and a preview row's act arrives as soon as
+  // it is made, before the first reference batch has filled its cache.
+  test("a preview row's \"Show in file list\" reaches the file list on an editor just made", async () => {
+    const acts = new Map<string, (payload: unknown) => void>();
+    host.bus = { emit, on: <T,>(name: string, handler: (payload: T) => void) => (acts.set(name, handler as (payload: unknown) => void), () => {}) };
+    vi.spyOn(engine, 'editorResolveReferences').mockImplementation(async (targets) => ({
+      status: 'ok',
+      data: targets.map((t) => ({ target: t.text, is_embed: t.is_embed, kind: { kind: 'image' }, resolved: null, url: null, anchor: null, resolved_path: `/x/${t.text}`, message: null, candidates: [], folder: null })),
+    }) as Awaited<ReturnType<typeof engine.editorResolveReferences>>);
+    const revealFile = vi.fn();
+    const container = document.createElement('div');
+    const editor = new CmEditor({ content: '![Twin|](sq.png) ![Pair|](wide.png)\n', container, onChange: () => {}, getFromFile: () => 'a.md', getProjectRoot: () => '/x', revealFile });
+    acts.get(EDITOR_PICTURE_ACT)?.({ line: 1, act: 'reveal', picture: 0 });
+    await vi.waitFor(() => expect(revealFile).toHaveBeenCalledWith('/x/sq.png'));
+    editor.destroy();
+    host.bus = { emit, on: () => () => {} };
+    vi.restoreAllMocks();
+  });
+});
+
+describe('colour aids', () => {
+  const mount = (content: string, file: string, onChange: (gestureEnd: boolean) => void = () => {}) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    return new CmEditor({ content, container, onChange, getFromFile: () => file });
+  };
+
+  test('a theme stylesheet and a template get swatches; a page does not', () => {
+    const css = mount('a { color: #f08; }', '.moss/theme/style.css');
+    const html = mount('<style>a { color: #f08; }</style>', '.moss/theme/article.html');
+    const md = mount('A page about #f08 and red.', 'a.md');
+    const swatches = (e: CmEditor) => e.getView().contentDOM.querySelectorAll('.cm-moss-swatch').length;
+    expect([swatches(css), swatches(html), swatches(md)]).toEqual([1, 1, 0]);
+    [css, html, md].forEach((e) => e.destroy());
+  });
+
+  test('a stylesheet keeps the bottom band\'s room as a scroll margin, as a page does', () => {
+    const bottom = (file: string, bottomBand?: boolean) => {
+      const container = document.createElement('div');
+      document.body.append(container);
+      const editor = new CmEditor({ content: 'a { color: #f08; }', container, onChange: () => {}, getFromFile: () => file, bottomBand });
+      const view = editor.getView();
+      const margins = view.state.facet(EditorView.scrollMargins).map((f) => f(view)?.bottom ?? 0);
+      editor.destroy();
+      return Math.max(0, ...margins);
+    };
+    expect([bottom('.moss/theme/style.css', true), bottom('a.md', true), bottom('.moss/theme/style.css')]).toEqual([64, 64, 0]);
+  });
+
+  test('Mod-K at a colour opens the picker; elsewhere it does nothing here', () => {
+    const editor = mount('a { color: #f08; display: block; }', '.moss/theme/style.css');
+    const view = editor.getView();
+    const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    view.dispatch({ selection: { anchor: 13 } });
+    press();
+    expect(view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')?.value).toBe('#ff0088');
+    view.dispatch({ selection: { anchor: 28 } });
+    press();
+    expect(view.state.doc.toString()).toBe('a { color: #f08; display: block; }');
+    editor.destroy();
+  });
+
+  test('a pick is saved at once and is its own undo step', () => {
+    const seen: boolean[] = [];
+    const editor = mount('a { color: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const view = editor.getView();
+    view.contentDOM.querySelector('.cm-moss-swatch')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    const input = view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+    input.value = '#aabbcc';
+    input.dispatchEvent(new Event('change'));
+    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    // Typing right after the value: without isolation, history would fold it into the pick.
+    view.dispatch({ changes: { from: 15, insert: ' ' }, userEvent: 'input.type' });
+    expect(seen).toEqual([true, false]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('a { color: #f08; }\n');
+    editor.destroy();
+  });
+
+  test('a step chosen under a token line is saved at once, named in the UI language, and undone in one step', () => {
+    const doc = ':root {\n  --space-1: 0.5rem;\n  --space-2: 1rem;\n  --gap: var(--space-1);\n}\n';
+    const seen: boolean[] = [];
+    const editor = mount(doc, '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const view = editor.getView();
+    view.dispatch({ selection: { anchor: doc.indexOf('--gap') } });
+    const range = view.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')!;
+    expect(range.getAttribute('aria-label')).toBe('Step for --gap');
+    range.value = '1';
+    range.dispatchEvent(new Event('change'));
+    expect(view.state.doc.toString()).toBe(doc.replace('var(--space-1);\n}', 'var(--space-2);\n}'));
+    expect(seen).toEqual([true]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(doc);
+    editor.destroy();
   });
 });

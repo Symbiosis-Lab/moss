@@ -78,7 +78,7 @@ import { insertEntryEmbedsAtCoords, embedFor, type DestinationFor } from './cm-d
 import { mountNoContentPane, SOURCE_PENDING_EVENT, type SourcePendingPayload } from './session/no-content-pane';
 import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
 import { createOutsideFile } from './session/outside-file';
-import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT } from './session/editor-position';
+import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD } from './session/editor-position';
 import { runAction } from "../shared/ui/run-action";
 import { mountFolderMode, unmountFolderMode } from './folder-mode/folder-mode';
 import { makeCardClickHandler, dispatchCard } from './folder-mode/folder-mode-handlers';
@@ -1301,11 +1301,12 @@ async function init(): Promise<void> {
     }),
   );
   pendingListeners.push(
-    uiHost.bus.on<{ line: number }>(EDITOR_GOTO_LINE, (payload) => {
+    uiHost.bus.on<{ line: number; focus?: false }>(EDITOR_GOTO_LINE, (payload) => {
       if (!cmEditor) return;
       holdJump();
-      uiHost.focusView?.();
-      gotoLine(cmEditor.getView(), payload.line);
+      const focus = payload.focus !== false;
+      if (focus) uiHost.focusView?.();
+      gotoLine(cmEditor.getView(), payload.line, focus);
     }),
   );
   pendingListeners.push(
@@ -1332,7 +1333,7 @@ async function init(): Promise<void> {
   // preview is a view, and a single click asked where the value lives, not to
   // edit it.
   pendingListeners.push(
-    uiHost.bus.on<{ field: string }>('editor:reveal-field', (payload) => {
+    uiHost.bus.on<{ field: string }>(EDITOR_REVEAL_FIELD, (payload) => {
       if (!chipBar) return;
       followPreview();
       chipBar.revealField(payload.field);
@@ -2793,6 +2794,7 @@ async function loadFileBody(
       locations: toNameList(frontmatterStore?.getValues().location),
       revealLocations: () => { chipBar?.revealField('location'); },
     }),
+    bottomBand: true,
     // Bottom toolbar (insert + format). Picker-backed inserts import like an
     // OS drop, then flush so ONE watcher rebuild sees asset + embed together.
     insertBar: isMarkdown

@@ -414,7 +414,7 @@ pub fn generate_blocking_content_for_build(
             }
         }
     }
-    register_favicon_pngs(output_dir, &favicon.raster_sizes, pending)?;
+    register_favicon_files(output_dir, &favicon, pending)?;
     let favicon_filename = favicon.filename;
     let favicon_raster_sizes = favicon.raster_sizes;
 
@@ -712,10 +712,12 @@ pub fn generate_blocking_content_for_build(
                 crate::system::folder_session::PreviewSource::File(path) => Some(path),
                 _ => None,
             });
+        let scope = crate::build::phase::beside_scope();
         let rendered: Vec<Option<(ParsedDocument, Option<(String, Option<crate::build::stat::FileStat>)>)>> = project_structure
             .markdown_files
             .par_iter()
             .map(|file_info| {
+                    let _scope = scope.enter();
                     // Localize embed-error diagnostics (missing notebook/table)
                     // in the page's own language. The language folder is
                     // derivable from the path alone — before any frontmatter
@@ -1078,6 +1080,8 @@ pub fn generate_blocking_content_for_build(
     if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
         reporter.report(&event);
     }
+    // `selection_comments` is whether the comments service is on.
+    crate::build::progress::report_comments_without_service(reporter, &documents, site_config.selection_comments);
 
     let missing_references = flatten_occurrences(&documents, |d| &d.missing_reference_occurrences);
     let remote_pictures = flatten_occurrences(&documents, |d| &d.remote_picture_occurrences);
@@ -1358,7 +1362,6 @@ pub fn generate_blocking_content_for_build(
                 documents,
                 project_structure,
                 &dir_overrides,
-                site_config.math,
                 &event_level_image_lookup,
                 site_config.typesetting.as_deref(),
                 site_config.place_maps.as_ref(),
@@ -1428,7 +1431,7 @@ pub fn generate_blocking_content_for_build(
         let layout_config = layout_config.with_heading_anchors(site_config.heading_anchors);
         // [site].floating_nav (default false — opt-in) rides along for
         // the same reason: the emitter reads LayoutConfig, not SiteConfig.
-        let layout_config = layout_config.with_floating_nav(site_config.floating_nav).with_ai(site_config.ai).with_colophon(site_config.colophon).with_colophon_credit(site_config.colophon_credit.clone());
+        let layout_config = layout_config.with_floating_nav(site_config.floating_nav).with_series_position(site_config.series_position).with_ai(site_config.ai).with_colophon(site_config.colophon).with_colophon_credit(site_config.colophon_credit.clone());
         // [site].header (default "brand") rides along for the same reason:
         // the nav renderer reads LayoutConfig, not SiteConfig.
         let layout_config = layout_config.with_color_scheme(site_config.color_scheme).with_theme_color(crate::build::page::color_scheme::ThemeColor::of_theme(user_css_content.as_deref())).with_header_mode(site_config.header).with_header_scroll(site_config.header_scroll).with_share_cover(site_config.share_cover).with_term_nav(term_index.nav_entries(&site_config.term_nav));
@@ -1517,6 +1520,7 @@ pub fn generate_blocking_content_for_build(
             selection_tools: site_config.selection_tools,
             selection_comments: site_config.selection_comments,
             subscribe: site_config.email_installed,
+            theme_hr: crate::build::theme_lint::styles_element(user_css_content.as_deref(), "hr"),
             // `search`, `link_preview`, `heading_anchors` and `math` already
             // live here, written by the config phase above. Re-reading them
             // from `site_config` would be a second copy of the same four
@@ -1996,9 +2000,11 @@ pub fn generate_blocking_content_for_build(
         // and on a one-page edit the render is ~3ms against ~340ms before it.
         log::debug!(target: "timing", "[render] html_pages: partition done ({} to render, {} to carry): {:?}", to_render.len(), to_carry.len(), total_start.elapsed());
         let t_render_pages = std::time::Instant::now();
+        let scope = crate::build::phase::beside_scope();
         let rendered: Vec<Result<RenderedPage, BuildStopped>> = to_render
             .par_iter()
             .map(|doc| {
+                let _scope = scope.enter();
                 let url_sp = ServedPath::from_source(&doc.url_path)
                     .map_err(|e| format!("Failed to construct article URL path: {}", e))?;
                 let output_file_path = output_dir.join(url_sp.as_str());
@@ -2279,7 +2285,7 @@ pub fn generate_blocking_content_for_build(
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
 
             let (style_resolved, group_resolved) =
-                resolve_children_config(&folder_docs, None, None, site_config.math);
+                resolve_children_config(&folder_docs, None, None);
             let children_style = style_resolved.value;
             let children_group = group_resolved.value;
             // group_was_explicit always false when passing None — no override gate
@@ -2298,8 +2304,7 @@ pub fn generate_blocking_content_for_build(
                 Some(&event_level_image_lookup),
                 // A generated index has no sort: it lists by date and is never typed.
                 None,
-                site_config.math,
-                &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(folder_doc.lang_tag.as_deref().unwrap_or_else(|| folder_lang.as_bcp47_attr())), host_url_path: &folder_doc.url_path, ..Default::default() },
+                &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(moss_core::page::site_page::SitePage::content_lang(folder_doc)), host_url_path: &folder_doc.url_path, ..Default::default() },
                 now,
             );
             // The generated half of the same split the claimed term page gets
@@ -3418,15 +3423,25 @@ pub(super) struct ResolvedFavicon {
     /// every size in `SIZES` for an SVG favicon, the sizes that fit a supplied
     /// PNG, or none. The pages link exactly these.
     pub raster_sizes: Vec<u32>,
+    /// Whether `/favicon.ico` was written at the site root.
+    pub root_ico: bool,
 }
 
-/// Registers the favicon PNGs that `resolve_favicon` wrote in the build's
-/// manifest. Only the sizes it reports as written are registered.
-fn register_favicon_pngs(
+/// Registers the favicon PNGs and `/favicon.ico` that `resolve_favicon` wrote
+/// in the build's manifest. Only the sizes it reports as written are registered.
+fn register_favicon_files(
     output_dir: &Path,
-    sizes: &[u32],
+    favicon: &ResolvedFavicon,
     pending: &mut PendingManifest,
 ) -> Result<(), String> {
+    if favicon.root_ico {
+        let bytes = fs::read(output_dir.join(crate::build::site_meta::favicon::ROOT_ICO)).map_err(|e| format!("Failed to read favicon.ico: {}", e))?;
+        let sp = ServedPath::from_source(crate::build::site_meta::favicon::ROOT_ICO).map_err(|e| format!("Failed to construct favicon.ico path: {}", e))?;
+        BuildContext::for_render(output_dir, pending)
+            .emit(&sp, &bytes, HashBucket::Files)
+            .map_err(|e| format!("Failed to emit favicon.ico: {}", e))?;
+    }
+    let sizes = &favicon.raster_sizes;
     // Site 2 (Pattern A): register each rasterized PNG in the manifest.
     // The actual bytes were written synchronously by `generate_favicons`;
     // re-hash via ctx.emit using SHA-256. Fall back to apply_message on
@@ -3575,12 +3590,16 @@ pub(super) fn resolve_favicon(
     // file ships no `<link>` tag (2026-09-14), and the permitted
     // staging sweep removes it once no manifest names it.
 
+    let root_ico = crate::build::site_meta::favicon::write_root_ico(&favicon_dest_dir.join(&filename), output_dir)
+        .map_err(|e| format!("Failed to write favicon.ico: {}", e))?;
+
     Ok(ResolvedFavicon {
         filename,
         relative_path,
         content_hash,
         used_default,
         raster_sizes,
+        root_ico,
     })
 }
 
@@ -3734,7 +3753,7 @@ mod favicon_tests {
         let result = resolve_favicon(source.path(), output.path()).expect("resolve");
         let mut pending = PendingManifest::new(SiteHashes::default());
 
-        register_favicon_pngs(output.path(), &result.raster_sizes, &mut pending).expect("register");
+        register_favicon_files(output.path(), &result, &mut pending).expect("register");
 
         let files = pending.files();
         assert!(files.contains_key("assets/favicon-16.png"));

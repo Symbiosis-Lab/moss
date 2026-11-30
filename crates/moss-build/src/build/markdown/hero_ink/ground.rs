@@ -9,7 +9,7 @@
 use image::DynamicImage;
 
 use super::{Area, Fade, Tone};
-use crate::build::scan::wcag::{linear_to_srgb, srgb_to_linear};
+use moss_core::media::color::wcag::{linear_to_srgb, srgb_to_linear};
 
 /// The longest side a picture is kept at: the widest window shows a picture
 /// no wider than this at its own resolution or coarser.

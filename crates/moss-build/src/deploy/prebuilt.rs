@@ -20,6 +20,7 @@
 //! HTTP/2 parallel upload (20 concurrent), commit, save deployment URL, and
 //! the publish record `moss deploy`'s stale-copy check reads.
 
+use crate::build::manifest::change_set::PublishedSnapshot;
 use crate::deploy::{progress, PushResult};
 use crate::deploy::progress::DeploySink;
 use std::sync::Arc;
@@ -134,6 +135,7 @@ pub async fn push_prebuilt(
     site_id: &str,
     identity: &Identity,
     accept_removals: bool,
+    base: Option<&PublishedSnapshot>,
     sink: &Arc<dyn DeploySink>,
 ) -> Result<PushResult, crate::deploy::PublishError> {
     super::profile::record(project_folder, "prebuilt", false, async {
@@ -149,6 +151,7 @@ pub async fn push_prebuilt(
             site_id,
             identity,
             accept_removals,
+            base,
             sink,
         )),
         crate::infra::liveness::STALL_TIMEOUT,
@@ -193,6 +196,7 @@ async fn push_prebuilt_inner(
     site_id: &str,
     identity: &Identity,
     accept_removals: bool,
+    base: Option<&PublishedSnapshot>,
     sink: &Arc<dyn DeploySink>,
 ) -> Result<PushResult, crate::deploy::PublishError> {
     // The door guard every publish route shares
@@ -202,6 +206,7 @@ async fn push_prebuilt_inner(
     // plugin routes' own "_inner" bodies, so all three read the same way.
     // moss rendered no page of this directory, so none of it is restricted.
     crate::build::site_config::publish_door(project_folder, false)?;
+    let embeddable_on = crate::build::site_config::embeddable_on(project_folder)?;
 
     sink.stage(
         progress::DeployStage::Preparing,
@@ -227,7 +232,7 @@ async fn push_prebuilt_inner(
     }
 
     let env = crate::build::site_config::resolve_environment(&project_folder.to_string_lossy());
-    let client = crate::deploy::publish_client(project_folder, identity, &env).await;
+    let client = crate::seta::client::MossSetaClient::for_environment(identity, &env);
 
     let folder_str = project_folder.to_string_lossy().to_string();
 
@@ -255,8 +260,11 @@ async fn push_prebuilt_inner(
         dir: prebuilt_dir,
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
+        base,
+        embeddable_on: &embeddable_on,
     };
     let opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
+    crate::identity::verify_email::refresh_recorded_email(project_folder, identity, &client, opened.account.as_deref()).await;
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy(prebuilt): generation {} already live on server, skipping deploy", opened.deploy);
         // Complete comes from `with_publish_guard` on the way out.
@@ -336,12 +344,10 @@ pub async fn run_prebuilt_deploy(
     sink: &Arc<dyn DeploySink>,
 ) -> Result<PushResult, crate::deploy::PublishError> {
     super::profile::record(folder, "prebuilt", false, async {
-    let Some((site_id, identity)) =
-        crate::deploy::resolve_publish_inputs(folder, requested_site_id, overwrite_newer, sink).await?
-    else {
+    let Some(inputs) = crate::deploy::resolve_publish_inputs(folder, requested_site_id, overwrite_newer, sink).await? else {
         return Ok(PushResult::NeedsSetup);
     };
 
-    push_prebuilt(folder, dir, &site_id, &identity, accept_removals, sink).await
+    push_prebuilt(folder, dir, &inputs.site_id, &inputs.identity, accept_removals, inputs.base.as_ref(), sink).await
     }).await
 }

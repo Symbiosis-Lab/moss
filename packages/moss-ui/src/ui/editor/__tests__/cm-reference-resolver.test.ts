@@ -171,8 +171,8 @@ describe('createReferenceResolver', () => {
     const linkEnv = resolver.resolvedCache.get('note', false);
     expect(embedEnv?.kind.kind).toBe('folder-index-iframe');
     expect(linkEnv?.kind.kind).toBe('link');
-    expect(resolver.resolvedCache.has('note', true)).toBe(true);
-    expect(resolver.resolvedCache.has('note', false)).toBe(true);
+    expect(resolver.resolvedCache.get('note', true)).toBeDefined();
+    expect(resolver.resolvedCache.get('note', false)).toBeDefined();
     view.destroy();
     container.remove();
   });
@@ -395,16 +395,16 @@ describe('createReferenceResolver — coordinator wiring', () => {
 
     // Wait for the initial batch to settle
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.has('x.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
 
     // Fire the FileChanged handler — the cache must STAY populated (revalidate,
     // NOT clear), so a rebuild in the debounce window never drops the widget.
     const callsBefore = (batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
     fc[0]();
-    expect(resolver.resolvedCache.has('x.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
     // ...and it still re-resolves (a fresh batch runs) so changed refs update.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.has('x.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
     expect((batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBeGreaterThan(callsBefore);
 
     view.destroy();
@@ -436,21 +436,21 @@ describe('createReferenceResolver — coordinator wiring', () => {
 
     // Wait for the initial batch to settle so cache is populated.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.has('x.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
 
     expect(assetBustQuery('/图片/摄影/X.jpeg')).toBe('');
     // Coordinator passes payload directly (no .payload wrapper)
     sac[0]({ path: '/图片/摄影/X.jpeg' });
     expect(assetBustQuery('/图片/摄影/X.jpeg'), 'the token waits for the re-resolved envelope').toBe('');
     // The cache must STAY populated (revalidate-and-swap — no empty window).
-    expect(resolver.resolvedCache.has('x.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
     // ...then RE-RESOLVED — the handler reschedules a batch (scheduleBatch), NOT
     // a bare refsResolvedEffect dispatch. Without the re-resolve the image would
     // rebuild from the emptied cache and stay detached; the re-batch repopulates
     // the cache so it repaints with the bumped `?_t=`.
     const callsAfterClear = (batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.has('x.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('x.jpg', true)).toBeDefined();
     expect((batch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBeGreaterThan(callsAfterClear);
     expect(assetBustQuery('/图片/摄影/X.jpeg')).toMatch(/^\?_t=\d+$/);
 
@@ -483,7 +483,7 @@ describe('createReferenceResolver — coordinator wiring', () => {
     fail = false;
     view.dispatch({ changes: { from: view.state.doc.length, insert: '\n![[y.jpg]]' } });
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.has('y.jpg', true), 'the typing batch ran').toBe(true);
+    expect(resolver.resolvedCache.get('y.jpg', true), 'the typing batch ran').toBeDefined();
     sac[0]({ path: '/b.jpg' });
     await new Promise((r) => setTimeout(r, 40));
     expect(assetBustQuery('/b.jpg')).toMatch(/^\?_t=\d+$/);
@@ -650,7 +650,7 @@ describe('createReferenceResolver — follows incremental parse progress', () =>
     // Let the initial debounced batch fire against the partial tree. The tail
     // embed isn't in the tree yet, so it must NOT be resolved.
     await new Promise((r) => setTimeout(r, 40));
-    expect(resolver.resolvedCache.has('tail.jpg', true)).toBe(false);
+    expect(resolver.resolvedCache.get('tail.jpg', true)).toBeUndefined();
 
     // Advance the parse to the end — effect-only transactions, NO doc/selection
     // change (exactly what the background parse worker dispatches on open).
@@ -665,7 +665,7 @@ describe('createReferenceResolver — follows incremental parse progress', () =>
     // The resolver re-batched on parse-advance and resolved the now-parsed tail
     // embed WITHOUT any edit. Before the fix this stays false (the resolver
     // ignored the parse-advance transactions).
-    expect(resolver.resolvedCache.has('tail.jpg', true)).toBe(true);
+    expect(resolver.resolvedCache.get('tail.jpg', true)).toBeDefined();
 
     view.destroy();
     container.remove();

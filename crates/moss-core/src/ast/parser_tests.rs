@@ -2792,3 +2792,43 @@ fn blocks_in_and_after_a_classed_div_report_their_own_lines() {
     assert_eq!(lines.len(), written.len(), "{:#?}", doc.blocks);
     assert_eq!(lines, written.map(Some), "every block on the line the author wrote it");
 }
+
+/// Each top-level block's first and last line, as the parser records them.
+fn block_lines(md: &str, offset: usize) -> Vec<(Option<usize>, Option<usize>)> {
+    let config = ParseConfig { emit_source_lines: true, source_line_offset: offset, ..Default::default() };
+    parse_with_config(md, &config).block_meta.iter().map(|m| (m.source_line, m.source_end_line)).collect()
+}
+
+#[test]
+fn every_top_level_block_records_the_lines_it_spans() {
+    let md = "# Title\n\nOne line.\n\nTwo\nlines.\n\n- a\n- b\n  more b\n\n```js\ncode\n```\n\n:::grid 2\nleft\n---\nright\n:::\n\nAfter the grid,\nin two lines.\n";
+    assert_eq!(
+        block_lines(md, 0),
+        vec![
+            (Some(1), Some(1)),
+            (Some(3), Some(3)),
+            (Some(5), Some(6)),
+            (Some(8), Some(10)),
+            (Some(12), Some(14)),
+            (Some(16), Some(16)),
+            (Some(22), Some(23)),
+        ],
+    );
+}
+
+#[test]
+fn block_lines_follow_the_frontmatter_offset_and_are_absent_untracked() {
+    assert_eq!(block_lines("a\nb\n", 3), vec![(Some(4), Some(5))]);
+    assert_eq!(parse("a\nb\n").block_meta[0].source_end_line, None);
+    let after_a_div = block_lines("::: {.band}\nA\n:::\n\nTwo\nlines.\n", 0);
+    assert_eq!(after_a_div.last(), Some(&(Some(5), Some(6))), "{after_a_div:?}");
+}
+
+#[test]
+fn a_block_over_several_lines_names_its_last_line_beside_its_first() {
+    let html = tracked_html("Two\nlines.\n\n- a\n- b\n\nOne.\n\n```\nx\n```\n", 0);
+    assert!(html.contains(r#"<p data-source-line="1" data-source-end="2">"#), "{html}");
+    assert!(html.contains(r#"<ul data-source-line="4" data-source-end="5">"#), "{html}");
+    assert!(html.contains(r#"<p data-source-line="7">One."#), "a one-line block has no end: {html}");
+    assert!(html.contains(r#"data-source-line="9" data-source-end="11""#), "a fence ends on its closing line: {html}");
+}

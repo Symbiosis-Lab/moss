@@ -6,7 +6,7 @@
 //! Each test names its counterpart on the old route. The dry run and
 //! `NeedsSetup` hold on both routes; their tests live beside that code.
 
-use super::{push_site_inner, PushContext};
+use super::{push_without_rebuild, PushContext};
 use crate::build::manifest::{HashBucket, PendingManifest, SealedManifest};
 use crate::types::content::SiteHashes;
 use crate::build::served_path::ServedPath;
@@ -46,11 +46,13 @@ pub(crate) struct Seta {
     pub already_live: bool,
     /// The `cf-ray` every answer carries.
     pub ray: Option<&'static str>,
+    /// The address every answer to an open names, as hosting serves the site.
+    pub url: Option<&'static str>,
 }
 
 impl Default for Seta {
     fn default() -> Self {
-        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None }
+        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None }
     }
 }
 
@@ -129,7 +131,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
     let mut state = state.lock().unwrap();
     let state = &mut *state;
     // A deploy completes once nothing is needed; opening it again finds it live.
-    let answer_for = |state: &mut Pending| {
+    let answer_for_state = |state: &mut Pending| {
         if state.deploy == state.live {
             return serde_json::json!({ "deploy": state.deploy, "state": "live", "needed": [], "live_generation": state.live });
         }
@@ -146,11 +148,23 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
         serde_json::json!({ "deploy": state.deploy, "state": "open", "needed": needed,
             "limits": { "request_bytes": seta.request_bytes, "chunk_bytes": 50 << 20, "concurrency_hint": 6 }, "live_generation": null })
     };
+    let answer_for = |state: &mut Pending| {
+        let mut answer = answer_for_state(state);
+        answer["account"] = "owner@example.test".into();
+        if let Some(url) = seta.url {
+            answer["url"] = url.into();
+        }
+        answer
+    };
     let (send_path, commit_path) = (format!("deploys/{}/files", state.deploy), format!("deploys/{}/commit", state.deploy));
     match req.method.as_str() {
         "POST" if rest == "deploys" => {
             let manifest = manifest_part(req);
             let files: std::collections::HashMap<String, String> = serde_json::from_value(manifest["files"].clone()).unwrap_or_default();
+            // As the server's manifest check: every entry, a link's too, declares its size.
+            if let Some(entry) = files.values().find(|e| manifest["sizes"][e.as_str()].as_u64().is_none()) {
+                return Reply::Json(400, serde_json::json!({ "error": format!("No byte size for entry {entry}"), "code": "invalid_manifest" }));
+            }
             let deploy = crate::build::assets::paths::compute_manifest_generation_id(&files);
             if seta.already_live {
                 state.live = deploy.clone();
@@ -158,7 +172,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
             if deploy != state.deploy {
                 state.deploy = deploy;
                 state.files = files.len();
-                state.needed = files.iter().map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap_or(0)))).collect();
+                state.needed = files.iter().map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap()))).collect();
             }
             take_parts(req, &mut state.needed);
             Reply::Json(200, answer_for(state))
@@ -265,7 +279,7 @@ async fn publish(dir: &std::path::Path, sealed: &SealedManifest, url: &str) -> (
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
     let events_lock = Arc::new(tokio::sync::Mutex::new(()));
     let cx = PushContext { folder_path: dir, identity: &identity, site_id: SITE, sink: &sink, ports: &ports, events_lock: &events_lock };
-    let result = push_site_inner(sealed, &cx).await.map_err(|e| e.to_string());
+    let result = push_without_rebuild(sealed, &cx).await.map_err(|e| e.to_string());
     match prev {
         Some(u) => std::env::set_var("MOSS_SETA_URL", u),
         None => std::env::remove_var("MOSS_SETA_URL"),
@@ -352,7 +366,8 @@ async fn the_manifest_names_each_gated_file_with_its_policy_and_the_gated_bytes_
 
 /// Old route: `deploy::push::tests::the_sync_sends_regular_file_sizes_and_the_upload_counts_them`.
 /// A link is never a file part: it goes by `PUT /files/<path>` as a link,
-/// carrying the deploy id.
+/// carrying the deploy id. Its size is its target string's, which the server
+/// requires for every entry, and the upload bar still reaches its total.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_symlink_goes_by_put_with_its_entry_mode_and_the_deploy_id() {
@@ -361,7 +376,7 @@ async fn a_symlink_goes_by_put_with_its_entry_mode_and_the_deploy_id() {
     let dir = tempfile::tempdir().unwrap();
     let sealed = generation(dir.path(), &[("index.html", b"home")], &[("latest", "index.html")]);
 
-    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    let (result, events) = publish(dir.path(), &sealed, &seta.url).await;
 
     let seen = seta.requests();
     assert_published(&result, &seen);
@@ -371,7 +386,10 @@ async fn a_symlink_goes_by_put_with_its_entry_mode_and_the_deploy_id() {
     assert!(seen.iter().flat_map(part_entries).all(|e| !e.starts_with("120000:")), "a link went as a part");
     let manifest = seta.opened();
     let home = manifest["files"]["index.html"].as_str().unwrap();
-    assert_eq!(manifest["sizes"], serde_json::json!({ home: 4 }), "sizes name regular files only, by entry");
+    let link = manifest["files"]["latest"].as_str().unwrap();
+    assert_eq!(manifest["sizes"], serde_json::json!({ home: 4, link: "index.html".len() }), "sizes name every entry, by entry");
+    let last = events.iter().rev().find(|e| e.stage == DeployStage::Uploading).expect("an upload sample");
+    assert_eq!((last.bytes_uploaded, last.bytes_total), (Some(4.0), Some(4.0)));
 }
 
 /// A sealed generation of `entries` (path -> the entry the seal recorded), and
@@ -592,4 +610,127 @@ async fn a_live_answer_wins_over_a_sibling_send_that_failed() {
 
     assert!(first.lock().unwrap().is_some(), "no send was failed");
     assert_published(&result, &seta.requests());
+}
+
+/// The open names the sites allowed to frame this one, and `[]` when the
+/// config names none, so the host clears a list the author deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_manifest_always_carries_embeddable_on() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    for (config, sent) in [
+        ("[site]\nembeddable_on = [\"https://Example.org\"]\n", serde_json::json!(["https://example.org"])),
+        ("", serde_json::json!([])),
+    ] {
+        let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let sealed = generation(dir.path(), PAGES, &[]);
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), config).unwrap();
+
+        let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+        let seen = seta.requests();
+        assert_published(&result, &seen);
+        assert_eq!(manifest_part(seen.iter().find(|r| is_open(r)).unwrap())["embeddable_on"], sent);
+    }
+}
+
+/// A list moss cannot send stops the publish before any request, naming the entry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_embeddable_on_entry_that_is_not_an_origin_stops_the_publish() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), PAGES, &[]);
+    std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    std::fs::write(dir.path().join(".moss/config.toml"), "[site]\nembeddable_on = [\"example.org\"]\n").unwrap();
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+    let err = result.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(err.contains("\"example.org\" is not an origin"), "got {err}");
+    assert!(seta.requests().iter().all(|r| !is_open(r)), "no deploy was opened");
+}
+
+/// Publishes the three pages, then edits one too large to go inline with the
+/// open, against a seta whose commit answers with `newest`; what the edit asked.
+async fn one_page_edit(newest: serde_json::Value) -> (Vec<String>, String) {
+    let seta = DeployStandIn::serve(Seta { committed: newest, ..Seta::default() }, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (first, _) = publish(dir.path(), &generation(dir.path(), PAGES, &[]), &seta.url).await;
+    assert_published(&first, &seta.requests());
+    let before = seta.requests().len();
+    let edited = vec![b'e'; 1 << 21];
+    let pages: Vec<(&str, &[u8])> = PAGES.iter().map(|&(p, b)| if p == "a/index.html" { (p, edited.as_slice()) } else { (p, b) }).collect();
+
+    let (result, _) = publish(dir.path(), &generation(dir.path(), &pages, &[]), &seta.url).await;
+
+    assert!(matches!(result, Ok(PushResult::Success { .. })), "got {result:?}");
+    let seen = &seta.requests()[before..];
+    let line = |r: &Received| format!("{} {}", r.method, r.path_and_query.split('?').next().unwrap_or(""));
+    let send = seen.iter().find(|r| is_deploy_send(r)).map(line).expect("the edit was never sent");
+    (seen.iter().map(line).collect(), send)
+}
+
+/// A quiet site: the commit names every stream at what the folder holds, so the
+/// read-back asks nothing and the edit is its open and the send that commits it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_one_page_edit_with_no_new_records_is_two_requests() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let quiet = serde_json::json!({ "newest": { "newsletter": 0, "forms": 0, "comments": 0, "analytics": 0 } });
+
+    let (asked, send) = one_page_edit(quiet).await;
+
+    assert_eq!(asked, [format!("POST /api/sites/{SITE}/deploys"), send]);
+}
+
+/// Only analytics moved: one page of it comes home, and nothing else is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_one_page_edit_after_new_visits_reads_back_only_analytics() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let visited = serde_json::json!({ "newest": { "newsletter": 0, "forms": 0, "comments": 0, "analytics": 7 } });
+
+    let (asked, send) = one_page_edit(visited).await;
+
+    assert_eq!(asked, [format!("POST /api/sites/{SITE}/deploys"), send, format!("GET /api/sites/{SITE}/events")]);
+}
+
+/// A seta that predates `newest`: every stream is read back, as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_one_page_edit_against_an_older_seta_reads_every_stream_back() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+
+    let (asked, _) = one_page_edit(serde_json::json!({})).await;
+
+    let gets: Vec<&str> = asked.iter().filter_map(|l| l.strip_prefix("GET ")).collect();
+    assert_eq!(gets, [
+        format!("/api/sites/{SITE}/subscriber-events"), format!("/api/sites/{SITE}/form-entries"),
+        format!("/api/sites/{SITE}/comment-records"), format!("/api/sites/{SITE}/events"),
+    ]);
+}
+
+/// A folder whose `state.toml` names a site the server never registered: the
+/// open is answered "Site not found", so the publish registers that id and
+/// opens again, and the site goes live rather than the publish ending in a 404.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_site_the_server_never_registered_is_registered_and_published() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let registered = Arc::new(Mutex::new(false));
+    let known = Arc::clone(&registered);
+    let seta = DeployStandIn::start(4 << 20, Box::new(move |r, _| {
+        if r.method == "POST" && r.path_and_query == "/api/sites" {
+            *known.lock().unwrap() = true;
+            return Some(Reply::Json(201, serde_json::json!({ "id": SITE })));
+        }
+        (is_open(r) && !*known.lock().unwrap()).then(|| Reply::Json(404, serde_json::json!({ "error": "Site not found" })))
+    })).await;
+    let dir = tempfile::tempdir().unwrap();
+    let sealed = generation(dir.path(), PAGES, &[]);
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    let seen = seta.requests();
+    assert_published(&result, &seen);
+    let register = seen.iter().filter(|r| r.method == "POST" && r.path_and_query == "/api/sites").collect::<Vec<_>>();
+    assert_eq!(register.len(), 1, "{:?}", seen.iter().map(|r| &r.path_and_query).collect::<Vec<_>>());
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&register[0].body).unwrap()["id"], SITE);
 }

@@ -219,14 +219,6 @@ impl<'a> NavigationBuilder<'a> {
         self
     }
 
-    /// Whether `doc` is in this page's edition, for the nav bar and the footer
-    /// link list alike. Keyed on `effective_lang`: a content-detected language
-    /// without a language tree keeps the site language's items. The edition
-    /// tells apart trees that share one interface language.
-    pub(super) fn in_page_edition(&self, doc: &ParsedDocument) -> bool {
-        doc.lang == self.effective_lang() && doc.edition == self.page_edition
-    }
-
     fn effective_lang(&self) -> Language {
         moss_core::page::nav::chrome_lang(self.current_page_url, self.current_lang, self.lang)
     }

@@ -24,7 +24,7 @@ pub(crate) fn warnings(markdown: &str, line_offset: usize) -> Vec<String> {
             let text = heading_text(line)?;
             let block = attribute_tail(text).filter(|_| heading_attrs(text).is_none())?;
             Some(format!(
-                "line {}: the heading's `{block}` is printed as text, in the heading and in its anchor id; moss reads only `{{contents=end}}`, `{{contents-label=\"Short name\"}}` and a lone `{{#id}}` on a heading, where an id is letters, digits and `-_.:`. To give the section a class or other attributes, wrap it in a fenced div (`:::{block}` … `:::`) and take the braces off the heading",
+                "line {}: the heading's `{block}` is printed as text, in the heading and in its anchor id; moss reads only `{{contents=end}}`, `{{contents-label=\"Short name\"}}` and a lone `{{#id}}` on a heading, where an id is letters, digits and `-_.:`",
                 line_offset + i + 1
             ))
         })
@@ -92,7 +92,15 @@ fn is_anchor(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::heading_attrs;
+    use super::{heading_attrs, warnings};
+
+    #[test]
+    fn the_warning_for_a_classed_heading_offers_no_fence() {
+        let w = warnings("## Prints {.wide}\n", 0);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("`{.wide}` is printed as text"), "{}", w[0]);
+        assert!(!w[0].contains(":::"), "{}", w[0]);
+    }
 
     #[test]
     fn heading_attrs_accepts_only_its_three_keys() {

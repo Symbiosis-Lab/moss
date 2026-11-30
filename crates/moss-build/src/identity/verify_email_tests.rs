@@ -1,5 +1,5 @@
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 const TICK: Duration = Duration::from_millis(5);
@@ -10,9 +10,11 @@ pub(crate) struct Seta {
     pub(crate) log: Arc<Mutex<Vec<(String, String)>>>,
     pub(crate) polls: Arc<AtomicUsize>,
     pub(crate) url: String,
-    /// What `/auth/whoami` says the key belongs to; `None` is a key linked to
-    /// no account, as the service answers for one.
+    /// What `/auth/whoami` and a deploy's open answer say the key belongs to;
+    /// `None` is a key linked to no account, as the service answers for one.
     pub(crate) account: Arc<Mutex<Option<&'static str>>>,
+    /// False for a server whose open answer predates its `account` field.
+    pub(crate) open_names_account: Arc<AtomicBool>,
     /// Replies to the next sign-in requests, in order, as (status line,
     /// extra header lines, body); an empty queue answers 200.
     sign_in_replies: Arc<Mutex<std::collections::VecDeque<Reply>>>,
@@ -40,9 +42,11 @@ impl Seta {
         let log: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
         let polls = Arc::new(AtomicUsize::new(0));
         let account: Arc<Mutex<Option<&'static str>>> = Arc::default();
+        let open_names_account = Arc::new(AtomicBool::new(true));
         let sign_in_replies: Arc<Mutex<std::collections::VecDeque<Reply>>> = Arc::default();
         let sync_refusal = Arc::new(Mutex::new(r#"{"error":"Not authorized for this site"}"#));
         let (l, p, a, r, sr) = (log.clone(), polls.clone(), account.clone(), sign_in_replies.clone(), sync_refusal.clone());
+        let named = open_names_account.clone();
         tokio::spawn(async move {
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
@@ -69,7 +73,9 @@ impl Seta {
                 } else if path.ends_with("/deploys") {
                     // A key no sign-in has verified is not the site's owner.
                     if p.load(Ordering::SeqCst) >= verify_after && final_status == "verified" {
-                        ("200 OK", r#"{"deploy":"d0d0d0d0d0d0d0d0","state":"live","needed":[],"live_generation":"d0d0d0d0d0d0d0d0"}"#.to_string())
+                        let account = a.lock().unwrap().map_or("null".to_string(), |e| format!("\"{e}\""));
+                        let account = if named.load(Ordering::SeqCst) { format!(r#","account":{account}"#) } else { String::new() };
+                        ("200 OK", format!(r#"{{"deploy":"d0d0d0d0d0d0d0d0","state":"live","needed":[],"live_generation":"d0d0d0d0d0d0d0d0"{account}}}"#))
                     } else {
                         ("403 Forbidden", sr.lock().unwrap().to_string())
                     }
@@ -92,7 +98,7 @@ impl Seta {
                 crate::test_respond_and_close(&mut stream, resp.as_bytes()).await;
             }
         });
-        Seta { log, polls, url, account, sign_in_replies, sync_refusal }
+        Seta { log, polls, url, account, open_names_account, sign_in_replies, sync_refusal }
     }
 
     fn reply_to_sign_in(&self, status: &'static str, headers: &'static str, body: &'static str) {
@@ -432,7 +438,7 @@ async fn a_folder_not_signed_in_to_its_site_is_signed_in_by_email() {
     let identity = crate::identity::Identity::load_for_signing(folder.dir.path()).unwrap();
     let client = crate::seta::client::MossSetaClient::for_environment(&identity, &crate::build::site_config::resolve_environment(&folder.dir.path().to_string_lossy()));
     let sync = || async {
-        client.open_deploy("my-site", &Default::default(), &Default::default(), false).await.map(|_| ()).map_err(crate::deploy::profile::profiled_refusal)
+        client.open_deploy("my-site", &Default::default(), &Default::default(), false, None, &[]).await.map(|_| ()).map_err(crate::deploy::profile::profiled_refusal)
     };
 
     let err = sync().await.expect_err("not signed in");

@@ -162,3 +162,34 @@ fn nav_article_whose_hero_holds_only_a_link_gets_a_visually_hidden_h1() {
     let html = article_html(":::hero {image=cover.jpg}\n[A link](/posts/other/)\n:::\n\nHello.", true);
     assert_eq!(h1s(&html), vec!["moss-article-title visually-hidden|The Story"], "{html}");
 }
+
+/// Every built page's h1s when `colophon.md` is both a page and the footer.
+fn h1s_with_a_footer_page(colophon: &str) -> Vec<(&'static str, Vec<String>)> {
+    let tmp = std::env::temp_dir().join(format!("moss_footer_h1_{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&tmp).unwrap();
+    let _cleanup = Cleanup(tmp.clone());
+    write(&tmp, ".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n");
+    write(&tmp, "index.md", "---\ntitle: Harbor Notes\n---\n\nWelcome.\n");
+    write(&tmp, "posts/first.md", "---\ntitle: First Post\n---\n\nHello.\n");
+    write(&tmp, "colophon.md", colophon);
+    let result = crate::site::build_full(&tmp.to_string_lossy());
+    assert!(result.is_ok(), "build failed: {result:?}");
+    let staging = MossPaths::new(&tmp).staging_dir();
+    ["index.html", "posts/first/index.html", "colophon/index.html"]
+        .into_iter()
+        .map(|page| (page, h1s(&fs::read_to_string(staging.join(page)).unwrap())))
+        .collect()
+}
+
+#[test]
+fn a_footer_page_adds_no_h1_to_any_page() {
+    let fill = "Kept by the harbor office.\n\n## Visit\n\nThe quay.\n";
+    for colophon in [
+        format!("---\ntitle: Colophon\nslot: footer-left\n---\n\n{fill}"),
+        format!("---\nslot: footer-left\n---\n\n# Colophon\n\n{fill}"),
+    ] {
+        for (page, h1s) in h1s_with_a_footer_page(&colophon) {
+            assert_eq!(h1s.len(), 1, "{page} from {colophon:?}: {h1s:?}");
+        }
+    }
+}

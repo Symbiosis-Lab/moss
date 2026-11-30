@@ -1294,8 +1294,6 @@ fn test_css_footer_reads_band_ink_and_rule_properties() {
         hr.contains("height: 0") && hr.contains("var(--moss-footer-rule, var(--moss-border-light))"),
         "hairline: {hr}"
     );
-    let ornament = get_css_rule(DEFAULT_CSS, "footer.container hr::before").expect("ornament rule");
-    assert!(ornament.contains("content: none"), "ornament: {ornament}");
 }
 
 #[test]

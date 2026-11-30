@@ -525,6 +525,7 @@ config-key site.color_scheme
 config-key site.comments
 config-key site.content_width
 config-key site.credit
+config-key site.embeddable_on
 config-key site.floating_nav
 config-key site.hard_line_breaks
 config-key site.header
@@ -541,6 +542,7 @@ config-key site.rss_footer
 config-key site.search
 config-key site.search_engines
 config-key site.selection_tools
+config-key site.series_position
 config-key site.share_cover
 config-key site.typesetting
 config-key site.url
@@ -898,6 +900,7 @@ property --moss-edge-light
 property --moss-elevation-1
 property --moss-elevation-2
 property --moss-elevation-3
+property --moss-embed-height
 property --moss-error
 property --moss-escape
 property --moss-eyebrow-separator

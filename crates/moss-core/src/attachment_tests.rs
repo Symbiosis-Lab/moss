@@ -120,3 +120,31 @@ fn the_default_never_excludes_anything() {
         }
     }
 }
+
+#[test]
+fn a_site_wide_folder_is_stored_relative_whether_typed_or_picked() {
+    let root = "/Users/a/Sites/Garden";
+    assert_eq!(site_wide_folder(root, "Bilder").as_deref(), Some("Bilder"));
+    assert_eq!(site_wide_folder(root, "media/./photos/").as_deref(), Some("media/photos"));
+    assert_eq!(site_wide_folder(root, "media/../Bilder").as_deref(), Some("Bilder"));
+    assert_eq!(site_wide_folder(root, "/Users/a/Sites/Garden/media/photos").as_deref(), Some("media/photos"));
+    assert_eq!(site_wide_folder("C:\\Sites\\Garden", "C:\\Sites\\Garden\\Bilder").as_deref(), Some("Bilder"));
+}
+
+#[test]
+fn a_folder_not_strictly_inside_the_site_is_refused() {
+    let root = "/Users/a/Sites/Garden";
+    for input in ["", ".", "/Users/a/Sites/Garden", "/Users/a/Sites/Garden/", "..", "../x", "a/../../x", "/Users/a/Desktop", "/Users/a/Sites/Garden2/Bilder", "/"] {
+        assert_eq!(site_wide_folder(root, input), None, "{input:?} must be refused");
+    }
+}
+
+#[test]
+fn an_umlaut_in_the_site_folder_matches_in_either_unicode_form() {
+    let composed = "/Users/a/G\u{e4}rten";
+    let decomposed = "/Users/a/Ga\u{308}rten";
+    assert_eq!(site_wide_folder(composed, &format!("{decomposed}/Bilder")).as_deref(), Some("Bilder"));
+    assert_eq!(site_wide_folder(decomposed, &format!("{composed}/Bilder")).as_deref(), Some("Bilder"));
+    // The picked folder's own name is stored as the dialog gave it, the form on disk.
+    assert_eq!(site_wide_folder(composed, &format!("{decomposed}/Ho\u{308}fe")).as_deref(), Some("Ho\u{308}fe"));
+}

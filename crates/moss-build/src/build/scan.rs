@@ -6,7 +6,6 @@
 
 pub mod article_map;
 pub(crate) mod members;
-pub(crate) mod oklab;
 pub use members::page_restricted;
 pub(crate) mod cascade;
 pub(crate) mod path_collision;
@@ -18,7 +17,5 @@ pub mod replies;
 pub mod page_map;
 pub mod scan;
 pub(crate) mod section_color;
-pub(crate) mod section_text;
 pub mod slug;
 pub(crate) mod sort_inference;
-pub(crate) mod wcag;

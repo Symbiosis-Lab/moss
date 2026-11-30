@@ -475,6 +475,9 @@ pub(crate) fn sized_raster_oid_for_original(
         "max_edge": fallback_edge,
         "flatten_alpha": !is_png,
         "format": if is_png { "png" } else { "jpeg" },
+        // A key the earlier recipe lacks, so an over-cap original it kept is
+        // re-measured, not trusted.
+        "over_cap": "resized",
     });
     let job = SizedRasterJob { source_file, source_oid, ext: &ext, fallback_edge, quality, params: &params };
 
@@ -611,8 +614,12 @@ fn produce_sized_raster(
     // within max_edge). Keep the source verbatim, but CACHE the decision by
     // pointing the transform at the source oid so we don't re-encode it on
     // every build.
+    // A source over the edge cap is always served resized: pages already
+    // declare the capped size (`og:image:width`, `<img>` dimensions), written
+    // before this runs.
     let source_size = fs::metadata(source_file).map(|m| m.len()).unwrap_or(0);
-    let keep_source = source_size != 0 && sized_bytes.len() as u64 >= source_size;
+    let within_cap = super::rungs::sniffed_oriented_dims(source_file).is_some_and(|(w, h)| w.max(h) <= fallback_edge);
+    let keep_source = source_size != 0 && within_cap && sized_bytes.len() as u64 >= source_size;
 
     let (out_oid, out_size) = if keep_source {
         log::debug!(

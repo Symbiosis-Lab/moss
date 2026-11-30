@@ -136,3 +136,5 @@ nav-trail-clip
 nav-themed
 nav-themed:split
 nav-themed:compact
+embed-height
+search-link

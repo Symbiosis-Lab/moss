@@ -90,6 +90,12 @@ pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
             description: "The site's own one-line credit, inline Markdown, shown before moss's mark in the colophon: `Designed by [Example Studio](https://example.org) · (mark)`. Not shown when `colophon` is false.",
         },
         SiteSettingInfo {
+            name: "embeddable_on",
+            r#type: "string[]",
+            default: None,
+            description: "Other sites that may show this one in an `<iframe>`, as origins, e.g. `[\"https://example.org\"]`; at most 10. Sent with each publish to mosspub.com hosting, which otherwise lets only the site itself frame its pages. A value that is not a list of origins stops the publish.",
+        },
+        SiteSettingInfo {
             name: "floating_nav",
             r#type: "bool",
             default: Some("false"),
@@ -184,6 +190,12 @@ pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
             r#type: "bool",
             default: None,
             description: "Whether search engines may list the site. false adds `noindex` to every page (search engines stay free to read pages, so they see it), asks AI search crawlers not to in robots.txt and drops its Sitemap line. Unset follows `ai_policy`.",
+        },
+        SiteSettingInfo {
+            name: "series_position",
+            r#type: "bool",
+            default: Some("true"),
+            description: "Show where a page sits in its series (\"2 of 4\") under previous and next. false leaves the arrows and the series link.",
         },
         SiteSettingInfo {
             name: "share_cover",

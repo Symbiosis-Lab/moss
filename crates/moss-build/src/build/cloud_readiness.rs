@@ -145,11 +145,17 @@ static PREFETCH: std::sync::LazyLock<crate::build::cloud_prefetch::Prefetcher> =
 /// can re-request a failed read, but an in-flight native read is not replaced.
 ///
 pub fn request_download(path: &Path) {
+    ask_system_for(path);
+    PREFETCH.read(path);
+}
+
+/// The system's download request alone: it returns at once and the provider
+/// schedules the transfer, many files at a time.
+pub(crate) fn ask_system_for(path: &Path) {
     #[cfg(test)]
     icloud::pretend::requested(path);
     #[cfg(not(test))]
     SYSTEM_REQUESTS.send(path);
-    PREFETCH.read(path);
 }
 
 /// The system's download request is a round trip to the sync provider (about

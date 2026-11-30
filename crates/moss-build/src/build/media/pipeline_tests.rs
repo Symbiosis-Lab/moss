@@ -2776,6 +2776,42 @@ async fn a_cloud_held_fallback_raster_is_fetched_not_encoded_again() {
     assert_eq!(std::fs::read(staging.join("photo.jpg")).unwrap(), placed, "the fetched fallback is placed");
 }
 
+/// A walk whose records and fallbacks are all in the cloud asks for every
+/// fallback before waiting on any: one that never arrives does not keep the
+/// provider from fetching the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_walk_asks_for_every_cloud_held_fallback_before_waiting_on_one() {
+    use crate::build::icloud::pretend;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (ctx, moss_dir) = three_fallback_pictures(tmp.path());
+    assert_eq!(walk_until(ctx.clone(), || false).await.0, 3, "the first walk makes the fallbacks");
+    let paths = MossPaths::from_moss_dir(moss_dir);
+    let transforms = crate::build::cache::TransformCache::for_site(&paths);
+    let objects = crate::build::cache::ObjectStore::for_site(&paths);
+    let source = std::path::PathBuf::from(&ctx.source_path);
+    let held: Vec<(std::path::PathBuf, std::path::PathBuf)> = ["a.jpg", "b.jpg", "c.jpg"].iter().map(|name| {
+        let record = transforms.record_path(&crate::build::cache::ObjectStore::hash_file(&source.join(name)).unwrap());
+        // Each fallback its own blob, apart from the source the walk stores again.
+        let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        let oid = objects.store_bytes(format!("fallback of {name}").as_bytes()).unwrap();
+        json["transforms"][crate::build::media::fallback_raster::SIZED_RASTER_TRANSFORM]["oid"] = serde_json::Value::from(oid.as_str());
+        std::fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+        (record, objects.blob_path(&oid))
+    }).collect();
+    std::fs::remove_dir_all(&ctx.staging_dir).unwrap();
+    std::fs::create_dir_all(&ctx.staging_dir).unwrap();
+    let _ = std::fs::remove_dir_all(paths.cache_local_objects());
+    let _records: Vec<_> = held.iter().map(|(record, _)| pretend::evicted_until_requested(record)).collect();
+    let _stuck = pretend::evicted(&held[0].1);
+    let _others: Vec<_> = held[1..].iter().map(|(_, blob)| pretend::evicted_until_requested(blob)).collect();
+    let others: Vec<std::path::PathBuf> = held[1..].iter().map(|(_, blob)| blob.clone()).collect();
+    let started = std::time::Instant::now();
+    let asked_for_the_others = move || others.iter().all(|blob| pretend::requests_for(blob) >= 1);
+    walk_until(ctx, { let asked = asked_for_the_others.clone(); move || asked() || started.elapsed() > std::time::Duration::from_secs(3) }).await;
+    assert!(asked_for_the_others(), "the other fallbacks were asked for while the first was still on its way");
+    assert!(started.elapsed() < std::time::Duration::from_secs(3), "asked for before the first one gave up");
+}
+
 /// An edit or a reopen in a new process reads no cached raster an earlier asset
 /// pass already checked while the raster's stat has not moved.
 #[tokio::test]

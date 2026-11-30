@@ -625,18 +625,8 @@ fn comments_disabled_fixture() -> ServicesConfig {
     }
 }
 
-/// Regression: `[services.comments]` with `enabled = false` must NOT
-/// render the comment section. The bug (pre-2026-04-30) was that the
-/// explicit-section branch in `generate_native_slots` checked only
-/// for section presence, not for `enabled = false`. The fallback path
-/// (when services.comments is None) correctly consulted `is_enabled()`,
-/// but the explicit-disabled path slipped through.
-///
-/// A real site's config.toml on 2026-04-30:
-///   [services.comments]
-///   enabled = false
-/// produced `<section class="moss-comments">` markup with "0 comments"
-/// visible. After this fix, no such markup is emitted.
+/// `[services.comments]` with `enabled = false` renders no comment section:
+/// the section's presence alone does not turn comments on.
 #[test]
 fn comments_explicit_disabled_does_not_render() {
     use tempfile::TempDir;

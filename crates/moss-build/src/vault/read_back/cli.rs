@@ -53,7 +53,7 @@ pub fn run(args: &[String]) -> i32 {
     };
     let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
     crate::cli::run_async(async move {
-        let sources = Sources::new(&client, &env, &site_id);
+        let sources = Sources::new(&client, &env, &site_id, folder);
         let mut report = serde_json::Map::new();
         let mut failed = false;
         for (part, pulled) in pull(&sources, folder, &parts).await {

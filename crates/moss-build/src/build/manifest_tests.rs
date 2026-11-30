@@ -1508,6 +1508,7 @@ fn a_key_lands_after_the_show_only_when_its_entry_changes() {
 
 #[test]
 fn a_closing_line_printed_between_entry_and_seal_leaves_the_seal_warned() {
+    let _build = crate::build::phase::test_build_scope();
     let at_entry = crate::build::cli_output::problem_mark();
     let mut pending = empty_manifest();
     pending.set_build_inputs(Some(crate::build::inputs::BuildInputs::default()), None, at_entry);
@@ -1521,6 +1522,7 @@ fn a_closing_line_printed_between_entry_and_seal_leaves_the_seal_warned() {
 
 #[test]
 fn a_seal_keeps_the_problem_lines_its_build_printed() {
+    let _build = crate::build::phase::test_build_scope();
     let at_entry = crate::build::cli_output::problem_mark();
     let mut pending = empty_manifest();
     pending.set_build_inputs(Some(crate::build::inputs::BuildInputs::default()), None, at_entry);

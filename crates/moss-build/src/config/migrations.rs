@@ -301,7 +301,6 @@ fn v1_to_v2(root: &mut toml::Table) -> Result<(), MigrationError> {
             .ok_or_else(|| {
                 MigrationError::InvalidShape("[services.email] is not a table".into())
             })?;
-        set_if_absent(email, "provider", toml::Value::String("buttondown".to_string()));
         set_if_absent(email, "api_key", toml::Value::String(api_key));
         root.remove("email");
     }

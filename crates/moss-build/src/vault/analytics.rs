@@ -35,7 +35,7 @@ pub fn read_local_events(project_root: &Path) -> std::io::Result<Option<String>>
 
 /// Pull the site's new analytics events into the log; the number appended.
 pub async fn sync_events(client: &MossSetaClient, project_root: &Path, site_id: &str) -> Result<usize, SetaError> {
-    let sources = Sources { seta: client, commerce: None, site_id };
+    let sources = Sources { seta: client, commerce: None, site_id, newest: None };
     let mut outcomes = read_back::pull(&sources, project_root, &[Part::Analytics]).await;
     outcomes.pop().map_or(Ok(0), |(_, pulled)| pulled)
 }

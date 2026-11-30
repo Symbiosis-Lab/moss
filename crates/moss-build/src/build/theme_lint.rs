@@ -54,7 +54,7 @@ use crate::infra::edit_distance::levenshtein;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
 
-use crate::build::scan::section_text::Rgb;
+use moss_core::media::color::Rgb;
 
 use moss_core::contract::components::COMPONENTS;
 use moss_core::contract::retired::{self, Retired, RetiredKind, RETIRED};
@@ -605,6 +605,27 @@ impl StyleRule<'_> {
     }
 }
 
+/// Whether some rule of the theme styles `element`: the last compound of one
+/// of its selectors is that element, as in `hr`, `hr::before` or
+/// `article > hr:has(+ h2)`.
+pub(crate) fn styles_element(theme_css: Option<&str>, element: &str) -> bool {
+    let Some(css) = theme_css else { return false };
+    let stripped = strip_comments(css);
+    style_rules(&stripped).iter().flat_map(|rule| split_top_level(rule.prelude, ',')).any(|selector| {
+        let chars: Vec<char> = selector.chars().collect();
+        let mut subject = 0;
+        syntax_chars(&chars, |i, c, depth| {
+            if depth == 0 && (c.is_whitespace() || matches!(c, '>' | '+' | '~')) {
+                subject = i + 1;
+            }
+            None
+        });
+        let compound: String = chars.get(subject..).unwrap_or_default().iter().collect();
+        let name: String = compound.chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
+        name.eq_ignore_ascii_case(element)
+    })
+}
+
 /// Walk a stylesheet by brace depth, collecting every style rule along with the
 /// at-rule conditions enclosing it.
 ///
@@ -711,6 +732,18 @@ mod tests {
     use crate::build::page::color_scheme::ColorScheme;
 
     #[test]
+    fn styles_element_reads_the_subject_of_each_selector() {
+        for css in ["hr { margin: 0 }", "HR::before { content: none }", "article > hr:has(+ h2 + figure[data-width]) { color: red }",
+            "@media (min-width: 40rem) { .note hr { border: 0 } }", "p, hr { margin: 0 }"] {
+            assert!(styles_element(Some(css), "hr"), "{css}");
+        }
+        for css in [".hr { margin: 0 }", "hrx { margin: 0 }", "hr + p { margin: 0 }", "/* hr { } */ p { margin: 0 }", ":is(p, hr) { margin: 0 }"] {
+            assert!(!styles_element(Some(css), "hr"), "{css}");
+        }
+        assert!(!styles_element(None, "hr"));
+    }
+
+    #[test]
     fn a_lang_list_selects_each_of_its_languages() {
         for lang in ["zh-Hant", "ja"] {
             assert!(selects_root_in("html:lang(zh, \"ja\")", lang), "{lang}");
@@ -781,7 +814,7 @@ mod tests {
         assert_eq!(dark, light, "no dark rule: the root holds on both sides");
         let steady = root_colours(Some(":root { --day: #fff; --paper: var(--day); --moss-color-bg: var(--paper); }"), BG);
         assert_eq!(steady.0, RootColour { root: Some((255, 255, 255)), varies: false });
-        let (l, d) = *crate::build::scan::section_text::BACKGROUNDS;
+        let (l, d) = moss_core::media::color::BACKGROUNDS;
         assert_eq!(root_colours(None, BG), (RootColour { root: Some(l), varies: false }, RootColour { root: Some(d), varies: false }), "unset: moss's own");
         for unreadable in [":root { --moss-color-bg: var(--a); --a: var(--b); --b: var(--a); }", ":root { --moss-color-bg: var(--nowhere); }"] {
             assert_eq!(root_colours(Some(unreadable), BG).0.root, None, "{unreadable}");

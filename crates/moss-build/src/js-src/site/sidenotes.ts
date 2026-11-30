@@ -89,6 +89,28 @@ function teardown(): void {
   });
 }
 
+/** Moves each margin note out to the gutter past its column. A note floats off
+ * its own paragraph's edge, and a paragraph can end short of the column (a
+ * `ch` measure counted in smaller type), which would set the note over a grid
+ * or table that fills the column below. Only the paint moves (`translate`), so
+ * the stacking the floats work out is untouched. */
+function alignToColumn(asides: HTMLElement[]): void {
+  for (const aside of asides) aside.style.translate = "";
+  const shifts = asides.map((aside) => {
+    const column = aside.closest("article");
+    const style = getComputedStyle(aside);
+    if (!column || style.display === "none" || !style.writingMode.startsWith("horizontal")) return 0;
+    const cs = getComputedStyle(column);
+    const columnRight = column.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+    // The note's right edge is its paragraph's plus the reserve (its negative margin).
+    const paraRight = aside.getBoundingClientRect().right + parseFloat(style.marginRight);
+    return Math.max(0, columnRight - paraRight);
+  });
+  asides.forEach((aside, i) => {
+    if (shifts[i] >= 0.5) aside.style.translate = `${shifts[i]}px 0`;
+  });
+}
+
 /** The previous run's listeners: a morph re-runs the init over elements that
  * kept their identity, and their old handlers must not stack. */
 let wired: AbortController | undefined;
@@ -187,6 +209,17 @@ export function initSidenotes(arrive = true): void {
         { signal },
       );
     });
+
+  const asides = [...document.querySelectorAll<HTMLElement>("aside.moss-sidenote")];
+  if (asides.length > 0 && typeof ResizeObserver !== "undefined") {
+    const align = new ResizeObserver(() => alignToColumn(asides));
+    align.observe(document.documentElement);
+    asides.forEach((aside) => {
+      const column = aside.closest("article");
+      if (column) align.observe(column);
+    });
+    signal.addEventListener("abort", () => align.disconnect());
+  }
 
   /* ---- the sheets ----------------------------------------------------- */
 

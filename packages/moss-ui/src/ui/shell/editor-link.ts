@@ -13,6 +13,7 @@ import { pageSource } from '../preview/page-source';
 import type { PreviewUrlChangedEvent } from '../context/event-bus';
 import { isRootUrlPath } from '../utils/url-path';
 import type { ResolvedNode } from '../editor/session/node-class';
+import { EDITOR_REVEAL_FIELD } from '../editor/session/editor-position';
 import { normalizePath, toRelative } from '../editor/path-domain';
 import { StaleSourceRefresh } from '../editor/session/stale-source-refresh';
 import { SOURCE_PENDING_EVENT, type SourcePendingPayload } from '../editor/session/no-content-pane';
@@ -21,6 +22,7 @@ import { extractDisplayPath } from '../preview/path-utils';
 import { sameUrlPathname } from '../preview/navigation-manager';
 import { isPreviewCtxMessage, type PreviewCtxPayload, type PreviewSourceTarget } from '../preview/preview-context-menu';
 import type { PreviewManager } from '../preview/preview-manager';
+import { isPointPick } from '../preview/marks/preview-point';
 
 /**
  * How long each direction of the link holds off after it acts, in ms.
@@ -171,6 +173,8 @@ export class EditorLink {
       const data = event.data;
       if (data?.type === 'moss-scroll-position') this.scrollEditorToPreview(data);
       else if (data?.type === 'moss-source-target') this.onSourceTarget(data);
+      // The keyboard stays in the preview, where the arrows walk on from the pick.
+      else if (isPointPick(data)) this.open({ ...data.target, focus: false });
       // Not gated on the editor: copying a link needs none.
       else if (isPreviewCtxMessage(data)) this.host.openContextMenu(data);
     });
@@ -331,7 +335,8 @@ export class EditorLink {
       case 'body-line':
       case 'body-range': {
         const startLine = target.kind === 'body-line' ? target.line : target.startLine;
-        const endLine = target.kind === 'body-line' ? target.line : target.endLine;
+        // A block over several lines carries its last one, so the whole source of what was clicked lights.
+        const endLine = target.kind === 'body-line' ? (target.endLine ?? target.line) : target.endLine;
         // Each gesture scrolls its line into view; the preview's report of a scroll just before it can arrive after, and would move the line away.
         this.hold('scrollSync');
         if (interaction === 'select' && target.text) uiHost.bus.emit('editor:select-text', { text: target.text, startLine, endLine });
@@ -345,7 +350,7 @@ export class EditorLink {
         if (interaction === 'click' || interaction === 'dblclick') {
           this.hold('fieldReveal');
           if (interaction === 'dblclick') this.host.openTarget(target);
-          else uiHost.bus.emit('editor:reveal-field', { field: target.field });
+          else uiHost.bus.emit(EDITOR_REVEAL_FIELD, { field: target.field });
         }
         break;
       // 'none': template chrome, no source.

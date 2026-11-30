@@ -70,6 +70,9 @@ async function send(form: HTMLFormElement): Promise<void> {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: body(form),
+      // The receiver is on another origin, and the default policy would send it only ours,
+      // so every entry would be filed under "/".
+      referrerPolicy: 'no-referrer-when-downgrade',
     });
     return [res, await res.json().catch(() => ({}))];
   };

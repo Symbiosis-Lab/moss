@@ -15,7 +15,7 @@ use std::sync::Arc;
 use futures::StreamExt as _;
 
 use crate::deploy::{profile, progress, upload, PublishError};
-use crate::seta::client::{MossSetaClient, SetaError};
+use crate::seta::client::{MossSetaClient, SetaError, SITE_NOT_FOUND};
 use crate::seta::deploys::{DeployAnswer, DeployState, Limits, Need};
 use crate::seta::upload_policy::Throughput;
 use crate::types::content::{parse_entry, MODE_FILE, MODE_SYMLINK};
@@ -36,6 +36,11 @@ pub(crate) struct Transfer<'a> {
     /// Publish even when the server finds it would remove most of the site
     /// ([`super::mass_remove::removal_accepted`]).
     pub allow_removal: bool,
+    /// What the server checks the deploy against: refused when another copy
+    /// of the folder published after this one last did. `None` publishes over anything.
+    pub base: Option<&'a crate::build::manifest::change_set::PublishedSnapshot>,
+    /// `[site] embeddable_on` ([`crate::build::site_config::embeddable_on`]), sent even when empty.
+    pub embeddable_on: &'a [String],
 }
 
 /// One request's worth of the files a deploy needs.
@@ -48,16 +53,26 @@ enum Piece {
 impl Transfer<'_> {
     /// The server's answer to `files`: live, or open with what it needs.
     pub(crate) async fn open(&self, files: &HashMap<String, String>) -> Result<DeployAnswer, SetaError> {
-        let sizes = upload::regular_file_sizes(self.dir, files).await.map_err(SetaError::Io)?;
+        let sizes = upload::entry_sizes(self.dir, files).await.map_err(SetaError::Io)?;
         // Something other than a file where the manifest names one would go
-        // out as 0 bytes. A missing file is the server's to ask for.
+        // out as 0 bytes. A missing one goes unsized, which the server refuses.
         for path in files.keys().filter(|p| parse_entry(&files[*p]).0 == MODE_FILE && !sizes.contains_key(*p)) {
             if tokio::fs::try_exists(self.dir.join(path)).await.unwrap_or(false) {
                 return Err(SetaError::Io(format!("Failed to stat {path}")));
             }
         }
         profile::count("manifest_kb", sizes.values().sum::<u64>().div_ceil(1024));
-        profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal)).await
+        let open = || profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on));
+        match open().await {
+            // The folder names a site this server never registered: written by
+            // hand, or carried from another environment. Register it as a first
+            // publish would, so a site the server knows still costs one request.
+            Err(SetaError::Api { status: 404, message }) if message == SITE_NOT_FOUND => {
+                self.client.register_site(self.site_id).await?;
+                open().await
+            }
+            answer => answer,
+        }
     }
 
     /// Sends what `answer` needs until the deploy is live. A file that changed
@@ -67,7 +82,8 @@ impl Transfer<'_> {
         let base = tokio::fs::canonicalize(self.dir).await.map_err(|e| format!("Failed to resolve site dir: {e}"))?;
         let throughput = Throughput::new(answer.limits.unwrap_or(DEFAULT_LIMITS).concurrency_hint);
         let heal_cap = upload::self_heal_cap(answer.needed.len());
-        let total: u64 = answer.needed.iter().map(|n| n.size).sum();
+        // A link stores no file bytes, as the server counts them, and its send credits none.
+        let total: u64 = answer.needed.iter().filter(|n| parse_entry(&n.entry).0 == MODE_FILE).map(|n| n.size).sum();
         let state = Arc::new(progress::UploadProgressState::new(total, answer.needed.len() as u32, 0));
         let ticker = Ticker::start(&state, self.sink);
         let (mut uploaded, mut upload_started) = (0, None);

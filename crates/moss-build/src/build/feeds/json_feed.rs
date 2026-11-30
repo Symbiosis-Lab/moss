@@ -51,8 +51,7 @@ fn item(article: &ParsedDocument, url: &str, content_html: &str, site_url: &str,
     if let Some(tags) = article.tags.as_ref().filter(|t| !t.is_empty()) {
         item.insert("tags".into(), json!(tags));
     }
-    let lang = article.lang_tag.as_deref().unwrap_or(article.lang.as_bcp47_attr());
-    item.insert("language".into(), json!(lang));
+    item.insert("language".into(), json!(moss_core::page::site_page::SitePage::content_lang(article)));
     Value::Object(item)
 }
 

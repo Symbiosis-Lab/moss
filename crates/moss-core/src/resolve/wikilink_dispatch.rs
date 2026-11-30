@@ -1015,17 +1015,13 @@ fn build_synth_params(
                     }
                 }
             }
-            SynthKind::Pdf | SynthKind::Model => match Sizing::parse(alias) {
-                Some(Sizing::Width(w)) => {
-                    params.insert("width", w.to_css());
+            // Spelled like a frame: `Title|WxH` in any order.
+            SynthKind::Pdf | SynthKind::Model => {
+                match crate::resolve::title_params::apply_sized_alias(alias, &mut params) {
+                    Some(label) if is_label_text(&label) => params.insert("label", label),
+                    _ => {}
                 }
-                Some(Sizing::Box(w, h)) => {
-                    params.insert("width", w.to_css());
-                    params.insert("height", h.to_css());
-                }
-                None if is_label_text(alias) => params.insert("label", alias),
-                None => {}
-            },
+            }
             // Non-sizing parts are the iframe's accessible name.
             SynthKind::Iframe => crate::resolve::title_params::apply_frame_alias(alias, &mut params),
             // Audio never sizes, but a size spelling (`400`, `640x360`) is

@@ -31,6 +31,17 @@ describe('deliverEditorPosition', () => {
     expect(emit).toHaveBeenCalledWith('editor:goto-rule', { selector: '.moss-hero h1' });
   });
 
+  it('carries a pick that leaves the keyboard where it is from the target to goto-line', () => {
+    const at = sourceTargetPosition({ kind: 'body-line', line: 6, focus: false })!;
+    deliverEditorPosition(at);
+    expect(emit).toHaveBeenCalledWith('editor:goto-line', { line: 6, focus: false });
+  });
+
+  it('reveals a field for a pick that leaves the keyboard where it is, rather than opening its editor', () => {
+    deliverEditorPosition(sourceTargetPosition({ kind: 'frontmatter', field: 'nav', focus: false })!);
+    expect(emit.mock.calls).toStrictEqual([['editor:reveal-field', { field: 'nav' }]]);
+  });
+
   it('omits the seed key when the position has none', () => {
     deliverEditorPosition({ kind: 'field', field: 'title' });
     expect(emit.mock.calls[0][1]).toStrictEqual({ field: 'title' });

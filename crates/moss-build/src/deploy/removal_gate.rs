@@ -271,16 +271,35 @@ fn differs_only_by_the_stamp(folder: &std::path::Path, src: &str, hash: &str, ui
     if digest(&text) != hash {
         return false;
     }
-    let other = match super::landed::with_uid_stamp(&text, uid) {
-        Ok(Some(stamped)) => stamped,
-        _ if crate::build::markdown::parse_typed_frontmatter(&text).uid.as_deref() == Some(uid) => {
-            let remove = moss_core::frontmatter::FieldEdit::Remove { key: "uid".into() };
-            let Ok(unstamped) = moss_core::frontmatter::edit_fields(&text, &[remove]) else { return false };
-            unstamped
-        }
+    let others = match super::landed::with_uid_stamp(&text, uid) {
+        Ok(Some(stamped)) => vec![stamped],
+        _ if crate::build::markdown::parse_typed_frontmatter(&text).uid.as_deref() == Some(uid) => unstamped_shapes(&text),
         _ => return false,
     };
-    digest(&other) == published
+    others.iter().any(|other| digest(other) == published)
+}
+
+/// The page as it may have read before `with_uid_stamp`: the field added to
+/// its block, an empty `uid:` filled in, or the whole block written for it.
+fn unstamped_shapes(text: &str) -> Vec<String> {
+    let remove = moss_core::frontmatter::FieldEdit::Remove { key: "uid".into() };
+    let mut shapes: Vec<String> = moss_core::frontmatter::edit_fields(text, &[remove]).into_iter().collect();
+    let Some(span) = moss_core::frontmatter::frontmatter_span(text) else { return shapes };
+    let Some(fields) = text.get(span.fields.clone()) else { return shapes };
+    let mut at = span.fields.start;
+    for line in fields.split_inclusive('\n') {
+        let end = at + line.len();
+        if let (true, Some(before), Some(after)) = (line.starts_with("uid:"), text.get(..at), text.get(end..)) {
+            let newline = if line.ends_with("\r\n") { "\r\n" } else if line.ends_with('\n') { "\n" } else { "" };
+            // Setting a null `uid` rewrites its whole line, so how it was written is lost.
+            shapes.extend(["uid:", "uid: ", "uid: ~", "uid: null"].map(|empty| format!("{before}{empty}{newline}{after}")));
+            if let (true, Some(body)) = (fields == line, text.get(span.body..)) {
+                shapes.push(format!("{}{body}", if text.starts_with('\u{feff}') { "\u{feff}" } else { "" }));
+            }
+        }
+        at = end;
+    }
+    shapes
 }
 
 fn stale_refusal_text(pages: &[String]) -> Option<String> {

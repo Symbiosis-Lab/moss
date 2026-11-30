@@ -20,7 +20,7 @@ const pages = [
   { path: 'zh-hant/', name: 'landing-zh-hant' },
   { path: 'zh-hans/开始使用/', name: 'docs-zh-hans' },
   { path: 'zh-hant/開始使用/', name: 'docs-zh-hant' },
-  { path: 'get-started/', name: 'docs-en' },
+  { path: 'docs/', name: 'docs-en' },
 ];
 // The icon is a disc under the mark, so its two most common colours are the
 // ground, then the ink: paper under black in light, this site's dark

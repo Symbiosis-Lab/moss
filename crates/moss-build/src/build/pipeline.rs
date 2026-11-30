@@ -1342,7 +1342,7 @@ fn build_inner(
     for problem in cfg.as_ref().map(|c| c.warnings()).unwrap_or_default().iter().chain(&field_problems) {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
-    for note in cfg.as_ref().map(|c| c.unknown_site_keys()).unwrap_or_default() {
+    for note in cfg.as_ref().map(|c| c.notes()).unwrap_or_default() {
         crate::build::cli_output::log_note!("{note}");
     }
     let services_config = cfg.as_ref().and_then(|c| match crate::build::site_config::parse_services(c) {
@@ -1489,13 +1489,14 @@ fn build_inner(
         // asked for, not inherited, so a site that never said anything gets no
         // floating nav (as amended 2026-08-30).
         floating_nav: site_bool("floating_nav").unwrap_or(false),
+        series_position: site_bool("series_position").unwrap_or(true),
         // Default-OFF, like `floating_nav`.
         selection_tools: site_bool("selection_tools").unwrap_or(false),
         // A page's own `comments: true` beats `[site].comments`, so the service
         // alone decides whether some page may offer Comment.
         selection_comments: services_config
             .as_ref()
-            .is_some_and(|s| s.is_enabled(crate::config::services::ServiceKind::Comments, false)),
+            .is_some_and(|s| s.comments_on().is_some()),
         // Default-on by key absence, like `link_preview`: `[site].colophon = false`
         // is the only way to leave moss's credit out.
         colophon,

@@ -26,6 +26,22 @@ fn the_plain_words_name_the_address_and_no_command_in_every_language() {
     }
 }
 
+/// A copy behind the live site: the app names when the other copy
+/// published, in every language, and no command.
+#[test]
+fn the_stale_copy_words_name_when_and_no_command_in_every_language() {
+    let refusal = PublishError::StaleCopy { deployed_at: 1790258580 };
+    let local = chrono::DateTime::from_timestamp(1790258580, 0).unwrap().with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string();
+    for lang in AppLanguage::ALL {
+        let text = refusal.plain_text_in(lang);
+        assert!(text.contains(&local), "{lang:?}: {text}");
+        for plumbing in ["moss deploy", "--", "git", "stale_copy", "{when}", "UTC"] {
+            assert!(!text.contains(plumbing), "{lang:?} says {plumbing:?}: {text}");
+        }
+    }
+    assert!(refusal.cli_text(Path::new("/sites/her-blog")).contains("--overwrite-newer"));
+}
+
 #[test]
 fn the_terminal_words_name_the_flag_that_lifts_each_refusal() {
     let folder = Path::new("/sites/her-blog");

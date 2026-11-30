@@ -498,7 +498,6 @@ impl<'a> PageFacts<'a> {
             doc.lang,
             self.typesetting,
             Some(context.shared.media_lookup),
-            context.chrome.layout.assets.math,
             None,
             &listed,
             context.shared.now,
@@ -618,7 +617,7 @@ fn series_nav_html<'d>(context: &RenderCtx<'_, 'd>, d: &ParsedDocument, typesett
         series::chain(all_docs, parent_doc)
     });
     let url = |path: &str| path_resolver.resolve_url(&crate::build::scan::article_map::to_pretty_url(path));
-    series::nav(d, parent_doc, &siblings[..], &url, d.lang, typesetting)
+    series::nav(d, parent_doc, &siblings[..], &url, d.lang, typesetting, context.chrome.layout.series_position)
 }
 
 pub(super) fn render_page<'d>(

@@ -186,7 +186,7 @@ mod tests {
 
     fn expand(docs: &mut [ParsedDocument], maps: &PlaceMapRenderContext) {
         super::super::expand_markers_in_documents_with_place_maps(
-            docs, &super::super::tests::test_project(), &Default::default(), false,
+            docs, &super::super::tests::test_project(), &Default::default(),
             &crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &Default::default(), None, &Default::default()), None, Some(maps), None,
             crate::build::inputs::now(),
         );

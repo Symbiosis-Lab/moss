@@ -12,3 +12,4 @@ export * from './completion-core.js';
 export * from './scan.js';
 export * from './contract/shortcodes.generated.js';
 export * from './footnote-grammar.js';
+export * from './colour.js';

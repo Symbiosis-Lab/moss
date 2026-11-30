@@ -242,6 +242,16 @@ fn renders_thematic_break() {
     assert_eq!(html, "<hr />\n");
 }
 
+#[test]
+fn a_block_over_several_lines_gets_its_end_beside_its_line_and_only_there() {
+    let spans = BlockMeta { source_line: Some(4), source_end_line: Some(6) };
+    let para = render_with_meta(vec![Block::Paragraph(vec![Inline::Text("hi".into())])], vec![spans]);
+    assert_eq!(para, "<p data-source-line=\"4\" data-source-end=\"6\">hi</p>\n");
+    let mut unlined = String::from("<div class=\"moss-chrome\"></div>");
+    super::push_source_end_attr(&mut unlined, 0, &spans);
+    assert_eq!(unlined, "<div class=\"moss-chrome\"></div>", "no line of its own, no end");
+}
+
 // -----------------------------------------------------------------
 // Block::Callout render shape
 // -----------------------------------------------------------------
@@ -1021,6 +1031,7 @@ fn paragraph_emits_data_source_line_when_meta_set() {
         vec![Block::Paragraph(vec![Inline::Text("hi".into())])],
         vec![BlockMeta {
             source_line: Some(7),
+            ..Default::default()
         }],
     );
     assert_eq!(html, "<p data-source-line=\"7\">hi</p>\n");
@@ -1030,7 +1041,7 @@ fn paragraph_emits_data_source_line_when_meta_set() {
 fn heading_emits_data_source_line_through_hook() {
     let html = render_with_meta(
         two_long_sections(),
-        vec![BlockMeta { source_line: Some(3) }, BlockMeta::default(), BlockMeta::default(), BlockMeta::default()],
+        vec![BlockMeta { source_line: Some(3), ..Default::default() }, BlockMeta::default(), BlockMeta::default(), BlockMeta::default()],
     );
     assert!(
             html.contains(r##"<h2 id="setup" data-source-line="3">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##),
@@ -1073,21 +1084,27 @@ fn list_blockquote_codeblock_table_hr_emit_data_source_line() {
     let meta = vec![
         BlockMeta {
             source_line: Some(1),
+            ..Default::default()
         },
         BlockMeta {
             source_line: Some(2),
+            ..Default::default()
         },
         BlockMeta {
             source_line: Some(3),
+            ..Default::default()
         },
         BlockMeta {
             source_line: Some(4),
+            ..Default::default()
         },
         BlockMeta {
             source_line: Some(5),
+            ..Default::default()
         },
         BlockMeta {
             source_line: Some(6),
+            ..Default::default()
         },
     ];
     let html = render_with_meta(blocks, meta);
@@ -1134,6 +1151,7 @@ fn list_emits_per_li_data_source_line_when_parser_tracks() {
     }];
     let meta = vec![BlockMeta {
         source_line: Some(10),
+        ..Default::default()
     }];
     let html = render_with_meta(blocks, meta);
     assert!(
@@ -1190,6 +1208,7 @@ fn table_emits_per_tr_data_source_line_when_parser_tracks() {
     }];
     let meta = vec![BlockMeta {
         source_line: Some(5),
+        ..Default::default()
     }];
     let html = render_with_meta(blocks, meta);
     assert!(
@@ -1318,6 +1337,7 @@ fn figure_emits_data_source_line_on_outer_tag() {
     }];
     let meta = vec![BlockMeta {
         source_line: Some(9),
+        ..Default::default()
     }];
     let html = render_with_meta(blocks, meta);
     assert!(

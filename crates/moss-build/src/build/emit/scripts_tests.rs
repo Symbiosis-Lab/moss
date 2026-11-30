@@ -25,6 +25,7 @@ fn all_on() -> SiteAssets {
         colophon_credit: false,
         field_places: true,
         diagrams: true,
+        theme_hr: false,
         stream: true,
         country_map: true,
     }

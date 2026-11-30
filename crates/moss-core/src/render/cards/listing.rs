@@ -45,34 +45,22 @@ impl RowsAsk<'_> {
     }
 }
 
-/// A listed page's excerpt, its card `text` else its body's first paragraph,
-/// and whether the page is rich: it has a cover or that excerpt. A listing
-/// whose pages are mostly rich defaults to `summary`.
-pub fn excerpt_and_rich(cover: bool, text: Option<&str>, body: &str, math: bool) -> (Option<String>, bool) {
-    let excerpt = crate::page::excerpt::resolve_page_description(text, body, math);
-    let rich = cover || excerpt.is_some();
-    (excerpt, rich)
+/// Whether a listed page is rich: it has a cover or card text. A listing whose
+/// pages are mostly rich defaults to `summary`.
+pub fn is_rich(cover: bool, text: Option<&str>) -> bool {
+    cover || text.is_some()
 }
 
-/// A listing's card for `page`: [`props_for`], and on every style but the
-/// grid, the body's first paragraph when the author wrote no card text. A
-/// grid card keeps its hand-picked text, like the `:::grid` card it shares a
-/// renderer with. `pictures` is the strip a `summary` row draws.
+/// A listing's card for `page`: [`props_for`], with the picture strip a
+/// `summary` row draws.
 pub fn row_props<P: SitePage, D: std::borrow::Borrow<P>, H: CardHost<P>>(
     page: &P,
     all: &[D],
     host: &H,
     style: &str,
     pictures: Option<usize>,
-    body: &str,
-    math: bool,
 ) -> ChildItemProps {
-    let summary = matches!(style, "summary" | "lead");
-    let mut props = props_for(page, all, host, pictures.filter(|_| summary));
-    if style != "grid" {
-        props.description = crate::page::excerpt::resolve_page_description(props.description.as_deref(), body, math);
-    }
-    props
+    props_for(page, all, host, pictures.filter(|_| matches!(style, "summary" | "lead")))
 }
 
 /// The listing's subfolders and its pages, in the order they are drawn.

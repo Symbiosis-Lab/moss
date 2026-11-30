@@ -8,6 +8,8 @@
 
 use std::collections::BTreeMap;
 
+/// Colour arithmetic: contrast, OKLCH and a section accent's readable text.
+pub mod color;
 mod max_height;
 mod placement;
 pub use max_height::{Length, MaxHeight};

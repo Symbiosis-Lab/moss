@@ -22,7 +22,7 @@ fn generated(url: &str, display: &str) -> Target {
 }
 
 fn heading(text: &str) -> Target {
-    Target::Heading { text: text.to_string(), slug: norm(text).replace(' ', "-"), level: 2 }
+    Target::Heading { text: text.to_string(), slug: normalize_component(text).replace(' ', "-"), level: 2 }
 }
 
 fn ctx<'a>(syntax: LinkSyntax, prefix: &'a str, from_rel: &'a str) -> InsertCtx<'a> {

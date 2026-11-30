@@ -2326,8 +2326,8 @@ fn process_markdown_file_emits_data_source_range_on_shortcode_when_flag_on() {
         doc.html_content
     );
     assert!(
-        doc.html_content.contains(r#"data-source-range="4-5"><p data-source-line="4">left"#),
-        "the cell should carry its range and the line of its paragraph, got: {}",
+        doc.html_content.contains(r#"data-source-range="4-5"><p data-source-line="4" data-source-end="5">left"#),
+        "the cell should carry its range and its paragraph's lines, got: {}",
         doc.html_content
     );
 }
@@ -4373,7 +4373,6 @@ fn resolved_body_in(
         Language::En,
         None,
         Some(lookup),
-        false,
     )
 }
 
@@ -4435,6 +4434,13 @@ fn hero_and_inline_folder_embed_leave_one_eager_image() {
     assert!(doc.html_content.contains("lazy_cards"), "an inline embed's cards must be marked lazy");
     assert_eq!(eager_count(hero), 1, "the hero keeps its eager image: {hero}");
     assert_eq!(eager_count(&body), 0, "an inline embed's covers must not be eager: {body}");
+}
+
+#[test]
+fn a_page_s_footer_fill_keeps_its_folder_embed_lazy() {
+    let doc = parse_page_with_graph("---\nslot: footer-left\n---\n\n![[journal/|style:grid]]\n", &lookup_with_covers());
+    let fill = doc.fill_html.as_deref().expect("a page that fills the footer draws a fill");
+    assert!(fill.contains("lazy_cards"), "the footer on every page must not load covers eagerly: {fill}");
 }
 
 #[test]

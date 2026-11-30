@@ -9,7 +9,7 @@
 use crate::build::features::html_escape;
 use crate::build::types::ParsedDocument;
 use crate::i18n::{t, Language};
-use moss_core::event::when::{online_link, open_tickets, tickets_link, time_parts, upcoming_mark, EventWhen};
+use moss_core::event::when::{online_link, open_tickets, tickets_link, time_parts, upcoming_mark};
 
 const STATUSES: [&str; 4] = ["cancelled", "postponed", "moved-online", "rescheduled"];
 
@@ -41,7 +41,7 @@ pub fn render(
 
     let mut html = format!(
         r#"<span class="date moss-event-meta"{}{}{}>"#,
-        EventWhen::of(ev.span(), &now).attrs(),
+        ev.when(&now).attrs(),
         status.map(|s| format!(r#" data-status="{s}""#)).unwrap_or_default(),
         if emit_source_lines { r#" data-source-fm="start""# } else { "" },
     );

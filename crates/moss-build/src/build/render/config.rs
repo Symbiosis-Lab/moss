@@ -94,6 +94,9 @@ pub struct SiteConfig {
     ///
     /// Stored resolved, like `math`, so consumers never re-decide the default.
     pub floating_nav: bool,
+    /// `[site].series_position` — "2 of 4" under a series page's previous
+    /// and next. Default ON.
+    pub series_position: bool,
     /// `[site].selection_tools` — Share and Copy on selected text, and the
     /// QR codes the shared picture carries. Default OFF: sharing tools are
     /// asked for, not inherited.
@@ -225,6 +228,7 @@ impl Default for SiteConfig {
             link_preview: false,
             heading_anchors: false,
             floating_nav: false,
+            series_position: true,
             selection_tools: false,
             selection_comments: false,
             colophon: true,

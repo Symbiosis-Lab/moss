@@ -47,6 +47,17 @@ impl EventFields {
     pub fn span(&self) -> moss_core::event::EventSpan {
         moss_core::event::EventSpan { start: self.start, end: self.end }
     }
+
+    /// The UTC offset of the event's zone at the wall-clock minute `at`, when
+    /// `timezone:` names a known zone.
+    pub fn offset_at(&self, at: &str) -> Option<String> {
+        crate::build::feeds::calendar::zone::utc_offset(self.timezone.as_deref()?, &moss_core::event::EventTime::parse(at).ok()?)
+    }
+
+    /// Where the event stands at `now`, its end carrying the zone's offset.
+    pub fn when(&self, now: &str) -> moss_core::event::when::EventWhen {
+        moss_core::event::when::EventWhen::of(self.span(), now).zoned(|at| self.offset_at(at))
+    }
 }
 
 pub use moss_core::page::card::SectionAccent;
@@ -84,6 +95,12 @@ pub struct ParsedDocument {
     pub content: String,
     /// HTML content generated from markdown
     pub html_content: String,
+    /// What a page that also fills a slot draws there: its body as a fill, as
+    /// a slot-only file is drawn, without the page's title. `None` for every
+    /// other file, whose fill (if any) is `html_content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(skip)]
+    pub fill_html: Option<String>,
     /// Relative URL path for the generated page
     pub url_path: String,
     /// Publication date if specified in frontmatter
@@ -122,6 +139,12 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub card_cover: Option<String>,
+    /// The body's opening, the card text of a page with no `description:` or
+    /// `byline:`; `None` when either is written, so it is read only through
+    /// [`crate::build::components::child_list::card_text`].
+    #[serde(skip)]
+    #[specta(skip)]
+    pub opening: Option<String>,
     /// The page wrote `cover: false`: no picture on the page or its card, not
     /// even one a claimed term's card would borrow from a member.
     #[serde(skip)]
@@ -920,6 +943,11 @@ impl ParsedDocument {
         self.source_path.as_deref().map(moss_core::slug::normalize_separators)
     }
 
+    /// The HTML this file draws into the slot it fills.
+    pub fn slot_fill(&self) -> &str {
+        self.fill_html.as_deref().unwrap_or(&self.html_content)
+    }
+
     /// An authored `partial: true` file that is not a draft. Read from the
     /// frontmatter, not `slot_only`: `footer.md` is slot-only too and is
     /// neither a header link nor a listing row.
@@ -1140,6 +1168,9 @@ pub struct SiteAssets {
     pub field_places: bool,
     /// Some page has a mermaid diagram. Gates the `diagrams` stylesheet partial.
     pub diagrams: bool,
+    /// The theme stylesheet styles `hr`, so it draws its own divider and the
+    /// `divider` partial (moss's three dots) does not ship.
+    pub theme_hr: bool,
     /// Some page draws a `style:stream` listing, a thread or a reply line. Gates the `stream` stylesheet partial.
     pub stream: bool,
     /// The site ships the search overlay: `[site].search`, resolved once by the config phase
@@ -1277,9 +1308,13 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn source_path(&self) -> Option<&str> { self.source_path.as_deref() }
     fn lang(&self) -> crate::i18n::Language { self.lang }
     fn edition(&self) -> &str { &self.edition }
+    // Reached only before `render::lang_roots::fill_missing_lang_tags` gives every page the site's tag.
+    fn content_lang(&self) -> &str { self.lang_tag.as_deref().unwrap_or_else(|| self.lang.as_bcp47_attr()) }
     fn is_root_level(&self) -> bool { self.is_root_level }
     fn partial(&self) -> bool { self.is_partial() }
     fn nav(&self) -> Option<bool> { self.nav }
+    fn footer(&self) -> Option<bool> { self.footer }
+    fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
     fn nav_link(&self) -> Option<&str> { crate::build::scan::page_map::nav_external_href(&self.raw_frontmatter) }
     fn breadcrumb(&self) -> Option<moss_core::frontmatter_typed::BreadcrumbSetting> { self.breadcrumb }
@@ -1303,11 +1338,12 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn children_off(&self) -> bool { self.children == Some(false) }
     fn event_span(&self) -> Option<moss_core::event::EventSpan> { self.event.as_ref().map(|e| moss_core::event::EventSpan { start: e.start, end: e.end }) }
     fn awaits_event_date(&self) -> bool { self.event.is_none() && self.raw_frontmatter.contains_key("start") }
+    fn section(&self) -> Option<&SectionAccent> { self.section.as_ref() }
     fn card_facts(&self) -> std::borrow::Cow<'_, moss_core::page::card::CardFacts> {
         let str_field = |key: &str| self.raw_frontmatter.get(key).and_then(|v| v.as_str());
         std::borrow::Cow::Owned(moss_core::page::card::CardFacts {
             posted_date: self.date.clone(),
-            text: crate::build::components::child_list::explicit_card_text(self),
+            text: crate::build::components::child_list::card_text(self),
             cover: self.cover.clone(),
             cover_type: self.cover_type.clone(),
             outlet: moss_core::page::card::outlet_href(str_field("external_url"), self.is_pageless_entry()),
@@ -1353,6 +1389,16 @@ impl moss_core::sort::SortableDoc for ParsedDocument {
 
 impl moss_core::sort::SortableLabel for ParsedDocument {
     fn label(&self) -> &str { &self.label }
+}
+
+#[cfg(test)]
+impl ParsedDocument {
+    /// Sets the body of a hand-built document and the card text the build
+    /// derives from it.
+    pub(crate) fn set_body(&mut self, body: &str) {
+        self.content = body.to_string();
+        self.opening = crate::build::markdown::pipeline::card_opening(self.description.as_deref(), Some(&self.byline), body, false);
+    }
 }
 
 #[cfg(test)]

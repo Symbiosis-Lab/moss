@@ -19,7 +19,7 @@ import {
 import { normalizePath } from '../editor/path-domain';
 import { t } from "../i18n/index";
 import type { NavigationManager } from './navigation-manager';
-import { translateIframePoint } from './preview-context-menu';
+import { frameOverlay, type Box as Rect, type FrameOverlay } from './marks/frame-overlay';
 
 /** The picture a frame request names: inside the hero that opens on `line`, else inside the element the build annotated with `data-source-line` (or that carries it itself). */
 export const pictureSelector = (line: number): string =>
@@ -58,8 +58,6 @@ export function pointOfCssPosition(value: string): { x: number; y: number } | nu
 const objectPositionOf = (style: unknown): string | null =>
   typeof style === 'string' ? /(?:^|;)\s*object-position\s*:\s*([^;]+)/i.exec(style)?.[1] ?? null : null;
 
-interface Rect { left: number; top: number; width: number; height: number }
-
 /** Which guide a box dropped at `box` is nearest: its left edge to the start, its middle to the centre, its right edge to the end. */
 export function nearestSnap(box: { left: number; width: number }, hero: { left: number; width: number }): HeroAlign {
   const d: [HeroAlign, number][] = [
@@ -96,14 +94,14 @@ export function bindPreviewInstruments(
   const own = new Map<number, string>();
   /** Focus messages apply in order: the first of a gesture reads the page before restyling it. */
   let focusQueue: Promise<void> = Promise.resolve();
-  let layer: HTMLElement | null = null;
+  const overlay = iframe && frameOverlay(iframe, 'moss-instrument-layer');
   let generation = 0;
   let idle: ReturnType<typeof setTimeout> | null = null;
 
   const rectOf = async (selector: string): Promise<Rect | null> => {
     try { return ((await nav.callBridge('document.querySelector', selector)) as { boundingRect?: Rect } | null)?.boundingRect ?? null; } catch { return null; }
   };
-  const clear = () => { layer?.remove(); layer = null; };
+  const clear = () => overlay?.clear();
   const setFocus = async (line: number, position: string): Promise<void> => {
     try { await nav.callBridge('element.setStyle', pictureSelector(line), 'object-position', position); } catch { /* no bridge, or the picture is not on this page */ }
   };
@@ -144,27 +142,19 @@ export function bindPreviewInstruments(
   async function refresh(): Promise<void> {
     const mine = ++generation;
     const at = wordsAt && previewed(wordsAt.path) && editsOnPreview() ? wordsAt.line : null;
-    if (at === null || !iframe) { clear(); return; }
+    if (at === null || !overlay) { clear(); return; }
     const hero = `[data-source-range^="${at}-"]`;
     const [heroRect, wordsRect] = await Promise.all([rectOf(hero), rectOf(`${hero} .moss-hero-content`)]);
     if (mine !== generation) return;
-    if (heroRect && wordsRect) draw(iframe, at, heroRect, wordsRect); else clear();
+    if (heroRect && wordsRect) draw(overlay, at, heroRect, wordsRect); else clear();
   }
 
-  function draw(frameEl: HTMLIFrameElement, at: number, heroRect: Rect, wordsRect: Rect): void {
+  function draw(over: FrameOverlay, at: number, heroRect: Rect, wordsRect: Rect): void {
     clear();
-    const frame = frameEl.getBoundingClientRect();
-    const place = (r: Rect): Rect => {
-      const a = translateIframePoint(frameEl, r.left, r.top);
-      const b = translateIframePoint(frameEl, r.left + r.width, r.top + r.height);
-      return { left: a.x - frame.left, top: a.y - frame.top, width: b.x - a.x, height: b.y - a.y };
-    };
+    const { root, place } = over.open();
     const hero = place(heroRect);
     const words = place(wordsRect);
 
-    const root = document.createElement('div');
-    root.className = 'moss-instrument-layer';
-    Object.assign(root.style, { left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
     const guides = new Map<HeroAlign, HTMLElement>();
     for (const [snap, x] of [['start', hero.left], ['center', hero.left + hero.width / 2], ['end', hero.left + hero.width]] as const) {
       const g = document.createElement('div');
@@ -204,8 +194,6 @@ export function bindPreviewInstruments(
     });
     box.addEventListener('pointercancel', () => { startX = null; box.style.transform = ''; });
 
-    document.body.append(root);
-    layer = root;
   }
 
   // The page moved under the box: hide it and draw it again once the page is still.

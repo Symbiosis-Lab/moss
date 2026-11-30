@@ -134,7 +134,7 @@ pub mod scan;
 pub mod site_config;
 pub mod site_meta;
 pub mod site_url;
-pub mod slots;
+pub use moss_core::page::nav::slot as slots;
 pub mod enhance;
 pub mod store_gc;
 pub mod svg_util;
@@ -315,7 +315,7 @@ impl BuildTrigger {
 ///
 /// The declarations live in `build/ports/` so the seam-width ratchet can see
 /// them; see that module for why.
-pub use ports::host::{HostPorts, HostStore, ServerDiff, ServerDiffFuture, ServerFuture};
+pub use ports::host::{HostPorts, HostStore, ServerFuture};
 
 /// Single configuration struct for all pipeline behavior.
 ///
@@ -533,6 +533,9 @@ fn collect_native_slots_for_documents(
         .unwrap_or_default();
 
     let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
+    if let Err(problem) = services_config.validate() {
+        crate::build::cli_output::log_warn_problem!("{problem}");
+    }
     let channels_config = crate::plugins::discovery::get_channels_config(folder_path)
         .unwrap_or_default();
     let email_channel_installed = channels_config.is_installed("email");
@@ -543,10 +546,7 @@ fn collect_native_slots_for_documents(
     .unwrap_or_else(|| {
         crate::build::features::comment::MATTERS_DOMAIN_FALLBACK.to_string()
     });
-    let comments_enabled = services_config.is_enabled(
-        crate::config::services::ServiceKind::Comments,
-        is_moss_hosted,
-    );
+    let comments_enabled = services_config.comments_on().is_some();
     let has_inline_subscribe = pages.iter().any(|p| p.features.inline_subscribe);
     let has_footer_file = pages.iter().any(|p| p.slot_only || p.slot.is_some());
 
@@ -1406,7 +1406,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
             let seal_ports = SealPorts {
                 events: config.host.events.clone(),
                 announcer: config.host.announcer.clone(),
-                server_diff: config.host.server_diff.clone(),
             };
             let store = config.host.store.clone();
             // Clone folder_path so the spawn can construct MossPaths for materialize.
@@ -1539,7 +1538,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                         &SealPorts {
                             events: config.host.events.clone(),
                             announcer: config.host.announcer.clone(),
-                            server_diff: config.host.server_diff.clone(),
                         },
                         &mp,
                         &mp.hashes(),
@@ -1789,7 +1787,6 @@ impl SealWait {
 pub(crate) struct SealPorts {
     pub events: crate::build::ProgressSink,
     pub announcer: std::sync::Arc<dyn crate::build::ports::announcer::SealAnnouncer>,
-    pub server_diff: Option<crate::build::ports::host::ServerDiff>,
 }
 
 /// The seal tail's one-off RAII permits plus passthrough values, bundled by
@@ -2175,7 +2172,7 @@ async fn advertise_sealed(
     // withdrawal here — the debouncer is level-triggered, and an overtaken
     // tail leaves before this write, so the write that stands is the newest
     // sealed render's.
-    sealed.set_media_settled(crate::build::inputs::media_settled(previous_hashes.as_ref(), sealed.site_hashes_view()));
+    sealed.set_media_settled(crate::build::inputs::media_settled(previous_hashes.as_ref(), sealed.site_hashes_view(), guards.handoff == Handoff::Caller));
     sealed.note_problems();
     sealed.set_evidence(evidence.filter(|_| unfulfilled.is_empty()).map(|evidence| crate::build::inputs::SealEvidence { kept, ..evidence }));
     if verdict == crate::build::ship::ShipVerdict::Ship {

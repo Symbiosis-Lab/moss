@@ -321,15 +321,16 @@ fn override_attrs(placeholder: Option<&str>, button: Option<&str>) -> String {
 }
 
 /// The line above a members page's subscribe form saying who the page is for,
-/// which also names the form's email input. `id` is unique on the page.
+/// which also names the form's email input. `id` is unique on the page. A paid
+/// page keeps the line and drops the form: nothing lets a paid reader in.
 pub fn with_members_lead(form_html: &str, lang: Language, members: moss_core::frontmatter::members::Members, id: &str) -> String {
     use moss_core::frontmatter::members::Members;
-    let lead = match members {
-        Members::Subscribers => "members_subscribers",
-        Members::Paid => "members_paid",
+    let (lead, form) = match members {
+        Members::Subscribers => ("members_subscribers", label_subscribe_input(form_html, id)),
+        Members::Paid => ("members_paid", String::new()),
         Members::Public => return form_html.to_string(),
     };
-    format!("<p id=\"{}\">{}</p>\n{}", html_escape(id), crate::i18n::t(lang, lead), label_subscribe_input(form_html, id))
+    format!("<p id=\"{}\">{}</p>\n{form}", html_escape(id), crate::i18n::t(lang, lead))
 }
 
 /// Name a subscribe form's email input from the element `prompt_id` (the words

@@ -13,19 +13,19 @@ export type PictureAct = 'replace' | 'focus' | 'description' | 'reveal';
 export interface PictureActRequest { act: PictureAct; picture: number }
 
 export type EditorPosition =
-  | { kind: 'line'; line: number; act?: PictureActRequest }
-  | { kind: 'field'; field: string; seed?: unknown }
+  | { kind: 'line'; line: number; act?: PictureActRequest; focus?: false }
+  | { kind: 'field'; field: string; seed?: unknown; focus?: false }
   | { kind: 'rule'; selector: string }
   | { kind: 'preflight'; open: OpenFileInEditorEvent };
 
 /** The position a preview source target maps to, or null for a bare page. */
-export function sourceTargetPosition(target: { kind: string; line?: number; startLine?: number; field?: string; act?: PictureActRequest }): EditorPosition | null {
+export function sourceTargetPosition(target: { kind: string; line?: number; startLine?: number; field?: string; act?: PictureActRequest; focus?: false }): EditorPosition | null {
   const line = target.kind === 'body-line' ? target.line : target.kind === 'body-range' ? target.startLine : undefined;
-  if (typeof line === 'number') return target.act ? { kind: 'line', line, act: target.act } : { kind: 'line', line };
+  const keep = target.focus === false ? { focus: false as const } : {};
+  if (typeof line === 'number') return { kind: 'line', line, ...(target.act ? { act: target.act } : {}), ...keep };
   if (target.kind === 'frontmatter' && typeof target.field === 'string') {
     // No schema default: nav's effective value depends on where the page sits, and a page drawn in the nav is in it.
-    if (target.field === 'nav') return { kind: 'field', field: 'nav', seed: true };
-    return { kind: 'field', field: target.field };
+    return { kind: 'field', field: target.field, ...(target.field === 'nav' ? { seed: true } : {}), ...keep };
   }
   return null;
 }
@@ -34,14 +34,17 @@ export const EDITOR_GOTO_LINE = 'editor:goto-line';
 /** After the caret is on the line: `{ line } & PictureActRequest`. */
 export const EDITOR_PICTURE_ACT = 'editor:picture-act';
 export const EDITOR_OPEN_FIELD = 'editor:open-field';
+export const EDITOR_REVEAL_FIELD = 'editor:reveal-field';
 export const EDITOR_GOTO_RULE = 'editor:goto-rule';
 export const EDITOR_OPEN_PUBLISH_PREFLIGHT = 'editor:open-publish-preflight';
 
 export function deliverEditorPosition(at: EditorPosition): void {
   if (at.kind === 'line') {
-    host.bus.emit(EDITOR_GOTO_LINE, { line: at.line });
+    host.bus.emit(EDITOR_GOTO_LINE, at.focus === false ? { line: at.line, focus: false } : { line: at.line });
     if (at.act) host.bus.emit(EDITOR_PICTURE_ACT, { line: at.line, ...at.act });
   }
+  // Opening a field's editor takes the keyboard, so a position that keeps it only points at the field.
+  else if (at.kind === 'field' && at.focus === false) host.bus.emit(EDITOR_REVEAL_FIELD, { field: at.field });
   else if (at.kind === 'field') {
     host.bus.emit(EDITOR_OPEN_FIELD, at.seed === undefined ? { field: at.field } : { field: at.field, seed: at.seed });
   }

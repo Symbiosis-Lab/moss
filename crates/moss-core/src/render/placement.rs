@@ -68,11 +68,19 @@ pub fn placement_attrs(placement: &Placement) -> PlacementAttrs {
             _ => String::new(),
         },
         align_class: placement.align.map(|side| side.css_class()),
-        size_style_attr: match placement.size {
-            Some(ref pct) => format!(r#" style="width:{}""#, html_escape_attr(pct)),
-            None => String::new(),
-        },
+        size_style_attr: embed_style_attr(placement, None),
     }
+}
+
+/// The one `style` attribute of an embed whose height the author set
+/// (`|100%x100vh`): the explicit width plus `--moss-embed-height`, which
+/// site.css reads. An HTML `height` attribute takes only pixels, so `100vh`
+/// there would be 100px.
+pub fn embed_style_attr(placement: &Placement, height: Option<&str>) -> String {
+    let style: Vec<String> = placement.size.iter().map(|pct| format!("width:{pct}"))
+        .chain(height.map(|h| format!("--moss-embed-height:{h}")))
+        .collect();
+    if style.is_empty() { String::new() } else { format!(r#" style="{}""#, html_escape_attr(&style.join(";"))) }
 }
 
 /// The class moss puts on the `<figure>` wrapping a captioned non-image

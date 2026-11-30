@@ -217,6 +217,24 @@ fn a_build_after_a_cold_build_with_nothing_changed_ends_at_its_entry() {
     assert!(unchanged(&record), "{record}");
 }
 
+/// A first one-shot build's pictures are new against no seal, but its render
+/// already read them: the build after it ends at its entry, and a full render
+/// writes the same pages.
+#[test]
+fn a_build_after_a_cold_build_of_pictures_with_nothing_changed_ends_at_its_entry() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write("notes/alpha.md", "---\ntitle: Alpha\ndate: 2026-01-02\n---\n\n![A field](field.png)\n");
+    image::RgbImage::from_fn(1600, 900, |x, y| image::Rgb([(x % 251) as u8, (y % 241) as u8, 160])).save(site.root().join("notes/field.png")).unwrap();
+    build(site.root(), BuildTrigger::Unobserved);
+    let first = published(site.root());
+    assert!(first.values().any(|page| String::from_utf8_lossy(page).contains("srcset")), "the picture has a ladder to settle");
+    let record = build(site.root(), BuildTrigger::Unobserved);
+    assert!(stopped(&record), "{record}");
+    build(site.root(), BuildTrigger::Full);
+    assert_eq!(published(site.root()), first, "a full render with the pictures settled writes what the first build did");
+}
+
 /// A video and a `.webp` source are published by their media lanes, not the
 /// asset walk, but the proof walks them like any other source.
 #[test]

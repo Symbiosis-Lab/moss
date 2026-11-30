@@ -20,7 +20,7 @@ const screenshotDir = process.env.SCREENSHOT_DIR || null;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 
 const locales = [
-  { path: 'get-started/', name: 'en' },
+  { path: 'docs/', name: 'en' },
   { path: 'zh-hans/开始使用/', name: 'zh-hans' },
   { path: 'zh-hant/開始使用/', name: 'zh-hant' },
 ];

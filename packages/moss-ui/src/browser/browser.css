@@ -16,6 +16,11 @@
   outline: none;
 }
 
+/* The edit and point buttons sit before the pill: the titlebar's padding, both buttons and the gap between them. */
+.moss-titlebar {
+  --moss-title-start-reserve: calc(8px + 2 * var(--moss-pill-size) + 8px);
+}
+
 .moss-device-panel {
   max-width: min(22rem, calc(100vw - 2rem));
   padding: 1.25rem;

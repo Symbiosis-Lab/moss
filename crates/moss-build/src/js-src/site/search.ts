@@ -632,9 +632,13 @@ function isTypingContext(target: EventTarget | null): boolean {
 // ---------------------------------------------------------------------------
 
 // Delegated: the preview's morph pass swaps nav nodes, so binding the button
-// directly would go stale after the first rebuild.
+// directly would go stale after the first rebuild. A writer's `[…](#search)`
+// link opens search too, unless the page has its own `#search` to scroll to.
 document.addEventListener("click", (e) => {
-  const trigger = (e.target as HTMLElement | null)?.closest?.(".nav-search-btn");
+  const el = e.target as HTMLElement | null;
+  const trigger =
+    el?.closest?.(".nav-search-btn") ??
+    (document.getElementById("search") ? null : el?.closest?.('a[href="#search"]'));
   if (!trigger) return;
   e.preventDefault();
   open(trigger as HTMLElement);

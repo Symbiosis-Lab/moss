@@ -215,6 +215,7 @@ struct Page {
     layout: Option<&'static str>,
     draft: Option<bool>,
     sort: Option<ResolvedSort>,
+    depth: Option<&'static str>,
 }
 
 impl crate::sort::SortableDoc for Page {
@@ -243,9 +244,12 @@ impl SitePage for Page {
     fn source_path(&self) -> Option<&str> { None }
     fn lang(&self) -> crate::i18n::Language { crate::i18n::Language::En }
     fn edition(&self) -> &str { "" }
+    fn content_lang(&self) -> &str { "en" }
     fn is_root_level(&self) -> bool { false }
     fn partial(&self) -> bool { false }
     fn nav(&self) -> Option<bool> { None }
+    fn footer(&self) -> Option<bool> { None }
+    fn slot(&self) -> Option<&str> { None }
     fn nav_label(&self) -> Option<&str> { None }
     fn nav_link(&self) -> Option<&str> { None }
     fn breadcrumb(&self) -> Option<crate::frontmatter_typed::BreadcrumbSetting> { None }
@@ -254,7 +258,7 @@ impl SitePage for Page {
     fn also_in(&self) -> &[String] { &[] }
     fn translation_urls(&self) -> impl Iterator<Item = &str> { std::iter::empty() }
     fn children_source(&self) -> Option<&str> { None }
-    fn children_depth(&self) -> Option<&str> { None }
+    fn children_depth(&self) -> Option<&str> { self.depth }
     fn children_listed(&self) -> Option<&str> { None }
     fn term_listing(&self) -> Option<&str> { None }
     fn children_style(&self) -> Option<&crate::resolved::Resolved<String>> { None }
@@ -268,6 +272,7 @@ impl SitePage for Page {
     fn event_span(&self) -> Option<crate::event::EventSpan> { None }
     fn awaits_event_date(&self) -> bool { false }
     fn card_facts(&self) -> std::borrow::Cow<'_, crate::page::card::CardFacts> { Default::default() }
+    fn section(&self) -> Option<&crate::page::card::SectionAccent> { None }
 }
 
 fn by_weight() -> Option<ResolvedSort> {
@@ -331,3 +336,32 @@ fn a_folder_home_is_a_step_only_when_laid_out_as_an_article() {
     pages[6].layout = Some("article");
     assert_eq!(series_parent(&pages[6], &pages).map(|p| p.url), Some("guide/index.html"));
 }
+
+fn deep_docs() -> Vec<Page> {
+    let folder = |url, label, weight| Page { url, label, folder: true, weight, sort: by_weight(), ..Default::default() };
+    let page = |url, label, weight| Page { url, label, weight: Some(weight), ..Default::default() };
+    vec![
+        Page { series: Some(SeriesField::Flag(true)), depth: Some("all"), ..folder("docs/index.html", "Docs", None) },
+        folder("docs/build/index.html", "Build", Some(2)),
+        page("docs/build/inner/x/index.html", "X", 1),
+        page("docs/build/c/index.html", "C", 1),
+        Page { series: Some(SeriesField::Flag(true)), ..folder("docs/build/inner/index.html", "Inner", Some(2)) },
+        folder("docs/publish/index.html", "Publish", Some(1)),
+        page("docs/publish/b/index.html", "B", 2),
+        page("docs/publish/a/index.html", "A", 1),
+        page("docs/intro/index.html", "Intro", 0),
+    ]
+}
+
+#[test]
+fn a_folder_reading_all_its_depth_chains_its_subfolders_in_place() {
+    let pages = deep_docs();
+    let labels: Vec<&str> = chain(&pages, &pages[0]).iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["Intro", "A", "B", "C"], "subfolders read in weight order, each in its own; folder homes are not steps");
+    assert_eq!(series_parent(&pages[7], &pages).map(|p| p.url), Some("docs/index.html"));
+    assert_eq!(series_parent(&pages[2], &pages).map(|p| p.url), Some("docs/build/inner/index.html"), "the nearer series keeps its pages");
+    let mut direct = deep_docs();
+    direct[0].depth = None;
+    assert!(series_parent(&direct[7], &direct).is_none(), "without depth all a grandchild is in no chain");
+}
+

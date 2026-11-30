@@ -1,0 +1,326 @@
+---
+title: Configuration
+url: configuration
+weight: 28
+description: "Every setting in `.moss/config.toml`, services included."
+builds_on: ["[[How moss works]]"]
+goes_on_to: ["[[Command line]]"]
+---
+
+A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place. A site with no settings needs no file at all.
+
+```toml
+min_moss_version = "0.15.28"
+
+[site]
+url = "https://example.com/"
+header = "nav"
+search = true
+
+[redirects]
+"/old-post/" = "/writings/new-post/"
+```
+
+moss reads the file on every build. A misspelt key in `[site]` gets a note naming the key it probably meant, and one in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem; in the other tables it is ignored without a word, so check the spelling against this page.
+
+## The top of the file
+
+| Key | Meaning |
+|---|---|
+| `min_moss_version` | The oldest moss allowed to build or publish the site, such as `"0.15.28"`. An older moss refuses rather than build it wrongly. |
+| `schema_version` | The shape of this file. moss writes it and moves an older file forward on its own; a version newer than the moss you run is refused. |
+| `environment` | Which moss service the site publishes to: `"production"` (the default), `"staging"` or `"local"`. Set it with `moss env`. |
+
+## `[site]`
+
+How the site looks and behaves as a whole. The site's name is not here: it is the title of the front page.
+
+<!-- auto:start:site-settings -->
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `ai_answers` | bool | unset | Whether AI assistants may read pages to answer a person's question. false asks them not to in robots.txt and stops publishing llms.txt. Unset follows `ai_policy`. |
+| `ai_policy` | string | `standard` | A name for a state of the three switches: "standard" (search engines and AI answers allowed, AI training asked not to), "unrestricted" (all allowed) or "restricted" (all asked not to). A site that sets none of `search_engines`, `ai_answers` and `ai_training` keeps the robots.txt this name has always written; "restricted" also stops llms.txt. |
+| `ai_training` | bool | unset | Whether AI companies may train models on the site. false asks the known training crawlers not to in robots.txt, adds `noai, noimageai` to every page and reserves text-and-data mining in /.well-known/tdmrep.json. Unset follows `ai_policy`. |
+| `archival` | bool | `false` | Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site. |
+| `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |
+| `author` | string | unset | The edition's maker, named in a page's citation when the page has no author of its own. |
+| `colophon` | bool | `true` | Show moss's one-line colophon as the footer's last line; false leaves it out of every page. |
+| `color_scheme` | string | `auto` | Colour scheme: "auto" follows the reader's saved choice or OS preference; "light" and "dark" fix the palette and omit the theme toggle, keeping search and language controls. |
+| `comments` | bool | unset | false hides comments on every page; true shows them on pages that do not set `comments:` themselves. Unset follows each page's plugin default. |
+| `content_width` | string | unset | Width preset of the reading column, "wide", "full", or "screen" (the full column, with every top-level grid and band as wide as the window). A page's own `content_width:` overrides it. |
+| `credit` | string | unset | The site's own one-line credit, inline Markdown, shown before moss's mark in the colophon: `Designed by [Example Studio](https://example.org) · (mark)`. Not shown when `colophon` is false. |
+| `embeddable_on` | string[] | unset | Other sites that may show this one in an `<iframe>`, as origins, e.g. `["https://example.org"]`; at most 10. Sent with each publish to mosspub.com hosting, which otherwise lets only the site itself frame its pages. A value that is not a list of origins stops the publish. |
+| `floating_nav` | bool | `false` | Show the floating contents bar (on scroll-up) and, on wide screens, the contents ruler in the left margin, on every page whose sections are worth listing: at least two sections each holding 80 words of paragraphs, quotes or list items. A page of headings over cards and short link lists gets none. `contents: pictures` brings them on its own page without this. |
+| `hard_line_breaks` | bool | `true` | A single line break in Markdown renders as a line break, as in Obsidian. false restores CommonMark's soft wrap. |
+| `heading_anchors` | bool | `true` | `false` leaves the permalink mark off every heading on every page. `true` is the default and adds none: a heading carries the mark when its id is named (`## Setup {#setup}`) or its page has at least two sections of 80 words. Heading ids are written either way. |
+| `header` | string | `brand` | Header layout: "brand" shows the site name first; "nav" shows the link list first, opening with a Home link. |
+| `header_scroll` | string | `static` | Whether the header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays; "hide" stays, slides out of view once the reader scrolls down past it and slides back on any scroll up. Without JavaScript or under reduced motion "hide" is "sticky". Ignored when `header` is "none". |
+| `implicit_figure` | bool | `true` | A paragraph holding only an image becomes a figure, as in Pandoc. false keeps it a plain paragraph. |
+| `lang` | string | unset | Language of the default edition, published at `/`. Unset, it is detected from the pages. |
+| `license` | string | unset | The licence of the edition, stated on every page of an archival copy and in its source README. |
+| `selection_tools` | bool | `false` | When a reader selects text, offer Share (a picture of the passage with the page's QR code) and Copy (the passage with its source). false ships neither, and no QR codes. |
+| `link_preview` | bool | `true` | Show a preview popup when a reader hovers a link. false ships no preview script. |
+| `locator` | string | `none` | Small locator map after each place line: "align-right", or "none" to leave it off. |
+| `math` | bool | `true` | Typeset math in pages. false turns math rendering off. |
+| `me` | string[] | unset | Profile addresses on other sites, e.g. `["https://social.example/@ana"]`. Each is written as `<link rel="me">` in the head of every page but media and notebook viewer pages, which is how Mastodon marks the site as verified on that profile. http and https only. |
+| `rss_footer` | bool | `false` | Show a link to the RSS feed in the footer, when the site has a feed. Unset is off. |
+| `search` | bool | `false` | Build the client-side search index and show the search button. |
+| `search_engines` | bool | unset | Whether search engines may list the site. false adds `noindex` to every page (search engines stay free to read pages, so they see it), asks AI search crawlers not to in robots.txt and drops its Sitemap line. Unset follows `ai_policy`. |
+| `series_position` | bool | `true` | Show where a page sits in its series ("2 of 4") under previous and next. false leaves the arrows and the series link. |
+| `share_cover` | string | `auto` | Which picture a page's link preview shows when its cover is not landscape. "auto" shares a landscape cover as it is and a portrait or square one inside moss's generated card. "as-is" shares a page's own cover, or its first usable body picture, whatever its shape; only a page with no picture gets the generated card. Any other value stops the build. |
+| `typesetting` | string | unset | "vertical" sets the text in vertical columns, for CJK sites. Unset is horizontal. |
+| `url` | string | unset | The address the site is published at, path included when it is served under one: "https://example.org/" or "https://example.edu/~alice/". Canonical links, feeds and the sitemap start with it, and every link the site makes is put under its path. Replaces `domain`, which is still read when `url` is absent. |
+<!-- auto:end:site-settings -->
+
+## Redirects, terms, forms and readers
+
+The newsletter's provider is `[channels.email]`, below; its API key is in `[services.email]` under Services.
+
+<!-- auto:start:config-tables -->
+### `[redirects]`
+
+Keep an old address answering after a move: old address = new address, both site-absolute. Once the site has been published, a page renamed under the same uid is redirected without an entry.
+
+```toml
+[redirects]
+"/old-post/" = "/writings/new-post/"
+```
+
+- Both sides are site-absolute; the new side is an address this site serves or an https:// URL.
+- A page address (/old/ or /old) or an .html file gets a forwarding page.
+- Any other file can only be sent to another non-HTML file of the site, and gets a copy of the file the site serves there (for a picture, the processed one), so both addresses give the same bytes; any other target is reported and does not redirect.
+- When both sides are folders of this site (ending in /, with no # or ?), the line also moves everything under the old folder: each page and .html file served under the new folder gets a forwarding page at the same path under the old one, and every other file a copy of the served file. A folder line naming the site root, or a new folder that contains the old one, moves no folder.
+- An old address the site still serves keeps what it serves; a line that changes nothing is reported.
+- A line here is served over a .moss/redirects.json entry for the same old address; a line that is reported and does not redirect leaves that entry working.
+- An old address with capitals or spaces in a folder name cannot be a file path, so it is reported and does not redirect.
+- No list of redirects is published: each old address answers through its own forwarding page or copy.
+
+### `[terms.<key>]`
+
+One term kind: a namespace of generated pages (`/<key>/<name>/`) fed by frontmatter name-list fields. `[terms.tags]` and `[terms.authors]` adjust the two built-in kinds; `[terms] tags = false` turns one off.
+
+```toml
+[terms.authors]
+fields = ["author", "editor"]
+```
+
+- `fields`: the frontmatter name-list fields that feed the kind. `[terms.tags]` and `[terms.authors]` may leave it out and keep their built-in field.
+- `title`: the kind's name, text or a table of text per language.
+- `count`: a term card's count wording with `{n}`, text, a table per language, or false to hide it.
+- `type`: `"place"` makes a place-typed kind.
+- `explorer`: false turns off a place-typed kind's interactive map.
+- `line`: true draws the kind's names on a page as links, one line per field, false draws none. Defaults to true for a place-typed kind and false for any other.
+- `cards`: true shows the kind's names on listing cards.
+- `nav`: true adds the kind's root page to the nav bar.
+- `weight`: an integer placing the kind's nav entry among the pages by weight.
+- `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
+
+### `[services.forms]`
+
+Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build warns, published pages do not show the forms, and the preview shows them with sending simulated.
+
+```toml
+[services.forms]
+endpoint = "https://forms.example/f"
+```
+
+- A post is application/x-www-form-urlencoded, with `_next` (the form's next= path).
+- The build writes the site's forms to /_moss/commerce.json whenever the site has a form or this table.
+- `enabled = false` turns the table off.
+
+### `[members]`
+
+Who may subscribe, which is what opens members pages. Published at /_moss/members.json for the host.
+
+```toml
+[members]
+join = "open"
+```
+
+- `join` is open (default) or invite. Invalid values stop the build.
+- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Written to /.moss-email/sender.json on the moss host only, never to members.json.
+- Members pages publish only the preview before <!--members-only-->; without a marker no body is public. Paid pages remain restricted.
+
+### `[services.booking]`
+
+What the site offers for booking, published as the `booking` object of /_moss/commerce.json for a booking service to read: `endpoint`, `timezone`, `currency`, `services.<id>` (hourly: `per_hour`, `hours.min`, `hours.max`; fixed: `minutes`, `price`; then `fields`, `labels` and an optional `deposit` of `percent`, `hold_hours` and `balance_days_before`), `open.<day>` start windows, `start_every`, `notice_hours`, `horizon_days`, `cancel.full_before_hours`, `cancel.late_percent`, and `pages.book`, `pages.done`, `pages.manage`, with `pages.desk` when a service takes a deposit.
+
+```toml
+[services.booking]
+timezone = "America/Los_Angeles"
+```
+
+- Amounts are integer cents in `currency`, a lowercase ISO code.
+- A key moss does not know, or an offer that breaks a rule, is a build problem, and the offer is left out of commerce.json until it is fixed; the site's forms and other services are not affected.
+- Each page is a path on the site, starting with a single `/`, that the build must write.
+- When an installed plugin named `booking` declares `public_data`, the table is the plugin's: moss writes no `booking` object and checks none of these rules.
+- `enabled = false` turns the table off.
+
+### `[channels.email]`
+
+The newsletter. `provider` names a mailing-list service the site's subscribers and their answers to the subscribe form also go to, published as `subscribe.newsletter` of /_moss/commerce.json for the moss host to deliver; unset or empty, subscribers go to no other service.
+
+```toml
+[channels.email]
+provider = "sendgrid"
+```
+
+- A name with no plugin in the folder warns with `moss plugin install <name>`. A value that is not a name, a plugin that is not a newsletter provider, or the line on a site the moss host does not serve, is a build problem. Each is left out of commerce.json until it is fixed, and the build goes on; only --strict fails it.
+- The service's API key never goes in the folder: it is given to the moss host.
+<!-- auto:end:config-tables -->
+
+## Services
+
+Each part of the site that talks to an outside service has a `[services.<part>]` table; forms, booking and the newsletter's provider are above, under Redirects, terms, forms and readers. A table that is present counts as on, unless it says `enabled = false`. On a site published with moss, analytics, the newsletter and forms are on without a table; comments always need one.
+
+| Table | Keys |
+|---|---|
+| `[services.analytics]` | `provider` (`"goatcounter"`, or the name of an analytics plugin in the folder), `script` (the counter's script address) and `site_id` (for a plugin). With no `script`, moss uses the front page's `analytics:` setting. |
+| `[services.comments]` | `provider` (`"artalk"`) and `server_url`, to use your own comments server instead of moss's. |
+| `[services.email]` | `provider` (`"buttondown"`) and `api_key`. |
+| `[services.<plugin>]` | A plugin's own site settings, with the keys its manifest declares under `contributes.site_settings` ([[Plugin reference]]). |
+
+`moss provider connect` and `disconnect` write these for you. Each service's own page says what it does, starting with [[Subscribers]].
+
+## `[channels.<id>]`
+
+One table per channel, the networks each post is copied to ([[Channels]]). The table being there is what turns the channel on; it can be empty.
+
+| Key | Meaning |
+|---|---|
+| `link_back` | `false` leaves the line linking back to your page out of this channel's copies. |
+
+`[syndication] link_back = false` sets the same for every channel; a channel's own `link_back` wins.
+
+## `[fields.<name>]`
+
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings]]).
+
+| Key | Meaning |
+|---|---|
+| `type` | Required. `text`, `number`, `date`, `url`, `choice`, `period`, `count`, `page`, `pages` or `group`. |
+| `of` | For a `choice`, the allowed values (a list, or a table of value = label). For a `group`, its parts in order: declared fields, `title` or `date`. |
+| `place` | Where moss draws it: `eyebrow`, `subtitle`, `facts`, `key-figure`, `end` (for `page` and `pages` only) or `none`. A `group` needs one. |
+| `label` | The name shown beside the value; a string, or a table with one per language. |
+| `text` | For a `url`, the link's text. |
+| `in` | The folders whose pages take the field. |
+| `card` | `true` also shows it on the page's card in listings. Not on a `group`. |
+| `pictures` | With `place = "end"`, how many pictures each linked page shows, 1 to 12. |
+
+moss's own page settings can't be declared again, apart from `description`, `publisher` and `tagline`, which take a `place` and a `label`.
+
+## Map layers
+
+Detail layers show a historical map or today's streets under a site's places. A historical layer is drawn at build time from georeferenced scans kept in the site's folder, into static raster tiles, so the published site needs no map service. Streets layers are not drawn yet: moss reads and checks the declaration and tells the places explorer about it.
+
+Declare a layer as a `[map.layers.<name>]` table:
+
+```toml
+[map.layers.atlas-1930]
+kind = "historical"          # or "streets"
+source = "maps/atlas-1930"   # a folder inside the site; for a historical layer, its plates
+bbox = [-74.03, 40.68, -73.90, 40.88]   # west, south, east, north, in degrees
+max_zoom = 17                # 10 to 19, default 16
+budget = "40 MB"             # a warning when the tiles total more; an error under --strict
+credit = "Atlas of the City, 1930. Example Public Library"   # else the plates' own credit
+annotations = ["https://annotations.allmaps.org/maps/<id>"]  # optional: the plates' order, first drawn first
+```
+
+`kind` and `source` are required. `bbox` is optional: without it the frame is taken from the places in `.moss/places.toml` that have coordinates. A wrong value, a `source` that is missing or outside the site, or a `max_zoom` outside 10 to 19 stops the build and names the table and key. When a site declares a layer, every map figure gets an empty credit line in its corner, and the build writes a small `layers.json` beside the map data for the explorer.
+
+The `source` folder is read by the build and not published: its pages and files are left out of the site, so no `/maps/` page appears and a link into it is a broken link. A `source` that is the whole site is refused. A site with `[site] archival = true` keeps the whole folder, scans included, in its source copy, with a README section naming where each plate came from: the published site holds a scan only as warped tiles, so the edition does not depend on the library's server staying up.
+
+### Layers over each other
+
+Atlas plates usually cover a few blocks each, so a layer made of plates alone gives separate patches with the moss landscape between them. A good setup is two layers: a whole-city, small-scale sheet as the base, and the plates as the detail. Declare them in that order. Layers are drawn in the order they are declared and a later layer covers an earlier one, so the plates sit over the city sheet and the city sheet fills everything the plates leave.
+
+```toml
+[map.layers.city-sheet]
+kind = "historical"
+source = "maps/city-sheet"       # one plate: the whole city, at a small scale
+max_zoom = 14
+
+[map.layers.block-plates]
+kind = "historical"
+source = "maps/block-plates"     # many plates, a few blocks each
+max_zoom = 17
+```
+
+Where no layer draws, the moss landscape is not enlarged past the depth its data supports: its relief, sea floor and urban areas fade out as the map zooms deeper, and what is left is the theme's land tone.
+
+The small maps that are drawn without scripts (a page's locator, a `style:map` embed, the map before the explorer loads) use the layers too. When every place on one of those maps has `precision = "exact"` and lies on a layer's plates, the map frames just those places, about a kilometre across at the closest, and shows the plates over the land tone, clipped to their printed edges and credited in the corner. The build writes one JPEG of the layer for each distinct frame beside the tiles, and it counts toward the layer's `budget`. A map with a city, region or country place keeps its wide frame, and so does a map with a place off the plates.
+
+### What a historical layer's folder holds
+
+Each plate (one georeferenced map sheet) is three files in the layer's `source` folder, named by one id, usually an Allmaps map id. The build reads only these files and never the network, so it makes no difference how they got there: a fetch plugin, or the recipe below.
+
+- `<id>.annotation.json` is the georeference annotation as Allmaps publishes it (IIIF Georeference Annotation). The build uses `target.selector`, an SvgSelector whose `<polygon points="x,y x,y ...">` outlines the plate's printed area in full-image pixels; `body.features`, the control points, each with `properties.resourceCoords` as `[x, y]` in full-image pixels and `geometry.coordinates` as `[longitude, latitude]`; and `body.transformation`, a polynomial of order 1, 2 or 3 (a `thinPlateSpline` is drawn as a first-order polynomial, with a note). `target.source.id` is the image service's address, and `target.source.provider` may name the holder.
+- `<id>.jpg` is the image, whole or a region of it, at any size.
+- `<id>.region.json` says which part of the full image the jpg shows. Its fields: `region` (required) is `[x, y, w, h]`, the part the jpg shows, in full-image pixels, where the full image is the size `target.source` gives, so the whole image is `[0, 0, width, height]`; `scale` (required) is the jpg's pixels per full-image pixel, so the jpg is `w * scale` pixels wide; `credit` is the holder's name, shown in the map's corner (when empty, the annotation's provider is used); `rights` is the rights statement or its address, copied into the site's notice; `georeferenced_by` is optional, who made the georeference (a person or a project; write it for an annotation you made yourself) and appears in the notice when given; `source` is the image service's address (default: `target.source.id`); `annotation` and `image` name the other two files (default: `<id>.annotation.json` and `<id>.jpg`); `version` is `1`; `fetched` is a date for your own records.
+
+A full-image pixel `(u, v)` is the pixel `((u - x) * scale, (v - y) * scale)` of the jpg. The control points, the outline and `region` are all in full-image pixels, so cropping or shrinking the jpg only means changing `region` and `scale` to match.
+
+A plate that cannot be read (a file missing, invalid JSON, an outline or fewer than three control points that cannot be used, an image whose size is not the `region` at `scale` give, or a `region` outside the image size the annotation names) is a build warning naming the plate, and the other plates still draw. Plates are drawn in the order of `annotations` (matched by the id at the end of each address), then by id; where two overlap, the later one covers the earlier.
+
+To make the three files by hand with only a shell and `curl`:
+
+1. Find the plate's Allmaps annotation address, `https://annotations.allmaps.org/maps/<id>`, on the map's page at allmaps.org.
+2. `curl -o <id>.annotation.json https://annotations.allmaps.org/maps/<id>`
+3. Read `target.source.id` (the image service), `width` and `height` from it.
+4. Before fetching, `curl <service>/info.json` and check its `width` and `height` equal the annotation's `target.source` `width` and `height`. If they differ, the library has changed its image since the annotation was made and the control points no longer fit it: redo the annotation (in the Allmaps Editor) before going on. The build refuses such a plate, with a warning that counts under `--strict`, rather than draw it in the wrong place.
+5. Choose a region (the whole image is fine: `[0, 0, width, height]`) and a scale. Pick the scale so the jpg is no larger than the deepest zoom needs; about 0.25 is a good start for a sheet 9000 pixels wide.
+6. `curl -o <id>.jpg "<service>/<x>,<y>,<w>,<h>/<round(w*scale)>,/0/default.jpg"` (for a IIIF Image API 3 service; use `full` in place of the region for the whole image, and `/0/default.jpg` in the path for version 2 as well).
+7. Write `<id>.region.json` yourself. The values come from the steps above: `source` and the sizes from the annotation, `region` and `scale` from the choice you made, and `credit` and `rights` from the holder's catalogue page.
+
+```json
+{
+  "version": 1,
+  "annotation": "95abed283977b2cc.annotation.json",
+  "image": "95abed283977b2cc.jpg",
+  "source": "https://iiif.example.org/iiif/3/5222333",
+  "region": [0, 0, 8873, 6224],
+  "scale": 0.25,
+  "credit": "Example Public Library",
+  "rights": "No known copyright restrictions",
+  "fetched": "2026-10-22"
+}
+```
+
+The rights statement belongs to the holder, not to Allmaps. Copy it from the holder's catalogue page for the sheet, and read the holder's terms on that live page before publishing: moss records what you give it and cannot check it.
+
+The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only within 300 m of a place at the two deepest levels, so `max_zoom` costs space only where places are. The credit, each plate's source and rights, who georeferenced it and how well its control points fit (in metres) go into `NOTICE.txt`. Tiles over `budget` are a warning, an error under `--strict`. A rebuild draws again only when a plate, the layer's settings or a place's coordinates change. Notes, never failures, point out a place outside every plate, a plate outside `bbox`, a plate no page's places touch (with what its tiles cost), and a plate whose control points stray from their fit by more than 30 m.
+
+`moss map bbox` prints the frame and a `max_zoom` for your places ([[Command line]]).
+
+## `[build]`, `[history]` and `[editor]`
+
+| Key | Meaning |
+|---|---|
+| `[build] passthrough` | Paths copied into the site as they are, such as a folder of HTML; a leading `!` leaves one out. |
+| `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2. |
+| `[build] prune_orphaned_images` | `false` keeps processed pictures no page uses any more. |
+| `[history] enabled` | `false` stops each publish from saving a version in `.moss/history/`. |
+| `[editor] attachment_folder` | The folder, inside the site, where pictures you paste into the editor go. Unset, they go beside the page. |
+
+## `[hooks]`
+
+| Key | Meaning |
+|---|---|
+| `deploy` | Where `moss deploy` publishes: `"moss"`, `"server"` (your own server over SSH, which `moss deploy --to` sets up) or the name of a deploy plugin ([[Hosting]]). |
+| `process` | The plugins whose `process` hook runs before each build, in order. |
+
+## Written by moss
+
+Some tables are kept by moss commands. Leave them to the command:
+
+- `[deploy]` and `[deploy.server]`: written by `moss deploy`.
+- `[site] url`: written by `moss domain link`.
+- `environment`: written by `moss env`.
+- `[channels.email] provider` and the `[services.*]` providers: written by `moss provider connect`.
+- `[redirects]`: `moss import` adds lines for the old addresses of the pages it brings in, and keeps the ones you wrote.
+
+A plugin's own settings used to live in `[plugins.<name>]`. moss still reads that table for a plugin whose folder has no `config.json` or `config.toml`, and never shows it to plugins.
+
+## What plugins see
+
+A plugin's `process` hook is given this file as `site_config`, without the `[plugins]` table and without any key whose name looks like a secret (`token`, `secret`, `password`, `api_key` and the like). Keep keys and passwords out of the rest of the file all the same: it is in your folder, and in git if the folder is.

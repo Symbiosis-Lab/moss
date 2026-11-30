@@ -65,11 +65,27 @@
  * hands that address to the menu the desktop opens, whose page entry copies it
  * without the stamp.
  *
+ * Then pointing at the page, at a phone width and a desktop one: with Alt
+ * held over the preview every pickable element flashes once, the element
+ * under the pointer is outlined above the frame with a label naming it and its
+ * line (a nav link names the page it comes from), an element no source owns
+ * stays unoutlined, a click puts the editor's
+ * caret on the line without following the link under it, and arrow keys walk
+ * to the parent, the first child and the siblings. Without Alt the same click
+ * follows the link, and the toggle in the title bar keeps pointing on and,
+ * at a phone width, clear of the address pill.
+ *
+ * Then, at a phone and a desktop width, the widget under a theme stylesheet's
+ * token line: a colour's swatch writes a pick, a font token offers the faces
+ * the file declares, a spacing token offers the file's own steps and writes
+ * one from the keyboard, one undo takes it back, and a value with no choices
+ * gets a plain field. Each write leaves every other byte of the file as it was.
+ *
  * Ports: playwright/gate-ports.ts, keys `browser-editor:ui` /
  * `browser-editor:preview`. Config: playwright/browser-editor.config.ts.
  */
 import { test, expect, type Frame, type Page } from '../../support/browser-test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { png } from '../../e2e/helpers/contents-ruler-site';
@@ -87,6 +103,8 @@ const EVENTS: Record<string, string> = {
 const BLOCKS = '---\ntitle: Blocks\n---\nIntro paragraph.\n\n:::callout\nFirst inside.\n\nSecond inside.\n:::\n\nAfter the block.\n';
 
 const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::\n\nA paragraph.\n\n:::note\n';
+
+const SECTIONS = '---\ntitle: Sections\n---\n## Alpha\n\nalpha text\n\n## Beta\n\nbeta text\n\n### Beta sub\n\nsub text\n\n:::callout\nBeta block.\n:::\n\n## Gamma\n\ngamma text\n';
 
 const DRAG = '---\ntitle: Drag\n---\n# One\n\nIntro.\n\n:::callout\nInside.\n:::\n\nMiddle.\n\n## Sub\n\nsub text\n\n# Two\n\ntwo text\n';
 
@@ -106,6 +124,59 @@ const PICTURES = ['---', 'title: Pictures', '---',
   ':::grid 3', '![One|](room.png)', '+++', '![Two|](wide.png)', '+++', '![Three|](room.png)', ':::', '',
   '![[picnotes/|style:summary]]', ''].join('\n');
 const PICTURE_MENU = 'a right-click on a picture in the preview';
+
+const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
+// A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
+const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
+const POINT = 'pointing at the page';
+
+const STYLES_GATE = 'a widget under a theme token line edits only that value';
+// Invented tokens of every kind: a colour, two faces and a token naming one, a spacing scale and a token on one of its steps, and a value with no choices.
+const STYLES_THEME = [':root {',
+  '  --ledger-ink: #2b6a4f;',
+  '  --ledger-face-text: "Fieldwork Sans", system-ui, sans-serif;',
+  "  --ledger-face-display: 'Orchard Serif', Georgia, serif;",
+  '  --ledger-body-face: var(--ledger-face-text);',
+  '  --ledger-space-1: 0.25rem;',
+  '  --ledger-space-2: 0.5rem;',
+  '  --ledger-space-3: 1rem;',
+  '  --ledger-gap: var(--ledger-space-2);',
+  '  --ledger-ease: cubic-bezier(0.2, 0, 0, 1);',
+  '}',
+  'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
+  'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
+// A theme with one colour token, redefined for the dark theme, a length token,
+// a zero, a keyword and a token on a spacing scale's step, at known lines; and a page whose elements use them each
+// a different way, long enough to scroll.
+const REACH_THEME = [
+  ':root {',
+  '  --fixture-ink: #2a3b4c;',
+  '  --fixture-gap: 1.5rem;',
+  '}',
+  ':root[data-theme="dark"] {',
+  '  --fixture-ink: #c4d5e6;',
+  '}',
+  'h2 { color: var(--fixture-ink); }',
+  'h3 { color: var(--fixture-ink); transition: color 2s; padding-block-start: var(--fixture-gap); }',
+  'blockquote::before { content: "\\201C"; color: var(--fixture-ink); }',
+  ':root {',
+  '  --fixture-radius: 0;',
+  '  --fixture-shadow: none;',
+  '}',
+  'blockquote { border-radius: var(--fixture-radius); }',
+  'h2 { box-shadow: var(--fixture-shadow); }',
+  ':root {',
+  '  --fixture-step-1: 0.5rem;',
+  '  --fixture-step-2: 1rem;',
+  '  --fixture-step-3: 2rem;',
+  '  --fixture-pad: var(--fixture-step-1);',
+  '}',
+  'blockquote { padding-inline-start: var(--fixture-pad); }',
+  '',
+].join('\n');
+// Two headings (one with an inner word that only inherits the colour), a heading that fades, a quote with a mark before it.
+const REACH_PAGE = '---\ntitle: Reach\n---\n## First heading\n\nPlain words.\n\n## Second *inner* heading\n\n### Fading heading\n\n> A quote.\n\n' + Array.from({ length: 40 }, (_, i) => `Filler ${i}.`).join('\n\n') + '\n';
+const REACH = 'the reach of a theme token';
 
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
@@ -146,7 +217,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   // Long enough that its last lines start outside both panes.
   writeFileSync(join(site, 'almanac.md'), '---\ntitle: Almanac\n---\n' +
     Array.from({ length: 80 }, (_, i) => `Entry ${i + 1} of the almanac.\n\n`).join('') +
-    ':::grid 2\nFrost comes early.\n\nSnow stays late.\n+++\nCranes pass over.\n\nThe pond freezes last.\n:::\n');
+    ':::grid 2\nFrost comes early.\n\nSnow stays late.\n+++\nCranes pass over.\n\nThe pond freezes last.\n:::\n\nThe shed holds a spade,\na rake\nand a hoe.\n');
   mkdirSync(join(site, 'events'));
   mkdirSync(join(site, 'Workshops'));
   writeFileSync(join(site, 'Workshops', 'index.md'), '---\ntitle: Workshops\n---\nAll workshops.\n');
@@ -174,6 +245,15 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     mkdirSync(join(site, 'picnotes'));
     writeFileSync(join(site, 'picnotes', 'first.md'), '---\ntitle: First\ncover: ../room.png\n---\nA first note.\n');
   }
+  if (testInfo.title === COLOUR_GATE) {
+    mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
+  }
+  if (testInfo.titlePath.includes(POINT)) writeFileSync(join(site, 'point.md'), POINT_PAGE);
+  if (testInfo.title.startsWith(STYLES_GATE)) {
+    mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), STYLES_THEME);
+  }
   if (testInfo.title === PICTURE_GATE) {
     mkdirSync(join(site, 'pictures'));
     writeFileSync(join(site, 'pictures', 'door.png'), gradient(800, 600, 40));
@@ -182,17 +262,23 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
   writeFileSync(join(site, 'drag.md'), DRAG);
+  writeFileSync(join(site, 'sections.md'), SECTIONS);
   writeFileSync(join(site, 'about.md'), '---\ntitle: About\ntranslationKey: about\n---\nAbout the garden. [Talk](talk.md)\n');
   writeFileSync(join(site, 'zh-hans', '关于.md'), '---\ntitle: 关于\ntranslationKey: about\n---\n关于花园。\n');
   // A published address gives the site its feed, which every page links as
   // `alternate`, and a dated note is in that feed.
-  mkdirSync(join(site, '.moss'));
+  mkdirSync(join(site, '.moss'), { recursive: true });
   writeFileSync(join(site, '.moss', 'config.toml'), '[site]\nurl = "https://garden.example.org"\n');
   mkdirSync(join(site, 'notes'));
   writeFileSync(join(site, 'notes', 'first-frost.md'), '---\ntitle: First frost\ndate: 2026-10-01\n---\nThe beds are covered.\n');
   // A page that owns a script, which draws into it as a theme's map does. In a folder, so the tree the drag test measures keeps its length.
   writeFileSync(join(site, 'notes', 'drawn.md'), '---\ntitle: Drawn\n---\n' + Array.from({ length: 80 }, (_, i) => `Row ${i} of the drawn page.`).join('\n\n') + '\n');
   writeFileSync(join(site, 'notes', 'drawn.js'), "document.querySelector('main').append(Object.assign(document.createElement('figure'), { className: 'drawn' }));\n");
+  if (testInfo.titlePath.includes(REACH)) {
+    writeFileSync(join(site, 'reach.md'), REACH_PAGE);
+    mkdirSync(join(site, '.moss', 'theme'));
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), REACH_THEME);
+  }
 }, {
   // The new-page test reads the rename's own request from the log.
   MOSS_LOG_LEVEL: 'info',
@@ -211,6 +297,21 @@ async function openTreeRoot(editor: Frame) {
   if ((await root.getAttribute('aria-expanded')) === 'false') await root.click();
   await expect(root).toHaveAttribute('aria-expanded', 'true');
   await editor.waitForFunction(() => document.querySelector('.nav-surface')?.getAnimations().length === 0);
+}
+
+/**
+ * Whether a file under `dir` has a name matching `name`. The encoder removes its
+ * scratch folders while a build runs, so a folder gone mid-walk holds nothing.
+ */
+function holds(dir: string, name: RegExp): boolean {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw e;
+  }
+  return entries.some((e) => (e.isDirectory() ? holds(join(dir, e.name), name) : name.test(e.name)));
 }
 
 /** Sign in, wait for the home page in the preview, and open the editor beside it. */
@@ -380,7 +481,131 @@ test('a click on text in the page washes its line in the editor and brings it in
   await preview.locator('.moss-grid-card p:has-text("The pond freezes last.")').click();
   await expect.poll(washed, { timeout: 10_000, message: 'the washed lines after a click inside a grid column' })
     .toEqual([{ text: 'The pond freezes last.', shown: true }]);
+
+  // A paragraph written over several lines lights all of them.
+  await preview.locator('p:has-text("The shed holds")').click();
+  await expect.poll(async () => (await washed()).map((line) => line.text), { timeout: 10_000, intervals: [50], message: 'the washed lines after a click on a paragraph over three lines' })
+    .toEqual(['The shed holds a spade,', 'a rake', 'and a hoe.']);
 });
+
+/** Show the folder's internal files and open the theme stylesheet. */
+async function openThemeCss(editor: Frame, text: string) {
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await editor.evaluate(() => {
+    localStorage.setItem('moss-editor-show-internal', 'true');
+    document.dispatchEvent(new CustomEvent('editor:internal-toggle-changed', { detail: true }));
+  });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path=".moss"]:not(.bc)');
+  await editor.click('.seg[data-path=".moss/theme"]:not(.bc)');
+  await editor.click('.seg[data-path=".moss/theme/style.css"]');
+  await expect(editor.locator('.cm-content')).toContainText(text, { timeout: 15_000 });
+}
+
+test(COLOUR_GATE, async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await openThemeCss(editor, '#f08');
+
+  const swatch = editor.locator('.cm-moss-swatch');
+  await expect(swatch).toHaveCount(1);
+  await swatch.click();
+  await expect(editor.locator('input.cm-moss-colour-input')).toHaveCount(1);
+  // The platform's own picker cannot be driven; its input is, as the picker sets it.
+  await editor.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+    input.value = '#a1b2c3';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new Event('change'));
+  });
+  await expect.poll(() => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8'), { timeout: 15_000 })
+    .toBe('a {\n  color: #a1b2c3;\n}\n');
+});
+
+for (const width of [420, 1280]) {
+  test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
+    // The editor opens beside the preview only at a desktop width; the width is set once it is open.
+    const { editor } = await openEditor(page);
+    await page.setViewportSize({ width, height: 900 });
+    await openThemeCss(editor, '--ledger-ink');
+    const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
+    const widget = editor.locator('.cm-moss-token');
+    /** Put the caret on a token's line, past its text, and wait for the widget of that kind, whole in view and in the text column. */
+    const onLine = async (token: string, kind: string) => {
+      await editor.locator(`.cm-line:has-text("${token}:")`).click({ position: { x: 4, y: 4 } });
+      await expect(widget).toHaveAttribute('data-kind', kind);
+      await expect(widget).toHaveCount(1);
+      await expect(widget).toBeInViewport({ ratio: 1 });
+      await expect(async () => {
+        const g = await editor.evaluate((name) => {
+          const box = document.querySelector('.cm-moss-token')!.getBoundingClientRect();
+          const scroller = document.querySelector<HTMLElement>('.cm-scroller')!;
+          const area = scroller.getBoundingClientRect();
+          const line = [...document.querySelectorAll<HTMLElement>('.cm-line')].find((l) => l.textContent!.includes(`${name}:`))!;
+          const next = document.querySelector('.cm-moss-token-row')!.nextElementSibling!.getBoundingClientRect();
+          return {
+            left: box.left - (line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft)),
+            rightRoom: area.left + scroller.clientWidth - box.right,
+            nextBelow: next.top - box.bottom,
+            barRoom: area.bottom - box.bottom,
+          };
+        }, token);
+        // The text column's left edge, inside the scroller, above the next line, and clear of the 64 px insert bar.
+        expect(Math.abs(g.left), JSON.stringify(g)).toBeLessThanOrEqual(1);
+        expect(g.rightRoom, JSON.stringify(g)).toBeGreaterThanOrEqual(0);
+        expect(g.nextBelow, JSON.stringify(g)).toBeGreaterThanOrEqual(0);
+        expect(g.barRoom, JSON.stringify(g)).toBeGreaterThanOrEqual(64);
+      }).toPass({ timeout: 5_000 });
+    };
+    /** The theme file with one line replaced and every other byte as it was. */
+    const withLine = (from: string, to: string) => {
+      expect(STYLES_THEME.split(from).length, `${from} is one whole line of the fixture`).toBe(2);
+      return STYLES_THEME.replace(from, to);
+    };
+
+    // A colour: the aid's swatch opens its picker, and the pick rewrites that one line.
+    await onLine('--ledger-ink', 'colour');
+    const swatch = widget.locator('button.cm-moss-token-swatch');
+    await expect(swatch).toHaveAccessibleName('Pick a colour');
+    await swatch.click();
+    await expect(editor.locator('input.cm-moss-colour-input')).toHaveCount(1);
+    // The platform's own picker cannot be driven; its input is, as the picker sets it.
+    await editor.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
+      input.value = '#a1b2c3';
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+    });
+    const afterColour = withLine('  --ledger-ink: #2b6a4f;', '  --ledger-ink: #a1b2c3;');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour);
+
+    // Faces: the two the theme declares, the token's own one pressed.
+    await onLine('--ledger-body-face', 'font');
+    await expect(widget.getByRole('group', { name: 'Face for --ledger-body-face' })).toBeVisible();
+    await expect(widget.locator('button.cm-moss-token-face')).toHaveText(['Fieldwork Sans', 'Orchard Serif']);
+    await expect(widget.locator('button[aria-pressed="true"]')).toHaveText('Fieldwork Sans');
+
+    // Steps: the theme's own scale, reached from the keyboard, writes the next step in the line's own var() form.
+    await onLine('--ledger-gap', 'steps');
+    const steps = widget.getByRole('slider', { name: 'Step for --ledger-gap' });
+    await expect(widget.locator('.cm-moss-token-ticks span')).toHaveText(['1', '2', '3']);
+    await expect(steps).toHaveAttribute('aria-valuetext', '2 · 0.5rem');
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(steps).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    const afterStep = afterColour.replace('  --ledger-gap: var(--ledger-space-2);', '  --ledger-gap: var(--ledger-space-3);');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterStep);
+    await expect(steps).toHaveAttribute('aria-valuetext', '3 · 1rem');
+
+    // One undo takes back the step and nothing before it.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour);
+
+    // A value with nothing to choose from: a plain field holding it.
+    await onLine('--ledger-ease', 'value');
+    await expect(widget.getByRole('textbox', { name: 'Value of --ledger-ease' })).toHaveValue('cubic-bezier(0.2, 0, 0, 1)');
+  });
+}
 
 test('Alt with an arrow moves a ::: block whole from its fence, and keeps a body block inside it', async ({ page }) => {
   const { editor } = await openEditor(page);
@@ -406,6 +631,31 @@ test('Alt with an arrow moves a ::: block whole from its fence, and keeps a body
   await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Down then Alt-Up on a body line' })
     .toBe('---\ntitle: Blocks\n---\n:::callout\nSecond inside.\n\nFirst inside.\n:::\n\nIntro paragraph.\n\nAfter the block.\n');
   expect(await caretLine(), 'the caret moves with its block').toBe('Second inside.');
+});
+
+test('Alt with an arrow on a heading moves its whole section past its sibling, one undo step per move', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="sections.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('gamma text', { timeout: 15_000 });
+  const file = () => readFileSync(join(serve.site, 'sections.md'), 'utf8');
+  const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  const ALPHA = '## Alpha\n\nalpha text', BETA = '## Beta\n\nbeta text\n\n### Beta sub\n\nsub text\n\n:::callout\nBeta block.\n:::', GAMMA = '## Gamma\n\ngamma text';
+  const doc = (...parts: string[]) => '---\ntitle: Sections\n---\n' + parts.join('\n\n') + '\n';
+  const heading = editor.locator('.cm-line', { hasText: /^#*\s*Beta$/ });
+
+  await heading.click();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Down on a section heading' }).toBe(doc(ALPHA, GAMMA, BETA));
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Up' }).toBe(doc(ALPHA, BETA, GAMMA));
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after Alt-Up past the first sibling' }).toBe(doc(BETA, ALPHA, GAMMA));
+  await undo();
+  await expect.poll(file, { timeout: 15_000, message: 'one undo restores a single move' }).toBe(doc(ALPHA, BETA, GAMMA));
+  await undo();
+  await expect.poll(file, { timeout: 15_000, message: 'a second undo restores the move before it' }).toBe(doc(ALPHA, GAMMA, BETA));
 });
 
 test('paired ::: fences hang in the margin beside a rail, an unpaired one stays text, and Backspace unwraps the block', async ({ page }) => {
@@ -1085,7 +1335,7 @@ test(PICTURE_GATE, async ({ page }) => {
     await shown('harbour');
     // A build that seals while the picture still encodes is the one that dropped the
     // sizes, so they are read from the first paint until the encode has staged its files.
-    const encoded = () => existsSync(serve.buildDir) && readdirSync(serve.buildDir, { recursive: true, encoding: 'utf8' }).some((f) => /harbour[^/]*\.webp$/.test(f));
+    const encoded = () => holds(serve.buildDir, /harbour[^/]*\.webp$/);
     for (const until = Date.now() + 120_000; ; ) {
       const [p, done] = [await picture('harbour'), encoded()];
       if (p) expect(p.sources, 'a build made while the picture encodes dropped its sizes').toBeGreaterThan(0);
@@ -1238,5 +1488,440 @@ test.describe(PICTURE_MENU, () => {
     expect(await menuOn({ shell, preview }, '.moss-card img')).toEqual(['Edit first page', 'Copy link address', ...tail]);
     await row(shell, 'Edit first page');
     await expect(editor.locator('.cm-content')).toContainText('A first note.', { timeout: 15_000 });
+  });
+});
+
+test.describe(POINT, () => {
+  /** The line the editor's selection is on, read from CodeMirror's state: a pick leaves the editor unfocused, so there is no DOM selection to read. */
+  const caretLine = (editor: Frame) => editor.evaluate(() => {
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
+    return view ? view.state.doc.lineAt(view.state.selection.main.head).text : '';
+  });
+  const center = async (preview: Frame, selector: string) => {
+    const box = (await preview.locator(selector).first().boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
+  };
+  /** Move over `selector` in two steps, so the page sees the pointer move. */
+  const moveTo = async (page: Page, preview: Frame, selector: string) => {
+    const at = await center(preview, selector);
+    await page.mouse.move(at.x - 3, at.y - 2);
+    await page.mouse.move(at.x, at.y);
+    return at.box;
+  };
+  // The nav has an About link too, which is another page's field.
+  const BODY_LINK = 'p > a[href*="about"]';
+  /** The classes pointing puts on the page's `<html>`, which must all go when it ends. */
+  const pageMarks = (preview: Frame) => preview.evaluate(() => Array.from(document.documentElement.classList).filter((c) => c.startsWith('moss-point')).join(' '));
+  const OUTSET = 4;
+  const label = (shell: Frame) => shell.locator('.moss-point-label');
+  const outline = (shell: Frame) => shell.locator('.moss-point-outline');
+
+  async function onPoint(page: Page, width: number) {
+    const viewport = { width, height: 900 };
+    const frames = width > 760 ? await openEditorFrames(page, serve, 'Hello garden', viewport) : { ...(await openShell(page, serve, 'Hello garden', viewport)), editor: await frameOf(page, 'moss-editor-frame') };
+    // The editor opening on the home page can still send the preview back there, as a new
+    // document without the mark: go again from it. The home page has a grid too: wait for this page's.
+    const onPage = () => frames.preview.evaluate(() => {
+      const w = window as { pointing?: true };
+      if (location.pathname !== '/point/' && !w.pointing) { w.pointing = true; location.assign('/point/'); }
+      return location.pathname === '/point/' && document.querySelector('.moss-grid') !== null;
+    }).catch(() => false);
+    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    if (width > 760) await expect(frames.editor.locator('.cm-content')).toContainText('Intro words', { timeout: 15_000 });
+    return frames;
+  }
+
+  /** Flash, hover with its label, and an element no source owns, at either width. */
+  async function hoverAndFlash(page: Page, shell: Frame, preview: Frame) {
+    // A plain move draws nothing.
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(0);
+
+    await page.keyboard.down('Alt');
+    const flashed = shell.locator('.moss-point-flash');
+    const heading = await moveTo(page, preview, 'h2');
+    await expect.poll(() => flashed.count(), { message: 'every pickable element flashes once on entering' }).toBeGreaterThanOrEqual(4);
+    await expect(flashed).toHaveCount(0, { timeout: 3_000 });
+
+    await expect(label(shell)).toHaveText('Heading · point.md:4');
+    // Set off the heading's box by --moss-space-2xs on every side, clear of its glyphs.
+    const drawn = (await outline(shell).boundingBox())!;
+    const off = { x: -OUTSET, y: -OUTSET, width: 2 * OUTSET, height: 2 * OUTSET };
+    for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(drawn[k] - heading[k] - off[k]), `the outline's ${k}`).toBeLessThan(1);
+    expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-pointing');
+
+    await moveTo(page, preview, 'p:has(> a[href*="about"])');
+    await expect(label(shell)).toHaveText('Paragraph · point.md:6');
+
+    // The colophon is template chrome: no outline, and the cursor says so.
+    await preview.evaluate(() => document.querySelector('.moss-colophon')!.scrollIntoView({ block: 'center' }));
+    await moveTo(page, preview, '.moss-colophon');
+    await expect(outline(shell)).toHaveCount(0);
+    expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-point-inert');
+    await preview.evaluate(() => scrollTo(0, 0));
+  }
+
+  for (const width of [420, 1280]) {
+    test(`at ${width}px: hover, flash, an inert element, click to the line and the walk`, async ({ page }) => {
+      const { shell, editor, preview } = await onPoint(page, width);
+      await hoverAndFlash(page, shell, preview);
+
+      if (width <= 760) {
+        // Too narrow for two panes: the first pick opens the editor over the
+        // preview, so the walk is checked before it, from the keyboard in the page.
+        await page.keyboard.up('Alt');
+        await preview.click('h2');
+        await page.keyboard.down('Alt');
+        await moveTo(page, preview, 'p:has(> a[href*="about"])');
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(() => caretLine(editor), { timeout: 15_000, message: 'the walk to the next sibling' }).toBe(':::grid 2');
+        await page.keyboard.up('Alt');
+        await expect.poll(() => pageMarks(preview)).toBe('');
+        return;
+      }
+
+      // A pick on the link: the caret goes to its line, the page stays.
+      const link = await center(preview, BODY_LINK);
+      await page.mouse.move(link.x, link.y);
+      await page.mouse.click(link.x, link.y);
+      await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+      expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+
+      // The keyboard stayed in the page: the arrows walk on from the pick.
+      const steps: [string, string, string][] = [
+        ['ArrowRight', ':::grid 2', 'Columns · point.md:8–12'],
+        ['ArrowDown', 'Left words.', ''],
+        ['ArrowRight', 'Right words.', ''],
+        ['ArrowUp', ':::grid 2', 'Columns · point.md:8–12'],
+        ['ArrowLeft', 'Intro words and [About](about.md).', 'Paragraph · point.md:6'],
+        ['ArrowLeft', '## Point here', 'Heading · point.md:4'],
+      ];
+      for (const [key, line, named] of steps) {
+        await page.keyboard.press(key);
+        await expect.poll(() => caretLine(editor), { timeout: 5_000, message: `after ${key}` }).toBe(line);
+        if (named) await expect(label(shell)).toHaveText(named);
+      }
+
+      // A field is picked like a line: its chip is shown, and the keyboard stays to walk on.
+      const title = await center(preview, '[data-source-fm="title"]');
+      await page.mouse.move(title.x, title.y);
+      await page.mouse.click(title.x, title.y);
+      await expect(label(shell)).toHaveText('Title · point.md');
+      await expect(editor.locator('.chip[data-key="title"]')).toHaveClass(/moss-revealed/);
+      await page.keyboard.press('ArrowRight');
+      await expect(label(shell)).not.toHaveText('Title · point.md');
+
+      // Released, the layer and the cursor classes go, and a plain click follows the link.
+      await page.keyboard.up('Alt');
+      await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+      expect(await pageMarks(preview)).toBe('');
+
+      // Alt let go past the frame's edge never reaches it: leaving ends the point.
+      await page.keyboard.down('Alt');
+      await moveTo(page, preview, 'h2');
+      await expect(outline(shell)).toHaveCount(1);
+      await page.mouse.move(2, 2);
+      await expect.poll(() => pageMarks(preview)).toBe('');
+      await page.keyboard.up('Alt');
+      await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+
+      await preview.click(BODY_LINK);
+      await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+    });
+  }
+
+  test('a nav link is named by the file it comes from', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'nav a[data-source-file="about.md"]');
+    await expect(label(shell)).toHaveText('Nav item · about.md');
+    await page.keyboard.up('Alt');
+  });
+
+  test('at 420px the point button stays clear of the address pill', async ({ page }) => {
+    const { shell } = await openShell(page, serve, 'Hello garden', { width: 420, height: 900 });
+    const button = (await shell.locator('#moss-point-button').boundingBox())!;
+    const pill = (await shell.locator('.moss-pill-cluster').boundingBox())!;
+    const apart = button.x + button.width <= pill.x || pill.x + pill.width <= button.x
+      || button.y + button.height <= pill.y || pill.y + pill.height <= button.y;
+    expect(apart, `button ${JSON.stringify(button)}, pill ${JSON.stringify(pill)}`).toBe(true);
+  });
+
+  test('the title-bar toggle keeps pointing on without a key, across a page change', async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    await shell.click('#moss-point-button');
+    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'true');
+    await moveTo(page, preview, 'h2');
+    await expect(label(shell)).toHaveText('Heading · point.md:4');
+    await preview.click(BODY_LINK);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+
+    // A new document asks for the toggle again.
+    await preview.evaluate(() => { (window as { stale?: true }).stale = true; location.reload(); });
+    await preview.waitForFunction(() => !(window as { stale?: true }).stale && document.querySelector('.moss-grid'), null, { timeout: 30_000 });
+    await moveTo(page, preview, '.moss-grid-card p');
+    await expect(label(shell)).toHaveText(/point\.md:9$/);
+
+    await shell.click('#moss-point-button');
+    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
+    await preview.click(BODY_LINK);
+    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+  });
+});
+
+test.describe(REACH, () => {
+  const layer = (shell: Frame) => shell.locator('.moss-reach-layer');
+  const label = (shell: Frame) => shell.locator('.moss-reach-label');
+  const OUTSET = 4;
+
+  /** The reach page in the preview and the theme stylesheet in the editor, opened from the heading's style row. */
+  async function onReach(page: Page, width: number) {
+    const frames = await openEditorFrames(page, serve, 'Hello garden', { width, height: 900 });
+    const onPage = () => frames.preview.evaluate(() => {
+      const w = window as { reaching?: true };
+      if (location.pathname !== '/reach/' && !w.reaching) { w.reaching = true; location.assign('/reach/'); }
+      return location.pathname === '/reach/' && document.querySelector('blockquote') !== null;
+    }).catch(() => false);
+    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    await frames.shell.evaluate(() => localStorage.setItem('moss-editor-show-internal', 'true'));
+    // A build landing as the page settles can close the menu under the click: open it again until the stylesheet is in the editor.
+    await expect(async () => {
+      await frames.preview.locator('h2').first().click({ button: 'right', position: { x: 6, y: 6 } });
+      await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Style h2' }).first().click({ timeout: 5_000 });
+      await expect(frames.editor.locator('.cm-content')).toContainText('--fixture-gap', { timeout: 5_000 });
+    }).toPass({ timeout: 45_000 });
+    return frames;
+  }
+  const caretOn = (editor: Frame, text: string) => editor.locator('.cm-line', { hasText: text }).first().click();
+
+  /** What the page shows and holds: computed styles, the theme rules' text, extra sheets and style attributes, animations. */
+  const pageState = (preview: Frame) => preview.evaluate(() => {
+    const els = Array.from(document.querySelectorAll('*'));
+    const styles = els.map((el) => ['', '::before'].map((p) => { const cs = getComputedStyle(el, p || null); return `${cs.color}|${cs.paddingBlockStart}|${cs.transitionProperty}`; }).join(';')).join('\n');
+    const theme = Array.from(document.styleSheets).filter((s) => s.href?.includes('/_moss/theme/')).flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join('\n');
+    return { styles, theme, adopted: document.adoptedStyleSheets.length, styleAttrs: document.querySelectorAll('[style]').length, html: document.documentElement.getAttribute('style'), animations: document.getAnimations().length };
+  });
+
+  /** The outlines' boxes in the shell, and the boxes of the elements they should be around, each set off by the outset. */
+  async function outlinedMatch(shell: Frame, preview: Frame, selectors: string[]) {
+    const outlines = shell.locator('.moss-reach-outline');
+    const drawn = await Promise.all(Array.from({ length: await outlines.count() }, async (_, i) => (await outlines.nth(i).boundingBox())!));
+    const want = await Promise.all(selectors.map(async (sel) => {
+      const b = (await preview.locator(sel).boundingBox())!;
+      return { x: b.x - OUTSET, y: b.y - OUTSET, width: b.width + 2 * OUTSET, height: b.height + 2 * OUTSET };
+    }));
+    const byTop = (a: { y: number }, b: { y: number }) => a.y - b.y;
+    drawn.sort(byTop);
+    want.sort(byTop);
+    expect(drawn.length, 'one outline per element reached').toBe(want.length);
+    // A full-width element's outline stays inside the frame, so only the tops and heights are compared.
+    drawn.forEach((d, i) => {
+      expect(Math.abs(d.y - want[i].y), `outline ${i}'s top`).toBeLessThan(1.5);
+      expect(Math.abs(d.height - want[i].height), `outline ${i}'s height`).toBeLessThan(1.5);
+    });
+  }
+
+  for (const width of [840, 1280]) {
+    test(`at ${width}px: the caret on a token's line outlines what it styles, counted where it is set, and leaves the page as it was`, async ({ page }) => {
+      const { shell, editor, preview } = await onReach(page, width);
+      const before = await pageState(preview);
+
+      await caretOn(editor, '--fixture-ink: #2a3b4c;');
+      // Both headings, the heading that fades in its colour, and the quote by its mark; not the inner word that inherits.
+      await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
+      await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
+      expect(await pageState(preview), 'the page right after the probe').toEqual(before);
+
+      // A length token reaches the box it sizes, not what moves below it.
+      await caretOn(editor, '--fixture-gap: 1.5rem;');
+      await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+      await outlinedMatch(shell, preview, ['h3']);
+
+      // A zero is probed as a length, so the quote it rounds counts.
+      await caretOn(editor, '--fixture-radius: 0;');
+      await expect(label(shell)).toHaveText('--fixture-radius · style.css:12 · 1 here');
+      await outlinedMatch(shell, preview, ['blockquote']);
+
+      // A keyword has no other value of its kind, so it gets no count.
+      await caretOn(editor, '--fixture-shadow: none;');
+      await expect(label(shell)).toHaveText('--fixture-shadow · style.css:13');
+      await expect(shell.locator('.moss-reach-outline')).toHaveCount(0);
+
+      // Off a token's line, nothing is drawn.
+      await caretOn(editor, 'h2 { color');
+      await expect(layer(shell)).toHaveCount(0);
+      expect(await pageState(preview), 'the page after the caret left').toEqual(before);
+    });
+  }
+
+  for (const width of [840, 1280]) {
+    test(`at ${width}px: a token's widget restyles the page while it moves, under the outlines, and only its release is written`, async ({ page, browserName }) => {
+      const logged: string[] = [];
+      page.on('console', (m) => logged.push(m.text()));
+      const { shell, editor, preview } = await onReach(page, width);
+      const file = join(serve.site, '.moss', 'theme', 'style.css');
+      const source = readFileSync(file, 'utf8');
+      const onDisk = () => readFileSync(file, 'utf8');
+      const pad = () => preview.locator('blockquote').evaluate((el) => getComputedStyle(el).paddingInlineStart);
+
+      await caretOn(editor, '--fixture-pad: var(--fixture-step-1);');
+      await expect(label(shell)).toHaveText('--fixture-pad · style.css:21 · 1 here');
+      const range = editor.locator('.cm-moss-token-steps');
+      const track = (await range.boundingBox())!;
+      const y = track.y + track.height / 2;
+      const at = (step: number) => track.x + 4 + (track.width - 8) * step / 2;
+      expect(await pad()).toBe('8px');
+
+      // A drag across the steps restyles the quote before release; the file waits, and the outline stays, around the quote as it is now.
+      await page.mouse.move(at(0), y);
+      await page.mouse.down();
+      await page.mouse.move(at(1), y, { steps: 4 });
+      await expect.poll(pad, { timeout: 5_000 }).toBe('16px');
+      expect(onDisk(), 'the file mid-drag').toBe(source);
+      await expect(label(shell)).toHaveText('--fixture-pad · style.css:21 · 1 here');
+      await expect(() => outlinedMatch(shell, preview, ['blockquote'])).toPass({ timeout: 5_000 });
+
+      // Escape mid-drag puts the page's own value back, and the rest of the drag writes nothing.
+      await page.keyboard.press('Escape');
+      await expect.poll(pad, { timeout: 5_000 }).toBe('8px');
+      await page.mouse.move(at(2), y, { steps: 4 });
+      await page.mouse.up();
+      expect(await pad()).toBe('8px');
+      expect(onDisk(), 'the file after a cancelled drag').toBe(source);
+
+      // A drag to the last step and its release: one line written, the page shows it after the rebuild with nothing laid over it.
+      const sheetMark = () => preview.evaluate(() => { for (const s of Array.from(document.styleSheets)) if (s.href?.includes('/_moss/theme/')) (s as { marked?: true }).marked = true; });
+      const rebuiltWith = (value: string, token = '--fixture-pad') => preview.evaluate(([t, v]) => Array.from(document.styleSheets).some((s) => s.href?.includes('/_moss/theme/') && !(s as { marked?: true }).marked
+        && Array.from(s.cssRules).some((r) => (r as CSSStyleRule).style?.getPropertyValue(t).trim() === v)), [token, value]).catch(() => false);
+      await sheetMark();
+      await page.mouse.move(at(0), y);
+      await page.mouse.down();
+      await page.mouse.move(at(2), y, { steps: 6 });
+      await expect.poll(pad, { timeout: 5_000 }).toBe('32px');
+      expect(onDisk(), 'the file mid-drag').toBe(source);
+      await page.mouse.up();
+      const written = source.replace('--fixture-pad: var(--fixture-step-1);', '--fixture-pad: var(--fixture-step-3);');
+      await expect.poll(onDisk, { timeout: 10_000 }).toBe(written);
+      await expect.poll(() => rebuiltWith('var(--fixture-step-3)'), { timeout: 30_000, message: 'the rebuilt stylesheet' }).toBe(true);
+      expect(await pad()).toBe('32px');
+      // One undo restores the line, and its rebuild shows on the page: the value the release wrote was let go once the rebuild showed it.
+      await sheetMark();
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+      await expect.poll(onDisk, { timeout: 10_000 }).toBe(source);
+      await expect.poll(() => rebuiltWith('var(--fixture-step-1)'), { timeout: 30_000, message: 'the stylesheet rebuilt after the undo' }).toBe(true);
+      await expect.poll(pad, { timeout: 5_000 }).toBe('8px');
+
+      // The colour picker: each value it moves through recolours the light rule's elements, the dark rule's value stays its own, and the file waits until the pick ends.
+      await caretOn(editor, '--fixture-ink: #2a3b4c;');
+      await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
+      await editor.locator('button.cm-moss-token-swatch').click();
+      const picker = editor.locator('input.cm-moss-colour-input');
+      // Moved again within the settle time, as a picker being dragged is, so the file is read while the pick is still open.
+      await picker.evaluate((input: HTMLInputElement) => {
+        input.value = '#aa3311';
+        const move = () => input.dispatchEvent(new Event('input'));
+        move();
+        (window as { moving?: ReturnType<typeof setInterval> }).moving = setInterval(move, 150);
+      });
+      const inks = () => preview.evaluate(() => {
+        const h2 = document.querySelector('h2')!;
+        const light = getComputedStyle(h2).color;
+        const html = document.documentElement;
+        const was = html.getAttribute('data-theme');
+        html.setAttribute('data-theme', 'dark');
+        const dark = getComputedStyle(h2).color;
+        if (was === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', was);
+        return [light, dark];
+      });
+      await expect.poll(inks, { timeout: 5_000 }).toEqual(['rgb(170, 51, 17)', 'rgb(196, 213, 230)']);
+      expect(onDisk(), 'the file mid-pick').toBe(source);
+      await expect(() => outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'])).toPass({ timeout: 5_000 });
+
+      if (browserName === 'chromium' && width === 1280) {
+        // From a value moving to the frame that paints it, across the editor's frame and the preview's, on one clock.
+        const ms: number[] = [];
+        for (let i = 0; i < 20; i++) {
+          const hex = i % 2 ? '#aa3311' : '#1133aa';
+          const want = i % 2 ? 'rgb(170, 51, 17)' : 'rgb(17, 51, 170)';
+          await preview.evaluate((w) => {
+            const h2 = document.querySelector('h2')!;
+            (window as { painted?: Promise<number> }).painted = new Promise((resolve) => {
+              const tick = () => (getComputedStyle(h2).color === w ? resolve(performance.timeOrigin + performance.now()) : requestAnimationFrame(tick));
+              requestAnimationFrame(tick);
+            });
+          }, want);
+          const sent = await picker.evaluate((input: HTMLInputElement, h) => {
+            input.value = h;
+            const t = performance.timeOrigin + performance.now();
+            input.dispatchEvent(new Event('input'));
+            return t;
+          }, hex);
+          ms.push((await preview.evaluate(() => (window as { painted?: Promise<number> }).painted!)) - sent);
+        }
+        console.log(`scrub to restyled frame: mean ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms over ${ms.length}, max ${Math.max(...ms).toFixed(1)} ms`);
+      }
+      await sheetMark();
+      await picker.evaluate((input: HTMLInputElement) => { clearInterval((window as { moving?: ReturnType<typeof setInterval> }).moving); input.value = '#aa3311'; input.dispatchEvent(new Event('change')); });
+      const picked = source.replace('--fixture-ink: #2a3b4c;', '--fixture-ink: #aa3311;');
+      await expect.poll(onDisk, { timeout: 10_000 }).toBe(picked);
+      // The rebuilt page carries the value as written, so its one comparison with the pick finds no difference.
+      await expect.poll(() => rebuiltWith('#aa3311', '--fixture-ink'), { timeout: 30_000, message: 'the stylesheet rebuilt after the pick' }).toBe(true);
+      await page.waitForTimeout(500);
+      expect(await inks()).toEqual(['rgb(170, 51, 17)', 'rgb(196, 213, 230)']);
+      expect(logged.filter((l) => l.includes('[reach]')), 'a rebuilt page that differs from the written value').toEqual([]);
+    });
+  }
+
+  test('the outlines follow a scroll, and a rebuild and a reload are measured again', async ({ page }) => {
+    const { shell, editor, preview } = await onReach(page, 1280);
+    const four = ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'];
+    await caretOn(editor, '--fixture-ink: #2a3b4c;');
+    await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
+    await outlinedMatch(shell, preview, four);
+
+    await preview.evaluate(() => window.scrollTo(0, 200));
+    expect(await preview.evaluate(() => window.scrollY)).toBe(200);
+    await expect(() => outlinedMatch(shell, preview, four)).toPass({ timeout: 5_000 });
+
+    // A saved value is measured again once the rebuild lands: the heading it pads grows, and its outline with it.
+    const padding = () => preview.locator('h3').evaluate((el) => getComputedStyle(el).paddingBlockStart);
+    const save = async (from: string, to: string) => {
+      await caretOn(editor, `--fixture-gap: ${from};`);
+      await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+      const was = await padding();
+      await page.keyboard.press('End');
+      for (let i = 0; i <= from.length; i++) await page.keyboard.press('Backspace');
+      await page.keyboard.type(`${to};`);
+      await expect.poll(padding, { timeout: 30_000 }).not.toBe(was);
+      await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+      await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+    };
+    const kept = () => preview.evaluate(() => (window as { kept?: true }).kept === true);
+    await preview.evaluate(() => { (window as { kept?: true }).kept = true; });
+    await save('1.5rem', '6rem');
+    expect(await kept(), 'the first rebuild updates the page in place').toBe(true);
+    // The editor follows the preview to another page's source, so a new document under the stylesheet is a reload, measured once it has loaded.
+    await preview.evaluate(() => location.reload());
+    await expect.poll(() => preview.evaluate(() => !(window as { kept?: true }).kept && document.readyState === 'complete').catch(() => false), { timeout: 30_000 }).toBe(true);
+    await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+    await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+  });
+
+  test("under the dark theme, the light line reaches nothing and the dark line's rule is the one probed", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const { shell, editor, preview } = await onReach(page, 1280);
+    expect(await preview.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+    const before = await pageState(preview);
+
+    // Probed through its own rule, the light definition is outranked by the dark one: set on the root, it would reach all four.
+    await caretOn(editor, '--fixture-ink: #2a3b4c;');
+    await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 0 here');
+    await expect(shell.locator('.moss-reach-outline')).toHaveCount(0);
+
+    await caretOn(editor, '--fixture-ink: #c4d5e6;');
+    await expect(label(shell)).toHaveText('--fixture-ink · style.css:6 · 4 here');
+    await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
+    expect(await pageState(preview)).toEqual(before);
   });
 });

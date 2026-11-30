@@ -22,6 +22,16 @@ pub(crate) struct Captured {
     pub kinds: Vec<crate::build::terms::TermKind>,
     /// Each page's term lines and place names, by source path.
     pub lines: BTreeMap<String, (Vec<moss_core::terms::lines::TermLine>, Option<String>)>,
+    pub term_cards: TermCards,
+}
+
+/// What terms put on the build's cards, by address.
+#[derive(Default)]
+pub(crate) struct TermCards {
+    pub cards: BTreeMap<String, moss_core::page::card::TermCardFacts>,
+    pub credits: BTreeMap<String, String>,
+    /// Each page's listing cover, and whether it says `cover: false`.
+    pub covers: HashMap<String, (Option<String>, bool)>,
 }
 
 pub(crate) struct Listing {
@@ -66,10 +76,19 @@ pub(crate) fn record(
         })
         .collect();
     let cards = docs.iter()
-        .map(|d| (d.url_path.clone(), (crate::build::folder_embed::is_rich_child(d, true), d.listing_cover().is_some())))
+        .map(|d| (d.url_path.clone(), (crate::build::folder_embed::is_rich_child(d), d.listing_cover().is_some())))
         .collect();
     let lines = docs.iter().filter_map(|d| Some((d.source_path.clone()?, (d.term_lines.clone(), d.place_names.clone())))).collect();
-    let captured = Captured { root_name: root.name().to_string(), pages, listings, cards, has_language_trees: project.has_language_trees, kinds: terms.kinds().to_vec(), lines };
+    let covers: HashMap<String, (Option<String>, bool)> = docs.iter()
+        .map(|d| (d.url_path.clone(), (d.listing_cover().map(str::to_string), d.cover_opted_out)))
+        .collect();
+    let term_cards = TermCards {
+        cards: moss_core::terms::cards::term_cards(docs, terms, |d| covers[&d.url_path].0.clone(), |d| covers[&d.url_path].1)
+            .into_iter().map(|(i, card)| (docs[i].url_path.clone(), card)).collect(),
+        credits: docs.iter().filter_map(|d| Some((d.url_path.clone(), d.card_extras.clone()?))).collect(),
+        covers,
+    };
+    let captured = Captured { root_name: root.name().to_string(), pages, listings, cards, has_language_trees: project.has_language_trees, kinds: terms.kinds().to_vec(), lines, term_cards };
     if let Ok(mut all) = CAPTURED.lock() {
         all.push((root.path().to_path_buf(), captured));
     }
@@ -143,10 +162,40 @@ fn masthead_of(html: &str) -> Option<String> {
     Some(regex::Regex::new(r">\s+<").unwrap().replace_all(out.trim(), "><").into_owned())
 }
 
+/// The footer element without moss's colophon, links written from the site
+/// root as the preview writes them, and without the whitespace between tags.
+fn footer_of(html: &str) -> String {
+    let Some(start) = html.find(r#"<footer class="container">"#) else { return String::new() };
+    let Some(end) = html[start..].find("</footer>") else { return String::new() };
+    let out = &html[start..start + end + "</footer>".len()];
+    let out = regex::Regex::new(r#"<div class="moss-colophon"[\s\S]*?</div>"#).unwrap().replace(out, "");
+    let out = out.replace(r#"href="/"#, r#"href=""#);
+    regex::Regex::new(r">\s+<").unwrap().replace_all(out.trim(), "><").into_owned()
+}
+
 /// A page's folder title, or nothing when it draws none.
 fn folder_title_of(html: &str) -> String {
     let Some(start) = html.find(r#"<h1 class="moss-folder-title"#) else { return String::new() };
     html[start..].find("</h1>").map_or_else(String::new, |end| html[start..start + end + "</h1>".len()].to_string())
+}
+
+/// Where core's term cards and card credits over the preview's pages differ
+/// from the build's; empty when they agree.
+fn term_cards_report(name: &str, built: &TermCards, site: &moss_core::page::site_page::SitePages) -> String {
+    let cover = |p: &PageFacts| built.covers.get(&p.url_path).cloned().unwrap_or_default();
+    let cards: BTreeMap<String, _> = moss_core::terms::cards::term_cards(&site.pages, &site.terms, |p| cover(p).0, |p| cover(p).1)
+        .into_iter().map(|(i, card)| (site.pages[i].url_path.clone(), card)).collect();
+    let credits: BTreeMap<String, String> = site.pages.iter()
+        .filter_map(|p| Some((p.url_path.clone(), moss_core::terms::cards::card_credits(p, site.terms.kinds())?)))
+        .collect();
+    let mut report = String::new();
+    if cards != built.cards {
+        report.push_str(&format!("{name} term cards\n  build {:?}\n  core  {cards:?}\n", built.cards));
+    }
+    if credits != built.credits {
+        report.push_str(&format!("{name} credits\n  build {:?}\n  core  {credits:?}\n", built.credits));
+    }
+    report
 }
 
 /// Fixture × field mismatch counts, and the first few differing pages.
@@ -169,6 +218,8 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
     let (mut listings, mut listing_report) = (0, String::new());
     let (mut shown_rows, mut styles) = (0, std::collections::BTreeSet::new());
     let (mut term_lines, mut place_names, mut lines_report) = (0, 0, String::new());
+    let (mut term_cards, mut credits, mut cards_report) = (0, 0, String::new());
+    let (mut footers, mut footer_fills, mut footer_links, mut footer_report) = (0, 0, 0, String::new());
     for name in &names {
         let folder = scratch.join(name).join("site");
         copy_dir(&fixtures.join(name).join("input"), &folder);
@@ -201,6 +252,7 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
             failures += 1;
         }
         let site = moss_core::page::site_page::site_pages(&texts, &bundle, &captured.root_name);
+        let inputs = bundle.clone().inputs();
         for (path, page) in site.paths.iter().zip(&site.pages) {
             let pretty = moss_core::resolve::output_url::to_pretty_url(&page.url_path);
             let Ok(html) = std::fs::read_to_string(fixtures.join(name).join("expected").join(pretty.trim_matches('/')).join("index.html")) else {
@@ -217,6 +269,14 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
                 if built != core {
                     heading_report.push_str(&format!("{name} {path}\n  build {built}\n  core  {core}\n"));
                 }
+            }
+            let built = footer_of(&html);
+            let core = footer_of(&site.footer(path, &texts, &inputs).unwrap_or_default());
+            footers += 1;
+            footer_fills += usize::from(!built.is_empty() && !built.starts_with(r#"<footer class="container"><p class="footer-default">"#));
+            footer_links += usize::from(built.contains("footer-link"));
+            if built != core {
+                footer_report.push_str(&format!("{name} {path}\n  build {built}\n  core  {core}\n"));
             }
             // A page the build draws without a masthead (`header: none`, a bare page).
             let (Some(built), Some(core)) = (masthead_of(&html), site.masthead(path).as_deref().and_then(masthead_of)) else {
@@ -273,6 +333,9 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
                 lines_report.push_str(&format!("{name} {path}\n  build {built_lines:?} {built_places:?}\n  core  {:?} {:?}\n", core.0, core.1));
             }
         }
+        term_cards += captured.term_cards.cards.len();
+        credits += captured.term_cards.credits.len();
+        cards_report.push_str(&term_cards_report(name, &captured.term_cards, &site));
         let core: BTreeMap<String, PageFacts> = site.paths.into_iter().zip(site.pages).collect();
         assert!(!captured.pages.is_empty() || texts.is_empty(), "{name}: the build captured no pages");
         compared += captured.pages.len();
@@ -323,8 +386,14 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
     eprintln!("term lines compared {term_lines}, place names {place_names}");
     assert!(term_lines > 0 && place_names > 0, "no term line or place name was compared");
     assert!(lines_report.is_empty(), "core's term lines differ from the build's:\n{lines_report}");
+    eprintln!("term cards compared {term_cards}, pages with credits {credits}");
+    assert!(term_cards > 0 && credits > 0, "no term card or card credit was compared");
+    assert!(cards_report.is_empty(), "core's term cards or credits differ from the build's:\n{cards_report}");
     assert!(listing_report.is_empty(), "core's listing selection differs from the build's:\n{listing_report}");
     assert!(heading_report.is_empty(), "the preview's folder heading differs from the build's:\n{heading_report}");
     assert!(masthead_report.is_empty(), "the preview's masthead differs from the build's:\n{masthead_report}");
+    eprintln!("footers compared {footers}, {footer_fills} with a footer file, {footer_links} with page links");
+    assert!(footer_fills > 0 && footer_links > 0, "no footer file or footer link list was compared");
+    assert!(footer_report.is_empty(), "the preview's footer differs from the build's:\n{footer_report}");
     assert_eq!(failures, 0, "core's pages differ from the build's in {failures} of {} fixtures:\n{report}", names.len());
 }

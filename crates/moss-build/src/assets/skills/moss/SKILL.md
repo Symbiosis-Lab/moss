@@ -196,7 +196,7 @@ Only then style it, with the rungs below. Never write `{.class}` on an image, li
 
 ## The four styling rungs
 
-The pages are what the site's owner keeps editing, so keep them plain. Of two routes to the same design, take the one that leaves less markup in the pages: a convention or a selector over a fence, a fence over a class, any of them over HTML. Every `:::` fence, `{.class}`, `{#id}`, definition list (`: ` lines) or HTML block in a page is something the owner must keep intact on every edit and that other markdown tools show as clutter. When a design is done, list what the pages still carry (`grep -rn --include='*.md' --exclude-dir='.*' '^:::\|^: \|{[.#]' .`) and keep each one only if no field, convention or selector could replace it; `moss guide authoring`, "Style by what the content is", shows the selectors that replace buttons, fact tables and section anchors.
+The pages are what the site's owner keeps editing, so keep them plain. Of two routes to the same design, take the one that leaves less markup in the pages: a convention or a selector over a shortcode, a shortcode over HTML. Every `:::` fence, `{.class}`, `{#id}`, definition list (`: ` lines) or HTML block in a page is something the owner must keep intact on every edit and that other markdown tools show as clutter. When a design is done, list what the pages still carry (`grep -rn --include='*.md' --exclude-dir='.*' '^:::\|^: \|{[.#]' .`) and keep each one only if no field, convention or selector could replace it; `moss guide authoring`, "Style by what the content is", shows the selectors that replace buttons, fact tables and section anchors.
 
 When a design call needs a visual treatment, stop at the first rung that reaches it:
 
@@ -210,15 +210,17 @@ When a design call needs a visual treatment, stop at the first rung that reaches
    by what an element holds or where it sits (`:has()`, `~`) before adding a
    class: `moss guide authoring`, "Style by what the content is", has checked
    selectors for bands, columns, cards and anchors.
-3. **A declared field with a `place`, or a named-class fenced div.** First ask
+3. **A declared field with a `place`, or a shortcode option.** First ask
    whether the content is a fact about the page (a year, a count, a role, a
    place). If it is, declare it as a field and give it a `place` (see `moss guide authoring`, Declared fields),
-   so moss draws it from frontmatter instead of a classed block repeated on
-   every page. Otherwise `::: {.your-class}` wraps markdown in a `<div>`
-   with that class. Write the CSS under the class name. One descriptive class,
-   not three stacked utilities.
+   so moss draws it from frontmatter instead of a block repeated on every page.
+   If it is a choice about the page's shape (how many per row, which column is
+   wider, a band across the window), write it with the shortcode and option that
+   say it (`:::grid 3`, `:::grid 2 1:2`, `{screen}`). If neither reaches it, it
+   is a gap in moss (see "Pages stay plain"), not a place for `::: {.your-class}`.
 4. **Structural override.** Re-lay-out a page against moss's defaults: scope to
-   a declared attribute (`body[data-page="home"]`, `[data-theme="dark"]`), set
+   a declared attribute (`body[data-page="home"]`, `[data-theme="dark"]`), never
+   a page's address or a folder's name, set
    the component's declared custom properties rather than re-declaring its
    layout, and read `moss describe --css <selector>` for the rules you are
    displacing. Reach here when a whole page has a different shape, not when one
@@ -244,7 +246,60 @@ For a quotation and its source, and for footnotes that move into the margin on a
 
 ## Pages stay plain
 
-A page is plain Markdown: words, headings, links, pictures, lists and moss's typed blocks. A fact about the page goes in its frontmatter, where the theme reads it, and a look goes in the theme, on moss's own markup. `moss doctor --surface` names, with its line, each thing in a page that breaks this: a classed div repeated across pages (`::: {.eyebrow}`), a `{.class}` written after text, a heading or a picture, which moss prints as text, and a raw HTML block, which the theme and the editor cannot reach. It exits 1 when it finds any of these, or a theme rule that styles nothing, a selector keyed on a page address or a class the theme invents, so a script or a hook can hold a site to plain pages.
+The page holds every choice its writer makes: what groups together, how many sit in a row, their order, where a divider falls, which picture, the headings. Write those in Markdown and in moss's shortcodes with their documented options (`moss describe --json` lists them under `shortcodes`). A fact about the page goes in its frontmatter, where the theme reads it. The theme decides how that structure looks: type, colour, spacing, and how a cell that holds a picture and words arranges itself. It works through rules on the markup moss writes, the hooks `moss describe` documents, and site-wide tokens.
+
+So a page carries nothing that only one stylesheet understands: no `::: {.team}` fence, no `{.class}` after text, a heading or a picture (moss prints those as text), no `<div class="…">`, no attribute of your own on a fence. And a theme rule never picks a layout by a page's address, a folder's name or one page's content (`body[data-path="/team/"]`, `body[data-section="work"]`, `img[alt*="Director"]`): the writer cannot see that choice in the page, and it breaks without a warning when the page is renamed or the theme changes. `body[data-page="home"]` is fine, since every site has a front page. A divider is Markdown's own `---`; a theme that wants a different mark styles `hr` once, for every page.
+
+A choice the writer would want that Markdown and the shortcodes cannot say is a gap in moss, not something to patch in the page or the theme. It is closed with a general option that moss documents and `moss describe --json` lists, never with a class.
+
+The test, for every page: reading only its `.md` file, could the writer predict the layout and change it? Does the page still make sense under another theme?
+
+**Worked example: a lab's team page.** People sit in rows by role, the director in a row alone, each photo beside its person's name and bio. Written against the page's address, the layout lived only in the stylesheet, and the writer could not see why two people shared a row:
+
+```css
+body[data-path="/team/"] main > article { display: grid; grid-template-columns: 1fr 1fr; }
+body[data-path="/team/"] .moss-grid:has(img[alt*="Director"]) { grid-column: 1 / -1; }
+```
+
+Written plainly, the page says it: one `:::grid` per role, its number the people per row, one person per cell.
+
+```markdown
+## Postdoctoral researchers
+
+:::grid 2
+![Portrait of Ana Ruiz|](ana.jpg)
+
+### Ana Ruiz
+Ana studies how rivers carry carbon to the sea.
++++
+![Portrait of Ben Okafor|](ben.jpg)
+
+### Ben Okafor
+Ben builds the lab's field sensors.
+:::
+```
+
+Changing `2` to `3` puts three in a row, a new cell adds a person, and the director's row is a `:::grid 1`. The theme keeps one rule for any cell that opens with a picture and has words after it, so it serves every page with that shape and names none:
+
+```css
+/* A cell that opens with a picture and has words after it: picture beside the words. */
+.moss-grid-card:has(> p:first-child > picture):has(> :nth-child(2)) {
+  --portrait-width: 8rem;
+  --portrait-gap: 1.5rem;
+  display: flow-root;
+
+  > p:first-child {
+    float: inline-start;
+    inline-size: var(--portrait-width);
+    margin-inline-end: var(--portrait-gap);
+  }
+  > :not(:first-child) {
+    margin-inline-start: calc(var(--portrait-width) + var(--portrait-gap));
+  }
+}
+```
+
+`moss doctor --surface` names, with its line, each thing in a page that breaks this: a classed div (`::: {.eyebrow}`), even on one page, a `{.class}` written after text, a heading or a picture, and a raw HTML block, which the theme and the editor cannot reach. It exits 1 when it finds any of these, or a theme rule that styles nothing, a selector keyed on a page address or a class the theme invents, so a script or a hook can hold a site to plain pages. A classed div counts only once three pages carry it; `moss doctor --surface --all` reports one on any page, and is the check that holds a site to no classes at all.
 
 ## Keep the theme stylesheet readable
 
@@ -257,6 +312,8 @@ A page is plain Markdown: words, headings, links, pictures, lists and moss's typ
 - Group the file by what it styles: tokens first, then page-wide type and layout, then one block per component, then page-specific blocks, with each block's responsive and dark-mode overrides right after it.
 - Head each group with a one-line comment, and comment a rule only for the reason the CSS cannot show (why this offset, which default it displaces). No commented-out code, no history.
 
+A `---` is drawn as moss's three dots until the theme styles `hr`. Any rule whose selector ends at an `hr` counts, one that only sets its margin included, and from then on the theme draws the divider itself, so that rule must also give it a line or a mark.
+
 A stylesheet that is longer than the design needs is a defect even when it renders correctly: build before and after and compare the pages.
 
 ## Where you may write
@@ -268,13 +325,13 @@ Never hand-apply a rewrite `moss migrate` offers: run it, so it saves a version 
 ## Hard rules
 
 - Show a destination once. What the home page already shows (a set of listings, a map) is not also a nav item, and a nav item's page is not repeated on the home page; the same holds for a footer link that repeats the nav.
-- Use `::: {.class}` for styling wrappers, never `<div class="...">`. Literal
-  HTML earns its place only for semantics markdown cannot express — a `<nav>` or
-  `<section>` landmark with an `aria-label`, or a stable hook where a positional
-  selector like `p:first-of-type` would silently restyle the wrong element once
-  the page grows. Say which of those applies, in a comment, at the point of use.
-  A `data-*` hook for your own script is the stated exception: write it as
-  `::: {.figure fig=teapot}` (which emits `data-fig="teapot"`), or as a raw
+- No class or attribute of your own in a page, as `::: {.class}` or as
+  `<div class="...">`: the layout is in Markdown and moss's shortcodes ("Pages
+  stay plain"). Literal HTML earns its place only for semantics markdown cannot
+  express — a `<nav>` or `<section>` landmark with an `aria-label`. Say so, in a
+  comment, at the point of use. A hook that tells your own script which drawing
+  goes here is the one exception, since it names content, not a layout: write
+  it as `::: {fig=teapot}` (which emits `data-fig="teapot"`), or as a raw
   `<svg data-figure="…">`/`<canvas>` where the element itself is the drawing.
   Drawings and your own JavaScript: `moss guide authoring`.
 - Words live in the page's HTML, readable with JavaScript off; a script never supplies text. See "Pages read without JavaScript" in `moss guide authoring`.

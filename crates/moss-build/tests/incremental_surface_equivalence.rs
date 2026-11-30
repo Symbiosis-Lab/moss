@@ -244,6 +244,19 @@ The third step.
 "#,
     );
 
+    // A series reading through its subfolders: the last page of one group
+    // links to the first page of the next.
+    for (rel, title, extra) in [
+        ("guide/index.md", "Guide", "series: true\nchildren_depth: all\nsort: weight\n"),
+        ("guide/basics/index.md", "Basics", "weight: 1\nsort: weight\n"),
+        ("guide/basics/one.md", "One", "weight: 1\n"),
+        ("guide/basics/two.md", "Two", "weight: 2\n"),
+        ("guide/more/index.md", "More", "weight: 2\nsort: weight\n"),
+        ("guide/more/three.md", "Three", "weight: 1\n"),
+    ] {
+        write(root, rel, &format!("---\ntitle: {title}\nlang: en\n{extra}---\n\n{title}.\n"));
+    }
+
     write(
         root,
         "zh-hans/index.md",
@@ -562,6 +575,35 @@ fn title_edit_on_a_series_member() {
         name: "title: series member",
         edit: |root| edit_frontmatter(root, "series/part-1.md", "title: Part One", "title: Part One Renamed"),
         changed: "series/part-1.md",
+    });
+}
+
+#[test]
+fn weight_edit_moves_a_page_across_a_series_group_boundary() {
+    // `two` was the last of its group, so `three`'s previous; now `one` is.
+    run_scenario(&Scenario {
+        name: "weight: deep series member",
+        edit: |root| edit_frontmatter(root, "guide/basics/two.md", "weight: 2", "weight: 0"),
+        changed: "guide/basics/two.md",
+    });
+}
+
+#[test]
+fn a_subfolder_turning_its_own_series_on_takes_its_pages_back() {
+    // `three` leaves the guide's chain for its own folder's, so `two` loses its next.
+    run_scenario(&Scenario {
+        name: "series: deep series subfolder",
+        edit: |root| edit_frontmatter(root, "guide/more/index.md", "sort: weight", "sort: weight\nseries: true"),
+        changed: "guide/more/index.md",
+    });
+}
+
+#[test]
+fn weight_edit_reorders_the_groups_of_a_series() {
+    run_scenario(&Scenario {
+        name: "weight: deep series group",
+        edit: |root| edit_frontmatter(root, "guide/more/index.md", "weight: 2", "weight: 0"),
+        changed: "guide/more/index.md",
     });
 }
 

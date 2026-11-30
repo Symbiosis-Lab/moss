@@ -245,7 +245,7 @@ An OAuth sign-in runs in the person's own browser with `startBrowserSignIn()`: r
 
 ## Distribution
 
-**How a user gets a plugin: `moss plugin install <id> [<folder>]`.** It puts the plugin into the site, either from moss's plugin registry or, for a plugin moss ships, by copying it out of moss. In the app, the plugin installer and the first-publish flow install plugins too. The registry is moss's own and its catalog is fetched on every install, so a plugin you write reaches a user's site by being added to that registry, not by publishing it somewhere for users to fetch.
+**How a user gets a plugin: `moss plugin install <id> [<folder>]`.** It puts the plugin into the site, either from moss's plugin registry or, for a plugin moss ships, by copying it out of moss. In the app, the plugin installer and the first-publish flow install plugins too. The registry is moss's own and its catalog is fetched on every install, so a plugin you write reaches a user's site by being added to that registry, not by publishing it somewhere for users to fetch. An install keeps a copy already in the site; `moss plugin update <id> [<folder>]` takes the newer version the registry offers, keeping the files the plugin wrote beside its code.
 
 A plugin whose manifest says `"preview": true` is unfinished: moss's plugin catalog hides it and `moss plugin install` refuses it until the user turns on **Preview features** in moss's Settings (without the app, by adding `"experimental": {"preview_features": true}` to `app-config.json` in moss's app-data folder, which the refusal names). A copy already in a site keeps running either way.
 

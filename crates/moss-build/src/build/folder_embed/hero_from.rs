@@ -40,7 +40,6 @@ pub(crate) fn resolve_all(
     documents: &mut [ParsedDocument],
     project: &ProjectStructure,
     dir_overrides: &DirOverrides,
-    math: bool,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     now: chrono::NaiveDateTime,
 ) {
@@ -49,7 +48,7 @@ pub(crate) fn resolve_all(
         .enumerate()
         .filter_map(|(i, doc)| {
             let plan = doc.hero_from.as_ref()?;
-            Some((i, settle(doc, plan, documents, project, dir_overrides, math, media_lookup, now)))
+            Some((i, settle(doc, plan, documents, project, dir_overrides, media_lookup, now)))
         })
         .collect();
     for (i, hero) in settled {
@@ -67,13 +66,12 @@ fn settle(
     documents: &[ParsedDocument],
     project: &ProjectStructure,
     dir_overrides: &DirOverrides,
-    math: bool,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     now: chrono::NaiveDateTime,
 ) -> Hero {
     let page_path = doc.source_path.as_deref().unwrap_or(&doc.url_path);
     let spec = plan.drawn.shortcode.from.as_deref().unwrap_or_default();
-    match first_page(spec, page_path, documents, project, dir_overrides, math, now) {
+    match first_page(spec, page_path, documents, project, dir_overrides, now) {
         Some(page) => draw(doc, plan, page, dir_overrides, media_lookup, now),
         None => Hero {
             html: plan.fallback_html.clone(),
@@ -93,7 +91,6 @@ fn first_page<'a>(
     documents: &'a [ParsedDocument],
     project: &ProjectStructure,
     dir_overrides: &DirOverrides,
-    math: bool,
     now: chrono::NaiveDateTime,
 ) -> Option<&'a ParsedDocument> {
     let marker = listing_marker(spec, page_path);
@@ -125,7 +122,7 @@ fn first_page<'a>(
         .map(moss_core::Resolved::frontmatter);
     let now = super::upcoming::minute(now);
     let ask = moss_core::page::listing::OrderAsk { flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: None, when: None, now: &now };
-    let ordered = members::order(&pages, target_doc, &ask, math);
+    let ordered = members::order(&pages, target_doc, &ask);
     ordered.limited.first().copied()
 }
 
@@ -190,7 +187,10 @@ fn draw(
     // An event not yet over is drawn for now; `event-ends.js` swaps in the
     // fallback, kept inert in a template, once a visitor opens the page after
     // the end. The page is rebuilt with the next event at the next build.
-    let ends = page.event.as_ref().and_then(|ev| ev.span().ends_if_upcoming(&super::upcoming::minute(now)));
+    let ends = page.event.as_ref().and_then(|ev| match ev.when(&super::upcoming::minute(now)) {
+        moss_core::event::when::EventWhen::Upcoming { ends } => Some(ends),
+        moss_core::event::when::EventWhen::Past => None,
+    });
     let html = match ends {
         Some(ends) => format!("{drawn}<template data-hero-ends=\"{ends}\">{}</template>", plan.fallback_html.as_deref().unwrap_or_default()),
         None => drawn,

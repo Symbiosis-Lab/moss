@@ -23,6 +23,8 @@ pub mod config;
 pub mod analytics;
 // A hosted site's records pulled home into `.moss/data/`.
 pub mod read_back;
+// What a provider switch did with a part's records, in one line each.
+pub mod swap_report;
 // `.moss/state.toml`'s `[deployment]` writers (2026-09-07, track C4b): what a
 // publish records, written the same way from either binary.
 pub mod deployment_state;

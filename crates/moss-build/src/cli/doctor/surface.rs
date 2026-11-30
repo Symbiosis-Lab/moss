@@ -2,15 +2,13 @@
 //! cleaner form could replace. It exits 1 when it finds any, so a script or a
 //! hook can hold a site to plain pages.
 //!
-//! ## Classed divs repeated across pages
+//! ## Classed divs
 //!
-//! An authored `::: {.eyebrow}` div that appears on many pages is usually a
-//! fact about each page (a station number, a date, a series name) that the
-//! author restated by hand because nothing else can draw it. The report lists
-//! every such class on three or more pages, with the folders it appears in, so
-//! the repeated facts can move into frontmatter fields that the theme reads.
-//! `--all` lowers the bar to one page, so after a migration the report can say
-//! whether any classed div is left at all.
+//! An authored `::: {.eyebrow}` div keeps a layout choice out of the page's
+//! markdown, and one repeated across pages is usually a fact about each page
+//! (a station number, a date, a series name) that a frontmatter field could
+//! hold. The report lists every class, even on one page, with the folders it
+//! appears in.
 //!
 //! The detector runs the real shortcode extractor over each page body rather
 //! than matching fence lines itself, so a div inside a code fence or a typed
@@ -32,9 +30,11 @@
 //!
 //! ## Theme selectors keyed on a page address
 //!
-//! A selector such as `body[data-path^="/housing/"]` in a theme stylesheet
-//! stops matching when the page it names is renamed. These are found with a
-//! plain line scan, since the stylesheet is CSS and not markdown.
+//! A selector such as `body[data-path^="/housing/"]` or
+//! `body[data-section="housing"]` in a theme stylesheet stops matching when
+//! the page or folder it names is renamed. A valueless `[data-section]` names
+//! no folder and stays clean. These are found with a plain line scan, since
+//! the stylesheet is CSS and not markdown.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,9 +48,6 @@ mod theme_rules;
 pub use own_classes::OwnClass;
 pub use page_markup::{MarkupKind, PageMarkup};
 pub use theme_rules::{ThemeRules, UnmatchedRule};
-
-/// A class must sit on at least this many pages before it is reported, unless `--all`.
-const MIN_PAGES: usize = 3;
 
 /// Folder label for pages at the site root.
 const ROOT_FOLDER: &str = "(root)";
@@ -77,8 +74,6 @@ pub struct AddressSelector {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SurfaceReport {
-    /// The fewest pages a reported class sits on: [`MIN_PAGES`], or 1 with `--all`.
-    pub min_pages: usize,
     pub classed_divs: Vec<ClassedDiv>,
     pub theme_rules: ThemeRules,
     pub address_selectors: Vec<AddressSelector>,
@@ -138,7 +133,7 @@ fn folder_of(rel: &str) -> String {
 }
 
 /// Every page the build reads, with its classed divs tallied per class.
-fn classed_divs(folder: &Path, min_pages: usize) -> Vec<ClassedDiv> {
+fn classed_divs(folder: &Path) -> Vec<ClassedDiv> {
     let mut tallies: BTreeMap<String, ClassTally> = BTreeMap::new();
     for page in super::markdown_files(folder) {
         let Ok(content) = std::fs::read_to_string(&page) else {
@@ -164,7 +159,6 @@ fn classed_divs(folder: &Path, min_pages: usize) -> Vec<ClassedDiv> {
 
     let mut out: Vec<ClassedDiv> = tallies
         .into_iter()
-        .filter(|(_, t)| t.pages >= min_pages)
         .filter_map(|(class, t)| {
             let (example_path, example_line) = t.example?;
             let mut folders: Vec<(String, usize)> = t.folders.into_iter().collect();
@@ -199,12 +193,13 @@ fn theme_sheets(folder: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Lines of the theme stylesheets that mention `data-path`.
+/// Lines of the theme stylesheets that mention `data-path`, or `data-section`
+/// with a value (`=`, `^=`, `*=` and the rest).
 fn address_selectors(sheets: &[(String, String)]) -> Vec<AddressSelector> {
     let mut out = Vec::new();
     for (rel, content) in sheets {
         for (idx, line) in content.lines().enumerate() {
-            if line.contains("data-path") {
+            if line.contains("data-path") || names_a_section(line) {
                 out.push(AddressSelector {
                     path: rel.clone(),
                     line: idx + 1,
@@ -216,16 +211,20 @@ fn address_selectors(sheets: &[(String, String)]) -> Vec<AddressSelector> {
     out
 }
 
+fn names_a_section(line: &str) -> bool {
+    line.split("data-section").skip(1).any(|rest| {
+        let rest = rest.trim_start();
+        rest.strip_prefix(['^', '$', '*', '~', '|']).unwrap_or(rest).starts_with('=')
+    })
+}
+
 /// Run the detectors over the site at `folder`, matching theme rules against
-/// the pages of its last build. `all` reports a class on any number of pages
-/// instead of [`MIN_PAGES`] or more.
-pub fn audit(folder: &Path, all: bool) -> SurfaceReport {
-    let min_pages = if all { 1 } else { MIN_PAGES };
+/// the pages of its last build.
+pub fn audit(folder: &Path) -> SurfaceReport {
     let sheets = theme_sheets(folder);
     let built = crate::moss_paths::MossPaths::new(folder).initial_serve_dir();
     SurfaceReport {
-        min_pages,
-        classed_divs: classed_divs(folder, min_pages),
+        classed_divs: classed_divs(folder),
         theme_rules: theme_rules::check(&sheets, &built),
         address_selectors: address_selectors(&sheets),
         own_classes: own_classes::check(folder, &sheets),
@@ -234,8 +233,8 @@ pub fn audit(folder: &Path, all: bool) -> SurfaceReport {
 }
 
 /// Print the report and return the exit code: 1 when anything was found.
-pub fn run(folder: &Path, json: bool, all: bool) -> i32 {
-    let report = audit(folder, all);
+pub fn run(folder: &Path, json: bool) -> i32 {
+    let report = audit(folder);
     if json {
         println!("{}", to_json(&report));
     } else {
@@ -301,7 +300,8 @@ fn to_json(report: &SurfaceReport) -> serde_json::Value {
         })
         .collect();
     serde_json::json!({
-        "min_pages": report.min_pages,
+        // Every class is reported now; the key stays for readers of earlier reports.
+        "min_pages": 1,
         "classed_divs": classed,
         "theme_rules": theme_rules,
         "address_selectors": selectors,
@@ -313,17 +313,9 @@ fn to_json(report: &SurfaceReport) -> serde_json::Value {
 fn render_text(report: &SurfaceReport) -> String {
     let mut out = String::new();
     if report.classed_divs.is_empty() {
-        if report.min_pages == 1 {
-            out.push_str("No page has a classed div.\n");
-        } else {
-            out.push_str(&format!("No class is repeated on {} or more pages.\n", report.min_pages));
-        }
+        out.push_str("No page has a classed div.\n");
     } else {
-        if report.min_pages == 1 {
-            out.push_str("Every classed div, by the pages it is on:\n");
-        } else {
-            out.push_str("Classed divs repeated across pages — if a div holds a fact about its page, it can be a frontmatter field:\n");
-        }
+        out.push_str("Every classed div, by the pages it is on:\n");
         let class_width = report
             .classed_divs
             .iter()
@@ -359,7 +351,7 @@ fn render_text(report: &SurfaceReport) -> String {
     if report.address_selectors.is_empty() {
         out.push_str("No theme selector is keyed on a page address.\n");
     } else {
-        out.push_str("Theme selectors keyed on a page address — they break when the page is renamed:\n");
+        out.push_str("Theme selectors keyed on a page address — they break when the page or folder is renamed:\n");
         let loc_of = |s: &AddressSelector| format!("{}:{}", s.path, s.line);
         let loc_width = report.address_selectors.iter().map(|s| loc_of(s).chars().count()).max().unwrap_or(0);
         for s in &report.address_selectors {
@@ -504,7 +496,7 @@ mod tests {
     #[test]
     fn repeated_eyebrow_is_reported_with_its_real_example_line() {
         let dir = fixture();
-        let report = audit(dir.path(), false);
+        let report = audit(dir.path());
         let eyebrow = report.classed_divs.iter().find(|d| d.class == "eyebrow").expect("eyebrow reported");
         assert_eq!(eyebrow.pages, 3);
         assert_eq!(eyebrow.folders, vec![("Prints".to_string(), 3)]);
@@ -513,16 +505,9 @@ mod tests {
     }
 
     #[test]
-    fn a_class_on_one_page_is_below_the_threshold() {
+    fn a_class_on_one_page_is_reported_and_code_fences_are_skipped() {
         let dir = fixture();
-        let report = audit(dir.path(), false);
-        assert!(report.classed_divs.iter().all(|d| d.class != "once"));
-    }
-
-    #[test]
-    fn all_reports_a_class_on_one_page_and_still_skips_code_fences() {
-        let dir = fixture();
-        let report = audit(dir.path(), true);
+        let report = audit(dir.path());
         let once = report.classed_divs.iter().find(|d| d.class == "once").expect("one-page class reported");
         assert_eq!((once.pages, once.example_path.as_str()), (1, "once.md"));
         let eyebrow = report.classed_divs.iter().find(|d| d.class == "eyebrow").unwrap();
@@ -534,16 +519,16 @@ mod tests {
     }
 
     #[test]
-    fn all_on_a_site_without_divs_says_none_is_left() {
+    fn a_site_without_divs_says_none_is_left() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "a.md", "plain\n");
-        assert!(render_text(&audit(dir.path(), true)).starts_with("No page has a classed div.\n"));
+        assert!(render_text(&audit(dir.path())).starts_with("No page has a classed div.\n"));
     }
 
     #[test]
     fn one_address_keyed_selector_is_reported_with_its_line() {
         let dir = fixture();
-        let report = audit(dir.path(), false);
+        let report = audit(dir.path());
         assert_eq!(report.address_selectors.len(), 1);
         let s = &report.address_selectors[0];
         assert_eq!(s.path, ".moss/theme/style.css");
@@ -552,9 +537,21 @@ mod tests {
     }
 
     #[test]
+    fn a_valued_section_selector_is_an_address_and_a_valueless_one_is_not() {
+        let dir = fixture();
+        write(
+            dir.path(),
+            ".moss/theme/style.css",
+            "body[data-section] { --accent: red; }\nbody[data-section=\"work\"] main { display: grid; }\nbody[data-section ^= \"wo\"] h1 {}\n",
+        );
+        let report = audit(dir.path());
+        assert_eq!(report.address_selectors.iter().map(|s| s.line).collect::<Vec<_>>(), [2, 3]);
+    }
+
+    #[test]
     fn json_output_parses_and_carries_the_findings() {
         let dir = fixture();
-        let text = to_json(&audit(dir.path(), false)).to_string();
+        let text = to_json(&audit(dir.path())).to_string();
         let value: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
         assert_eq!(value["classed_divs"][0]["class"], "eyebrow");
         assert_eq!(value["classed_divs"][0]["pages"], 3);
@@ -569,7 +566,7 @@ mod tests {
     fn a_theme_rule_no_built_page_matches_is_a_finding() {
         let dir = fixture();
         write(dir.path(), MossPaths::new(dir.path()).staging_dir().join("index.html"), "<html><body><p>x</p></body></html>");
-        let report = audit(dir.path(), false);
+        let report = audit(dir.path());
         let ThemeRules::Checked { pages, unmatched } = &report.theme_rules else { panic!("the staged build was read") };
         assert_eq!(*pages, 1);
         assert_eq!(unmatched.iter().map(|r| (r.line, r.selector.as_str())).collect::<Vec<_>>(), vec![(4, "body[data-path^=\"/housing/\"]")]);
@@ -584,7 +581,7 @@ mod tests {
         let dir = fixture();
         write(dir.path(), ".moss/theme/style.css", ".moss-cards-container .moss-card-title { x: 1 }\n");
         write(dir.path(), MossPaths::new(dir.path()).staging_dir().join("index.html"), "<html><body><p>x</p></body></html>");
-        let report = audit(dir.path(), false);
+        let report = audit(dir.path());
         let text = render_text(&report);
         assert!(text.contains("Every theme rule matches an element"), "{text}");
         assert!(text.contains("name a folder listing's class"), "{text}");
@@ -596,7 +593,7 @@ mod tests {
     #[test]
     fn without_a_build_the_theme_rules_are_not_checked() {
         let dir = fixture();
-        let report = audit(dir.path(), false);
+        let report = audit(dir.path());
         assert_eq!(report.theme_rules, ThemeRules::NoBuild);
         assert!(render_text(&report).contains("Theme rules were not checked"));
         assert_eq!(to_json(&report)["theme_rules"]["checked"], false);
@@ -605,23 +602,23 @@ mod tests {
     #[test]
     fn empty_site_says_nothing_found() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(render_text(&audit(dir.path(), false)).ends_with("Nothing found.\n"));
+        assert!(render_text(&audit(dir.path())).ends_with("Nothing found.\n"));
     }
 
     #[test]
     fn a_finding_exits_1_and_a_plain_site_exits_0() {
         let plain = tempfile::tempdir().unwrap();
         write(plain.path(), "index.md", "---\ntitle: Home\n---\n\nWelcome.\n");
-        assert_eq!(run(plain.path(), false, false), 0);
+        assert_eq!(run(plain.path(), false), 0);
         let marked = tempfile::tempdir().unwrap();
         write(marked.path(), "index.md", "---\ntitle: Home\n---\n\nA [word]{.hl} here.\n\n<div>raw</div>\n");
-        let report = audit(marked.path(), false);
+        let report = audit(marked.path());
         assert_eq!(report.finding_kinds(), 2, "{:?}", report.page_markup);
         assert!(render_text(&report).contains("index.md:5  A [word]{.hl} here."), "{}", render_text(&report));
-        assert_eq!(run(marked.path(), true, false), 1);
+        assert_eq!(run(marked.path(), true), 1);
         let classed = tempfile::tempdir().unwrap();
         write(classed.path(), "index.md", "---\ntitle: Home\n---\n\n::: {.note}\nHi.\n:::\n");
-        assert_eq!(audit(classed.path(), true).finding_kinds(), 1);
+        assert_eq!(run(classed.path(), false), 1, "one classed div on one page is a finding");
     }
 
     #[test]

@@ -7,10 +7,9 @@ use std::collections::HashSet;
 
 /// Extract description from article content.
 ///
-/// Takes the opening prose, strips markdown formatting, and truncates at a
-/// word boundary with "...". A paragraph break (blank line) is the cut point,
-/// except where the first paragraph says nothing on its own and the excerpt
-/// reads on into the next — see [`reads_as_fragment`].
+/// Takes the first paragraph that holds a sentence, strips markdown
+/// formatting, and truncates at a word boundary with "..."; see
+/// [`select_excerpt`] for the openings it passes over or joins.
 ///
 /// **Deliberately not an `ast::plain_text` lowering.** An earlier "parse once, lower to many"
 /// design unified email HTML/plain-text onto the typed AST, and this function was investigated for the
@@ -193,8 +192,7 @@ fn cut_markdown_like_plain(excerpt: &ExcerptText, max_chars: usize, math: bool) 
 
 /// Extract a page's opening prose from markdown content, both plain (inline
 /// markdown stripped) and with its markdown intact — see [`ExcerptText`] —
-/// usually the first real paragraph, and where that paragraph is only a
-/// fragment, it plus the one after it (see [`reads_as_fragment`]). Shared
+/// the first paragraph that holds a sentence (see [`select_excerpt`]). Shared
 /// implementation behind [`extract_description`]/[`extract_description_markdown`]
 /// and [`extract_preview`] — the only difference between the public excerpt
 /// functions is the truncation length and whether Obsidian callout markers
@@ -425,56 +423,52 @@ fn select_excerpt(
         paragraph_ends.push(redacted.lines().count());
     }
 
-    // Take the first non-empty paragraph after stripping inline markdown. If
-    // it is only a fragment (see `reads_as_fragment`), read on into the ONE
-    // paragraph after it — but only where that paragraph plausibly continues
-    // the same thought: adjacent (no heading, rule or fence between them) and
-    // prose rather than a list. A lead-in like `Contents:` introduces its
-    // list, it does not run into it, and gluing the bullets on would publish
-    // the page's navigation as its description.
+    // The excerpt is the first paragraph that holds a sentence (see
+    // `lead::reads_as_fragment`). One fragment directly before it, adjacent (no
+    // heading, rule or fence between) and carrying no link, is the start of
+    // the same thought (`Dear Friends,`) and is joined to it. An opening of
+    // several fragments (a name, a date, a `Recording:` label and its links)
+    // is passed over. A page with no sentence keeps its opening fragment,
+    // read on into the one paragraph after it where that continues it. A list
+    // never continues a lead-in: `Contents:` introduces its bullets, and
+    // gluing them on would publish the page's navigation.
     //
     // Footnote markers are already gone from `redacted`: the caller blanked
     // their exact parser-reported spans (`NonProseView::redact`), so the
     // stripper needs no label set and cannot delete a `[^…]` the page
     // renders as prose.
     //
-    // Built in lockstep with the plain `excerpt`: `excerpt_markdown` is the
-    // SAME selected span with its markdown left intact (only the
-    // blockquote-prefix/callout-marker cleanup above applied), for a caller
-    // that wants to render inline markdown rather than read plain text — see
-    // [`ExcerptText`].
-    let mut excerpt = String::new();
-    let mut excerpt_markdown = String::new();
-    let mut lead: Option<usize> = None;
+    // `excerpt_markdown` is the SAME selected span with its markdown left
+    // intact, for a caller that renders inline markdown; see [`ExcerptText`].
+    let mut read: Vec<(usize, bool)> = Vec::new();
+    let mut sentence = None;
     let mut lines_read = 0;
     for (index, paragraph) in paragraphs.iter().enumerate() {
         lines_read = paragraph_ends[index];
         let stripped = strip_markdown_inline(paragraph);
-        let stripped = stripped.trim();
-        if stripped.is_empty() || is_only_links(paragraph, math) {
-            continue;
-        }
-        match lead {
-            None => {
-                excerpt.push_str(stripped);
-                excerpt_markdown.push_str(paragraph.trim());
-                if !reads_as_fragment(&excerpt) {
-                    break;
-                }
-                lead = Some(index);
-            }
-            Some(lead) => {
-                if (lead..index).any(|i| broken_after.contains(&i)) || starts_a_list(paragraph) {
-                    break;
-                }
-                excerpt.push(' ');
-                excerpt.push_str(stripped);
-                excerpt_markdown.push(' ');
-                excerpt_markdown.push_str(paragraph.trim());
+        match classify(paragraph, stripped.trim(), math) {
+            _ if stripped.trim().is_empty() => {}
+            Lead::Nav => {}
+            Lead::Sentence if read.is_empty() || !starts_a_list(paragraph) => {
+                sentence = Some(index);
                 break;
             }
+            Lead::Sentence => read.push((index, true)),
+            Lead::Fragment { linked } => read.push((index, linked)),
         }
     }
+    let continues = |lead: usize, next: usize| {
+        !(lead..next).any(|i| broken_after.contains(&i)) && !starts_a_list(&paragraphs[next])
+    };
+    let picked = match (sentence, read.as_slice()) {
+        (Some(s), [(lead, false)]) if continues(*lead, s) => vec![*lead, s],
+        (Some(s), _) => vec![s],
+        (None, [(lead, false), (next, _), ..]) if continues(*lead, *next) => vec![*lead, *next],
+        (None, [(lead, _), ..]) => vec![*lead],
+        (None, []) => vec![],
+    };
+    let excerpt = picked.iter().map(|&i| strip_markdown_inline(&paragraphs[i]).trim().to_string()).collect::<Vec<_>>().join(" ");
+    let excerpt_markdown = picked.iter().map(|&i| paragraphs[i].trim()).collect::<Vec<_>>().join(" ");
     (
         ExcerptText {
             plain: excerpt,
@@ -495,92 +489,6 @@ fn select_excerpt(
 struct ExcerptText {
     plain: String,
     markdown: String,
-}
-
-/// Whether `paragraph` is a row of links and separators (`[About](#about) ·
-/// [Cast](#cast)`): navigation, not something the page says. Links of every
-/// form count, including reference links whose definition lives elsewhere.
-fn is_only_links(paragraph: &str, math: bool) -> bool {
-    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
-    let unresolved: crate::ast::BrokenLinks = |link| Some((link.reference.to_string().into(), "".into()));
-    let parser = Parser::new_with_broken_link_callback(paragraph, crate::ast::parser_options(math), Some(unresolved));
-    let (mut depth, mut links) = (0usize, 0usize);
-    for event in parser {
-        match event {
-            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => {
-                depth += 1;
-                links += 1;
-            }
-            Event::End(TagEnd::Link | TagEnd::Image) => depth -= 1,
-            Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t)
-                if depth == 0 && t.chars().any(char::is_alphanumeric) =>
-            {
-                return false;
-            }
-            // An equation outside a link is something the page says.
-            Event::InlineMath(_) | Event::DisplayMath(_) if depth == 0 => return false,
-            _ => {}
-        }
-    }
-    links > 0
-}
-
-/// Whether `paragraph` (pre-strip, so its markers survive) is a list rather
-/// than prose.
-fn starts_a_list(paragraph: &str) -> bool {
-    let text = paragraph.trim_start();
-    ["- ", "* ", "+ "].iter().any(|m| text.starts_with(m))
-        || text
-            .split_once(['.', ')'])
-            .is_some_and(|(head, rest)| {
-                !head.is_empty()
-                    && head.chars().all(|c| c.is_ascii_digit())
-                    && rest.starts_with(' ')
-            })
-}
-
-/// Longest an opening that doesn't end like a sentence may be before the
-/// excerpt accepts it anyway. Past this there is enough text to summarise
-/// with, whatever its punctuation.
-const FRAGMENT_LEAD_CHARS: usize = 60;
-
-/// Whether `excerpt` is still only a fragment — an opening that says nothing
-/// on its own and should be joined to the paragraph after it.
-///
-/// A letter opens `Dear Friends & Family,` on its own line, a report opens
-/// with a dateline, a recipe opens with its ingredients. Each is a paragraph
-/// by the blank-line rule above, so taking "the first paragraph" verbatim
-/// published `Dear Friends,` as a page's description and as its card summary
-/// in a folder listing — true to the source and useless to a reader.
-///
-/// A fragment is text carrying no finished sentence *anywhere*, not merely
-/// text that fails to end on one: `Welcome to my vault! Check out:` trails a
-/// colon but has already said something, and reading on would append the link
-/// list it introduces. Testing for the presence of a sentence rather than its
-/// position keeps the widening to openings that are genuinely empty of
-/// meaning, and treats a closing quote or bracket (`He wrote, "Come home."`)
-/// correctly without special-casing it.
-///
-/// Length bounds the reach independently: at [`FRAGMENT_LEAD_CHARS`] there is
-/// enough text to summarise with however it is punctuated, so an opening that
-/// runs on without a full stop still stops the walk rather than swallowing the
-/// paragraph after it.
-///
-/// Deliberately *under*-detecting. A full stop inside an abbreviation reads as
-/// a finished sentence here, so `Dear Dr. Smith,` and the dateline `Aug. 2,
-/// 2026` get no widening at all. That is the old behaviour — a stubby
-/// description rather than a wrong one — and buying the rest back costs a
-/// list of honorifics that would then need maintaining in every language moss
-/// publishes. The caller carries the other half of the guard: presence of a
-/// sentence is what stops `Welcome to my vault!`, but a bare `Contents:` is
-/// still a fragment, and only the caller's "don't read on into a list" rule
-/// keeps its bullets out of the description.
-fn reads_as_fragment(excerpt: &str) -> bool {
-    if excerpt.chars().count() >= FRAGMENT_LEAD_CHARS {
-        return false;
-    }
-    // ASCII stops, then the CJK full-width ones and the ellipsis.
-    !excerpt.contains(['.', '!', '?', '。', '！', '？', '…'])
 }
 
 /// The excerpt's parser-derived view of `markdown`: which source lines are
@@ -820,7 +728,7 @@ fn splice(text: &str, from: usize, to: usize, with: &str) -> String {
 /// that reaches this function is prose (`[^0-9]`, a kaomoji, an undefined
 /// label) and survives, exactly as the page renders it.
 pub fn strip_markdown_inline(text: &str) -> String {
-    let mut result = text.to_string();
+    let mut result = hold_escapes(text);
 
     // Strip HTML tags: <tag...> -> "". The span must look like a tag END TO
     // END, not merely start like one — see `tag_span_end`. Checking only the
@@ -879,7 +787,53 @@ pub fn strip_markdown_inline(text: &str) -> String {
         result = result.replace("  ", " ");
     }
 
-    result.trim().to_string()
+    release_escapes(result.trim())
+}
+
+/// A backslash-escaped character (`\_`, `\*`) is literal text, so the
+/// strippers above must not read it as syntax: outside a code span or `$`
+/// math, where a backslash is kept as written, each one is held as a
+/// private-use stand-in until [`release_escapes`] puts the character back
+/// without its backslash.
+fn hold_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut verbatim: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' | '$' if verbatim.is_none_or(|open| open == c) => verbatim = verbatim.xor(Some(c)),
+            '\\' if verbatim.is_none() && chars.peek().is_some_and(char::is_ascii_punctuation) => {
+                out.extend(chars.next().and_then(|n| char::from_u32(HELD_ESCAPE + n as u32)));
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
+const HELD_ESCAPE: u32 = 0xE000;
+
+fn held(c: char) -> Option<char> {
+    (c as u32).checked_sub(HELD_ESCAPE).and_then(char::from_u32).filter(char::is_ascii_punctuation)
+}
+
+fn release_escapes(text: &str) -> String {
+    text.chars().map(|c| held(c).unwrap_or(c)).collect()
+}
+
+/// [`release_escapes`] into HTML: a held `<`, `>`, `&` or quote comes out as
+/// its entity.
+fn release_escapes_html(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    for c in html.chars() {
+        match held(c) {
+            Some(h) => out.push_str(&crate::media::html_escape(h.encode_utf8(&mut [0; 4]))),
+            None => out.push(c),
+        }
+    }
+    out
 }
 
 /// Whether `b` is a byte CommonMark's intraword-underscore rule would treat
@@ -1166,7 +1120,7 @@ pub fn render_description_html_in_link(text: &str) -> String {
 }
 
 fn render_description(text: &str, keep_links: bool) -> String {
-    let escaped = crate::media::html_escape(text);
+    let escaped = crate::media::html_escape(&hold_escapes(text));
     let mut result = resolve_wikilinks(&escaped);
     // `href` is emitted as-is, with no scheme allowlist/blocklist — the same
     // choice the body's own link renderer makes (moss-core's
@@ -1192,7 +1146,7 @@ fn render_description(text: &str, keep_links: bool) -> String {
     while result.contains("  ") {
         result = result.replace("  ", " ");
     }
-    result.trim().to_string()
+    release_escapes_html(result.trim())
 }
 
 /// Extract preview text from article content.
@@ -1346,8 +1300,29 @@ pub fn resolve_page_description(
     frontmatter_desc
         .map(|s| s.trim().to_string())
         .filter(|d| !d.is_empty())
-        .or_else(|| Some(extract_description_markdown(content, math)))
-        .filter(|d| !d.is_empty())
+        .or_else(|| opening(content, math))
+}
+
+/// The body's opening as a card shows it, markdown kept; `None` when the body
+/// has no prose to open with.
+pub fn opening(content: &str, math: bool) -> Option<String> {
+    // A block reference's anchor (`^id`, or the `<span id>` it resolves to)
+    // marks a place in its own page and is no text of a card's.
+    let (content, _) = crate::resolve::block_refs::transform_block_refs(content);
+    Some(without_block_anchors(&extract_description_markdown(&content, math))).filter(|d| !d.is_empty())
+}
+
+fn without_block_anchors(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<span id=\"") {
+        let tail = rest.get(start..).unwrap_or("");
+        let Some(end) = tail.find("\"></span>").map(|i| i + "\"></span>".len()) else { break };
+        out.push_str(rest.get(..start).unwrap_or("").trim_end());
+        rest = tail.get(end..).unwrap_or("");
+    }
+    out.push_str(rest);
+    out.trim().to_string()
 }
 
 /// Inputs to the share-card description fallback chain.
@@ -1432,3 +1407,6 @@ pub fn description_from_content(content: Option<&str>, math: bool) -> Option<Str
 #[cfg(test)]
 #[path = "excerpt_tests.rs"]
 mod tests;
+
+mod lead;
+use lead::{classify, starts_a_list, Lead};

@@ -66,3 +66,9 @@ fn a_caption_is_escaped() {
     let html = wrap_embed_with_caption("<x/>", &Placement::default(), r#"A & <b> "quote""#);
     assert!(html.contains("A &amp; &lt;b&gt; &quot;quote&quot;"), "got: {html}");
 }
+
+#[test]
+fn an_embed_style_carries_width_and_height_in_one_attribute() {
+    let p = placement(None, None, Some("40%"));
+    assert_eq!(embed_style_attr(&p, Some("100vh")), r#" style="width:40%;--moss-embed-height:100vh""#);
+}

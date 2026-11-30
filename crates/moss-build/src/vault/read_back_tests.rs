@@ -27,7 +27,7 @@ fn client(server: &ServerGuard) -> MossSetaClient {
 
 async fn pull_parts(seta: &MossSetaClient, root: &Path, parts: &[Part]) -> Vec<usize> {
     let commerce = Some(seta.clone());
-    let sources = Sources { seta, commerce, site_id: "s1" };
+    let sources = Sources { seta, commerce, site_id: "s1", newest: None };
     pull(&sources, root, parts).await.into_iter().map(|(p, r)| r.unwrap_or_else(|e| panic!("{}: {e}", p.name()))).collect()
 }
 
@@ -157,7 +157,7 @@ async fn a_404_that_is_not_an_unknown_site_is_an_error() {
     let mut server = Server::new_async().await;
     server.mock("GET", "/sites/s1/bookings").match_query(Matcher::Any).with_status(404).with_body("Not Found").create_async().await;
     let (dir, seta) = (TempDir::new().unwrap(), client(&server));
-    let sources = Sources { seta: &seta, commerce: Some(seta.clone()), site_id: "s1" };
+    let sources = Sources { seta: &seta, commerce: Some(seta.clone()), site_id: "s1", newest: None };
     assert!(pull(&sources, dir.path(), &[Part::Bookings]).await[0].1.is_err());
 }
 
@@ -290,4 +290,91 @@ fn every_part_has_its_name() {
         assert_eq!(Part::parse(part.name()), Some(part));
     }
     assert_eq!(Part::parse("subscribers"), None);
+}
+
+#[test]
+fn commerce_is_asked_only_for_a_folder_that_offers_bookings() {
+    let identity = crate::identity::Identity::generate().unwrap();
+    let seta = MossSetaClient::with_identity_and_url(&identity, "http://127.0.0.1:9");
+    let env = crate::config::environment::HostingEnvironment::Production;
+    let dir = TempDir::new().unwrap();
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    let config = dir.path().join(".moss/config.toml");
+
+    fs::write(&config, "[channels.email]\n").unwrap();
+    assert!(Sources::new(&seta, &env, "s1", dir.path()).commerce.is_none());
+
+    fs::write(&config, "[services.booking]\ntimezone = \"UTC\"\n").unwrap();
+    assert!(Sources::new(&seta, &env, "s1", dir.path()).commerce.is_some());
+}
+
+/// A seta answering `path` with an empty page, expecting exactly `times` requests.
+async fn asked(server: &mut ServerGuard, path: &str, times: usize, body: &str) -> mockito::Mock {
+    server.mock("GET", Matcher::Regex(format!("^{path}"))).with_header("content-type", "application/json")
+        .with_body(body).expect(times).create_async().await
+}
+
+const EMPTY: &str = r#"{"records":[],"cursor":0,"more":false}"#;
+
+async fn pull_after_commit(seta: &MossSetaClient, root: &Path, parts: &[Part], newest: Option<Value>) {
+    let newest = newest.map(|n| serde_json::from_value(n).unwrap());
+    let sources = Sources { seta, commerce: None, site_id: "s1", newest };
+    for (part, pulled) in pull(&sources, root, parts).await {
+        pulled.unwrap_or_else(|e| panic!("{}: {e}", part.name()));
+    }
+}
+
+fn hold(root: &Path, stream: &Stream, records: &[Value]) {
+    append_lines(&root.join(stream.file), records).unwrap();
+}
+
+#[tokio::test]
+async fn a_stream_the_commit_names_at_its_tail_is_not_asked() {
+    let mut server = Server::new_async().await;
+    let none = asked(&mut server, "/api/sites/s1/subscriber-events", 0, EMPTY).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+    hold(dir.path(), &SUBSCRIBER, &[json!({"seq": 3, "fact": {"type": "subscribed"}})]);
+
+    pull_after_commit(&seta, dir.path(), &[Part::Newsletter], Some(json!({"newsletter": 3}))).await;
+
+    none.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_stream_whose_head_is_past_its_tail_or_unnamed_is_paged_as_before() {
+    let mut server = Server::new_async().await;
+    let once_each = asked(&mut server, "/api/sites/s1/subscriber-events", 2, EMPTY).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+    hold(dir.path(), &SUBSCRIBER, &[json!({"seq": 3, "fact": {"type": "subscribed"}})]);
+
+    pull_after_commit(&seta, dir.path(), &[Part::Newsletter], Some(json!({"newsletter": 4}))).await;
+    pull_after_commit(&seta, dir.path(), &[Part::Newsletter], Some(json!({"forms": 0}))).await;
+
+    once_each.assert_async().await;
+}
+
+#[tokio::test]
+async fn request_entries_that_moved_alone_cost_one_request() {
+    let mut server = Server::new_async().await;
+    let subscribers = asked(&mut server, "/api/sites/s1/subscriber-events", 0, EMPTY).await;
+    let entries = asked(&mut server, "/api/sites/s1/form-entries", 1, EMPTY).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+    hold(dir.path(), &SUBSCRIBER, &[json!({"seq": 3, "fact": {"type": "subscribed"}})]);
+
+    pull_after_commit(&seta, dir.path(), &[Part::Forms], Some(json!({"newsletter": 3, "forms": 1}))).await;
+
+    subscribers.assert_async().await;
+    entries.assert_async().await;
+}
+
+#[tokio::test]
+async fn an_unanswered_pending_comment_at_the_head_is_still_asked_once() {
+    let mut server = Server::new_async().await;
+    let comments = asked(&mut server, "/api/sites/s1/comment-records", 1, r#"{"records":[],"cursor":5,"more":false,"answers":[]}"#).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+    hold(dir.path(), &COMMENTS, &[json!({"id": 5, "pending": true})]);
+
+    pull_after_commit(&seta, dir.path(), &[Part::Comments], Some(json!({"comments": 5}))).await;
+
+    comments.assert_async().await;
 }

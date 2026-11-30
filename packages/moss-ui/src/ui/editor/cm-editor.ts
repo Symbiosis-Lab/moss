@@ -13,7 +13,7 @@ import { StreamLanguage } from '@codemirror/language';
 import { isolateHistory, historyField } from '@codemirror/commands';
 import type { EditorReferenceResolution } from '@symbiosis-lab/moss-ui';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
-import { t } from "../i18n/index";
+import { getLocale, t } from "../i18n/index";
 import { UNDO_KEY, REDO_KEY } from "../utils/kbd-label";
 import { installBackgroundClickCaret } from './cm-background-click';
 import { shortcodeDivergenceCheck } from './cm-shortcode-scanner';
@@ -21,6 +21,9 @@ import {
   shortcodeBlockExtension,
   mossHighlightExtension,
   linkClickableExtension,
+  styleAid,
+  openStyleAid,
+  type StyleAidOptions,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
@@ -52,6 +55,7 @@ import { roomBelowLastLine } from './cm-scroll-sync';
 import { dropExtension, type DestinationFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
+import { tokenReach, type TokenReach } from './cm/token-reach';
 import { engine } from '../engine';
 
 export { MARKDOWN_EXTENSIONS } from './cm';
@@ -83,9 +87,10 @@ export function resolveCachedImage(
   };
 }
 
-function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath?: string): Extension {
+/** `reach` goes with CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
+function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, reach: TokenReach): Extension {
   switch (fileType) {
-    case 'html': return html();
+    case 'html': return [html(), styleEditing()];
     case 'javascript': {
       const ext = filePath?.split('.').pop()?.toLowerCase();
       return javascript({
@@ -93,11 +98,33 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
         jsx: ext === 'jsx' || ext === 'tsx',
       });
     }
-    case 'css': return css();
+    case 'css': return [css(), styleEditing(reach.onScrub), reach.extension];
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
     case 'plain': return [];
   }
+}
+
+/** The style aid in theme CSS and templates' `<style>`: colour swatches and the picker, and the widget under a token's line; each pick is one undo step. */
+function styleEditing(onScrub?: StyleAidOptions['onScrub']): Extension {
+  return [
+    styleAid({
+      writeAnnotations: () => [isolateHistory.of('full')],
+      onScrub,
+      strings: {
+        pick: () => t('editor.colour_pick'),
+        token: (name, value) => t('editor.colour_token', { name, value }),
+        tokenFirstOf: (name, value, count) => t('editor.colour_token_first', { name, value, count }),
+        ratio: (value) => value.toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+        contrast: (ratio) => t('editor.colour_contrast', { ratio }),
+        faces: (name) => t('editor.style_faces', { name }),
+        steps: (name) => t('editor.style_steps', { name }),
+        value: (name) => t('editor.style_value', { name }),
+      },
+    }),
+    // ⌘K acts on what is at the caret, as it opens a link's card in a page: the picker at a colour, else the token's widget.
+    keymap.of([{ key: 'Mod-k', run: openStyleAid }]),
+  ];
 }
 
 // Marks a transaction as originating from outside the user — a file-changed
@@ -186,6 +213,8 @@ export interface CmEditorOptions {
    * here from cm-comment. See cm-insert-bar.ts.
    */
   insertBar?: Omit<InsertBarHooks, 'onComment'>;
+  /** The host draws its bottom band (undo, redo, the insert bar) over the editor's foot, whatever the file. */
+  bottomBand?: boolean;
   /**
    * Called from `destroy()` BEFORE the underlying `EditorView.destroy()`
    * nukes the scrollDOM. Use this to hand off any DOM children that have
@@ -287,7 +316,7 @@ export class CmEditor {
       // which REPLACES dropCursor() for tree→editor drags.
       ...(isMarkdown ? [] : [dropCursor()]),
       search({ top: false }),
-      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile), mossHighlightExtension()]),
+      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, tokenReach(() => options.getFromFile?.() ?? '', uiHost.bus)), mossHighlightExtension()]),
       // Single-click reveal wash from the preview (any file type — a css/js
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
@@ -325,10 +354,10 @@ export class CmEditor {
       // default (no margin).
       EditorView.scrollMargins.of(view => {
         const top = view.contentDOM.offsetTop;
-        // Keep the caret clear of the fixed bottom insert bar (36px pill +
-        // 16px inset) so typing near the viewport bottom never puts fresh
-        // text under it.
-        const bottom = hasInsertBar ? 64 : 0;
+        // Keep the caret clear of the fixed bottom band (36px pill + 16px
+        // inset) so typing near the viewport bottom never puts fresh text
+        // under it.
+        const bottom = hasInsertBar || options.bottomBand ? 64 : 0;
         if (top <= 0 && bottom <= 0) return null;
         return { top: Math.max(0, top), bottom };
       }),
@@ -504,8 +533,8 @@ export class CmEditor {
           pictureActExtension({
             host: uiHost.bus,
             replace: (view, picture) => replaceAsset(view, picture, pickOpts),
-            reveal: (reference) => {
-              const file = followFilePath(refResolver.resolvedCache.get(reference, true));
+            reveal: async (reference) => {
+              const file = followFilePath(await refResolver.resolve(reference, true));
               if (file) options.revealFile?.(file);
             },
           }),

@@ -118,11 +118,11 @@ async fn a_self_heal_cap_stops_healing_the_rest_of_the_deploy() {
     assert!(err.contains("drifted from the sealed manifest") && err.contains(&format!("cap {cap}")), "{err}");
 }
 
-/// Sizes cover regular-file entries only, at their exact length; a symlink
-/// entry and a file missing on disk get no key.
+/// Every entry is sized, a file by its bytes and a symlink by its target
+/// string; a file missing on disk gets no key.
 #[cfg(unix)]
 #[tokio::test]
-async fn regular_file_sizes_cover_regular_files_only() {
+async fn entry_sizes_size_files_by_bytes_and_links_by_target() {
     use crate::types::content::{file_entry, symlink_entry};
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("docs")).unwrap();
@@ -136,6 +136,7 @@ async fn regular_file_sizes_cover_regular_files_only() {
         ("gone.html".to_string(), file_entry("h3")),
     ]
     .into();
-    let sizes = regular_file_sizes(dir.path(), &manifest).await.unwrap();
-    assert_eq!(sizes, [("docs/a.html".to_string(), 5u64), ("old.html".to_string(), 3)].into());
+    let sizes = entry_sizes(dir.path(), &manifest).await.unwrap();
+    assert_eq!(sizes, [("docs/a.html".to_string(), 5u64), ("old.html".to_string(), 3), ("latest".to_string(), 11)].into());
 }
+

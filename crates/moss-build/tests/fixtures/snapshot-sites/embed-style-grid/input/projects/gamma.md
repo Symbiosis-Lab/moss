@@ -1,6 +1,7 @@
 ---
 title: Gamma
 uid: "grid0005"
-description: The gamma project
+lang: fr
+description: Le projet gamma
 ---
-Gamma body.
+Le corps du projet gamma.

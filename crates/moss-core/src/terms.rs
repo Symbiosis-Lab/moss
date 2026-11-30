@@ -103,6 +103,8 @@ pub mod places;
 pub mod index;
 /// A page's terms as lines of links.
 pub mod lines;
+/// What a term puts on a listing card.
+pub mod cards;
 
 /// The frontmatter key a page claims this field's term page with. `<field>_page`,
 /// except `tags` (`tag_page`) and `location` (`place_page`). Anything that writes

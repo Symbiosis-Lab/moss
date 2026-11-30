@@ -2,18 +2,15 @@
 //! selection, card reader and renderers over the texts the host sent. A
 //! listed page's body is parsed only when its card asks for a picture.
 //!
-//! Not drawn yet, since moss-core has no pass for them: a term's card,
-//! places, credits and the section accent, a cover's colour band, the
-//! listing-style wrapper, a row's language mark, the `more` link and
-//! `style: stream`. The preview has no clock, so
-//! every event reads as not yet ended.
+//! Not drawn yet: a cover's colour band and `style: stream`. A listing a
+//! plugin draws is the host's to add, since the preview runs no plugins.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::card::{CardHost, SectionAccent, TermCardFacts};
 use super::card_pictures::{card_pictures_after_cover, PagePictures};
-use super::site_page::{PageFacts, SitePages};
+use super::site_page::{PageFacts, SitePage, SitePages};
 use super::SiteInputs;
 use crate::content_graph::ContentGraph;
 use crate::render::cards::listing;
@@ -24,9 +21,12 @@ struct PreviewCards<'a> {
     site: &'a SiteInputs,
     graph: ContentGraph,
     typesetting: Option<&'a str>,
+    pages: &'a [PageFacts],
     terms: &'a crate::terms::index::TermIndex,
     /// Each listed page's pictures and listing cover, once read.
     pictures: RefCell<HashMap<String, (PagePictures, Option<String>)>>,
+    /// Each term's card by the address of the page that draws it, once worked out.
+    term_cards: RefCell<Option<HashMap<String, TermCardFacts>>>,
 }
 
 impl PreviewCards<'_> {
@@ -34,8 +34,13 @@ impl PreviewCards<'_> {
         page.source_path.as_deref().and_then(|p| self.texts.get(p)).map(String::as_str)
     }
 
-    fn body(&self, page: &PageFacts) -> &str {
-        self.text(page).map_or("", crate::frontmatter::body)
+    /// The page's own picture, or none after `cover: false`.
+    fn listing_cover(&self, page: &PageFacts) -> Option<String> {
+        page.card.cover.clone().or_else(|| self.body_cover(page))
+    }
+
+    fn cover_opted_out(&self, page: &PageFacts) -> bool {
+        self.text(page).is_some_and(|t| crate::frontmatter_typed::cover_opted_out(crate::frontmatter::read_page(t).0.cover.as_deref()))
     }
 
     /// `read` over the page's pictures and its body cover.
@@ -61,14 +66,21 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
         crate::resolve::fuzzy_path::percent_encode_path_segments(path.trim_start_matches('/'))
     }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
-    fn now(&self) -> &str { "" }
-    fn term_card(&self, _: &PageFacts) -> Option<TermCardFacts> { None }
+    fn now(&self) -> &str { &self.site.now }
+    fn term_card(&self, page: &PageFacts) -> Option<TermCardFacts> {
+        let mut cards = self.term_cards.borrow_mut();
+        let cards = cards.get_or_insert_with(|| {
+            let found = crate::terms::cards::term_cards(self.pages, self.terms, |p| self.listing_cover(p), |p| self.cover_opted_out(p));
+            found.into_iter().map(|(i, card)| (self.pages[i].url_path.clone(), card)).collect()
+        });
+        cards.get(&page.url_path).cloned()
+    }
     fn body_cover(&self, page: &PageFacts) -> Option<String> {
         self.with_pictures(page, |_, cover| cover.map(str::to_string)).flatten()
     }
     fn place_names(&self, page: &PageFacts) -> Option<String> { crate::terms::lines::place_names(page, self.terms) }
-    fn credits(&self, _: &PageFacts) -> Option<String> { None }
-    fn section(&self, _: &PageFacts) -> Option<SectionAccent> { None }
+    fn credits(&self, page: &PageFacts) -> Option<String> { crate::terms::cards::card_credits(page, self.terms.kinds()) }
+    fn section(&self, page: &PageFacts) -> Option<SectionAccent> { page.section.clone() }
     fn pictures_after_cover(&self, page: &PageFacts, n: usize) -> Vec<String> {
         let own = page.card.cover.clone();
         self.with_pictures(page, |pictures, body_cover| {
@@ -83,15 +95,13 @@ impl SitePages {
     /// page's source by path; `None` when it ends in none.
     pub fn own_listing(&self, path: &str, texts: &HashMap<String, String>, site: &SiteInputs, typesetting: Option<&str>) -> Option<String> {
         let host = &self.pages[self.paths.iter().position(|p| p == path)?];
-        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, terms: &self.terms, pictures: RefCell::default() };
-        // The preview parses with math on (`super::parse_config`), so its excerpts read `$…$` the same way.
-        let math = true;
+        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, terms: &self.terms, pictures: RefCell::default(), term_cards: RefCell::default() };
         let ordered = super::listing::host_listing(
             host,
             &self.pages,
             self.listing_site(),
             cards.now(),
-            |p: &PageFacts| listing::excerpt_and_rich(p.card.cover.is_some(), p.card.text.as_deref(), cards.body(p), math).1,
+            |p: &PageFacts| listing::is_rich(p.card.cover.is_some(), p.card.text.as_deref()),
             |p| p.card.cover.is_some() || cards.body_cover(p).is_some(),
         )?;
         let style = ordered.style.value.as_str();
@@ -100,9 +110,10 @@ impl SitePages {
             .limited
             .iter()
             .map(|page| {
-                let mut props = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize), cards.body(page), math);
+                let mut props = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize));
                 props.marquee = fm.children_motion.is_some();
                 props.count_setting = props.count_setting.take().or_else(|| fm.children_count.clone());
+                props.lang = super::card::RowLang::of(*page, host.content_lang(), host.lang);
                 props
             })
             .collect();
@@ -117,6 +128,14 @@ impl SitePages {
             placement: &Default::default(),
             lazy_cards: false,
         };
-        Some(listing::rows_html(&items, &ask, &(), host.lang, typesetting))
+        let rows = listing::rows_html(&items, &ask, &(), host.lang, typesetting);
+        // A folder home's own listing draws only a `children_more:` link: the default one would lead back here.
+        let more = fm.children_more.as_deref().filter(|m| ordered.truncated && !m.is_empty() && *m != "none")
+            .and_then(|m| super::listing::more_target(m, path, &self.pages))
+            .map(|target| super::listing::more_link_html(target, |url| cards.resolve_url(url)));
+        Some(match more {
+            Some(more) => format!("{rows}\n{more}"),
+            None => rows,
+        })
     }
 }

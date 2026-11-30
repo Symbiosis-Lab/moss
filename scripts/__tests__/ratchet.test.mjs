@@ -989,6 +989,67 @@ const withOversized = (value, oversized) => ({
   prod_lines_per_file: { letter: 'a', disposition: 'permanent', armed: true, value, oversized },
 });
 
+describe('the pre-push hook audits the commits a push adds', () => {
+  const ZERO = '0'.repeat(40);
+  const HOOKS = path.join(path.dirname(SCRIPT), '..', '.githooks');
+
+  // A raise committed after origin/develop, as a rebase or cherry-pick writes
+  // it: commit-msg never ran on it.
+  function raisedAfterOrigin(message) {
+    const t = gitTree({ [A]: 900 }, perPath({ [A]: 850 }));
+    fs.mkdirSync(path.join(t.root, '.githooks'));
+    for (const hook of ['commit-msg', 'pre-push']) fs.copyFileSync(path.join(HOOKS, hook), path.join(t.root, '.githooks', hook));
+    t.git('add', '.githooks');
+    t.git('commit', '-q', '-m', 'enforce acceptance trailers');
+    t.git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    t.writeBaseline(perPath({ [A]: 900 }));
+    t.stageBaseline();
+    t.git('commit', '-q', '-m', message);
+    return t;
+  }
+
+  // The real hook without cargo on PATH, so it stops before the
+  // checks that need cargo.
+  function prePush(t, remoteSha) {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ratchet-bin-'));
+    for (const tool of ['node', 'git', 'cat']) fs.symlinkSync(execFileSync('which', [tool], { encoding: 'utf8' }).trim(), path.join(bin, tool));
+    const head = t.git('rev-parse', 'HEAD').trim();
+    try {
+      return spawnSync('/bin/sh', ['.githooks/pre-push', 'origin', 'url'], {
+        cwd: t.root,
+        encoding: 'utf8',
+        env: { PATH: bin, HOME: t.root },
+        input: `refs/heads/develop ${head} refs/heads/develop ${remoteSha}\n`,
+      });
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  }
+
+  it('refuses a pushed raise whose commit lost its trailer', () => {
+    within(raisedAfterOrigin('bump A'), (t) => {
+      const r = prePush(t, t.git('rev-parse', 'origin/develop').trim());
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /prod_lines_per_file crates\/c\/src\/a\.rs/);
+    });
+  });
+
+  it('audits a new branch against what the remotes already have', () => {
+    within(raisedAfterOrigin('bump A'), (t) => {
+      const r = prePush(t, ZERO);
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /prod_lines_per_file crates\/c\/src\/a\.rs/);
+    });
+  });
+
+  it('lets a raise with its trailer through', () => {
+    within(raisedAfterOrigin(`bump A\n\nRatchet-Accept: ${ROW} ${A} — the parser gained its table-driven fallback`), (t) => {
+      const r = prePush(t, t.git('rev-parse', 'origin/develop').trim());
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    });
+  });
+});
+
 describe('prod_lines_per_file.oversized{} (the 1000-line tier)', () => {
   it('check is red for a file over 1000 code lines with no oversized{} entry', () => {
     within(tree({ [A]: 1001 }, fullBaseline({ [A]: 1100 })), (t) => {

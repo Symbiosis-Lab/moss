@@ -415,6 +415,26 @@ fn dispatch_video_extension_routes_to_synth() {
 }
 
 #[test]
+fn a_pdf_reads_title_and_size_like_a_frame() {
+    let graph = build_graph(&["report.pdf"]);
+    let emit = dispatch_wikilink_embed(
+        "report.pdf",
+        Some("Annual report|100%x100vh"),
+        true,
+        &graph,
+        "index.md",
+        &empty_snapshot(),
+    );
+    match emit.output {
+        EmitKind::Html(s) => {
+            assert!(s.contains(r#"aria-label="Annual report""#), "got: {}", s);
+            assert!(s.contains(r#"style="--moss-embed-height:100vh""#), "got: {}", s);
+        }
+        other => panic!("expected Html, got: {:?}", other),
+    }
+}
+
+#[test]
 fn dispatch_pdf_extension_routes_to_synth() {
     // See `dispatch_video_extension_routes_to_synth` for the routing
     // rationale. The pdf synthesizer emits an `<object type="application/pdf">`.
@@ -523,6 +543,20 @@ fn dispatch_model_extension_routes_to_synth() {
 }
 
 #[test]
+fn dispatch_local_iframe_window_height_is_a_style_property_not_an_attribute() {
+    // An HTML `height` attribute reads only pixels: `height="100vh"` is 100px.
+    let graph = build_graph(&["widget.html"]);
+    let emit = dispatch_wikilink_embed("widget.html", Some("Tides|100%x100vh"), true, &graph, "index.md", &empty_snapshot());
+    match emit.output {
+        EmitKind::Html(s) => {
+            assert!(s.contains(r#" style="--moss-embed-height:100vh""#), "got: {}", s);
+            assert!(!s.contains(" height="), "got: {}", s);
+        }
+        other => panic!("expected Html, got: {:?}", other),
+    }
+}
+
+#[test]
 fn dispatch_local_iframe_title_and_size_split() {
     // `![[widget.html|Sign-up form|420x620]]` shares the alias rule with the
     // URL form: the size part sets width/height and the rest is the title.
@@ -539,7 +573,7 @@ fn dispatch_local_iframe_title_and_size_split() {
         EmitKind::Html(s) => {
             assert!(s.contains(r#"title="Sign-up form""#), "got: {}", s);
             assert!(s.contains(r#"width="420px""#), "got: {}", s);
-            assert!(s.contains(r#"height="620px""#), "got: {}", s);
+            assert!(s.contains(r#"--moss-embed-height:620px"#), "got: {}", s);
         }
         other => panic!("expected Html, got: {:?}", other),
     }

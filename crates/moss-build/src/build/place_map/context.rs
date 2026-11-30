@@ -562,7 +562,48 @@ impl PlaceMapRenderContext {
                 names.extend(doc.location.iter().filter(|name| self.lies_under(name, key)).cloned());
             }
         }
-        self.maps.resolve_aggregate(&self.namespace, &self.gazetteer, label, &names)
+        let mut target = self.maps.resolve_aggregate(&self.namespace, &self.gazetteer, label, &names);
+        let located: Vec<ProjectedPoint> = target.marker_places().filter_map(ResolvedPlace::point).collect();
+        if let Some(frame) = self.region_frame(label, &located) {
+            target.frame = Some(frame);
+        }
+        target
+    }
+
+    /// A region row has no point, so its page frames its outline when moss
+    /// has one; otherwise the frame stays the fit of its places. An outline
+    /// matched by name alone counts only when the region's places lie in it,
+    /// since another country may have a region of that name.
+    fn region_frame(&self, name: &str, located: &[ProjectedPoint]) -> Option<Frame> {
+        let (display, record) = self.gazetteer.find(name)?;
+        if record.precision != Precision::Region {
+            return None;
+        }
+        let mut country = None;
+        let mut parent = record.parent.as_deref();
+        let mut seen = HashSet::from([display.as_str()]);
+        while let Some(name) = parent.filter(|name| seen.insert(name)) {
+            let Some((up, up_record)) = self.gazetteer.find(name) else { break };
+            if up_record.precision == Precision::Country {
+                country = Some(up.as_str());
+                break;
+            }
+            parent = up_record.parent.as_deref();
+        }
+        let (outline, by_parent) = super::country_map::matching::region_outline(display, country)?;
+        let points: Vec<ProjectedPoint> = outline.iter().flatten().filter_map(|&(lon, lat)| ProjectedPoint::new(lon, lat)).collect();
+        // An outline is the region's real extent: no privacy floor to widen it.
+        if !by_parent {
+            if located.is_empty() {
+                crate::build::cli_output::log_note!("{display}'s map has no frame of its own: moss knows a region of that name, but none of its places has coordinates to confirm it");
+                return None;
+            }
+            if !located.iter().all(|p| super::geometry::point_in_any_ring(outline, (p.longitude, p.latitude))) {
+                crate::build::cli_output::log_note!("{display}'s map is framed on its places: moss knows a region of that name, but its places lie outside it");
+                return None;
+            }
+        }
+        Frame::from_points(&points, std::iter::empty())
     }
 
     /// Whether a place is `key`, or under it through `self.parents` — the
@@ -1139,6 +1180,49 @@ mod tests {
             location: vec![name.to_string()],
             ..Default::default()
         }
+    }
+
+    fn in_sachsen(mut doc: crate::build::types::ParsedDocument) -> crate::build::types::ParsedDocument {
+        doc.also_in = Some(vec!["orte/sachsen".to_string()]);
+        doc
+    }
+
+    #[test]
+    fn a_region_page_frames_the_region_not_its_one_town() {
+        let table: toml::value::Table = toml::from_str(
+            "[\"Deutschland\"]\nprecision = \"country\"\n\n[\"Sachsen\"]\nprecision = \"region\"\nparent = \"Deutschland\"\n\n[\"Leipzig\"]\nlat = 51.34\nlng = 12.37\nprecision = \"city\"\nparent = \"Sachsen\"\n",
+        ).unwrap();
+        let parents = BTreeMap::from([("orte/leipzig".to_string(), "Sachsen".to_string()), ("orte/sachsen".to_string(), "Deutschland".to_string())]);
+        let maps = PlaceMapContext::new(super::super::embedded().unwrap());
+        let context = PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents);
+        let target = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Leipzig"))].iter());
+        let frame = target.frame.expect("a frame");
+        let goerlitz = ProjectedPoint::new(14.99, 51.15).unwrap();
+        assert!(frame.contains(goerlitz) && frame.center_longitude > 13.0, "{frame:?}");
+    }
+
+    #[test]
+    fn a_region_named_like_one_moss_knows_but_elsewhere_frames_its_places() {
+        let table: toml::value::Table = toml::from_str(
+            "[\"Sachsen\"]\nprecision = \"region\"\n\n[\"Lyon\"]\nlat = 45.76\nlng = 4.84\nprecision = \"city\"\nparent = \"Sachsen\"\n",
+        ).unwrap();
+        let parents = BTreeMap::from([("orte/lyon".to_string(), "Sachsen".to_string())]);
+        let maps = PlaceMapContext::new(super::super::embedded().unwrap());
+        let context = PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents);
+        let frame = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Lyon"))].iter()).frame.expect("a frame");
+        assert!(frame.contains(ProjectedPoint::new(4.84, 45.76).unwrap()) && frame.center_longitude < 10.0, "{frame:?}");
+    }
+
+    #[test]
+    fn a_name_only_outline_needs_its_places_inside_the_outline_not_its_frame() {
+        let table: toml::value::Table = toml::from_str(
+            "[\"Sachsen\"]\nprecision = \"region\"\n\n[\"Usti\"]\nlat = 50.66\nlng = 14.03\nprecision = \"city\"\nparent = \"Sachsen\"\n",
+        ).unwrap();
+        let parents = BTreeMap::from([("orte/usti".to_string(), "Sachsen".to_string())]);
+        let maps = PlaceMapContext::new(super::super::embedded().unwrap());
+        let context = PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents);
+        let frame = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Usti"))].iter()).frame.expect("a frame");
+        assert!((frame.center_longitude - 14.03).abs() < 0.01, "{frame:?}");
     }
 
     fn ready_root_context() -> PlaceMapRenderContext {

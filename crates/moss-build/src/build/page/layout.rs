@@ -35,6 +35,8 @@ pub struct LayoutConfig {
     /// since 2026-08-30, explicit opt-in). Site-level for the same reason as
     /// `math`: the island is chrome, present on every breadcrumbed page or none.
     pub floating_nav: bool,
+    /// `[site].series_position` — whether series navigation says "2 of 4".
+    pub series_position: bool,
     /// What the site asks of search engines and AI; read here for the robots
     /// meta tag every page carries.
     pub ai: crate::build::feeds::robots::AiSettings,
@@ -96,6 +98,7 @@ impl LayoutConfig {
                 ..SiteAssets::default()
             },
             floating_nav: false,
+            series_position: true,
             ai: Default::default(),
             colophon: true,
             color_scheme: Default::default(),
@@ -196,6 +199,12 @@ impl LayoutConfig {
     /// Set the site-wide floating-nav preference (`[site].floating_nav`, default false)
     pub fn with_floating_nav(mut self, floating_nav: bool) -> Self {
         self.floating_nav = floating_nav;
+        self
+    }
+
+    /// Set whether series navigation shows the page's position (`[site].series_position`, default true)
+    pub fn with_series_position(mut self, series_position: bool) -> Self {
+        self.series_position = series_position;
         self
     }
 
