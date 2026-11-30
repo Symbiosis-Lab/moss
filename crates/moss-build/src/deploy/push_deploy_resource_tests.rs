@@ -151,6 +151,10 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
         "POST" if rest == "deploys" => {
             let manifest = manifest_part(req);
             let files: std::collections::HashMap<String, String> = serde_json::from_value(manifest["files"].clone()).unwrap_or_default();
+            // As the server's manifest check: every entry, a link's too, declares its size.
+            if let Some(entry) = files.values().find(|e| manifest["sizes"][e.as_str()].as_u64().is_none()) {
+                return Reply::Json(400, serde_json::json!({ "error": format!("No byte size for entry {entry}"), "code": "invalid_manifest" }));
+            }
             let deploy = crate::build::assets::paths::compute_manifest_generation_id(&files);
             if seta.already_live {
                 state.live = deploy.clone();
@@ -158,7 +162,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
             if deploy != state.deploy {
                 state.deploy = deploy;
                 state.files = files.len();
-                state.needed = files.iter().map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap_or(0)))).collect();
+                state.needed = files.iter().map(|(p, e)| (p.clone(), (e.clone(), manifest["sizes"][e].as_u64().unwrap()))).collect();
             }
             take_parts(req, &mut state.needed);
             Reply::Json(200, answer_for(state))
@@ -352,7 +356,8 @@ async fn the_manifest_names_each_gated_file_with_its_policy_and_the_gated_bytes_
 
 /// Old route: `deploy::push::tests::the_sync_sends_regular_file_sizes_and_the_upload_counts_them`.
 /// A link is never a file part: it goes by `PUT /files/<path>` as a link,
-/// carrying the deploy id.
+/// carrying the deploy id. Its size is its target string's, which the server
+/// requires for every entry, and the upload bar still reaches its total.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_symlink_goes_by_put_with_its_entry_mode_and_the_deploy_id() {
@@ -361,7 +366,7 @@ async fn a_symlink_goes_by_put_with_its_entry_mode_and_the_deploy_id() {
     let dir = tempfile::tempdir().unwrap();
     let sealed = generation(dir.path(), &[("index.html", b"home")], &[("latest", "index.html")]);
 
-    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+    let (result, events) = publish(dir.path(), &sealed, &seta.url).await;
 
     let seen = seta.requests();
     assert_published(&result, &seen);
@@ -371,7 +376,10 @@ async fn a_symlink_goes_by_put_with_its_entry_mode_and_the_deploy_id() {
     assert!(seen.iter().flat_map(part_entries).all(|e| !e.starts_with("120000:")), "a link went as a part");
     let manifest = seta.opened();
     let home = manifest["files"]["index.html"].as_str().unwrap();
-    assert_eq!(manifest["sizes"], serde_json::json!({ home: 4 }), "sizes name regular files only, by entry");
+    let link = manifest["files"]["latest"].as_str().unwrap();
+    assert_eq!(manifest["sizes"], serde_json::json!({ home: 4, link: "index.html".len() }), "sizes name every entry, by entry");
+    let last = events.iter().rev().find(|e| e.stage == DeployStage::Uploading).expect("an upload sample");
+    assert_eq!((last.bytes_uploaded, last.bytes_total), (Some(4.0), Some(4.0)));
 }
 
 /// A sealed generation of `entries` (path -> the entry the seal recorded), and

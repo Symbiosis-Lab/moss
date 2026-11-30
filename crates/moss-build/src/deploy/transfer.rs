@@ -53,9 +53,9 @@ enum Piece {
 impl Transfer<'_> {
     /// The server's answer to `files`: live, or open with what it needs.
     pub(crate) async fn open(&self, files: &HashMap<String, String>) -> Result<DeployAnswer, SetaError> {
-        let sizes = upload::regular_file_sizes(self.dir, files).await.map_err(SetaError::Io)?;
+        let sizes = upload::entry_sizes(self.dir, files).await.map_err(SetaError::Io)?;
         // Something other than a file where the manifest names one would go
-        // out as 0 bytes. A missing file is the server's to ask for.
+        // out as 0 bytes. A missing one goes unsized, which the server refuses.
         for path in files.keys().filter(|p| parse_entry(&files[*p]).0 == MODE_FILE && !sizes.contains_key(*p)) {
             if tokio::fs::try_exists(self.dir.join(path)).await.unwrap_or(false) {
                 return Err(SetaError::Io(format!("Failed to stat {path}")));
@@ -72,7 +72,8 @@ impl Transfer<'_> {
         let base = tokio::fs::canonicalize(self.dir).await.map_err(|e| format!("Failed to resolve site dir: {e}"))?;
         let throughput = Throughput::new(answer.limits.unwrap_or(DEFAULT_LIMITS).concurrency_hint);
         let heal_cap = upload::self_heal_cap(answer.needed.len());
-        let total: u64 = answer.needed.iter().map(|n| n.size).sum();
+        // A link stores no file bytes, as the server counts them, and its send credits none.
+        let total: u64 = answer.needed.iter().filter(|n| parse_entry(&n.entry).0 == MODE_FILE).map(|n| n.size).sum();
         let state = Arc::new(progress::UploadProgressState::new(total, answer.needed.len() as u32, 0));
         let ticker = Ticker::start(&state, self.sink);
         let (mut uploaded, mut upload_started) = (0, None);
