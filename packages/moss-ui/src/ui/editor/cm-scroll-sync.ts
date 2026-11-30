@@ -262,11 +262,11 @@ type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispa
  * Put the caret at the start of a 1-based line and reveal it: the jump from
  * the preview (double click, the right-click rows, Style rule).
  */
-export function gotoLine(view: RevealView, lineNumber: number): void {
+export function gotoLine(view: RevealView, lineNumber: number, focus = true): void {
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
   view.dispatch({ selection: { anchor: view.state.doc.line(clampedLine).from } });
   revealLine(view, clampedLine);
-  view.focus();
+  if (focus) view.focus();
 }
 
 let selectorSheet: CSSStyleSheet | undefined;

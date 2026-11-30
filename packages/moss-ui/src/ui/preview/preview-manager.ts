@@ -37,8 +37,9 @@ import { info, warn, error } from "../log";
 import { setOverlayUp } from "../shared/ui/toast/overlay-toast-gate";
 import { t } from "../i18n/index";
 import { PreviewZoomController, ZoomBadge } from './preview-zoom';
-import { toRelative } from '../editor/path-domain';
+import { toAbsolute, toRelative } from '../editor/path-domain';
 import { bindPreviewInstruments, type PreviewInstruments } from './preview-instruments';
+import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './preview-point';
 import { count as diagCount } from "../lib/diag";
 import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
 import { engine } from '../engine';
@@ -95,6 +96,7 @@ export class PreviewManager {
   private cloudProviderLabel: string | null = null;
   private configReadyUnlisten: (() => void) | null = null;
   private instruments: PreviewInstruments | null = null;
+  private point: PreviewPoint | null = null;
   /** Preview features are on, so editing instruments may draw on the preview. Off until the host reads the setting. */
   private editsOnPreview = false;
   /** Unlisten for the deploy-progress→hairline wiring; removed in destroy(). */
@@ -404,10 +406,12 @@ export class PreviewManager {
 
     // Initialize navigation manager with iframe reference
     this.navigationManager = new NavigationManager(this.iframe);
-    this.instruments = bindPreviewInstruments(this.navigationManager, this.iframe, () => {
+    const pageFile = () => {
       const file = this.navigationManager.getActivePage()?.sourceFile;
       return file && this.folderPath ? toRelative(file, this.folderPath) : null;
-    }, () => this.editsOnPreview);
+    };
+    this.instruments = bindPreviewInstruments(this.navigationManager, this.iframe, pageFile, () => this.editsOnPreview);
+    this.point = this.iframe && bindPreviewPoint(this.iframe, pageFile, (file) => linesAboveBody(toAbsolute(file, this.folderPath ?? '')));
 
     // The current request owns any covered generation-publication rechecks.
     this.navigationManager.setNavigationResultListener((info) =>
@@ -2044,6 +2048,8 @@ export class PreviewManager {
   destroy(): void {
     this.instruments?.destroy();
     this.instruments = null;
+    this.point?.destroy();
+    this.point = null;
     // Remove the document-level Escape key listener (ref stored to
     // avoid creating a new closure that won't match the original for removal).
     if (this.escapeKeyHandler) {

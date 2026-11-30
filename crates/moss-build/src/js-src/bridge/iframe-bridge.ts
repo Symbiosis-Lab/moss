@@ -25,6 +25,7 @@ import { startSiteAccent } from "./site-accent";
 import type { ThemeSettled } from "./theme-settled";
 import { classifyClickGesture, installViewerGuard, loadsDocument, shouldLeaveClickToPage } from "./click-vocabulary";
 import { installContextMenu } from "./context-menu";
+import { installPoint } from "./point";
 import { installPlainTabReload } from "./plain-tab-reload";
 import { installSelectionSync, resolveSourceTarget } from "./source-target";
 import { installCaptureResponder } from "./capture/responder";
@@ -636,6 +637,8 @@ import { installCaptureResponder } from "./capture/responder";
   document.addEventListener('dblclick', (event: MouseEvent) => postSourceTarget(event, 'dblclick'));
 
   installContextMenu(window);
+
+  installPoint(window);
 
   installSelectionSync(window);
 

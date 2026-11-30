@@ -2356,14 +2356,14 @@ body.moss-action-panel-below-titlebar #moss-titlebar {
   top: 6px;  /* (48px titlebar - 36px pill) / 2 */
   /* Always centred on the preview, the axis the phone frame and most sites'
      content share. Where that leaves less than half the pill between the axis
-     and either end of the title row (the editor; the rail's toggle or the
-     Windows window buttons), the pill narrows from both sides, 8px clear of
-     the end, instead of leaving the axis. Percentages are of .moss-titlebar,
-     the window's width. */
+     and either end of the title row (the editor and any buttons before the
+     pill; the rail's toggle or the Windows window buttons), the pill narrows
+     from both sides, 8px clear of the end, instead of leaving the axis.
+     Percentages are of .moss-titlebar, the window's width. */
   left: var(--moss-safe-center-x);
   width: min(
     var(--moss-surface-width),
-    2 * (var(--moss-safe-center-x) - var(--action-panel-width, 0px) - 8px),
+    2 * (var(--moss-safe-center-x) - var(--action-panel-width, 0px) - var(--moss-title-start-reserve, 0px) - 8px),
     2 * (100% - var(--moss-title-end-reserve) - 8px - var(--moss-safe-center-x))
   );
   transform: translateX(-50%);
@@ -7005,4 +7005,56 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   cursor: grab;
   touch-action: none;
   pointer-events: auto;
+}
+
+/* Pointing at the page (preview-point.ts): a neutral outline and a label on
+   what the pointer is over, and one flash of everything pickable on entering.
+   It lives while pointed at, so it stacks with the hints. */
+.moss-point-layer {
+  position: fixed;
+  z-index: var(--z-popup);
+  overflow: hidden;
+  pointer-events: none;
+}
+.moss-point-outline,
+.moss-point-flash {
+  --outset: var(--moss-space-2xs);
+  position: absolute;
+  /* The element's box, set off its glyphs; the sides stay inside the frame,
+     where a full-width element's own edges are. */
+  left: max(0px, var(--left) - var(--outset));
+  right: max(0px, 100% - var(--left) - var(--width) - var(--outset));
+  top: calc(var(--top) - var(--outset));
+  height: calc(var(--height) + 2 * var(--outset));
+  box-sizing: border-box;
+  border: 1.5px solid var(--moss-color-text-secondary);
+  border-radius: calc(var(--moss-border-radius) / 2);
+}
+.moss-point-flash {
+  border-width: 1px;
+  animation: moss-point-flash 0.7s ease-out forwards;
+}
+@keyframes moss-point-flash {
+  from { opacity: 0.9; }
+  to { opacity: 0; }
+}
+/* The pointing toggle in any title bar, pressed while pointing stays on. */
+.moss-point-button[aria-pressed="true"] {
+  color: var(--moss-color-accent);
+  background: var(--moss-accent-light);
+}
+.moss-point-label {
+  position: absolute;
+  padding: 4px 8px;
+  border-radius: calc(var(--moss-border-radius) / 2);
+  background: var(--moss-color-text);
+  color: var(--moss-color-bg);
+  box-shadow: var(--moss-elevation-1);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .moss-point-flash { animation: none; }
 }

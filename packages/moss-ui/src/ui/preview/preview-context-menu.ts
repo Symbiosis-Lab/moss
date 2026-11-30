@@ -42,6 +42,8 @@ export interface PreviewSourceTarget {
   element?: string;
   /** A menu row's act on a picture reference at the target's line; absent, the row only opens there. */
   act?: PictureActRequest;
+  /** False: put the caret on the line and leave the keyboard where it is, as a pick from the preview does. */
+  focus?: false;
 }
 
 /** The preview bridge's `moss-context-menu` payload. */
@@ -155,7 +157,7 @@ export interface PreviewCtxDeps {
 }
 
 /** Last path segment, or null when there is no path. */
-function fileName(p: string | null | undefined): string | null {
+export function fileName(p: string | null | undefined): string | null {
   return p ? p.slice(p.lastIndexOf('/') + 1) : null;
 }
 
@@ -164,31 +166,42 @@ function pageName(p: string): string {
   return (fileName(p) ?? '').replace(/\.[^.]+$/, '');
 }
 
-function rowLabel(target: PreviewSourceTarget): string {
+/** What a source target is, for the words that name it: a menu row, a pointing label. */
+export type SourceKind = 'nav' | 'title' | 'field' | 'hero' | 'grid' | 'block' | 'heading' | 'paragraph' | 'image' | 'line' | 'page';
+
+export function sourceKind(target: PreviewSourceTarget): SourceKind {
   const el = target.element ?? '';
   switch (target.kind) {
     case 'frontmatter':
-      if (target.field === 'nav') return t('preview.ctx_nav_settings');
-      if (target.field === 'title') return t('preview.ctx_edit_title');
-      return t('preview.ctx_edit_field', { field: target.field ?? '' });
+      return target.field === 'nav' ? 'nav' : target.field === 'title' ? 'title' : 'field';
     case 'body-range':
-      if (el === 'section.moss-hero') return t('preview.ctx_hero_settings');
-      if (el === 'div.moss-grid') return t('preview.ctx_grid_settings');
-      return t('preview.ctx_edit_block');
-    case 'body-line':
-      switch (el.split('.')[0]) {
-        case 'h1': case 'h2': case 'h3': case 'h4': case 'h5': case 'h6':
-          return t('preview.ctx_edit_heading');
-        case 'p': return t('preview.ctx_edit_paragraph');
-        case 'img': case 'figure': case 'picture': return t('preview.ctx_edit_image');
-        default: return t('preview.ctx_edit_line');
-      }
+      return el === 'section.moss-hero' ? 'hero' : el === 'div.moss-grid' ? 'grid' : 'block';
+    case 'body-line': {
+      const tag = el.split('.')[0];
+      if (/^h[1-6]$/.test(tag)) return 'heading';
+      if (tag === 'p') return 'paragraph';
+      return tag === 'img' || tag === 'figure' || tag === 'picture' ? 'image' : 'line';
+    }
     case 'page':
-      if (!target.path) return t('preview.ctx_edit_page');
-      return t('preview.ctx_edit_named_page', { name: pageName(target.path) });
+      return 'page';
     default:
-      return t('preview.ctx_edit_line');
+      return 'line';
   }
+}
+
+type UiKey = Parameters<typeof t>[0];
+
+const EDIT_ROW: Record<Exclude<SourceKind, 'field' | 'page'>, UiKey> = {
+  nav: 'preview.ctx_nav_settings', title: 'preview.ctx_edit_title',
+  hero: 'preview.ctx_hero_settings', grid: 'preview.ctx_grid_settings', block: 'preview.ctx_edit_block',
+  heading: 'preview.ctx_edit_heading', paragraph: 'preview.ctx_edit_paragraph', image: 'preview.ctx_edit_image', line: 'preview.ctx_edit_line',
+};
+
+function rowLabel(target: PreviewSourceTarget): string {
+  const kind = sourceKind(target);
+  if (kind === 'field') return t('preview.ctx_edit_field', { field: target.field ?? '' });
+  if (kind === 'page') return target.path ? t('preview.ctx_edit_named_page', { name: pageName(target.path) }) : t('preview.ctx_edit_page');
+  return t(EDIT_ROW[kind]);
 }
 
 /**
@@ -257,7 +270,7 @@ function pictureEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): { rows: C
   const hero = at.kind === 'body-range' && at.element === 'section.moss-hero';
   if (at.kind !== 'body-line' && !hero) return null;
   const picture = ctx.imageIndex ?? 0;
-  const row = (label: Parameters<typeof t>[0], act: PictureAct): CtxMenuEntry => ({ label: t(label), action: () => deps.openTarget({ ...at, act: { act, picture } }) });
+  const row = (label: UiKey, act: PictureAct): CtxMenuEntry => ({ label: t(label), action: () => deps.openTarget({ ...at, act: { act, picture } }) });
   const crops = ctx.targets.some((x) => CROPPING.has(x.element ?? ''));
   return {
     at,

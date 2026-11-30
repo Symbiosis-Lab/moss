@@ -29,7 +29,7 @@ export type SourceTarget =
 /** A target that names a place in a file. */
 type Located = Exclude<SourceTarget, { kind: 'none' }>;
 
-const ANNOTATED = '[data-source-fm],[data-source-range],[data-source-line],[data-source-file],[data-source-none]';
+export const ANNOTATED = '[data-source-fm],[data-source-range],[data-source-line],[data-source-file],[data-source-none]';
 
 function pathOf(el: Element): { path?: string } {
   const path = el.closest('[data-source-file]')?.getAttribute('data-source-file');
@@ -58,13 +58,13 @@ function describe(node: Element): string {
   return own ? `${tag}.${own}` : tag;
 }
 
-function sameTarget(a: Located, b: Located): boolean {
+export function sameTarget(a: Located, b: Located): boolean {
   const keys = Object.keys(b) as (keyof Located)[];
   return Object.keys(a).length === keys.length && keys.every((k) => a[k] === b[k]);
 }
 
 /** The one target a single annotated node carries, in priority order. */
-function targetOnNode(node: Element): Located | null {
+export function targetOnNode(node: Element): Located | null {
   const fm = node.getAttribute('data-source-fm');
   if (fm !== null) return { kind: 'frontmatter', field: fm, ...pathOf(node) };
   if (node.hasAttribute('data-source-range')) return bodyRange(node);

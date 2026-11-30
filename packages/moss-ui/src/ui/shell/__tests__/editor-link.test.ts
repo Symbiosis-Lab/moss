@@ -197,6 +197,12 @@ describe('EditorLink', () => {
     expect(host.openTarget).toHaveBeenCalledWith(target);
   });
 
+  test('a pick from pointing opens the editor on its line and leaves the keyboard in the preview', () => {
+    const { host } = link({ editorIsOpen: () => false });
+    post({ type: 'moss-point-pick', target: { kind: 'body-line', line: 4, element: 'h2' } });
+    expect(host.openTarget).toHaveBeenCalledWith({ kind: 'body-line', line: 4, element: 'h2', focus: false });
+  });
+
   test('a click in the open file reveals its lines; a closed editor hears nothing', () => {
     let open = false;
     link({ editorIsOpen: () => open });

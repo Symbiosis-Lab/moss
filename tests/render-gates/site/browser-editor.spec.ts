@@ -65,6 +65,16 @@
  * hands that address to the menu the desktop opens, whose page entry copies it
  * without the stamp.
  *
+ * Then pointing at the page, at a phone width and a desktop one: with Alt
+ * held over the preview every pickable element flashes once, the element
+ * under the pointer is outlined above the frame with a label naming it and its
+ * line (a nav link names the page it comes from), an element no source owns
+ * stays unoutlined, a click puts the editor's
+ * caret on the line without following the link under it, and arrow keys walk
+ * to the parent, the first child and the siblings. Without Alt the same click
+ * follows the link, and the toggle in the title bar keeps pointing on and,
+ * at a phone width, clear of the address pill.
+ *
  * Ports: playwright/gate-ports.ts, keys `browser-editor:ui` /
  * `browser-editor:preview`. Config: playwright/browser-editor.config.ts.
  */
@@ -110,6 +120,9 @@ const PICTURES = ['---', 'title: Pictures', '---',
 const PICTURE_MENU = 'a right-click on a picture in the preview';
 
 const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
+// A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
+const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
+const POINT = 'pointing at the page';
 
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
@@ -182,6 +195,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
   }
+  if (testInfo.titlePath.includes(POINT)) writeFileSync(join(site, 'point.md'), POINT_PAGE);
   if (testInfo.title === PICTURE_GATE) {
     mkdirSync(join(site, 'pictures'));
     writeFileSync(join(site, 'pictures', 'door.png'), gradient(800, 600, 40));
@@ -1320,5 +1334,184 @@ test.describe(PICTURE_MENU, () => {
     expect(await menuOn({ shell, preview }, '.moss-card img')).toEqual(['Edit first page', 'Copy link address', ...tail]);
     await row(shell, 'Edit first page');
     await expect(editor.locator('.cm-content')).toContainText('A first note.', { timeout: 15_000 });
+  });
+});
+
+test.describe(POINT, () => {
+  /** The line the editor's selection is on, read from CodeMirror's state: a pick leaves the editor unfocused, so there is no DOM selection to read. */
+  const caretLine = (editor: Frame) => editor.evaluate(() => {
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
+    return view ? view.state.doc.lineAt(view.state.selection.main.head).text : '';
+  });
+  const center = async (preview: Frame, selector: string) => {
+    const box = (await preview.locator(selector).first().boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
+  };
+  /** Move over `selector` in two steps, so the page sees the pointer move. */
+  const moveTo = async (page: Page, preview: Frame, selector: string) => {
+    const at = await center(preview, selector);
+    await page.mouse.move(at.x - 3, at.y - 2);
+    await page.mouse.move(at.x, at.y);
+    return at.box;
+  };
+  // The nav has an About link too, which is another page's field.
+  const BODY_LINK = 'p > a[href*="about"]';
+  /** The classes pointing puts on the page's `<html>`, which must all go when it ends. */
+  const pageMarks = (preview: Frame) => preview.evaluate(() => Array.from(document.documentElement.classList).filter((c) => c.startsWith('moss-point')).join(' '));
+  const OUTSET = 4;
+  const label = (shell: Frame) => shell.locator('.moss-point-label');
+  const outline = (shell: Frame) => shell.locator('.moss-point-outline');
+
+  async function onPoint(page: Page, width: number) {
+    const viewport = { width, height: 900 };
+    const frames = width > 760 ? await openEditorFrames(page, serve, 'Hello garden', viewport) : { ...(await openShell(page, serve, 'Hello garden', viewport)), editor: await frameOf(page, 'moss-editor-frame') };
+    // The editor opening on the home page can still send the preview back there, as a new
+    // document without the mark: go again from it. The home page has a grid too: wait for this page's.
+    const onPage = () => frames.preview.evaluate(() => {
+      const w = window as { pointing?: true };
+      if (location.pathname !== '/point/' && !w.pointing) { w.pointing = true; location.assign('/point/'); }
+      return location.pathname === '/point/' && document.querySelector('.moss-grid') !== null;
+    }).catch(() => false);
+    await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
+    if (width > 760) await expect(frames.editor.locator('.cm-content')).toContainText('Intro words', { timeout: 15_000 });
+    return frames;
+  }
+
+  /** Flash, hover with its label, and an element no source owns, at either width. */
+  async function hoverAndFlash(page: Page, shell: Frame, preview: Frame) {
+    // A plain move draws nothing.
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(0);
+
+    await page.keyboard.down('Alt');
+    const flashed = shell.locator('.moss-point-flash');
+    const heading = await moveTo(page, preview, 'h2');
+    await expect.poll(() => flashed.count(), { message: 'every pickable element flashes once on entering' }).toBeGreaterThanOrEqual(4);
+    await expect(flashed).toHaveCount(0, { timeout: 3_000 });
+
+    await expect(label(shell)).toHaveText('Heading · point.md:4');
+    // Set off the heading's box by --moss-space-2xs on every side, clear of its glyphs.
+    const drawn = (await outline(shell).boundingBox())!;
+    const off = { x: -OUTSET, y: -OUTSET, width: 2 * OUTSET, height: 2 * OUTSET };
+    for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(drawn[k] - heading[k] - off[k]), `the outline's ${k}`).toBeLessThan(1);
+    expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-pointing');
+
+    await moveTo(page, preview, 'p:has(> a[href*="about"])');
+    await expect(label(shell)).toHaveText('Paragraph · point.md:6');
+
+    // The colophon is template chrome: no outline, and the cursor says so.
+    await preview.evaluate(() => document.querySelector('.moss-colophon')!.scrollIntoView({ block: 'center' }));
+    await moveTo(page, preview, '.moss-colophon');
+    await expect(outline(shell)).toHaveCount(0);
+    expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-point-inert');
+    await preview.evaluate(() => scrollTo(0, 0));
+  }
+
+  for (const width of [420, 1280]) {
+    test(`at ${width}px: hover, flash, an inert element, click to the line and the walk`, async ({ page }) => {
+      const { shell, editor, preview } = await onPoint(page, width);
+      await hoverAndFlash(page, shell, preview);
+
+      if (width <= 760) {
+        // Too narrow for two panes: the first pick opens the editor over the
+        // preview, so the walk is checked before it, from the keyboard in the page.
+        await page.keyboard.up('Alt');
+        await preview.click('h2');
+        await page.keyboard.down('Alt');
+        await moveTo(page, preview, 'p:has(> a[href*="about"])');
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(() => caretLine(editor), { timeout: 15_000, message: 'the walk to the next sibling' }).toBe(':::grid 2');
+        await page.keyboard.up('Alt');
+        await expect.poll(() => pageMarks(preview)).toBe('');
+        return;
+      }
+
+      // A pick on the link: the caret goes to its line, the page stays.
+      const link = await center(preview, BODY_LINK);
+      await page.mouse.move(link.x, link.y);
+      await page.mouse.click(link.x, link.y);
+      await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+      expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+
+      // The keyboard stayed in the page: the arrows walk on from the pick.
+      const steps: [string, string, string][] = [
+        ['ArrowRight', ':::grid 2', 'Columns · point.md:8–12'],
+        ['ArrowDown', 'Left words.', ''],
+        ['ArrowRight', 'Right words.', ''],
+        ['ArrowUp', ':::grid 2', 'Columns · point.md:8–12'],
+        ['ArrowLeft', 'Intro words and [About](about.md).', 'Paragraph · point.md:6'],
+        ['ArrowLeft', '## Point here', 'Heading · point.md:4'],
+      ];
+      for (const [key, line, named] of steps) {
+        await page.keyboard.press(key);
+        await expect.poll(() => caretLine(editor), { timeout: 5_000, message: `after ${key}` }).toBe(line);
+        if (named) await expect(label(shell)).toHaveText(named);
+      }
+
+      // A field is picked like a line: its chip is shown, and the keyboard stays to walk on.
+      const title = await center(preview, '[data-source-fm="title"]');
+      await page.mouse.move(title.x, title.y);
+      await page.mouse.click(title.x, title.y);
+      await expect(label(shell)).toHaveText('Title · point.md');
+      await expect(editor.locator('.chip[data-key="title"]')).toHaveClass(/moss-revealed/);
+      await page.keyboard.press('ArrowRight');
+      await expect(label(shell)).not.toHaveText('Title · point.md');
+
+      // Released, the layer and the cursor classes go, and a plain click follows the link.
+      await page.keyboard.up('Alt');
+      await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+      expect(await pageMarks(preview)).toBe('');
+
+      // Alt let go past the frame's edge never reaches it: leaving ends the point.
+      await page.keyboard.down('Alt');
+      await moveTo(page, preview, 'h2');
+      await expect(outline(shell)).toHaveCount(1);
+      await page.mouse.move(2, 2);
+      await expect.poll(() => pageMarks(preview)).toBe('');
+      await page.keyboard.up('Alt');
+      await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+
+      await preview.click(BODY_LINK);
+      await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+    });
+  }
+
+  test('a nav link is named by the file it comes from', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'nav a[data-source-file="about.md"]');
+    await expect(label(shell)).toHaveText('Nav item · about.md');
+    await page.keyboard.up('Alt');
+  });
+
+  test('at 420px the point button stays clear of the address pill', async ({ page }) => {
+    const { shell } = await openShell(page, serve, 'Hello garden', { width: 420, height: 900 });
+    const button = (await shell.locator('#moss-point-button').boundingBox())!;
+    const pill = (await shell.locator('.moss-pill-cluster').boundingBox())!;
+    const apart = button.x + button.width <= pill.x || pill.x + pill.width <= button.x
+      || button.y + button.height <= pill.y || pill.y + pill.height <= button.y;
+    expect(apart, `button ${JSON.stringify(button)}, pill ${JSON.stringify(pill)}`).toBe(true);
+  });
+
+  test('the title-bar toggle keeps pointing on without a key, across a page change', async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    await shell.click('#moss-point-button');
+    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'true');
+    await moveTo(page, preview, 'h2');
+    await expect(label(shell)).toHaveText('Heading · point.md:4');
+    await preview.click(BODY_LINK);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+
+    // A new document asks for the toggle again.
+    await preview.evaluate(() => { (window as { stale?: true }).stale = true; location.reload(); });
+    await preview.waitForFunction(() => !(window as { stale?: true }).stale && document.querySelector('.moss-grid'), null, { timeout: 30_000 });
+    await moveTo(page, preview, '.moss-grid-card p');
+    await expect(label(shell)).toHaveText(/point\.md:9$/);
+
+    await shell.click('#moss-point-button');
+    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
+    await preview.click(BODY_LINK);
+    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
   });
 });
