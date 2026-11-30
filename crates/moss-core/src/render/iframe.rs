@@ -9,7 +9,7 @@
 
 use crate::asset_snapshot::AssetSnapshot;
 use crate::media::Placement;
-use crate::render::placement::placement_attrs;
+use crate::render::placement::{embed_style_attr, placement_attrs};
 use crate::resolve::embed_renderer::html_escape_attr;
 use crate::resolve::title_params::TitleParams;
 
@@ -83,10 +83,7 @@ pub fn synthesize_iframe_html(
         None => String::new(),
     };
 
-    let style: Vec<String> = placement.size.iter().map(|pct| format!("width:{pct}"))
-        .chain(params.get("height").map(|h| format!("--moss-embed-height:{h}")))
-        .collect();
-    let style_attr = if style.is_empty() { String::new() } else { format!(r#" style="{}""#, html_escape_attr(&style.join(";"))) };
+    let style_attr = embed_style_attr(placement, params.get("height"));
 
     let allow_attr = match params.get("allow") {
         Some(a) if !a.is_empty() => format!(" allow=\"{}\"", html_escape_attr(a)),

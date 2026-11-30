@@ -31,6 +31,13 @@ for (const width of [1280, 390]) {
       expect(vh.height).toBe(VIEWPORT_HEIGHT);
     });
 
+    test('a PDF holds its authored height', async ({ page, browserName }) => {
+      test.skip(browserName === 'chromium', 'headless Chromium has no PDF viewer and draws the fallback link');
+      await page.goto('/');
+      const pdf = page.locator('main > article.container object[data-type="pdf"]');
+      expect(Math.round((await pdf.boundingBox())!.height)).toBe(VIEWPORT_HEIGHT);
+    });
+
     test.describe('before any script runs', () => {
       test.use({ javaScriptEnabled: false });
 

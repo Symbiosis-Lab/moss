@@ -44,15 +44,12 @@ impl TitleParams {
     }
 }
 
-/// Reads the `|`-separated parts after a frame's URL or file name. A part
+/// Reads the `|`-separated parts after an embed's URL or file name. A part
 /// that parses as a size sets `width` and `height`; every other non-empty part
-/// is title text, joined back with `|`. Order does not matter, and an empty
+/// is text, returned joined back with `|`. Order does not matter, and an empty
 /// part is skipped, so a trailing pipe does not make an empty title.
-///
-/// Both the external-URL iframe and the local `.html` iframe read their alias
-/// through this one function, so a frame is spelled the same way either way.
-pub fn apply_frame_alias(alias: &str, params: &mut TitleParams) {
-    let mut title: Vec<&str> = Vec::new();
+pub fn apply_sized_alias(alias: &str, params: &mut TitleParams) -> Option<String> {
+    let mut text: Vec<&str> = Vec::new();
     for part in alias.split('|').map(str::trim) {
         if part.is_empty() {
             continue;
@@ -65,10 +62,17 @@ pub fn apply_frame_alias(alias: &str, params: &mut TitleParams) {
                 params.insert("width", w.to_css());
                 params.insert("height", h.to_css());
             }
-            None => title.push(part),
+            None => text.push(part),
         }
     }
-    if !title.is_empty() {
-        params.insert("title", title.join("|"));
+    (!text.is_empty()).then(|| text.join("|"))
+}
+
+/// A frame's text parts are its title. Both the external-URL iframe and the
+/// local `.html` iframe read their alias through this one function, so a
+/// frame is spelled the same way either way.
+pub fn apply_frame_alias(alias: &str, params: &mut TitleParams) {
+    if let Some(title) = apply_sized_alias(alias, params) {
+        params.insert("title", title);
     }
 }

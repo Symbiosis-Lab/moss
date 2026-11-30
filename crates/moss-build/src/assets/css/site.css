@@ -10534,6 +10534,10 @@ main.has-sidebar > .moss-series-nav {
   border: 0;
 }
 
+.moss-embed[data-type="pdf"] {
+  height: var(--moss-embed-height, auto);
+}
+
 .lightbox-caption {
   text-align: center;
   color: #fff;

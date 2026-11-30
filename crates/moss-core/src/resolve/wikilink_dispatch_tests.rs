@@ -415,6 +415,26 @@ fn dispatch_video_extension_routes_to_synth() {
 }
 
 #[test]
+fn a_pdf_reads_title_and_size_like_a_frame() {
+    let graph = build_graph(&["report.pdf"]);
+    let emit = dispatch_wikilink_embed(
+        "report.pdf",
+        Some("Annual report|100%x100vh"),
+        true,
+        &graph,
+        "index.md",
+        &empty_snapshot(),
+    );
+    match emit.output {
+        EmitKind::Html(s) => {
+            assert!(s.contains(r#"aria-label="Annual report""#), "got: {}", s);
+            assert!(s.contains(r#"style="--moss-embed-height:100vh""#), "got: {}", s);
+        }
+        other => panic!("expected Html, got: {:?}", other),
+    }
+}
+
+#[test]
 fn dispatch_pdf_extension_routes_to_synth() {
     // See `dispatch_video_extension_routes_to_synth` for the routing
     // rationale. The pdf synthesizer emits an `<object type="application/pdf">`.
