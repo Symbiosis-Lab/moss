@@ -1440,7 +1440,7 @@ impl SealedManifest {
     /// See [`BuildInputs::problems`](crate::build::inputs::BuildInputs::problems).
     pub(crate) fn note_problems(&mut self) {
         if let Some(inputs) = self.inner.build_inputs.as_mut() {
-            let since = crate::build::cli_output::problems_since(self.problems_at_entry);
+            let since = crate::build::cli_output::problems_since(&self.problems_at_entry);
             inputs.warned = since.is_none();
             inputs.problems = since.unwrap_or_default();
         }

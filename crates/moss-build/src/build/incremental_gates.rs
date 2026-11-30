@@ -108,9 +108,9 @@ impl LastSeal {
         self.moss.record.clone()
     }
 
-    /// Where the process's problems stood when this build began.
+    /// Where this build's problems stood when it began.
     pub(crate) fn problems_at_entry(&self) -> crate::build::cli_output::ProblemMark {
-        self.problems_at_entry
+        self.problems_at_entry.clone()
     }
 
     /// Whether `.moss/config.toml` differs from the seal's only in

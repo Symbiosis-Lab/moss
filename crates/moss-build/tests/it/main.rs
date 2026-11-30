@@ -64,6 +64,7 @@ mod colophon_switch_test;
 mod comment_moderation_gate_test;
 mod comment_refresh_on_request_test;
 mod composed_asset_name_test;
+mod concurrent_build_problems_test;
 mod content_lock_test;
 mod contract_lock_test;
 mod copy_dir;

@@ -244,6 +244,7 @@ fn write_lane(lane: Lane) {
 
 /// What phases on another thread take from the code that spawns them: the
 /// build's collector and the phase they nest in.
+#[derive(Clone)]
 pub struct Inherited {
     collector: Option<PhaseCollector>,
     lane: Lane,
@@ -251,6 +252,26 @@ pub struct Inherited {
 
 fn inherited() -> Inherited {
     Inherited { collector: current_collector(), lane: read_lane() }
+}
+
+/// For items fanned out to rayon: capture once before the loop, then each item
+/// [`enter`](Inherited::enter)s it, so its problems and counts are the build's.
+pub(crate) fn beside_scope() -> Inherited {
+    let mut from = inherited();
+    from.lane.beside = true;
+    from
+}
+
+impl Inherited {
+    pub(crate) fn enter(&self) -> BlockingScopeGuard {
+        enter_blocking_scope(self.clone())
+    }
+}
+
+/// A build's scope on this thread, for a test of what a build counts.
+#[cfg(test)]
+pub(crate) fn test_build_scope() -> BlockingScopeGuard {
+    enter_blocking_scope(Inherited { collector: Some(Arc::new(Mutex::new(BuildTelemetry::default()))), lane: Lane::default() })
 }
 
 #[derive(Debug)]
@@ -263,13 +284,15 @@ pub struct BuildTelemetry {
     pub counts: Vec<(&'static str, usize)>,
     /// The process's CPU so far when the build started.
     pub cpu_at_start_ms: Option<u64>,
+    /// The problems reported inside this build, apart from any other build's.
+    pub(crate) problems: super::cli_output::BuildProblems,
 }
 
 impl Default for BuildTelemetry {
     fn default() -> Self {
         Self {
             started_at: chrono::Utc::now(), nested_started_at: None, passes: 0, phases: Vec::new(), counts: Vec::new(),
-            cpu_at_start_ms: super::record::usage().map(|u| u.cpu_ms),
+            cpu_at_start_ms: super::record::usage().map(|u| u.cpu_ms), problems: Default::default(),
         }
     }
 }
@@ -346,9 +369,7 @@ pub(crate) fn inherit_beside<F, T>(body: F) -> impl FnOnce() -> T + Send + 'stat
 where
     F: FnOnce() -> T + Send + 'static,
 {
-    let mut from = inherited();
-    from.lane.beside = true;
-    inherit(from, body)
+    inherit(beside_scope(), body)
 }
 
 fn inherit<F, T>(from: Inherited, body: F) -> impl FnOnce() -> T + Send + 'static

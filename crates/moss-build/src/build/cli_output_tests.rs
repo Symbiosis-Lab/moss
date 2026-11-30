@@ -269,6 +269,16 @@ fn a_problem_logged_on_another_thread_is_not_counted_here() {
     assert_eq!(take_cli_problems(), 0, "another thread's problem leaked into this test's count");
 }
 
+/// A replayed `log_warn_problem!` record keeps its line in the build even
+/// when no CLI logger prints it, as under the app's own logger.
+#[test]
+fn a_replayed_logged_problem_keeps_its_line_without_the_cli_logger() {
+    let _build = crate::build::phase::test_build_scope();
+    let mark = problem_mark();
+    Problem::Logged { target: "x#counted".into(), text: "t".into() }.report();
+    assert_eq!(problems_since(&mark), Some(vec!["[WARN] x: t".to_string()]));
+}
+
 #[test]
 fn take_cli_problems_resets_to_zero() {
     cli_warn!("one problem");

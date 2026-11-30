@@ -1695,6 +1695,7 @@ mod tests {
     fn every_replay_prints_the_problems_its_parse_printed() {
         use crate::build::cli_output::{problem_mark, problems_since};
         let _guard = store_lock_for_tests();
+        let _build = crate::build::phase::test_build_scope();
         let dir = tempfile::tempdir().unwrap();
         let index_json = dir.path().join("hash-index.json");
         std::fs::write(dir.path().join("a.md"), "[[gone]]\n").unwrap();
@@ -1708,7 +1709,7 @@ mod tests {
             let mark = problem_mark();
             let session = ParseSession::begin(dir.path(), &index_json, true, "fp".to_string());
             let replayed = session.lookup("a.md", &no_answers()).expect("unchanged source is warm");
-            assert_eq!(problems_since(mark), Some(vec!["[a.md] unresolved link: gone".to_string()]), "replay {replay}");
+            assert_eq!(problems_since(&mark), Some(vec!["[a.md] unresolved link: gone".to_string()]), "replay {replay}");
             session.finish(&[replayed]);
         }
         reset_for_tests();

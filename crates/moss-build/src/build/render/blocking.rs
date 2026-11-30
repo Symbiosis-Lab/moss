@@ -712,10 +712,12 @@ pub fn generate_blocking_content_for_build(
                 crate::system::folder_session::PreviewSource::File(path) => Some(path),
                 _ => None,
             });
+        let scope = crate::build::phase::beside_scope();
         let rendered: Vec<Option<(ParsedDocument, Option<(String, Option<crate::build::stat::FileStat>)>)>> = project_structure
             .markdown_files
             .par_iter()
             .map(|file_info| {
+                    let _scope = scope.enter();
                     // Localize embed-error diagnostics (missing notebook/table)
                     // in the page's own language. The language folder is
                     // derivable from the path alone — before any frontmatter
@@ -1996,9 +1998,11 @@ pub fn generate_blocking_content_for_build(
         // and on a one-page edit the render is ~3ms against ~340ms before it.
         log::debug!(target: "timing", "[render] html_pages: partition done ({} to render, {} to carry): {:?}", to_render.len(), to_carry.len(), total_start.elapsed());
         let t_render_pages = std::time::Instant::now();
+        let scope = crate::build::phase::beside_scope();
         let rendered: Vec<Result<RenderedPage, BuildStopped>> = to_render
             .par_iter()
             .map(|doc| {
+                let _scope = scope.enter();
                 let url_sp = ServedPath::from_source(&doc.url_path)
                     .map_err(|e| format!("Failed to construct article URL path: {}", e))?;
                 let output_file_path = output_dir.join(url_sp.as_str());
