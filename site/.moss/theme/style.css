@@ -166,7 +166,7 @@ body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant
 
   @media (min-width: 900px) {
     /* The first three children are the title, the buttons and the line under them. The plate spans four rows and the outer two take its extra height, so that block sits centred beside it. */
-    & article { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 1fr auto auto 1fr; align-items: start; }
+    & article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 380px); grid-template-rows: 1fr auto auto 1fr; align-items: start; }
     & article > * { grid-column: 1 / -1; }
     & article::before { grid-column: 3; grid-row: 1 / span 4; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
     & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons + p) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
