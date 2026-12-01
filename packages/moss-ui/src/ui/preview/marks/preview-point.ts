@@ -7,8 +7,9 @@
  * pins the label on the picked element: a hover label cannot be reached, a
  * pinned one can, and its second part is the only part that takes the pointer.
  *
- * The toggle's sticky mode lives here, one per window like the preview: the
- * frame forgets it with every document and asks for it again.
+ * The toggle's sticky mode, and whether pointing is available at all, live
+ * here, one per window like the preview: the frame forgets both with every
+ * document and asks for them again.
  */
 
 import { engine } from '../../engine';
@@ -18,14 +19,21 @@ import { THEME_STYLE_PATH, fileName, sourceKind, type PreviewSourceTarget, type 
 import { frameOverlay, type Box } from './frame-overlay';
 
 let sticky = false;
+let available = true;
 const stickyListeners = new Set<(on: boolean) => void>();
 
-/** Turn pointing on until it is turned off: what a toggle calls. */
-export function setPointSticky(on: boolean): void {
-  if (on === sticky) return;
-  sticky = on;
-  stickyListeners.forEach((listener) => listener(on));
+function setPoint(nextSticky: boolean, nextAvailable: boolean): void {
+  if (nextSticky === sticky && nextAvailable === available) return;
+  sticky = nextSticky;
+  available = nextAvailable;
+  stickyListeners.forEach((listener) => listener(sticky));
 }
+
+/** Turn pointing on until it is turned off: what a toggle calls. Refused while pointing is unavailable. */
+export const setPointSticky = (on: boolean): void => setPoint(on && available, available);
+
+/** Whether the toggle or a held Alt can point at all; unavailable also turns the toggle off. */
+export const setPointAvailable = (on: boolean): void => setPoint(sticky && on, on);
 
 export const isPointSticky = (): boolean => sticky;
 
@@ -118,7 +126,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
 
   const fromFrame = (e: MessageEvent) => e.source !== null && e.source === iframe.contentWindow;
-  const sendSticky = () => iframe.contentWindow?.postMessage({ type: 'moss-point-sticky', on: sticky }, '*');
+  const sendSticky = () => iframe.contentWindow?.postMessage({ type: 'moss-point-sticky', on: sticky, available }, '*');
 
   function clear(): void {
     clearTimeout(dropTimer);

@@ -11,6 +11,7 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PreviewManager } from '../preview-manager';
 import { nearestSnap } from '../preview-instruments';
+import { isPointSticky, setPointSticky } from '../marks/preview-point';
 import { type RefreshDecisionContext } from '../preview-refresh-decision';
 import type { ProgressUpdate } from '@symbiosis-lab/moss-ui';
 import { engine } from '../../engine';
@@ -305,6 +306,19 @@ describe('PreviewManager', () => {
     // whole manager keeps every test's post-conditions readable.
     (previewManager as any)?.hairline?.destroy?.();
     vi.restoreAllMocks();
+  });
+
+  test('the preview-features setting read as off ends pointing and refuses the toggle, even on a fresh preview', () => {
+    previewManager = new PreviewManager('moss-preview-iframe');
+    setPointSticky(true);
+    previewManager.setEditsOnPreview(false);
+    expect(isPointSticky()).toBe(false);
+    setPointSticky(true);
+    expect(isPointSticky()).toBe(false);
+    previewManager.setEditsOnPreview(true);
+    setPointSticky(true);
+    expect(isPointSticky()).toBe(true);
+    setPointSticky(false);
   });
 
   describe('Editing instruments', () => {

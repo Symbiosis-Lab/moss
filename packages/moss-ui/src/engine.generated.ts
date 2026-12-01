@@ -1668,7 +1668,12 @@ folder_path: string } } |
  * webview, since the picker and the preview frame live in different
  * ones; each keeps the row with the higher `rev`.
  */
-{ kind: "StarterState"; payload: StarterStateRow }
+{ kind: "StarterState"; payload: StarterStateRow } | 
+/**
+ * The app's preview-features setting as just saved, to every webview:
+ * the editing instruments and pointing follow it.
+ */
+{ kind: "PreviewFeatures"; payload: { on: boolean } }
 
 export type MoveEntriesArgs = { paths: VaultPath[]; targetDir: VaultPath }
 

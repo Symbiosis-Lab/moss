@@ -3,7 +3,7 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { host } from '../../../host';
-import { bindPreviewPoint, isPointPick, isPointSticky, onPointSticky, originLabel, originTarget, pointLabel, setPointSticky } from '../preview-point';
+import { bindPreviewPoint, isPointPick, isPointSticky, onPointSticky, originLabel, originTarget, pointLabel, setPointAvailable, setPointSticky } from '../preview-point';
 
 describe('pointLabel', () => {
   test('names the thing, its file and its line', () => {
@@ -63,6 +63,31 @@ test('the toggle command tells its listeners once per change', () => {
   setPointSticky(true);
   expect(heard.mock.calls).toEqual([[true], [false]]);
   setPointSticky(false);
+});
+
+test('unavailable pointing turns the toggle off, refuses it, and is what the frame hears on each request', () => {
+  const iframe = document.createElement('iframe');
+  document.body.append(iframe);
+  const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
+  const point = bindPreviewPoint(iframe, () => null, async () => 0);
+  const heard = vi.fn();
+  const off = onPointSticky(heard);
+  setPointSticky(true);
+
+  setPointAvailable(false);
+  expect(isPointSticky()).toBe(false);
+  setPointSticky(true);
+  expect(isPointSticky()).toBe(false);
+  expect(heard.mock.calls).toEqual([[true], [false]]);
+  sent.mockClear();
+  window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data: { type: 'moss-point-request' } }));
+  expect(sent).toHaveBeenCalledWith({ type: 'moss-point-sticky', on: false, available: false }, '*');
+
+  setPointAvailable(true);
+  expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-sticky', on: false, available: true }, '*');
+  off();
+  point.destroy();
+  iframe.remove();
 });
 
 describe('the drawn label', () => {

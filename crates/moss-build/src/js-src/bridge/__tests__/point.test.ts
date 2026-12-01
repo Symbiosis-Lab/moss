@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installPoint, nextMode, ownerNode, ownerTree, pointing, walk, type PointInput, type PointMode, type Tree } from "../point";
 
-const run = (inputs: PointInput[], from: PointMode = { sticky: false, held: false }) => inputs.reduce(nextMode, from);
+const run = (inputs: PointInput[], from: PointMode = { sticky: false, held: false, available: true }) => inputs.reduce(nextMode, from);
 
 describe("the pointing mode", () => {
   it("engages a held Alt only when the pointer moves, and releases it on any event without Alt", () => {
@@ -17,9 +17,15 @@ describe("the pointing mode", () => {
   });
 
   it("stays on through a release while the toggle is on", () => {
-    const on = run([{ kind: "sticky", on: true }, { kind: "pointer", alt: true }, { kind: "key", alt: false }, { kind: "leave" }]);
+    const on = run([{ kind: "shell", sticky: true, available: true }, { kind: "pointer", alt: true }, { kind: "key", alt: false }, { kind: "leave" }]);
     expect(pointing(on)).toBe(true);
-    expect(pointing(nextMode(on, { kind: "sticky", on: false }))).toBe(false);
+    expect(pointing(nextMode(on, { kind: "shell", sticky: false, available: true }))).toBe(false);
+  });
+
+  it("stays off, Alt held or not, while the shell says pointing is unavailable", () => {
+    const off = run([{ kind: "shell", sticky: false, available: false }, { kind: "pointer", alt: true }]);
+    expect(pointing(off)).toBe(false);
+    expect(pointing(nextMode(off, { kind: "shell", sticky: false, available: true }))).toBe(true);
   });
 });
 
@@ -134,6 +140,19 @@ describe("installPoint", () => {
 
     document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
     expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
+    expect(document.documentElement.className).toBe("");
+  });
+
+  it("answers neither a held Alt nor a click once the shell replies to its request that pointing is unavailable", () => {
+    vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
+    installPoint(window);
+    expect(posted.at(-1)).toMatchObject({ type: "moss-point-request" });
+    window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: { type: "moss-point-sticky", on: false, available: false } }));
+
+    const a = document.getElementById("a")!;
+    fire(a, "pointermove", { altKey: true });
+    expect(fire(a, "click", { altKey: true }).defaultPrevented).toBe(false);
+    expect(posted.filter((m) => m.type === "moss-point" || m.type === "moss-point-pick")).toEqual([]);
     expect(document.documentElement.className).toBe("");
   });
 

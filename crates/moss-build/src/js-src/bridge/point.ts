@@ -10,10 +10,11 @@
  * only marks are a cursor stylesheet and, while pointing, two classes on `<html>`.
  *
  * Pointing is on while Alt is held over the frame, or while the shell's toggle
- * is on. Alt is read from pointer events, which carry the modifiers whichever
- * document has the keyboard, so a held Alt engages only once the pointer moves
- * over the page: Alt pressed for a chord elsewhere (word moves, typed accents)
- * with the pointer at rest shows nothing. Arrows reach the walk only while the
+ * is on, and never while the shell says pointing is unavailable. Alt is read
+ * from pointer events, which carry the modifiers whichever document has the
+ * keyboard, so a held Alt engages only once the pointer moves over the page:
+ * Alt pressed for a chord elsewhere (word moves, typed accents) with the
+ * pointer at rest shows nothing. Arrows reach the walk only while the
  * keyboard is in the frame, where Alt with an arrow means nothing else.
  *
  * An owner is an annotated element whose target its nearest annotated ancestor
@@ -27,12 +28,14 @@ export type Located = Exclude<SourceTarget, { kind: "none" }>;
 export interface PointMode {
   /** The shell's toggle. */
   sticky: boolean;
+  /** The shell allows pointing at all, by the toggle or a held Alt. */
+  available: boolean;
   /** Alt is down, as the last pointer event over the frame saw it. */
   held: boolean;
 }
 
 export type PointInput =
-  | { kind: "sticky"; on: boolean }
+  | { kind: "shell"; sticky: boolean; available: boolean }
   /** A pointer event: the one input that can engage a held Alt. */
   | { kind: "pointer"; alt: boolean }
   /** A key event: it can only release Alt, since a pointer at rest is no pointing. */
@@ -40,11 +43,11 @@ export type PointInput =
   /** The frame lost the keyboard or the pointer, so it will not see Alt come up. */
   | { kind: "leave" };
 
-export const pointing = (m: PointMode): boolean => m.sticky || m.held;
+export const pointing = (m: PointMode): boolean => m.available && (m.sticky || m.held);
 
 export function nextMode(m: PointMode, input: PointInput): PointMode {
   switch (input.kind) {
-    case "sticky": return { ...m, sticky: input.on };
+    case "shell": return { ...m, sticky: input.sticky, available: input.available };
     case "pointer": return { ...m, held: input.alt };
     case "key": return { ...m, held: m.held && input.alt };
     case "leave": return { ...m, held: false };
@@ -116,7 +119,7 @@ const CURSOR_CSS =
 export function installPoint(win: Window): void {
   const doc = win.document;
   const post = (msg: object) => win.parent.postMessage(msg, "*");
-  let mode: PointMode = { sticky: false, held: false };
+  let mode: PointMode = { sticky: false, held: false, available: true };
   let current: Element | null = null;
   /** The picked owner, with where its style comes from, which only the pinned label's second part uses. */
   let pinned: { el: Element; target: Located | undefined; style: ReturnType<typeof styleOrigin> } | null = null;
@@ -218,8 +221,9 @@ export function installPoint(win: Window): void {
   }, { passive: true });
 
   win.addEventListener("message", (e: MessageEvent) => {
-    if (e.source === win.parent && e.data?.type === "moss-point-sticky") apply({ kind: "sticky", on: e.data.on === true });
+    // A shell that does not say whether pointing is available leaves it available.
+    if (e.source === win.parent && e.data?.type === "moss-point-sticky") apply({ kind: "shell", sticky: e.data.on === true, available: e.data.available !== false });
   });
-  // A new document starts with the shell's toggle off; ask for it.
+  // A new document starts with the shell's toggle off; ask for it and for whether pointing is available.
   post({ type: "moss-point-request" });
 }
