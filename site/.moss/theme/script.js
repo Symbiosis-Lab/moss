@@ -76,12 +76,20 @@ if (sceneLinks.length > 0) {
 }
 
 // Docs front page: the visitor's own system's download moves to the front and becomes the
-// primary button. Phones, an unknown system and readers without JavaScript keep the page's order.
+// primary button, and only its note stays under the buttons; a phone gets no note. An unknown
+// system and readers without JavaScript keep the page as written.
 (() => {
-  if (/iphone|ipad|android/i.test(navigator.userAgent)) return;
+  const row = document.querySelector('article .moss-buttons');
+  if (!row) return;
+  const download = '/releases/latest/download/';
+  const phone = /iphone|ipad|android/i.test(navigator.userAgent);
   const platform = navigator.userAgentData?.platform || navigator.platform || '';
-  const file = /win/i.test(platform) ? 'moss-windows-setup.exe' : /linux/i.test(platform) ? 'moss-linux.deb' : null;
-  const mine = file && document.querySelector(`article .moss-buttons a[href$="/releases/latest/download/${file}"]`);
+  const file = phone ? null : /win/i.test(platform) ? 'moss-windows-setup.exe' : /linux/i.test(platform) ? 'moss-linux.deb' : /mac/i.test(platform) ? 'moss.dmg' : null;
+  if (!phone && !file) return;
+  for (const note of row.parentElement.querySelectorAll(`:scope > .moss-buttons ~ p:has(> a[href*="${download}"])`)) {
+    note.hidden = !note.querySelector(`a[href$="${download}${file}"]`);
+  }
+  const mine = file && row.querySelector(`a[href$="${download}${file}"]`);
   const primary = mine?.parentElement.querySelector('[data-role="primary"]');
   if (!primary || primary === mine) return;
   primary.dataset.role = 'secondary';
