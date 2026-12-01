@@ -1384,6 +1384,13 @@ A listing's folder cards say how many pages they hold ("46 articles"). `children
 children_count: "{n} production|{n} productions"   # or false to hide it
 ```
 
+To say it once for the whole site, write it under `[site]` in `.moss/config.toml`: every listing whose page sets no `children_count` takes it, and so does a term card whose kind sets no `count`. A table gives one text per language (`children_count = { en = "{n} entry|{n} entries", de = "{n} Eintrag|{n} Einträge" }`).
+
+```toml
+[site]
+children_count = "{n} entry|{n} entries"
+```
+
 In a grid listing, a folder card whose count is hidden shows its home page's `description:` under the title instead, as a page's card does.
 
 ### Moved and removed pages

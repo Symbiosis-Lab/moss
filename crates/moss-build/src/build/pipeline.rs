@@ -1459,6 +1459,7 @@ fn build_inner(
         lang_declared: site_lang_declared,
         typesetting: site_str("typesetting"),
         content_width: site_str("content_width"),
+        children_count: cfg.as_ref().map(|c| c.children_count().to_vec()).unwrap_or_default(),
         comments: site_comments,
         // Default-on for everyone — new sites and pre-existing ones alike.
         // The v2→v3 migration is a no-op stamp (does not write the key);

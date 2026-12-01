@@ -44,6 +44,7 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `archival` | bool | `false` | Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site. |
 | `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |
 | `author` | string | unset | The edition's maker, named in a page's citation when the page has no author of its own. |
+| `children_count` | string | unset | What every listing's folder cards, and term cards whose kind sets no `count`, say they count, as a listing page's own `children_count:` takes it: text with {n} for the number and an optional singular form first, split by \|, a table of text per language, or false to hide the count. A page's own `children_count:` overrides it. |
 | `colophon` | bool | `true` | Show moss's one-line colophon as the footer's last line; false leaves it out of every page. |
 | `color_scheme` | string | `auto` | Colour scheme: "auto" follows the reader's saved choice or OS preference; "light" and "dark" fix the palette and omit the theme toggle, keeping search and language controls. |
 | `comments` | bool | unset | false hides comments on every page; true shows them on pages that do not set `comments:` themselves. Unset follows each page's plugin default. |

@@ -54,8 +54,7 @@ impl TermKind {
     /// The card count wording for a page in `lang`, `None` when the kind sets
     /// none. `false` comes back as empty text, which hides the count.
     pub fn count_in(&self, lang: &str) -> Option<crate::frontmatter_union::ChildrenCount> {
-        crate::fields::label_in(&self.counts, lang)
-            .map(|text| crate::frontmatter_union::ChildrenCount(text.to_string()))
+        crate::frontmatter_union::ChildrenCount::in_lang(&self.counts, lang)
     }
 
     /// Whether the places explorer activates: a place kind only, on unless

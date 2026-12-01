@@ -84,6 +84,9 @@ pub struct SiteBundle {
     /// `[site].series_position`; unset means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series_position: Option<bool>,
+    /// `[site].children_count` as language pairs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children_count: Vec<(String, String)>,
     /// `[build].passthrough`, in order.
     #[serde(default)]
     pub passthrough: Vec<String>,
@@ -111,7 +114,7 @@ impl SiteBundle {
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))
         }));
-        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, root_name: None, now: String::new() }
+        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, children_count: self.children_count, root_name: None, now: String::new() }
     }
 }
 
@@ -129,6 +132,9 @@ pub struct SiteInputs {
     pub blocks: block_names::BlockNames,
     /// The site's term kinds.
     pub terms: Vec<crate::terms::kinds::TermKind>,
+    /// `[site].children_count` as language pairs: what a listing's cards
+    /// count in when its page sets no `children_count:`.
+    pub children_count: Vec<(String, String)>,
     /// The site folder's name, for its home page's title.
     pub root_name: Option<String>,
     /// The host's clock as `YYYY-MM-DDTHH:MM`, which decides whether an event

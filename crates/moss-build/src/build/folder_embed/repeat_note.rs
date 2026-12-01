@@ -7,6 +7,13 @@ use std::collections::BTreeSet;
 use super::inline_body::IdScopes;
 use crate::build::types::ParsedDocument;
 
+/// What the listings of one build count their cards in where a page says nothing.
+#[derive(Default)]
+pub(crate) struct ListingCounts {
+    /// `[site] children_count` as language pairs.
+    pub site: Vec<(String, String)>,
+}
+
 /// The page the listings being drawn sit on, and what they have drawn on it.
 pub(crate) struct ListingHost {
     pub url_path: String,
@@ -19,21 +26,23 @@ pub(crate) struct ListingHost {
     pub streamed: RefCell<BTreeSet<String>>,
     /// The id prefixes the bodies drawn whole on it took.
     pub id_scopes: RefCell<IdScopes>,
-    /// Its `children_count:`, which every listing on it counts in.
+    /// Its `children_count:`, else `[site] children_count` in its language:
+    /// what every listing on it counts in.
     pub count: Option<moss_core::frontmatter_union::ChildrenCount>,
 }
 
 impl ListingHost {
-    pub(crate) fn of(doc: &ParsedDocument) -> Self {
+    pub(crate) fn of(doc: &ParsedDocument, counts: &ListingCounts) -> Self {
+        let lang_tag = moss_core::page::site_page::SitePage::content_lang(doc).to_string();
         let own_html = format!("{}{}", doc.hero_html.as_deref().unwrap_or_default(), doc.html_content);
         Self {
             url_path: doc.url_path.clone(),
-            lang_tag: moss_core::page::site_page::SitePage::content_lang(doc).to_string(),
+            count: doc.children_count.clone().or_else(|| moss_core::frontmatter_union::ChildrenCount::in_lang(&counts.site, &lang_tag)),
+            lang_tag,
             urls: Default::default(),
             stream: Cell::new(false),
             streamed: Default::default(),
             id_scopes: RefCell::new(IdScopes::around(&own_html)),
-            count: doc.children_count.clone(),
         }
     }
 

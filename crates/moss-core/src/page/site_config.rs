@@ -95,6 +95,16 @@ pub(crate) fn read<'a, T>(value: Option<&'a ConfigValue>, convert: impl FnOnce(&
     result
 }
 
+/// A card count's wording as language pairs (`[site] children_count`,
+/// `[terms.<kind>] count`): text, a table of text per language, or `false`,
+/// which reads as empty text and hides the count.
+pub(crate) fn read_count(value: Option<&ConfigValue>, key: &str, warnings: &mut Vec<String>) -> Vec<(String, String)> {
+    read(value, |value| match value {
+        ConfigValue::Bool(false) => Some(vec![("en".to_string(), String::new())]),
+        other => other.labels(),
+    }, key, "text, a table of text per language, or false", warnings).unwrap_or_default()
+}
+
 /// Narrow typed config shared across hosts. Plugin contributions come from the
 /// separately supplied manifests, through `plugin_source::read_manifest`; the
 /// config's `[plugins]` settings (including arrays of tables) are host-owned.
@@ -107,6 +117,7 @@ pub struct CoreConfig {
     nav: Vec<(String, Option<i32>)>,
     math: Option<bool>,
     series_position: Option<bool>,
+    children_count: Vec<(String, String)>,
     passthrough: Vec<String>,
     /// The `[fields.<name>]` tables, read for their `label` and what the editor's schema takes.
     fields: BTreeMap<String, ConfigValue>,
@@ -126,6 +137,7 @@ impl CoreConfig {
             "[site] math", "true or false", &mut warnings));
         config.series_position = site.and_then(|site| read(site.get("series_position"), ConfigValue::boolean,
             "[site] series_position", "true or false", &mut warnings));
+        config.children_count = read_count(site.and_then(|site| site.get("children_count")), "[site] children_count", &mut warnings);
         let build = read(table.get("build"), ConfigValue::table, "[build]", "a table", &mut warnings);
         config.passthrough = build.and_then(|b| read(b.get("passthrough"), ConfigValue::array,
             "[build] passthrough", "a list", &mut warnings))
@@ -165,6 +177,12 @@ impl CoreConfig {
     /// `[site].series_position`, on unless set to false.
     pub fn series_position(&self) -> bool {
         self.series_position.unwrap_or(true)
+    }
+
+    /// `[site].children_count` as language pairs: the count wording of every
+    /// listing whose page sets none.
+    pub fn children_count(&self) -> &[(String, String)] {
+        &self.children_count
     }
 
     /// `[build].passthrough` in order; entries that are not text are dropped.

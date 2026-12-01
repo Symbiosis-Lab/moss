@@ -13,6 +13,7 @@ use super::card_pictures::{card_pictures_after_cover, PagePictures};
 use super::site_page::{PageFacts, SitePage, SitePages};
 use super::SiteInputs;
 use crate::content_graph::ContentGraph;
+use crate::frontmatter_union::ChildrenCount;
 use crate::render::cards::listing;
 
 /// The pages a preview listing shows, with their texts.
@@ -106,13 +107,13 @@ impl SitePages {
         )?;
         let style = ordered.style.value.as_str();
         let fm = cards.text(host).map(|t| crate::frontmatter::read_page(t).0).unwrap_or_default();
+        let count = fm.children_count.clone().or_else(|| ChildrenCount::in_lang(&site.children_count, host.content_lang()));
         let items: Vec<_> = ordered
             .limited
             .iter()
             .map(|page| {
-                let mut props = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize));
+                let (mut props, _) = listing::row_props(*page, &self.pages, &cards, style, fm.children_pictures.map(|n| n as usize), count.as_ref());
                 props.marquee = fm.children_motion.is_some();
-                props.count_setting = props.count_setting.take().or_else(|| fm.children_count.clone());
                 props.lang = super::card::RowLang::of(*page, host.content_lang(), host.lang);
                 props
             })

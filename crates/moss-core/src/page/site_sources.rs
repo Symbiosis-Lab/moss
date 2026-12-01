@@ -185,7 +185,7 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
         files: sources.files, lang: site_lang.code, lang_declared: site_lang.declared, declared_name_lists, declared_fields, terms, plugins, listing_styles,
         theme_css: sources.theme_style_css.unwrap_or_default(),
         detected: sources.detected, derived: sources.derived,
-        derivable, math: Some(config.math()), series_position: Some(config.series_position()), passthrough: config.passthrough().to_vec(), ..Default::default()
+        derivable, math: Some(config.math()), series_position: Some(config.series_position()), children_count: config.children_count().to_vec(), passthrough: config.passthrough().to_vec(), ..Default::default()
     };
     let schemas: Vec<_> = bundle.plugins.iter().map(|p| crate::schema::PluginSchema {
         name: &p.name, fields: Some(&p.fields),

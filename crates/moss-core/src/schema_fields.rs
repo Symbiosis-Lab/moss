@@ -1228,7 +1228,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         widget: Widget::Union,
         one_of_members: Some(CHILDREN_COUNT_MEMBERS),
         score: 88,
-        description: "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page.",
+        description: "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page. Unset, the cards say what `[site] children_count` says.",
         label: Some("Card Count"),
         label_key: "chip.children_count.label",
         group: "Child Styles",

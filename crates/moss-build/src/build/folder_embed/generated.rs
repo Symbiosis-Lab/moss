@@ -1,7 +1,7 @@
 //! The listing on a folder page no file claims: the generated half of what
 //! `render_one` draws for an authored page.
 
-use super::{generate_children, resolve_children_config, ListingRowOptions};
+use super::{generate_children, resolve_children_config, ListingCounts, ListingRowOptions};
 use crate::build::media::dimensions::MediaDimensionLookup;
 use crate::build::types::ParsedDocument;
 use crate::types::content::ProjectStructure;
@@ -19,11 +19,15 @@ pub(crate) fn generated_folder_listing(
     typesetting: Option<&str>,
     media_lookup: &MediaDimensionLookup,
     site_lang: crate::i18n::Language,
+    counts: &ListingCounts,
     now: chrono::NaiveDateTime,
 ) -> String {
     let (style, group) = resolve_children_config(members, None, None);
+    let lang_tag = moss_core::page::site_page::SitePage::content_lang(folder_doc);
+    let site_count = moss_core::frontmatter_union::ChildrenCount::in_lang(&counts.site, lang_tag);
     let rows = ListingRowOptions {
-        listing_tag: Some(moss_core::page::site_page::SitePage::content_lang(folder_doc)),
+        count: site_count.as_ref(),
+        listing_tag: Some(lang_tag),
         host_url_path: &folder_doc.url_path,
         ..Default::default()
     };

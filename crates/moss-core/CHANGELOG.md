@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ast::extract_form::ascii_field_name` gives the name a form field had when names kept only ASCII words (`e_mail_für_rückfragen` gives `e_mail_f_r_r_ckfragen`), so entries stored under the old name can be read under the new one.
 - `ast::has_code_recursive` says whether a document has a code block or a paragraph that is one code span; `ast::node::is_code_line` and `ast::node::paragraph_class` answer for one paragraph.
 - `page::nav::TrailRule` answers for many pages which show a trail: what depends on the whole site is read once.
+- `CoreConfig::children_count` reads `[site] children_count` through the reader `[terms.<kind>] count` uses, `SiteBundle` and `SiteInputs` carry it as `children_count`, and `ChildrenCount::in_lang` picks a page's wording from such language pairs. **BREAKING:** `render::cards::listing::row_props` takes the listing's count wording and returns, with the card, whether the card counts in it; `SiteInputs` gains a field. `contract::describe::SiteSettingInfo` derives `Clone`.
 
 ### Changed
 

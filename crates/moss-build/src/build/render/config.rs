@@ -37,6 +37,8 @@ pub struct SiteConfig {
     pub lang_declared: bool,
     pub typesetting: Option<String>,
     pub content_width: Option<String>,
+    /// `[site] children_count` as language pairs.
+    pub children_count: Vec<(String, String)>,
     pub comments: Option<bool>,
     /// `[site].implicit_figure` — when true, an image alone in a paragraph
     /// with non-empty alt renders as `<figure>` with the alt as caption
@@ -221,6 +223,7 @@ impl Default for SiteConfig {
             // the construction site, never here.
             typesetting: None,
             content_width: None,
+            children_count: Vec::new(),
             comments: None,
             implicit_figure: false,
             math: false,

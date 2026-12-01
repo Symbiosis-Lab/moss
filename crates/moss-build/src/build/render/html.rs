@@ -476,7 +476,7 @@ impl<'a> PageFacts<'a> {
             from_md_path,
             names_scoped_home,
         );
-        let listed = crate::build::folder_embed::ListingHost::of(doc);
+        let listed = crate::build::folder_embed::ListingHost::of(doc, &context.shared.listing_counts);
         let resolved_html = crate::build::folder_embed::resolve_markers_with_place_maps(
             &marker,
             from_md_path,

@@ -9,7 +9,7 @@ use moss_core::contract::describe::{
 use moss_core::contract::tokens::load_tokens;
 
 use super::commands::cli_commands;
-use crate::config::site_settings::site_settings;
+use crate::config::site_settings::SITE_SETTINGS;
 
 pub mod css_query;
 
@@ -397,7 +397,7 @@ fn full_payload(tokens: &moss_core::contract::tokens::Tokens, binary_version: &'
     DescribePayload::new(tokens)
         .with_binary_version(binary_version)
         .with_plugin_contract(plugin_hooks(), manifest_fields(), slots(), cli_commands())
-        .with_site_settings(site_settings())
+        .with_site_settings(SITE_SETTINGS.to_vec())
         .with_config_tables(config_tables())
         .with_paths(paths())
 }
@@ -579,7 +579,7 @@ mod tests {
 
     use super::*;
 
-    /// Every `[site]` key the build reads must be listed in `site_settings()`,
+    /// Every `[site]` key the build reads must be listed in `SITE_SETTINGS`,
     /// or an author has no way to learn that the setting exists. The scan is
     /// textual: it matches a helper call with a literal key on one line.
     #[test]
@@ -626,7 +626,7 @@ mod tests {
         }
         assert!(
             missing.is_empty(),
-            "[site] keys read in code but missing from site_settings(): {}",
+            "[site] keys read in code but missing from SITE_SETTINGS: {}",
             missing.join(", ")
         );
     }

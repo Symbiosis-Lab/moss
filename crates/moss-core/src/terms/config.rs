@@ -1,6 +1,6 @@
 //! Pure reading of term kinds and their name-list fields.
 use std::collections::BTreeMap;
-use crate::page::site_config::{read, ConfigValue};
+use crate::page::site_config::{read, read_count, ConfigValue};
 use super::{AUTHOR_NS, TAGS_NS};
 
 /// The two built-in namespaces and the field each one carries by default.
@@ -85,10 +85,7 @@ impl RawKind {
             &format!("{path} fields entry"), "text", warnings)).collect();
         let titles = read(table.get("title"), ConfigValue::labels,
             &format!("{path} title"), "text or a table of text per language", warnings);
-        let counts = read(table.get("count"), |value| match value {
-            ConfigValue::Bool(false) => Some(vec![("en".to_string(), String::new())]),
-            other => other.labels(),
-        }, &format!("{path} count"), "text, a table of text per language, or false", warnings);
+        let counts = read_count(table.get("count"), &format!("{path} count"), warnings);
         let flag = |name: &str, warnings: &mut Vec<String>| read(table.get(name), ConfigValue::boolean,
             &format!("{path} {name}"), "true or false", warnings);
         Some(Self {
@@ -96,7 +93,7 @@ impl RawKind {
             fields,
             keeps_builtin_field,
             titles: titles.unwrap_or_default(),
-            counts: counts.unwrap_or_default(),
+            counts,
             kind_type: read(table.get("type"), |v| v.text().cloned(), &format!("{path} type"), "text", warnings),
             explorer: flag("explorer", warnings),
             line: flag("line", warnings),

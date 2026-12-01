@@ -1187,6 +1187,7 @@ pub fn generate_blocking_content_for_build(
     let editions: moss_core::home::Editions;
     // Out here because the pipeline writes it after this function returns.
     let places_data;
+    let listing_counts = crate::build::folder_embed::ListingCounts { site: site_config.children_count.clone() };
     let (layout_config, site_url, has_rss, show_rss_in_footer, term_index, calendar, now) = {
         // Profile the whole-corpus Reduce chain. Each pass
         // below folds OTHER pages' state into `documents`, so (unlike Loop A)
@@ -1379,6 +1380,7 @@ pub fn generate_blocking_content_for_build(
                 &dir_overrides,
                 &event_level_image_lookup,
                 site_config.typesetting.as_deref(),
+                &listing_counts,
                 site_config.place_maps.as_ref(),
                 Some((&calendar, &site_url)),
                 now,
@@ -1792,6 +1794,7 @@ pub fn generate_blocking_content_for_build(
     let mut shared = super::build_shared::BuildShared::new(scripts, &event_level_image_lookup, now);
     shared.calendar = calendar;
     shared.theme_modules = theme_modules;
+    shared.listing_counts = listing_counts;
 
     let rss_href = ServedPath::for_rss("").unwrap().to_relative_url();
     let page_rss_link = has_rss.then(|| format!(r#"<link rel="alternate" type="application/rss+xml" title="RSS" href="{rss_href}">"#));
@@ -2293,7 +2296,8 @@ pub fn generate_blocking_content_for_build(
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
             let article_list = crate::build::folder_embed::generated_folder_listing(
                 folder_doc, &folder_docs, &all_docs_refs, project_structure, &dir_overrides,
-                layout_config.typesetting.as_deref(), &event_level_image_lookup, site_lang, now,
+                layout_config.typesetting.as_deref(), &event_level_image_lookup, site_lang,
+                &shared.listing_counts, now,
             );
             let place_children_html = crate::build::components::place_hierarchy::render_children(
                 folder_doc.place_children.as_deref().unwrap_or(&[]),

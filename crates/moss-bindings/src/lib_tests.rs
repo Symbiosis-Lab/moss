@@ -341,6 +341,29 @@ fn preview_cards_carry_credits_and_a_term_s_count() {
 }
 
 #[test]
+fn preview_cards_count_in_the_site_s_children_count_unless_the_page_sets_one() {
+    let preview_of_stage = |stage: &str| {
+        let texts = json!({
+            "index.md": "---\ntitle: Harbor Notes\n---\n",
+            "stage/index.md": stage,
+            "stage/plays/index.md": "---\ntitle: Plays\n---\n",
+            "stage/plays/a.md": "---\ntitle: A\ndate: 2026-01-02\n---\nBody.\n",
+            "stage/plays/b.md": "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n",
+        });
+        let files = json!(["index.md", "stage/index.md", "stage/plays/index.md", "stage/plays/a.md", "stage/plays/b.md"]);
+        let sources = json!({"files": files, "texts": texts, "config_toml": "[site]\nchildren_count = \"{n} production|{n} productions\""});
+        let bundle = json_value(&crate::site_bundle(&sources.to_string()).unwrap())["bundle"].to_string();
+        let mut site = Site::from_json(&bundle).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        json_value(&site.preview("stage/index.md", stage, "/"))["html"].as_str().unwrap().to_string()
+    };
+    let site_wording = preview_of_stage("---\ntitle: Stage\n---\n");
+    assert!(site_wording.contains(">2 productions<"), "{site_wording}");
+    let own = preview_of_stage("---\ntitle: Stage\nchildren_count: \"{n} play|{n} plays\"\n---\n");
+    assert!(own.contains(">2 plays<") && !own.contains("productions"), "{own}");
+}
+
+#[test]
 fn preview_term_card_takes_no_member_s_picture_after_cover_false() {
     let texts = json!({
         "index.md": "---\ntitle: Harbor Notes\n---\n",
