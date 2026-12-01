@@ -788,7 +788,7 @@ mod built_under {
 
     fn assign(documents: &mut [ParsedDocument], published: impl FnOnce() -> HashMap<String, String>) {
         let mut taken: HashSet<String> = documents.iter().filter_map(|doc| doc.uid.clone()).collect();
-        assign_missing(documents, &mut taken, published, hash);
+        assign_missing(documents, &mut taken, || PublishedUids { by_path: published(), ..Default::default() }, hash);
     }
 
     fn uids(documents: &[ParsedDocument]) -> Vec<Option<&str>> {

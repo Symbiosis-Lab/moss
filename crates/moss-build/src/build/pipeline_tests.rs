@@ -6763,6 +6763,24 @@ fn built_uid(sealed: &crate::build::manifest::SealedManifest, source: &str) -> S
     sealed.published_uids().find(|(s, _)| *s == source).and_then(|(_, page)| page.uid.clone()).expect(source)
 }
 
+/// A published page with no uid in its file becomes its own folder, so its
+/// source path changes and its address does not: it is still built under the
+/// uid it was published as, which its comment thread hangs on.
+#[test]
+fn a_page_moved_into_its_own_folder_keeps_the_uid_it_was_published_under() {
+    let (dir, _cleanup) = create_test_dir();
+    fs::write(dir.join("index.md"), "---\ntitle: Home\n---\nHi").unwrap();
+    fs::write(dir.join("About.md"), "---\ntitle: About\n---\nUs").unwrap();
+    let (_, _, _, sealed) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
+    publish(&dir, &sealed);
+    let published = built_uid(&sealed, "About.md");
+
+    fs::create_dir(dir.join("About")).unwrap();
+    fs::rename(dir.join("About.md"), dir.join("About/About.md")).unwrap();
+    let (_, _, _, sealed) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
+    assert_eq!(built_uid(&sealed, "About/About.md"), published);
+}
+
 /// The copy is published under a uid of its own, and its file keeps the uid it
 /// was copied with: a uid already in a file is never changed.
 #[test]
