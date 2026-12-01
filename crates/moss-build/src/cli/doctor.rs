@@ -183,15 +183,15 @@ pub fn run(args: &[String]) -> i32 {
     i32::from(problem || built.is_err())
 }
 
-struct Checks {
-    math: bool,
-    surface: bool,
-    simplify: bool,
+pub struct Checks {
+    pub math: bool,
+    pub surface: bool,
+    pub simplify: bool,
 }
 
 /// The report of the chosen checks over the site's last build, and whether any
 /// of them found a problem. Math spans are information, never a problem.
-fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
+pub fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
     let mut problem = false;
     let mut sections: Vec<(&str, serde_json::Value, String)> = Vec::new();
     if checks.math {

@@ -237,3 +237,13 @@ fn every_site_default_builds_what_leaving_the_key_out_builds() {
         .collect();
     assert!(differ.is_empty(), "set to its default, these keys change the build: {differ:?}");
 }
+
+#[test]
+fn a_simplify_finding_alone_makes_doctor_report_a_problem() {
+    let problem = |site: &Site| {
+        let only_simplify = moss_build::cli::doctor::Checks { math: false, surface: false, simplify: true };
+        moss_build::cli::doctor::report(&site.root, only_simplify, false).1
+    };
+    assert!(!problem(&Site::new(&[("index.md", "---\ntitle: Home\n---\n")])));
+    assert!(problem(&Site::new(&[("index.md", "---\ntitle: Home\n---\n"), ("lone.md", "---\ntitle: Lone\nsort: date\n---\n")])));
+}
