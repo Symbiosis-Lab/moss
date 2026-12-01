@@ -129,7 +129,8 @@ pub fn accept_criticmarkup(text: &str) -> std::borrow::Cow<'_, str> {
 /// Every `%%` outside inert content pairs with the next one, on the same line
 /// or any later line, and the span between them (delimiters included) is
 /// removed. When both delimiters stand alone on their lines the whole lines go,
-/// so no blank line is left behind. A final `%%` with no partner is left
+/// so no blank line is left behind, except between blocks (blank lines on both
+/// sides), where they stay blank so a line number below still counts them. A final `%%` with no partner is left
 /// visible; [`unbalanced_percent_warning`] reports it.
 ///
 /// Inert content is never read for delimiters — [`crate::inert_regions::mask_inert`] guards
@@ -149,11 +150,17 @@ pub fn strip_percent_comments(text: &str) -> std::borrow::Cow<'_, str> {
     let mut pos = 0usize;
     for pair in markers.chunks_exact(2) {
         let (mut start, mut end) = (pair[0], pair[1] + 2);
+        let mut kept_newlines = 0;
         if alone_before(start) && alone_after(end) {
             start = masked.get(..start).and_then(|h| h.rfind('\n')).map_or(0, |i| i + 1);
             end = masked.get(end..).and_then(|t| t.find('\n')).map_or(text.len(), |i| end + i + 1);
+            // Between blocks the lines stay blank, so a line number below still counts them.
+            if blank_line_before(text, start) && blank_line_at(text, end) {
+                kept_newlines = text.get(start..end).map_or(0, |gone| gone.matches('\n').count());
+            }
         }
         out.push_str(text.get(pos..start).unwrap_or_default());
+        out.extend(std::iter::repeat_n('\n', kept_newlines));
         pos = end;
     }
     if pos == 0 {
@@ -161,6 +168,16 @@ pub fn strip_percent_comments(text: &str) -> std::borrow::Cow<'_, str> {
     }
     out.push_str(text.get(pos..).unwrap_or_default());
     std::borrow::Cow::Owned(out)
+}
+
+/// Whether the line above the one starting at `at` is blank, or there is none.
+fn blank_line_before(text: &str, at: usize) -> bool {
+    text.get(..at).is_some_and(|head| head.is_empty() || head.strip_suffix('\n').is_some_and(|h| h.rsplit('\n').next().is_some_and(|l| l.trim().is_empty())))
+}
+
+/// Whether the line starting at `at` is blank, or the text ends there.
+fn blank_line_at(text: &str, at: usize) -> bool {
+    text.get(at..).is_some_and(|rest| rest.split('\n').next().is_some_and(|l| l.trim().is_empty()))
 }
 
 /// Byte offsets of every `%%` in `masked`, left to right, none overlapping.
