@@ -626,9 +626,21 @@ for (const width of [420, 1280]) {
     // A colour on a rule line: its swatch opens the site's palette, not the picker, and the accent writes var() and restyles the page.
     const background = () => preview.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(await background()).toBe('rgb(243, 231, 211)');
+    // The picker's input stays in the page once made, so count the picker opening, not the input.
+    await editor.evaluate(() => {
+      const opened = window as unknown as { pickerOpens: number };
+      opened.pickerOpens = 0;
+      const proto = HTMLInputElement.prototype;
+      const count = <A extends unknown[], R>(open: (this: HTMLInputElement, ...a: A) => R) => function (this: HTMLInputElement, ...a: A): R {
+        if (this.type === 'color') opened.pickerOpens += 1;
+        return open.apply(this, a);
+      };
+      if (proto.showPicker) proto.showPicker = count(proto.showPicker);
+      proto.click = count(proto.click);
+    });
     await editor.locator('.cm-line:has-text("body { background-color")').locator('.cm-moss-swatch').click();
     await expect(widget).toHaveAttribute('data-kind', 'palette');
-    await expect(editor.locator('input.cm-moss-colour-input')).toHaveCount(0);
+    expect(await editor.evaluate(() => (window as unknown as { pickerOpens: number }).pickerOpens)).toBe(0);
     await widget.getByRole('button', { name: '--moss-color-accent', exact: true }).click();
     await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterRoom.replace('background-color: #f3e7d3;', 'background-color: var(--moss-color-accent);'));
     await expect.poll(background, { timeout: 15_000 }).toBe('rgb(45, 90, 45)');
