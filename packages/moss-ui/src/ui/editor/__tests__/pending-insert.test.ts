@@ -56,6 +56,8 @@ describe('pending insert', () => {
     expect(pendingOf(view.state)).toBeNull();
     undo(view);
     expect(view.state.doc.toString()).toBe('Intro\n');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('Intro\n');
     redo(view);
     expect(view.state.doc.toString()).toBe('Intro\n![[About/Teaching]]');
   });
@@ -80,6 +82,14 @@ describe('pending insert', () => {
     cancelPending(view);
     undo(view);
     expect(view.state.doc.toString()).toBe('Intro\nx');
+  });
+
+  test('what is typed inside is not an undo step', () => {
+    const view = mount('Intro\n');
+    beginPending(view, 6, 6, '![[', ']]');
+    typeInto(view, 'Te');
+    undo(view);
+    expect(pendingQuery(view.state)).toBe('Te');
   });
 
   test('cancelling an empty insert leaves nothing', () => {
@@ -121,12 +131,17 @@ describe('pending insert', () => {
     const view = mount('Intro\n');
     beginPending(view, 6, 6, '![[', ']]');
     view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart'));
+    // jsdom has no composition DOM mutation, which is what marks the view as composing.
+    (view as unknown as { inputState: { composing: number } }).inputState.composing = 1;
     view.dispatch({ changes: { from: 9, insert: 'ni' }, selection: { anchor: 11 }, userEvent: 'input.type.compose' });
     view.dispatch({ changes: { from: 9, to: 11, insert: '你' }, selection: { anchor: 10 }, userEvent: 'input.type.compose' });
-    view.dispatch({ selection: { anchor: 10 } });
+    view.dispatch({ selection: { anchor: 0 } });
     await Promise.resolve();
+    expect(view.composing).toBe(true);
     expect(pendingOf(view.state)).not.toBeNull();
+    view.dispatch({ selection: { anchor: 10 } });
     expect(committedText(view.state)).toBe('Intro\n');
+    (view as unknown as { inputState: { composing: number } }).inputState.composing = -1;
     view.contentDOM.dispatchEvent(new CompositionEvent('compositionend'));
     applyCompletion(view, 9, 10, { insert: '你好', kind: 'page' }, built);
     expect(view.state.doc.toString()).toBe('Intro\n![[你好]]');
