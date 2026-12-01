@@ -2256,7 +2256,8 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
     let round = |previous: SiteHashes| {
         let (services, ctx, folder, handle) = (services.clone(), ctx.clone(), folder.clone(), handle.clone());
         let drop_temps = running_files.iter().map(String::as_str).chain([litter]).map(|k| ctx.staging_dir.join(k)).collect::<Vec<_>>();
-        async move {
+        // A round that hangs fails the test instead of the gate that runs it.
+        let round = async move {
             for temp in &drop_temps {
                 std::fs::create_dir_all(temp.parent().unwrap()).unwrap();
                 std::fs::write(temp, b"mid-write").unwrap();
@@ -2264,16 +2265,20 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
             let mp = crate::moss_paths::MossPaths::from_moss_dir(ctx.moss_dir.clone());
             super::sweep_staging(&ctx.staging_dir, &previous, crate::build::lifecycle::park_for_rebuild(&mp, false, services.cancellation.protected_outputs()).as_ref());
             let (tx, rx) = test_utils::build_test_coordinator();
+            // Drained while the dispatch sends, as the build's coordinator is:
+            // the ten relinked videos' messages outgrow the channel's buffer.
+            let drain = tokio::spawn(test_utils::drain_into_sealed(rx, previous.clone()));
             tokio::task::spawn_blocking(move || {
                 crate::build::media::video::dispatch_video_conversions(Some(&services), ctx, Some(tx))
             })
             .await
             .unwrap();
-            let sealed: SealedManifest = test_utils::drain_into_sealed(rx, previous.clone()).await;
+            let sealed: SealedManifest = drain.await.unwrap();
             let settled = crate::build::diff_settled_assets(&previous, sealed.site_hashes_view());
             crate::build::media::promise::trigger_media_settle_rerender(&folder, &settled, Some(&previous));
             (sealed.site_hashes_view().clone(), handle.take().is_some())
-        }
+        };
+        async move { tokio::time::timeout(std::time::Duration::from_secs(60), round).await.expect("a rebuild round hung") }
     };
 
     let mut previous = SiteHashes::default();
