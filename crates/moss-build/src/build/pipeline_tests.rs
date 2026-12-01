@@ -6774,6 +6774,8 @@ fn a_page_moved_into_its_own_folder_keeps_the_uid_it_was_published_under() {
     let (_, _, _, sealed) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
     publish(&dir, &sealed);
     let published = built_uid(&sealed, "About.md");
+    // The publish may stamp the uid into the file; the record is what must carry it.
+    fs::write(dir.join("About.md"), "---\ntitle: About\n---\nUs").unwrap();
 
     fs::create_dir(dir.join("About")).unwrap();
     fs::rename(dir.join("About.md"), dir.join("About/About.md")).unwrap();
