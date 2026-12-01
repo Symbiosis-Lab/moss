@@ -1328,13 +1328,12 @@ impl SealedManifest {
         self.inner.site_url.as_deref()
     }
 
-    /// Whether `.moss/state.toml` holds something a page reads that this
-    /// generation was not built with, such as a sign-in or sign-out whose
-    /// account an identity tag comes from, or the file's removal. A publish's own bookkeeping does
-    /// not count. A manifest with no record of it answers `false`.
-    pub fn state_moved(&self, folder: &std::path::Path) -> bool {
-        let Some(sealed) = self.inner.build_inputs.as_ref().and_then(|i| i.state_rest.as_ref()) else { return false };
-        crate::build::inputs::state_rest(folder).map(|(now, _)| now).as_ref() != Some(sealed)
+    /// Whether a `.moss/` file a page reads holds something this generation
+    /// was not built with: a settings edit no build has seen yet, a sign-in or
+    /// sign-out, a removed file. A publish's own bookkeeping does not count. A
+    /// manifest with no record of its inputs answers `false`.
+    pub fn inputs_moved(&self, folder: &std::path::Path) -> bool {
+        self.inner.build_inputs.as_ref().is_some_and(|inputs| crate::build::inputs::moved_since(folder, inputs))
     }
 
     /// See [`SiteHashes::mount`].
