@@ -202,6 +202,8 @@ export interface CmEditorOptions {
    * Required for link/asset resolution.
    */
   getFromFile?: () => string;
+  /** Creates the page a missing link names, for the open page (the problem card's "Create page"). */
+  createPageForLink?: (title: string) => Promise<void>;
   /** The build's token table, from the engine's bootstrap. */
   tokenTable?: StyleAidOptions['tokenTable'];
   /** Whether the open file is its folder's home as the tree lists it (`EntryRecord.isHome`). */
@@ -497,6 +499,7 @@ export class CmEditor {
             if (!page || !root) return null;
             return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.row.insert ?? null;
           }),
+          createPage: options.createPageForLink,
           projectRoot: () => options.getProjectRoot?.() ?? null,
         }));
         // Cmd+Click nav reads `resolved_path` off the same envelopes; the

@@ -249,6 +249,7 @@ const EN = {
   // Untitled-first create flow (＋ button, menu hint, status line)
   'create.new_page_tooltip': 'New page in {folder}',    // {folder} placeholder
   'create.caret_aria': 'New page options',
+  'create.page_is_folder': '{name} is now a folder',
   'create.menu_hint': 'Creates in {folder}',           // {folder} placeholder (rendered bold)
   'create.from_template_label': 'From template',
   'create.status_new_page_in': 'New page in {folder}',  // {folder} placeholder (rendered bold)
@@ -2001,6 +2002,7 @@ const EN = {
   'problem.choose_file': 'Choose a file…',
   'problem.remove': 'Remove',
   'problem.fix_use': 'Use {ref}',
+  'problem.fix_create': 'Create page',
   'problem.fix_update': 'Update to {ref}',
 
   // [matters plugin]
@@ -2320,6 +2322,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'ctx.back_to': 'Zurück zu {label}',
     'create.new_page_tooltip': 'Neue Seite in {folder}',
     'create.caret_aria': 'Optionen für neue Seite',
+    'create.page_is_folder': '{name} ist jetzt ein Ordner',
     'create.menu_hint': 'Erstellt in {folder}',
     'create.from_template_label': 'Aus Vorlage',
     'create.status_new_page_in': 'Neue Seite in {folder}',
@@ -3860,6 +3863,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'problem.choose_file': 'Datei auswählen…',
     'problem.remove': 'Entfernen',
     'problem.fix_use': '{ref} verwenden',
+    'problem.fix_create': 'Seite erstellen',
     'problem.fix_update': 'Auf {ref} aktualisieren',
     'matters.login_success': 'Mit Matters verbunden',
     'login.failure.offline': 'Keine Internetverbindung.',
@@ -4139,6 +4143,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     'create.new_page_tooltip': '在 {folder} 中新建页面',
     'create.caret_aria': '新建选项',
+    'create.page_is_folder': '{name} 现在是文件夹',
     'create.menu_hint': '将创建在 {folder}',
     'create.from_template_label': '从模板',
     'create.status_new_page_in': '新页面位于 {folder}',
@@ -5736,6 +5741,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'problem.choose_file': '选择文件…',
     'problem.remove': '移除',
     'problem.fix_use': '改用 {ref}',
+    'problem.fix_create': '新建页面',
     'problem.fix_update': '更新为 {ref}',
 
     // [matters plugin]
@@ -6023,6 +6029,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     'create.new_page_tooltip': '在 {folder} 中新增頁面',
     'create.caret_aria': '新增選項',
+    'create.page_is_folder': '{name} 現在是資料夾',
     'create.menu_hint': '將建立在 {folder}',
     'create.from_template_label': '從範本',
     'create.status_new_page_in': '新頁面位於 {folder}',
@@ -7620,6 +7627,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'problem.choose_file': '選擇檔案…',
     'problem.remove': '移除',
     'problem.fix_use': '改用 {ref}',
+    'problem.fix_create': '新增頁面',
     'problem.fix_update': '更新為 {ref}',
 
     // [matters plugin]

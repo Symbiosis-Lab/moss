@@ -30,6 +30,13 @@ import {
   type RenameToastSummary, type RenameUndoHost, type UndoResultShape,
 } from './rename-toast';
 
+/** A different engine call for a move, and what to show once it is done: the
+ *  creation of a page that makes the open page a folder. */
+export interface RenameVia {
+  run(): Promise<CommandResult<RenameToastSummary>>;
+  onDone(summary: RenameToastSummary): void;
+}
+
 /** The commands the two sessions end in, injected by the controller. */
 export interface EditSessionCommands {
   /** The toast's Undo action — reverses the applied edits `undo_id` names. */
@@ -278,7 +285,7 @@ export class TreeEditSession {
    *
    * @throws on refusal or IPC failure — the caller owns the UX
    */
-  private async commitRename(oldPath: string, newPath: string): Promise<void> {
+  private async commitRename(oldPath: string, newPath: string, via?: RenameVia): Promise<void> {
     const { host } = this;
     // Locked BEFORE the flush below, not after — a keystroke landing while
     // flushPendingSave's own IPC is still in flight would otherwise arm a
@@ -360,7 +367,7 @@ export class TreeEditSession {
       // this await on purpose: painting the predicted name while the vault-wide
       // link rewrite runs is the wait this path exists to remove.
       try {
-        result = await host.gate.duringRenameCommit(() => host.documents.rename(
+        result = await host.gate.duringRenameCommit(() => via ? via.run() : host.documents.rename(
           toAbsolute(oldPath, host.projectRoot()),
           toAbsolute(newPath, host.projectRoot()),
         ));
@@ -402,11 +409,17 @@ export class TreeEditSession {
     }
 
     const summary = result.data;
+    if (via) return via.onDone(summary);
     showRenameSummaryToast(
       { kind: 'rename', oldName: baseName(oldPath), newName: baseName(newPath) },
       summary,
-      () => performRenameUndo(this.undoHostAdapter(), summary),
+      () => this.undoThroughTree(summary),
     );
+  }
+
+  /** The toast's Undo for a rename or a creation that moved a page, through the open file's lifecycle. */
+  undoThroughTree(summary: RenameToastSummary): Promise<void> {
+    return performRenameUndo(this.undoHostAdapter(), summary);
   }
 
   /** Adapts this session onto {@link RenameUndoHost} for `performRenameUndo`
@@ -433,10 +446,11 @@ export class TreeEditSession {
    * tests. Absolute or relative paths; `toRelative` is idempotent on the
    * registry domain, which is what `commitRename` and its events speak.
    */
-  async renameThroughTree(oldPath: string, newPath: string): Promise<void> {
+  async renameThroughTree(oldPath: string, newPath: string, via?: RenameVia): Promise<void> {
     return this.commitRename(
       toRelative(oldPath, this.host.projectRoot()),
       toRelative(newPath, this.host.projectRoot()),
+      via,
     );
   }
 

@@ -82,7 +82,7 @@ fn apply_planned_moves_with(
 }
 
 /// The root-relative folders above `path` that do not exist yet, shallowest first.
-fn missing_parents(path: &Path, root: &Path) -> Vec<String> {
+pub(super) fn missing_parents(path: &Path, root: &Path) -> Vec<String> {
     let mut dirs: Vec<String> = path
         .ancestors()
         .skip(1)
@@ -283,6 +283,19 @@ fn undo_applied_with(
         std::fs::canonicalize(project_root).map_err(|e| format!("Cannot canonicalize root: {}", e))?;
     let MovedFiles { expanded: expanded_reverse, .. } = reverse_moved_files(&canonical_root, applied);
 
+    // A page someone has typed into since it was made stays, and is reported.
+    let mut skipped = Vec::new();
+    for made in applied.created_files.iter().rev() {
+        let abs = canonical_root.join(&made.path);
+        match std::fs::read_to_string(&abs) {
+            Ok(now) if now == made.text => {
+                let _ = std::fs::remove_file(&abs);
+            }
+            Ok(_) => skipped.push(SkippedFile { file: made.path.clone(), reason: "the page was edited since it was made".to_string() }),
+            Err(_) => {}
+        }
+    }
+
     for mv in applied.moves.iter().rev() {
         let cur_abs = canonical_root.join(&mv.new_path);
         let restored_abs = canonical_root.join(&mv.old_path);
@@ -307,7 +320,6 @@ fn undo_applied_with(
     }
 
     let mut restored_files = Vec::new();
-    let mut skipped = Vec::new();
     for post_apply_file in file_order {
         let pre_apply_file = map_path(&post_apply_file, &expanded_reverse);
         let file_edits: Vec<&AppliedEdit> = applied.edits.iter().filter(|e| e.file == post_apply_file).collect();

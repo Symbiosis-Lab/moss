@@ -68,6 +68,7 @@ import { getHeadingState, readDiagnostics, type EditorDiagnostic } from './moss-
 import { forceLinting } from '@codemirror/lint';
 import { routeHeadingCommit } from './heading-routing';
 import { CreateFlow, revealAndOpenNewEntry } from './create-flow';
+import { createForPage, type CreateForPageDeps } from './create-for-page';
 import { host, type Composer, type Unlisten } from "../host";
 import { createVersionsMode } from './versions-mode';
 import { createOsDragInController, afterVaultImport, pickMediaForBar, attachmentDirFor, reportImportSkips, importIntoVault } from './os-drag-in';
@@ -625,6 +626,29 @@ let headingController: HeadingController | null = null;
 /** Untitled-first create flow (create-flow.ts) — constructed in init after the
  *  heading is wired; null until then, so every call site is `createFlow?.`. */
 let createFlow: CreateFlow | null = null;
+
+/** The missing-link fix: the page the link names, made for the open page by
+ *  the one create-for-page rule. The link already says its name, so nothing
+ *  is written into the text. */
+async function createPageForLink(title: string): Promise<void> {
+  const page = currentFilePath();
+  const tree = fileTree;
+  if (!page || !tree) return;
+  const deps: CreateForPageDeps = {
+    projectRoot: () => projectRoot ?? '',
+    destination: (pageAbs) => engine.pageDestination(pageAbs),
+    listDirectory: (absDir) => engine.listDirectory(absDir, true),
+    create: (args) => engine.createForPage(args.page, args.kind, args.name, args.frontmatter, args.slot),
+    moveThroughTree: (from, to, run, onDone) => tree.renameThroughTree(from, to, { run, onDone }),
+    refreshTree: () => tree.refreshAndRender(),
+    undo: (summary) => tree.undoThroughTree(summary),
+  };
+  try {
+    await createForPage(deps, page, 'page', title, { exact: true });
+  } catch (e) {
+    showToast({ what: e instanceof Error ? e.message : String(e), severity: 'Blocking' });
+  }
+}
 
 // The heading's saved text, its routing source and "has the first compute
 // landed" used to live here as two module variables plus a bit inside the
@@ -2793,6 +2817,7 @@ async function loadFileBody(
     // (cm-reference-resolver, driven by editorResolveReferences). No separate
     // link-resolution RPC is wired from here.
     getFromFile: () => currentFilePath() ?? filePath,
+    createPageForLink: createPageForLink,
     tokenTable,
     getIsHome: () => registry?.recordAt(currentFilePath() ?? filePath)?.isHome === true,
     // The reference card's link/image providers: a page-link

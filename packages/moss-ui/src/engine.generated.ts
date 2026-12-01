@@ -435,6 +435,16 @@ export type CreateFilesArgs = { files: NewFile[] }
 
 export type CreateFolderArgs = { parentDir: string; name: string }
 
+export type CreateForPageArgs = { page: VaultPath; kind: NewKind; 
+/**
+ * The page's file name, or the folder's name.
+ */
+name: string; frontmatter?: { [key in string]: JsonValue }; 
+/**
+ * Where in the page's text on disk the reference replaces what is there.
+ */
+slot?: ReferenceSlot | null }
+
 export type CreateTemplateArgs = { sourcePath: VaultPath; name: string; 
 /**
  * The tree's own verdict that the source is a folder's home file.
@@ -446,6 +456,20 @@ isHome: boolean;
 translations: ([string, VaultPath])[] | null }
 
 export type CreateTranslationArgs = { sourceAbs: VaultPath; lang: string }
+
+export type CreatedPage = { 
+/**
+ * Project-relative path of the page made (a folder's own page for a folder).
+ */
+path: string; 
+/**
+ * What to write to reach it from the page the person is on.
+ */
+reference: string; 
+/**
+ * The page's move to its new folder, if it had to become one, and the one undo for everything done.
+ */
+summary: RenameRefsSummary }
 
 /**
  * moss asking for one credential again, on a plugin's behalf.
@@ -1675,6 +1699,8 @@ dirs_visited: number }
  */
 export type NewFile = { dir: string; name: string; frontmatter: { [key in string]: JsonValue } }
 
+export type NewKind = "page" | "folder"
+
 /**
  * A command that takes no arguments. Extra keys a caller sends are ignored.
  */
@@ -1706,6 +1732,22 @@ export type PageComments = {
  * Newest first.
  */
 comments: PageComment[] }
+
+/**
+ * Where a new entry for a page goes.
+ */
+export type PageDestination = { 
+/**
+ * Project-relative folder the entry lands in; empty is the site folder.
+ */
+dir: string; 
+/**
+ * The page is not its folder's own page: it moves into `dir` first,
+ * keeping its file name.
+ */
+becomes_folder: boolean }
+
+export type PageDestinationArgs = { page: VaultPath }
 
 /**
  * What the last build knows about one source file, for an editor's add list:
@@ -2270,6 +2312,12 @@ reference: string;
  * or transclusion coordinate.
  */
 source_span: SourceSpan }
+
+/**
+ * Where the reference goes in the page the person is on: a byte range of the
+ * text on disk, replaced by the reference.
+ */
+export type ReferenceSlot = { from: number; to: number }
 
 /**
  * Why a public address that was live is not in this build.
@@ -3432,6 +3480,7 @@ export type EngineCommands = {
 	asset_ref_for_path: { args: AssetRefForPathArgs; out: PickedRef };
 	list_section_folders: { args: NoArgs; out: string[] };
 	resolve_url_for_folder: { args: FolderPathArgs; out: string | null };
+	page_destination: { args: PageDestinationArgs; out: PageDestination };
 	resolve_expected_url_for_file: { args: FileArgs; out: string | null };
 	resolve_asset_url_for_file: { args: FileArgs; out: string | null };
 	get_all_pages: { args: NoArgs; out: PageInfo[] };
@@ -3446,6 +3495,7 @@ export type EngineCommands = {
 	delete_entries: { args: PathsArgs; out: null };
 	duplicate_entry: { args: PathArgs; out: string };
 	rename_entry_with_refs: { args: RenameArgs; out: RenameRefsSummary };
+	create_for_page: { args: CreateForPageArgs; out: CreatedPage };
 	move_entries: { args: MoveEntriesArgs; out: RenameRefsSummary };
 	scan_references_for_delete: { args: PathsArgs; out: FileReferenceHit[] };
 	clean_references_and_delete: { args: PathsArgs; out: null };
@@ -3495,6 +3545,7 @@ export const ENGINE_TIER = {
 	asset_ref_for_path: "session_read",
 	list_section_folders: "session_read",
 	resolve_url_for_folder: "session_read",
+	page_destination: "session_read",
 	resolve_expected_url_for_file: "session_read",
 	resolve_asset_url_for_file: "session_read",
 	get_all_pages: "session_read",
@@ -3509,6 +3560,7 @@ export const ENGINE_TIER = {
 	delete_entries: "write",
 	duplicate_entry: "write",
 	rename_entry_with_refs: "write",
+	create_for_page: "write",
 	move_entries: "write",
 	scan_references_for_delete: "write",
 	clean_references_and_delete: "write",
@@ -3558,6 +3610,7 @@ export type EngineParams = {
 	asset_ref_for_path: [absPath: string, fromPage: string];
 	list_section_folders: [];
 	resolve_url_for_folder: [folderPath: VaultPath];
+	page_destination: [page: VaultPath];
 	resolve_expected_url_for_file: [filePath: VaultPath];
 	resolve_asset_url_for_file: [filePath: VaultPath];
 	get_all_pages: [];
@@ -3572,6 +3625,7 @@ export type EngineParams = {
 	delete_entries: [paths: VaultPath[]];
 	duplicate_entry: [path: VaultPath];
 	rename_entry_with_refs: [oldPath: VaultPath, newPath: VaultPath];
+	create_for_page: [page: VaultPath, kind: NewKind, name: string, frontmatter?: { [key in string]: JsonValue }, slot?: ReferenceSlot | null];
 	move_entries: [paths: VaultPath[], targetDir: VaultPath];
 	scan_references_for_delete: [paths: VaultPath[]];
 	clean_references_and_delete: [paths: VaultPath[]];
@@ -3619,6 +3673,7 @@ export const ENGINE_PARAMS = {
 	asset_ref_for_path: ["absPath", "fromPage"],
 	list_section_folders: [],
 	resolve_url_for_folder: ["folderPath"],
+	page_destination: ["page"],
 	resolve_expected_url_for_file: ["filePath"],
 	resolve_asset_url_for_file: ["filePath"],
 	get_all_pages: [],
@@ -3633,6 +3688,7 @@ export const ENGINE_PARAMS = {
 	delete_entries: ["paths"],
 	duplicate_entry: ["path"],
 	rename_entry_with_refs: ["oldPath", "newPath"],
+	create_for_page: ["page", "kind", "name", "frontmatter", "slot"],
 	move_entries: ["paths", "targetDir"],
 	scan_references_for_delete: ["paths"],
 	clean_references_and_delete: ["paths"],

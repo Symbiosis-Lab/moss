@@ -29,7 +29,8 @@
         "packages/moss-ui/src/ui/preview/navigation-manager.ts": 900,
         "packages/moss-ui/src/ui/preview/preview-manager.ts": 1200,
         "packages/moss-ui/src/ui/preview/progress/progress-panel.ts": 1400,
-        "crates/moss-core/src/frontmatter_typed.rs": 900
+        "crates/moss-core/src/frontmatter_typed.rs": 900,
+        "crates/moss-build/src/commands/tests.rs": 900
       },
       "oversized": {
         "crates/moss-build/src/build.rs": "Crate root: dozens of submodule declarations plus the single run_pipeline entry point (zero-flicker staging, seal, ship, generation GC) that the rest of build/ hangs off of; deliberately free of any GUI-framework dependency via the HostPorts ports. run_pipeline_body (about 440 code lines) is most of it: one scan, the process hooks, the native process phase, then the build. The scan is a single value now, so the phases can move to their own file.",
@@ -78,7 +79,7 @@
         "crates/moss-build/src/build/place_map": 16,
         "packages/moss-ui/src/ui/shared/ui": 19,
         "packages/moss-ui/src/ui": 20,
-        "packages/moss-ui/src/ui/editor": 96,
+        "packages/moss-ui/src/ui/editor": 97,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
         "crates/moss-build/src/vault/import": 24,

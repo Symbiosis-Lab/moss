@@ -136,6 +136,18 @@ describe('what each envelope becomes', () => {
     expect([p.consequence, p.fixes]).toEqual(['warns', ['Use /about/']]);
   });
 
+  test('a missing link offers "Create page", which creates the page it names', async () => {
+    const createPage = vi.fn(async () => {});
+    const cache = cacheOf([['someday', false, env('not-found')], ['a/b', false, env('not-found')]]);
+    const state = stateWith('[[someday]] [[a/b]]\n\nx', cache, { over: { createPage } });
+    const [p, nested] = state.field(problemsField).all;
+    expect(p.fixes.map((f) => f.label)).toEqual(['Create page']);
+    expect(nested.fixes).toEqual([]);
+    await p.fixes[0].run(undefined as never);
+    expect(createPage).toHaveBeenCalledWith('someday');
+    expect(readProblems(stateWith('[[someday]]\n\nx', cache))[0].fixes).toEqual([]);
+  });
+
   test('a link to a page not written yet is dimmed, never flagged', () => {
     const state = stateWith('[[someday]]\n\nx', cacheOf([['someday', false, env('not-found')]]));
     expect(marks(state)).toEqual([['someday', 'draft']]);

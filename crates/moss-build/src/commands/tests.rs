@@ -49,6 +49,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("asset_ref_for_path", json!({ "absPath": "/ignored/a.png", "fromPage": "b.md" })),
         ("list_section_folders", json!({})),
         ("resolve_url_for_folder", json!({ "folderPath": "posts" })),
+        ("page_destination", json!({ "page": "a.md" })),
         ("resolve_expected_url_for_file", json!({ "filePath": "a.md" })),
         ("resolve_asset_url_for_file", json!({ "filePath": "i.png" })),
         ("get_all_pages", json!({})),
@@ -79,6 +80,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("set_folder_derivation", json!({ "folder": "reports/", "choice": { "show": "reader" } })),
         ("set_folder_derivation", json!({ "folder": "reports/", "choice": "keep" })),
         ("rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "b.md" })),
+        ("create_for_page", json!({ "page": "a.md", "kind": "page", "name": "Idea" })),
         ("move_entries", json!({ "paths": ["a.md"], "targetDir": "posts" })),
         ("scan_references_for_delete", json!({ "paths": ["a.md", "posts"] })),
         ("clean_references_and_delete", json!({ "paths": ["a.md"] })),
@@ -531,6 +533,19 @@ async fn a_translation_made_is_handed_to_the_host() {
     let host = TestHost::site(&root);
     let made: String = ok(write::dispatch(&host, "create_translation", json!({ "sourceAbs": "a.md", "lang": "zh-hans" })).await).await;
     assert_eq!(*host.created.lock().unwrap(), vec![made]);
+}
+
+#[tokio::test]
+async fn a_page_made_for_a_page_becomes_a_folder_and_undoes_as_one() {
+    let (_d, root) = pages();
+    let host = TestHost::site(&root);
+    let made: Value = ok(write::dispatch(&host, "create_for_page", json!({ "page": "a.md", "kind": "page", "name": "Idea" })).await).await;
+    assert_eq!(made["path"], json!("a/Idea.md"), "{made}");
+    assert_eq!(made["reference"], json!("[[Idea]]"));
+    assert!(root.join("a/a.md").exists() && !root.join("a.md").exists());
+    assert_eq!(*host.moved.lock().unwrap(), vec![("a.md".to_string(), "a/a.md".to_string())]);
+    ok::<Value>(write::dispatch(&host, "undo_rename", json!({ "undoId": made["summary"]["undo_id"] })).await).await;
+    assert!(root.join("a.md").exists() && !root.join("a").exists());
 }
 
 #[tokio::test]
