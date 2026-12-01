@@ -702,7 +702,7 @@ fn snapshot_places_route_site() {
 /// generator version the hash is a function of `tiles.json` (the
 /// gazetteer's cells and the fit they were chosen for), not of page content
 /// (see `place_map_assets::assets_hash`'s own tests for the gazetteer half
-/// of that claim). Their brotli-q11 size is page weight
+/// of that claim). Their brotli-q11 size is page order
 /// the explorer's later task will actually serve, so it is pinned here the
 /// same way `svg.rs`'s own `the_world_map_stays_under_its_inline_budget`
 /// pins the places-root aggregate map: measured at landing (this commit)

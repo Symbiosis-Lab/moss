@@ -88,7 +88,7 @@ A draft is never published: it shows in the preview, and publishing leaves it ou
 
 ## Sort order
 
-moss orders a folder's pages by `weight` (lower first), by date or by title, whichever the pages carry; [[Page settings reference#Sort]] has the rule and the `sort` field. ^sort-order
+moss orders a folder's pages by `order` (lower first), by date or by title, whichever the pages carry; [[Page settings reference#Sort]] has the rule and the `sort` field. ^sort-order
 
 ## Navigation and footer
 
@@ -109,13 +109,13 @@ In either mode, explicit frontmatter always wins:
 | `false` | Never show in header nav |
 | (unset) | Auto-rule above |
 
-Sort order: pages with a `weight` value come first, lowest → highest. Pages without `weight` follow, sorted alphabetically by title.
+Sort order: pages with an `order` value come first, lowest → highest. Pages without `order` follow, sorted alphabetically by title.
 
 ```yaml
 ---
 title: Services
 nav: true
-weight: 10
+order: 10
 ---
 ```
 
@@ -123,7 +123,7 @@ weight: 10
 
 `[site] header` in `.moss/config.toml` picks what leads the header, left to right. The default, `"brand"`, shows the site name (or a breadcrumb trail, on a page with no nav items around it) links home, with the nav items and the theme toggle to its right.
 
-Set `[site] header = "nav"` and the brand drops out of the header entirely, on every page — home page included. The nav opens instead with a Home link, followed by the site's own nav items in the usual weight order, all left-aligned; the theme toggle (and search, if enabled) stay on the right. The Home link carries `aria-current="page"` while you're on the home page, the same signal any other nav item gets when it's the exact page you're viewing.
+Set `[site] header = "nav"` and the brand drops out of the header entirely, on every page — home page included. The nav opens instead with a Home link, followed by the site's own nav items in their usual order, all left-aligned; the theme toggle (and search, if enabled) stay on the right. The Home link carries `aria-current="page"` while you're on the home page, the same signal any other nav item gets when it's the exact page you're viewing.
 
 This mode has no breadcrumb trail — Home already gives every page a way back — so a page nested inside a section, deeper than that section's own nav item, has no other "where am I" cue in the header. The nav item for that section marks itself instead: `aria-current="true"` rather than `"page"`, using the same visual treatment as an exact match. Viewing `/essays/2024/some-post/`, for example, highlights the "Essays" nav item even though the page itself isn't `/essays/`.
 

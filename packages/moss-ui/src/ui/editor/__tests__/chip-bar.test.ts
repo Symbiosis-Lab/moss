@@ -933,18 +933,18 @@ describe('ChipBar', () => {
 
       test('clearing a number input removes the key', () => {
         const schema = makeSchema({
-          weight: { type: 'number', widget: 'number-input', priority: 40 },
+          order: { type: 'number', widget: 'number-input', priority: 40 },
         });
-        const { store } = makeStore({ weight: 5 });
+        const { store } = makeStore({ order: 5 });
         const renderer = new ChipBar(schema, store);
         renderer.render(container);
 
-        (container.querySelector('.chip[data-key="weight"]') as HTMLElement).click();
+        (container.querySelector('.chip[data-key="order"]') as HTMLElement).click();
         const inp = document.body.querySelector('.pop .pop-input') as HTMLInputElement;
         inp.value = '';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
 
-        expect('weight' in store.getValues()).toBe(false);
+        expect('order' in store.getValues()).toBe(false);
         renderer.destroy();
       });
     });

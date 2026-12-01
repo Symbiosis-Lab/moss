@@ -757,7 +757,7 @@ fn meta_collapses_when_axis_is_weight() {
             crate::i18n::Language::En,
             None,
             &(),
-            crate::sort::SortAxis::Weight,
+            crate::sort::SortAxis::Order,
         );
     assert!(!html.contains(r#"class="moss-card-meta""#));
 }

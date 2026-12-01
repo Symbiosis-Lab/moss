@@ -51,7 +51,7 @@ fn paywalled_news_article_extracts_metadata_and_body() {
 
     // Body — invariants only. The related-article teasers sit in
     // `.post-content`, which outranks `.entry-content` in the selector list;
-    // only the full body's weight keeps the scorer on the article.
+    // only the full body's order keeps the scorer on the article.
     let md = &art.markdown;
     assert!(md.len() > 2_000, "body too short: {} bytes", md.len());
     assert!(md.contains("Harbor Lights Books"), "lede content missing");

@@ -282,7 +282,7 @@ describe('folderParamsFromEmbed', () => {
 
   test('a wikilink folder embed yields its parsed pothole', () => {
     expect(folderParamsFromEmbed(partsOf('![[awards/|style:grid,sort:weight]]')))
-      .toEqual({ style: 'grid', sort: 'weight' });
+      .toEqual({ style: 'grid', sort: 'order' });
   });
 
   test('a wikilink embed with no pothole yields empty params, not the target', () => {

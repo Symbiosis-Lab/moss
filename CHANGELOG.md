@@ -12,7 +12,6 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
-- A folder ordered by `weight:` or by a typed list (`sort: [first, second]`) no longer links its pages to the previous and next one. Add `series: true` to the folder's home page to keep the links, or run `moss migrate --apply`, which adds it to each such folder; the first build after an older moss names them.
 - A bare `:::` line with nothing left to close shows as written. Right under a paragraph it used to turn that paragraph into a definition list holding `::`. `moss migrate --apply` deletes each such line, and the build's warning about it says so.
 - The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.
 - In a site's settings, "Share and copy" is now "Quote cards": readers select a passage to copy it or share it as a picture. The `selection_tools` key is unchanged.
@@ -22,6 +21,8 @@ All notable changes to moss will be documented here.
 - After a publish to mosspub.com, moss brings home only the records that changed: a one-page edit on a site with no new subscribers, form entries, comments or visits is two requests instead of six.
 - `moss doctor --surface` reports every classed div, even one on a single page, and exits 1 for it; it used to report a class only when three or more pages carried it. A script that runs it on a site with such a class now fails until the class is replaced with markdown. `--all` is still accepted and changes nothing.
 - A page with no `description:` or `byline:` shows the opening of its body on every card: a `[[page]]` alone in a `:::grid` cell, a grid listing and the folder embed, as list and summary listings already did.
+- A page's place among its siblings is now `order:` (`order: 2`), and a folder sorted by hand is `sort: order`; a term kind's place in the nav is `order = 2`. `weight:` and `sort: weight` keep working the same way, and the first build names the pages that still use them. `moss migrate --apply` rewrites them, and moves an `order:` list, the older spelling of `sort:`, to `sort:`. Where a page has both `order:` and `weight:`, `order:` wins.
+- A folder ordered by `order:` or by a typed list (`sort: [first, second]`) no longer links its pages to the previous and next one. Add `series: true` to the folder's home page to keep the links, or run `moss migrate --apply`, which adds it to each such folder; the first build after an older moss names them.
 
 ### Fixed
 

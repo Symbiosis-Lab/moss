@@ -236,7 +236,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-list-axis",
                 values: &["date", "weight", "title"],
                 default: "title",
-                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
+                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
             },
             DataAttr {
                 name: "data-list-holds",
@@ -2148,7 +2148,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Series navigation bar (prev/next/collection) on the pages of a folder whose home page sets `series:` (`true` or a list). Ordering the folder with `sort:` or `weight:` does not draw it.",
+        description: "Series navigation bar (prev/next/collection) on the pages of a folder whose home page sets `series:` (`true` or a list). Ordering the folder with `sort:` or `order:` does not draw it.",
     },
     ComponentEntry {
         class: "moss-series-nav-links",

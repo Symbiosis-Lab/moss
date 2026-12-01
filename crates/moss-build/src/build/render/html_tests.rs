@@ -7241,11 +7241,11 @@ mod og_url_tests {
         let parts: Vec<_> = (1..=3)
             .map(|i| {
                 let mut part = make_doc(&format!("Part {i}"), &format!("guide/part-{i}/index.html"));
-                part.weight = Some(i);
+                part.order = Some(i);
                 part
             })
             .collect();
-        // Read out of weight order, so only the sorted chain gives each part
+        // Read out of hand order, so only the sorted chain gives each part
         // its neighbours.
         let all_docs = vec![
             make_doc("Home", "index.html"),
@@ -9517,13 +9517,13 @@ mod sequence_siblings_tests {
     use moss_core::PageKind;
     use moss_core::sort::{ResolvedSort, SortAxis};
 
-    fn article(stem: &str, weight: i32) -> ParsedDocument {
+    fn article(stem: &str, order: i32) -> ParsedDocument {
         ParsedDocument {
             title: stem.to_string(),
             label: stem.to_string(),
             clean_stem: stem.to_string(),
             url_path: format!("guide/{}/index.html", stem),
-            weight: Some(weight),
+            order: Some(order),
             kind: PageKind::Article,
             ..Default::default()
         }
@@ -9547,16 +9547,16 @@ mod sequence_siblings_tests {
         d
     }
 
-    /// The `guide` folder's resolved sort: ordered by weight.
-    fn weighted() -> ResolvedSort {
+    /// The `guide` folder's resolved sort: ordered by order.
+    fn ordered() -> ResolvedSort {
         ResolvedSort {
-            axis: SortAxis::Weight,
+            axis: SortAxis::Order,
             explicit_order: None,
         }
     }
 
     fn chain(docs: &[ParsedDocument]) -> Vec<String> {
-        chain_sorted(docs, &weighted())
+        chain_sorted(docs, &ordered())
     }
 
     fn chain_sorted(docs: &[ParsedDocument], sort: &ResolvedSort) -> Vec<String> {
@@ -9568,7 +9568,7 @@ mod sequence_siblings_tests {
     }
 
     fn dated(stem: &str, date: &str) -> ParsedDocument {
-        ParsedDocument { date: Some(date.to_string()), weight: None, ..article(stem, 0) }
+        ParsedDocument { date: Some(date.to_string()), order: None, ..article(stem, 0) }
     }
 
     fn newest_first(explicit_order: Option<Vec<String>>) -> ResolvedSort {
@@ -9630,7 +9630,7 @@ mod sequence_siblings_tests {
     #[test]
     fn layout_article_subfolder_index_is_a_step() {
         let mut part_two = folder("two");
-        part_two.weight = Some(2);
+        part_two.order = Some(2);
         part_two.layout = Some("article".to_string());
         let docs = vec![parent(), article("one", 1), part_two, article("three", 3)];
         assert_eq!(

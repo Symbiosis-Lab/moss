@@ -285,13 +285,13 @@ fn a_child_gaining_a_weight_moves_the_plan_while_every_card_stays_identical() {
     }
     let before = digest(&dated, &key("writings"));
 
-    let mut weighted = dated.clone();
-    weighted[ALPHA].weight = Some(3);
-    let after = digest(&weighted, &key("writings"));
+    let mut ordered = dated.clone();
+    ordered[ALPHA].order = Some(3);
+    let after = digest(&ordered, &key("writings"));
 
     assert_ne!(
         after.plan, before.plan,
-        "infer_axis flips Date -> Weight, which suppresses auto year grouping"
+        "infer_axis flips Date -> Order, which suppresses auto year grouping"
     );
 }
 
@@ -614,7 +614,7 @@ fn an_ordered_folder_that_leaves_series_unset_has_no_series_members() {
     let parent_idx = docs.iter().position(|d| d.url_path == "series/index.html").unwrap();
     docs[parent_idx].series = None;
     docs[parent_idx].direct_children_sort = Some(moss_core::sort::ResolvedSort {
-        axis: moss_core::sort::SortAxis::Weight,
+        axis: moss_core::sort::SortAxis::Order,
         explicit_order: Some(vec!["part-1".to_string()]),
     });
     let part1 = docs.iter().find(|d| d.url_path == "series/part-1/index.html").unwrap().clone();

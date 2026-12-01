@@ -77,7 +77,7 @@ fn term_card<P: SitePage>(
 }
 
 fn date_key<P: SitePage>(page: &P) -> crate::sort::DateSortKey<'_> {
-    crate::sort::DateSortKey { date: page.date(), is_folder: false, label: page.label(), url_path: page.url_path(), weight: page.weight() }
+    crate::sort::DateSortKey { date: page.date(), is_folder: false, label: page.label(), url_path: page.url_path(), order: page.order() }
 }
 
 /// The names the kinds with `cards = true` credit on the page's card, as one

@@ -405,7 +405,7 @@ fn first_text_block_is_none_for_an_all_heading_and_rule_body() {
 #[test]
 fn first_text_block_skips_a_callout_even_though_it_is_blockquote_syntax() {
     // `> [!note] …` parses to the typed `Block::Callout`, not `Block::BlockQuote`
-    // — it renders as its own boxed component (same weight as a table or a
+    // — it renders as its own boxed component (same order as a table or a
     // figure), not running prose, so the locator must not stop here.
     assert_eq!(
         first_text_block_of("> [!note] Heads up\n> Body of the callout.\n\nReal paragraph.\n"),

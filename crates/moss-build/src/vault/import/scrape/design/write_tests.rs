@@ -67,8 +67,8 @@ async fn nav_goes_on_the_linked_pages_in_order_and_the_home_note_and_leaves_are_
     let summary = run(tmp.path(), &written, &facts()).await;
 
     assert_eq!((summary.nav, summary.nav_items), (ChromePart::Written, 2));
-    assert!(read(tmp.path(), "about.md").contains("origin: \"https://studio.example/\"\nnav: true\nweight: 1\n---\n"));
-    assert!(read(tmp.path(), "work.md").contains("nav: true\nweight: 2\n---\n"));
+    assert!(read(tmp.path(), "about.md").contains("origin: \"https://studio.example/\"\nnav: true\norder: 1\n---\n"));
+    assert!(read(tmp.path(), "work.md").contains("nav: true\norder: 2\n---\n"));
     assert!(!read(tmp.path(), "index.md").contains("nav:"), "the home note is not a nav item");
     assert_eq!(read(tmp.path(), "news.md"), note("News"), "a page the nav does not link is untouched");
 }
@@ -131,16 +131,18 @@ async fn a_generic_old_title_is_not_moved_into_the_description() {
 }
 
 #[tokio::test]
-async fn a_page_with_its_own_weight_is_left_byte_identical_and_the_order_stays_dense() {
-    let (tmp, written) = folder();
-    let mine = "---\ntitle: \"About\"\nweight: 9\n---\n\nBody\n";
-    put(tmp.path(), "about.md", mine);
-    let mut f = facts();
-    f.nav.push(entry("News", "news"));
-    run(tmp.path(), &written, &f).await;
-    assert_eq!(read(tmp.path(), "about.md"), mine);
-    assert!(read(tmp.path(), "work.md").contains("nav: true\nweight: 1\n"));
-    assert!(read(tmp.path(), "news.md").contains("nav: true\nweight: 2\n"));
+async fn a_page_with_its_own_order_is_left_byte_identical_and_the_order_stays_dense() {
+    for key in ["order", "weight"] {
+        let (tmp, written) = folder();
+        let mine = format!("---\ntitle: \"About\"\n{key}: 9\n---\n\nBody\n");
+        put(tmp.path(), "about.md", &mine);
+        let mut f = facts();
+        f.nav.push(entry("News", "news"));
+        run(tmp.path(), &written, &f).await;
+        assert_eq!(read(tmp.path(), "about.md"), mine, "{key}");
+        assert!(read(tmp.path(), "work.md").contains("nav: true\norder: 1\n"), "{key}");
+        assert!(read(tmp.path(), "news.md").contains("nav: true\norder: 2\n"), "{key}");
+    }
 }
 
 #[tokio::test]

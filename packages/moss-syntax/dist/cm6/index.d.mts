@@ -157,7 +157,7 @@ declare function embedParts(node: EmbedNodeRef, doc: DocSlice): EmbedParts | nul
  */
 interface FolderEmbedParams {
   style?: string;
-  sort?: 'date' | 'date-asc' | 'weight' | 'title';
+  sort?: 'date' | 'date-asc' | 'order' | 'title';
   depth?: string;
   group?: string;
   limit?: number;

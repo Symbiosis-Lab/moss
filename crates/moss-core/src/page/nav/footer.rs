@@ -17,7 +17,7 @@ pub fn footer_html<P: SitePage>(pages: &[P], current_url: Option<&str>, lang: La
         .filter(|p| p.footer() == Some(true) && p.lang() == lang && p.edition() == edition)
         .collect();
     // Tied weights fall back to the label so the order is the same on every platform.
-    footer_pages.sort_by(|a, b| match (a.weight(), b.weight()) {
+    footer_pages.sort_by(|a, b| match (a.order(), b.order()) {
         (Some(aw), Some(bw)) => aw.cmp(&bw).then_with(|| a.nav_text().cmp(b.nav_text())),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,

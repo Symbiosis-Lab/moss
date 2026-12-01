@@ -39,7 +39,7 @@ fn effective_lang_follows_the_documents_own_lang_inside_its_tree() {
 fn nav_globals_buckets_by_the_documents_own_lang_and_hashes_order_and_weight() {
     let mut en_item = doc("about/index.html", PageKind::Article);
     en_item.nav = Some(true);
-    en_item.weight = Some(1);
+    en_item.order = Some(1);
     let mut zh_item = doc("zh-hans/about/index.html", PageKind::Article);
     zh_item.nav = Some(true);
     zh_item.lang = Language::ZhHans;
@@ -51,9 +51,9 @@ fn nav_globals_buckets_by_the_documents_own_lang_and_hashes_order_and_weight() {
     assert!(globals.contains_key("en"));
     assert!(globals.contains_key("zh-hans"));
 
-    // A weight-only edit moves the "en" digest and nothing else.
+    // An order-only edit moves the "en" digest and nothing else.
     let mut reweighed = docs_from(&[en_item.clone(), zh_item.clone()]);
-    reweighed[0].weight = Some(2);
+    reweighed[0].order = Some(2);
     let after = nav_globals(&reweighed, true);
     assert_ne!(globals["en"], after["en"]);
     assert_eq!(globals["zh-hans"], after["zh-hans"]);
@@ -163,7 +163,7 @@ fn field_is_classified_guards_label_and_weight_on_a_footer_linked_page() {
     footer_page.footer = Some(true);
     let ordinary = doc("about/index.html", PageKind::Article);
 
-    for field in ["label", "weight"] {
+    for field in ["label", "order"] {
         assert!(!field_is_classified(&footer_page, field), "{field} must fall back to Full on a footer-linked page");
         assert!(field_is_classified(&ordinary, field), "{field} is safe off the footer link list");
     }
@@ -187,7 +187,7 @@ fn field_is_classified_defaults_unknown_fields_to_unsafe() {
 
 fn nav_entry(root: &str) -> crate::build::terms::TermNavEntry {
     let edition = root.split_once('/').map_or("", |(tree, _)| tree).to_string();
-    crate::build::terms::TermNavEntry { root: root.to_string(), label: "Partners".to_string(), weight: None, edition }
+    crate::build::terms::TermNavEntry { root: root.to_string(), label: "Partners".to_string(), order: None, edition }
 }
 
 #[test]

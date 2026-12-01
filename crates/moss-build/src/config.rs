@@ -336,15 +336,15 @@ impl ConfigFile {
     }
 
     /// The kinds whose `[terms.<key>]` block says `nav = true`, in the order
-    /// the file writes them, each with its `weight` if it set one.
+    /// the file writes them, each with its `order` if it set one.
     /// Whether a kind has a root page to link is decided later, from the terms
     /// the site actually has (`TermIndex::nav_entries`).
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
         let mut nav: Vec<_> = self.core.terms_nav().into_iter()
-            .map(|(key, weight)| (self.written_position("terms", &key), key, weight))
+            .map(|(key, order)| (self.written_position("terms", &key), key, order))
             .collect();
         nav.sort();
-        nav.into_iter().map(|(_, key, weight)| (key, weight)).collect()
+        nav.into_iter().map(|(_, key, order)| (key, order)).collect()
     }
 
     /// The `[map.layers.<name>]` tables in written order. An error names the

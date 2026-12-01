@@ -192,7 +192,7 @@ fn digest_of(
     // bullet). The host's OWN overrides (`children_style`, `children_group`,
     // `sort:`) are fields of the host document, so they already move the
     // host's facade; what the host cannot see in its own fingerprint is how
-    // its children's `weight:`/`date:`/richness resolve the plan for it.
+    // its children's `order:`/`date:`/richness resolve the plan for it.
     //
     // Richness reads the child's card text, which can be its body's opening —
     // a body-derived input, and the reason the plan half exists at all rather
@@ -431,7 +431,7 @@ pub fn groups_read_by(doc: &ParsedDocument, documents: &[ParsedDocument]) -> Opt
 }
 
 /// True when `doc` is a step in a parent folder's series prev/next chain. A
-/// `label`/`weight`/`date`/`series` edit on any one member can reorder or
+/// `label`/`order`/`date`/`series` edit on any one member can reorder or
 /// relabel every other member's prev/next block, and nothing about that
 /// reaches the dependency graph (no link, no listing host) or the ordinary
 /// per-page facade diff. Asks the series navigation's own

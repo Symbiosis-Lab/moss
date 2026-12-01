@@ -193,11 +193,12 @@ function embedParts(node, doc) {
 	};
 }
 /** `sort:` values the build recognises; anything else clears the axis. */
-const SORT_AXES = new Set([
-	"date",
-	"date-asc",
-	"weight",
-	"title"
+const SORT_AXES = new Map([
+	["date", "date"],
+	["date-asc", "date-asc"],
+	["order", "order"],
+	["weight", "order"],
+	["title", "title"]
 ]);
 /**
 * Parse the `key:value,key:value` pothole of a folder embed.
@@ -226,7 +227,7 @@ function parseFolderParams(raw) {
 				out.limit = parseUsize(v);
 				break;
 			case "sort":
-				out.sort = SORT_AXES.has(v) ? v : void 0;
+				out.sort = SORT_AXES.get(v);
 				break;
 			case "style":
 				out.style = v;

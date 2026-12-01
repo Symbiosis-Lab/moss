@@ -47,6 +47,7 @@
     "chip.nav.label",
     "chip.nav_label.label",
     "chip.online.label",
+    "chip.order.label",
     "chip.origin.label",
     "chip.partial.label",
     "chip.place_page.label",
@@ -72,8 +73,7 @@
     "chip.title_block.label",
     "chip.translationKey.label",
     "chip.typesetting.label",
-    "chip.url.label",
-    "chip.weight.label"
+    "chip.url.label"
   ],
   "channelNameKeys": [
     "channels.name.email",

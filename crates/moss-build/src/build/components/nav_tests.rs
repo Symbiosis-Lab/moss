@@ -6,15 +6,15 @@ use moss_core::page::nav::{
 use moss_core::frontmatter_typed::BreadcrumbSetting;
 
 /// Helper to create a test ParsedDocument with minimal fields
-fn make_doc(url_path: &str, title: &str, weight: Option<i32>, nav: Option<bool>) -> ParsedDocument {
-    make_doc_with_root_level(url_path, title, weight, nav, false)
+fn make_doc(url_path: &str, title: &str, order: Option<i32>, nav: Option<bool>) -> ParsedDocument {
+    make_doc_with_root_level(url_path, title, order, nav, false)
 }
 
 /// Helper to create a test ParsedDocument with explicit is_root_level
 fn make_doc_with_root_level(
     url_path: &str,
     title: &str,
-    weight: Option<i32>,
+    order: Option<i32>,
     nav: Option<bool>,
     is_root_level: bool,
 ) -> ParsedDocument {
@@ -27,7 +27,7 @@ fn make_doc_with_root_level(
         reading_time: 1,
         slug: title.to_lowercase().replace(' ', "-"),
         permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
-        weight,
+        order,
         nav,
         is_root_level,
         kind: moss_core::PageKind::Article,
@@ -176,22 +176,22 @@ fn test_navigation_weight_sorting() {
     assert!(navigation_html.contains("Contact"));
     assert!(navigation_html.contains("FAQ"));
 
-    // Weighted items should appear before unweighted (About=1, Services=2, Contact=3, FAQ=none)
+    // Weighted items should appear before unordered (About=1, Services=2, Contact=3, FAQ=none)
     let about_pos = navigation_html.find("About").unwrap();
     let services_pos = navigation_html.find("Services").unwrap();
     let contact_pos = navigation_html.find("Contact").unwrap();
     let faq_pos = navigation_html.find("FAQ").unwrap();
     assert!(
         about_pos < services_pos,
-        "About (weight 1) should come before Services (weight 2)"
+        "About (order 1) should come before Services (order 2)"
     );
     assert!(
         services_pos < contact_pos,
-        "Services (weight 2) should come before Contact (weight 3)"
+        "Services (order 2) should come before Contact (order 3)"
     );
     assert!(
         contact_pos < faq_pos,
-        "Contact (weight 3) should come before FAQ (no weight)"
+        "Contact (order 3) should come before FAQ (no order)"
     );
 }
 
@@ -715,7 +715,7 @@ fn editor_preview_breadcrumb_and_logo_name_their_fields() {
 #[test]
 fn nav_entry_names_the_page_that_owns_it() {
     // A nav entry is rendered into every page but its settings (`nav`,
-    // `nav_label`, `weight`) live in that page's frontmatter.
+    // `nav_label`, `order`) live in that page's frontmatter.
     let mut about = make_doc("about.html", "About", Some(1), Some(true));
     about.source_path = Some("about & more.md".into());
     let documents = vec![about, make_doc("contact.html", "Contact", Some(2), Some(true))];
@@ -1974,14 +1974,14 @@ fn make_footer_doc(
     title: &str,
     url_path: &str,
     footer: Option<bool>,
-    weight: Option<i32>,
+    order: Option<i32>,
 ) -> ParsedDocument {
     ParsedDocument {
         title: title.to_string(),
         label: title.to_string(),
         url_path: url_path.to_string(),
         footer,
-        weight,
+        order,
         lang: crate::i18n::Language::En,
         kind: moss_core::PageKind::Article,
         ..Default::default()
@@ -2038,7 +2038,7 @@ fn footer_pages_sorted_by_weight_then_title() {
     );
     assert!(
         zebra_pos < alpha_pos,
-        "Zebra (w=2) should come before Alpha (no weight)"
+        "Zebra (w=2) should come before Alpha (no order)"
     );
     assert!(
         alpha_pos < gamma_pos,
@@ -3001,7 +3001,7 @@ fn nav_mode_home_link_has_no_aria_current_off_home() {
 
 #[test]
 fn nav_mode_items_follow_weight_order_after_home() {
-    // Blog carries weight 1, About weight 2 — Home always leads regardless.
+    // Blog carries order 1, About order 2 — Home always leads regardless.
     let documents = nav_mode_documents();
     let html = NavigationBuilder::new(&documents, "My Site", None, crate::i18n::Language::En, true)
         .with_header_mode(HeaderMode::Nav)
@@ -3086,8 +3086,8 @@ fn brand_mode_is_the_default_and_renders_no_home_link() {
 // nav mode's current-section cue (stands in for the dropped breadcrumb)
 // =========================================================================
 
-fn make_folder_doc(url_path: &str, title: &str, weight: Option<i32>) -> ParsedDocument {
-    let mut doc = make_doc(url_path, title, weight, Some(true));
+fn make_folder_doc(url_path: &str, title: &str, order: Option<i32>) -> ParsedDocument {
+    let mut doc = make_doc(url_path, title, order, Some(true));
     doc.kind = moss_core::PageKind::Folder;
     doc
 }

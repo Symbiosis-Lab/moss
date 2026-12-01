@@ -181,7 +181,8 @@ pub fn list_attrs(axis: crate::sort::SortAxis, holds: ListHolds) -> String {
     let axis = match axis {
         // DateAsc presents as Date: only the comparator's direction differs.
         SortAxis::Date | SortAxis::DateAsc => "date",
-        SortAxis::Weight => "weight",
+        // The theme contract value keeps its released name for `sort: order`.
+        SortAxis::Order => "weight",
         SortAxis::Title => "title",
     };
     let holds = match holds {

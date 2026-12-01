@@ -66,7 +66,7 @@ struct WorkEntry {
     url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
-    /// The page's `weight:`, the author's own order for a listing. The card row sorts by it before falling back to date.
+    /// The page's `order:` (named `weight` on the wire the script reads), the author's own order for a listing. The card row sorts by it before falling back to date.
     #[serde(skip_serializing_if = "Option::is_none")]
     weight: Option<i32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -356,7 +356,7 @@ fn build_entry(
         title: home.title.clone(),
         url: page_url(&home.url_path),
         date: home.date.clone(),
-        weight: home.weight,
+        weight: home.order,
         // Byline is authored as inline markdown (often a linked author
         // name, `[Name](/people/name/)`) for the page's own credit line;
         // the explorer's compact card reads it as plain text, never HTML.
@@ -670,11 +670,11 @@ mod tests {
         assert!(work.get("cover").is_none(), "{json}");
     }
 
-    /// A page's `weight:` reaches the wire so the card row can follow the author's order, and is absent when the page has none.
+    /// A page's `order:` reaches the wire so the card row can follow the author's order, and is absent when the page has none.
     #[test]
     fn weight_serializes_when_set_and_is_absent_otherwise() {
         let mut weighted = standalone("posts/kyoto-report.md", "posts/kyoto-report/", "Kyoto Report", &["Kyoto"]);
-        weighted.weight = Some(7);
+        weighted.order = Some(7);
         let plain = standalone("posts/nara-diary.md", "posts/nara-diary/", "Nara Diary", &["Nara"]);
         let json = emit_places_data(&[weighted, plain], &context(gazetteer()), true, &HashMap::new());
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();

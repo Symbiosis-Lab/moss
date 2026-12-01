@@ -1237,6 +1237,9 @@ pub fn generate_blocking_content_for_build(
             crate::build::cli_output::log_note!("{note}");
         }
         pending.note_unlinked_folders(unlinked);
+        if let Some(note) = crate::build::scan::sort_inference::older_order_note(&documents) {
+            crate::build::cli_output::log_note!("{note}");
+        }
         log::debug!(target: "timing", "[reduce] populate_direct_children_sorts: {:?}", reduce_start.elapsed());
 
         // Term derivation:

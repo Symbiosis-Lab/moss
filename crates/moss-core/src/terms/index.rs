@@ -70,7 +70,7 @@ pub struct TermNavEntry {
     /// The edition's root page key (`partners`, `de/partners`).
     pub root: String,
     pub label: String,
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     /// The edition's tree, `""` for the default edition.
     pub edition: String,
 }
@@ -166,10 +166,10 @@ impl TermIndex {
     /// in that edition (`TermKind::title_in`).
     pub fn nav_entries(&self, nav: &[(String, Option<i32>)]) -> Vec<TermNavEntry> {
         let mut out = Vec::new();
-        for (ns, weight) in nav {
+        for (ns, order) in nav {
             for root in self.roots.iter().filter(|root| self.kinds[root.kind].key == *ns) {
                 let label = self.kinds[root.kind].title_in(&root.edition);
-                out.push(TermNavEntry { root: root.key.clone(), label, weight: *weight, edition: root.edition.clone() });
+                out.push(TermNavEntry { root: root.key.clone(), label, order: *order, edition: root.edition.clone() });
             }
         }
         out

@@ -98,11 +98,11 @@ path prefix, and re-import the missing sections into the same folder.
 A value that cannot satisfy its typed field is dropped **alone** — every other key survives. The build prints one line per dropped field:
 
 ```
-[essays/piece.md] frontmatter: weight: invalid type: string "high", expected i32
+[essays/piece.md] frontmatter: children_limit: invalid type: string "many", expected u32
 ```
 
 So check the build log for `frontmatter:` lines first. The usual cause is a
-field given the wrong type (`weight: high` — `weight` is an integer). Scalars
+field given the wrong type (`children_limit: many` — `children_limit` is a whole number). Scalars
 are coerced wherever it is unambiguous, so a numeric `uid:` or `title:` (e.g.
 `uid: 12345`) works unquoted and needs no fix.
 

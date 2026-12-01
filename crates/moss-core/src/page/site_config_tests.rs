@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn typed_config_accepts_inline_dotted_sections_and_plugin_arrays() {
     for text in [
-        "site = { lang = 'de' }\nterms = { author = false, tags = true, places = { fields = ['location'], title = 'Places', count = '{n} places', type = 'place', explorer = false, line = true, cards = true, nav = true, weight = -2 } }",
-        "site.lang = 'de'\nterms.author = false\nterms.tags = true\nterms.places.fields = ['location']\nterms.places.title = 'Places'\nterms.places.count = '{n} places'\nterms.places.type = 'place'\nterms.places.explorer = false\nterms.places.line = true\nterms.places.cards = true\nterms.places.nav = true\nterms.places.weight = -2",
+        "site = { lang = 'de' }\nterms = { author = false, tags = true, places = { fields = ['location'], title = 'Places', count = '{n} places', type = 'place', explorer = false, line = true, cards = true, nav = true, order = -2 } }",
+        "site.lang = 'de'\nterms.author = false\nterms.tags = true\nterms.places.fields = ['location']\nterms.places.title = 'Places'\nterms.places.count = '{n} places'\nterms.places.type = 'place'\nterms.places.explorer = false\nterms.places.line = true\nterms.places.cards = true\nterms.places.nav = true\nterms.places.order = -2",
         "[site]\nlang = 'de'\n[terms]\nauthor = false\ntags = true\n[terms.places]\nfields = ['location']\ntitle = 'Places'\ncount = '{n} places'\ntype = 'place'\nexplorer = false\nline = true\ncards = true\nnav = true\nweight = -2\n[[plugins]]\nname = 'first'\noptions = { enabled = true }\n[[plugins]]\nname = 'second'",
     ] {
         let (config, warnings) = parse_config(text);

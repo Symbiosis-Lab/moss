@@ -95,7 +95,7 @@ Body text.
 - No `.moss/` setup before first build — run `moss build "My Site"` and it
   appears.
 - `date:` is the one frontmatter field a post usually needs. moss picks a
-  folder's sort axis from its contents: any child carrying `weight:` switches
+  folder's sort axis from its contents: any child carrying `order:` switches
   the whole folder to manual order, otherwise it sorts newest-first only if
   most children are dated, and falls back to ordering by title — which reads
   as arbitrary for non-ASCII titles. Date a whole folder or none of it; a

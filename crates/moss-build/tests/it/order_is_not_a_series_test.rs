@@ -5,12 +5,12 @@
 use crate::site::Site;
 
 /// Whether the middle page of a three-page folder links to its neighbours.
-/// `index` is the folder home page's frontmatter after its title; `weighted`
-/// gives each page a `weight:`.
-fn has_series_nav(index: &str, weighted: bool) -> bool {
+/// `index` is the folder home page's frontmatter after its title; `ordered`
+/// gives each page a `order:`.
+fn has_series_nav(index: &str, ordered: bool) -> bool {
     let page = |title: &str, n: u8| {
-        let weight = if weighted { format!("weight: {n}\n") } else { String::new() };
-        format!("---\ntitle: {title}\n{weight}---\n\nBody.\n")
+        let order = if ordered { format!("order: {n}\n") } else { String::new() };
+        format!("---\ntitle: {title}\n{order}---\n\nBody.\n")
     };
     let site = Site::new(&[
         ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
@@ -30,7 +30,7 @@ fn a_typed_order_draws_no_previous_and_next() {
 #[test]
 fn a_weight_order_draws_no_previous_and_next() {
     assert!(!has_series_nav("", true));
-    assert!(!has_series_nav("sort: weight\n", true));
+    assert!(!has_series_nav("sort: order\n", true));
 }
 
 #[test]
@@ -48,10 +48,10 @@ fn series_link<'a>(html: &'a str, rel: &str) -> Option<&'a str> {
 #[test]
 fn children_depth_all_chains_one_group_into_the_next() {
     let page = |title: &str, n: u8| format!("---\ntitle: {title}\nweight: {n}\n---\n\nBody.\n");
-    let group = |title: &str, n: u8| format!("---\ntitle: {title}\nweight: {n}\nsort: weight\n---\n\n{title}.\n");
+    let group = |title: &str, n: u8| format!("---\ntitle: {title}\nweight: {n}\nsort: order\n---\n\n{title}.\n");
     let site = Site::new(&[
         ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
-        ("docs/index.md", "---\ntitle: Docs\nseries: true\nchildren_depth: all\nsort: weight\n---\n\nDocs.\n"),
+        ("docs/index.md", "---\ntitle: Docs\nseries: true\nchildren_depth: all\nsort: order\n---\n\nDocs.\n"),
         ("docs/start/index.md", &group("Start", 1)),
         ("docs/start/install.md", &page("Install", 1)),
         ("docs/start/first-page.md", &page("First page", 2)),

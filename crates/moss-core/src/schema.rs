@@ -570,12 +570,9 @@ mod tests {
     #[test]
     fn test_builtin_schema_integer_fields() {
         let schema = builtin_schema();
-        for name in &["weight"] {
-            let field = schema.frontmatter.fields.get(*name)
-                .unwrap_or_else(|| panic!("{} field missing", name));
-            assert_eq!(field.field_type, FieldType::Integer, "{} should be integer", name);
-            assert_eq!(field.widget, Some(Widget::NumberInput), "{} should be number-input", name);
-        }
+        let field = schema.frontmatter.fields.get("order").expect("order field missing");
+        assert_eq!(field.field_type, FieldType::Integer);
+        assert_eq!(field.widget, Some(Widget::NumberInput));
     }
 
     #[test]

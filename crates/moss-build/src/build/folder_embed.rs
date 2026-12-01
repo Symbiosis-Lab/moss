@@ -151,13 +151,7 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
                 "from" => out.from = v.trim(),
                 "limit" => out.limit = v.trim().parse().ok(),
                 "sort" => {
-                    out.sort = match v.trim() {
-                        "date" => Some(SortAxis::Date),
-                        "date-asc" => Some(SortAxis::DateAsc),
-                        "weight" => Some(SortAxis::Weight),
-                        "title" => Some(SortAxis::Title),
-                        _ => None,
-                    }
+                    out.sort = SortAxis::named(v.trim());
                 }
                 "style" => out.style = Some(v.trim().to_string()),
                 "depth" => out.depth = Some(v.trim().to_string()),

@@ -123,8 +123,8 @@ pub struct ParsedDocument {
     /// [`ParsedDocument::nav_text`]; everything that names the page as content
     /// keeps `label`/`title`.
     pub nav_label: Option<String>,
-    /// Navigation weight for ordering (lower numbers = higher priority)
-    pub weight: Option<i32>,
+    /// Navigation order for ordering (lower numbers = higher priority)
+    pub order: Option<i32>,
     /// Analytics configuration for privacy-focused analytics
     pub analytics: Option<crate::build::markdown::AnalyticsConfig>,
     /// The `logo:` as the URL the header asks for (`render::config::logo_src`)
@@ -1360,7 +1360,7 @@ impl moss_core::sort::SortableDoc for ParsedDocument {
     fn url_path(&self) -> &str { &self.url_path }
     /// The page's one "when": its event `start` if it has one, else its `date`.
     fn date(&self) -> Option<&str> { self.event.as_ref().map(|e| e.when.as_str()).or(self.date.as_deref()) }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&moss_core::sort::SortField> { self.sort.as_ref() }
     fn clean_stem(&self) -> &str { &self.clean_stem }
     fn is_folder_index(&self) -> bool { self.kind == moss_core::PageKind::Folder }
@@ -1419,14 +1419,14 @@ mod tests {
         let doc = ParsedDocument {
             url_path: "blog/post.html".to_string(),
             date: Some("2025-01-01".to_string()),
-            weight: Some(10),
+            order: Some(10),
             clean_stem: "post".to_string(),
             label: "Post".to_string(),
             ..Default::default()
         };
         assert_eq!(doc.url_path(), "blog/post.html");
         assert_eq!(doc.date(), Some("2025-01-01"));
-        assert_eq!(doc.weight(), Some(10));
+        assert_eq!(doc.order(), Some(10));
         assert!(doc.declared_sort().is_none());
         assert_eq!(doc.clean_stem(), "post");
         assert_eq!(doc.label(), "Post");

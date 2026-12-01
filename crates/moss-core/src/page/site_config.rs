@@ -138,10 +138,11 @@ impl CoreConfig {
                     // A nav entry needs no `fields`: `[terms.authors] nav = true` lists the built-in.
                     let nav = read(kind.get("nav"), ConfigValue::boolean,
                         &format!("[terms.{key}] nav"), "true or false", &mut warnings);
-                    let weight = read(kind.get("weight"), ConfigValue::integer,
-                        &format!("[terms.{key}] weight"), "an integer", &mut warnings);
+                    // `weight` is the older name of `order`.
+                    let order = read(kind.get("order").or_else(|| kind.get("weight")), ConfigValue::integer,
+                        &format!("[terms.{key}] order"), "an integer", &mut warnings);
                     if nav == Some(true) {
-                        config.nav.push((key.clone(), weight.and_then(|w| i32::try_from(w).ok())));
+                        config.nav.push((key.clone(), order.and_then(|w| i32::try_from(w).ok())));
                     }
                     config.kinds.extend(RawKind::read(key, kind, &mut warnings));
                 }
@@ -209,7 +210,7 @@ impl CoreConfig {
         (labels, problems)
     }
 
-    /// The kinds with `nav = true` and their `weight`, by key; hosts apply
+    /// The kinds with `nav = true` and their `order`, by key; hosts apply
     /// their recorded written order.
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
         self.nav.clone()

@@ -181,13 +181,7 @@ fn merge_keyed_params(out: &mut FolderEmbedParams, raw: &str) {
             match k.trim() {
                 "limit" => out.limit = v.trim().parse().ok(),
                 "sort" => {
-                    out.sort = match v.trim() {
-                        "date" => Some(SortAxis::Date),
-                        "date-asc" => Some(SortAxis::DateAsc),
-                        "weight" => Some(SortAxis::Weight),
-                        "title" => Some(SortAxis::Title),
-                        _ => None,
-                    }
+                    out.sort = SortAxis::named(v.trim());
                 }
                 "style" => out.style = Some(v.trim().to_string()),
                 "depth" => out.depth = Some(v.trim().to_string()),
@@ -428,7 +422,7 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
             match s {
                 SortAxis::Date => "date",
                 SortAxis::DateAsc => "date-asc",
-                SortAxis::Weight => "weight",
+                SortAxis::Order => "order",
                 SortAxis::Title => "title",
             }
         ));

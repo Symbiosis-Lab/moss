@@ -142,8 +142,11 @@ pub struct FrontMatter {
     /// Optional publication date
     #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub date: Option<String>,
-    /// Navigation weight for ordering (lower numbers = higher priority)
-    pub weight: Option<i32>,
+    /// The page's place among its siblings, lower first. Read only through
+    /// [`project_typed`], which also reads the older `weight:` and an
+    /// `order:` list (a `sort:`), so it is never deserialized directly.
+    #[serde(skip_deserializing)]
+    pub order: Option<i32>,
     /// A shorter name for the site's own navigation (nav bar, footer links)
     /// than `title`. Blank counts as unset. Everywhere the page is named as
     /// content (heading, `<title>`, cards, breadcrumbs, feeds) keeps `title`.
@@ -442,8 +445,7 @@ pub struct FrontMatter {
     /// rather than rendering it. Removed alongside the alias itself.
     #[serde(skip_serializing, default)]
     pub _from_sidebar_alias: Option<bool>,
-    /// Listing sort: axis (date/weight/title) or explicit list of child stems.
-    #[serde(alias = "order")]
+    /// Listing sort: axis (date/order/title) or explicit list of child stems.
     pub sort: Option<crate::sort::SortField>,
     /// Series declaration: bool for prev/next chrome. Legacy list form
     /// (SeriesField::Ordered) preserved for back-compat but normalized away
@@ -552,13 +554,70 @@ pub struct FieldWarning {
 /// custom-deserializer fields the validation engine can't see (the gap that an
 /// earlier schema-driven attempt missed). Pure; no I/O.
 pub fn project_typed(values: &serde_yaml::Mapping) -> (FrontMatter, Vec<FieldWarning>) {
-    let (mut fm, warnings) = project_fields(values);
+    let mut values = std::borrow::Cow::Borrowed(values);
+    let (order, mut order_warnings) = if values.contains_key("order") || values.contains_key("weight") {
+        take_order(values.to_mut())
+    } else {
+        (None, Vec::new())
+    };
+    let (mut fm, mut warnings) = project_fields(&values);
+    fm.order = order;
+    warnings.append(&mut order_warnings);
     if let Some(children) = values.get("children") {
         let norm = crate::frontmatter_union::normalize_children(children);
         fm.children = Some(norm.children);
         fm.children_source = norm.source;
     }
     (fm, warnings)
+}
+
+/// The place an `order:` or `weight:` value gives a page: a whole number,
+/// written bare or quoted.
+pub fn order_place(v: &serde_yaml::Value) -> Option<i32> {
+    match v {
+        serde_yaml::Value::String(s) => s.trim().parse().ok(),
+        _ => v.as_i64().and_then(|n| i32::try_from(n).ok()),
+    }
+}
+
+/// Whether an `order:` value is the older spelling of `sort:`: a list of
+/// pages, or the name of a sort axis.
+pub fn order_as_sort(v: &serde_yaml::Value) -> bool {
+    match v {
+        serde_yaml::Value::Sequence(_) => true,
+        serde_yaml::Value::String(s) => crate::sort::SortAxis::named(s.trim()).is_some(),
+        _ => false,
+    }
+}
+
+/// Take `order:` and its older spelling `weight:` out of `values`, returning
+/// the page's place. An integer `order:` is the place; an `order:` list or axis
+/// name is the older spelling of `sort:` and moves there. Where a page sets
+/// both, `order:` wins over `weight:`, and an explicit `sort:` over an `order:` list.
+pub fn take_order(values: &mut serde_yaml::Mapping) -> (Option<i32>, Vec<FieldWarning>) {
+    use serde_yaml::Value;
+    let mut warnings = Vec::new();
+    let mut warn = |key: &str, message: String| warnings.push(FieldWarning { key: key.to_string(), message });
+    let mut order = None;
+    if let Some(v) = values.remove("order") {
+        match v {
+            _ if order_place(&v).is_some() => order = order_place(&v),
+            _ if order_as_sort(&v) && !values.contains_key("sort") => {
+                values.insert(Value::String("sort".into()), v);
+            }
+            _ if order_as_sort(&v) => warn("order", "'order' as a list was ignored because 'sort' is set".into()),
+            // Anything else is neither a place nor a sort, which the schema check names.
+            _ => {}
+        }
+    }
+    if let Some(v) = values.remove("weight") {
+        match (order_place(&v), order) {
+            (Some(_), Some(_)) => warn("weight", "'weight' was ignored because 'order' is set; delete it".into()),
+            (Some(n), None) => order = Some(n),
+            (None, _) => warn("weight", "'weight' must be a whole number; this value was ignored".into()),
+        }
+    }
+    (order, warnings)
 }
 
 fn project_fields(values: &serde_yaml::Mapping) -> (FrontMatter, Vec<FieldWarning>) {
@@ -1052,6 +1111,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
         return (frontmatter, content.to_string());
     };
 
+    let mut ordering = serde_yaml::Mapping::new();
     for line in fields.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -1079,7 +1139,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                 "status" => frontmatter.status = Some(value.to_string()),
                 "tickets" => frontmatter.tickets = Some(value.to_string()),
                 "online" => frontmatter.online = Some(value.to_string()),
-                "weight" => frontmatter.weight = value.parse().ok(),
+                "order" | "weight" => _ = ordering.insert(key.into(), serde_yaml::from_str(value).unwrap_or(serde_yaml::Value::Null)),
                 "url" => frontmatter.url = Some(value.to_string()),
                 "cover" => frontmatter.cover = Some(value.to_string()),
                 // D1: children is boolean — "true" → Some(true), "false" → Some(false)
@@ -1263,6 +1323,11 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
             }
         }
     }
+    let (order, _) = take_order(&mut ordering);
+    frontmatter.order = order;
+    if let Some(sort) = ordering.get("sort").filter(|_| frontmatter.sort.is_none()) {
+        frontmatter.sort = serde_yaml::from_value(sort.clone()).ok();
+    }
 
     (frontmatter, body.to_string())
 }
@@ -1438,7 +1503,7 @@ mod project_typed_tests {
         ]);
         let (fm, warnings) = project_typed(&m);
         assert_eq!(fm.title.as_deref(), Some("Kept"), "good field survives");
-        assert_eq!(fm.weight, None, "bad field defaulted");
+        assert_eq!(fm.order, None, "bad field defaulted");
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].key, "weight");
         assert!(!warnings[0].message.is_empty());
@@ -1475,7 +1540,7 @@ mod project_typed_tests {
         let (fm, warnings) = project_typed(&m);
         assert_eq!(fm.title.as_deref(), Some("Paper"));
         assert_eq!(fm.uid.as_deref(), Some("46160604"), "numeric uid is coerced, NOT dropped");
-        assert_eq!(fm.weight, None);
+        assert_eq!(fm.order, None);
         assert_eq!(warnings.len(), 1, "only weight warns; uid is coerced silently");
         assert_eq!(warnings[0].key, "weight");
     }

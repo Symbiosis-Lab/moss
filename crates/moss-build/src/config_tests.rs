@@ -388,8 +388,8 @@ fn field_decls_url_text_is_per_language_and_only_a_url_takes_it() {
 #[test]
 fn core_config_shapes_match_build_and_preserve_written_navigation_order() {
     for text in [
-        "site = { lang = 'de' }\nterms = { zebra = { fields = ['jury'], nav = true, weight = -2 }, people = { fields = ['editor'], nav = true, title = { de = 'Leute' }, count = false, cards = true } }",
-        "site.lang = 'de'\nterms.zebra.fields = ['jury']\nterms.zebra.nav = true\nterms.zebra.weight = -2\nterms.people.fields = ['editor']\nterms.people.nav = true\nterms.people.title.de = 'Leute'\nterms.people.count = false\nterms.people.cards = true",
+        "site = { lang = 'de' }\nterms = { zebra = { fields = ['jury'], nav = true, order = -2 }, people = { fields = ['editor'], nav = true, title = { de = 'Leute' }, count = false, cards = true } }",
+        "site.lang = 'de'\nterms.zebra.fields = ['jury']\nterms.zebra.nav = true\nterms.zebra.order = -2\nterms.people.fields = ['editor']\nterms.people.nav = true\nterms.people.title.de = 'Leute'\nterms.people.count = false\nterms.people.cards = true",
         "[site]\nlang = 'de'\n[terms.zebra]\nfields = ['jury']\nnav = true\nweight = -2\n[terms.people]\nfields = ['editor']\nnav = true\ncount = false\ncards = true\n[terms.people.title]\nde = 'Leute'\n[[plugins]]\nname = 'first'\n[[plugins]]\nname = 'second'",
     ] {
         let cfg = ConfigFile::parse(text).unwrap();

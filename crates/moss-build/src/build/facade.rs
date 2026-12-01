@@ -292,8 +292,8 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     // the catch-all that lets an unmodeled or plugin-only key (`syndicated:`
     // and friends) still reach here — but that means it duplicates every
     // OTHER surface field the frontmatter also sets. Left whole, editing
-    // only `weight:` moves the opaque `raw_frontmatter` field right beside
-    // the named, classifiable `weight` field, and an opaque move can never
+    // only `order:` moves the opaque `raw_frontmatter` field right beside
+    // the named, classifiable `order` field, and an opaque move can never
     // be classified. Stripping the keys that already have their own
     // dedicated field removes exactly that duplication, not the catch-all
     // itself — see `dependents::strip_typed_frontmatter_keys`.
@@ -1303,28 +1303,28 @@ mod tests {
     /// `raw_frontmatter` is a whole-map catch-all kept in the surface so an
     /// unmodeled or plugin-only frontmatter key (`syndicated:`, say) still
     /// reaches it — but a real edit always moves the SAME key's copy inside
-    /// `raw_frontmatter` too. Left whole, editing only `weight:` would move
-    /// BOTH the named `weight` field AND the opaque `raw_frontmatter` field,
+    /// `raw_frontmatter` too. Left whole, editing only `order:` would move
+    /// BOTH the named `order` field AND the opaque `raw_frontmatter` field,
     /// and an opaque move can never be classified
     /// (`render::incremental::dependents::field_is_classified`) — every
-    /// weight edit on a nav-eligible page would still force
+    /// order edit on a nav-eligible page would still force
     /// `FullCause::SurfaceChanged` despite the narrowing this fix exists for.
-    /// Per-field attribution is what proves it: only `weight` may move here,
+    /// Per-field attribution is what proves it: only `order` may move here,
     /// not `raw_frontmatter` alongside it.
     #[test]
     fn a_typed_frontmatter_keys_raw_copy_does_not_also_move_the_surface() {
         use std::collections::BTreeMap;
-        let raw = |weight: i64| {
+        let raw = |order: i64| {
             let mut m = BTreeMap::new();
-            m.insert("weight".to_string(), serde_json::Value::Number(weight.into()));
+            m.insert("order".to_string(), serde_json::Value::Number(order.into()));
             m
         };
-        let a = ParsedDocument { weight: Some(10), raw_frontmatter: raw(10), ..Default::default() };
-        let b = ParsedDocument { weight: Some(25), raw_frontmatter: raw(25), ..Default::default() };
+        let a = ParsedDocument { order: Some(10), raw_frontmatter: raw(10), ..Default::default() };
+        let b = ParsedDocument { order: Some(25), raw_frontmatter: raw(25), ..Default::default() };
 
         let names = surface_field_names();
         let moved = moved_surface_fields(&PageFingerprints::of(&a, ShellFacts::default()).fields, &PageFingerprints::of(&b, ShellFacts::default()).fields, &names);
-        assert_eq!(moved, ["weight"], "raw_frontmatter must not also show up as moved: {moved:?}");
+        assert_eq!(moved, ["order"], "raw_frontmatter must not also show up as moved: {moved:?}");
     }
 
     /// The other half of the same fix: a key with NO dedicated struct field

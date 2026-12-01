@@ -494,19 +494,19 @@ fn test_generate_children_pre_sorted_card_style() {
 }
 
 fn weight_sort() -> moss_core::sort::ResolvedSort {
-    moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Weight, explicit_order: None }
+    moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Order, explicit_order: None }
 }
 
 #[test]
 fn test_generate_children_keeps_a_weight_order() {
-    // A weight order is a sequence: it is not re-sorted by date
+    // A hand order is a sequence: it is not re-sorted by date
     let mut newer = make_test_doc("Newer Post", "blog/newer/index.html");
     newer.date = Some("2025-12-01".to_string());
 
     let mut older = make_test_doc("Older Post", "blog/older/index.html");
     older.date = Some("2025-01-01".to_string());
 
-    // Pass older first — under a weight order, older stays first
+    // Pass older first — under a hand order, older stays first
     let docs = vec![&older, &newer];
     let project = make_project();
 

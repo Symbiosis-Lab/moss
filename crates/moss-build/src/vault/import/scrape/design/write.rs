@@ -4,7 +4,7 @@
 //! - the site name becomes the home note's `title:` (moss takes the site's
 //!   title and brand from there); the title it replaces moves to `description:`
 //!   when the note has none
-//! - the navigation is `nav: true` plus a `weight:` on the pages it links to,
+//! - the navigation is `nav: true` plus an `order:` on the pages it links to,
 //!   which is how moss builds its nav bar and orders it
 //! - the logo is the home note's `logo:`, the footer is `footer.md` at the
 //!   site root, the icon is `assets/favicon.<ext>`
@@ -87,7 +87,7 @@ fn nav_targets<'a>(capture: &Capture<'a>, nav: &[NavEntry], home_note: Option<&s
     targets
 }
 
-/// `nav: true` and an ascending `weight:` on each of `targets`, in order.
+/// `nav: true` and an ascending `order:` on each of `targets`, in order.
 /// Fewer than two is not a nav bar.
 fn write_nav(
     capture: &Capture<'_>,
@@ -101,12 +101,12 @@ fn write_nav(
     }
     for rel in targets {
         let content = read_note(capture.out_dir, rel)?;
-        // An author's `nav` or `weight` stands: writing the other half over it
-        // would break the order they chose.
-        if has_key(&content, "nav") || has_key(&content, "weight") {
+        // An author's `nav` or `order` (or its older name `weight`) stands:
+        // writing the other half over it would break the order they chose.
+        if ["nav", "order", "weight"].iter().any(|key| has_key(&content, key)) {
             continue;
         }
-        let fields = FrontMatter { nav: Some(true), weight: Some((summary.nav_items + 1) as i32), ..Default::default() };
+        let fields = FrontMatter { nav: Some(true), order: Some((summary.nav_items + 1) as i32), ..Default::default() };
         if let Some(next) = with_fields_absent(&content, &fields) {
             rewrite_note(capture.out_dir, rel, &next)?;
             summary.nav_items += 1;

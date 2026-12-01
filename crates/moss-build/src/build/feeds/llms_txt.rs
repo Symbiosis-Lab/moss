@@ -1,7 +1,7 @@
 //! llms.txt: an index of the site's listed pages for AI tools, in the shape
 //! <https://llmstxt.org/> describes. The site title, its description, then one
 //! section per top-level folder, each page a link with its frontmatter
-//! description. Only a page's title, frontmatter description, weight and date
+//! description. Only a page's title, frontmatter description, order and date
 //! shape the file, so editing a page's words leaves it byte-identical and a
 //! publish of that edit does not send it again.
 
@@ -12,9 +12,9 @@ use crate::build::types::ParsedDocument;
 /// The llms.txt index of `documents`' listed pages, linked under `site_url`.
 pub fn generate_llms_txt(documents: &[ParsedDocument], site_title: &str, site_description: Option<&str>, site_url: &str) -> String {
     let mut pages: Vec<&ParsedDocument> = documents.iter().filter(|d| d.is_listable()).collect();
-    // Weight ascending (none last), then newest first, then by label.
+    // Order ascending (none last), then newest first, then by label.
     pages.sort_by(|a, b| {
-        a.weight.unwrap_or(i32::MAX).cmp(&b.weight.unwrap_or(i32::MAX))
+        a.order.unwrap_or(i32::MAX).cmp(&b.order.unwrap_or(i32::MAX))
             .then_with(|| b.date.cmp(&a.date))
             .then_with(|| a.label.cmp(&b.label))
     });
@@ -161,17 +161,17 @@ mod tests {
 
     #[test]
     fn pages_sort_by_weight_then_newest_first() {
-        let weighted = |title: &str, weight: Option<i32>, date: Option<&str>| {
+        let ordered = |title: &str, order: Option<i32>, date: Option<&str>| {
             let mut doc = page(title, &format!("{}.md", title.to_lowercase()));
-            doc.weight = weight;
+            doc.order = order;
             doc.date = date.map(str::to_string);
             doc
         };
         let docs = vec![
-            weighted("Older", None, Some("2024-01-01")),
-            weighted("Second", Some(2), None),
-            weighted("Newer", None, Some("2024-06-15")),
-            weighted("First", Some(1), None),
+            ordered("Older", None, Some("2024-01-01")),
+            ordered("Second", Some(2), None),
+            ordered("Newer", None, Some("2024-06-15")),
+            ordered("First", Some(1), None),
         ];
         let result = generate_llms_txt(&docs, "Site", None, URL);
         let at = |t: &str| result.find(&format!("[{t}]")).unwrap();

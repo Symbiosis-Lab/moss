@@ -156,7 +156,7 @@ pub struct PageFacts {
     pub url_path: String,
     /// The event `start` if the page has one, else its `date`.
     pub date: Option<String>,
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     pub declared_sort: Option<SortField>,
     pub clean_stem: String,
     pub is_folder_index: bool,
@@ -212,7 +212,7 @@ impl PageFacts {
         Self {
             url_path: page.url_path().to_string(),
             date: page.date().map(str::to_string),
-            weight: page.weight(),
+            order: page.order(),
             declared_sort: page.declared_sort().cloned(),
             clean_stem: page.clean_stem().to_string(),
             is_folder_index: page.is_folder_index(),
@@ -265,7 +265,7 @@ impl PageFacts {
 impl SortableDoc for PageFacts {
     fn url_path(&self) -> &str { &self.url_path }
     fn date(&self) -> Option<&str> { self.date.as_deref() }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&SortField> { self.declared_sort.as_ref() }
     fn clean_stem(&self) -> &str { &self.clean_stem }
     fn is_folder_index(&self) -> bool { self.is_folder_index }
@@ -779,7 +779,7 @@ fn one_page(
     };
     PageFacts {
         date: event_when.or(fm.date),
-        weight: fm.weight,
+        order: fm.order,
         declared_sort: fm.sort,
         is_folder_index,
         order_match_name,

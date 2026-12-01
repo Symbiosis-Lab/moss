@@ -282,8 +282,8 @@ pub struct ChildItemProps {
     /// directory override changes it, so it is what breaks a tie between two
     /// cards on the same date.
     pub url_path: String,
-    /// The page's `weight:`, which orders cards on one date.
-    pub weight: Option<i32>,
+    /// The page's `order:`, which orders cards on one date.
+    pub order: Option<i32>,
     /// The page's resolved place, plain and unlinked, shown next to a leaf's
     /// date; never beside a folder's count, which is not a date.
     pub place: Option<String>,
@@ -340,7 +340,7 @@ impl ChildItemProps {
     }
 
     pub fn date_sort_key(&self) -> crate::sort::DateSortKey<'_> {
-        crate::sort::DateSortKey { date: self.date_raw.as_deref(), is_folder: self.subfolder, label: &self.title, url_path: &self.url_path, weight: self.weight }
+        crate::sort::DateSortKey { date: self.date_raw.as_deref(), is_folder: self.subfolder, label: &self.title, url_path: &self.url_path, order: self.order }
     }
 }
 
@@ -477,7 +477,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         kicker: facts.kicker.clone(),
         permalink,
         url_path: page.url_path().to_string(),
-        weight: page.weight(),
+        order: page.order(),
         count_setting,
         // An event's place is shown even when it names no place page.
         place: host.place_names(page).or_else(|| event.and(Some(facts.location.join(", "))).filter(|p| !p.is_empty())),

@@ -213,20 +213,19 @@ fn children_count_warning(file_path: &str, count: Option<&moss_core::frontmatter
 fn foreign_frontmatter_warnings(
     file_path: &str,
     keys: &[&str],
-    values: &std::collections::HashMap<String, serde_yaml::Value>,
     declared: &[moss_core::fields::FieldDecl],
 ) -> Vec<String> {
     keys.iter()
-        .filter_map(|key| foreign_hint(key, values.get(*key), declared))
+        .filter_map(|key| foreign_hint(key, declared))
         .map(|w| format!("[{file_path}] frontmatter: {w}"))
         .collect()
 }
 
-fn foreign_hint(key: &str, value: Option<&serde_yaml::Value>, declared: &[moss_core::fields::FieldDecl]) -> Option<String> {
+fn foreign_hint(key: &str, declared: &[moss_core::fields::FieldDecl]) -> Option<String> {
     if declared.iter().any(|d| d.name == key) {
         return None;
     }
-    moss_core::validation::foreign_field_warning(key, value)
+    moss_core::validation::foreign_field_warning(key)
 }
 
 /// The built-in schema, materialized once per process.
@@ -492,7 +491,7 @@ pub fn process_markdown_file(
             // parser drops unknown keys, so ask for them separately.
             let keys = moss_core::frontmatter_typed::simplified_frontmatter_keys(content);
             let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-            for warning in foreign_frontmatter_warnings(file_path, &key_refs, &Default::default(), site.fields) {
+            for warning in foreign_frontmatter_warnings(file_path, &key_refs, site.fields) {
                 crate::build::cli_output::cli_warn!("{}", warning);
             }
             let fm_lines = frontmatter_block_lines(content, &body);
@@ -526,11 +525,6 @@ pub fn process_markdown_file(
             }
             let (mut fm, warnings) = moss_core::frontmatter_typed::project_typed(&mapping);
             for w in &warnings {
-                // A key the foreign-field table explains (`order: 3`, read as
-                // `sort` and rejected) gets that clearer warning, not both.
-                if foreign_hint(&w.key, parsed.frontmatter.get(&w.key), site.fields).is_some() {
-                    continue;
-                }
                 crate::build::cli_output::cli_warn!("[{}] frontmatter: {}", file_path, w.message);
             }
             if let Some(warning) = children_count_warning(file_path, fm.children_count.as_ref()) {
@@ -539,12 +533,10 @@ pub fn process_markdown_file(
             // Keys another generator uses for a job moss also does. See
             // `foreign_frontmatter_warnings` for why these are not silent.
             let keys: Vec<&str> = mapping.keys().filter_map(|k| k.as_str()).collect();
-            for warning in foreign_frontmatter_warnings(file_path, &keys, &parsed.frontmatter, site.fields) {
+            for warning in foreign_frontmatter_warnings(file_path, &keys, site.fields) {
                 crate::build::cli_output::cli_warn!("{}", warning);
             }
             // Schema validation — type mismatches, enum violations, bad dates.
-            // Until this ran here, `weight: high` was silent at build and only
-            // moss's own editor reported it; most authoring happens elsewhere.
             // Only the YAML dialect: the simplified parser yields a typed
             // `FrontMatter` with the raw values already coerced away, so there
             // is nothing left to type-check by the time it returns.
@@ -1302,8 +1294,7 @@ pub fn process_markdown_file(
     // Extract date from frontmatter
     let date = frontmatter.date;
 
-    // Extract weight from frontmatter
-    let weight = frontmatter.weight;
+    let order = frontmatter.order;
 
     // Extract analytics configuration from frontmatter
     let analytics = frontmatter.analytics;
@@ -1458,7 +1449,7 @@ pub fn process_markdown_file(
         reading_time,
         slug,
         permalink,
-        weight,
+        order,
         analytics,
         logo: frontmatter.logo,
         cover,

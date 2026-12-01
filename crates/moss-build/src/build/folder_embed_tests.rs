@@ -2048,7 +2048,7 @@ fn children_style_list_always_emits_data_layout_minimal() {
 
 /// BUG 7 — an explicit `children_group: year` must produce year sections
 /// even under a non-Date sort axis (no date resort), which is what the
-/// flattened home infers when section-leaf articles carry `weight:`. The
+/// flattened home infers when section-leaf articles carry `order:`. The
 /// items are NOT pre-sorted by year, so buckets must be stable
 /// (find-or-append, first-appearance order) — one section per year, no
 /// re-sort — and each item must render via `child_list::render` (which
@@ -2077,7 +2077,7 @@ fn year_groups_under_a_non_date_order() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     // Year sections must appear.
@@ -2299,7 +2299,7 @@ fn year_groups_under_a_non_date_order_keep_folders_flat_above() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     // Sections exist for the articles.
@@ -2348,7 +2348,7 @@ fn no_group_under_a_non_date_order_stays_flat() {
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
@@ -2384,11 +2384,11 @@ fn no_group_under_a_non_date_order_stays_flat() {
 
 /// The actual bug this fix exists for (a real site's `Writings/` folder,
 /// 2026-09-14): a `children_style: summary`
-/// folder with an author-chosen `weight:` order (no date resort, axis
-/// Weight, group != "year") interleaved folders and articles before this
+/// folder with an author-chosen `order:` order (no date resort, axis
+/// Order, group != "year") interleaved folders and articles before this
 /// fix, because the folder/article partition was only applied on the
 /// Date-axis branch. It must still separate folders above articles with the
-/// divider, honoring the caller's weight-given order WITHIN each partition
+/// divider, honoring the caller's order-given order WITHIN each partition
 /// (folder-before-folder, article-before-article), even though the two are
 /// interleaved in the input.
 #[test]
@@ -2397,7 +2397,7 @@ fn non_date_summary_still_separates_folders_from_articles() {
     let sub_b = make_folder_doc("illuminated/index.html", "Illuminated");
     let article_a = make_doc("songs.html", "Songs", Some("1794-01-01"));
     let article_b = make_doc("marriage.html", "Marriage", Some("1793-01-01"));
-    // Deliberately interleaved weight order: article, folder, article, folder —
+    // Deliberately interleaved hand order: article, folder, article, folder —
     // the author's chosen sequence, unrelated to date.
     let items = vec![&article_a, &sub_a, &article_b, &sub_b];
     let sub_a_child = make_doc("collected/child.html", "CollectedChild", None);
@@ -2420,11 +2420,11 @@ fn non_date_summary_still_separates_folders_from_articles() {
         "summary",
         "none",
         crate::i18n::Language::En,
-        false, // a weight sort keeps the arrival order on its own
+        false, // an order sort keeps the arrival order on its own
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     // Both folders must precede both articles.
@@ -2434,10 +2434,10 @@ fn non_date_summary_still_separates_folders_from_articles() {
     let pos_marriage = out.find("Marriage").expect("Marriage missing");
     assert!(
         pos_collected.max(pos_illuminated) < pos_songs.min(pos_marriage),
-        "folders must render above articles even under a weight-sorted listing; got: {}",
+        "folders must render above articles even under an order-sorted listing; got: {}",
         out
     );
-    // The caller's weight order survives WITHIN each partition: Collected
+    // The caller's hand order survives WITHIN each partition: Collected
     // before Illuminated (their order in `items`), Songs before Marriage.
     assert!(
         pos_collected < pos_illuminated,
@@ -2457,7 +2457,7 @@ fn non_date_summary_still_separates_folders_from_articles() {
     );
 }
 
-/// `children_style: summary` with `children_group: year` on a weight order
+/// `children_style: summary` with `children_group: year` on a hand order
 /// still draws year sections. Buckets are find-or-append, so an interleaved
 /// input yields one section per year in first-appearance order, not
 /// date-descending.
@@ -2481,16 +2481,16 @@ fn non_date_summary_year_still_groups_by_year() {
         "summary",
         "year",
         crate::i18n::Language::En,
-        false, // a weight sort keeps the arrival order on its own
+        false, // an order sort keeps the arrival order on its own
         &dir_overrides,
         None,
         None,
-        Some(&sorted_by(moss_core::sort::SortAxis::Weight)), &Default::default(), crate::build::inputs::now()
+        Some(&sorted_by(moss_core::sort::SortAxis::Order)), &Default::default(), crate::build::inputs::now()
     );
 
     assert!(
         out.contains("moss-cards-minimal-year-group--summary"),
-        "a weight-ordered summary listing that asked for year sections must get them; got: {}",
+        "a hand-ordered summary listing that asked for year sections must get them; got: {}",
         out
     );
     assert_eq!(

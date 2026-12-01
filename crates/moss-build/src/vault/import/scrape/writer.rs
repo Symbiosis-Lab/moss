@@ -334,7 +334,7 @@ impl OutputPaths {
 
 /// Fields that decide whether, to whom or where a page shows. A page this
 /// import did not write takes them only with a body (see below).
-const PLACEMENT: &[&str] = &["draft", "members", "nav", "weight"];
+const PLACEMENT: &[&str] = &["draft", "members", "nav", "order", "weight"];
 
 /// Give a page the folder already had the fields of `incoming` it lacks, and
 /// return the page as written. Every field it has stays, and so does its
