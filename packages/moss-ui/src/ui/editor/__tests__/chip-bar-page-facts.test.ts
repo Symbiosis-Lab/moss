@@ -2,7 +2,9 @@ import { describe, it, expect, afterEach } from 'vitest';
 import type { PageFacts } from '@symbiosis-lab/moss-ui';
 import { ChipBar } from '../chip-bar';
 import { FrontmatterStore } from '../frontmatter-store';
-import type { PagePosition } from '@symbiosis-lab/moss-ui';
+import type { FieldDefinition, PagePosition } from '@symbiosis-lab/moss-ui';
+import { appliesHere } from '../field-applies';
+import CASES from '../../../../../../crates/moss-core/tests/fixtures/applies-when.vectors.json';
 
 class StubResizeObserver {
   observe() {}
@@ -30,16 +32,21 @@ const SCHEMA: any = {
 const mounted: ChipBar[] = [];
 afterEach(() => { mounted.splice(0).forEach((b) => b.destroy()); });
 
-function addRows(initial: Record<string, unknown>, position?: PagePosition, auto?: PageFacts['auto'], suggestions?: Record<string, string>): Map<string, HTMLElement> {
+function mount(initial: Record<string, unknown>, facts: PageFacts, suggestions?: Record<string, string>): ChipBar {
   document.body.innerHTML = '';
   const store = new FrontmatterStore({ initial, requestSave: async () => {} });
   const bar = new ChipBar(SCHEMA, store, {});
-  bar.setPageFacts({ position: position ?? null, auto: auto ?? {} });
+  bar.setPageFacts(facts);
   if (suggestions) bar.setSuggestions(suggestions);
   const container = document.createElement('div');
   document.body.appendChild(container);
   bar.render(container);
   mounted.push(bar);
+  return bar;
+}
+
+function addRows(initial: Record<string, unknown>, position?: PagePosition, auto?: PageFacts['auto'], suggestions?: Record<string, string>, unread: string[] = []): Map<string, HTMLElement> {
+  mount(initial, { position: position ?? null, auto: auto ?? {}, unread }, suggestions);
   (document.querySelector('.chip-unified-btn') as HTMLElement).click();
   const rows = new Map<string, HTMLElement>();
   for (const r of document.querySelectorAll<HTMLElement>('.omenu .orow-add')) {
@@ -79,5 +86,40 @@ describe('add list with page facts', () => {
     const rows = addRows({ inferred: ['title'] }, 'page', { title: 'From the file name' }, { title: 'From the heading' });
     expect(rows.has('Title')).toBe(false);
     expect(addRows({}, 'page', { title: 'From the file name' }).get('Title')!.querySelector('.orow-add-auto')).not.toBeNull();
+  });
+});
+
+describe('fields the last build did not read', () => {
+  it('does not offer an unset field the build would not read here', () => {
+    expect(addRows({}, 'folder', {}, undefined, ['sort']).has('Sort')).toBe(false);
+    expect(addRows({}, 'folder', {}, undefined, []).has('Sort')).toBe(true);
+  });
+
+  it('dims a set field the build did not read, and only that one', () => {
+    mount({ title: 'A', sort: 'date' }, { position: 'folder', auto: {}, unread: ['sort'] });
+    expect(document.querySelector('.chip[data-key="sort"]')!.classList.contains('chip--unread')).toBe(true);
+    expect(document.querySelector('.chip[data-key="title"]')!.classList.contains('chip--unread')).toBe(false);
+  });
+
+  it('dims and undims a chip already drawn when a build says what it read, and waits for an open popover', () => {
+    const dimmed = () => document.querySelector('.chip[data-key="sort"]')!.classList.contains('chip--unread');
+    const facts = (unread: string[]): PageFacts => ({ position: 'folder', auto: {}, unread });
+    const bar = mount({ title: 'A', sort: 'date' }, facts([]));
+    bar.setPageFacts(facts(['sort']));
+    expect(dimmed()).toBe(true);
+    (document.querySelector('.chip-unified-btn') as HTMLElement).click();
+    bar.setPageFacts(facts([]));
+    expect(document.querySelector('.omenu')).not.toBeNull();
+    expect(dimmed()).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(dimmed()).toBe(false);
+  });
+});
+
+describe('appliesHere', () => {
+  it('holds as the build\'s shared cases say', () => {
+    for (const [i, c] of (CASES as Array<{ when: FieldDefinition['applies_when']; position: PagePosition; values: Record<string, unknown>; holds: boolean }>).entries()) {
+      expect(appliesHere({ applies_when: c.when }, c.position, c.values), `case ${i}`).toBe(c.holds);
+    }
   });
 });

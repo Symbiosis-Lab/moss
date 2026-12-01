@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ast::has_code_recursive` says whether a document has a code block or a paragraph that is one code span; `ast::node::is_code_line` and `ast::node::paragraph_class` answer for one paragraph.
 - `page::nav::TrailRule` answers for many pages which show a trail: what depends on the whole site is read once.
 - `CoreConfig::children_count` reads `[site] children_count` through the reader `[terms.<kind>] count` uses, `SiteBundle` and `SiteInputs` carry it as `children_count`, and `ChildrenCount::in_lang` picks a page's wording from such language pairs. **BREAKING:** `render::cards::listing::row_props` takes the listing's count wording and returns, with the card, whether the card counts in it; `SiteInputs` gains a field. `contract::describe::SiteSettingInfo` derives `Clone`.
+- `schema::AppliesWhen::holds` and `any_holds` evaluate a field's `applies_when` on a page; a `set` condition does not hold for `false`, null or empty text.
 
 ### Changed
 

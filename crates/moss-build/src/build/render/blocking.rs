@@ -1187,7 +1187,7 @@ pub fn generate_blocking_content_for_build(
     let editions: moss_core::home::Editions;
     // Out here because the pipeline writes it after this function returns.
     let places_data;
-    let listing_counts = crate::build::folder_embed::ListingCounts { site: site_config.children_count.clone() };
+    let listing_counts = crate::build::folder_embed::ListingCounts { site: site_config.children_count.clone(), ..Default::default() };
     let (layout_config, site_url, has_rss, show_rss_in_footer, term_index, calendar, now) = {
         // Profile the whole-corpus Reduce chain. Each pass
         // below folds OTHER pages' state into `documents`, so (unlike Loop A)
@@ -2150,6 +2150,7 @@ pub fn generate_blocking_content_for_build(
             // identical to the previous build across the skipped region.
             for (doc, proof) in &to_carry {
                 proof.register_all(pending);
+                shared.listing_counts.carry(&doc.url_path);
                 if let Some(src) = doc.source_path.as_ref() {
                     pending.register_source_mapping(src.clone(), proof.html_path());
                     register_page_source(pending, &page_source_hashes, src);
@@ -2500,6 +2501,7 @@ pub fn generate_blocking_content_for_build(
             // reads has moved — reuse the previous build's index.html
             // verbatim instead of re-running folder_embed's card synthesis.
             homepage_carry_proof.as_ref().expect("homepage carry has proof").register_all(pending);
+            shared.listing_counts.carry("index.html");
         } else if !authored_home {
             let _phase_home = PhaseTrace::start("render_homepage");
             let mut homepage_og_outputs = new_og_sink();
@@ -2603,6 +2605,7 @@ pub fn generate_blocking_content_for_build(
         project_structure.has_content_folders,
         &layout_config.lang_tag,
         layout_config.typesetting.as_deref(),
+        &shared.listing_counts.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
     ) {
         log::info!("⚠️ Failed to save inventory: {}", e);
     }

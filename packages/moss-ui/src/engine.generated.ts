@@ -1777,7 +1777,12 @@ export type PageFacts = {
 /**
  * `None` for a slot, which is not a page.
  */
-position: PagePosition | null; auto: { [key in string]: JsonValue } }
+position: PagePosition | null; auto: { [key in string]: JsonValue }; 
+/**
+ * [`InventoryEntry::unread`]: a field set here shows as doing nothing,
+ * and one left out is not offered.
+ */
+unread: string[] }
 
 /**
  * One page of the served build.

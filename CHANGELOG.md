@@ -19,6 +19,7 @@ All notable changes to moss will be documented here.
 - A code block has a Copy button, and so does a line of code in a paragraph of its own, which is now drawn as a block line. It copies the source text exactly. A theme that already draws its own copy button shows two: delete the theme's, or hide moss's with `.moss-copy { display: none }`.
 - With `floating_nav = true`, pressing a folder's word in a page's path opens the folder: its own page, then its listing in the listing's order, with the current page marked. It works in the header and in the bar that comes back on scroll-up. Cmd-click and middle click still open the folder's page.
 - `children_count` under `[site]` in `.moss/config.toml` says once what every listing's folder cards count in, and the term cards of a kind that sets no `count` (`children_count = "{n} entry|{n} entries"`, a table of text per language, or `false`). A listing page's own `children_count:` still wins. The editor's preview counts in it too.
+- The editor no longer offers a setting the last build would not read on the page, and shows one the page sets that changed nothing there dimmed, with its delete action. The build records each such setting in the page's inventory row as `unread`; `children_count` counts as read only where a listing on the page counted a card in it.
 
 ### Changed
 

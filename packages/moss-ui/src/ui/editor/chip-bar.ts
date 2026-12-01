@@ -483,17 +483,7 @@ export class ChipBar {
     // The store notifies immediately on setField so chip-bar reflects every
     // user interaction without buffering. External writes (onFileChanged) also
     // flow through the same subscriber path, keeping both surfaces in sync.
-    this.unsubscribe = this.store.subscribe((_values) => {
-      // While a popover is open, defer the full re-render to avoid destroying
-      // the user's in-progress input. Mark pendingRefresh so closePop fires
-      // renderChips on close. The chip behind the popover is live-painted by
-      // repaintChipValue independently of this path.
-      if (this.activeOverlay) {
-        this.pendingRefresh = true;
-      } else if (this.container) {
-        this.renderChips();
-      }
-    });
+    this.unsubscribe = this.store.subscribe(() => this.redraw());
     // Live language switch (no restart): rebuild the chip bar (field labels,
     // chip labels/tooltips) under the new locale. While a popover is open, an
     // in-progress edit must not be destroyed — defer via localeRefreshPending
@@ -593,7 +583,17 @@ export class ChipBar {
   setSuggestions(next: Suggestions): void {
     if (sameSuggestions(this.suggestions, next)) return;
     this.suggestions = { ...next };
-    if (this.activeOverlay) this.pendingRefresh = true; else if (this.container) this.renderChips();
+    this.redraw();
+  }
+
+  /**
+   * Redraw the chips, or wait for the open popover to close: a redraw under it
+   * would destroy the input in progress. `repaintChipValue` paints the chip
+   * behind the popover meanwhile.
+   */
+  private redraw(): void {
+    if (this.activeOverlay) this.pendingRefresh = true;
+    else if (this.container) this.renderChips();
   }
 
   /**
@@ -1119,14 +1119,19 @@ export class ChipBar {
     return followTermChip(e, key, this.store.getValues()[key], name);
   }
 
-  /** Decide the add list's fields and their automatic values; refresh after each build. */
-  setPageFacts(facts: PageFacts): void { this.pageFacts = facts; }
+  /** Decide the add list's fields, their automatic values and which set fields the last build did not read; refresh after each build. */
+  setPageFacts(facts: PageFacts): void {
+    const before = this.pageFacts.unread.join();
+    this.pageFacts = facts;
+    if (facts.unread.join() !== before) this.redraw();
+  }
 
   private mkChip(key: string, def: FieldDefinition | null, value: unknown, signal?: AbortSignal, provisional = false): HTMLElement {
     const c = document.createElement('span');
     c.className = 'chip';
     c.dataset.key = key;
     if (provisional) c.classList.add('chip--provisional');
+    else if (this.pageFacts.unread.includes(key)) c.classList.add('chip--unread');
     const widget = provisional
       ? (this.provisional?.widget ?? this.widgetFor(def, value))
       : this.widgetFor(def, value);
@@ -2650,7 +2655,7 @@ export class ChipBar {
       // Only absent keys are addable (`key: null` renders an "Empty" chip), and only
       // those that can change this page.
       if (currentValues[key] === undefined && !suggestionFor(key, currentValues, this.suggestions)
-        && appliesHere(def, this.pageFacts.position, currentValues)) {
+        && appliesHere(def, this.pageFacts.position, currentValues) && !this.pageFacts.unread.includes(key)) {
         result.push({ key, def, value: null });
       }
     }

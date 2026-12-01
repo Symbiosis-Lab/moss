@@ -491,6 +491,7 @@ impl<'a> PageFacts<'a> {
             context.shared.now,
         );
         crate::build::folder_embed::note_repeated_child_listing(doc, &listed);
+        context.shared.listing_counts.note(&listed);
         crate::build::emit::listing_style::wrap(
             doc,
             annotate_children_listing(resolved_html, context.chrome.emit_source_lines),

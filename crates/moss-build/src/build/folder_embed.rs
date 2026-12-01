@@ -329,7 +329,10 @@ pub(crate) fn generate_children(
     let items: Vec<ChildItemProps> = folder_docs
         .iter()
         .map(|doc| {
-            let (mut props, _) = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures, rows.count);
+            let (mut props, takes_count) = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures, rows.count);
+            if takes_count {
+                rows.count_read.inspect(|read| read.set(true));
+            }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
             props
@@ -383,6 +386,8 @@ pub(crate) struct ListingRowOptions<'a> {
     /// The card grid's covers all load lazily.
     pub lazy_cards: bool,
     pub count: Option<&'a ChildrenCount>,
+    /// Set when a card counts in `count`'s place.
+    pub count_read: Option<&'a std::cell::Cell<bool>>,
     /// The listing page's language tag, to mark a row in another language.
     pub listing_tag: Option<&'a str>,
     /// Pictures per `summary` row (`pictures:N`).
@@ -577,6 +582,7 @@ fn expand_document(
     documents[i].body_plan = plan;
     documents[i].html_content = resolved;
     documents[i].hero_html = hero;
+    counts.note(&shown);
     if shown.stream.get() {
         stream::absorb_into(documents, i, &shown.streamed.into_inner());
     }
@@ -1129,6 +1135,7 @@ fn render_one(
         placement: container_placement,
         lazy_cards: parsed.lazy_cards,
         count: host.count.as_ref(),
+        count_read: Some(&host.count_read),
         listing_tag: Some(&host.lang_tag),
         pictures: parsed.pictures,
         marquee: parsed.marquee,

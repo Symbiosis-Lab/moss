@@ -7,11 +7,27 @@ use std::collections::BTreeSet;
 use super::inline_body::IdScopes;
 use crate::build::types::ParsedDocument;
 
-/// What the listings of one build count their cards in where a page says nothing.
+/// What the listings of one build count their cards in where a page says
+/// nothing, and the pages whose `children_count:` they read.
 #[derive(Default)]
 pub(crate) struct ListingCounts {
     /// `[site] children_count` as language pairs.
     pub site: Vec<(String, String)>,
+    pub reads: std::sync::Mutex<crate::build::emit::inventory::CountReads>,
+}
+
+impl ListingCounts {
+    /// Records that a listing on `host` counted a card in the page's wording.
+    pub(crate) fn note(&self, host: &ListingHost) {
+        if host.count_read.get() {
+            self.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read.insert(host.url_path.clone());
+        }
+    }
+
+    /// Records that the page at `url_path` was kept from the last build unrendered.
+    pub(crate) fn carry(&self, url_path: &str) {
+        self.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner).carried.insert(url_path.to_string());
+    }
 }
 
 /// The page the listings being drawn sit on, and what they have drawn on it.
@@ -29,6 +45,8 @@ pub(crate) struct ListingHost {
     /// Its `children_count:`, else `[site] children_count` in its language:
     /// what every listing on it counts in.
     pub count: Option<moss_core::frontmatter_union::ChildrenCount>,
+    /// A card on it counted in `count`'s place, set or not.
+    pub count_read: Cell<bool>,
 }
 
 impl ListingHost {
@@ -43,6 +61,7 @@ impl ListingHost {
             stream: Cell::new(false),
             streamed: Default::default(),
             id_scopes: RefCell::new(IdScopes::around(&own_html)),
+            count_read: Cell::new(false),
         }
     }
 
