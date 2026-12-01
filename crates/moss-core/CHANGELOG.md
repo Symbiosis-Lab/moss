@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Source lines after a fenced div (`::: {.class}`) are the author's lines; they were two lines late, one inside the div.
+- A note transcluded inside a callout, blockquote, list item or task item (`> ![[note]]`, `- ![[note]]`, `- [ ] ![[note]]`) is spliced inside it; the page showed nothing there. A transcluded note is a block of its own, with a blank line between it and a neighbouring line, so a `---` under it no longer turns its last paragraph into a heading; `moss expand` writes a note out the same way.
 
 ## [0.30.0] - 2026-11-27
 

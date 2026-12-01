@@ -5,14 +5,15 @@
 //! page can be committed without the embed. Anything that cannot be expanded
 //! yet (pending, skipped, failed, unresolved) is left as written.
 //!
-//! Derived text is inserted with the escaping and the blank lines the build
-//! applies when it splices it, and a page that took its title from the file
-//! (`inferred: [title, description, date]`) is given them, so the expanded page
-//! renders as the embed did.
+//! The text is inserted with the blank lines the build puts around a spliced
+//! block (derived text also with its escaping), and a page that took its title
+//! from the file (`inferred: [title, description, date]`) is given them, so
+//! the expanded page renders as the embed did.
 
 use crate::content_graph::ContentGraph;
 
 use super::derived::{escape_derived_markdown, parse_marker, DerivedFacts, DerivedFragment, Derivations};
+use super::splice::{self, Container};
 use super::{parse_embed_marker, select_section, split_target};
 
 /// One line that was replaced.
@@ -32,8 +33,8 @@ pub struct Expansion {
 
 /// Expand `raw` (a whole page, frontmatter included; kept byte-for-byte).
 ///
-/// `file_reader` reads a site-relative file for note transclusion. The text
-/// of a note is inserted as it stands: embeds inside it are not expanded.
+/// `file_reader` reads a site-relative file for note transclusion. Embeds
+/// inside a note's text are not expanded.
 pub fn expand_page(
     source_path: &str,
     raw: &str,
@@ -49,29 +50,19 @@ pub fn expand_page(
     let mut content = String::from(head);
     let mut expanded = Vec::new();
     let mut facts = DerivedFacts::default();
-    for (index, (line, masked_line)) in body.split_inclusive('\n').zip(masked.split_inclusive('\n')).enumerate() {
+    let mut lines = body.split_inclusive('\n').zip(masked.split_inclusive('\n')).enumerate().peekable();
+    while let Some((index, (line, masked_line))) = lines.next() {
         let text = line.trim_end_matches(['\n', '\r']);
-        let ending = line.get(text.len()..).unwrap_or("");
         let replacement = (masked_line.trim() == text.trim())
             .then(|| sole_embed(text.trim()))
             .flatten()
             .and_then(|inner| expansion_for(inner, source_path, graph, file_reader, derivations));
         match replacement {
             Some(r) => {
-                if r.derived {
-                    facts.fill_from(&r.facts);
-                    // Blank lines around derived text, as in the build, keep
-                    // it from fusing with a neighbour or turning the line
-                    // before it into a setext heading.
-                    if content.len() > head.len() && !content.ends_with("\n\n") {
-                        content.push('\n');
-                    }
-                    content.push_str(r.text.trim_end_matches('\n'));
-                    content.push('\n');
-                } else {
-                    content.push_str(r.text.trim_end_matches('\n'));
-                }
-                content.push_str(ending);
+                facts.fill_from(&r.facts);
+                // A page that ends with the embed gains no blank line at its end.
+                let blank_after = lines.peek().is_some_and(|(_, (next, _))| !next.trim().is_empty());
+                splice::push_block(&mut content, head.len(), &r.text, &Container::default(), blank_after);
                 expanded.push(ExpandedLine { line: first_line + index + 1, embed: text.trim().to_string() });
             }
             None => content.push_str(line),
@@ -96,8 +87,6 @@ fn sole_embed(trimmed: &str) -> Option<&str> {
 /// What one embed line is replaced with.
 struct Replacement {
     text: String,
-    /// Derived text rather than a note's: it is padded and may carry facts.
-    derived: bool,
     facts: DerivedFacts,
 }
 
@@ -113,7 +102,7 @@ fn expansion_for(
     if let Some((path, fragment)) = parse_marker(&marker) {
         return match (derivations.reader)(path, fragment) {
             DerivedFragment::Ready { markdown, facts } => {
-                Some(Replacement { text: escape_derived_markdown(markdown.trim_end()), derived: true, facts })
+                Some(Replacement { text: escape_derived_markdown(markdown.trim_end()), facts })
             }
             _ => None,
         };
@@ -121,7 +110,7 @@ fn expansion_for(
     let (path, anchor) = split_target(parse_embed_marker(&marker)?);
     let text = file_reader(path)?;
     let text = select_section(crate::frontmatter::body(&text), anchor)?;
-    Some(Replacement { text, derived: false, facts: DerivedFacts::default() })
+    Some(Replacement { text, facts: DerivedFacts::default() })
 }
 
 /// `head` (the frontmatter block, kept byte-for-byte) with `key` (`title`,

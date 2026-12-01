@@ -150,7 +150,7 @@ fn expand_escapes_derived_text_like_the_splice() {
     let reader = |_: &str, _: &str| ready("<script>x</script>\n");
     let derivations = Derivations { table: &table, reader: &reader };
     let out = expand_page("page.md", "![[a.fake#text]]\n", &graph(), &|_| None, &derivations);
-    assert_eq!(out.content, "&lt;script>x&lt;/script>\n\n");
+    assert_eq!(out.content, "&lt;script>x&lt;/script>\n");
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn expand_replaces_ready_derived_and_note_lines_and_keeps_frontmatter() {
         (p == "note.md").then(|| "# Note\n\nnote body\n\n# Other\n".to_string())
     }, &derivations);
     assert!(out.content.starts_with("---\ntitle:   Spaced  \n---\n"));
-    assert!(out.content.contains("intro\n\nderived A\n\n![[b.fake#text]]\n# Note\n\nnote body\ninline ![[a.fake#text]] stays\n```\n![[a.fake#text]]\n```\n"), "{}", out.content);
+    assert!(out.content.contains("intro\n\nderived A\n\n![[b.fake#text]]\n\n# Note\n\nnote body\n\ninline ![[a.fake#text]] stays\n```\n![[a.fake#text]]\n```\n"), "{}", out.content);
     let lines: Vec<usize> = out.expanded.iter().map(|e| e.line).collect();
     assert_eq!(lines, vec![5, 7]);
 }
@@ -187,6 +187,12 @@ fn a_marker_written_inside_a_code_fence_is_not_spliced() {
     let r = splice_markers(src, "page.md", &Derivations { table: &table(), reader: &|_, _| ready("X\n") });
     assert_eq!(r.content.matches("<!-- moss-derived:a.fake#text -->").count(), 1, "{}", r.content);
     assert_eq!(r.deps.len(), 1);
+}
+
+#[test]
+fn a_derived_block_is_closed_by_a_blank_line_even_before_a_list_item() {
+    let r = splice_markers("<!-- moss-derived:a.fake#text -->\n- item\n", "page.md", &Derivations { table: &table(), reader: &|_, _| ready("X\n") });
+    assert!(r.content.ends_with("</div><!-- /moss-derived -->\n\n- item\n"), "{}", r.content);
 }
 
 #[test]
@@ -236,7 +242,9 @@ fn expand_pads_derived_text_so_it_cannot_fuse_with_neighbours() {
     let out = expand_page("page.md", "above\n![[a.fake#text]]\n---\nbelow\n", &graph(), &|_| None, &derivations);
     assert_eq!(out.content, "above\n\nderived\n\n---\nbelow\n");
     let out = expand_page("page.md", "![[a.fake#text]]\n", &graph(), &|_| None, &derivations);
-    assert_eq!(out.content, "derived\n\n");
+    assert_eq!(out.content, "derived\n", "nothing after it to keep apart");
+    let out = expand_page("page.md", "![[a.fake#text]]\n\nbelow\n", &graph(), &|_| None, &derivations);
+    assert_eq!(out.content, "derived\n\nbelow\n", "the page's own blank line is enough");
 }
 
 #[test]
@@ -248,37 +256,37 @@ fn expand_writes_the_derived_title_where_the_page_inferred_it() {
 
     assert_eq!(
         expand("---\nlayout:   wide\ninferred: [title]\n---\n![[a.fake#text]]\n"),
-        "---\nlayout:   wide\ntitle: T\n---\nderived\n\n"
+        "---\nlayout:   wide\ntitle: T\n---\nderived\n"
     );
     assert_eq!(
         expand("---\ninferred: [date, title]\ntags: [x]\n---\n![[a.fake#text]]\n"),
-        "---\ninferred: [date]\ntags: [x]\ntitle: T\n---\nderived\n\n"
+        "---\ninferred: [date]\ntags: [x]\ntitle: T\n---\nderived\n"
     );
     assert_eq!(
         expand("---\ninferred:\n  - title\n  - date\n---\n![[a.fake#text]]\n"),
-        "---\ninferred:\n  - date\ntitle: T\n---\nderived\n\n"
+        "---\ninferred:\n  - date\ntitle: T\n---\nderived\n"
     );
     // The description is carried the same way, and each name leaves `inferred` once written.
     assert_eq!(
         expand("---\nlayout:   wide\ninferred: [title, description]\n---\n![[a.fake#text]]\n"),
-        "---\nlayout:   wide\ntitle: T\ndescription: D\n---\nderived\n\n"
+        "---\nlayout:   wide\ntitle: T\ndescription: D\n---\nderived\n"
     );
     assert_eq!(
         expand("---\ninferred: [description]\ntags: [x]\n---\n![[a.fake#text]]\n"),
-        "---\ntags: [x]\ndescription: D\n---\nderived\n\n"
+        "---\ntags: [x]\ndescription: D\n---\nderived\n"
     );
     assert_eq!(
         expand("---\ndescription: Mine\ninferred: [title, description]\n---\n![[a.fake#text]]\n"),
-        "---\ndescription: Mine\ninferred: [description]\ntitle: T\n---\nderived\n\n"
+        "---\ndescription: Mine\ninferred: [description]\ntitle: T\n---\nderived\n"
     );
     // A blank key counts as unset and is filled where it stands, not repeated.
     assert_eq!(
         expand("---\ndescription: \"\"\ninferred: [description]\ntags: [x]\n---\n![[a.fake#text]]\n"),
-        "---\ndescription: D\ntags: [x]\n---\nderived\n\n"
+        "---\ndescription: D\ntags: [x]\n---\nderived\n"
     );
     assert_eq!(
         expand("---\ntitle:\ninferred: [title, description]\n---\n![[a.fake#text]]\n"),
-        "---\ntitle: T\ndescription: D\n---\nderived\n\n"
+        "---\ntitle: T\ndescription: D\n---\nderived\n"
     );
     // A title the author wrote, or no `inferred`, is left alone.
     let own = "---\ntitle: Mine\ninferred: [title]\n---\n![[a.fake#text]]\n";

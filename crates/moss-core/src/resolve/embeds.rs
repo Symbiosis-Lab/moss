@@ -65,14 +65,18 @@ fn resolve_embeds_inner(
     let mut embed_deps: Vec<(String, String)> = Vec::new();
     let mut output = String::with_capacity(content.len());
 
-    for line in content.lines() {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut above = None;
+    for (index, line) in lines.iter().copied().enumerate() {
         // A marker in a quote or list item is replaced inside it.
         let (container, rest) = splice::Container::of(line);
         let Some(target) = parse_embed_marker(rest.trim()) else {
             output.push_str(line);
             output.push('\n');
+            above = (!rest.trim().is_empty()).then_some(container);
             continue;
         };
+        let container = container.below(above.take());
         let (file_path, heading_anchor) = split_target(target);
         // Recorded whether or not it resolves.
         embed_deps.push((file_path.to_string(), from_path.to_string()));
@@ -111,7 +115,9 @@ fn resolve_embeds_inner(
                 }
             }
         };
-        splice::push_block(&mut output, &text, &container);
+        let blank_after = splice::needs_blank_after(lines.get(index + 1).copied());
+        splice::push_block(&mut output, 0, &text, &container, blank_after);
+        above = Some(container);
     }
 
     // If the original content did not end with a newline, remove the trailing
@@ -447,7 +453,7 @@ mod tests {
         let content = "Before.\n<!-- moss-embed:note.md -->\nAfter.";
         let result = resolve_embeds(content, "index.md", &mock_reader(&files));
 
-        assert_eq!(result.content, "Before.\nHello from note.\nAfter.");
+        assert_eq!(result.content, "Before.\n\nHello from note.\n\nAfter.");
         assert!(result.diagnostics.is_empty());
     }
 
@@ -749,6 +755,43 @@ mod tests {
         // A marker continuing an item without its own bullet stays in the item.
         let out = spliced("- item\n  <!-- moss-embed:part.md -->\n");
         assert!(out.contains("  First para.\n\n  Second para.\n"), "{out}");
+    }
+
+    #[test]
+    fn a_spliced_note_is_a_block_of_its_own() {
+        let mut files = HashMap::new();
+        files.insert("bars.md".to_string(), "Bar text.\n".to_string());
+        let splice = |content: &str| resolve_embeds(content, "index.md", &mock_reader(&files)).content;
+        // `---` right under the note would make its last paragraph a heading.
+        assert_eq!(splice("<!-- moss-embed:bars.md -->\n---\n"), "Bar text.\n\n---\n");
+        assert_eq!(splice("Above.\n<!-- moss-embed:bars.md -->\nBelow.\n"), "Above.\n\nBar text.\n\nBelow.\n");
+        assert_eq!(splice("Above.\n\n<!-- moss-embed:bars.md -->\n\nBelow.\n"), "Above.\n\nBar text.\n\nBelow.\n");
+        assert_eq!(splice("> Above.\n> <!-- moss-embed:bars.md -->\n> Below.\n"), "> Above.\n>\n> Bar text.\n>\n> Below.\n");
+        // A list item is a block already; blank lines would loosen the list.
+        assert_eq!(splice("- one\n- <!-- moss-embed:bars.md -->\n- three\n"), "- one\n- Bar text.\n- three\n");
+    }
+
+    #[test]
+    fn a_note_continuing_a_paragraph_is_spliced_in_its_containers_never_as_code() {
+        let mut files = part_files();
+        files.insert("bars.md".to_string(), "Bar text.\n".to_string());
+        let splice = |content: &str| resolve_embeds(content, "index.md", &mock_reader(&files)).content;
+        // Four spaces continue the paragraph; after the blank line they would open a code block.
+        assert_eq!(splice("Para.\n    <!-- moss-embed:part.md -->\n"), "Para.\n\nFirst para.\n\nSecond para.\n");
+        assert_eq!(
+            splice("Para.\n    <!-- moss-embed:bars.md -->\n    <!-- moss-embed:bars.md -->\n"),
+            "Para.\n\nBar text.\n\nBar text.\n"
+        );
+        assert_eq!(splice("> Para.\n>     <!-- moss-embed:bars.md -->\n"), "> Para.\n>\n> Bar text.\n");
+        assert_eq!(splice("> Para.\n    <!-- moss-embed:bars.md -->\n"), "> Para.\n>\n> Bar text.\n");
+        assert_eq!(splice("- a\n      <!-- moss-embed:bars.md -->\n"), "- a\n\n  Bar text.\n");
+        // Four spaces that are a nested item's own indentation are kept.
+        assert_eq!(splice("- a\n  - b\n    <!-- moss-embed:bars.md -->\n"), "- a\n  - b\n\n    Bar text.\n");
+        // A line indented less than the one above never takes on its indentation.
+        let code = "Intro.\n\n    let x = 1;\n";
+        assert_eq!(splice(&format!("{code}<!-- moss-embed:bars.md -->\n")), format!("{code}\nBar text.\n"));
+        assert_eq!(splice("* * *\n<!-- moss-embed:bars.md -->\n"), "* * *\n\nBar text.\n");
+        assert_eq!(splice("- one\n<!-- moss-embed:bars.md -->\n- three\n"), "- one\n\nBar text.\n- three\n");
     }
 
     #[test]

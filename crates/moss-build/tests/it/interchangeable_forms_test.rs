@@ -258,3 +258,22 @@ fn a_note_embedded_in_a_container_renders_inside_it() {
     assert!(fenced.contains("<code>&gt; ![[part]]\n</code>"), "{fenced}");
     assert!(fenced.contains(&format!("<blockquote>\n{note}\n</blockquote>")), "{fenced}");
 }
+
+/// A transcluded note never runs into the lines around the embed.
+#[test]
+fn a_note_embedded_between_lines_stays_a_block_of_its_own() {
+    let s = site();
+    let ruled = render(&s, "![[bars]]\n---\n");
+    assert!(ruled.contains("<p>Bar text.</p>") && ruled.contains("<hr") && !ruled.contains("<h2"), "{ruled}");
+    let between = render(&s, "Above.\n![[bars]]\nBelow.\n");
+    assert!(between.contains("<p>Above.</p>\n<p>Bar text.</p>\n<p>Below.</p>"), "{between}");
+    let callout = render(&s, "> [!note] Title\n> Intro.\n> ![[bars]]\n");
+    assert!(callout.contains("<p>Intro.</p>\n<p>Bar text.</p>"), "{callout}");
+    let list = render(&s, "- one\n- ![[bars]]\n- three\n");
+    assert!(list.contains("<li>one</li>\n<li>Bar text.</li>\n<li>three</li>"), "{list}");
+    // An indented embed continuing a paragraph is prose, never a code block.
+    let lazy = render(&s, "Para.\n    ![[part]]\n");
+    assert!(lazy.contains("<p>Para.</p>\n<p>First para.</p>\n<p>Second para.</p>") && !lazy.contains("<code>"), "{lazy}");
+    let deep = render(&s, "- a\n      ![[bars]]\n");
+    assert!(deep.contains("<p>Bar text.</p>\n</li>") && !deep.contains("<code>"), "{deep}");
+}
