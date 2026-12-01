@@ -39,11 +39,14 @@ pub struct SiteBundle {
     /// `lang:`). A declared language holds over every folder's vote.
     #[serde(default)]
     pub lang_declared: bool,
-    /// The composed schema. When absent it is composed from the next three.
+    /// The composed schema. When absent it is composed from the declarations, plugins and listing styles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<crate::schema::ContentSchema>,
     #[serde(default)]
     pub declared_name_lists: Vec<String>,
+    /// The site's `[fields.<name>]` declarations, as schema fields.
+    #[serde(default)]
+    pub declared_fields: Vec<(String, crate::schema::FieldDefinition)>,
     /// The term kinds, resolved from `[terms]` in the site language.
     #[serde(default)]
     pub terms: Vec<crate::terms::kinds::TermKind>,
@@ -103,7 +106,7 @@ impl SiteBundle {
             let plugins: Vec<_> = self.plugins.iter()
                 .map(|p| crate::schema::PluginSchema { name: &p.name, fields: Some(&p.fields) })
                 .collect();
-            crate::schema::compose_schema(&self.declared_name_lists, &plugins, &self.listing_styles).0
+            crate::schema::compose_schema(&self.declared_name_lists, &self.declared_fields, &plugins, &self.listing_styles).0
         });
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))

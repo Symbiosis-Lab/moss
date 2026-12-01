@@ -118,6 +118,17 @@ fn manifests_contribute_fields_styles_and_name_fallback() {
 }
 
 #[test]
+fn a_site_declared_field_holds_its_name_against_a_plugin() {
+    let (bundle, warnings) = site_bundle(SiteSources {
+        config_toml: Some("[fields.venue]\ntype = \"page\"\n".into()),
+        plugins: vec![plugin("p", r#"{"name":"places","entry":"main.js","contributes":{"frontmatter":{"fields":{"venue":{"type":"integer"}}}}}"#)],
+        ..Default::default()
+    });
+    assert!(warnings.iter().any(|w| w.contains("places") && w.contains("venue")), "{warnings:?}");
+    assert_eq!(bundle.inputs().schema.frontmatter.fields["venue"].source, None);
+}
+
+#[test]
 fn admission_and_invalid_plugins_warn_and_skip() {
     let mut refused = plugin("refused", r#"{"entry":"missing.js"}"#);
     refused.admission = Admission::Refused { sentence: "host denied execution".into() };

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `fields::field_key` makes a field name from the words a person typed: lower case, each run of anything but letters and digits one `_` (`Catalogue Number` → `catalogue_number`); `name_label` reads it back. `FieldDecl::definition` gives the editor's `FieldDefinition` for a `[fields.<name>]` declaration, on the widgets moss already has, and `None` for a group.
 - `contract::describe::token_table` gives the token table by group. `tokens::TokenEntry` derives `Serialize` and `Deserialize` (and, with the `specta` feature, `specta::Type`) in the shape `moss describe` lists, so the editor's boot payload carries it. **BREAKING:** `DescribePayload` loses its lifetime parameter and `describe::TokenJson` is gone, replaced by `TokenEntry`.
 - `ast::shortcode_extract::stray_closer_lines` gives the lines of the bare `:::` closers that close nothing, the ones the extractor warns about; the warning now ends by naming `moss migrate --apply`.
 - `media::color` holds moss's colour arithmetic (`wcag` contrast, `oklab` OKLCH and gamut mapping, `accent` with a section's readable text colour in each theme), and `page::card::section_accents` resolves each page's section accent from its folder homes' `color:` and its own, generic over `SitePage`. `PageFacts` carries the result as `section`, `SitePage` gains `section()`, and a host's preview listing tints each card by its section as the build does. `SectionAccent` derives `Serialize`.
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument**, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `SiteBundle` carries them as `declared_fields`, read by `CoreConfig::declared_definitions`, so a page check from the bundle knows the site's own fields too; a choice written as a table of labels lists its values by name there.
 - **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.

@@ -103,6 +103,14 @@ pub fn name_label(name: &str) -> String {
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
+/// The field name a person's typed words declare: lower case, each run of anything but letters and digits one `_`
+/// (`Catalogue Number` → `catalogue_number`); empty when nothing is left. [`name_label`] reads it back.
+pub fn field_key(typed: &str) -> String {
+    let lower = typed.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.join("_")
+}
+
 /// The label for `lang` (matched ignoring case), else the `en` one.
 pub fn label_in<'a>(labels: &'a [(String, String)], lang: &str) -> Option<&'a str> {
     let find = |tag: &str| labels.iter().find(|(t, _)| t.eq_ignore_ascii_case(tag)).map(|(_, l)| l.as_str());

@@ -515,6 +515,21 @@ detail: string | null }
  */
 export type DateSource = "frontmatter" | "filename_prefix" | "ctime" | "none"
 
+export type DeclareFieldArgs = { 
+/**
+ * The words the person typed; the field's key is made from them.
+ */
+name: string; 
+/**
+ * A declared field `type`: `text`, `number`, `date`, `url`, `page` and the others that need no `of`.
+ */
+kind: string }
+
+/**
+ * The declared field's key, and the schema with it, which the editor takes in place of the one it opened with.
+ */
+export type DeclaredField = { key: string; schema: ContentSchema }
+
 /**
  * One way to reach the published site.
  * 
@@ -3506,6 +3521,7 @@ export type EngineCommands = {
 	write_editor_file_binary: { args: WriteEditorFileBinaryArgs; out: null };
 	expand_derived: { args: ExpandDerivedArgs; out: ExpandedDerived };
 	set_folder_derivation: { args: SetFolderDerivationArgs; out: string[] };
+	declare_field: { args: DeclareFieldArgs; out: DeclaredField };
 	create_template: { args: CreateTemplateArgs; out: string };
 	rename_template: { args: RenameTemplateArgs; out: null };
 	delete_template: { args: TemplateIdArgs; out: null };
@@ -3571,6 +3587,7 @@ export const ENGINE_TIER = {
 	write_editor_file_binary: "write",
 	expand_derived: "write",
 	set_folder_derivation: "write",
+	declare_field: "write",
 	create_template: "write",
 	rename_template: "write",
 	delete_template: "write",
@@ -3636,6 +3653,7 @@ export type EngineParams = {
 	write_editor_file_binary: [relativePath: VaultPath, dataBase64: string];
 	expand_derived: [pagePath: VaultPath, content: string];
 	set_folder_derivation: [folder: string, choice: FolderDerivationChoice];
+	declare_field: [name: string, kind: string];
 	create_template: [sourcePath: VaultPath, name: string, isHome: boolean, translations: ([string, VaultPath])[] | null];
 	rename_template: [id: string, newName: string];
 	delete_template: [id: string];
@@ -3699,6 +3717,7 @@ export const ENGINE_PARAMS = {
 	write_editor_file_binary: ["relativePath", "dataBase64"],
 	expand_derived: ["pagePath", "content"],
 	set_folder_derivation: ["folder", "choice"],
+	declare_field: ["name", "kind"],
 	create_template: ["sourcePath", "name", "isHome", "translations"],
 	rename_template: ["id", "newName"],
 	delete_template: ["id"],

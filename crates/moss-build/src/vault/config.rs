@@ -196,6 +196,44 @@ pub fn edit_config(folder: &Path, edit: impl FnOnce(&mut Table) -> Result<(), St
     write_managed_toml(&path, &original, &root, crate::config::migrations::CURRENT_VERSION)
 }
 
+/// Declare a field of the site's own from the words a person typed: `[fields.<key>]` with its `type` and
+/// `place = "facts"`, so a value shows on the page. `label` keeps the typed words where the key would read
+/// differently. Answers the key. Refused: a name moss owns, one the site already declares or a `[terms]` kind
+/// lists (each compared after the same slugging), and a kind that needs more than a type (`of`).
+pub fn declare_field(project_path: &str, typed: &str, kind: &str) -> Result<String, String> {
+    use moss_core::fields::{field_key, name_label, FieldKind};
+    let key = field_key(typed);
+    if key.is_empty() {
+        return Err(format!("\"{typed}\" has no letters or digits to name a setting by"));
+    }
+    let kind = FieldKind::from_name(kind).ok_or_else(|| format!("\"{kind}\" is not a kind; one of: {}", FieldKind::names().join(", ")))?;
+    if matches!(kind, FieldKind::Choice | FieldKind::Group) {
+        return Err(format!("a {} needs `of`, which only the config file can say", kind.name()));
+    }
+    if moss_core::schema_fields::builtin_field(&key).is_some() {
+        return Err(format!("\"{key}\" is a moss field"));
+    }
+    edit_config(Path::new(project_path), |root| {
+        let names = |section: &str| root.get(section).and_then(Value::as_table).map(|t| t.iter().collect::<Vec<_>>()).unwrap_or_default();
+        let declared = names("fields").into_iter().map(|(name, _)| name.clone());
+        let listed = names("terms").into_iter().filter_map(|(_, kind)| kind.get("fields")?.as_array().cloned()).flatten();
+        let listed = listed.filter_map(|v| v.as_str().map(str::to_string));
+        if let Some(taken) = declared.chain(listed).find(|name| field_key(name) == key) {
+            return Err(format!("\"{taken}\" is already one of this site's fields"));
+        }
+        let mut decl = Table::new();
+        decl.insert("type".into(), kind.name().into());
+        decl.insert("place".into(), "facts".into());
+        let label = name_label(typed.trim());
+        if label != name_label(&key) {
+            decl.insert("label".into(), label.into());
+        }
+        subtable(root, "fields")?.insert(key.clone(), Value::Table(decl));
+        Ok(())
+    })?;
+    Ok(key)
+}
+
 /// Write the top-level `environment` key into `.moss/config.toml`.
 pub fn save_environment(project_path: &str, env: HostingEnvironment) -> Result<(), String> {
     edit_config(Path::new(project_path), |root| {
@@ -373,6 +411,50 @@ mod tests {
     use super::*;
     use crate::build::site_config::{get_environment_field, get_site_lang};
     use std::fs;
+
+    fn site_with(config: &str) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join(".moss")).unwrap();
+        fs::write(tmp.path().join(".moss/config.toml"), config).unwrap();
+        tmp
+    }
+
+    #[test]
+    fn declare_field_writes_a_placed_table_and_keeps_the_rest_of_the_file() {
+        let tmp = site_with("# my notes\n[site]\nlang = \"en\"\n");
+        let path = tmp.path().to_str().unwrap();
+        assert_eq!(declare_field(path, "Catalogue Number", "text").unwrap(), "catalogue_number");
+        assert_eq!(declare_field(path, "venue", "page").unwrap(), "venue");
+        let text = fs::read_to_string(tmp.path().join(".moss/config.toml")).unwrap();
+        assert!(text.starts_with("# my notes\n[site]\nlang = \"en\"\n"), "{text}");
+        let (decls, problems) = crate::build::site_config::read_project_config(path).unwrap().field_decls();
+        assert!(problems.is_empty(), "{problems:?}");
+        let catalogue = decls.iter().find(|d| d.name == "catalogue_number").unwrap();
+        assert_eq!(catalogue.label_for("en"), "Catalogue Number");
+        assert_eq!(catalogue.place, Some(moss_core::fields::Place::Facts));
+        let venue = decls.iter().find(|d| d.name == "venue").unwrap();
+        assert_eq!(venue.kind, moss_core::fields::FieldKind::Page);
+        assert!(!text.contains("label = \"Venue\""), "no label where the key reads the same: {text}");
+    }
+
+    #[test]
+    fn declare_field_refuses_a_name_moss_or_the_site_already_has() {
+        let config = "[fields.Venue]\ntype = \"text\"\n[terms.people]\nfields = [\"conductor\"]\n";
+        let tmp = site_with(config);
+        let path = tmp.path().to_str().unwrap();
+        for (typed, kind, why) in [
+            ("Title", "text", "is a moss field"),
+            ("venue", "text", "\"Venue\" is already"),
+            ("Conductor", "text", "\"conductor\" is already"),
+            ("?!", "text", "no letters or digits"),
+            ("rating", "choice", "needs `of`"),
+            ("rating", "colour", "is not a kind"),
+        ] {
+            let refused = declare_field(path, typed, kind).unwrap_err();
+            assert!(refused.contains(why), "{typed} as {kind}: {refused}");
+        }
+        assert_eq!(fs::read_to_string(tmp.path().join(".moss/config.toml")).unwrap(), config);
+    }
 
     #[test]
     fn writing_url_drops_the_older_domain() {

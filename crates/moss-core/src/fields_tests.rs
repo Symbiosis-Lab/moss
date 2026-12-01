@@ -326,3 +326,13 @@ fn a_bad_in_reply_to_is_reported_though_its_schema_row_is_a_plain_string() {
     let bad = serde_yaml::Value::String("ftp://example.org/a".into());
     assert!(matches!(declare_one(reply, "notes/a.md", Some(&bad), EN), Some(Err(_))));
 }
+
+#[test]
+fn field_key_lowers_and_joins_words_and_name_label_reads_it_back() {
+    assert_eq!(field_key("Catalogue Number"), "catalogue_number");
+    assert_eq!(field_key("  venue / hall "), "venue_hall");
+    assert_eq!(field_key("Ort der Aufführung"), "ort_der_aufführung");
+    assert_eq!(field_key("场地"), "场地");
+    assert_eq!(field_key("!?"), "");
+    assert_eq!(name_label(&field_key("catalogue number")), "Catalogue number");
+}

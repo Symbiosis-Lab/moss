@@ -2758,6 +2758,7 @@ async function loadFileBody(
         documentHistory.recordField(key, before, after);
         noteDocumentEdited();
       },
+      onSchema: (next) => { schema = next; },
     });
     // Re-show the bar a non-markdown file may have hidden; showing never clears it,
     // so the render fills a shown-but-empty bar.

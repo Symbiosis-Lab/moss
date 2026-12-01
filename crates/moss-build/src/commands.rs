@@ -22,6 +22,7 @@ use crate::types::events::MossEvent;
 use rename_undo::RenameUndoStore;
 
 pub mod derivations;
+pub mod fields;
 pub mod files;
 pub mod reads;
 pub mod rename_undo;
@@ -83,7 +84,7 @@ pub trait CommandHost: Send + Sync {
     fn editor_schema(&self) -> moss_core::schema::ContentSchema {
         match self.scope() {
             EditorScope::Site => crate::editor::validation::schema_on_disk(self.root()),
-            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &[]),
+            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &Default::default()),
         }
     }
 
@@ -437,6 +438,7 @@ tier! {
         write_editor_file_binary => files::write_editor_file_binary,
         expand_derived => reads::expand_derived,
         set_folder_derivation => derivations::set_folder_derivation,
+        declare_field => fields::declare_field,
         create_template => templates::create_template,
         rename_template => templates::rename_template,
         delete_template => templates::delete_template,

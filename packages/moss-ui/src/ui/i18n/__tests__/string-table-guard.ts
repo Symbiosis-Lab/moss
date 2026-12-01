@@ -85,6 +85,8 @@ const GERMAN_IDENTICAL = [
   'publish_receipt.row_website',
   'toolbar.code',
   'toolbar.link',
+  'chip.ui.kind.text', // Text
+  'chip.ui.kind.url', // Link
   // acronyms and abbreviations that are the same word in German
   'chip.url.label',
   'onboard.card_url_title',

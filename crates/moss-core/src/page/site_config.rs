@@ -108,7 +108,7 @@ pub struct CoreConfig {
     math: Option<bool>,
     series_position: Option<bool>,
     passthrough: Vec<String>,
-    /// The `[fields.<name>]` tables, read only for their `label`.
+    /// The `[fields.<name>]` tables, read for their `label` and what the editor's schema takes.
     fields: BTreeMap<String, ConfigValue>,
 }
 
@@ -208,6 +208,28 @@ impl CoreConfig {
             }
         }
         (labels, problems)
+    }
+
+    /// Each typed `[fields.<name>]` table as the editor's schema takes it: its
+    /// kind, its choice values and its label. The build reads the rest of the
+    /// table and reports what is wrong with it. This parser keeps no key order,
+    /// so a choice written as a table of labels lists its values by name.
+    pub fn declared_definitions(&self, raw_kinds: &[RawKind]) -> Vec<(String, crate::schema::FieldDefinition)> {
+        use crate::fields::{Choice, FieldDecl, FieldKind};
+        let (labels, _) = self.field_labels(raw_kinds);
+        self.fields.iter().filter_map(|(name, value)| {
+            let sub = value.table().filter(|_| crate::schema_fields::builtin_field(name).is_none())?;
+            let kind = FieldKind::from_name(sub.get("type")?.text()?)?;
+            let values: Vec<&String> = match (kind, sub.get("of")) {
+                (FieldKind::Choice, Some(ConfigValue::Array(items))) => items.iter().filter_map(ConfigValue::text).collect(),
+                (FieldKind::Choice, Some(ConfigValue::Table(items))) => items.iter().filter(|(_, label)| label.labels().is_some()).map(|(v, _)| v).collect(),
+                (FieldKind::Choice, _) => return None,
+                _ => Vec::new(),
+            };
+            let choices = values.into_iter().map(|v| Choice { value: v.clone(), labels: Vec::new() }).collect();
+            let decl = FieldDecl { name: name.clone(), kind, choices, label: labels.get(name).cloned().unwrap_or_default(), ..Default::default() };
+            Some((decl.name.clone(), decl.definition()?))
+        }).collect()
     }
 
     /// The kinds with `nav = true` and their `order`, by key; hosts apply

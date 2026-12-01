@@ -79,6 +79,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("derivation_state", json!({})),
         ("set_folder_derivation", json!({ "folder": "reports/", "choice": { "show": "reader" } })),
         ("set_folder_derivation", json!({ "folder": "reports/", "choice": "keep" })),
+        ("declare_field", json!({ "name": "Catalogue Number", "kind": "text" })),
         ("rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "b.md" })),
         ("create_for_page", json!({ "page": "a.md", "kind": "page", "name": "Idea" })),
         ("move_entries", json!({ "paths": ["a.md"], "targetDir": "posts" })),
@@ -127,7 +128,7 @@ fn the_tiers_are_disjoint() {
     }
 }
 
-struct TestHost {
+pub(super) struct TestHost {
     /// `None` is a host with no folder open, whose root no command may read.
     root: Option<PathBuf>,
     scope: EditorScope,
@@ -142,7 +143,7 @@ struct TestHost {
 }
 
 impl TestHost {
-    fn site(root: &Path) -> Self {
+    pub(super) fn site(root: &Path) -> Self {
         Self::new(root, EditorScope::Site)
     }
     fn loose(root: &Path) -> Self {
