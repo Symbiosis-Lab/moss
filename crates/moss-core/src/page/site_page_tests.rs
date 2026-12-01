@@ -116,3 +116,12 @@ fn a_declared_site_language_holds_over_the_folder_vote() {
     let got = langs_with(&texts, &[("notes/a.md", "zh-hant", 400)], true);
     assert_eq!(got["notes/a.md"], crate::i18n::Language::En);
 }
+
+#[test]
+fn a_markdown_file_named_in_passthrough_is_in_no_page() {
+    let texts = [("index.md", "# Home\n"), ("start.md", "# Start\n"), ("notes.md", "# Notes\n")];
+    let site = pages(&texts, &[], SiteBundle { passthrough: vec!["start.md".into()], ..Default::default() });
+    let mut urls: Vec<&str> = site.iter().map(|p| p.url_path.as_str()).collect();
+    urls.sort_unstable();
+    assert_eq!(urls, ["index.html", "notes/index.html"]);
+}

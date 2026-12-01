@@ -1218,7 +1218,6 @@ fn copy_asset_entry(
     let source_root = Path::new(&ctx.source_path);
     let output_dir = &ctx.staging_dir;
     let prev_sources = &ctx.previous_hashes.sources;
-    let markdown_exts = moss_core::page_kind::PAGE_EXTENSIONS;
     let video_exts = ["mov", "mp4", "webm", "avi", "mkv", "m4v"];
     // A file beneath a members cascade is published only as its gated copy.
     // A link there is not published: its target would be served to everyone.
@@ -1322,7 +1321,8 @@ fn copy_asset_entry(
 
     // Skip files handled by other phases.
     // Notebooks (.ipynb) are handled by run_notebook_processing in build.rs.
-    if markdown_exts.contains(&ext.as_str()) || matches!(ext.as_str(), "pages" | "docx" | "doc" | "ipynb") {
+    let page = crate::build::scan::classify::is_site_page(&relative_path, &ctx.passthrough_roots);
+    if page || matches!(ext.as_str(), "pages" | "docx" | "doc" | "ipynb") {
         return;
     }
 

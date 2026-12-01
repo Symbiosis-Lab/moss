@@ -1571,6 +1571,22 @@ fn moving_a_linked_page_where_it_is_not_served_refuses_and_says_why() {
     assert!(err.contains("blog/post.md") && err.contains("would not be served as a page"), "{err}");
 }
 
+// A markdown file the config names in passthrough is published as itself, so
+// a page renamed to that name has no address for its links to follow.
+#[test]
+fn moving_a_linked_page_onto_a_passthrough_markdown_name_refuses() {
+    let (_t, root) = site(&[
+        (".moss/config.toml", "schema_version = 6\n\n[build]\npassthrough = [\"start.md\"]\n"),
+        ("notes/beta.md", "# Beta\n"),
+        ("blog/post.md", "[b](/notes/beta/)\n"),
+    ]);
+    let abs = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+
+    let err = plan_moves(&root, &[(abs("notes/beta.md"), abs("start.md"))]).expect_err("start.md is no page");
+
+    assert!(err.contains("would not be served as a page"), "{err}");
+}
+
 // A `partial: true` page is never served, so it holds no address: a real page
 // that declares the same `url:` keeps it, and renaming that page does not make
 // a link to the address ambiguous.

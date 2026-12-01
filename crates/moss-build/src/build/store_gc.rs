@@ -874,10 +874,6 @@ pub fn supports_cow(dir: &Path) -> bool {
 fn probe_cow(dir: &Path) -> Option<bool> {
     use std::os::unix::io::AsRawFd;
 
-    // FICLONE — _IOW(0x94, 9, int). Clones src's extents into dst; fails with
-    // EOPNOTSUPP (EINVAL on some stacks) when the filesystem has no reflink.
-    const FICLONE: libc::c_ulong = 0x4009_4409;
-
     crate::build::io_utils::create_output_dir_all(dir).ok()?;
     let src = dir.join(".moss-cow-probe-src");
     let dst = dir.join(".moss-cow-probe-dst");
@@ -886,7 +882,9 @@ fn probe_cow(dir: &Path) -> Option<bool> {
     let src_f = std::fs::File::open(&src).ok()?;
     // allow:raw_write probe scratch, not an output artifact — deleted below
     let dst_f = std::fs::File::create(&dst).ok()?;
-    let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), FICLONE, src_f.as_raw_fd()) };
+    // FICLONE clones src's extents into dst; fails with EOPNOTSUPP (EINVAL on
+    // some stacks) when the filesystem has no reflink.
+    let rc = unsafe { libc::ioctl(dst_f.as_raw_fd(), libc::FICLONE, src_f.as_raw_fd()) };
     drop(src_f);
     drop(dst_f);
     // allow:unlink probe files this call created

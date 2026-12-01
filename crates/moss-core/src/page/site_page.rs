@@ -337,7 +337,11 @@ impl SitePage for PageFacts {
 pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, root_name: &str) -> SitePages {
     use super::page_map::{apply_cascading_dir_overrides, home_file_winners, home_overrides, page_map_entry, HomeClaim};
     let site_lang = Language::from_code(&bundle.lang).unwrap_or(Language::En);
-    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_page_path(std::path::Path::new(p))).collect();
+    let html: Vec<&str> = bundle.files.iter().map(String::as_str)
+        .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
+        .collect();
+    let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
+    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_site_page(p, &passthrough)).collect();
     // Duplicate-address ties keep this order, so it is the build's walk order.
     paths.sort_by(|a, b| crate::slug::walk_order(a, b));
     let graph = crate::content_graph::ContentGraph::from_paths(&bundle.files.iter().map(String::as_str).collect::<Vec<_>>());
@@ -346,10 +350,6 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
 
     // A folder with a verbatim `index.html` has no home election, as in the build.
-    let html: Vec<&str> = bundle.files.iter().map(String::as_str)
-        .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
-        .collect();
-    let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
     let reserved = crate::source_edit::policy::reserved_home_dirs(html.iter().copied(), &passthrough);
     let open = |path: &&str| !reserved.contains(crate::resolve::parent_dir(path));
     let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&read).filter(|(path, _)| open(path))
