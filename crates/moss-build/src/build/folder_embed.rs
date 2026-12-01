@@ -582,7 +582,7 @@ fn expand_document(
     documents[i].body_plan = plan;
     documents[i].html_content = resolved;
     documents[i].hero_html = hero;
-    counts.note(&shown);
+    counts.note(&shown.url_path, &shown.count_read);
     if shown.stream.get() {
         stream::absorb_into(documents, i, &shown.streamed.into_inner());
     }

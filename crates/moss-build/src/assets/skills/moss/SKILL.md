@@ -182,7 +182,7 @@ Changing `2` to `3` puts three in a row, a new cell adds a person, and the direc
 }
 ```
 
-`moss doctor --surface` names, with its line, each thing in a page that breaks this: a classed div (`::: {.eyebrow}`), even on one page, a `{.class}` written after text, a heading or a picture, and a raw HTML block, which the theme and the editor cannot reach. It exits 1 when it finds any of these, or a theme rule that styles nothing or styles a block by its place among the page's blocks, a selector keyed on a page address or a class the theme invents, so a script or a hook can hold a site to plain pages. A classed div counts only once three pages carry it; `moss doctor --surface --all` reports one on any page, and is the check that holds a site to no classes at all.
+`moss doctor --surface` names, with its line, each thing in a page that breaks this: a classed div (`::: {.eyebrow}`), even on one page, a `{.class}` written after text, a heading or a picture, and a raw HTML block, which the theme and the editor cannot reach. It exits 1 when it finds any of these, or a theme rule that styles nothing or styles a block by its place among the page's blocks, a selector keyed on a page address or a class the theme invents, so a script or a hook can hold a site to plain pages. A classed div on a single page is reported too. Bare `moss doctor` builds the site and runs this with the math and simplify checks in one report (`--json` prints it as one object); `moss doctor --simplify` names a setting that changes nothing in the build, a value every page of a folder repeats that `cascade:` can hold once, and a setting equal to its default, each as a line to delete or move.
 
 ## Where you may write
 

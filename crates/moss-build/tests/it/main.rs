@@ -194,6 +194,7 @@ mod syndication_line_test;
 mod term_editions_test;
 mod term_index_cards_test;
 mod term_listing_placement_test;
+mod simplify_test;
 mod site_children_count_test;
 mod term_root_embed_test;
 mod terms_nav_test;

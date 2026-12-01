@@ -17,10 +17,10 @@ pub(crate) struct ListingCounts {
 }
 
 impl ListingCounts {
-    /// Records that a listing on `host` counted a card in the page's wording.
-    pub(crate) fn note(&self, host: &ListingHost) {
-        if host.count_read.get() {
-            self.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read.insert(host.url_path.clone());
+    /// Records whether a listing on the page at `url_path` counted a card in the page's wording.
+    pub(crate) fn note(&self, url_path: &str, read: &Cell<bool>) {
+        if read.get() {
+            self.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read.insert(url_path.to_string());
         }
     }
 

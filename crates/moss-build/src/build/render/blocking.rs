@@ -2283,6 +2283,7 @@ pub fn generate_blocking_content_for_build(
                         .map(|(_, previous)| previous);
                 } else {
                     proof.register_all(pending);
+                    shared.listing_counts.carry(&folder_doc.url_path);
                     generated_index_urls.push(format!("{}/", folder));
                     page_count += 1;
                     auto_index_carried += 1;

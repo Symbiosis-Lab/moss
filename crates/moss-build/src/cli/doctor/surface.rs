@@ -1,6 +1,6 @@
 //! `moss doctor --surface` — a read-only report of markdown constructs that a
-//! cleaner form could replace. It exits 1 when it finds any, so a script or a
-//! hook can hold a site to plain pages.
+//! cleaner form could replace. Doctor exits 1 when it finds any, so a script or
+//! a hook can hold a site to plain pages.
 //!
 //! ## Classed divs
 //!
@@ -237,18 +237,7 @@ pub fn audit(folder: &Path) -> SurfaceReport {
     }
 }
 
-/// Print the report and return the exit code: 1 when anything was found.
-pub fn run(folder: &Path, json: bool) -> i32 {
-    let report = audit(folder);
-    if json {
-        println!("{}", to_json(&report));
-    } else {
-        print!("{}", render_text(&report));
-    }
-    i32::from(report.finding_kinds() > 0)
-}
-
-fn to_json(report: &SurfaceReport) -> serde_json::Value {
+pub(super) fn to_json(report: &SurfaceReport) -> serde_json::Value {
     let classed: Vec<serde_json::Value> = report
         .classed_divs
         .iter()
@@ -322,7 +311,7 @@ fn to_json(report: &SurfaceReport) -> serde_json::Value {
     })
 }
 
-fn render_text(report: &SurfaceReport) -> String {
+pub(super) fn render_text(report: &SurfaceReport) -> String {
     let mut out = String::new();
     if report.classed_divs.is_empty() {
         out.push_str("No page has a classed div.\n");
@@ -646,23 +635,17 @@ mod tests {
     }
 
     #[test]
-    fn a_finding_exits_1_and_a_plain_site_exits_0() {
+    fn a_finding_counts_and_a_plain_site_has_none() {
         let plain = tempfile::tempdir().unwrap();
         write(plain.path(), "index.md", "---\ntitle: Home\n---\n\nWelcome.\n");
-        assert_eq!(run(plain.path(), false), 0);
+        assert_eq!(audit(plain.path()).finding_kinds(), 0);
         let marked = tempfile::tempdir().unwrap();
         write(marked.path(), "index.md", "---\ntitle: Home\n---\n\nA [word]{.hl} here.\n\n<div>raw</div>\n");
         let report = audit(marked.path());
         assert_eq!(report.finding_kinds(), 2, "{:?}", report.page_markup);
         assert!(render_text(&report).contains("index.md:5  A [word]{.hl} here."), "{}", render_text(&report));
-        assert_eq!(run(marked.path(), true), 1);
         let classed = tempfile::tempdir().unwrap();
         write(classed.path(), "index.md", "---\ntitle: Home\n---\n\n::: {.note}\nHi.\n:::\n");
-        assert_eq!(run(classed.path(), false), 1, "one classed div on one page is a finding");
-    }
-
-    #[test]
-    fn neither_check_flag_is_a_usage_error() {
-        assert_eq!(super::super::run(&[]), 2);
+        assert_eq!(audit(classed.path()).finding_kinds(), 1, "one classed div on one page is a finding");
     }
 }

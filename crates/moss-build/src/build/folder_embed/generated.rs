@@ -25,8 +25,10 @@ pub(crate) fn generated_folder_listing(
     let (style, group) = resolve_children_config(members, None, None);
     let lang_tag = moss_core::page::site_page::SitePage::content_lang(folder_doc);
     let site_count = moss_core::frontmatter_union::ChildrenCount::in_lang(&counts.site, lang_tag);
+    let count_read = std::cell::Cell::new(false);
     let rows = ListingRowOptions {
         count: site_count.as_ref(),
+        count_read: Some(&count_read),
         listing_tag: Some(lang_tag),
         host_url_path: &folder_doc.url_path,
         ..Default::default()
@@ -49,6 +51,8 @@ pub(crate) fn generated_folder_listing(
             now,
         )
     };
-    crate::build::terms::render_term_sections(folder_doc.term_sections.as_deref(), members, site_lang, render_group)
-        .unwrap_or_else(|| render_group(members))
+    let listing = crate::build::terms::render_term_sections(folder_doc.term_sections.as_deref(), members, site_lang, render_group)
+        .unwrap_or_else(|| render_group(members));
+    counts.note(&folder_doc.url_path, &count_read);
+    listing
 }

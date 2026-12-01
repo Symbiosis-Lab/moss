@@ -21,7 +21,7 @@ pub fn config_keys() -> impl Iterator<Item = String> {
 /// `[site]` table in `.moss/config.toml` — one entry per key the build reads
 /// through `site_bool` / `site_str`. The drift test in `cli::describe` fails when
 /// a key is read in code and missing here.
-pub(crate) const SITE_SETTINGS: &[SiteSettingInfo] = &[
+pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
     SiteSettingInfo {
         name: "ai_answers",
         r#type: "bool",

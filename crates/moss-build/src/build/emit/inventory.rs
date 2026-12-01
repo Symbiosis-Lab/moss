@@ -122,7 +122,7 @@ pub struct InventoryEntry {
 
 /// The field whose use the build records where it happens, since whether it
 /// changes a page depends on what the page's listings draw. The record decides
-/// for it, not `applies_when`, which cannot see a cascaded `children:`.
+/// for it, not `applies_when`.
 const READ_ON_USE: &str = "children_count";
 
 /// The pages on which a listing counted a card in the page's wording (or
@@ -140,7 +140,7 @@ impl CountReads {
     fn pages(&self, moss_dir: &Path) -> std::collections::BTreeSet<String> {
         let mut read = self.read.clone();
         if !self.carried.is_empty() {
-            let last: Vec<InventoryEntry> = std::fs::read(inventory_path(moss_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let last = read_rows(moss_dir).unwrap_or_default();
             read.extend(last.into_iter().filter(|r| self.carried.contains(&r.url_path) && !r.unread.iter().any(|k| k == READ_ON_USE)).map(|r| r.url_path));
         }
         read
@@ -222,6 +222,11 @@ fn resolved_values(
 /// already knows where the real one went.
 pub fn inventory_path(moss_dir: &Path) -> PathBuf {
     crate::moss_paths::MossPaths::from_moss_dir(moss_dir.to_path_buf()).inventory()
+}
+
+/// The rows of the last build's inventory, `None` when it is missing or unreadable.
+pub fn read_rows(moss_dir: &Path) -> Option<Vec<InventoryEntry>> {
+    serde_json::from_slice(&std::fs::read(inventory_path(moss_dir)).ok()?).ok()
 }
 
 /// Why `doc` will not appear in a generated article listing.
@@ -367,9 +372,7 @@ pub fn page_uid_for_source(project_root: &Path, rel_path: &str) -> Option<String
 /// graph matches paths.
 fn row_for_source(project_root: &Path, rel_path: &str) -> Option<InventoryEntry> {
     let key = moss_core::content_graph::normalize_path(rel_path);
-    let bytes = std::fs::read(inventory_path(&project_root.join(".moss"))).ok()?;
-    let rows: Vec<InventoryEntry> = serde_json::from_slice(&bytes).ok()?;
-    rows.into_iter().find(|r| r.source_path.as_deref().is_some_and(|p| moss_core::content_graph::normalize_path(p) == key))
+    read_rows(&project_root.join(".moss"))?.into_iter().find(|r| r.source_path.as_deref().is_some_and(|p| moss_core::content_graph::normalize_path(p) == key))
 }
 
 /// What an editor shows beside a page: its address, whether it is live and

@@ -15,7 +15,7 @@ use crate::build::types::ParsedDocument;
 
 /// Every key cascade carries. `apply_cascade_values` has an arm for each one; the
 /// test `test_cascade_keys_match_the_arms` holds the two in step.
-const CASCADE_KEYS: &[&str] = &[
+pub(crate) const CASCADE_KEYS: &[&str] = &[
     "nav",
     "breadcrumb",
     "footer",

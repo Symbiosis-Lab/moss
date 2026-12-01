@@ -468,7 +468,7 @@ impl ScratchBuild {
 /// A real headless build of `root` and the manifest it sealed, with the setup
 /// a fresh CLI process owes first: the headless logger, the plugin admission
 /// check, and a folder session inside a runtime of its own.
-fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::SealedManifest, String> {
+pub(super) fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::SealedManifest, String> {
     crate::build::cli_output::install_headless_logger();
     crate::plugins::install::registry_client::enforce::install_headless_for_running_app(false);
 
