@@ -402,23 +402,24 @@ test('the browser editor boots, saves, opens a sandboxed PDF in the file viewer,
     return (at instanceof Element ? at : at?.parentElement)?.closest('.cm-line')?.textContent ?? '';
   });
 
-  await test.step('a double click in the page brings the editor back from another file', async () => {
+  await test.step('a click in the page brings the editor back from another file, and a double click puts the caret there', async () => {
     // The footer is no page of its own: the preview stays on the home page.
     // The footer asks before it opens; answered "don't ask again" here.
     await editor.evaluate(() => localStorage.setItem('moss.specialFile.skipConfirm.footer', '1'));
-    // The root crumb toggles the list: open it only when it is closed.
-    await openTreeRoot(editor);
-    await editor.click('.seg[data-path="footer.md"]');
-    // The editor's own address names a file only when the preview follows to it, so the text is read.
-    await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
-    await page.waitForTimeout(500); // the settle after the footer reveal
+    const openFooter = async () => {
+      // The root crumb toggles the list: open it only when it is closed.
+      await openTreeRoot(editor);
+      await editor.click('.seg[data-path="footer.md"]');
+      // The editor's own address names a file only when the preview follows to it, so the text is read.
+      await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
+      await page.waitForTimeout(500); // the settle after the footer reveal
+    };
 
-    // One click points at nothing in the footer's text.
+    await openFooter();
     await preview.click('p:has-text("Hello garden")');
-    await page.waitForTimeout(700);
-    expect(await editor.locator('.cm-reveal-flash').count(), 'lines washed in the footer file').toBe(0);
-    await expect(editor.locator('.cm-content')).toContainText('Tended by hand');
+    await expect(editor.locator('.cm-content'), 'the file the editor shows after one click').toContainText('Hello garden', { timeout: 15_000 });
 
+    await openFooter();
     await preview.dblclick('p:has-text("Hello garden")');
     await expect(editor.locator('.cm-content'), 'the file the editor shows after the double click').toContainText('Hello garden', { timeout: 15_000 });
     await expect.poll(caretLine, { timeout: 15_000, message: 'the line the caret is on' }).toContain('Hello garden');

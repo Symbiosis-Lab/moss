@@ -270,19 +270,70 @@ describe('a page gesture while the editor shows another file', () => {
     return made;
   }
 
-  test('a click reveals nothing there, and a double click opens the page at the place', async () => {
+  test('a click brings the page back at the place without the keyboard, and a double click opens it there', async () => {
     const { host: h } = await onPageA();
     host.bus.emit('editor:file-ready', { path: 'footer.md' });
+    gesture('select');
+    expect(h.openTarget).not.toHaveBeenCalled();
     gesture('click');
     expect(revealed()).toEqual([]);
+    expect(h.openTarget).toHaveBeenCalledWith({ ...paragraph, path: 'a.md', focus: false });
     gesture('dblclick');
-    expect(h.openTarget).toHaveBeenCalledWith({ ...paragraph, path: 'a.md' });
+    expect(h.openTarget).toHaveBeenLastCalledWith({ ...paragraph, path: 'a.md' });
 
     host.bus.emit('editor:file-ready', { path: 'a.md' });
     gesture('click');
     expect(revealed()).toEqual([['editor:reveal-line', { startLine: 5, endLine: 5 }]]);
     gesture('dblclick');
     expect(h.openTarget).toHaveBeenLastCalledWith(paragraph);
+  });
+
+  describe('a block embedded in the page from another file', () => {
+    const embedded = { kind: 'body-line', line: 3, path: 'notes/part.md', hostLine: 7 };
+    const card = { kind: 'page', path: 'posts/one.md' };
+    const on = (target: unknown, interaction: string) => post({ type: 'moss-source-target', target, interaction });
+
+    test('a click while the editor shows the page reveals the line that embeds it, and opens nothing', async () => {
+      const { host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'a.md' });
+      on(embedded, 'click');
+      expect(revealed()).toEqual([['editor:reveal-line', { startLine: 7, endLine: 7 }]]);
+      on(embedded, 'select');
+      expect(h.openTarget).not.toHaveBeenCalled();
+    });
+
+    test('a double click and the menu open the file it was written in, at its own line', async () => {
+      const { l, host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'a.md' });
+      on(embedded, 'dblclick');
+      expect(h.openTarget).toHaveBeenCalledWith(embedded);
+      expect(openedBy(l, h)(embedded)).toEqual(embedded);
+    });
+
+    test('a click while the editor shows that file reveals its own line there', async () => {
+      await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'notes/part.md' });
+      on(embedded, 'click');
+      expect(revealed()).toEqual([['editor:reveal-line', { startLine: 3, endLine: 3 }]]);
+    });
+
+    test('a click while the editor shows a third file moves nothing', async () => {
+      const { host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'footer.md' });
+      on(embedded, 'click');
+      expect(revealed()).toEqual([]);
+      expect(h.openTarget).not.toHaveBeenCalled();
+    });
+
+    test("a card's single click opens nothing; its double click opens its page", async () => {
+      const { host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'a.md' });
+      on(card, 'click');
+      expect(h.openTarget).not.toHaveBeenCalled();
+      expect(revealed()).toEqual([]);
+      on(card, 'dblclick');
+      expect(h.openTarget).toHaveBeenCalledWith(card);
+    });
   });
 
   test("the preview's scroll moves the editor only while it shows the page, whose lines the preview reports", async () => {
