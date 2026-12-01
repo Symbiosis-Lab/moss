@@ -16,6 +16,10 @@ pub struct TransferPlan {
     /// Linked domains registered elsewhere, which move with the site.
     pub domains: Vec<String>,
     pub subscription: Option<TransferSubscription>,
+    /// Whether the receiver may also take this folder's key: the service
+    /// declines it while a key is not yet bound to one site.
+    #[serde(default)]
+    pub keep_publishing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

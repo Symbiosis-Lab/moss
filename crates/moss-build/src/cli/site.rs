@@ -109,19 +109,25 @@ async fn transfer(a: TransferArgs) -> i32 {
         Err(e) => return emit(refused(a.json, e)),
     };
     let plan = describe(&response.plan);
+    let after = after_accept(keep_publishing, &response.plan);
     if dry_run {
-        return emit(ok(a.json, serde_json::json!({ "dry_run": true, "plan": response.plan }), format!("{plan}Dry run: nothing sent.\n")));
+        return emit(ok(a.json, serde_json::json!({ "dry_run": true, "plan": response.plan }), format!("{plan}{after}Dry run: nothing sent.\n")));
     }
-    let after = if keep_publishing {
-        format!("If they also let this folder keep publishing, its key becomes {to}'s and it publishes the site as them.\n")
-    } else {
-        "Once accepted, this folder can no longer publish the site.\n".to_string()
-    };
     emit(ok(
         a.json,
-        serde_json::json!({ "status": "sent", "plan": response.plan, "expires_at": response.expires_at, "keep_publishing": keep_publishing }),
+        serde_json::json!({ "status": "sent", "plan": response.plan, "expires_at": response.expires_at, "keep_publishing": response.plan.keep_publishing }),
         format!("{plan}Sent one link to {to}. It works for 72 hours; nothing moves until it is accepted.\n{after}"),
     ))
+}
+
+/// What the folder can do once the link is accepted, as the service planned it,
+/// which may decline a `--keep-publishing` the sender asked for.
+fn after_accept(asked: bool, plan: &TransferPlan) -> String {
+    match (asked, plan.keep_publishing) {
+        (_, true) => format!("If they also let this folder keep publishing, its key becomes {}'s and it publishes the site as them.\n", plan.to),
+        (true, false) => "The service can't hand this folder's key to another account yet: once accepted, this folder can no longer publish the site.\n".to_string(),
+        (false, false) => "Once accepted, this folder can no longer publish the site.\n".to_string(),
+    }
 }
 
 fn describe(plan: &TransferPlan) -> String {
