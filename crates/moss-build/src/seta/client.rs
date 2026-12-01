@@ -772,6 +772,15 @@ impl MossSetaClient {
         Self::with_identity_and_url(identity, &get_seta_url())
     }
 
+    /// A client that signs with `folder`'s own key, in the folder's environment.
+    /// The key is read now, never made: a new one would make seta stop
+    /// recognizing this account as the owner of the site.
+    pub fn for_folder(folder: &std::path::Path) -> Result<Self, crate::identity::keypair::IdentityError> {
+        let identity = Identity::load_for_signing(folder)?;
+        let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
+        Ok(Self::for_environment(&identity, &env))
+    }
+
     /// Create a client for a specific hosting environment.
     /// A safe `MOSS_SETA_URL` still overrides for local dev.
     pub fn for_environment(identity: &Identity, env: &crate::config::environment::HostingEnvironment) -> Self {

@@ -129,6 +129,21 @@ impl MossSetaClient {
         self.post_json("/api/sites", &serde_json::json!({ "id": site_id })).await
     }
 
+    /// Tell the service that another host publishes the site at `address`.
+    /// It is accepted once `<address>/_moss/commerce.json` names the site: a
+    /// 422 while the host still serves the previous files, a 502 while it
+    /// does not answer.
+    /// Bounded at 15 s, since it runs on the publish path.
+    pub async fn declare_address(&self, site_id: &str, address: &str) -> Result<(), SetaError> {
+        let path = format!("/api/sites/{}/addresses", urlencoding::encode(site_id));
+        let request = self.signed_json(Method::POST, &path, &serde_json::json!({ "address": address }))?;
+        let response = self.send(request.timeout(std::time::Duration::from_secs(15))).await?;
+        if !response.status().is_success() {
+            return Err(SetaError::from_failed_response(response).await);
+        }
+        Ok(())
+    }
+
     /// Upload a symlink entry to the site.
     ///
     /// The symlink is encoded as a regular PUT to `/api/sites/:id/files/<path>`

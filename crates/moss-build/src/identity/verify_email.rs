@@ -260,9 +260,7 @@ pub async fn refresh_recorded_email(
 /// Whether the hosting service says this folder's key belongs to no account,
 /// as a fresh key does until it is verified. False when it cannot be asked.
 async fn key_is_unlinked(folder: &Path) -> bool {
-    let Ok(identity) = super::keypair::Identity::load_for_signing(folder) else { return false };
-    let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
-    let client = crate::seta::client::MossSetaClient::for_environment(&identity, &env);
+    let Ok(client) = crate::seta::client::MossSetaClient::for_folder(folder) else { return false };
     client.whoami().await.is_ok_and(|who| who.email.is_none())
 }
 
