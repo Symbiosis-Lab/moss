@@ -2044,7 +2044,7 @@ async function startPendingInsert(page: Page, lead: string, words: string) {
   await page.keyboard.press('End');
   await page.keyboard.type(lead);
   await page.keyboard.type('[[');
-  await expect(editor.locator('.cm-pending-insert')).toBeVisible();
+  await expect(editor.locator('.cm-pending-insert').first()).toBeVisible();
   await page.keyboard.type(words);
   return editor;
 }
@@ -2066,7 +2066,9 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   const editor = await startPendingInsert(page, ' More ', 'Qu');
   writeFileSync(join(serve.site, 'blocks.md'), BLOCKS.replace('---\nIntro', '---\nAdded elsewhere.\n\nIntro'));
   await expect(editor.locator('.cm-content')).toContainText('Added elsewhere.', { timeout: 15_000 });
-  await expect(editor.locator('.cm-pending-insert')).toContainText('Qu');
+  // One pending range; the editor draws it as several spans where the link syntax is highlighted.
+  const pendingText = () => editor.locator('.cm-pending-insert').allTextContents().then((parts) => parts.join(''));
+  await expect.poll(pendingText, { timeout: 15_000 }).toBe('[[Qu]]');
   await page.keyboard.press('Escape');
   await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Qu');
   expect(file()).toContain('Added elsewhere.');
