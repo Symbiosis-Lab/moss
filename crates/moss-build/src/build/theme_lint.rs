@@ -62,6 +62,8 @@ use moss_core::contract::retired::{self, Retired, RetiredKind, RETIRED};
 use moss_core::contract::custom_props::CUSTOM_PROPS;
 use moss_core::contract::tokens::load_tokens;
 
+pub(crate) mod order;
+
 /// Matches a `var(--moss-x` reference, capturing the property name.
 static VAR_REF: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"var\(\s*(--moss-[A-Za-z0-9_-]+)").unwrap());
@@ -88,6 +90,7 @@ pub fn lint_theme_css(css: &str, scheme: crate::build::page::color_scheme::Color
     lint_retired_names(&stripped, &mut warnings);
     lint_custom_properties(&stripped, &mut warnings);
     lint_classes(&stripped, &mut warnings);
+    order::lint(&stripped, &mut warnings);
     if scheme == crate::build::page::color_scheme::ColorScheme::Auto {
         lint_light_only_colours(&stripped, &mut warnings);
     }
@@ -674,17 +677,7 @@ pub(crate) fn styles_element(theme_css: Option<&str>, element: &str) -> bool {
     let Some(css) = theme_css else { return false };
     let stripped = strip_comments(css);
     style_rules(&stripped).iter().flat_map(|rule| split_top_level(&rule.prelude, ',')).any(|selector| {
-        let chars: Vec<char> = selector.chars().collect();
-        let mut subject = 0;
-        syntax_chars(&chars, |i, c, depth| {
-            if depth == 0 && (c.is_whitespace() || matches!(c, '>' | '+' | '~')) {
-                subject = i + 1;
-            }
-            None
-        });
-        let compound: String = chars.get(subject..).unwrap_or_default().iter().collect();
-        let name: String = compound.chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
-        name.eq_ignore_ascii_case(element)
+        order::compounds(selector).last().is_some_and(|c| order::element_of(c.text) == element)
     })
 }
 

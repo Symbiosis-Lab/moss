@@ -19,6 +19,11 @@
 //! A theme rule whose selectors match no element of the last build's pages;
 //! see `theme_rules.rs`.
 //!
+//! ## Theme rules that style a block by its place
+//!
+//! A rule that reads where a block sits among the page's blocks, so moving
+//! content changes how it looks; see `order_rules.rs`.
+//!
 //! ## Classes the theme invents
 //!
 //! Class names in the theme's stylesheets that moss does not write, each
@@ -33,8 +38,7 @@
 //! A selector such as `body[data-path^="/housing/"]` or
 //! `body[data-section="housing"]` in a theme stylesheet stops matching when
 //! the page or folder it names is renamed. A valueless `[data-section]` names
-//! no folder and stays clean. These are found with a plain line scan, since
-//! the stylesheet is CSS and not markdown.
+//! no folder and stays clean.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,9 +46,13 @@ use std::path::{Path, PathBuf};
 use moss_core::ast::shortcode_extract::{extract_shortcodes_with_config, CssRegionSpan};
 use moss_core::ast::ParseConfig;
 
+use crate::build::theme_lint::{split_top_level, style_rules};
+
+mod order_rules;
 mod own_classes;
 mod page_markup;
 mod theme_rules;
+pub use order_rules::{OrderRule, OrderRules};
 pub use own_classes::OwnClass;
 pub use page_markup::{MarkupKind, PageMarkup};
 pub use theme_rules::{ThemeRules, UnmatchedRule};
@@ -76,6 +84,8 @@ pub struct AddressSelector {
 pub struct SurfaceReport {
     pub classed_divs: Vec<ClassedDiv>,
     pub theme_rules: ThemeRules,
+    /// Theme rules that style a block by its place among the page's blocks.
+    pub order_rules: OrderRules,
     pub address_selectors: Vec<AddressSelector>,
     /// Classes the theme names that moss does not write.
     pub own_classes: Vec<OwnClass>,
@@ -91,6 +101,7 @@ impl SurfaceReport {
             !self.classed_divs.is_empty(),
             !self.own_classes.is_empty(),
             dead,
+            self.order_rules.rules.iter().any(OrderRule::is_finding),
             !self.address_selectors.is_empty(),
             self.page_markup.iter().any(|m| m.kind == MarkupKind::ClassSpan),
             self.page_markup.iter().any(|m| m.kind == MarkupKind::RawHtml),
@@ -190,26 +201,22 @@ fn theme_sheets(folder: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Lines of the theme stylesheets that mention `data-path`, or `data-section`
+/// Selectors of the theme's rules that name `data-path`, or `data-section`
 /// with a value (`=`, `^=`, `*=` and the rest).
 fn address_selectors(sheets: &[(String, String)]) -> Vec<AddressSelector> {
     let mut out = Vec::new();
-    for (rel, content) in sheets {
-        for (idx, line) in content.lines().enumerate() {
-            if line.contains("data-path") || names_a_section(line) {
-                out.push(AddressSelector {
-                    path: rel.clone(),
-                    line: idx + 1,
-                    text: line.trim().to_string(),
-                });
-            }
+    for (rel, css) in sheets {
+        for rule in style_rules(css) {
+            let line = css[..rule.start].matches('\n').count() + 1;
+            let named = split_top_level(&rule.prelude, ',').into_iter().filter(|s| s.contains("data-path") || names_a_section(s));
+            out.extend(named.map(|s| AddressSelector { path: rel.clone(), line, text: s.to_string() }));
         }
     }
     out
 }
 
-fn names_a_section(line: &str) -> bool {
-    line.split("data-section").skip(1).any(|rest| {
+fn names_a_section(selector: &str) -> bool {
+    selector.split("data-section").skip(1).any(|rest| {
         let rest = rest.trim_start();
         rest.strip_prefix(['^', '$', '*', '~', '|']).unwrap_or(rest).starts_with('=')
     })
@@ -223,6 +230,7 @@ pub fn audit(folder: &Path) -> SurfaceReport {
     SurfaceReport {
         classed_divs: classed_divs(folder),
         theme_rules: theme_rules::check(&sheets, &built),
+        order_rules: order_rules::check(&sheets, &built),
         address_selectors: address_selectors(&sheets),
         own_classes: own_classes::check(folder, &sheets),
         page_markup: page_markup::check(folder),
@@ -273,6 +281,12 @@ fn to_json(report: &SurfaceReport) -> serde_json::Value {
             serde_json::json!({ "checked": true, "pages": pages, "unmatched": rules })
         }
     };
+    let order_rules: Vec<serde_json::Value> = report
+        .order_rules
+        .rules
+        .iter()
+        .map(|r| serde_json::json!({ "path": r.path, "line": r.line, "selector": r.selector, "pages": r.pages, "certain": r.certain }))
+        .collect();
     let own_classes: Vec<serde_json::Value> = report
         .own_classes
         .iter()
@@ -301,6 +315,7 @@ fn to_json(report: &SurfaceReport) -> serde_json::Value {
         "min_pages": 1,
         "classed_divs": classed,
         "theme_rules": theme_rules,
+        "order_rules": { "pages": report.order_rules.pages, "rules": order_rules },
         "address_selectors": selectors,
         "theme_own_classes": own_classes,
         "page_markup": page_markup,
@@ -343,6 +358,9 @@ fn render_text(report: &SurfaceReport) -> String {
     out.push('\n');
 
     render_theme_rules(&report.theme_rules, &mut out);
+    out.push('\n');
+
+    render_order_rules(&report.order_rules, &mut out);
     out.push('\n');
 
     if report.address_selectors.is_empty() {
@@ -420,6 +438,31 @@ fn render_own_classes(classes: &[OwnClass], out: &mut String) {
             None => "used nowhere".to_string(),
         };
         out.push_str(&format!("  {:<name_width$}  {:<loc_width$}  {used}\n", format!(".{}", c.class), loc_of(c)));
+    }
+}
+
+/// The section on rules that style a block by its place.
+fn render_order_rules(found: &OrderRules, out: &mut String) {
+    let loc = |r: &OrderRule| format!("{}:{}", r.path, r.line);
+    let width = found.rules.iter().map(|r| loc(r).chars().count()).max().unwrap_or(0);
+    let (findings, unmatched): (Vec<&OrderRule>, Vec<&OrderRule>) = found.rules.iter().partition(|r| r.is_finding());
+    if findings.is_empty() {
+        out.push_str("No theme rule styles a block by its place on the page.\n");
+    } else {
+        out.push_str("Theme rules that style a block by its place among the page's blocks — moving content changes how it looks; key them on what the block is, or put the blocks in a :::grid:\n");
+        for r in findings {
+            let pages = r.pages.filter(|n| *n > 0).map_or_else(String::new, |n| format!("  ({})", pages_text(n)));
+            out.push_str(&format!("  {:<width$}  {}{pages}\n", loc(r), r.selector));
+        }
+    }
+    if !unmatched.is_empty() {
+        out.push_str("Theme rules that read a position and could not be matched against the pages:\n");
+        for r in unmatched {
+            out.push_str(&format!("  {:<width$}  {}\n", loc(r), r.selector));
+        }
+    }
+    if found.pages == 0 {
+        out.push_str("Only the rules the selector settles were checked: the site has no build yet.\n");
     }
 }
 
@@ -530,7 +573,7 @@ mod tests {
         let s = &report.address_selectors[0];
         assert_eq!(s.path, ".moss/theme/style.css");
         assert_eq!(s.line, 4);
-        assert_eq!(s.text, "body[data-path^=\"/housing/\"] { color: blue; }");
+        assert_eq!(s.text, "body[data-path^=\"/housing/\"]");
     }
 
     #[test]

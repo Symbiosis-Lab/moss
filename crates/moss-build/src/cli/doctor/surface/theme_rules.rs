@@ -110,24 +110,14 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
     }
 
     let inline_script = Selector::parse("script:not([src]):not([type]), script[type=module]:not([src]), script[type=\"text/javascript\"]:not([src])").expect("static selector");
-    let redirect = Selector::parse("meta[http-equiv=refresh i]").expect("static selector");
     let mut pages = 0usize;
     let mut scripts: BTreeSet<String> = BTreeSet::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let every_element = Selector::parse("*").expect("static selector");
-    let walk = walkdir::WalkDir::new(site).follow_links(true).into_iter().filter_entry(|e| e.depth() == 0 || e.file_name() != "_moss");
-    for entry in walk.filter_map(Result::ok) {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let ext = entry.path().extension().and_then(|x| x.to_str());
-        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
-        match ext {
+    for entry in site_files(site) {
+        match entry.path().extension().and_then(|x| x.to_str()) {
             Some("html" | "htm") => {
-                let page = Html::parse_document(&text);
-                if page.select(&redirect).next().is_some() {
-                    continue;
-                }
+                let Some(page) = built_page(&entry) else { continue };
                 pages += 1;
                 scripts.extend(page.select(&inline_script).map(|s| s.text().collect::<String>()));
                 for el in page.select(&every_element) {
@@ -138,9 +128,7 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
                 }
                 pending.retain(|rule| !rule.statics.iter().any(|s| page.select(s).next().is_some()));
             }
-            Some("js" | "mjs") => {
-                scripts.insert(text);
-            }
+            Some("js" | "mjs") => scripts.extend(std::fs::read_to_string(entry.path())),
             _ => {}
         }
     }
@@ -178,6 +166,26 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
     ThemeRules::Checked { pages, unmatched }
 }
 
+/// Every file of a built site outside `_moss/`, where moss keeps its own assets.
+pub(super) fn site_files(site: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
+    walkdir::WalkDir::new(site)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || e.file_name() != "_moss")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+}
+
+/// A built page, parsed, or `None` for another file or a redirect stub.
+pub(super) fn built_page(entry: &walkdir::DirEntry) -> Option<Html> {
+    static REDIRECT: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| Selector::parse("meta[http-equiv=refresh i]").expect("static selector"));
+    if !matches!(entry.path().extension().and_then(|x| x.to_str()), Some("html" | "htm")) {
+        return None;
+    }
+    let page = Html::parse_document(&std::fs::read_to_string(entry.path()).ok()?);
+    page.select(&REDIRECT).next().is_none().then_some(page)
+}
+
 /// Whether a script names `name`, counting `data-foo-bar` as `dataset.fooBar`.
 fn script_mentions(scripts: &str, name: &str) -> bool {
     if mentions(scripts, name) {
@@ -212,7 +220,7 @@ fn ident_end(chars: &[char], from: usize) -> usize {
 /// it matches whatever element the rule could ever style. A compound left
 /// empty becomes `*`. `None` when a state sits inside a functional
 /// pseudo-class (`:not(:hover)`), whose stripped form would match differently.
-fn static_form(selector: &str) -> Option<String> {
+pub(super) fn static_form(selector: &str) -> Option<String> {
     let chars: Vec<char> = selector.chars().collect();
     let mut cut: Vec<(usize, usize)> = Vec::new();
     let mut nested_state = false;
