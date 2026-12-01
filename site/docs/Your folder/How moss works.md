@@ -2,7 +2,7 @@
 title: How moss works
 url: how-moss-works
 uid: b4d68dc8
-weight: 1
+order: 1
 description: "How a folder of files becomes a website."
 goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]", "[[Sites in several languages]]"]
 ---

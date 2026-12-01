@@ -2,7 +2,7 @@
 title: Hosting
 url: hosting
 uid: 36d59578
-weight: 11
+order: 11
 description: "Where your site is published."
 translationKey: docs-deploy
 builds_on:

@@ -2,7 +2,7 @@
 title: Privacy
 url: privacy
 uid: 9f2c7a10
-weight: 22
+order: 22
 description: "What moss collects, why, and your choices."
 lang: en
 translationKey: privacy

@@ -2,7 +2,7 @@
 title: Build with an AI agent
 url: agents
 uid: 98565f4a
-weight: 23
+order: 23
 description: "One line for your AI agent."
 translationKey: docs-agents
 builds_on: ["[[How moss works]]"]

@@ -2,7 +2,7 @@
 title: Sites in several languages
 url: languages
 uid: 4f1b2e9d
-weight: 4
+order: 4
 description: "One folder per language, switched by moss."
 builds_on: ["[[Folders and pages]]"]
 goes_on_to: ["[[Links and embeds]]", "[[Page settings]]"]

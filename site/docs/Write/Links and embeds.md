@@ -2,7 +2,7 @@
 title: Links and embeds
 url: links
 uid: 252bd472
-weight: 8
+order: 8
 description: "Link a page, or show a file, by its name."
 translationKey: docs-author-links
 builds_on: ["[[Markdown]]"]

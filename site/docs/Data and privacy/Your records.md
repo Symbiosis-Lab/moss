@@ -2,7 +2,7 @@
 title: Your data
 url: records
 uid: "ead7128b"
-weight: 21
+order: 21
 description: "What moss keeps in your folder, and how to open it."
 builds_on:
   - "[[How moss works]]"

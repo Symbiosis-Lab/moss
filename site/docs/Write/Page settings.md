@@ -2,7 +2,7 @@
 title: Page settings
 url: page-settings
 uid: 939e6b3e
-weight: 7
+order: 7
 description: "The date, picture and summary of a page."
 translationKey: docs-author-frontmatter
 builds_on: ["[[Folders and pages]]"]

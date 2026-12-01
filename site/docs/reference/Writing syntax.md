@@ -2,7 +2,7 @@
 title: Writing syntax
 url: syntax
 uid: 29a0b0cf
-weight: 2
+order: 2
 description: "Markdown, links, embeds, media and every block, with the options each takes."
 translationKey: docs-reference-syntax
 builds_on: ["[[Markdown]]", "[[Page blocks]]"]
@@ -156,7 +156,7 @@ The cards follow the folder's own order ([[Page settings reference#Sort]]): newe
 |---|---|
 | `limit:5` | At most five |
 | `more:archive` | Where the "More →" link goes when some are left out (the folder, unless set); `more:none` draws none |
-| `sort:date`, `sort:date-asc`, `sort:weight`, `sort:title` | Another order, here only |
+| `sort:date`, `sort:date-asc`, `sort:order`, `sort:title` | Another order, here only |
 | `style:list`, `summary`, `lead`, `grid`, `stream` | Another look, as `children_style` ([[Page settings reference#Children]]) |
 | `when:upcoming`, `when:past` | Only events still to come, or past |
 

@@ -2,7 +2,7 @@
 title: Page settings reference
 url: page-settings
 uid: 83bb3585
-weight: 1
+order: 1
 description: "Every page setting, its values and the rules around it."
 translationKey: docs-reference-page-settings
 builds_on: ["[[Page settings]]"]

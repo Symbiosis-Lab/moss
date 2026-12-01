@@ -3,7 +3,7 @@ lang: zh-hans
 title: 用 AI 助手构建
 url: agents
 uid: 275b3f41
-weight: 23
+order: 23
 description: 把你的文件夹和一段提示词交给编程助手。
 translationKey: docs-agents
 builds_on: ["[[How moss works]]"]

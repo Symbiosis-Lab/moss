@@ -2,7 +2,7 @@
 title: Folders and addresses
 url: addresses
 uid: 5d93a1b7
-weight: 3
+order: 3
 description: "How folders, files and settings become addresses, navigation, the footer and languages."
 translationKey: docs-reference-addresses
 builds_on: ["[[Folders and pages]]"]

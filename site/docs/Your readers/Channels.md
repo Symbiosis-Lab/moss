@@ -2,7 +2,7 @@
 title: Channels
 url: channels
 uid: "541650b9"
-weight: 16
+order: 16
 description: "Post everywhere: each post goes to the networks you're on."
 translationKey: docs-start-syndicate
 builds_on:

@@ -1,7 +1,7 @@
 ---
 title: When moss changes
 url: when-moss-changes
-weight: 26
+order: 26
 description: "Your site keeps building after an update."
 builds_on: ["[[Themes]]"]
 goes_on_to: ["[[Themes]]", "[[Plugins]]"]

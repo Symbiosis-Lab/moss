@@ -1,6 +1,6 @@
 ---
 lang: zh-hans
-weight: 6
+order: 6
 url: markdown
 description: 纯文本加几个符号。
 uid: 3a1f7c20

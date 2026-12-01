@@ -2,7 +2,7 @@
 title: Folders and pages
 url: folders
 uid: d37e0621
-weight: 2
+order: 2
 description: "How files and folders become pages, sections and navigation."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Page settings]]", "[[Sites in several languages]]", "[[Links and embeds]]"]

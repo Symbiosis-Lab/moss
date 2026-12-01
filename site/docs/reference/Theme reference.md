@@ -2,7 +2,7 @@
 title: Theme reference
 url: theme
 uid: 5a6a0afc
-weight: 6
+order: 6
 description: "Tokens, component classes, HTML structure, slots."
 translationKey: docs-reference-theme
 builds_on: ["[[Themes]]"]

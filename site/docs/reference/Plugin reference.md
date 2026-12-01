@@ -2,7 +2,7 @@
 title: Plugin reference
 url: plugin
 uid: 8ec7c709
-weight: 7
+order: 7
 description: "Manifest and hooks."
 translationKey: docs-reference-plugin
 builds_on: ["[[Plugins]]"]

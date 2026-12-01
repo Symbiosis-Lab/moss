@@ -1,6 +1,6 @@
 ---
 lang: zh-hant
-weight: 6
+order: 6
 url: markdown
 description: 純文字加幾個符號。
 uid: 4b8d2f6e

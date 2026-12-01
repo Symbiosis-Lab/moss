@@ -1,7 +1,7 @@
 ---
 title: Configuration
 url: configuration
-weight: 4
+order: 4
 description: "Every setting in `.moss/config.toml`, services included."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Command line]]"]

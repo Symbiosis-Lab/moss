@@ -2,7 +2,7 @@
 title: Command line
 url: cli
 uid: 4def1236
-weight: 5
+order: 5
 description: "Every `moss` command."
 translationKey: docs-extend-cli
 builds_on: ["[[How moss works]]"]

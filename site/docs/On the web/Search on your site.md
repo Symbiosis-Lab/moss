@@ -2,7 +2,7 @@
 title: Search on your site
 url: search
 uid: "18aa8936"
-weight: 14
+order: 14
 description: "A search box on every page."
 builds_on:
   - "[[Hosting]]"

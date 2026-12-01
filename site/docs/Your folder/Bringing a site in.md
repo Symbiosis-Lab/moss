@@ -2,7 +2,7 @@
 title: Bringing a site in
 url: import
 uid: "5a07cf1b"
-weight: 3
+order: 3
 description: "Move an existing site into a folder."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Hosting]]", "[[Folders and pages]]"]
