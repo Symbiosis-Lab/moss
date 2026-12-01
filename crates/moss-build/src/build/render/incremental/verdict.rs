@@ -336,7 +336,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
         ))
         .collect();
 
-    let previous = FacadeCache::load(inputs.cache_path);
+    let previous = FacadeCache::load_kept(inputs.cache_path);
     let changed = previous.changed_paths(&current);
     let surface_changed = previous.surface_changed_paths(&current);
 
@@ -699,7 +699,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
         .with_digests(DigestMap::HomeBreadcrumbGlobals, home_breadcrumb_globals)
         .with_digests(DigestMap::CardAnswers, card_answers)
         .with_digests(DigestMap::SiteFeatures, site_features);
-    if let Err(e) = new_cache.save(inputs.cache_path) {
+    if let Err(e) = new_cache.save_kept(inputs.cache_path) {
         log::info!(target: "incremental", "failed to save facade cache: {e}");
     }
 

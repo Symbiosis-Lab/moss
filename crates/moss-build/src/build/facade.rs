@@ -658,6 +658,30 @@ pub enum DigestMap {
     SiteFeatures,
 }
 
+/// The cache each file last held when this process saved it, so a watch or
+/// app session does not parse it again every render. The stamp is the file's
+/// after that save: once another process (a CLI build of the same folder)
+/// rewrites the file, the kept cache describes a stage that is gone.
+static KEPT: crate::build::cache::ProcessMemo<(FileStamp, FacadeCache)> =
+    crate::build::cache::ProcessMemo::new(crate::build::cache::ROOTS);
+
+#[derive(PartialEq)]
+struct FileStamp(u64, std::time::SystemTime, u64);
+
+impl FileStamp {
+    /// The inode tells two saves apart where the modification time is too
+    /// coarse to: each save renames a temp file created while the old one
+    /// still existed, so consecutive saves never share one.
+    fn of(path: &Path) -> Option<Self> {
+        let md = fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(&md);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Some(Self(md.len(), md.modified().ok()?, inode))
+    }
+}
+
 impl FacadeCache {
     /// Load a facade cache from a JSON file on disk. Returns an empty cache
     /// if the file doesn't exist or can't be parsed — same fail-open
@@ -678,7 +702,7 @@ impl FacadeCache {
             crate::build::io_utils::create_output_dir_all(parent)
                 .map_err(|e| format!("Failed to create dir {}: {}", parent.display(), e))?;
         }
-        let json = serde_json::to_string_pretty(self)
+        let json = serde_json::to_string(self)
             .map_err(|e| format!("Failed to serialize FacadeCache: {}", e))?;
         let tmp = path.with_extension(format!("json.pending.{}", uuid::Uuid::new_v4()));
         fs::write(&tmp, json.as_bytes())  // allow:raw_write the temp for this cache's own atomic save under .moss/cache
@@ -686,6 +710,24 @@ impl FacadeCache {
         // allow:unlink rename into place outside staging
         fs::rename(&tmp, path)
             .map_err(|e| format!("Failed to rename {} -> {}: {}", tmp.display(), path.display(), e))
+    }
+
+    /// [`Self::load`], from this process's last [`Self::save_kept`] while the
+    /// file is still the one it wrote.
+    pub fn load_kept(path: &Path) -> Self {
+        match (KEPT.take(path), FileStamp::of(path)) {
+            (Some((saved, cache)), Some(now)) if saved == now => cache,
+            _ => Self::load(path),
+        }
+    }
+
+    /// [`Self::save`], keeping the cache for the next [`Self::load_kept`].
+    pub fn save_kept(self, path: &Path) -> Result<(), String> {
+        self.save(path)?;
+        if let Some(stamp) = FileStamp::of(path) {
+            KEPT.keep(path, (stamp, self));
+        }
+        Ok(())
     }
 
     /// Build a cache directly from this build's computed fingerprints (the
@@ -1450,5 +1492,45 @@ mod tests {
         cache.save(&path).unwrap();
         let loaded = FacadeCache::load(&path);
         assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-a", "s-a")));
+    }
+
+    fn one_page(hash: &str) -> FacadeCache {
+        FacadeCache::from_facades(HashMap::from([("a.md".to_string(), fp(hash, "s-a"))]))
+    }
+
+    #[test]
+    fn a_kept_cache_is_read_without_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dep-cache.json");
+        one_page("hash-a").save_kept(&path).unwrap();
+        let md = fs::metadata(&path).unwrap();
+        fs::write(&path, vec![b'x'; md.len() as usize]).unwrap();
+        filetime::set_file_mtime(&path, filetime::FileTime::from_last_modification_time(&md)).unwrap();
+        let loaded = FacadeCache::load_kept(&path);
+        assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-a", "s-a")));
+    }
+
+    #[test]
+    fn a_file_another_process_rewrote_is_read_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dep-cache.json");
+        one_page("hash-a").save_kept(&path).unwrap();
+        one_page("hash-from-the-cli").save(&path).unwrap();
+        let loaded = FacadeCache::load_kept(&path);
+        assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-from-the-cli", "s-a")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rewrite_in_the_same_clock_tick_is_read_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dep-cache.json");
+        one_page("hash-a").save_kept(&path).unwrap();
+        let md = fs::metadata(&path).unwrap();
+        one_page("hash-b").save(&path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), md.len());
+        filetime::set_file_mtime(&path, filetime::FileTime::from_last_modification_time(&md)).unwrap();
+        let loaded = FacadeCache::load_kept(&path);
+        assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-b", "s-a")));
     }
 }
