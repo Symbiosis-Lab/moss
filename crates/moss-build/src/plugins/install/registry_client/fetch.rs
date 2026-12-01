@@ -161,10 +161,10 @@ pub struct Refreshed {
 /// suits an index — megabytes — would let a well-formed hostile catalog park
 /// that much per entry, permanently.
 pub(super) fn get_document_capped(url: &str, cap: usize) -> Result<String, String> {
-    let has_proxy = crate::system::proxy::resolve_proxy_for_url(url).is_some();
+    let proxy = crate::system::proxy::resolve_proxy_for_url(url);
     let mut last_err = String::new();
     for attempt in 1..=MAX_ATTEMPTS {
-        match get_once(url, plan_transport(attempt, has_proxy), cap) {
+        match get_once(url, plan_transport(attempt, proxy.is_some()), proxy.as_deref(), cap) {
             Ok(body) => return Ok(body),
             Err(e) => {
                 log::debug!("registry fetch attempt {attempt}/{MAX_ATTEMPTS} failed: {e}");
@@ -176,22 +176,15 @@ pub(super) fn get_document_capped(url: &str, cap: usize) -> Result<String, Strin
 }
 
 /// One attempt over one transport.
-fn get_once(url: &str, transport: Transport, cap: usize) -> Result<String, String> {
-    let mut builder = ureq::AgentBuilder::new()
+fn get_once(url: &str, transport: Transport, proxy: Option<&str>, cap: usize) -> Result<String, String> {
+    // Match the WKWebView's routing behind a split-tunnel VPN or a GFW proxy;
+    // a writer whose whole network is proxied must still see the catalog.
+    let builder = crate::system::proxy::builder_via(transport.via(proxy))
+        .0
         // Identify moss on every outbound request, like the rest of the app.
         .user_agent(&crate::system::user_agent())
         .timeout_connect(CONNECT_TIMEOUT)
         .timeout_read(READ_TIMEOUT);
-    // Match the WKWebView's routing behind a split-tunnel VPN or a GFW proxy;
-    // a writer whose whole network is proxied must still see the catalog.
-    if transport == Transport::Proxy {
-        if let Some(proxy_url) = crate::system::proxy::resolve_proxy_for_url(url) {
-            match ureq::Proxy::new(&proxy_url) {
-                Ok(proxy) => builder = builder.proxy(proxy),
-                Err(e) => log::warn!("registry fetch: proxy '{proxy_url}' is invalid ({e})"),
-            }
-        }
-    }
 
     let response = builder
         .build()

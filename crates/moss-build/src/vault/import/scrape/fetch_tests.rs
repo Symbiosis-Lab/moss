@@ -1071,12 +1071,17 @@ async fn behind_a_proxy_the_proxy_does_the_lookup() {
     let url = format!("http://printer.test:{}/page", port_of(&printer));
     let client = Client::no_own_site();
     let timeout = std::time::Duration::from_secs(5);
+    let proxied_builder = |via| {
+        let (builder, proxied) = crate::system::proxy::builder_via(via);
+        (builder.timeout(timeout).redirects(0), proxied)
+    };
 
-    let proxied = agent_for(crate::system::proxy::proxied_agent_builder_via(Some(&proxy.url()), timeout, 0), &client);
+    let proxy_url = proxy.url();
+    let proxied = agent_for(proxied_builder(Some(&proxy_url)), &client);
     let response = fetch_with_validated_redirects(&proxied, &url, &client, None, None, None).expect("the proxy answers");
     assert_eq!(response.into_string().unwrap(), "via proxy");
 
-    let unproxied = agent_for(crate::system::proxy::proxied_agent_builder_via(None, timeout, 0), &client);
+    let unproxied = agent_for(proxied_builder(None), &client);
     let err = fetch_with_validated_redirects(&unproxied, &url, &client, None, None, None).expect_err("the same name, looked up here");
     assert!(refusal_in(&err).is_some(), "{err}");
     via_proxy.assert_async().await;

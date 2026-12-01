@@ -211,7 +211,7 @@ fn fetch_from_neodb(url: &str) -> Option<ReviewItem> {
     let (base, api_path) = parse_neodb_url(url)?;
     let api_url = format!("{}{}", base, api_path);
 
-    let response = ureq::get(&api_url)
+    let response = crate::system::proxy::get(&api_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))
@@ -230,7 +230,7 @@ fn fetch_via_catalog_search(url: &str, source_label: &str) -> Option<ReviewItem>
         urlencoding::encode(url)
     );
 
-    let response = ureq::get(&search_url)
+    let response = crate::system::proxy::get(&search_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))

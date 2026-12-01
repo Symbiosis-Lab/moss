@@ -699,10 +699,11 @@ fn call_with_retry_n(
 fn agent_builder(url: &str, timeout: std::time::Duration) -> (ureq::AgentBuilder, bool) {
     // A registered address exists only in this process: no proxy could reach it.
     #[cfg(test)]
-    if url::Url::parse(url).ok().is_some_and(|u| test_servers::class_of(&u).is_some()) {
-        return crate::system::proxy::proxied_agent_builder_via(None, timeout, 0);
-    }
-    crate::system::proxy::proxied_agent_builder(url, timeout, 0)
+    let direct = url::Url::parse(url).ok().is_some_and(|u| test_servers::class_of(&u).is_some());
+    #[cfg(not(test))]
+    let direct = false;
+    let (builder, proxied) = if direct { crate::system::proxy::builder_via(None) } else { crate::system::proxy::builder(url) };
+    (builder.timeout(timeout).redirects(0), proxied)
 }
 
 /// `builder`'s agent, connecting only to addresses `client` admits. Behind a

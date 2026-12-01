@@ -217,6 +217,7 @@ impl ScriptedPerson {
                         Some(via) => format!("{via}{}", urlencoding::encode(&text)),
                         None => text,
                     };
+                    // allow:ureq-bare the scripted person follows a link to the local server under test
                     let got = tokio::task::spawn_blocking(move || ureq::get(&url).call().map(|r| r.status()).map_err(|e| e.to_string())).await;
                     record.note("person-followed", json!({ "result": format!("{got:?}") }));
                 }

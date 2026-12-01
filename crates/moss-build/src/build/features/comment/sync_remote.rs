@@ -232,7 +232,7 @@ pub(super) fn fetch_artalk_comments(
         server_url.trim_end_matches('/'),
         urlencoding::encode(site_name)
     );
-    let resp = ureq::get(&url)
+    let resp = crate::system::proxy::get(&url)
         .timeout(std::time::Duration::from_secs(15))
         .call()
         .map_err(|e| match e {

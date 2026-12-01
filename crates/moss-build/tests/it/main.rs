@@ -134,6 +134,7 @@ mod one_resolver_test;
 mod opening_picture_banner_test;
 mod order_field_test;
 mod order_is_not_a_series_test;
+mod outbound_http_proxy_invariant_test;
 mod output_write_invariant_test;
 mod own_listing_test;
 mod page_chrome_none_test;
