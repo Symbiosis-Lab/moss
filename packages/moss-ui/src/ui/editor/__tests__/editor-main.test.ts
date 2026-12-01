@@ -196,6 +196,7 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
     getContent: vi.fn().mockReturnValue(''),
+    docRange: (r: { from: number; to: number }) => r,
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
   }));
@@ -405,6 +406,7 @@ function resetMocks(): void {
     return {
       destroy: vi.fn(),
       getContent: vi.fn(() => text),
+      docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn((t: string) => { text = t; }),
       // Default focus() stub — see the hoisted MockCmEditor comment.
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
@@ -5033,6 +5035,7 @@ describe('editor-main publish-preflight evidence lifecycle', () => {
     MockCmEditor.mockImplementation((options: any) => ({
       destroy: vi.fn(),
       getContent: vi.fn().mockReturnValue('body'),
+      docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn(),
       getView: vi.fn().mockImplementation(() => typeof view === 'function' ? view() : view),
     }));

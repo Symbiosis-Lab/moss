@@ -286,6 +286,7 @@ describe('SLASH_CATALOG', () => {
 // ── The one menu: rows, grouping, filtering, picker ───────────────────────
 
 import { menuRows, openSlashMenu, ownFolderPage, slashMenuExtension } from '../cm-slash-menu';
+import { committedText } from '../cm/pending-insert';
 import { insertPlusExtension } from '../cm/insert-plus';
 import { menuMeta, specLabel } from '../cm-shortcode-catalog';
 import { mediaHooksFacet } from '../cm/media-insert';
@@ -476,10 +477,11 @@ describe('one menu behind + and the insert shortcut', () => {
     }
   });
 
-  test('Page or folder writes ![[ and starts the site search', () => {
+  test('Page or folder opens a pending ![[]] and starts the site search', () => {
     const { view, cleanup } = mountMenu('/');
     applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'page')!, { active: true, query: '', triggerFrom: 0, selectedIndex: 0 });
-    expect(view.state.doc.toString()).toBe('![[');
+    expect(view.state.doc.toString()).toBe('![[]]');
+    expect(committedText(view.state)).toBe('');
     expect(view.state.selection.main.head).toBe(3);
     expect(startCompletion).toHaveBeenCalled();
     cleanup();

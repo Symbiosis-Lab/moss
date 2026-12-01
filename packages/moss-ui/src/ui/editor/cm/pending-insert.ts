@@ -1,0 +1,236 @@
+// A guided insert that is pending until confirmed: `![[▍]]` drawn grey while the
+// person picks a target. It is a marked range of the editor's own document, so
+// completion, input methods and selection treat it as text, but it stays out of
+// the undo history and out of `committedText`, which saving, the preview and the
+// preflight read instead of the raw document (CmEditor.getContent). Leaving
+// without a choice drops the syntax and keeps the typed words as plain text.
+
+import { Decoration, EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view';
+import {
+  ChangeSet, EditorState, Facet, Prec, StateEffect, StateField, Transaction,
+  type Extension, type Transaction as Tr,
+} from '@codemirror/state';
+import { completionStatus } from '@codemirror/autocomplete';
+
+export interface Pending {
+  from: number;
+  to: number;
+  open: string;
+  close: string;
+}
+
+/** What the Create row asks for: a page or a folder named by the typed path. */
+export interface PendingCreateRequest { kind: 'page' | 'folder'; target: string }
+export type PendingCreateHook = (view: EditorView, request: PendingCreateRequest) => void;
+
+/** The host's create action; the Create rows are offered only where one is installed. */
+export const pendingCreateHook = Facet.define<PendingCreateHook, PendingCreateHook | null>({
+  combine: (all) => all[0] ?? null,
+});
+
+const setPending = StateEffect.define<Pending | null>();
+const OUTSIDE_HISTORY = Transaction.addToHistory.of(false);
+
+export const pendingField = StateField.define<Pending | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setPending)) return e.value;
+    if (!value || !tr.docChanged) return value;
+    const from = tr.changes.mapPos(value.from, 1);
+    const to = tr.changes.mapPos(value.to, -1);
+    const intact = to - from >= value.open.length + value.close.length
+      && tr.state.sliceDoc(from, from + value.open.length) === value.open
+      && tr.state.sliceDoc(to - value.close.length, to) === value.close;
+    return intact ? { ...value, from, to } : null;
+  },
+  provide: (f) => EditorView.decorations.compute([f], (state) => {
+    const p = state.field(f);
+    return p ? Decoration.set([Decoration.mark({ class: 'cm-pending-insert' }).range(p.from, p.to)]) : Decoration.none;
+  }),
+});
+
+export function pendingOf(state: EditorState): Pending | null {
+  return state.field(pendingField, false) ?? null;
+}
+
+/** What the person has typed between the brackets. */
+export function pendingQuery(state: EditorState): string {
+  const p = pendingOf(state);
+  return p ? state.sliceDoc(p.from + p.open.length, p.to - p.close.length) : '';
+}
+
+/** The document as the file should hold it: without the pending range. */
+export function committedText(state: EditorState): string {
+  const p = pendingOf(state);
+  return p ? state.sliceDoc(0, p.from) + state.sliceDoc(p.to) : state.doc.toString();
+}
+
+/** A position in the committed text, as a position in the document: after the pending range when it lies beyond its start. */
+function docPos(state: EditorState, pos: number, end: boolean): number {
+  const p = pendingOf(state);
+  return p && (end ? pos > p.from : pos >= p.from) ? pos + p.to - p.from : pos;
+}
+
+export function committedRangeToDoc(state: EditorState, r: { from: number; to: number }): { from: number; to: number } {
+  const from = docPos(state, r.from, false);
+  return { from, to: r.to === r.from ? from : docPos(state, r.to, true) };
+}
+
+/** Changes written against the committed text, rewritten for the document: a change spanning the pending range is split around it. */
+export function committedChangesToDoc(state: EditorState, changes: ChangeSet): ChangeSet {
+  const p = pendingOf(state);
+  if (!p) return changes;
+  const len = p.to - p.from;
+  const specs: { from: number; to: number; insert: string }[] = [];
+  changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const insert = inserted.toString();
+    if (toA <= p.from) specs.push({ from: fromA, to: toA, insert });
+    else if (fromA >= p.from) specs.push({ from: fromA + len, to: toA + len, insert });
+    else {
+      specs.push({ from: fromA, to: p.from, insert });
+      specs.push({ from: p.to, to: toA + len, insert: '' });
+    }
+  });
+  return ChangeSet.of(specs, state.doc.length);
+}
+
+/** Replaces `[from, to)` with `open + close` and puts the caret between them. A pending insert already open is cancelled first. */
+export function beginPending(view: EditorView, from: number, to: number, open: string, close: string): boolean {
+  if (view.state.field(pendingField, false) === undefined) return false;
+  const trs: Tr[] = [];
+  let state = view.state;
+  if (pendingOf(state)) {
+    trs.push(...cancelTrs(state));
+    state = trs[trs.length - 1].state;
+    for (const t of trs) { from = t.changes.mapPos(from, 1); to = t.changes.mapPos(to, 1); }
+  }
+  trs.push(state.update({
+    changes: { from, to, insert: open + close },
+    selection: { anchor: from + open.length },
+    effects: setPending.of({ from, to: from + open.length + close.length, open, close }),
+    annotations: [OUTSIDE_HISTORY],
+    userEvent: 'input.type',
+  }));
+  view.dispatch(trs);
+  return true;
+}
+
+/** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does). */
+function cancelTrs(state: EditorState): Tr[] {
+  const p = pendingOf(state)!;
+  const words = pendingQuery(state);
+  const removed = state.update({
+    changes: { from: p.from, to: p.to },
+    selection: { anchor: p.from },
+    effects: setPending.of(null),
+    annotations: [OUTSIDE_HISTORY],
+  });
+  if (!words) return [removed];
+  return [removed, removed.state.update({
+    changes: { from: p.from, insert: words },
+    selection: { anchor: p.from + words.length },
+    userEvent: 'input.complete',
+  })];
+}
+
+/** Drops the syntax and keeps the typed words as plain text (nothing if empty). `then` is typed after, as ordinary input. */
+export function cancelPending(view: EditorView, then = ''): boolean {
+  if (!pendingOf(view.state)) return false;
+  const trs = cancelTrs(view.state);
+  if (then) {
+    const s = trs[trs.length - 1].state;
+    trs.push(s.update({
+      changes: { from: s.selection.main.head, insert: then },
+      selection: { anchor: s.selection.main.head + then.length },
+      userEvent: 'input.type',
+    }));
+  }
+  view.dispatch(trs);
+  return true;
+}
+
+/**
+ * Replaces the pending range with the confirmed `text`. The range goes out of
+ * the history and the text goes in, so one undo removes the text and none brings
+ * the syntax back.
+ */
+export function commitPending(view: EditorView, text: string): boolean {
+  const p = pendingOf(view.state);
+  if (!p) return false;
+  const removed = view.state.update({
+    changes: { from: p.from, to: p.to },
+    effects: setPending.of(null),
+    annotations: [OUTSIDE_HISTORY],
+  });
+  const confirmed = removed.state.update({
+    changes: { from: p.from, insert: text },
+    selection: { anchor: p.from + text.length },
+    userEvent: 'input.complete',
+  });
+  view.dispatch([removed, confirmed]);
+  return true;
+}
+
+const interior = (p: Pending) => [p.from + p.open.length, p.to - p.close.length] as const;
+
+/** Typing inside the range is not an undo step. */
+const keepTypingOutOfHistory = EditorState.transactionExtender.of((tr) => {
+  const p = pendingOf(tr.startState);
+  if (!p || !tr.docChanged) return null;
+  const [lo, hi] = interior(p);
+  let inside = true;
+  tr.changes.iterChangedRanges((fromA, toA) => { if (fromA < lo || toA > hi) inside = false; });
+  return inside ? { annotations: OUTSIDE_HISTORY } : null;
+});
+
+/** A key that cannot belong to a name ends the insert; `]` at the end confirms what was typed. */
+const nameKeys = EditorView.inputHandler.of((view, from, to, text) => {
+  const p = pendingOf(view.state);
+  if (!p || view.composing) return false;
+  const [lo, hi] = interior(p);
+  if (from < lo || to > hi) return false;
+  if (text === ']' && to === hi) {
+    return commitPending(view, p.open + pendingQuery(view.state) + p.close);
+  }
+  if (/[[\]\n]/.test(text)) return cancelPending(view, text);
+  return false;
+});
+
+const pendingKeys = Prec.highest(keymap.of([
+  { key: 'Escape', run: (view) => !view.composing && cancelPending(view) },
+  {
+    key: 'Backspace',
+    run: (view) => {
+      const p = pendingOf(view.state);
+      return !!p && !view.composing && pendingQuery(view.state) === '' && cancelPending(view);
+    },
+  },
+  {
+    // A row commits through its own accept; with none highlighted Enter does nothing.
+    key: 'Enter',
+    run: (view) => !!pendingOf(view.state) && !view.composing && completionStatus(view.state) !== 'active',
+  },
+]));
+
+/** The caret leaving the brackets ends the insert; never while an input method is composing. */
+const caretLeaves = ViewPlugin.fromClass(class {
+  update(update: ViewUpdate) {
+    const p = pendingOf(update.state);
+    if (!p || !update.selectionSet || update.view.composing) return;
+    const [lo, hi] = interior(p);
+    const { anchor, head } = update.state.selection.main;
+    if (anchor >= lo && head <= hi && anchor <= hi && head >= lo) return;
+    queueMicrotask(() => {
+      const now = pendingOf(update.view.state);
+      if (now && now.from === p.from && !update.view.composing) cancelPending(update.view);
+    });
+  }
+});
+
+export const pendingInsertExtension: Extension = [
+  pendingField,
+  keepTypingOutOfHistory,
+  nameKeys,
+  pendingKeys,
+  caretLeaves,
+];

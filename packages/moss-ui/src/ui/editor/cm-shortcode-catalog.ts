@@ -9,6 +9,7 @@ import { snippet, startCompletion } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import { getLocale } from "../i18n/index";
 import type { AppLocale } from "../i18n/index";
+import { beginPending } from './cm/pending-insert';
 import type { MediaPickKind } from './media-pick-kind';
 import type { ExtKind } from '@symbiosis-lab/moss-syntax';
 import { SHORTCODES } from '@symbiosis-lab/moss-syntax';
@@ -501,13 +502,10 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     },
   },
   {
-    // `![[` opens the same site search typing it does (cm-completion.ts).
+    // A pending `![[▍]]` listed by the same site search typing `![[` opens (cm-completion.ts).
     kind: 'block', name: 'page', labelKey: 'slash.page.label',
     apply(view, triggerFrom, triggerTo) {
-      view.dispatch({
-        changes: { from: triggerFrom, to: triggerTo, insert: '![[' },
-        selection: { anchor: triggerFrom + 3 },
-      });
+      beginPending(view, triggerFrom, triggerTo, '![[', ']]');
       startCompletion(view);
     },
   },

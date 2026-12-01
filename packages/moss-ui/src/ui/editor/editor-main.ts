@@ -266,7 +266,7 @@ async function renderPublishPreflightHints(): Promise<void> {
     const source = await engine.readSourceText(path);
     if (request !== publishPreflightHintRequest || editor !== cmEditor || path !== currentFilePath()) return;
     const hints = source.status === 'ok'
-      ? await preflightHints(publishPreflightProjection, path, source.data, editor.getContent())
+      ? (await preflightHints(publishPreflightProjection, path, source.data, editor.getContent())).map((h) => ({ ...h, ...editor.docRange(h) }))
       : [];
     if (request === publishPreflightHintRequest && editor === cmEditor && path === currentFilePath()) {
       replacePublishPreflightHints(hints);

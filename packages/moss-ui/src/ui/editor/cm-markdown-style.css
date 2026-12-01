@@ -268,3 +268,5 @@
     calc(var(--lp-g2, -99) * 100% / 24 + 0.2em), calc(var(--lp-g3, -99) * 100% / 24 + 0.2em),
     calc(var(--lp-g4, -99) * 100% / 24 + 0.2em);
 }
+
+.cm-pending-insert { color: var(--moss-color-muted); }

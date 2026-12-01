@@ -27,6 +27,7 @@ import {
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
+import { committedChangesToDoc, committedRangeToDoc, committedText, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
@@ -139,6 +140,12 @@ function styleEditing(onScrub?: StyleAidOptions['onScrub'], tokenTable?: StyleAi
 // onChange callback (which drives auto-save); we do not want external content
 // updates to schedule a spurious save.
 const externalUpdate = Annotation.define<true>();
+
+/** Whether an update changed what the file holds: a pending insert's own typing does not. */
+function changesCommitted(update: ViewUpdate): boolean {
+  return !(pendingOf(update.startState) || pendingOf(update.state))
+    || committedText(update.startState) !== committedText(update.state);
+}
 
 // `applyEmbedWidth` lives in embed-width.ts as a factory over `setImageWidth`,
 // so cm-reference-card.ts's width-preset actions use the SAME function. This
@@ -353,7 +360,7 @@ export class CmEditor {
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
         if (update.selectionSet || update.docChanged) options.onCaretMove?.();
-        if (update.docChanged) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
+        if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
       }),
       // Tell CM6's scrollIntoView about the editor heading we re-parent
       // into `.cm-scroller`. Without this, `view.dispatch({ scrollIntoView: true })`
@@ -678,7 +685,12 @@ export class CmEditor {
   }
 
   getContent(): string {
-    return this.view.state.doc.toString();
+    return committedText(this.view.state);
+  }
+
+  /** A range in `getContent()` as a range in the document. */
+  docRange(r: { from: number; to: number }): { from: number; to: number } {
+    return committedRangeToDoc(this.view.state, r);
   }
 
   /** This file's text, selection and undo history, for `restore` when it is opened again. */
@@ -706,9 +718,10 @@ export class CmEditor {
    * whole-document replace remaps every undo event to an empty change, which
    * CM6's history then prunes. Restores DOM focus if the editor had it.
    */
-  applyExternal(changes: ChangeSet): void {
-    if (changes.empty) return;
+  applyExternal(committedChanges: ChangeSet): void {
+    if (committedChanges.empty) return;
     const view = this.view;
+    const changes = committedChangesToDoc(view.state, committedChanges);
     const wasFocused = view.hasFocus;
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({
@@ -725,9 +738,10 @@ export class CmEditor {
    * of a kept outside edit): an ordinary edit, in the undo history and saved
    * like typing, with the changed lines washed so it shows where it landed.
    */
-  applyOwnEdit(changes: ChangeSet): void {
-    if (changes.empty) return;
+  applyOwnEdit(committedChanges: ChangeSet): void {
+    if (committedChanges.empty) return;
     const view = this.view;
+    const changes = committedChangesToDoc(view.state, committedChanges);
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({ changes, effects: wash ? [wash] : [], userEvent: 'input' });
     if (wash) clearOutsideWashLater(view);

@@ -19,6 +19,7 @@ import {
   SLASH_CATALOG, applyShortcodeTemplate, menuMeta, specLabel,
   type MenuGroup, type SlashCommandSpec,
 } from './cm-shortcode-catalog.js';
+import { pendingInsertExtension } from './cm/pending-insert.js';
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
@@ -469,6 +470,7 @@ function slashBlurHandler(): Extension {
 export function slashMenuExtension(): Extension {
   return [
     slashMenuField,
+    pendingInsertExtension,
     // Prec.highest so ArrowUp/Down/Enter/Escape reach the menu BEFORE CM6's
     // default keymap (registered earlier in the editor's extension array via
     // minimalSetup), which would otherwise move the cursor and dismiss the menu.
