@@ -27,6 +27,8 @@ const FILES: &[(&str, &str)] = &[
     ("widgets/page.html", "x"),
     ("models/thing.glb", "x"),
     ("notes/essay.md", "# Essay\n\nOpening words.\n\n## Methods\n\nStep text.\n"),
+    ("notes/part.md", "---\ntitle: Part\n---\n\nFirst para.\n\nSecond para.\n"),
+    ("notes/bars.md", "Bar text.\n"),
     ("data/ledger.csv", "name,count\napples,3\npears,5\n"),
     ("lab/analysis.ipynb", NOTEBOOK),
     ("journal/one.md", "---\ntitle: First entry\n---\n\nOne body.\n"),
@@ -229,4 +231,30 @@ fn a_provider_url_renders_the_same_in_a_list_a_quote_a_gallery_and_a_hero() {
     }
     let list = render(&s, &format!("- {std}\n"));
     assert!(list.contains("<iframe") && !list.contains("<img"), "{list}");
+}
+
+/// A transcluded note renders inside the callout, quote or list item that
+/// holds the embed, as its own page renders it.
+#[test]
+fn a_note_embedded_in_a_container_renders_inside_it() {
+    let s = site();
+    let note = "<p>First para.</p>\n<p>Second para.</p>";
+    let callout = render(&s, "> [!note] Title\n> ![[part]]\n");
+    assert!(callout.contains("<div class=\"callout-title\">Title</div>"), "{callout}");
+    assert!(callout.contains(&format!("<div class=\"callout-content\">\n{note}\n</div>")), "{callout}");
+    let quote = render(&s, "> ![[part]]\n");
+    assert!(quote.contains(&format!("<blockquote>\n{note}\n</blockquote>")), "{quote}");
+    let list = render(&s, "- one\n- ![[part]]\n- three\n");
+    assert!(list.contains(&format!("<li>one</li>\n<li>\n{note}\n</li>\n<li>three</li>")), "{list}");
+    let nested = render(&s, "- one\n  - ![[part]]\n");
+    assert!(nested.contains(&format!("<ul>\n<li>\n{note}\n</li>\n</ul>\n</li>\n</ul>")), "{nested}");
+    let task = render(&s, "- [ ] ![[part]]\n");
+    assert!(task.contains("checkbox") && task.contains("First para.") && task.contains("<p>Second para.</p>\n</li>"), "{task}");
+    for html in [callout, quote, list, nested, task] {
+        assert!(!html.contains("moss-embed"), "{html}");
+    }
+    // Inside a code block the embed is the author's text.
+    let fenced = render(&s, "```\n> ![[part]]\n```\n\n> ![[part]]\n");
+    assert!(fenced.contains("<code>&gt; ![[part]]\n</code>"), "{fenced}");
+    assert!(fenced.contains(&format!("<blockquote>\n{note}\n</blockquote>")), "{fenced}");
 }
