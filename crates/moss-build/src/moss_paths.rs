@@ -1023,6 +1023,9 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // rebuilds every map page instead of letting a markdown-only batch skip
     // them; gitignored, because it is a binary fetched again by its digest.
     r(".moss/maps/", by("moss map"), true, CloudPolicy::Synced, true, true),
+    // What moss did while sending copies to other networks: synced so a failed
+    // send can be read from another computer, and capped in size.
+    r(".moss/logs/", by("moss deploy"), true, CloudPolicy::Synced, false, false),
     // The record of where this site is published. Read as empty, a deployed
     // site looks undeployed and the build bakes localhost into every page.
     r(".moss/state.toml", by("moss deploy"), false, CloudPolicy::Synced, false, true),
@@ -1547,7 +1550,7 @@ mod tests {
     fn gitignore_matches_the_shipped_contents() {
         assert_eq!(
             moss_gitignore(),
-            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\n",
+            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\nlogs/\n",
             "the generated .moss/.gitignore changed — if that is intended, note \
              that it lands in every existing project on its next build"
         );

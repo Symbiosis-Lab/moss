@@ -243,8 +243,8 @@ impl AppHost for ScriptedPerson {
         self.cookies.lock().unwrap().remove(plugin);
         Ok(())
     }
-    async fn open_action_panel(&self, url: Option<String>, title: Option<String>, _: bool, _: Option<String>) -> Result<(), String> {
-        self.record.note("panel-opened", json!({ "url": url, "title": title }));
+    async fn open_action_panel(&self, url: Option<String>, title: Option<String>, reveal: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> {
+        self.record.note("panel-opened", json!({ "url": url, "title": title, "reveal": format!("{reveal:?}") }));
         self.react(On::Panel, url.as_deref().unwrap_or_default());
         Ok(())
     }

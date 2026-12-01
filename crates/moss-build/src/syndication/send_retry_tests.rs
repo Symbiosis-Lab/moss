@@ -41,7 +41,7 @@ pub(super) fn posted(r: &mut CopyRecord) {
 }
 
 fn drafted(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()) });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()), missing: vec![] });
 }
 
 /// A run; `press` is the retry of this one post's copy on the channel.
@@ -175,7 +175,7 @@ async fn a_one_post_publish_says_why_it_sends_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (_, articles) = site(root, state, |r| if state == State::HandedOff {
-            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None });
+            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![] });
             r.redrafted = true;
         });
         channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, {lookup}"));
@@ -200,7 +200,7 @@ async fn a_changed_page_says_a_gone_draft_waits_once() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::HandedOff, |r| {
-        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None });
+        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![] });
         r.redrafted = true;
         r.update_due = true;
     });

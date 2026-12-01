@@ -53,6 +53,9 @@ pub struct Handoff {
     /// `find_copy` whether the author has published it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// What the network's editor did not take: picture addresses, and "title".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -651,7 +654,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()) });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![] });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

@@ -26,7 +26,7 @@ use grants::require_binary_grant;
 #[path = "host_fns/secrets.rs"]
 mod secrets;
 
-use super::app_host::AppHost;
+use super::app_host::{AppHost, PanelReveal};
 use super::marshal;
 
 /// A request from the engine thread to the Tauri host: run `cmd(args_json)` and
@@ -444,6 +444,14 @@ fn reply_json<T: serde::Serialize>(v: &T) -> std::result::Result<String, String>
     serde_json::to_string(v).map_err(|e| e.to_string())
 }
 
+/// `openBrowser`'s `reveal`: absent shows the page when it loads.
+fn panel_reveal(args: &serde_json::Value) -> std::result::Result<PanelReveal, String> {
+    match args.get("reveal") {
+        None | Some(serde_json::Value::Null) => Ok(PanelReveal::default()),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| format!("'reveal' must be \"after-fill\" or absent, not {v}")),
+    }
+}
+
 /// Core dispatch table shared between the production path (has AppHandle) and the
 /// test stub path (no AppHandle). `host.project_path` provides the authority for
 /// project-relative arms (`download_asset`, file commands) — the JS `projectPath`
@@ -703,9 +711,9 @@ async fn dispatch_command_core(
                     .ok_or_else(|| "'url' must be a string or null".to_string()))
                 .transpose()?;
             let title = args.get("title").and_then(|v| v.as_str()).map(String::from);
-            let below = args.get("belowTitlebar").and_then(|v| v.as_bool()).unwrap_or(true);
+            let reveal = panel_reveal(&args)?;
             take_panel_turn(&host, app).await;
-            app.open_action_panel(url, title, below, host.plugin.map(String::from)).await.map(|()| window_opened(&host))?;
+            app.open_action_panel(url, title, reveal, host.plugin.map(String::from)).await.map(|()| window_opened(&host))?;
             Ok("null".into())
         }
         "set_action_panel_html" => {
@@ -1994,6 +2002,25 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_panel_asked_to_wait_for_its_fill_reaches_the_seam_so() {
+        let reveal = |desk: &ScriptedPerson| desk.seen("panel-opened").last().map(|p| p["reveal"].clone());
+        for (args, want) in [
+            (r#"{"url":"https://example.com/new","reveal":"after-fill"}"#, "AfterFill"),
+            (r#"{"url":"https://example.com/new"}"#, "OnLoad"),
+        ] {
+            let desk = ScriptedPerson::default();
+            let host = EngineHost { app: Some(&desk), state: &HostState::standalone(), project_path: "/tmp/none", plugin: Some("p"), asked_by: None, declared: None };
+            dispatch_command_core(host, "open_action_panel", args).await.unwrap();
+            assert_eq!(reveal(&desk), Some(serde_json::json!(want)), "{args}");
+        }
+        let desk = ScriptedPerson::default();
+        let host = EngineHost { app: Some(&desk), state: &HostState::standalone(), project_path: "/tmp/none", plugin: Some("p"), asked_by: None, declared: None };
+        let err = dispatch_command_core(host, "open_action_panel", r#"{"url":"https://example.com/new","reveal":"later"}"#).await.unwrap_err();
+        assert!(err.contains("reveal"), "an unknown reveal is refused, not shown at once: {err}");
+        assert_eq!(panel(&desk), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn plugin_open_action_panel_with_url_string_reaches_the_seam_as_some() {
         let got = open_panel_url_from_bundle(
             "{ url: 'https://example.com/login', belowTitlebar: true }",
@@ -2107,7 +2134,7 @@ mod tests {
             async fn get_plugin_cookies(&self, _: &str, _: &str) -> std::result::Result<String, String> { unreachable!() }
             async fn set_plugin_cookies(&self, _: &str, _: &str, _: serde_json::Value) -> std::result::Result<(), String> { unreachable!() }
             async fn clear_plugin_cookies(&self, _: &str, _: &str) -> std::result::Result<(), String> { unreachable!() }
-            async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: bool, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
+            async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: PanelReveal, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn set_action_panel_html(&self, _: String, _: Option<String>, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn close_action_panel(&self, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn open_system_browser(&self, _: String) -> std::result::Result<(), String> { unreachable!() }

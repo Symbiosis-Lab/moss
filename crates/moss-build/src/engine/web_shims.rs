@@ -20,11 +20,19 @@ use rquickjs::{Ctx, Result, prelude::Func};
 /// This means a plugin can select the right visibility tier without touching
 /// Rust: `console.warn` for recoverable issues, `console.info` for milestones,
 /// `console.log`/`debug` for verbose detail.
-pub fn install_console(ctx: &Ctx<'_>) -> Result<()> {
+///
+/// A warn or error while `plugin` sends a copy from `folder` also goes to the
+/// folder's send log.
+pub fn install_console(ctx: &Ctx<'_>, plugin: &str, folder: &str) -> Result<()> {
     let console = rquickjs::Object::new(ctx.clone())?;
+    let sender = std::sync::Arc::new((std::path::PathBuf::from(folder), plugin.to_string()));
     for level in ["log", "info", "debug", "warn", "error"] {
         let lvl = level.to_string();
+        let sender = sender.clone();
         console.set(level, Func::from(move |msg: String| {
+            if matches!(lvl.as_str(), "warn" | "error") {
+                crate::syndication::send_log::note(&sender.0, &sender.1, "console", &format!("{lvl}: {msg}"));
+            }
             match lvl.as_str() {
                 "warn"  => log::warn!(target: "plugin",  "[plugin console] {msg}"),
                 "error" => log::error!(target: "plugin", "[plugin console] {msg}"),
@@ -315,7 +323,7 @@ mod tests {
         let rt = AsyncRuntime::new().unwrap();
         let ctx = AsyncContext::full(&rt).await.unwrap();
         let (b64, uuid_len): (String, usize) = async_with!(ctx => |ctx| {
-            install_console(&ctx).unwrap();
+            install_console(&ctx, "p", "").unwrap();
             install_base64(&ctx).unwrap();
             crate::engine::subtle::install_crypto(&ctx).unwrap();
             let b64: String = ctx.eval("btoa('hello')").unwrap();

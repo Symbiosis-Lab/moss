@@ -19,6 +19,18 @@
 /// thread parks one inside its `__TAURI__.event.emit` closures.
 pub type SharedAppHost = std::sync::Arc<dyn AppHost>;
 
+/// When an opened panel shows its page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PanelReveal {
+    /// Once the page has loaded.
+    #[default]
+    OnLoad,
+    /// Once the next fill that puts something in ends; the full rule is on
+    /// moss-api's `openBrowser`.
+    AfterFill,
+}
+
 /// A bus subscription handle, as [`AppHost::listen`] returns it.
 pub type ListenerId = u32;
 
@@ -57,7 +69,7 @@ pub trait AppHost: Send + Sync {
         &self,
         url: Option<String>,
         title: Option<String>,
-        below_titlebar: bool,
+        reveal: PanelReveal,
         plugin: Option<String>,
     ) -> Result<(), String>;
 

@@ -123,6 +123,12 @@ fn handoffs_to_look_up(records: &[CopyRecord], cap: usize) -> HashSet<(String, S
         .collect()
 }
 
+impl Outcome {
+    fn handed_off(h: super::record::Handoff) -> Self {
+        Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
@@ -137,7 +143,8 @@ pub enum Outcome {
     AlreadyPosted { url: String },
     /// The page changed and the copy was deleted on the network.
     Deleted { url: String },
-    HandedOff { text: String, open_url: Option<String> },
+    /// `missing`: what the network's editor did not take (picture addresses, "title").
+    HandedOff { text: String, open_url: Option<String>, #[serde(default, skip_serializing_if = "Vec::is_empty")] missing: Vec<String> },
     /// Nothing was posted; tried again next run.
     Refused { cause: Cause, reason: String },
     /// Whether a copy exists is unknown; not retried until the author says so.
@@ -480,7 +487,7 @@ impl Run<'_> {
                             record.state = State::HandedOff;
                             record.handoff = Some(handoff.clone());
                             record.reason = None;
-                            push(settle(&records, record, Outcome::HandedOff { text: handoff.text, open_url: handoff.open_url }));
+                            push(settle(&records, record, Outcome::handed_off(handoff)));
                         }
                         continue;
                     }
@@ -490,7 +497,7 @@ impl Run<'_> {
                     Found::Absent | Found::Unknown(_) if reopen && !retry => {
                         record.update_due = false;
                         if let Some(h) = record.handoff.clone() {
-                            push(settle(&records, record, Outcome::HandedOff { text: h.text, open_url: h.open_url }));
+                            push(settle(&records, record, Outcome::handed_off(h)));
                         }
                         continue;
                     }
@@ -539,12 +546,16 @@ impl Run<'_> {
                 }
             }
             let icon = self.icon.as_deref();
+            let _sending = super::send_log::begin(folder, &record.channel, &record.uid);
             let mut step = send_one(folder, manager, &records, record, channel, post, &shape, op, opts, icon).await;
             // Again comes only from an Update, and a HandedOff Update only under the
             // per-post retry: one copy the author pressed for, on a page that already
             // answered, so the new-copy cap and the page check do not apply.
             if let Step::Again(fresh) = step {
                 step = send_one(folder, manager, &records, fresh, channel, post, &shape, Op::Publish, opts, icon).await;
+            }
+            if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = &step {
+                super::send_log::note(folder, &s.channel, "outcome", &outcome_summary(&s.outcome));
             }
             match step {
                 Step::Done(s) => s.map(&push),
@@ -601,6 +612,7 @@ async fn send_one(
         Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason }))),
         Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason }))),
     };
+    super::send_log::note(folder, &record.channel, "job", &job_summary(&job));
     let press = opts.presses(&record);
     let had_uncertain_attempt = record.handoff.is_some()
         || matches!(record.state, State::Sending | State::Unconfirmed)
@@ -682,7 +694,7 @@ async fn send_one(
                 record.hash = Some(hash);
                 record.handoff = Some(handoff.clone());
                 record.reason = None;
-                settle(records, record, Outcome::HandedOff { text: handoff.text, open_url: handoff.open_url })
+                settle(records, record, Outcome::handed_off(handoff))
             }
             Some(CopyOutcome { id: Some(id), url: Some(url), parts, verify, .. }) => {
                 record.state = State::Posted;
@@ -713,7 +725,7 @@ async fn send_one(
                     return Step::Done(Some(sent(&record, Outcome::Held { why: HeldWhy::Failed, reason })));
                 }
             }
-            return Step::NoUpdate(again_said.map(|h| sent(&record, Outcome::HandedOff { text: h.text, open_url: h.open_url })));
+            return Step::NoUpdate(again_said.map(|h| sent(&record, Outcome::handed_off(h))));
         }
         CopyCall::NoExport if op == Op::Update => {
             if press { return again(record); }
@@ -730,6 +742,27 @@ async fn send_one(
         }
         CopyCall::Unknown(reason) => unknown(record, reason),
     }))
+}
+
+/// What the send log says about a job: its shape in counts, never its text.
+fn job_summary(job: &CopyJob) -> String {
+    let Some(copy) = &job.copy else { return job.op.hook().to_string() };
+    let cover = copy.article.as_ref().is_some_and(|a| a.cover.is_some());
+    let form = serde_json::to_value(copy.form).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    format!("{} · {form} · {} parts · {} pictures · cover {}", job.op.hook(), copy.parts.len(), copy.pictures.len(), if cover { "yes" } else { "no" })
+}
+
+/// What the send log says about an outcome: its kind, why, and where, never
+/// the copy's text; how many things the editor did not take, not their addresses.
+fn outcome_summary(outcome: &Outcome) -> String {
+    const KEPT: [&str; 6] = ["outcome", "cause", "why", "reason", "url", "open_url"];
+    let v = serde_json::to_value(outcome).unwrap_or_default();
+    let Some(all) = v.as_object() else { return String::new() };
+    let mut kept: serde_json::Map<String, serde_json::Value> = all.iter().filter(|(k, _)| KEPT.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if let Some(n) = all.get("missing").and_then(|m| m.as_array()).map(Vec::len) {
+        kept.insert("missing".into(), n.into());
+    }
+    serde_json::Value::Object(kept).to_string()
 }
 
 /// Replace the copy on the network: the loop sends the record as new.
@@ -890,10 +923,10 @@ pub fn render(sent: &[Sent]) -> String {
             Outcome::Deleted { url } => format!("deleted on {}: {url}", s.channel),
             Outcome::Posted { url } => format!("posted to {}: {url}", s.channel),
             Outcome::Updated { url } => format!("updated on {}: {url}", s.channel),
-            Outcome::HandedOff { text, open_url } if text.is_empty() => {
+            Outcome::HandedOff { text, open_url, .. } if text.is_empty() => {
                 format!("waiting for you to publish it on {}: {}", s.channel, open_url.as_deref().unwrap_or_default())
             }
-            Outcome::HandedOff { text, open_url } => format!(
+            Outcome::HandedOff { text, open_url, .. } => format!(
                 "ready to paste into {}{}:\n{}\n",
                 s.channel,
                 open_url.as_deref().map(|u| format!(" ({u})")).unwrap_or_default(),
@@ -1468,7 +1501,7 @@ mod tests {
             r.state = *state;
             r.form = Some(super::super::channel::Form::Short);
             if *state == State::HandedOff {
-                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None });
+                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None, missing: vec![] });
             }
             r.updated_at = (chrono::Utc::now() - chrono::Duration::days(i as i64)).to_rfc3339();
             records.save(&r).unwrap();
@@ -1485,6 +1518,17 @@ mod tests {
         let emit = |_: &Sent| {};
         let opts = SendOptions { retry, only_source, cap, ..SendOptions::test("https://example.org", &emit) };
         send_due(root, &manager, articles, &opts).await.into_iter().filter(|s| s.outcome != Outcome::Sending).collect()
+    }
+
+    #[test]
+    fn what_the_editor_did_not_take_reaches_the_send_dialog() {
+        let answer: super::super::record::Handoff = serde_json::from_value(serde_json::json!({
+            "text": "", "open_url": "https://network.example/edit/1", "missing": ["https://example.org/a.png", "title"]
+        })).unwrap();
+        let said = serde_json::to_value(Outcome::handed_off(answer)).unwrap();
+        assert_eq!(said["missing"], serde_json::json!(["https://example.org/a.png", "title"]));
+        let older: super::super::record::Handoff = serde_json::from_value(serde_json::json!({ "text": "Post it" })).unwrap();
+        assert!(serde_json::to_value(Outcome::handed_off(older)).unwrap().get("missing").is_none(), "a plugin that names nothing adds nothing");
     }
 
     /// A handed-off copy is looked up whether or not the network keeps a
@@ -1629,7 +1673,7 @@ mod tests {
     const WAITING: &str = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/new', id: 'd-1' } } }";
 
     fn only_a0_said(out: &[Sent], text: &str) -> bool {
-        matches!(out, [Sent { source_path, outcome: Outcome::HandedOff { text: t, open_url: Some(_) }, .. }] if source_path == "a0.md" && t == text)
+        matches!(out, [Sent { source_path, outcome: Outcome::HandedOff { text: t, open_url: Some(_), .. }, .. }] if source_path == "a0.md" && t == text)
     }
 
     /// A one-page publish rewrites that post's waiting draft with the page as
@@ -1823,7 +1867,7 @@ mod tests {
         let s = Sent {
             source_path: "essays/a.md".into(),
             channel: "substack".into(),
-            outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()) },
+            outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![] },
             write_back: None,
         };
         let text = render(&[s]);
@@ -1836,7 +1880,7 @@ mod tests {
         let s = Sent {
             source_path: "essays/a.md".into(),
             channel: "matters".into(),
-            outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()) },
+            outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![] },
             write_back: None,
         };
         assert_eq!(render(&[s]), "essays/a.md — waiting for you to publish it on matters: https://articles.example.net/draft/d-1\n");
