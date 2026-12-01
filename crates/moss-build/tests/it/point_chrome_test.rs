@@ -49,9 +49,10 @@ fn a_target_line_is_the_line_in_the_editors_body() {
         ("note.md", "---\ntitle: Note\n---\n\nn1\n\nn2\n\nn3\n"),
     ]);
     let html = site.html("lines/index.html");
-    for (i, line) in body.iter().enumerate().filter(|(_, l)| l.starts_with('P')) {
+    let wrong: Vec<String> = body.iter().enumerate().filter(|(_, l)| l.starts_with('P')).filter_map(|(i, line)| {
         let marker = line.split(' ').next().unwrap();
         let drawn = html.split(&format!(">{marker} ")).next().unwrap().rsplit("data-source-line=\"").next().unwrap().split('"').next().unwrap();
-        assert_eq!(drawn, (i + 1).to_string(), "{marker} is on body line {} of the editor, the page says {drawn}", i + 1);
-    }
+        (drawn != (i + 1).to_string()).then(|| format!("{marker} is on body line {} of the editor, the page says {drawn}", i + 1))
+    }).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("; "));
 }

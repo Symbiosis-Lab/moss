@@ -50,6 +50,13 @@ describe("the walk", () => {
     expect(walk(tree, "a", "next")).toBe("e");
   });
 
+  it("chrome inside a sourced footer is no one's: the walk stops at it", () => {
+    document.body.innerHTML = '<footer id="f" data-source-file="footer.md"><p id="t">Words</p><div id="c" data-source-none><a id="a">moss</a></div></footer>';
+    const $ = (id: string) => document.getElementById(id)!;
+    expect(ownerNode($("t"))).toBe($("f"));
+    expect(ownerNode($("a"))).toBeNull();
+  });
+
   it("walks the page's owners: an element's owner is the nearest element carrying a target", () => {
     document.body.innerHTML =
       '<section id="hero" class="moss-hero" data-source-range="1-3"><h1 id="h" data-source-line="2"><b id="w">Hi</b></h1></section>' +

@@ -89,9 +89,12 @@ function ownsItself(n: Element): boolean {
   return !upTarget || !sameTarget(own, upTarget);
 }
 
-/** The element that carries `el`'s nearest target, or null when nothing owns it. */
+/** The element that carries `el`'s nearest target, or null when nothing owns it. Chrome stops the walk, so the colophon inside a footer is not the footer's. */
 export function ownerNode(el: Element | null): Element | null {
-  for (let n = el?.closest(ANNOTATED) ?? null; n; n = annotatedAbove(n)) if (ownsItself(n)) return n;
+  for (let n = el?.closest(ANNOTATED) ?? null; n; n = annotatedAbove(n)) {
+    if (n.hasAttribute("data-source-none")) return null;
+    if (ownsItself(n)) return n;
+  }
   return null;
 }
 
