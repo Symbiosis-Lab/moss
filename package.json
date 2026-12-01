@@ -11,15 +11,15 @@
     "docs:after-harvest": "node scripts/capture-editor-guide-assets.mjs && npm run -s test:demo-player"
   },
   "devDependencies": {
-    "@changesets/cli": "^2.31.1",
-    "@playwright/test": "1.61.1",
-    "axe-core": "4.10.3",
-    "esbuild": "^0.25.12",
+    "@changesets/cli": "^3.1.0",
+    "@playwright/test": "1.65.1",
+    "axe-core": "4.14.1",
+    "esbuild": "^0.28.2",
     "pele": "1.13.0",
-    "vite": "^6.4.3"
+    "vite": "^8.4.0"
   },
   "dependencies": {
-    "hls.js": "1.7.1",
+    "hls.js": "1.7.4",
     "idiomorph": "^0.7.4"
   },
   "pnpm": {
