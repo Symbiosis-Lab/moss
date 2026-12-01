@@ -48,15 +48,7 @@ pub(crate) fn apply_cascade(docs: &mut Vec<ParsedDocument>, fields: &[moss_core:
             report_cascade_values(doc, c, fields);
         }
     }
-    let plan = moss_core::page::inherit::cascade_plan(docs.iter().map(|d| (d.url_path.as_str(), d.cascade.is_some())));
-    for step in plan {
-        let source = &docs[step.source];
-        let page = source.source_path.as_deref().unwrap_or(source.url_path.as_str()).to_string();
-        let Some(cascade) = source.cascade.clone() else { continue };
-        for i in step.targets {
-            apply_cascade_values(&mut docs[i], &page, &step.from, &cascade, fields);
-        }
-    }
+    cascade_onto(docs, |_| true, |_| true, fields);
 
     // A cascaded value can change which fields a page draws, so place them once per page, after every cascade has applied.
     if fields.iter().any(|d| d.place.is_some()) {
@@ -78,6 +70,38 @@ pub(crate) fn apply_cascade(docs: &mut Vec<ParsedDocument>, fields: &[moss_core:
                 &doc.field_errors,
                 doc.kind == moss_core::PageKind::Folder || doc.slot_only,
             );
+        }
+    }
+}
+
+/// The cascade keys a folder page moss draws for a folder with no home file
+/// reads: it lists its children by its own rules, so the listing keys stay with
+/// authored homes.
+const GENERATED_FOLDER_KEYS: &[&str] = &["content_width"];
+
+/// Cascades onto the folder pages moss draws for folders with no home file,
+/// which exist only after `apply_cascade` ran, as it would onto a home file in
+/// their place.
+pub(crate) fn apply_cascade_to_generated_folders(docs: &mut [ParsedDocument], generated: &[usize]) {
+    cascade_onto(docs, |i| generated.contains(&i), |key| GENERATED_FOLDER_KEYS.contains(&key), &[]);
+}
+
+/// Pushes each home's cascade onto the pages beneath it that `target` admits,
+/// deepest home first so the nearest folder wins.
+fn cascade_onto(
+    docs: &mut [ParsedDocument],
+    target: impl Fn(usize) -> bool,
+    key: impl Fn(&str) -> bool,
+    fields: &[moss_core::fields::FieldDecl],
+) {
+    let plan = moss_core::page::inherit::cascade_plan(docs.iter().map(|d| (d.url_path.as_str(), d.cascade.is_some())));
+    for step in plan {
+        let source = &docs[step.source];
+        let page = source.source_path.as_deref().unwrap_or(source.url_path.as_str()).to_string();
+        let Some(mut cascade) = source.cascade.clone() else { continue };
+        cascade.retain(|k, _| key(k));
+        for i in step.targets.into_iter().filter(|&i| target(i)) {
+            apply_cascade_values(&mut docs[i], &page, &step.from, &cascade, fields);
         }
     }
 }

@@ -1720,6 +1720,7 @@ pub fn generate_blocking_content_for_build(
         &input_evidence,
         |folder| synthetic_folder_doc(folder, &term_index, &folder_display, &folder_languages, site_lang, &editions),
     );
+    crate::build::scan::cascade::apply_cascade_to_generated_folders(&mut documents, &folder_plan.entries.iter().map(|e| e.document_index).collect::<Vec<_>>());
     crate::build::terms::link_term_translations(&mut documents, &term_index);
     // A term card reads its members' pictures and dates, so it is set once
     // every pseudo-folder document exists.

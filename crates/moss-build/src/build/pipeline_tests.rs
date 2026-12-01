@@ -546,6 +546,25 @@ fn test_build_creates_output_directory() {
     assert!(MossPaths::new(&test_dir).staging_dir().join("index.html").exists());
 }
 
+/// A folder with no home file gets its width from the folder above, like a
+/// page inside it does.
+#[test]
+fn a_folder_page_moss_draws_takes_the_cascaded_content_width() {
+    let (test_dir, _cleanup) = create_test_dir();
+    let folder_path = test_dir.to_str().unwrap();
+    fs::write(test_dir.join("index.md"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
+    fs::create_dir_all(test_dir.join("Resources/Tools")).unwrap();
+    fs::write(test_dir.join("Resources/index.md"), "---\ntitle: Resources\ncascade:\n  content_width: wide\n---\n\nResources.\n").unwrap();
+    fs::write(test_dir.join("Resources/Tools/saw.md"), "---\ntitle: Saw\n---\n\nA saw.\n").unwrap();
+
+    build_test(folder_path, None, None, None, None, &ResolvedSlots::empty()).expect("build");
+    let staging = MossPaths::new(&test_dir).staging_dir();
+    let read = |rel: &str| fs::read_to_string(staging.join(rel)).unwrap_or_default();
+    assert!(read("resources/tools/saw/index.html").contains(r#"data-content-width="wide""#), "premise: the page inside takes the cascade");
+    let tools = read("resources/tools/index.html");
+    assert!(tools.contains(r#"data-content-width="wide""#), "the generated folder page keeps the folder's width:\n{}", &tools[..tools.len().min(600)]);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn title_cards_do_not_block_preview_and_settle_in_pipeline_seal() {
     let folder = TempDir::new().unwrap();
