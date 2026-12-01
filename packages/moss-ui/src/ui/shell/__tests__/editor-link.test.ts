@@ -285,6 +285,18 @@ describe('a page gesture while the editor shows another file', () => {
     expect(h.openTarget).toHaveBeenLastCalledWith(paragraph);
   });
 
+  test("the preview's scroll moves the editor only while it shows the page, whose lines the preview reports", async () => {
+    await onPageA();
+    const synced: unknown[] = [];
+    host.bus.on('scroll-sync:preview-to-editor', (payload) => synced.push(payload));
+    host.bus.emit('editor:file-ready', { path: 'notes/part.md' });
+    post({ type: 'moss-scroll-position', line: 12 });
+    expect(synced).toEqual([]);
+    host.bus.emit('editor:file-ready', { path: 'a.md' });
+    post({ type: 'moss-scroll-position', line: 12 });
+    expect(synced).toEqual([{ type: 'source-line', line: 12, atTop: false, atBottom: false }]);
+  });
+
   test('a menu row for the page names its file, and "edit this page" becomes that page', async () => {
     const { l, host: h } = await onPageA();
     const opened = openedBy(l, h);

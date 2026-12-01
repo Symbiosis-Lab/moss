@@ -215,11 +215,21 @@ export class EditorLink {
    * file, so the target opens it instead of landing in the file on screen.
    */
   private located(target: PreviewSourceTarget | null): PreviewSourceTarget | null {
+    if (target?.path || target?.kind === 'none' || target?.kind === 'tree') return target;
+    const path = this.pageElsewhere();
+    return path === null ? target : { ...(target ?? { kind: 'page' }), path };
+  }
+
+  /** The previewed page's file, folder-relative, while the open editor shows another file; else null. */
+  private pageElsewhere(): string | null {
     const page = this.node?.sourcePath;
-    if (target?.path || target?.kind === 'none' || target?.kind === 'tree' || !page || this.editorFile === null || !this.host.editorIsOpen()) return target;
+    if (!page || this.editorFile === null || !this.host.editorIsOpen()) return null;
     const path = toRelative(page, this.host.folderPath() ?? '');
-    if (normalizePath(path) === normalizePath(this.editorFile)) return target;
-    return { ...(target ?? { kind: 'page' }), path };
+    return this.editorShows(path) ? null : path;
+  }
+
+  private editorShows(path: string): boolean {
+    return this.editorFile !== null && normalizePath(path) === normalizePath(this.editorFile);
   }
 
   private hold(kind: Hold): void {
@@ -299,7 +309,8 @@ export class EditorLink {
 
   private scrollEditorToPreview(data: { url?: unknown; line: number; atTop?: unknown; atBottom?: unknown }): void {
     if (this.held('scrollSync') || this.held('pageSwitch') || this.host.editorIsFullWidth()) return;
-    if (!this.host.editorIsOpen()) return;
+    // The reported line is the page's: another file in the editor has no place for it.
+    if (!this.host.editorIsOpen() || this.pageElsewhere() !== null) return;
     // Pathnames only: a hash or a cache-bust query must not defeat the match.
     const active = this.host.preview()?.getActivePage();
     const msgUrl = typeof data.url === 'string' ? data.url : undefined;

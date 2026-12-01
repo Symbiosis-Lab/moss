@@ -197,3 +197,22 @@ describe('pointOfCssPosition', () => {
     expect(pointOfCssPosition('constructor')).toBeNull();
   });
 });
+
+describe("the page's own elements", () => {
+  test('every question to the bridge names the page, so a block embedded from another file at the same line is not matched', async () => {
+    const callBridge = vi.fn(async (method: string) =>
+      method === 'document.querySelector' ? { boundingRect: { left: 0, top: 0, width: 400, height: 200 }, attributes: { style: '' } } : true);
+    bound = bindPreviewInstruments({ callBridge } as never, document.createElement('iframe'), () => 'p.md', () => true);
+    const emit = async (name: string, payload: unknown) => { handlers.get(name)!(payload); await settle(); await settle(); };
+    await emit(HERO_FRAME_REQUEST, { path: 'p.md', line: 3 });
+    await emit(HERO_IMAGE_FOCUS, { path: 'p.md', line: 3, position: '20% 30%' });
+    await emit(HERO_WORDS, { path: 'p.md', line: 3 });
+    const asked = callBridge.mock.calls.map(([method, ...args]) => [method, args.length, args.at(-1)]);
+    expect(new Set(asked.map(([method]) => method))).toEqual(new Set(['document.querySelector', 'element.setStyle']));
+    for (const [method, count, last] of asked) {
+      expect(count).toBe(method === 'element.setStyle' ? 4 : 2);
+      expect(last).toBeNull();
+    }
+    document.querySelectorAll('.moss-instrument-layer').forEach((n) => n.remove());
+  });
+});

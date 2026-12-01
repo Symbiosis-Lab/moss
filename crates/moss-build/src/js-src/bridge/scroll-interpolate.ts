@@ -4,7 +4,7 @@
 // itself is an injected IIFE that can't be imported in jsdom). See
 // __tests__/iframe-bridge-scroll-sync.test.ts.
 
-import { getSourceLine } from './source-target';
+import { linesOf } from './source-target';
 
 /**
  * Absolute document scrollTop to place a source line that falls BETWEEN two
@@ -86,6 +86,30 @@ const TOP_THRESHOLD = 4;
 /** Symmetric slack for the bottom edge. */
 const BOTTOM_THRESHOLD = 4;
 
+/**
+ * The annotated blocks either side of a line of the page: `best`, the first
+ * with the nearest line at or before it, and `next`, the first after it.
+ * Lines are the page's (`linesOf(doc, null)`), so a block embedded from
+ * another file stands at its embed's line, never at its own.
+ */
+export function anchorsAround(doc: Document, targetLine: number): { best: Element | null; bestLine: number; next: Element | null; nextLine: number } {
+  let best: Element | null = null;
+  let bestLine = 0;
+  let next: Element | null = null;
+  let nextLine = Infinity;
+  for (const { el, line } of linesOf(doc, null)) {
+    if (line <= targetLine && line > bestLine) {
+      bestLine = line;
+      best = el;
+    }
+    if (line > targetLine && line < nextLine) {
+      nextLine = line;
+      next = el;
+    }
+  }
+  return { best, bestLine, next, nextLine };
+}
+
 /** Where the preview is: the source line at its focus line, plus the two edge
  *  signals the editor honours before the line. */
 export interface ScrollPosition {
@@ -98,8 +122,9 @@ export interface ScrollPosition {
  * Read where the preview is, the same way whether the user just scrolled it or
  * the editor is asking because it opened.
  *
- * `line` is the annotated element ON the focus line — the last one whose top is
- * at or above it — so the editor aligns that line at its own focus line. Above
+ * `line` is the page's line (see `anchorsAround`) of the annotated element ON
+ * the focus line — the last one whose top is at or above it — so the editor
+ * aligns that line at its own focus line. Above
  * every annotation (near the page top) the topmost visible one stands in; with
  * none at all it is 0, or 1 at the very top, where `atTop` is what the editor
  * actually acts on.
@@ -114,26 +139,25 @@ export interface ScrollPosition {
 export function readScrollPosition(win: Window): ScrollPosition {
   const doc = win.document;
   const focusY = win.innerHeight * FOCUS_FRACTION;
-  let focusEl: Element | null = null;
   let focusElTop = -Infinity;
-  let topEl: Element | null = null;
   let topElTop = Infinity;
-  for (const el of doc.querySelectorAll('[data-source-line], [data-source-range]')) {
+  let focusLine = 0;
+  let topLine = 0;
+  for (const { el, line } of linesOf(doc, null)) {
     const top = el.getBoundingClientRect().top;
     if (top <= focusY && top > focusElTop) {
       focusElTop = top;
-      focusEl = el;
+      focusLine = line;
     }
     if (top >= -10 && top < topElTop) {
       topElTop = top;
-      topEl = el;
+      topLine = line;
     }
   }
-  const chosen = focusEl ?? topEl;
   const atTop = win.scrollY < TOP_THRESHOLD;
   const maxScroll = doc.documentElement.scrollHeight - win.innerHeight;
   const atBottom = win.scrollY >= maxScroll - BOTTOM_THRESHOLD;
-  let line = chosen ? getSourceLine(chosen) : 0;
+  let line = focusLine || topLine;
   if (atTop && line === 0) line = 1;
   return { line, atTop, atBottom };
 }

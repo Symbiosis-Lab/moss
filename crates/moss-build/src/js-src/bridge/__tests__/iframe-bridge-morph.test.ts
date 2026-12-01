@@ -759,3 +759,33 @@ describe("shipped morph with focus inside the page", () => {
     } finally { close(); }
   });
 });
+
+describe.runIf(bundleExists)("shipped bridge answers in the page's own lines and elements", () => {
+  const PAGE_HTML =
+    '<html><head></head><body><h1 data-source-line="1">Title</h1>' +
+    '<div data-source-file="notes/part.md" data-source-host="4"><p data-source-line="3"><img id="theirs"></p></div>' +
+    '<p data-source-line="6"><img id="ours"></p></body></html>';
+
+  async function ask(method: string, ...args: unknown[]) {
+    const { w, replies, start } = await framedPage(PAGE_HTML);
+    start();
+    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-rpc-call", id: 1, method, args } }));
+    const reply = replies.find((r) => r?.type === "moss-rpc-result" && r.id === 1);
+    return { w, reply };
+  }
+
+  it("a line of the page is not matched by an embedded block that has the same line in its own file", async () => {
+    const { w, reply } = await ask("scrollToSourceLine", 3, false, false, false);
+    try { expect(reply).toMatchObject({ result: 1, error: undefined }); } finally { w.close(); }
+  });
+
+  it("a selector with the page's file argument finds and restyles only the page's own element", async () => {
+    const found = await ask("document.querySelector", "img", null);
+    try { expect(found.reply.result.attributes.id).toBe("ours"); } finally { found.w.close(); }
+    const styled = await ask("element.setStyle", "img", "object-position", "10% 20%", null);
+    try {
+      expect(styled.w.document.getElementById("ours")!.style.objectPosition).toBe("10% 20%");
+      expect(styled.w.document.getElementById("theirs")!.style.objectPosition).toBe("");
+    } finally { styled.w.close(); }
+  });
+});

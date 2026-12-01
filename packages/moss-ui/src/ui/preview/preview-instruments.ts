@@ -21,9 +21,12 @@ import { t } from "../i18n/index";
 import type { NavigationManager } from './navigation-manager';
 import { frameOverlay, type Box as Rect, type FrameOverlay } from './marks/frame-overlay';
 
-/** The picture a frame request names: inside the hero that opens on `line`, else inside the element the build annotated with `data-source-line` (or that carries it itself). */
+/** The picture a frame request names: inside the hero that opens on `line`, else inside the element the build annotated with `data-source-line` (or that carries it itself). The bridge matches it among the page's own elements (`PAGE`). */
 export const pictureSelector = (line: number): string =>
   `[data-source-range^="${line}-"] img, [data-source-line="${line}"] img, img[data-source-line="${line}"]`;
+
+/** The bridge's file argument for the previewed page's own elements: a block embedded from another file can carry the same line. */
+const PAGE = null;
 
 const POSITION = /^\d{1,3}% \d{1,3}%$/;
 const SCROLL_IDLE_MS = 150;
@@ -99,14 +102,14 @@ export function bindPreviewInstruments(
   let idle: ReturnType<typeof setTimeout> | null = null;
 
   const rectOf = async (selector: string): Promise<Rect | null> => {
-    try { return ((await nav.callBridge('document.querySelector', selector)) as { boundingRect?: Rect } | null)?.boundingRect ?? null; } catch { return null; }
+    try { return ((await nav.callBridge('document.querySelector', selector, PAGE)) as { boundingRect?: Rect } | null)?.boundingRect ?? null; } catch { return null; }
   };
   const clear = () => overlay?.clear();
   const setFocus = async (line: number, position: string): Promise<void> => {
-    try { await nav.callBridge('element.setStyle', pictureSelector(line), 'object-position', position); } catch { /* no bridge, or the picture is not on this page */ }
+    try { await nav.callBridge('element.setStyle', pictureSelector(line), 'object-position', position, PAGE); } catch { /* no bridge, or the picture is not on this page */ }
   };
   const shownStyle = async (line: number): Promise<unknown> => {
-    try { return ((await nav.callBridge('document.querySelector', pictureSelector(line))) as { attributes?: Record<string, string> } | null)?.attributes?.style; } catch { return null; }
+    try { return ((await nav.callBridge('document.querySelector', pictureSelector(line), PAGE)) as { attributes?: Record<string, string> } | null)?.attributes?.style; } catch { return null; }
   };
   async function applyFocus({ path, line, position, held: hold }: HeroImageFocus): Promise<void> {
     if (position === null) {
