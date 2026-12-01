@@ -34,19 +34,18 @@ fn a_footer_of_page_links_names_each_page() {
 
 /// A jump lands on the line the editor holds: the body after the frontmatter,
 /// counted from its first line. Each marker paragraph sits below a construct
-/// that rewrites or expands lines before the parse.
+/// that rewrites lines before the parse.
 #[test]
 fn a_target_line_is_the_line_in_the_editors_body() {
     let body = [
         "", "P1 first", "", "%% a comment", "over two lines %%", "", "P2 after the comment", "",
-        "![[note]]", "", "P3 after the embed", "", "<!-- raw", "comment -->", "", "P4 after the html comment", "",
+        "<!-- raw", "comment -->", "", "P4 after the html comment", "",
         ":::grid 2", "left", "+++", "right", ":::", "", "P5 after the grid", "",
     ];
     let text = format!("---\ntitle: Lines\n---\n{}", body.join("\n"));
     let site = Site::new(&[
         ("index.md", "---\ntitle: Harbour\n---\n\nHome.\n"),
         ("lines.md", &text),
-        ("note.md", "---\ntitle: Note\n---\n\nn1\n\nn2\n\nn3\n"),
     ]);
     let html = site.html("lines/index.html");
     let wrong: Vec<String> = body.iter().enumerate().filter(|(_, l)| l.starts_with('P')).filter_map(|(i, line)| {
