@@ -40,13 +40,6 @@ fn column_key(header: &str) -> String {
     header.split_whitespace().collect::<Vec<_>>().join("_").to_lowercase()
 }
 
-/// The site `folder` is in: the nearest folder at or above it with a `.moss/`,
-/// else `folder` itself. The import's own files go there, never into a
-/// subfolder, where a `.moss/` would start a second site.
-fn site_root(folder: &Path) -> &Path {
-    folder.ancestors().find(|dir| dir.join(".moss").is_dir()).unwrap_or(folder)
-}
-
 /// What the site says its fields hold, read from its `.moss/config.toml`.
 #[derive(Default)]
 struct SiteFields {
@@ -114,8 +107,11 @@ pub(crate) fn import(
     let column = |name: &str, flag: &str| keys.iter().position(|k| *k == column_key(name)).ok_or(format!("The table has no column \"{name}\" for {flag}."));
     let title_col = columns.title.as_deref().map_or(Ok(0), |name| column(name, "--title"))?;
     let key_col = columns.key.as_deref().map_or(Ok(title_col), |name| column(name, "--key"))?;
-    let root = site_root(folder);
-    let within: String = folder.strip_prefix(root).map_or_else(|_| String::new(), |sub| {
+    // The import's own files go in the site `folder` is in, never into a subfolder,
+    // where a `.moss/` would start a second site.
+    let site_root = crate::vault_root::VaultRoot::containing(folder);
+    let root = site_root.path();
+    let within: String = crate::vault_root::resolve_input(folder).strip_prefix(root).map_or_else(|_| String::new(), |sub| {
         sub.components().map(|part| format!("{}/", urlencoding::encode(&part.as_os_str().to_string_lossy()))).collect()
     });
     let site = SiteFields::read(root);
