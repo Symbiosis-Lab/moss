@@ -1776,6 +1776,68 @@ test.describe(POINT, () => {
     await preview.click(BODY_LINK);
     await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
   });
+
+  test('turning the title-bar toggle off clears the outlines and ends a held Alt', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await shell.click('#moss-point-button');
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(1);
+    await shell.click('#moss-point-button');
+    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
+    await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+    await expect.poll(() => pageMarks(preview)).toBe('');
+    await page.keyboard.up('Alt');
+  });
+
+  test("the footer is outlined, named by the file that fills it, and a click goes to that file", async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    await preview.evaluate(() => document.querySelector('footer')!.scrollIntoView({ block: 'center' }));
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'footer p');
+    await expect(outline(shell)).not.toHaveCount(0);
+    await expect(label(shell)).toContainText('footer.md');
+    const at = await center(preview, 'footer p');
+    await page.mouse.click(at.x, at.y);
+    await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
+    await page.keyboard.up('Alt');
+  });
+
+  test('narrowing the frame moves the hover outline and the pin to their elements, and the flash still plays', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    const PARA = 'p:has(> a[href*="about"])';
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await page.mouse.down();
+    await page.mouse.up();
+    await moveTo(page, preview, PARA);
+    await expect(outline(shell)).toHaveCount(2);
+    await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
+
+    // The layer is placed from the frame's box: narrow the frame itself, as the editor opening does.
+    const before = (await preview.evaluate(() => innerWidth));
+    await shell.evaluate(() => { const f = document.getElementById('moss-preview-iframe')!; f.style.flex = 'none'; f.style.width = `${Math.round(f.getBoundingClientRect().width * 0.6)}px`; });
+    await expect.poll(() => preview.evaluate(() => innerWidth)).toBeLessThan(before);
+
+    const follows = async () => {
+      const [pin, hover] = await Promise.all([outline(shell).nth(0).boundingBox(), outline(shell).nth(1).boundingBox()]);
+      const [h2, para] = await Promise.all([center(preview, 'h2'), center(preview, PARA)]);
+      for (const [drawn, box] of [[pin!, h2.box], [hover!, para.box]] as const) {
+        expect(Math.abs(drawn.x - box.x + OUTSET), 'x').toBeLessThan(1);
+        expect(Math.abs(drawn.y - box.y + OUTSET), 'y').toBeLessThan(1);
+        expect(Math.abs(drawn.width - box.width - 2 * OUTSET), 'width').toBeLessThan(1);
+        expect(Math.abs(drawn.height - box.height - 2 * OUTSET), 'height').toBeLessThan(1);
+      }
+    };
+    await expect(follows).toPass({ timeout: 5_000 });
+
+    // Leaving and entering again still flashes the pickable elements.
+    await page.mouse.move(2, 2);
+    await expect.poll(() => pageMarks(preview)).toBe('');
+    await moveTo(page, preview, 'h2');
+    await expect.poll(() => shell.locator('.moss-point-flash').count()).toBeGreaterThanOrEqual(4);
+    await page.keyboard.up('Alt');
+  });
 });
 
 test.describe(REACH, () => {
