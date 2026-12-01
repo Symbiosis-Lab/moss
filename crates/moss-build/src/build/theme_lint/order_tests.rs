@@ -72,8 +72,7 @@ fn padding_is_seam_only_beside_the_same_side_s_border_set_to_nothing() {
 #[test]
 fn the_build_warns_on_the_selectors_that_read_a_body_block_s_position() {
     let css = "article.container > p:nth-of-type(-n+5) { grid-column: 1 }\n.moss-article-title + p { font-size: 2rem }\narticle > p + p { margin-top: 1em }\n";
-    let mut warnings = Vec::new();
-    lint(&strip_comments(css), &mut warnings);
+    let warnings: Vec<String> = crate::build::theme_lint::lint_theme_css(css, crate::build::page::color_scheme::ColorScheme::Light).into_iter().filter(|w| w.contains("place among")).collect();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("article.container > p:nth-of-type(-n+5)"), "{warnings:?}");
 }
