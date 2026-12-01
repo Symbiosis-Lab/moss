@@ -135,7 +135,7 @@ body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant
   /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
   --moss-sidenote-reserve: 0px;
   & main > article.container { max-inline-size: calc(1100px + 2 * var(--moss-container-padding)); }
-  & article::before { content: ""; display: block; inline-size: 10rem; aspect-ratio: 4 / 5; margin-block-end: 1.75rem; background: url("/assets/brand/docs-plate.svg") center / cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 4px rgb(0 0 0 / .08), 0 24px 56px rgb(40 35 28 / .28); }
+  & article::before { content: ""; display: block; inline-size: min(100%, 290px); aspect-ratio: 4 / 5; margin-block-end: 1.75rem; background: url("/assets/brand/docs-plate.svg") center / cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 4px rgb(0 0 0 / .08), 0 24px 56px rgb(40 35 28 / .28); }
   & .moss-folder-title { font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.035em; }
 
   & .moss-grid[data-columns="4"] {
