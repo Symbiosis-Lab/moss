@@ -33,7 +33,6 @@ fn a_rule_reads_a_body_block_s_position_or_order_inside_one_block() {
         ("article :is(h2, p:first-of-type) + h2 { color: red }", &[("article :is(h2, p:first-of-type)", Itself, false)]),
         (".moss-article-title + p { font-size: 2rem }", &[(".moss-article-title + p", Itself, false)]),
         ("ul > li:last-child { color: red }", &[("ul > li:last-child", Itself, false)]),
-        ("article ul:has(> li svg) svg { grid-row: 2 }", &[("article ul:has(> li svg) svg", Itself, false)]),
         // Order inside one child, and no order at all.
         ("article ul:has(> li > a:first-child) { color: red }", &[]),
         ("article > ul:not(.x) li { color: red }", &[]),
@@ -78,13 +77,15 @@ fn the_build_warns_on_the_selectors_that_read_a_body_block_s_position() {
 }
 
 #[test]
-fn a_grid_line_number_or_an_order_places_a_block_by_number() {
-    for (declaration, placed) in [
-        ("grid-column: 2", true), ("grid-row: 1 / 3", true), ("grid-area: 2 / 1", true), ("order: -1", true),
-        ("grid-column: 1 / -1", false), ("grid-column: span 2", false), ("grid-row: span 2 / auto", false), ("grid-area: main", false), ("order: 0", false),
+fn placing_a_block_by_number_is_fine_when_the_selector_names_what_it_is() {
+    for css in [
+        "article:has(> .moss-facts) { & [data-term=\"stand\"] { order: 1 } & [data-field=\"date\"] { order: 2 } }",
+        "article > figure { grid-column: 2; grid-row: 1 }",
+        "article > .moss-grid-card { grid-area: 2 / 1 }",
     ] {
-        assert_eq!(found(&format!("article > figure {{ {declaration} }}")).len(), usize::from(placed), "{declaration}");
+        assert!(found(css).is_empty(), "{css}");
     }
+    assert_eq!(found("article > figure:first-of-type { grid-column: 2 }").len(), 1);
 }
 
 /// moss's own sheets read a body block's position only in these selectors,

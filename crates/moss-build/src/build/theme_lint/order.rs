@@ -3,13 +3,12 @@
 //! A block's look should follow what it is (its element, a moss class, the
 //! container its author put it in), so that moving a section keeps every
 //! block looking the same. A rule that reads a block's position
-//! (`:first-of-type`, `+`, `:has(+ …)`) or places it by a grid line number
-//! breaks that when the block is a child of the page body (`article.container`
-//! or `footer.container`). Order inside one block, such as a list's last row,
+//! (`:first-of-type`, `+`, `:has(+ …)`) breaks that when the block is a child
+//! of the page body (`article.container` or `footer.container`). Order inside one block, such as a list's last row,
 //! moves with the block and is fine.
 //!
 //! One exception: a rule that sets only the seam between two blocks (the
-//! space and the line between them, `seam-properties.txt`) may read a
+//! space and the line between them, [`sets_only_seam`]) may read a
 //! neighbour, as `p + p { margin-top: … }` does.
 //!
 //! The build warns on the cases the selector alone settles ([`Hit::certain`]);
@@ -144,9 +143,7 @@ pub(crate) fn lint(stripped: &str, warnings: &mut Vec<String>) {
 /// The selectors of `rule` that style a block by its position, or none when the
 /// rule sets only seam properties.
 pub(crate) fn hits(rule: &StyleRule<'_>) -> Vec<Hit> {
-    let declarations = rule.declarations();
-    let placed = declarations.iter().any(|(p, v)| places_by_number(p, v));
-    if !placed && sets_only_seam(&declarations) {
+    if sets_only_seam(&rule.declarations()) {
         return Vec::new();
     }
     split_top_level(&rule.prelude, ',')
@@ -157,8 +154,7 @@ pub(crate) fn hits(rule: &StyleRule<'_>) -> Vec<Hit> {
                 let sibling = matches!(c.combinator, Some('+' | '~')).then_some(Reach::Itself);
                 sibling.or_else(|| reads_position(c.text)).map(|reach| (k, reach))
             });
-            let found = found.or_else(|| placed.then(|| Some((parts.len().checked_sub(1)?, Reach::Itself))).flatten())?;
-            let (k, reach) = found;
+            let (k, reach) = found?;
             let certain = match reach {
                 Reach::Children => is_body(parts[k].text),
                 Reach::Itself => parent_of(&parts, k).is_some_and(|p| is_body(parts[p].text)),
@@ -258,22 +254,6 @@ fn has_reach(relative: &str) -> Option<Reach> {
     let run = 1 + parts.iter().skip(1).take_while(|c| matches!(c.combinator, Some('+' | '~'))).count();
     let positioned = run > 1 || parts.iter().take(run).any(|c| reads_position(c.text).is_some());
     positioned.then_some(Reach::Children)
-}
-
-/// Whether a declaration places its element by a grid line number or an
-/// `order` other than 0. `1 / -1` (the full row) and `span N` do not.
-fn places_by_number(property: &str, value: &str) -> bool {
-    match property {
-        "order" => value.trim().parse::<i32>().is_ok_and(|n| n != 0),
-        "grid-row" | "grid-column" | "grid-area" | "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" => {
-            if value.split_whitespace().collect::<String>() == "1/-1" {
-                return false;
-            }
-            let words: Vec<&str> = value.split(|c: char| c.is_whitespace() || c == '/').filter(|w| !w.is_empty()).collect();
-            words.iter().enumerate().any(|(i, w)| w.parse::<i32>().is_ok() && (i == 0 || !words[i - 1].eq_ignore_ascii_case("span")))
-        }
-        _ => false,
-    }
 }
 
 #[cfg(test)]
