@@ -41,9 +41,7 @@ The bundle runs in QuickJS, not a browser or Node. Its web globals are `console`
 
 ## Capabilities (the hooks)
 
-`capabilities` is a list; each maps to a JS hook function of the same name. For
-the hooks this moss has, when each runs, and whether it accepts one plugin or
-several:
+A hook is a JS function the bundle exports, and moss calls it when the manifest declares what turns it on under `contributes`; a `capabilities` list is read only from old manifests. For the hooks this moss has, when each runs, whether it accepts one plugin or several, and in `capability` the declaration that turns it on:
 
 ```
 moss describe --json | jq '.plugin_hooks'
@@ -218,6 +216,37 @@ A contribution that needs anything from the user declares a `setup` block — mo
 - **`check: true`** — the plugin implements the `check_setup(ctx)` hook for what only it can know (daemon running, token valid). It answers `{status: "ready"}` or `{status: "blocked", blockers}`; each blocker may carry a form of the same field vocabulary, and a submitted blocker's id comes back as `ctx.action`. Return `field_errors` to re-ask.
 
 The old spellings — `config_schema` and the other `config_*` maps, `setup.credentials`, `requires_stack` — still parse, as aliases folded into this shape. Write the new one.
+
+## A channel: one copy of each new page on a network
+
+A channel posts a copy of each new page to a network once the page is live. The smallest one is a manifest and one export:
+
+```json
+{ "name": "echo", "version": "0.1.0", "entry": "main.bundle.js", "global_name": "EchoPlugin",
+  "contributes": { "channel": { "display_name": "Echo",
+    "syndication": { "forms": ["short", "teaser"], "max_chars": 300 } } } }
+```
+
+```js
+window.EchoPlugin = {
+  async publish_copy(job) {
+    console.info(`echo: ${job.post.url} as ${job.form}`);
+    // Post job.parts[0].text (a teaser: job.teaser) to the network here.
+    return { success: true, copy: { id: "post-1", url: "https://echo.example/post-1" } };
+  },
+  async copy_account(query) {
+    return { success: true, copy: { account: "user-42", name: "@ada" } };
+  },
+};
+```
+
+`syndication` says what the network carries, and moss shapes each copy to it before the hook runs: `job.form` is the form that fit, `job.parts` its text (one part, or a thread's parts in order), `job.teaser` or `job.article` for those forms. Every key it takes is listed by `moss describe --json | jq '.manifest_fields[] | select(.name | startswith("contributes.channel.syndication"))'`, and a key it does not list refuses the manifest. The hooks a channel may export are `moss describe --json | jq '.plugin_hooks[] | select(.capability == "contributes.channel.syndication")'`.
+
+Every hook answers `{ success, message?, copy? }`. `publish_copy` answers the copy's `id` and `url`; a network that refused is `{ success: false, copy: { refused: { cause, message } } }`, `cause` one of `auth`, `content`, `rate`, `network`, `locked`, `unknown`. `copy_account` answers `copy.account`, an id that stays the same while it is that account, and `copy.name`, shown to the person; a channel with no session answers `copy: { signed_out: true }`.
+
+A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`. After `moss deploy --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), that address is the `url` its `deploy` hook answered, as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss deploy <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing.
+
+`console.info`, `console.warn` and `console.error` reach moss's log, prefixed `[plugin console]`; `console.log` and `console.debug` appear only under `MOSS_LOG_LEVEL=debug`. From the command line the log is stderr, at `warn` unless `MOSS_LOG_LEVEL` asks for more, so a channel's `console.info` lines need `MOSS_LOG_LEVEL=info`.
 
 ## Signing in to a channel
 

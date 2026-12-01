@@ -84,6 +84,10 @@ pub struct PluginHookInfo {
     pub arity: &'static str,
     /// The name of the context struct passed to the hook function.
     pub context: &'static str,
+    /// The manifest declaration that makes moss call this hook (e.g.
+    /// "contributes.channel.syndication"). Capabilities are derived from
+    /// `contributes`, so this is what a plugin writes, not a capability name.
+    pub capability: &'static str,
 }
 
 /// Plugin manifest field entry emitted in `manifest_fields`.

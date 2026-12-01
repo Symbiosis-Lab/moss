@@ -73,12 +73,12 @@ function regionsFor(d) {
     ),
   };
 
-  // Plugin hooks — [Hook, Arity, Context, Description]
+  // Plugin hooks — [Hook, Arity, Context, Turned on by, Description]
   out["hooks"] = {
     page: REF + "Plugin reference.md",
     md: table(
-      ["Hook", "Arity", "Context", "Description"],
-      (d.plugin_hooks ?? []).map((h) => [code(h.name), h.arity, code(h.context), h.description || ""]),
+      ["Hook", "Arity", "Context", "Turned on by", "Description"],
+      (d.plugin_hooks ?? []).map((h) => [code(h.name), h.arity, code(h.context), h.capability ? code(h.capability) : "", h.description || ""]),
     ),
   };
 

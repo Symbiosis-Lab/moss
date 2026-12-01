@@ -128,6 +128,7 @@ fn describe_plugin_contract_structs_serialize_correctly() {
             description: "Pre-process files before generation.",
             arity: "multiple",
             context: "ProcessContext",
+            capability: "contributes.processor",
         }],
         vec![ManifestFieldInfo {
             name: "name",
@@ -155,6 +156,7 @@ fn describe_plugin_contract_structs_serialize_correctly() {
     assert_eq!(hooks[0]["name"], "process");
     assert_eq!(hooks[0]["arity"], "multiple");
     assert_eq!(hooks[0]["context"], "ProcessContext");
+    assert_eq!(hooks[0]["capability"], "contributes.processor");
 
     // manifest_fields
     let fields = json["manifest_fields"].as_array().unwrap();
