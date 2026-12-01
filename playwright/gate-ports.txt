@@ -138,3 +138,4 @@ nav-themed:split
 nav-themed:compact
 embed-height
 search-link
+reorder-invariance

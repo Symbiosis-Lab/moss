@@ -5004,6 +5004,86 @@ Body.
 `,
     "footer.md": `Written by [an editor](/notes/) for this scratch site.
 `,
+    // The reorder-invariance gate moves the sections of these two pages; the
+    // audit above does not read them. One page holds every core block kind;
+    // the other opens with a band that the page title hides above.
+    "blocks.md": `---
+title: Blocks
+uid: "wcag0006"
+---
+
+An opening line that leads the page.
+
+A second line of the preamble, long enough to wrap on a phone screen at least once.
+
+## Lists and quotes
+
+- One
+- Two
+
+1. First
+2. Second
+
+> A quoted line.
+
+### A smaller heading
+
+Text under it.
+
+## Table and code
+
+| Name | Count |
+|------|-------|
+| Alpha | 1 |
+
+\`\`\`js
+const x = 1;
+\`\`\`
+
+## Pictures and grids
+
+![A cover](cover.svg)
+
+:::grid 2
+Left cell text.
++++
+Right cell text.
+:::
+
+---
+
+## Callouts and buttons
+
+> [!note]
+> A note callout.
+
+:::buttons
+[Read the notes](/notes/)
+[Write to us](/notes/first/)
+:::
+
+[First note](/notes/first/)
+[Second note](/notes/second/)
+
+A closing line with a footnote.[^1]
+
+[^1]: The footnote.
+`,
+    "band.md": `---
+title: Band
+uid: "wcag0007"
+---
+
+::: {screen header=over}
+![A cover](cover.svg)
+:::
+
+The line under the band.
+
+## After the band
+
+Text of the section.
+`,
   },
 };
 

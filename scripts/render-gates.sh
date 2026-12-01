@@ -144,6 +144,7 @@ GATES_BUILD=(
   closing-picture
   content-grid
   wcag-output
+  reorder-invariance
   archival-footer
   subscribed-state
   subscribe-questions
