@@ -2175,6 +2175,9 @@ mod gitignore_writer_tests {
     /// The exact file a real site ships so it can keep `redirects.json` — the
     /// list of old URLs it still answers — in git. `data/*` plus the negation is
     /// the ONLY spelling that works: git will not re-include a file whose parent
+    /// The newer rules the writer appends to each fixture below, in order.
+    const APPENDED: &str = "cache/\nmaps/\nlogs/\n";
+
     /// directory is excluded, so a bare `data/` makes the `!` line inert.
     ///
     /// moss used to append `data/` here, below the negation, on every build.
@@ -2245,7 +2248,7 @@ history/
         // single build.
         assert_eq!(
             after,
-            format!("{SITE_THAT_COMMITS_ITS_REDIRECTS}cache/\nmaps/\n"),
+            format!("{SITE_THAT_COMMITS_ITS_REDIRECTS}{APPENDED}"),
             "only a rule this file is actually missing may be added"
         );
         ensure_moss_gitignore(&moss_root).unwrap();
@@ -2289,7 +2292,7 @@ history/
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!("{workaround}cache/\nmaps/\n"),
+            format!("{workaround}{APPENDED}"),
             "a live site's pushed .moss/.gitignore must survive a build byte-for-byte, \
              gaining only the lines the split tree needs"
         );
@@ -2314,7 +2317,7 @@ history/
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!("{old}cache/\nmaps/\n"),
+            format!("{old}{APPENDED}"),
             "`data/` already excludes everything `data/*` does; rewriting or \
              duplicating it would edit a file moss promised only to add to"
         );
