@@ -81,6 +81,7 @@ fn append(file: &Path, line: &str) -> std::io::Result<()> {
     if std::fs::metadata(file).is_ok_and(|m| m.len() >= MAX_BYTES) {
         std::fs::rename(file, file.with_file_name("send.1.log"))?;
     }
+    // allow:raw_write an append to the folder's own log, not build output; no truncate
     std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(line.as_bytes())
 }
 
