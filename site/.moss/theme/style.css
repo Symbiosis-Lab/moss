@@ -62,7 +62,7 @@ h1, h2, h3 { font-family: var(--moss-font-heading); letter-spacing: -.01em; text
 html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Moss Long Cang", var(--moss-font-body); font-size: 1.08em; font-weight: 400; letter-spacing: .02em; }
 header { padding-bottom: var(--moss-space-lg); }
 article img[src$=".gif"] { max-width: min(600px, 100%); margin-inline: auto; }
-.moss-buttons + p { margin-top: .5rem; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); }
+.moss-buttons ~ p:has(> a[href*="/releases/latest/download/"]) { margin-top: .5rem; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); }
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
@@ -165,11 +165,11 @@ body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant
   }
 
   @media (min-width: 900px) {
-    /* The first three children are the title, the buttons and the line under them. The plate spans four rows and the outer two take its extra height, so that block sits centred beside it. */
-    & article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 380px); grid-template-rows: 1fr auto auto 1fr; align-items: start; }
+    /* The title, the buttons and the two download notes come first. The plate spans their rows and the outer two take its extra height, so that block sits centred beside it; a note the script hides takes no row. */
+    & article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 380px); grid-template-rows: 1fr auto auto auto 1fr; align-items: start; }
     & article > * { grid-column: 1 / -1; }
-    & article::before { grid-column: 3; grid-row: 1 / span 4; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
-    & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons + p) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
+    & article::before { grid-column: 3; grid-row: 1 / span 5; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
+    & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons ~ p:has(> a[href*="/releases/latest/download/"])) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
     & .moss-folder-title { align-self: end; }
     & article > h2 + .moss-grid[data-columns="2"] > .moss-grid-card > h3 { font-size: 1.625rem; }
   }

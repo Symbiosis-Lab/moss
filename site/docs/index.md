@@ -14,7 +14,9 @@ children: false
 [[Build with an AI agent|Try it with your AI agent →]]
 ::::
 
-The Linux download is a .deb for Ubuntu 22.04 or newer. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe) may say it protected your PC: click **More info**, then **Run anyway**.
+
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb): a .deb package, for Ubuntu 22.04 and newer.
 
 :::grid 4
 ### 1 Open a folder

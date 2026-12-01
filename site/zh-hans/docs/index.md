@@ -16,7 +16,9 @@ translationKey: docs-start
 [[用 AI 助手构建|用 AI 助手试试 →]]
 ::::
 
-Linux 版是 .deb 安装包，适用于 Ubuntu 22.04 或更新。如果 Windows 提示已保护你的电脑，点击**更多信息**，再点击**仍要运行**。
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe) 可能提示“已保护你的电脑”：点**更多信息**，再点**仍要运行**。
+
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) 版是 .deb 安装包，适用于 Ubuntu 22.04 及更新版本。
 
 :::grid 4
 ### 1 打开文件夹

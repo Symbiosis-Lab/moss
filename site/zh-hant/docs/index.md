@@ -16,7 +16,9 @@ translationKey: docs-start
 [[用 AI 助理建置|用 AI 助理試試 →]]
 ::::
 
-Linux 版是 .deb 安裝套件，適用於 Ubuntu 22.04 或更新版本。如果 Windows 提示已保護你的電腦，點一下**其他資訊**，再點**仍要執行**。
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe) 可能提示「已保護你的電腦」：點一下**其他資訊**，再點**仍要執行**。
+
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) 版是 .deb 安裝套件，適用於 Ubuntu 22.04 或更新版本。
 
 :::grid 4
 ### 1 開啟資料夾
