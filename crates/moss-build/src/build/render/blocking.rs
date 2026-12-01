@@ -2491,11 +2491,10 @@ pub fn generate_blocking_content_for_build(
     }
     // Only the moss host keeps `.moss-email/` private; any other host would
     // publish the templates and the Reply-to.
-    let on_moss_host = deploy.on_moss_host();
-    if on_moss_host { crate::build::emit::welcome_email::emit(&documents, output_dir, pending)?; crate::build::emit::members::emit_sender(&site_config.members, output_dir, pending)?; }
+    if deploy.keeps_private_files() { crate::build::emit::welcome_email::emit(&documents, output_dir, pending)?; crate::build::emit::members::emit_sender(&site_config.members, output_dir, pending)?; }
     site_config.blocks.emit_assets(&documents, output_dir, pending)?;
     crate::plugins::contributions::public_data::emit(&site_config.public_data, output_dir, pending)?;
-    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), on_moss_host, output_dir, pending)?;
+    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), deploy.seta_site_id(), output_dir, pending)?;
     crate::build::emit::members::emit(&site_config.members, output_dir, pending)?;
     crate::build::features::comment::link_block::emit(site_config.comment_moderation.as_ref(), output_dir, pending)?;
     let own_icon = (!favicon.used_default).then_some(crate::build::site_meta::site_identity::OwnIcon { file: &favicon_filename, raster_sizes: &favicon_raster_sizes });

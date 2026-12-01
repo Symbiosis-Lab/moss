@@ -467,7 +467,7 @@ pub fn generate_native_slots<'m>(
     // writes under the same gate. Mode-independent, like the analytics pixel.
     // The `data-moss-deploy-only` attribute has the preview server strip the
     // tag from every response, so previews never post. The hosting server decides what counts.
-    if crate::build::emit::beacon::is_enabled(&deploy_config) {
+    if deploy_config.seta_site_id().is_some() {
         let src = crate::build::served_path::ServedPath::for_runtime_js("beacon")
             .expect("'beacon' is a valid JS name")
             .to_relative_url();
@@ -549,7 +549,7 @@ pub fn generate_native_slots<'m>(
         if email_installed && !has_footer_file {
             // An empty site_id reads as none, so a site with no id gets
             // the pending form, never one posting to /sites//subscribe.
-            let site_id = email::subscribe_site_id(deploy_config);
+            let site_id = deploy_config.seta_site_id();
             // The "default email footer" is just the :::subscribe shortcode
             // injected into footer-end: one renderer for both.
             // `form_lang` localizes the form copy in the hosting page's own

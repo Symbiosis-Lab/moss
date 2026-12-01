@@ -24,6 +24,7 @@ All notable changes to moss will be documented here.
 - A page with no `description:` or `byline:` shows the opening of its body on every card: a `[[page]]` alone in a `:::grid` cell, a grid listing and the folder embed, as list and summary listings already did.
 - A page's place among its siblings is now `order:` (`order: 2`), and a folder sorted by hand is `sort: order`; a term kind's place in the nav is `order = 2`. `weight:` and `sort: weight` keep working the same way, and the first build names the pages that still use them. `moss migrate --apply` rewrites them, and moves an `order:` list, the older spelling of `sort:`, to `sort:`. Where a page has both `order:` and `weight:`, `order:` wins.
 - A folder ordered by `order:` or by a typed list (`sort: [first, second]`) no longer links its pages to the previous and next one. Add `series: true` to the folder's home page to keep the links, or run `moss migrate --apply`, which adds it to each such folder; the first build after an older moss names them.
+- A site with a moss site id keeps its subscribe form, its visit counter and its request forms when it publishes to another host, such as through a deploy plugin. They used to be left off its pages.
 
 ### Fixed
 

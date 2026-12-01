@@ -447,11 +447,11 @@ pub fn site_id_for_folder(folder: &Path) -> Result<String, String> {
         .ok_or_else(|| "no site_id — deploy this folder first (moss deploy <folder>)".to_string())
 }
 
-/// The seta a build's forms post to, and the site's id there when it is on the moss host.
+/// The seta a build's forms post to, and the site's id there when it has one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetaSite {
     pub url: &'static str,
-    /// `None` unpublished, or published elsewhere: forms that post to seta render pending.
+    /// `None` with no site on moss's service: forms that post to seta render pending.
     pub site_id: Option<String>,
 }
 
@@ -467,7 +467,7 @@ impl SetaSite {
         let deploy = get_domain_config(project_path).unwrap_or_default();
         SetaSite {
             url: resolve_environment(project_path).seta_url(),
-            site_id: crate::build::features::email::subscribe_site_id(&deploy).map(str::to_string),
+            site_id: deploy.seta_site_id().map(str::to_string),
         }
     }
 

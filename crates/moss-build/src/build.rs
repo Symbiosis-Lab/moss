@@ -532,7 +532,6 @@ fn collect_native_slots_for_documents(
     let services_config = crate::build::site_config::get_services_config(folder_path)
         .unwrap_or_default();
 
-    let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
     if let Err(problem) = services_config.validate() {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
@@ -555,11 +554,11 @@ fn collect_native_slots_for_documents(
     // no-services early-return below, so the services-free case is covered
     // too; names and counts only. Logged when it changes, not on every build.
     let fingerprint = format!(
-        "site fingerprint: pages={}, email_installed={}, comments={}, moss_hosted={}, footer_md={}, inline_subscribe={}, analytics={}",
+        "site fingerprint: pages={}, email_installed={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
         pages.len(),
         email_channel_installed,
         comments_enabled,
-        is_moss_hosted,
+        cached_domain_config.seta_site_id().is_some(),
         has_footer_file,
         has_inline_subscribe,
         services_config.analytics.is_some(),
@@ -600,7 +599,7 @@ fn collect_native_slots_for_documents(
     if !(services_config.analytics.is_some()
         || services_config.comments.is_some()
         || services_config.email.is_some()
-        || is_moss_hosted
+        || cached_domain_config.seta_site_id().is_some()
         || comments_enabled
         || crate::build::features::should_inject_subscribe_assets(&pages, email_channel_installed)
         || has_footer_file

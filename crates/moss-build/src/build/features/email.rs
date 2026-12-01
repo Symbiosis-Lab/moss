@@ -346,18 +346,11 @@ pub fn label_subscribe_input(form_html: &str, prompt_id: &str) -> String {
     )
 }
 
-/// The site id a hosted subscribe form posts with. Only a site published to
-/// the moss host has subscribing; a site with a deploy plugin gets none, so its
-/// forms are pending: the preview shows them and published pages hide them.
-pub fn subscribe_site_id(deploy: &crate::config::deployment::DomainDeploymentConfig) -> Option<&str> {
-    deploy.site_id.as_deref().filter(|_| deploy.on_moss_host())
-}
-
-/// The build note for a site whose subscribe forms are left off its published
-/// pages because a deploy plugin publishes it.
+/// The build note for a site a deploy plugin publishes whose subscribe forms
+/// are left off its published pages, having no site on moss's service.
 pub fn subscribe_elsewhere_note(deploy: &crate::config::deployment::DomainDeploymentConfig) -> Option<String> {
-    let plugin = deploy.deploy_method.as_deref().filter(|m| *m != crate::config::deployment::MOSS_TARGET_ID)?;
-    Some(format!("This site publishes with `{plugin}`, and subscribing works only on moss hosting, so its published pages show no subscribe form."))
+    let plugin = deploy.deploy_method.as_deref().filter(|m| *m != crate::config::deployment::MOSS_TARGET_ID && deploy.seta_site_id().is_none())?;
+    Some(format!("This site publishes with `{plugin}` and has no site on moss's service, so its published pages show no subscribe form."))
 }
 
 /// The single moss-hosted subscribe form (the `:::subscribe` shortcode shape).
@@ -863,21 +856,22 @@ mod tests {
     }
 
     #[test]
-    fn subscribing_exists_only_on_the_moss_host() {
+    fn subscribing_follows_the_site_id_to_any_host() {
         use crate::config::deployment::DomainDeploymentConfig;
         let deploy = |site_id: Option<&str>, method: Option<&str>| DomainDeploymentConfig {
             site_id: site_id.map(str::to_string),
             deploy_method: method.map(str::to_string),
             ..Default::default()
         };
-        assert_eq!(subscribe_site_id(&deploy(Some("notes"), Some("moss"))), Some("notes"));
-        assert_eq!(subscribe_site_id(&deploy(None, None)), None, "unpublished: pending");
-        assert_eq!(subscribe_site_id(&deploy(Some("notes"), Some("github-pages"))), None, "a deploy plugin: no subscribing");
-        assert_eq!(subscribe_site_id(&deploy(Some("notes"), Some("server"))), None);
-        assert_eq!(subscribe_site_id(&deploy(Some(" "), Some("moss"))), None);
+        assert_eq!(deploy(Some("notes"), Some("moss")).seta_site_id(), Some("notes"));
+        assert_eq!(deploy(None, None).seta_site_id(), None, "unpublished: pending");
+        assert_eq!(deploy(Some("notes"), Some("github-pages")).seta_site_id(), Some("notes"), "a deploy plugin");
+        assert_eq!(deploy(Some("notes"), Some("server")).seta_site_id(), Some("notes"));
+        assert_eq!(deploy(Some(" "), Some("moss")).seta_site_id(), None);
 
-        let note = subscribe_elsewhere_note(&deploy(Some("notes"), Some("github-pages"))).unwrap();
+        let note = subscribe_elsewhere_note(&deploy(None, Some("github-pages"))).unwrap();
         assert!(note.contains("`github-pages`") && note.contains("no subscribe form"), "{note}");
+        assert_eq!(subscribe_elsewhere_note(&deploy(Some("notes"), Some("github-pages"))), None);
         assert_eq!(subscribe_elsewhere_note(&deploy(Some("notes"), Some("moss"))), None);
         assert_eq!(subscribe_elsewhere_note(&deploy(None, None)), None);
     }
