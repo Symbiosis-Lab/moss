@@ -1666,9 +1666,11 @@ test.describe(POINT, () => {
 
       await page.keyboard.down('Alt');
       await moveTo(page, preview, 'h2');
+      // Only a pinned label has a second part: the hover label cannot be reached.
+      await expect(origin(shell)).toHaveCount(0);
+      await pick();
       await expect(origin(shell)).toHaveText('Style · --moss-color-text');
       await shot('heading');
-      await pick();
       await crossToOrigin();
       await origin(shell).click();
       await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('  --moss-color-text: #222;');
@@ -1676,9 +1678,9 @@ test.describe(POINT, () => {
 
       await page.keyboard.down('Alt');
       await moveTo(page, preview, 'nav a[data-source-file="about.md"]');
+      await pick();
       await expect(origin(shell)).toHaveText('In the file tree');
       await shot('nav');
-      await pick();
       await crossToOrigin();
       await expect(label(shell)).toHaveText('Nav item · about.md');
       await origin(shell).click();
