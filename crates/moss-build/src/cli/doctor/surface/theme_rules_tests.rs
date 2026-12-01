@@ -189,3 +189,10 @@ fn a_listing_looking_name_in_a_plain_not_does_not_rescue_a_dead_rule() {
     let found = unmatched(".sidebar h2:not(.title) { x: 1 }\n", &[("index.html", page)], None);
     assert!(found[0].listing.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_nested_rule_is_matched_as_its_parent_reads_it() {
+    let css = ".moss-eyebrow {\n  color: red;\n  & span { x: 1 }\n  & .gone { x: 1 }\n}\n";
+    let found = unmatched(css, &[("index.html", PAGE)], None);
+    assert_eq!(found.iter().map(|r| (r.line, r.selector.as_str())).collect::<Vec<_>>(), vec![(4, ":is(.moss-eyebrow) .gone")]);
+}

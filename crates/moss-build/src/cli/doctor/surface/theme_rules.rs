@@ -89,7 +89,7 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
             if rule.conditions.iter().any(|c| not_selectors(c)) {
                 continue;
             }
-            let selector = strip_comments(rule.prelude).split_whitespace().collect::<Vec<_>>().join(" ");
+            let selector = strip_comments(&rule.prelude).split_whitespace().collect::<Vec<_>>().join(" ");
             let mut statics = Vec::new();
             let mut names_in = Vec::new();
             let mut negated = Vec::new();

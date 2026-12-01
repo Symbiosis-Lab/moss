@@ -532,7 +532,7 @@ pub(crate) fn scan_webpage_color(html: &str) -> Option<(u8, u8, u8)> {
     for st in doc.select(&style_sel) {
         let css = crate::build::theme_lint::strip_comments(&st.text().collect::<String>());
         for rule in crate::build::theme_lint::style_rules(&css).iter().filter(|r| r.conditions.is_empty()) {
-            let sels: Vec<String> = crate::build::theme_lint::split_top_level(rule.prelude, ',').iter().map(|s| s.to_ascii_lowercase()).collect();
+            let sels: Vec<String> = crate::build::theme_lint::split_top_level(&rule.prelude, ',').iter().map(|s| s.to_ascii_lowercase()).collect();
             if !sels.iter().all(|s| s == "body" || s == "html") {
                 continue;
             }

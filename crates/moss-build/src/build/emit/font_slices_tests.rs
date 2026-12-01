@@ -78,6 +78,7 @@ fn a_feature_a_stylesheet_turns_on_is_kept_and_one_it_does_not_is_dropped() {
     };
     let asked = kept_features("rt{font-variant-east-asian: ruby}");
     assert!(asked.contains(b"ruby"));
+    assert!(kept_features("ruby { & rt { font-variant-east-asian: ruby } }").contains(b"ruby"), "a nested rule asks too");
     assert!(tags(&subset(RUBY, &[0x2C7, 0x2CA], &asked).unwrap()).contains(b"ruby"));
     let plain = subset(RUBY, &[0x2C7, 0x2CA], &kept_features("p{margin:0}")).unwrap();
     assert!(!tags(&plain).contains(b"ruby"));

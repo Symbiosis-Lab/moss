@@ -184,7 +184,7 @@ fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontF
                 continue;
             }
             let Some(dark_only) = scheme_of(&rule.conditions) else { continue };
-            let selectors: Vec<Selector> = split_top_level(rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
+            let selectors: Vec<Selector> = split_top_level(&rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
             if !selectors.is_empty() {
                 rules.push(Rule { selectors, declarations, dark_only });
             }
