@@ -315,7 +315,7 @@ impl BuildTrigger {
 ///
 /// The declarations live in `build/ports/` so the seam-width ratchet can see
 /// them; see that module for why.
-pub use ports::host::{HostPorts, HostStore, ServerFuture};
+pub use ports::host::{HostPorts, HostStore, ServerFuture, ShellPorts};
 
 /// Single configuration struct for all pipeline behavior.
 ///
@@ -1028,8 +1028,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let (project_info, project_structure) = {
         let ps = scan::scan::scan_folder_with_dedup_emit_with_error(
             &folder_path,
-            config.host.metadata_dedup.as_deref(),
-            config.host.scan_events.as_ref(),
+            config.host.shell.as_ref().map(|s| &*s.metadata_dedup),
+            config.host.shell.as_ref().map(|s| &s.scan_events),
             config.defers_image_placeholders(),
             cloud_readiness::storage::OperationOwner::of(config.host.services.session.as_ref()),
         )
@@ -1368,7 +1368,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     let mut media_rerender_owed = false;
     if let Some(handle) = _bg_handle {
-        if config.host.shell_attached || !config.exits_after_build {
+        if config.host.shell.is_some() || !config.exits_after_build {
             // A long-lived runtime takes the lock again for its materialize;
             // see `infra::folder_lock`'s module doc.
             drop(folder_lock);

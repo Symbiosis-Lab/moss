@@ -53,7 +53,7 @@ fn cfg(folder: &std::path::Path, epoch: u64) -> PipelineConfig {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        // shell_attached: false + exits_after_build: true routes the seal
+        // No shell + exits_after_build: true routes the seal
         // (materialize_and_promote) through run_pipeline's
         // SYNCHRONOUS arm (build.rs's "No app context..." branch) instead of
         // a detached background task — the whole point here, since the test

@@ -1,11 +1,4 @@
 //! The build's plugin-process seam: the one spawn.
-//!
-//! Split out of `build.rs` when `spawn_process_hooks` stopped needing an
-//! `AppHandle`. It once also ran the login-needed scan and forked its
-//! failure report on `shell_attached`; both folded into the manager (the scan
-//! reports `PipelineEvent::PluginNeedsConnection`) and into
-//! `log_warn_problem!`, which reaches the headless logger on the CLI and the
-//! log file in the app.
 
 use super::*;
 

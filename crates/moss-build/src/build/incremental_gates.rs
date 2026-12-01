@@ -520,7 +520,7 @@ impl PipelineConfig {
     pub(crate) fn may_stop_at_entry(&self, pass: crate::build::media::promise::Pass) -> bool {
         use crate::build::PluginMode;
         matches!(self.trigger, BuildTrigger::Unobserved)
-            && (self.start_server || (self.exits_after_build && !self.defers_image_placeholders() && !self.host.shell_attached))
+            && (self.start_server || (self.exits_after_build && !self.defers_image_placeholders() && self.host.shell.is_none()))
             && !pass.repeat
             && (matches!(pass.plugins, PluginMode::Skip | PluginMode::SlotsOnly) || !self.host.plugins.get_or_create(self.root.as_str()).is_ok_and(|m| m.has_process_hooks()))
     }

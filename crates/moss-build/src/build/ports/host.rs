@@ -58,22 +58,15 @@ pub trait HostStore: Send + Sync {
 /// `Option` fields mean "this host has no such surface" and each `None` arm
 /// preserves the exact pre-port headless behavior at its consumer.
 pub struct HostPorts {
-    /// A shell (webviews, managed state) is attached. Used only where the
-    /// pre-port code branched on `app.is_some()` for something that is not a
-    /// capability below (the long-lived-process predicate, the generator
-    /// seal gate).
-    pub shell_attached: bool,
+    /// What only an attached shell (webviews, managed state) provides. Its
+    /// presence also marks a long-lived process for the seal and stop-at-entry
+    /// gates.
+    pub shell: Option<ShellPorts>,
     /// The app-managed serve-dir cell (`SiteDirectoryState.current_dir`), so
     /// the build drives the SAME Arc the preview server reads (C3 /
     /// regression cce38aa0fc). `None` → the build mints a fresh cell and
     /// hands it to `launch_server`.
     pub site_dir: Option<crate::moss_paths::ServedCell>,
-    /// Shared media-metadata dedup cache (app-managed). `None` → scans
-    /// dedup nothing, exactly as before.
-    pub metadata_dedup:
-        Option<Arc<crate::build::cache::Singleflight<crate::types::content::MediaMetadata>>>,
-    /// Where initial-scan progress events go. `None` → silent scan.
-    pub scan_events: Option<crate::build::scan::scan::ScanEventEmitter>,
     /// The tier-2 (typed-bus / SSE) reporter — `crate::events::tier2_reporter`'s
     /// answer, resolved once. Distinct from `PipelineConfig.progress`, which is
     /// the tier-1 loading-screen/CLI sink.
@@ -107,6 +100,14 @@ pub struct HostPorts {
     pub services: crate::types::services::BuildServices,
 }
 
+/// The members only a shell sets.
+pub struct ShellPorts {
+    /// The media-metadata dedup cache every build in the process shares.
+    pub metadata_dedup: Arc<crate::build::cache::Singleflight<crate::types::content::MediaMetadata>>,
+    /// Where initial-scan progress events go.
+    pub scan_events: crate::build::scan::scan::ScanEventEmitter,
+}
+
 /// A host with no capabilities at all — every `Option` is `None` and every
 /// trait answer is the neutral one. For unit tests of pure `PipelineConfig`
 /// logic (the incremental gates); a test that RUNS the pipeline wants the
@@ -133,10 +134,8 @@ pub(crate) fn test_host_ports() -> HostPorts {
         }
     }
     HostPorts {
-        shell_attached: false,
+        shell: None,
         site_dir: None,
-        metadata_dedup: None,
-        scan_events: None,
         events: crate::build::null_sink(),
         announcer: Arc::new(super::announcer::LogAnnouncer),
         spawner: Arc::new(NoSpawner),
