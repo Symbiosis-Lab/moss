@@ -218,10 +218,12 @@ fn write_entry(
     let reference = if folder { format!("![[{spelling}]]") } else { format!("[[{spelling}]]") };
 
     if let Some(slot) = slot {
-        let shift: isize = plan
-            .map(|p| p.edits.iter().filter(|e| e.file == page_post && e.byte_to <= slot.from))
-            .into_iter()
-            .flatten()
+        let edits = || plan.into_iter().flat_map(|p| p.edits.iter()).filter(|e| e.file == page_post);
+        if edits().any(|e| e.byte_from < slot.to && e.byte_to > slot.from) {
+            return Err(format!("'{page_post}' changed since the line was chosen"));
+        }
+        let shift: isize = edits()
+            .filter(|e| e.byte_to <= slot.from)
             .map(|e| e.new_text.len() as isize - (e.byte_to - e.byte_from) as isize)
             .sum();
         let (from, to) = ((slot.from as isize + shift) as usize, (slot.to as isize + shift) as usize);

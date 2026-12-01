@@ -90,6 +90,29 @@ fn one_undo_restores_the_tree_and_the_text() {
 }
 
 #[test]
+fn the_slot_is_found_after_the_move_rewrites_a_link_before_it() {
+    let (_tmp, root) = site();
+    w(&root, "index.md", "home\n");
+    w(&root, "pic.png", "png");
+    w(&root, "About.md", "[pic](pic.png)\n\n[[?]]\n");
+    let slot = ReferenceSlot { from: 16, to: 21 };
+    create_for_page(&root, &abs(&root, "About.md"), &page("Team"), Some(slot)).unwrap();
+    assert_eq!(r(&root, "About/About.md"), "[pic](../pic.png)\n\n[[Team]]\n");
+}
+
+#[test]
+fn a_slot_the_move_rewrites_is_refused_and_nothing_changes() {
+    let (_tmp, root) = site();
+    w(&root, "index.md", "home\n");
+    w(&root, "pic.png", "png");
+    w(&root, "About.md", "[pic](pic.png)\n");
+    let original = tree(&root);
+    let err = create_for_page(&root, &abs(&root, "About.md"), &page("Team"), Some(ReferenceSlot { from: 0, to: 14 })).unwrap_err();
+    assert!(err.contains("changed since the line was chosen"), "{err}");
+    assert_eq!(tree(&root), original);
+}
+
+#[test]
 fn undo_keeps_a_page_that_was_typed_into() {
     let (_tmp, root) = site();
     w(&root, "About.md", "About us\n");
