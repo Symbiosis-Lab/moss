@@ -2032,3 +2032,43 @@ test.describe(REACH, () => {
     expect(await pageState(preview)).toEqual(before);
   });
 });
+
+/** Open blocks.md with the caret at the end of its last line, typed past with `lead`, and `[[` and `words` after it: an insert pending. */
+async function startPendingInsert(page: Page, lead: string, words: string) {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="blocks.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('After the block.', { timeout: 15_000 });
+  await editor.locator('.cm-line', { hasText: 'After the block.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(lead);
+  await page.keyboard.type('[[');
+  await expect(editor.locator('.cm-pending-insert')).toBeVisible();
+  await page.keyboard.type(words);
+  return editor;
+}
+
+test('cancelling a pending [[ keeps its words as text, and one undo takes only them', async ({ page }) => {
+  const file = () => readFileSync(join(serve.site, 'blocks.md'), 'utf8');
+  const editor = await startPendingInsert(page, ' More ', 'Quill');
+  await page.keyboard.press('Escape');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+  await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Quill');
+  expect(file()).not.toContain('[[');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(file, { timeout: 15_000 }).not.toContain('Quill');
+  expect(file()).toContain('After the block. More');
+});
+
+test('a disk change during a pending [[ lands in its place and leaves the insert open', async ({ page }) => {
+  const file = () => readFileSync(join(serve.site, 'blocks.md'), 'utf8');
+  const editor = await startPendingInsert(page, ' More ', 'Qu');
+  writeFileSync(join(serve.site, 'blocks.md'), BLOCKS.replace('---\nIntro', '---\nAdded elsewhere.\n\nIntro'));
+  await expect(editor.locator('.cm-content')).toContainText('Added elsewhere.', { timeout: 15_000 });
+  await expect(editor.locator('.cm-pending-insert')).toContainText('Qu');
+  await page.keyboard.press('Escape');
+  await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Qu');
+  expect(file()).toContain('Added elsewhere.');
+  expect(file()).not.toContain('[[');
+});
