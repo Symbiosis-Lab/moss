@@ -222,7 +222,7 @@ const caretLeaves = ViewPlugin.fromClass(class {
     if (anchor >= lo && head <= hi && anchor <= hi && head >= lo) return;
     queueMicrotask(() => {
       const now = pendingOf(update.view.state);
-      if (now && now.from === p.from && !update.view.composing) cancelPending(update.view);
+      if (now && now.from === p.from) cancelPending(update.view);
     });
   }
 });
