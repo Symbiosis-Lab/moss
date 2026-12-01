@@ -371,7 +371,7 @@ fn a_fragment_does_not_read_on_across_a_heading() {
 
     assert_eq!(
         extract_description(content, true),
-        "Boil water first.",
+        "- 400g spaghetti - 2 cloves garlic",
         "a heading between two paragraphs ends the read-on"
     );
 }
@@ -402,6 +402,21 @@ fn headings_a_label_and_link_lines_give_way_to_the_lede() {
 fn a_label_and_its_link_are_not_joined_to_the_sentence_after() {
     let content = "Recording: https://video.example/abc\n\nThe talk opens with a question.";
     assert_eq!(extract_description(content, true), "The talk opens with a question.");
+}
+
+#[test]
+fn a_citation_line_is_not_passed_over_for_an_author_list() {
+    let content = "[*Journal of Examples*](https://journal.example/doi/123) 1(1), 1-19\n\n\
+         w/Alice Example, Bob Example, Carol Example, Dana Example, and Eve Example";
+    assert_eq!(extract_description(content, true), "Journal of Examples 1(1), 1-19");
+}
+
+#[test]
+fn an_opening_is_not_passed_over_for_a_sentence_in_a_later_section() {
+    let content = ":::grid 2 {.hero}\n![A singer on stage|](hero.jpg)\n+++\n# Ada Example\n\n\
+         From opera to musicals.\n:::\n\n- Lead in a touring comedy\n- Guest lecturer\n\n\
+         ## Work\n\n![[/work/|style:grid]]\n\n## Training\n\nTrained at a conservatory. Ten years on stage.";
+    assert_eq!(extract_description(content, true), "- Lead in a touring comedy - Guest lecturer");
 }
 
 #[test]

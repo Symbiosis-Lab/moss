@@ -345,8 +345,11 @@ fn select_excerpt(
     let mut paragraph_ends: Vec<usize> = Vec::new();
 
     for (index, line) in redacted.lines().enumerate() {
+        // The paragraph a break falls after: the one being built, else the
+        // last one flushed; a break before the first paragraph marks nothing.
+        let before = (paragraphs.len() + usize::from(!current_lines.is_empty())).checked_sub(1);
         if skip_lines.contains(&index) {
-            broken_after.insert(paragraphs.len());
+            broken_after.extend(before);
             continue;
         }
         if line.trim().is_empty() {
@@ -360,9 +363,7 @@ fn select_excerpt(
             || line.starts_with("---")
             || line.strip_prefix('\\').unwrap_or(line).starts_with(":::")
         {
-            // Not prose, and a boundary: `paragraphs.len()` is the index this
-            // break falls after, whether or not a paragraph is mid-flush.
-            broken_after.insert(paragraphs.len());
+            broken_after.extend(before);
         } else {
             // Strip blockquote prefix(es): "> text" -> "text", ">text" ->
             // "text", "  > text" -> "text" (indented — CommonMark allows up
@@ -424,14 +425,16 @@ fn select_excerpt(
     }
 
     // The excerpt is the first paragraph that holds a sentence (see
-    // `lead::reads_as_fragment`). One fragment directly before it, adjacent (no
-    // heading, rule or fence between) and carrying no link, is the start of
-    // the same thought (`Dear Friends,`) and is joined to it. An opening of
+    // `lead::finishes_a_sentence`). One fragment directly before it, adjacent
+    // (no heading, rule or fence between) and carrying no link, is the start
+    // of the same thought (`Dear Friends,`) and is joined to it. An opening of
     // several fragments (a name, a date, a `Recording:` label and its links)
-    // is passed over. A page with no sentence keeps its opening fragment,
-    // read on into the one paragraph after it where that continues it. A list
-    // never continues a lead-in: `Contents:` introduces its bullets, and
-    // gluing them on would publish the page's navigation.
+    // is passed over, but only for a finished sentence in the same run: past
+    // a break the page has moved on, and a run-on line (an author list) is no
+    // lede. Otherwise the page keeps its opening, read on into the one
+    // paragraph after it where that continues it. A list never continues a
+    // lead-in: `Contents:` introduces its bullets, and gluing them on would
+    // publish the page's navigation.
     //
     // Footnote markers are already gone from `redacted`: the caller blanked
     // their exact parser-reported spans (`NonProseView::redact`), so the
@@ -443,7 +446,11 @@ fn select_excerpt(
     let mut read: Vec<(usize, bool)> = Vec::new();
     let mut sentence = None;
     let mut lines_read = 0;
+    let broken = |lead: usize, next: usize| (lead..next).any(|i| broken_after.contains(&i));
     for (index, paragraph) in paragraphs.iter().enumerate() {
+        if read.first().is_some_and(|&(lead, _)| broken(lead, index)) {
+            break;
+        }
         lines_read = paragraph_ends[index];
         let stripped = strip_markdown_inline(paragraph);
         match classify(paragraph, stripped.trim(), math) {
@@ -453,13 +460,18 @@ fn select_excerpt(
                 sentence = Some(index);
                 break;
             }
+            Lead::RunOn => {
+                match read.is_empty() {
+                    true => sentence = Some(index),
+                    false => read.push((index, true)),
+                }
+                break;
+            }
             Lead::Sentence => read.push((index, true)),
             Lead::Fragment { linked } => read.push((index, linked)),
         }
     }
-    let continues = |lead: usize, next: usize| {
-        !(lead..next).any(|i| broken_after.contains(&i)) && !starts_a_list(&paragraphs[next])
-    };
+    let continues = |lead: usize, next: usize| !broken(lead, next) && !starts_a_list(&paragraphs[next]);
     let picked = match (sentence, read.as_slice()) {
         (Some(s), [(lead, false)]) if continues(*lead, s) => vec![*lead, s],
         (Some(s), _) => vec![s],

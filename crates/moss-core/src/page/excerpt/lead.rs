@@ -7,6 +7,9 @@ pub(super) enum Lead {
     /// No finished sentence. `linked` when it carries a link or a bare URL,
     /// like a `Recording:` label and the video it introduces.
     Fragment { linked: bool },
+    /// Enough words to summarise with, but no full stop: an author list, a
+    /// line of credits. It can open an excerpt, never pass over one.
+    RunOn,
     Sentence,
 }
 
@@ -52,9 +55,13 @@ pub(super) fn classify(paragraph: &str, stripped: &str, math: bool) -> Lead {
         return Lead::Nav;
     }
     let linked = urls > 0;
-    match reads_as_fragment(if linked { outside.trim() } else { stripped }) {
-        true => Lead::Fragment { linked },
-        false => Lead::Sentence,
+    let text = if linked { outside.trim() } else { stripped };
+    if finishes_a_sentence(text) {
+        Lead::Sentence
+    } else if text.chars().count() >= FRAGMENT_LEAD_CHARS {
+        Lead::RunOn
+    } else {
+        Lead::Fragment { linked }
     }
 }
 
@@ -77,41 +84,23 @@ pub(super) fn starts_a_list(paragraph: &str) -> bool {
 /// with, whatever its punctuation.
 const FRAGMENT_LEAD_CHARS: usize = 60;
 
-/// Whether `excerpt` is still only a fragment — an opening that says nothing
-/// on its own and should be joined to the paragraph after it.
+/// Whether `text` carries a finished sentence anywhere, not merely ends on
+/// one: `Welcome to my vault! Check out:` trails a colon but has already said
+/// something, and `He wrote, "Come home."` needs no special case for its
+/// closing quote.
 ///
-/// A letter opens `Dear Friends & Family,` on its own line, a report opens
-/// with a dateline, a recipe opens with its ingredients. Each is a paragraph
-/// by the blank-line rule above, so taking "the first paragraph" verbatim
-/// published `Dear Friends,` as a page's description and as its card summary
-/// in a folder listing — true to the source and useless to a reader.
+/// Below [`FRAGMENT_LEAD_CHARS`], text without one is a fragment: a letter's
+/// `Dear Friends & Family,`, a dateline, a name. Taken verbatim it would be a
+/// true and useless description, so the excerpt joins it to what follows or
+/// passes over it.
 ///
-/// A fragment is text carrying no finished sentence *anywhere*, not merely
-/// text that fails to end on one: `Welcome to my vault! Check out:` trails a
-/// colon but has already said something, and reading on would append the link
-/// list it introduces. Testing for the presence of a sentence rather than its
-/// position keeps the widening to openings that are genuinely empty of
-/// meaning, and treats a closing quote or bracket (`He wrote, "Come home."`)
-/// correctly without special-casing it.
-///
-/// Length bounds the reach independently: at [`FRAGMENT_LEAD_CHARS`] there is
-/// enough text to summarise with however it is punctuated, so an opening that
-/// runs on without a full stop still stops the walk rather than swallowing the
-/// paragraph after it.
-///
-/// Deliberately *under*-detecting. A full stop inside an abbreviation reads as
-/// a finished sentence here, so `Dear Dr. Smith,` and the dateline `Aug. 2,
-/// 2026` get no widening at all. That is the old behaviour — a stubby
-/// description rather than a wrong one — and buying the rest back costs a
-/// list of honorifics that would then need maintaining in every language moss
-/// publishes. The caller carries the other half of the guard: presence of a
-/// sentence is what stops `Welcome to my vault!`, but a bare `Contents:` is
-/// still a fragment, and only the caller's "don't read on into a list" rule
-/// keeps its bullets out of the description.
-fn reads_as_fragment(excerpt: &str) -> bool {
-    if excerpt.chars().count() >= FRAGMENT_LEAD_CHARS {
-        return false;
-    }
+/// Deliberately *under*-detecting. A full stop inside an abbreviation counts,
+/// so `Dear Dr. Smith,` and the dateline `Aug. 2, 2026` read as sentences: a
+/// stubby description rather than a wrong one, where buying it back costs a
+/// list of honorifics in every language moss publishes. The caller carries
+/// the other half of the guard: a bare `Contents:` is a fragment, and only
+/// its "don't read on into a list" rule keeps the bullets out.
+fn finishes_a_sentence(text: &str) -> bool {
     // ASCII stops, then the CJK full-width ones and the ellipsis.
-    !excerpt.contains(['.', '!', '?', '。', '！', '？', '…'])
+    text.contains(['.', '!', '?', '。', '！', '？', '…'])
 }
