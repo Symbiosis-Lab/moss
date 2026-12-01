@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Annotation, EditorState, type Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { css } from '@codemirror/lang-css';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { collectColourValues, collectContrastMarks, styleAid, openStyleAid, PICK_SETTLE_MS, type StyleAidOptions } from '../cm-colour.js';
 
 const THEME = `:root {
@@ -15,7 +16,9 @@ p { color: rgb(0 0 0 / .9); background: url(a.png) hsl(120deg 50% 90%); }
 .glass { color: #777; background-color: rgb(255 255 255 / .5); }
 `;
 
-const stateOf = (doc: string, anchor = 0) => EditorState.create({ doc, selection: { anchor }, extensions: [css()] });
+// Creation parses for only 20 ms; a cold run can stop before the last rule.
+const parsed = (state: EditorState) => { ensureSyntaxTree(state, state.doc.length, 5000); return state.update({}).state; };
+const stateOf = (doc: string, anchor = 0) => parsed(EditorState.create({ doc, selection: { anchor }, extensions: [css()] }));
 
 describe('collectColourValues', () => {
   test('finds literals, names, functions and tokens, and nothing else', () => {
@@ -94,7 +97,7 @@ function mount(doc: string, options: StyleAidOptions = {}, anchor = 0) {
   const writes: Transaction[] = [];
   view = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc, selection: { anchor }, extensions: [css(), styleAid(options), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))] }),
+    state: parsed(EditorState.create({ doc, selection: { anchor }, extensions: [css(), styleAid(options), EditorView.updateListener.of((u) => writes.push(...u.transactions.filter((t) => t.docChanged)))] })),
   });
   return { view, writes };
 }
