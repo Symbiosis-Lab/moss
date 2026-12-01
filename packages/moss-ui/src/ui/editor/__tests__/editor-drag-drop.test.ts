@@ -108,7 +108,7 @@ const {
   const mockAssetRefForPath = vi.fn(async (abs: string, _fromPage: string) => {
     const rel = abs.replace('/Users/test/blog/', '');
     const insert = (rel.startsWith('posts/') ? rel.slice(6) : `../${rel}`).replace(/ /g, '%20');
-    return { insert, label: rel, detail: null, kind: 'asset' as const };
+    return { row: { insert, label: rel, detail: null, kind: 'asset' as const }, embed: `![](${insert})` };
   });
   // The host supplies the boot-path OS drag-drop seam. Capture the handler
   // editor-main registers so tests can drive native drops directly.

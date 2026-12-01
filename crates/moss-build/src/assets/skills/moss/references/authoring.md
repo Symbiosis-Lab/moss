@@ -322,9 +322,9 @@ curl -s https://example.com/ | perl -0pe 's/<(script|style|noscript|svg)\b.*?<\/
 
 A phrase that does not come back is on the page only if a script writes it. moss's own output passes: a markdown page's text is in its built HTML, and the default theme's script adds behavior only.
 
-## Embedding media
+## Embedding media and pages
 
-All media via embeds — never raw `<img>`, `<video>`, or `<audio>`. The standard Markdown form is the default; the wikilink form renders the same thing:
+All media via embeds — never raw `<img>`, `<video>`, or `<audio>`. For a picture, video or audio the standard Markdown form is the default; the wikilink form renders the same thing:
 
 ```
 ![](photo.jpg)          → image with LQIP, WebP, dimensions
@@ -332,7 +332,7 @@ All media via embeds — never raw `<img>`, `<video>`, or `<audio>`. The standar
 ![](track.mp3)          → audio player
 ```
 
-`![[photo.jpg]]`, `![[clip.mp4]]` and `![[track.mp3]]` are the wiki spelling of the same three embeds. Write the path relative to the page; if the file is not there moss tries the site root, then the nearest file with that name, and `%20` stands for a space. A wikilink needs only the file name, in any letter case, and spaces at the start or end of a file name are not part of it: `[[Field Notes]]` reaches `  Field Notes.md`. Text in the brackets plays the role the text after the pipe plays in a wikilink: `![640x360 loop](clip.mp4)` equals `![[clip.mp4|640x360 loop]]`, and on an image it is the caption unless an italic line follows the image or the text ends in a bare `|` (below). A page, table, notebook or folder embeds the same way in either spelling: `![](notes/essay.md)` equals `![[essay]]`, and `![limit:2](journal/)` equals `![[journal/|limit:2]]`. On a page or notebook the bracket text is ignored; on a table it is the table's options (below). One word is not interchangeable: `cover` (and the other display keywords) crops an image after the pipe but captions it in the standard brackets.
+`![[photo.jpg]]`, `![[clip.mp4]]` and `![[track.mp3]]` are the wiki spelling of the same three embeds. Write the path relative to the page; if the file is not there moss tries the site root, then the nearest file with that name, and `%20` stands for a space. A wikilink needs only the file name, in any letter case, and spaces at the start or end of a file name are not part of it: `[[Field Notes]]` reaches `  Field Notes.md`. Text in the brackets plays the role the text after the pipe plays in a wikilink: `![640x360 loop](clip.mp4)` equals `![[clip.mp4|640x360 loop]]`, and on an image it is the caption unless an italic line follows the image or the text ends in a bare `|` (below). A page, a section of one, a folder, a table or a notebook brings its content into the page, and is written in the wiki form: `![[essay]]` inlines the page, `![[essay#Method]]` its section under that heading, `![[journal/|limit:2]]` lists the folder's pages, and `![[data.csv]]` draws the table. Name a page by its file name without `.md`; where another file has the same name, write its path from the site root (`![[notes/essay]]`). Write a folder from the page's own folder or from the root (`![[/journal/]]`), never by its name alone. The standard spelling embeds the same things: `![](notes/essay.md)` equals `![[essay]]`, and `![limit:2](journal/)` equals `![[journal/|limit:2]]`. On a page or notebook the bracket text is ignored; on a table it is the table's options (below). One word is not interchangeable: `cover` (and the other display keywords) crops an image after the pipe but captions it in the standard brackets.
 
 A width token after the pipe sets the band an image is laid out in: `![[harbor.jpg|page]]` lays the picture out at page width and tells the browser to fetch a larger copy for it, where a plain embed gets the body-column size. The tokens are `body`, `wide`, `page` and `screen`; `full` means `screen`. The word takes effect only when the image is alone in its paragraph; `![alt|wide|](x.png)` inside a sentence stays in the text column, and the build notes that it was ignored, so put the image in its own paragraph.
 

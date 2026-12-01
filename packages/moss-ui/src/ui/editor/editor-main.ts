@@ -75,7 +75,7 @@ import type { OsDragInController } from './os-drag-in';
 import { acceptOnDrop } from './asset-registry.generated';
 import { installControlCharGuard } from "../shared/ui/control-char-guard";
 import { setOsDropCaret, snapToBlockBoundary } from './cm-os-drop-caret';
-import { insertEntryEmbedsAtCoords, embedFor, type DestinationFor } from './cm-drop';
+import { insertEntryEmbedsAtCoords, embedFor, type RefFor } from './cm-drop';
 import { mountNoContentPane, SOURCE_PENDING_EVENT, type SourcePendingPayload } from './session/no-content-pane';
 import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
 import { createOutsideFile } from './session/outside-file';
@@ -221,15 +221,15 @@ async function refreshPageFacts(): Promise<void> {
 let commentsFoot: PageCommentsFoot | null = null;
 
 /**
- * A project file's standard-form destination from the open page: the engine's
- * own path and encoding (`asset_ref_for_path` → `asset_ref_in`, the text its
- * link completion writes). Every insert that calls this has already landed
- * the file, which the command requires.
+ * The engine's reference to a project file from the open page
+ * (`asset_ref_for_path` → `asset_ref_in`): its destination and its embed.
+ * Every insert that calls this has already landed the file, which the
+ * command requires.
  */
-const destinationFor: DestinationFor = async (target) => {
+const refFor: RefFor = async (target) => {
   const page = currentFilePath();
   if (!page || !projectRoot) return null;
-  return (await host.assetRefForPath?.(toAbsolute(target, projectRoot), page))?.insert ?? null;
+  return (await host.assetRefForPath?.(toAbsolute(target, projectRoot), page)) ?? null;
 };
 let registry: EntryRegistry | null = null;
 let projectRoot: string | null = null;
@@ -1465,7 +1465,7 @@ async function init(): Promise<void> {
               const targets = fileTree.resolveDropEntries(
                 fileTree.activeInternalDragEntryIds(),
               );
-              if (await insertEntryEmbedsAtCoords(cmEditor.getView(), targets, destinationFor, logicalX, logicalY)) {
+              if (await insertEntryEmbedsAtCoords(cmEditor.getView(), targets, refFor, logicalX, logicalY)) {
                 // Persist the embed IMMEDIATELY (same contract as the OS-drop
                 // twin handleEditorFileDrop): the drop is a completed user
                 // gesture, so hit disk now — one watcher rebuild sees the
@@ -2881,7 +2881,7 @@ async function loadFileBody(
     // Delegated to FileTree.resolveDropEntries which reads `EntryRecord.isDir`
     // from the registry — correct for both file and folder drag sources.
     resolveEntries: (ids: number[]) => fileTree?.resolveDropEntries(ids) ?? [],
-    destinationFor,
+    refFor,
     // ArrowUp on an empty cursor at line 1 moves focus UP into the title with
     // the caret at its end (Obsidian inline-title parity — the mirror of the
     // heading's ArrowDown-descend into `focusBody` above). Returns false when
@@ -3607,7 +3607,7 @@ export async function handleEditorFileDrop(paths: string[], point?: { x: number;
     const at = rawAt != null
       ? snapToBlockBoundary(view, rawAt, point?.y)
       : view.state.doc.length;
-    const md = (await Promise.all(allEmbeddable.map(target => embedFor(target, destinationFor)))).join('\n');
+    const md = (await Promise.all(allEmbeddable.map(target => embedFor(target, refFor)))).join('\n');
     view.dispatch({ changes: { from: at, insert: md + '\n' }, userEvent: 'input.drop' });
 
     // Persist the embed IMMEDIATELY rather than waiting out the 800ms autosave

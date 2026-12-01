@@ -1,9 +1,14 @@
 // Mock data for editor Playwright and Vitest tests.
 // Mirrors the prototype's Chinese personal site data structure.
 
-import type { ContentSchema, JsonValue, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
+import type { ContentSchema, JsonValue, PickedRef, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 import type { PageFacts, RestoreMode, TreeNode, VersionScope } from '@symbiosis-lab/moss-ui';
+
+/** The engine's `asset_ref_for_path` answer for a file whose link is `insert`. */
+export function pickedRef(insert: string, embed: string): PickedRef {
+  return { row: { insert, label: insert, detail: null, kind: 'page' }, embed };
+}
 
 // ── Tree ────────────────────────────────────────────────────────────────
 
@@ -253,7 +258,7 @@ export const mockCommands = {
     const insert = target.startsWith(dir) ? target.slice(dir.length) : target;
     return {
       status: 'ok' as const,
-      data: { insert, label: insert, detail: null, kind: 'page' } satisfies WikilinkCompletion,
+      data: pickedRef(insert, `![[${insert.replace(/\.md$/, '')}]]`),
     };
   },
   // Link completion: a page, a file and a folder, whatever was typed; `many`

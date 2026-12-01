@@ -34,7 +34,7 @@ host.assetRefForPath = assetRefForPath;
 beforeEach(() => {
   vi.mocked(openAssetDialog).mockReset();
   vi.mocked(importIntoVault).mockReset().mockResolvedValue([{ dir: 'assets', finalName: 'photo.jpg' }]);
-  vi.mocked(assetRefForPath).mockReset().mockResolvedValue(ITEM as never);
+  vi.mocked(assetRefForPath).mockReset().mockResolvedValue({ row: ITEM, embed: '![](/img/photo.jpg)' } as never);
 });
 
 describe('dialogFilters', () => {

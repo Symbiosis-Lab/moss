@@ -5,7 +5,7 @@
 import { Facet } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { renderShortcodeAttrValue } from '@symbiosis-lab/moss-syntax';
-import { embedFor, type DestinationFor } from '../cm-drop';
+import { embedFor, type RefFor } from '../cm-drop';
 import { baseName } from '../path-domain';
 import type { MediaPickKind } from '../media-pick-kind';
 
@@ -16,8 +16,8 @@ export interface MediaHooks {
    * files into the vault, and return their project-relative paths under the
    * collision-safe final names — or null/[] on cancel. */
   pickMedia(kind: MediaPickKind): Promise<string[] | null>;
-  /** A picked file's destination from the page being edited (cm-drop.ts). */
-  destinationFor?: DestinationFor;
+  /** A picked file's path and embed from the page being edited (cm-drop.ts). */
+  refFor?: RefFor;
   /** Called after a picker-backed insert lands, so the caller can flush the
    * save immediately (one watcher rebuild sees asset + embed together). */
   afterMediaInsert?(): void | Promise<void>;
@@ -39,9 +39,9 @@ export function buildGalleryInsert(embeds: string[]): string {
  */
 export async function mediaEmbeds(
   paths: string[],
-  destinationFor: DestinationFor | undefined,
+  refFor: RefFor | undefined,
 ): Promise<string[]> {
-  return Promise.all(paths.map((p) => embedFor(p, destinationFor)));
+  return Promise.all(paths.map((p) => embedFor(p, refFor)));
 }
 
 /** Hero block from the picker. Plain dispatch (not a CM6 snippet — snippet
@@ -77,7 +77,7 @@ export async function pickAndInsert(view: EditorView, kind: MediaPickKind, hooks
   if (!paths || paths.length === 0) return;
   // Every media line is the standard form, written as the path from the page.
   const names = paths.map(baseName);
-  const embeds = await mediaEmbeds(kind === 'media' ? paths.slice(0, 1) : paths, hooks.destinationFor);
+  const embeds = await mediaEmbeds(kind === 'media' ? paths.slice(0, 1) : paths, hooks.refFor);
   // The editor may have been remounted while the native dialog was open
   // (e.g. a CLI-routed folder switch): dispatching into a destroyed view is
   // a silent no-op, so bail before inserting against the wrong document.

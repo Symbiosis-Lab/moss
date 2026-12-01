@@ -1936,6 +1936,12 @@ export type PathArgs = { path: VaultPath }
 export type PathsArgs = { paths: VaultPath[] }
 
 /**
+ * A file picked or dropped: the row a field or link takes, and the whole
+ * embed a page takes.
+ */
+export type PickedRef = { row: WikilinkCompletion; embed: string }
+
+/**
  * One entry being renamed or moved, project-relative to both sides.
  */
 export type PlannedMove = { old_path: string; new_path: string; is_dir: boolean }
@@ -3423,7 +3429,7 @@ export type EngineCommands = {
 	resolve_page_source: { args: PageSourceArgs; out: PageSource };
 	editor_reference_card: { args: ReferenceCardArgs; out: ReferenceCardInfo };
 	wikilink_completions: { args: WikilinkCompletionsArgs; out: WikilinkCompletion[] };
-	asset_ref_for_path: { args: AssetRefForPathArgs; out: WikilinkCompletion };
+	asset_ref_for_path: { args: AssetRefForPathArgs; out: PickedRef };
 	list_section_folders: { args: NoArgs; out: string[] };
 	resolve_url_for_folder: { args: FolderPathArgs; out: string | null };
 	resolve_expected_url_for_file: { args: FileArgs; out: string | null };

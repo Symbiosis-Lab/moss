@@ -249,8 +249,8 @@ fn heading_text_resolves_to_the_published_anchor() {
 
 // ── asset_ref_in: a file picked in the system dialog ─────────────────
 
-fn picked(root: &Path, rel: &str, from_page: &str) -> Result<WikilinkCompletion, String> {
-    asset_ref_in(root, &root.join(rel).to_string_lossy(), &root.join(from_page).to_string_lossy())
+fn picked(root: &Path, rel: &str, from_page: &str) -> Result<PickedRef, String> {
+    asset_ref_in(root, &root.join(rel).to_string_lossy(), &root.join(from_page).to_string_lossy(), EditorScope::Site)
 }
 
 #[test]
@@ -263,11 +263,43 @@ fn a_picked_file_is_always_the_exact_form() {
     fs::write(root.join("img/cover.png"), b"x").unwrap();
     fs::write(root.join("photos/cover.png"), b"x").unwrap();
 
-    let r = picked(root, "img/cover.png", "index.md").unwrap();
+    let r = picked(root, "img/cover.png", "index.md").unwrap().row;
     assert_eq!((r.insert.as_str(), r.label.as_str(), r.kind), ("img/cover.png", "cover.png", TargetKind::Asset));
     assert_eq!(r.detail.as_deref(), Some("img/cover.png"));
     // Outside the page's folder: up and over.
-    assert_eq!(picked(root, "photos/cover.png", "關於/x.md").unwrap().insert, "../photos/cover.png");
+    assert_eq!(picked(root, "photos/cover.png", "關於/x.md").unwrap().row.insert, "../photos/cover.png");
+}
+
+#[test]
+fn a_dragged_entry_embeds_by_wiki_name_where_it_brings_content_in_and_by_path_where_it_plays() {
+    let tmp = repo_temp();
+    let root = tmp.path();
+    for rel in ["Essays/x.md", "Essays/intro.md", "Notes/intro.md", "solo.md", "data/a.csv", "Essays/a.csv", "only.ipynb", "Essays/Sub/p.md", "Opera/o.md", "Essays/photo.jpg"] {
+        fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        fs::write(root.join(rel), b"x").unwrap();
+    }
+    let embed = |rel: &str| picked(root, rel, "Essays/x.md").unwrap().embed;
+    assert_eq!(embed("solo.md"), "![[solo]]");
+    assert_eq!(embed("Notes/intro.md"), "![[Notes/intro]]");
+    assert_eq!(embed("only.ipynb"), "![[only.ipynb]]");
+    assert_eq!(embed("data/a.csv"), "![[/data/a.csv]]");
+    assert_eq!(embed("Essays/Sub"), "![[Sub/]]");
+    assert_eq!(embed("Opera"), "![[/Opera/]]");
+    assert_eq!(embed("Essays/photo.jpg"), "![](photo.jpg)");
+    // The pick's own destination is unchanged: a field or a link still takes the path.
+    assert_eq!(picked(root, "Notes/intro.md", "Essays/x.md").unwrap().row.insert, "../Notes/intro.md");
+}
+
+#[test]
+fn a_typed_wiki_name_another_file_shares_completes_as_its_path() {
+    let tmp = repo_temp();
+    let root = tmp.path();
+    for rel in ["Essays/x.md", "Essays/intro.md", "Notes/intro.md"] {
+        fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        fs::write(root.join(rel), b"x").unwrap();
+    }
+    let rows = complete(root, LinkSyntax::Wikilink, "intro", &root_str(&root.join("Essays/x.md")));
+    assert!(inserts(&rows).contains(&"Notes/intro"), "{:?}", inserts(&rows));
 }
 
 #[test]
@@ -279,6 +311,7 @@ fn a_pick_outside_the_vault_is_refused() {
         tmp.path(),
         &outside.path().join("cover.png").to_string_lossy(),
         &tmp.path().join("index.md").to_string_lossy(),
+        EditorScope::Site,
     );
     assert!(r.is_err(), "a path outside the project must not resolve");
 }
@@ -294,7 +327,7 @@ fn a_symlink_escaping_the_vault_is_refused() {
     fs::write(&target, b"x").unwrap();
     let link = tmp.path().join("inside.png");
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    let r = asset_ref_in(tmp.path(), &link.to_string_lossy(), &tmp.path().join("index.md").to_string_lossy());
+    let r = asset_ref_in(tmp.path(), &link.to_string_lossy(), &tmp.path().join("index.md").to_string_lossy(), EditorScope::Site);
     assert!(r.is_err(), "a symlink out of the project must not resolve");
 }
 
@@ -311,9 +344,9 @@ fn a_picked_folder_is_its_page_relative_path_with_a_trailing_slash() {
     let root = tmp.path();
     fs::create_dir_all(root.join("journal/2025")).unwrap();
     fs::create_dir_all(root.join("notes")).unwrap();
-    let r = picked(root, "journal", "index.md").unwrap();
+    let r = picked(root, "journal", "index.md").unwrap().row;
     assert_eq!((r.insert.as_str(), r.label.as_str(), r.kind), ("journal/", "journal/", TargetKind::Folder));
-    assert_eq!(picked(root, "journal/2025", "notes/x.md").unwrap().insert, "../journal/2025/");
+    assert_eq!(picked(root, "journal/2025", "notes/x.md").unwrap().row.insert, "../journal/2025/");
 }
 
 #[test]

@@ -2,6 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { buildGalleryInsert, insertHeroAtCaret, mediaEmbeds, pickAndInsert } from '../cm/media-insert';
+import { pickedRef } from './mock-data';
 
 function makeView(doc = '', anchor = doc.length) {
   const container = document.createElement('div');
@@ -17,11 +18,10 @@ describe('picker-backed builders', () => {
     );
   });
 
-  test('mediaEmbeds writes the standard form from the engine destination', async () => {
-    const dest = async (t: string) => `../${t}`;
-    expect(await mediaEmbeds(['assets/a.jpg', 'assets/b 2.png'], async (t) => `../${t.replaceAll(' ', '%20')}`))
+  test('mediaEmbeds writes the engine\'s embed for each picked file', async () => {
+    const engine = async (t: string) => pickedRef('', `![](../${t.replaceAll(' ', '%20')})`);
+    expect(await mediaEmbeds(['assets/a.jpg', 'assets/b 2.png'], engine))
       .toEqual(['![](../assets/a.jpg)', '![](../assets/b%202.png)']);
-    expect(await mediaEmbeds(['assets/a.jpg'], dest)).toEqual(['![](../assets/a.jpg)']);
   });
 
   test('mediaEmbeds falls back to a wikilink when the backend gives no destination', async () => {
@@ -66,12 +66,16 @@ describe('picker-backed builders', () => {
 });
 
 describe('pickAndInsert', () => {
-  const destinationFor = async (t: string) => encodeURI(t.startsWith('posts/') ? t.slice(6) : `../${t}`);
+  // The engine's answer (asset_ref_for_path) for a page in `posts/`.
+  const refFor = async (t: string) => {
+    const insert = encodeURI(t.startsWith('posts/') ? t.slice(6) : `../${t}`);
+    return pickedRef(insert, `![](${insert})`);
+  };
 
   test('a picture is written in the standard form and the host is told after', async () => {
     const { view, cleanup } = makeView();
     const afterMediaInsert = vi.fn();
-    await pickAndInsert(view, 'media', { pickMedia: async () => ['posts/photo.jpg'], destinationFor, afterMediaInsert });
+    await pickAndInsert(view, 'media', { pickMedia: async () => ['posts/photo.jpg'], refFor, afterMediaInsert });
     expect(view.state.doc.toString()).toBe('![](photo.jpg)');
     expect(afterMediaInsert).toHaveBeenCalledTimes(1);
     cleanup();
@@ -79,7 +83,7 @@ describe('pickAndInsert', () => {
 
   test('a pick in another folder takes the destination the engine gives', async () => {
     const { view, cleanup } = makeView();
-    await pickAndInsert(view, 'media', { pickMedia: async () => ['assets/clips/intro.mp4'], destinationFor });
+    await pickAndInsert(view, 'media', { pickMedia: async () => ['assets/clips/intro.mp4'], refFor });
     expect(view.state.doc.toString()).toBe('![](../assets/clips/intro.mp4)');
     cleanup();
   });
@@ -95,14 +99,14 @@ describe('pickAndInsert', () => {
 
   test('a gallery takes every picked file, a parenthesised name escaped', async () => {
     const { view, cleanup } = makeView();
-    await pickAndInsert(view, 'gallery', { pickMedia: async () => ['posts/photo (1).jpg', 'assets/b.png'], destinationFor });
+    await pickAndInsert(view, 'gallery', { pickMedia: async () => ['posts/photo (1).jpg', 'assets/b.png'], refFor });
     expect(view.state.doc.toString()).toBe(':::gallery {per-line=3}\n![](photo%20(1).jpg)\n![](../assets/b.png)\n:::');
     cleanup();
   });
 
   test('a hero with one pick fills image= and selects Title', async () => {
     const { view, cleanup } = makeView();
-    await pickAndInsert(view, 'hero', { pickMedia: async () => ['assets/cover.jpg'], destinationFor });
+    await pickAndInsert(view, 'hero', { pickMedia: async () => ['assets/cover.jpg'], refFor });
     expect(view.state.doc.toString().startsWith(':::hero {image=cover.jpg}')).toBe(true);
     const sel = view.state.selection.main;
     expect(view.state.doc.sliceString(sel.from, sel.to)).toBe('Title');
@@ -111,7 +115,7 @@ describe('pickAndInsert', () => {
 
   test('a hero with several picks writes standard-form slides', async () => {
     const { view, cleanup } = makeView();
-    await pickAndInsert(view, 'hero', { pickMedia: async () => ['posts/a.jpg', 'assets/b.png'], destinationFor });
+    await pickAndInsert(view, 'hero', { pickMedia: async () => ['posts/a.jpg', 'assets/b.png'], refFor });
     expect(view.state.doc.toString().startsWith(':::hero\n![](a.jpg)\n![](../assets/b.png)\n# Title')).toBe(true);
     cleanup();
   });

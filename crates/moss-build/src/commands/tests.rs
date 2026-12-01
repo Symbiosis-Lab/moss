@@ -347,7 +347,7 @@ async fn the_editor_reads_answer_from_the_open_site() {
     // allow:raw_write test fixture picture
     std::fs::write(root.join("posts/door.png"), b"png").unwrap();
     let picked: Value = ok(read("asset_ref_for_path", json!({ "absPath": root.join("posts/door.png"), "fromPage": root.join("posts/c.md") })).await).await;
-    assert_eq!(picked["insert"], json!("door.png"), "{picked}");
+    assert_eq!(picked["row"]["insert"], json!("door.png"), "{picked}");
     let folders: Vec<String> = ok(read("list_section_folders", json!({})).await).await;
     assert_eq!(folders, ["drafts", "posts"]);
     let expected: Option<String> = ok(read("resolve_expected_url_for_file", json!({ "filePath": "a.md" })).await).await;

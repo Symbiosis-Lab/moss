@@ -299,6 +299,8 @@ import { runScopeHandlers } from '@codemirror/view';
 import { INSERT_KEY } from '../../utils/kbd-label';
 import { initInsertMenu } from '../cm-slash-menu';
 import { onMossSignal } from '../../utils/moss-events';
+import type { RefFor } from '../cm-drop';
+import { pickedRef } from './mock-data';
 
 vi.mock('../../utils/moss-events', () => ({ onMossSignal: vi.fn() }));
 vi.mock('@codemirror/autocomplete', async (orig) => ({
@@ -366,7 +368,7 @@ describe('menuRows', () => {
 });
 
 describe('one menu behind + and the insert shortcut', () => {
-  function mountMenu(doc: string, hooks?: { pickMedia: (k: string) => Promise<string[] | null>; destinationFor?: (t: string) => Promise<string | null>; afterMediaInsert?: () => void }) {
+  function mountMenu(doc: string, hooks?: { pickMedia: (k: string) => Promise<string[] | null>; refFor?: RefFor; afterMediaInsert?: () => void }) {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const view = new SlashEditorView({
@@ -453,7 +455,7 @@ describe('one menu behind + and the insert shortcut', () => {
   test('the Picture row opens the host picker and inserts what it returns', async () => {
     const pickMedia = vi.fn(async () => ['photo.jpg']);
     const afterMediaInsert = vi.fn();
-    const { view, cleanup } = mountMenu('', { pickMedia, afterMediaInsert, destinationFor: async (t) => t });
+    const { view, cleanup } = mountMenu('', { pickMedia, afterMediaInsert, refFor: async (t) => pickedRef(t, `![](${t})`) });
     openSlashMenu(view, 0);
     await Promise.resolve();
     const row = document.querySelector('.cm-slash-menu-item[data-name="media"]') as HTMLElement;

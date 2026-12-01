@@ -8,7 +8,7 @@
  * Read a member where it is used, never at module scope: a host fills the
  * record after this module has evaluated.
  */
-import type { EngineOut, EngineResult, EngineTransport, ProgressUpdate, SpamOutcome, Takeover, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
+import type { EngineOut, EngineResult, EngineTransport, ProgressUpdate, SpamOutcome, PickedRef, Takeover } from '@symbiosis-lab/moss-ui';
 import type { ToastSurface } from './shared/ui/toast/app-toast-render';
 
 /** What the empty folder's starter picker needs from the folder it opens in. */
@@ -246,7 +246,7 @@ export interface UiHost {
    * page at root-relative `fromPage`; `null` when the file is outside the
    * folder or of a kind moss cannot reference.
    */
-  assetRefForPath?: (absPath: string, fromPage: string) => Promise<WikilinkCompletion | null>;
+  assetRefForPath?: (absPath: string, fromPage: string) => Promise<PickedRef | null>;
   /** Where the term `name`, in a field that feeds a kind of terms, has its page. */
   resolveTerm?: (field: string, name: string) => Promise<EngineResult<TermResolution>>;
   /** Builds the folder, serves it when `autoServe`, and keeps watching it; resolves with the build's message. */

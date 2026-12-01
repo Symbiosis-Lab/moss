@@ -55,7 +55,7 @@ import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
 import { roomBelowLastLine } from './cm-scroll-sync';
-import { dropExtension, type DestinationFor } from './cm-drop';
+import { dropExtension, type RefFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
 import { tokenReach } from './cm/token-reach';
@@ -253,10 +253,10 @@ export interface CmEditorOptions {
    */
   pasteImage?: PasteOptions['saveImage'];
   /**
-   * A project file's standard-form destination from the open page, for the
-   * embeds a drop, paste or Media pick inserts (cm-drop.ts `DestinationFor`).
+   * A project file's path from the open page and its embed, for what a drop,
+   * paste or Media pick inserts (cm-drop.ts `RefFor`).
    */
-  destinationFor?: DestinationFor;
+  refFor?: RefFor;
   /**
    * Optional EditorFileEvents coordinator. When provided, it is threaded into
    * the reference resolver so all FileChanged/AssetReady subscriptions flow
@@ -444,7 +444,7 @@ export class CmEditor {
         return el;
       }));
       // Paste verbs: bare-URL-over-selection → link; clipboard image → save+insert.
-      extensions.push(pasteExtension({ saveImage: options.pasteImage, destinationFor: options.destinationFor }));
+      extensions.push(pasteExtension({ saveImage: options.pasteImage, refFor: options.refFor }));
 
       // Reference resolver (#3) — the ONE push adapter routing BOTH embeds and
       // links through the shared `classify_reference` kernel. It owns the single
@@ -495,7 +495,7 @@ export class CmEditor {
             const page = options.getFromFile?.();
             const root = options.getProjectRoot?.();
             if (!page || !root) return null;
-            return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.insert ?? null;
+            return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.row.insert ?? null;
           }),
           projectRoot: () => options.getProjectRoot?.() ?? null,
         }));
@@ -609,7 +609,7 @@ export class CmEditor {
       if (options.resolveEntries) {
         extensions.push(dropExtension({
           resolveEntries: options.resolveEntries,
-          destinationFor: options.destinationFor ?? (async () => null),
+          refFor: options.refFor ?? (async () => null),
         }));
       }
     }
@@ -621,7 +621,7 @@ export class CmEditor {
       extensions.push(insertBarExtension({
         onComment: options.comments !== false ? insertCommentAndEdit : undefined,
       }));
-      extensions.push(mediaHooksFacet.of({ ...options.insertBar, destinationFor: options.destinationFor }));
+      extensions.push(mediaHooksFacet.of({ ...options.insertBar, refFor: options.refFor }));
       extensions.push(ownFolderPage.of(() => options.getIsHome?.() ?? false));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
