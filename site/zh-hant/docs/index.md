@@ -23,7 +23,7 @@ translationKey: docs-start
 :::grid 4
 ### 1 開啟資料夾
 
-新增一個資料夾，在青苔裡[[How moss works|開啟它]]。在用 Obsidian 寫作？把這個資料夾建在你的庫裡。已經有網站？[[搬入既有網站|選擇 **URL**，貼上它的網址]]。
+新增一個資料夾，在青苔裡[[How moss works|開啟它]]。在用 Obsidian 寫作？把這個資料夾建在你的庫裡。已經有網站？[[搬入既有網站|選擇**網址**，貼上它的地址]]。
 
 +++
 
@@ -41,7 +41,7 @@ translationKey: docs-start
 
 ### 4 找到讀者
 
-開啟[[Subscribers|訂閱]]，網站就有了訂閱欄；再開啟一個[[Channels|頻道]]，每篇文章都會發到那個平台。
+開啟[[Subscribers|訂閱者]]，網站就有了訂閱欄；再開啟一個[[Channels|頻道]]，每篇文章都會發到那個平台。
 :::
 
 ## 發布

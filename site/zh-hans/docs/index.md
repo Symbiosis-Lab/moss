@@ -21,27 +21,27 @@ translationKey: docs-start
 [Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) 版是 .deb 安装包，适用于 Ubuntu 22.04 及更新版本。
 
 :::grid 4
-### 1 打开文件夹
+### 1 打开一个文件夹
 
-新建一个文件夹，在青苔里[[How moss works|打开它]]。在用 Obsidian 写作？把这个文件夹建在你的库里。已经有网站？[[搬入已有网站|选择 **URL**，粘贴它的地址]]。
+新建一个文件夹，[[How moss works|用青苔打开]]。在用 Obsidian？把这个文件夹建在你的库里。已经有网站？[[搬入已有网站|选择**网址**，粘贴它的地址]]。
 
 +++
 
-### 2 写
+### 2 写作
 
-[[编辑器|直接输入]]，或按 `/` 插入标题、图片和[[页面区块|其他区块]]。把[[Media and files|图片、视频、歌曲和 notebook]]拖进文件夹。
+[[编辑器|直接打字]]，或按 `/` 插入标题、图片和[[页面区块|其他区块]]。把[[Media and files|图片、视频、歌曲和笔记本]]放进文件夹。
 
 +++
 
 ### 3 发布
 
-[[Hosting|点击发布]]。验证邮箱，起一个名字：测试期间 name.mosspub.page 免费，以后还可以换成[[Address|你自己的域名]]。
+[[Hosting|按下发布]]。验证邮箱并取一个名字：测试期间 name.mosspub.page 免费，之后可以换成[[Address|你自己的域名]]。
 
 +++
 
-### 4 找到读者
+### 4 找到你的读者
 
-打开[[Subscribers|订阅]]，网站就有了订阅框；再打开一个[[Channels|渠道]]，每篇文章都会发到那个平台。
+打开[[Subscribers|订阅者]]，网站上就有订阅框；打开一个[[Channels|渠道]]，每篇文章都会发到那个平台。
 :::
 
 ## 发布
@@ -80,4 +80,4 @@ translationKey: docs-start
 
 其余页面目前只有英文版：[英文文档](/docs/)
 
-想找人代做？[symbiosis-lab.org →](https://symbiosis-lab.org)
+想请人来做？[symbiosis-lab.org →](https://symbiosis-lab.org)
