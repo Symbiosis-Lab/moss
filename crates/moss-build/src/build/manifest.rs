@@ -236,6 +236,10 @@ pub struct PendingManifest {
     /// generation carrying any of these is withheld — see
     /// `ship::ShipVerdict`.
     unverified: std::collections::BTreeMap<String, String>,
+    /// Output path → (the entry it was derived as, its derivation key). A key
+    /// describes the bytes it was bound to and goes with them: `seal` keeps it
+    /// only while the path is still registered as that entry.
+    derivations: HashMap<String, (String, String)>,
     /// Outputs the render declared and a background worker writes. One this
     /// build never wrote is unverified at seal: the previous build's entry
     /// would otherwise drop out of the generation, and publishing it would
@@ -392,6 +396,10 @@ impl PendingManifest {
         inner.render_id = Some(uuid::Uuid::new_v4().simple().to_string());
         let carried_source_to_output = std::mem::take(&mut inner.source_to_output);
         let carried_page_meta = std::mem::take(&mut inner.page_meta);
+        let derivations = std::mem::take(&mut inner.derivations)
+            .into_iter()
+            .filter_map(|(path, key)| inner.files.get(&path).map(|entry| (path, (entry.clone(), key))))
+            .collect();
         let carried_page_sources: HashMap<String, crate::build::types::SourceMetadata> = inner
             .sources
             .iter()
@@ -418,6 +426,7 @@ impl PendingManifest {
             carried_page_sources,
             page_sources: HashSet::new(),
             unverified: std::collections::BTreeMap::new(),
+            derivations,
             promised: std::collections::BTreeSet::new(),
             outcome: RenderOutcome::Complete,
             articles: None,
@@ -931,6 +940,14 @@ impl PendingManifest {
         self.inner.files.get(rel_path.as_str()).cloned()
     }
 
+    /// Bind `key` to the bytes `rel_path` is registered as now; nothing when
+    /// it is not registered.
+    pub(crate) fn bind_derivation(&mut self, rel_path: String, key: String) {
+        if let Some(entry) = self.inner.files.get(&rel_path) {
+            self.derivations.insert(rel_path, (entry.clone(), key));
+        }
+    }
+
     /// Ship `rel_path` from `oid` if `entry` is still what it is registered as:
     /// a later registration of other bytes wins.
     pub(crate) fn attach_blob(&mut self, rel_path: String, entry: &str, oid: String) {
@@ -1084,6 +1101,12 @@ impl PendingManifest {
         // sealed manifest either — `register_with_hash` unconditionally marks
         // the path `touched` in the same call that records one, so this can
         // only drop entries the output-bucket prune above also dropped.
+        inner.derivations = self
+            .derivations
+            .into_iter()
+            .filter(|(path, (entry, _))| inner.files.get(path) == Some(entry))
+            .map(|(path, (_, key))| (path, key))
+            .collect();
         let mut ship_sources = self.ship_sources;
         ship_sources.retain(|k, _| touched.contains(k));
         let generation_id = compute_manifest_generation_id(&inner.files);
@@ -1334,6 +1357,12 @@ impl SealedManifest {
     /// Paths of generated image variants (`.webp`, OG card PNGs, …).
     pub fn image_outputs(&self) -> &HashSet<String> {
         &self.inner.image_outputs
+    }
+
+    /// Output path → derivation key, for each rendition this manifest's bytes
+    /// were derived as.
+    pub fn derivations(&self) -> &HashMap<String, String> {
+        &self.inner.derivations
     }
 
     /// Paths of generated video outputs (`.mp4`, `.thumb.jpg`, …).

@@ -447,6 +447,13 @@ pub struct SiteHashes {
     /// name, a WebP base, a gated file): a missing entry is the source path.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub asset_outputs: HashMap<String, String>,
+    /// Output path → the derivation key of a rendition (a video encode and
+    /// its ladder, thumbnail and poster): what was encoded, from which source
+    /// bytes, with which recipe. A re-encode is not byte-identical, so the
+    /// publish keeps a rendition the host already serves under the same key
+    /// instead of uploading new bytes for unchanged work.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub derivations: HashMap<String, String>,
     /// When this manifest's hashing began, as Unix seconds — git's
     /// "racily clean" clock. A source file whose mtime lands within one
     /// timestamp-granularity epsilon of this instant could have been

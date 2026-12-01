@@ -243,6 +243,32 @@ pub(crate) fn poster_params() -> serde_json::Value {
     })
 }
 
+/// Bumped when moss changes what it asks of the encoder in a way no parameter
+/// below shows, so every rendition is encoded and published again once.
+const RENDITION_RECIPE: u32 = 1;
+
+/// The derivation key of every rendition made from `source_oid` under
+/// `config`: the progressive MP4, the HLS ladder, the thumbnail and the poster.
+/// The thumbnail takes no parameters, so only [`RENDITION_RECIPE`] covers it.
+/// It names the work, not its bytes: the encoder's build is deliberately left
+/// out, since a rendition from an older encoder with the same parameters is
+/// equivalent and keying on it would publish every video again after an
+/// encoder update.
+pub(crate) fn rendition_key(source_oid: &str, config: &crate::build::media::ffmpeg::VideoCompressionConfig) -> String {
+    use sha2::{Digest, Sha256};
+    let recipe = serde_json::json!({
+        "recipe": RENDITION_RECIPE,
+        "mp4": config.to_params(),
+        "hls": crate::build::media::hls::recipe_params(config),
+        "poster": poster_params(),
+    });
+    let mut hasher = Sha256::new();
+    hasher.update(source_oid.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(recipe.to_string().as_bytes());
+    format!("{:x}", hasher.finalize())
+}
+
 /// A hero's poster for one video: the cached still relinked into staging, or a
 /// fresh cut that is stored, linked and recorded. Independent of the MP4's own
 /// cache entry, so a video cached before posters existed gains one on its next
@@ -809,6 +835,9 @@ enum ItemStep {
         delivered: Vec<Delivery>,
         advisories: Vec<Advisory>,
         encoded: bool,
+        /// The rendition key of what `delivered` was encoded as; `None` for a
+        /// shipped original, which is the source's own bytes.
+        derived: Option<String>,
     },
     /// A newer dispatch owns this vault now. Release the remaining budget and
     /// leave `videos_converted` alone: the receipt counter belongs to the fresh
@@ -888,18 +917,18 @@ impl ItemStep {
                 }
             },
         };
-        Self::Handled { delivered, advisories, encoded: false }
+        Self::Handled { delivered, advisories, encoded: false, derived: None }
     }
 
     /// Still in the cloud: nothing shipped and the promise left Pending, because
     /// the rebuild that the file's arrival triggers runs this item again.
     fn awaiting_cloud() -> Self {
-        Self::Handled { delivered: Vec::new(), advisories: Vec::new(), encoded: false }
+        Self::Handled { delivered: Vec::new(), advisories: Vec::new(), encoded: false, derived: None }
     }
 
     /// Nothing shipped, but the user should hear why.
     fn advise(advisory: Advisory) -> Self {
-        Self::Handled { delivered: Vec::new(), advisories: vec![advisory], encoded: false }
+        Self::Handled { delivered: Vec::new(), advisories: vec![advisory], encoded: false, derived: None }
     }
 }
 
@@ -969,12 +998,14 @@ fn finish_run(
     ctx: &BackgroundContext,
     tx: &Option<mpsc::Sender<EmitMessage>>,
     produced_video_paths: &[(String, Option<String>)],
+    derived_paths: Vec<(String, String)>,
     objects: &crate::build::cache::ObjectStore,
     advisories: Vec<Advisory>,
     converted_count: u32,
 ) {
     let total = ctx.video_items.len() as u32;
     emit_video_outputs_via_channel(Path::new(&ctx.source_path), tx, produced_video_paths, &ctx.staging_dir, objects, services.assets.as_deref());
+    super::output_emit::send_derivations(tx, derived_paths);
 
     // CLI stderr summary (headless only)
     if services.reporter.is_terminal() {
@@ -1098,6 +1129,7 @@ pub(crate) fn run_video_conversion(
     // it when known — the census `video_outputs` is built from. Written only
     // by `record_deliveries`.
     let mut produced_video_paths: Vec<(String, Option<String>)> = Vec::new();
+    let mut derived_paths: Vec<(String, String)> = Vec::new();
 
     // Bridged from `FolderSession::cancel` to an AtomicBool, the signature the
     // ffmpeg progress callback takes. Headless (no session): false forever.
@@ -1493,12 +1525,14 @@ pub(crate) fn run_video_conversion(
                     .into_iter()
                     .collect(),
                 encoded: outcome.mp4_from == Mp4From::Encoded && !was_shared,
+                derived: Some(rendition_key(&source_oid, &compression_config)),
             }
         };
 
         match step {
             ItemStep::Deferred => {}
-            ItemStep::Handled { delivered, advisories: item_advisories, encoded } => {
+            ItemStep::Handled { delivered, advisories: item_advisories, encoded, derived } => {
+                derived_paths.extend(derived.iter().flat_map(|key| delivered.iter().map(move |d| (d.url.clone(), key.clone()))));
                 finished += 1;
                 let delivered_any = !delivered.is_empty();
                 end.delivered += usize::from(delivered_any);
@@ -1554,6 +1588,7 @@ pub(crate) fn run_video_conversion(
         ctx,
         &tx,
         &produced_video_paths,
+        derived_paths,
         &objects,
         advisories,
         converted_count,
@@ -1789,6 +1824,14 @@ impl VideoStore {
         StagedVideo::Present { healed }
     }
 
+    /// The rendition key of `item`'s outputs, when the hash index already
+    /// knows its source: this runs on the render thread and never hashes.
+    fn rendition_key(&self, source_root: &str, item: &str) -> Option<String> {
+        let source_file = Path::new(source_root).join(item);
+        crate::build::lifecycle::cas_heal::indexed_hash(&self.index, &source_file, item)
+            .map(|oid| rendition_key(&oid, &self.compression_config))
+    }
+
     /// Relink an existing HLS ladder into staging when its gate file
     /// (`<stem>.hls/master.m3u8`, the same file `hls::register_existing_ladders`
     /// reads to decide a ladder is real) is missing — `rematerialize`'s
@@ -1923,6 +1966,7 @@ pub(crate) fn dispatch_video_conversions(
             // `convert_single_video` at all this round. Every push pairs its
             // path with `None`; ship-by-OID's fingerprint fallback covers it.
             let mut skip_paths: Vec<(String, Option<String>)> = Vec::new();
+            let mut skip_derived: Vec<(String, String)> = Vec::new();
             // Outputs of a video that IS being re-dispatched below, but whose
             // previous mp4/thumbnail are still sitting at that same path (the
             // encode hasn't reached its atomic `link_to` swap yet). Registered
@@ -2026,9 +2070,13 @@ pub(crate) fn dispatch_video_conversions(
                     // already narrowed the HLS half to what's actually staged,
                     // so every key here is real — nothing left for a downstream
                     // existence check to have to silently drop.
-                    skip_paths.extend(
-                        present_video_output_keys(&mapped, &background_ctx.staging_dir).into_iter().map(|key| (key, None)),
-                    );
+                    let present = present_video_output_keys(&mapped, &background_ctx.staging_dir);
+                    // Only here, not for a carry-forward below: these outputs
+                    // were made from the source as it is now.
+                    if let Some(key) = store.rendition_key(&background_ctx.source_path, item) {
+                        skip_derived.extend(present.iter().map(|path| (path.clone(), key.clone())));
+                    }
+                    skip_paths.extend(present.into_iter().map(|key| (key, None)));
                     // This video will not re-enter `run_video_conversion` this
                     // round, so it cannot re-raise its own advisory there —
                     // carry forward whatever the fingerprint cache still has
@@ -2075,6 +2123,7 @@ pub(crate) fn dispatch_video_conversions(
             for paths in [&skip_paths, &carry_forward_paths] {
                 emit_video_outputs_via_channel(root, &tx, paths, &background_ctx.staging_dir, &store.objects, svc.assets.as_deref());
             }
+            super::output_emit::send_derivations(&tx, skip_derived);
             svc.cancellation.forget_landed(
                 skip_paths.iter().map(|(p, _)| p).chain(carry_forward_paths.iter().map(|(p, _)| p)),
             );
@@ -2997,6 +3046,12 @@ pub(crate) mod tests {
             assert_eq!(std::fs::read(staging.join(&key)).unwrap(), bytes, "{key} relinked from the store");
             assert!(sealed.files().contains_key(&key), "{key} registered this build: {:?}", sealed.files());
         }
+        let oid = crate::build::cache::ObjectStore::hash_file(&vault.join(&cached)).unwrap();
+        assert_eq!(
+            sealed.derivations().get(&asset_paths::to_mp4(&cached)),
+            Some(&rendition_key(&oid, &config)),
+            "a relinked rendition keeps the key a cold build elsewhere would give it"
+        );
 
         let (_, spawner) =
             dispatch_with_controlled_spawner(&mut svc, &vault, &staging, &moss_dir, vec![uncached]).await;

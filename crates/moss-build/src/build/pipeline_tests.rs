@@ -2004,6 +2004,45 @@ fn drain_registered_paths(
     paths
 }
 
+/// A cached encode is what a cold build on another machine finds again: every
+/// file it delivers carries the rendition key of its source and recipe, which
+/// the publish compares instead of the bytes.
+#[cfg(unix)] // the fake ffprobe is a /bin/sh script
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cache_hit_delivers_each_rendition_with_its_key() {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, ctx) = vault_with_videos(&["videos/clip.mov"], "#!/bin/sh\nexit 1\n");
+    // A cached MP4 counts as a hit once a probe reads a duration from it.
+    let ffprobe = temp.path().join("ffprobe");
+    std::fs::write(&ffprobe, "#!/bin/sh\necho 10\n").unwrap();
+    std::fs::set_permissions(&ffprobe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let vault = std::path::PathBuf::from(&ctx.source_path);
+    crate::build::media::video::tests::seed_cached_video(&vault, &ctx.moss_dir, "videos/clip.mov", b"cached mp4", b"cached thumb");
+    let oid = crate::build::cache::ObjectStore::hash_file(&vault.join("videos/clip.mov")).unwrap();
+    let key = crate::build::media::video::rendition_key(&oid, &crate::build::media::ffmpeg::VideoCompressionConfig::default());
+    let ctx = std::sync::Arc::new(ctx);
+    let services = std::sync::Arc::new(services_with_session());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+
+    run_worker(&services, &ctx, 0, Some(tx)).await;
+
+    let (mut registered, mut derived) = (Vec::new(), std::collections::HashMap::new());
+    while let Ok(msg) = rx.try_recv() {
+        match msg {
+            crate::build::coordinator::EmitMessage::File { rel_path, .. } => registered.push(rel_path),
+            crate::build::coordinator::EmitMessage::Derived { rel_path, key } => {
+                assert!(registered.contains(&rel_path), "{rel_path}'s key arrives after its bytes");
+                derived.insert(rel_path, key);
+            }
+            _ => {}
+        }
+    }
+    assert!(registered.contains(&"videos/clip.mp4".to_string()), "premise: the cached mp4 was delivered: {registered:?}");
+    for path in &registered {
+        assert_eq!(derived.get(path), Some(&key), "{path} carries the rendition key");
+    }
+}
+
 /// A video the encoder could not convert still ships its original bytes — and
 /// ships them AT THE URL THE PAGE ASKS FOR.
 ///
@@ -6627,6 +6666,7 @@ fn publish_to(dir: &Path, sealed: &crate::build::manifest::SealedManifest, targe
     tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(
         dir,
         sealed,
+        &std::collections::HashMap::new(),
         target,
         &crate::deploy::one_shot::HeadlessDeployPorts,
         &history,
@@ -6826,6 +6866,7 @@ fn a_page_builds_under_the_uid_its_publish_recorded() {
         triples: Some(vec![live]),
         asset_source_to_output: None,
         page_stubs: Default::default(),
+        derivations: Default::default(),
     };
     crate::build::manifest::published_record::save(&paths, &record).unwrap();
     build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
@@ -7024,7 +7065,7 @@ fn a_published_page_holds_its_uid_and_the_next_build_has_nothing_to_publish() {
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, "moss:site-1", &ports, &history));
+    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, &std::collections::HashMap::new(), "moss:site-1", &ports, &history));
     for page in ["index.md", "note.md"] {
         let text = fs::read_to_string(dir.join(page)).unwrap();
         assert_eq!(text.lines().filter(|line| line.starts_with("uid:")).count(), 1, "{page}: {text}");
@@ -7053,7 +7094,7 @@ fn the_build_after_a_publish_renders_the_published_generation() {
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let publish = |sealed: &crate::build::manifest::SealedManifest| {
         let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, "moss:site-1", &ports, &history));
+        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &std::collections::HashMap::new(), "moss:site-1", &ports, &history));
         crate::vault::deployment_state::record_publish(folder_path, crate::vault::deployment_state::PublishOutcome {
             url: "https://site-1.example.org".to_string(),
             deployed_at: chrono::Utc::now().to_rfc3339(),

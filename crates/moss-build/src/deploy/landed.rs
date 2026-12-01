@@ -66,6 +66,7 @@ use crate::moss_paths::MossPaths;
 pub async fn record_landed(
     folder: &Path,
     sealed: &SealedManifest,
+    kept: &HashMap<String, String>,
     target: &str,
     ports: &dyn crate::build::ports::deploy::DeployPorts,
     history: &HistoryStore,
@@ -92,7 +93,7 @@ pub async fn record_landed(
     // page as edited, and syndication updates its copies.
     let stamps = stamp_published_uids(folder, sealed).await;
 
-    let summary = record_what_is_live(&mp, sealed, target, history, live.as_ref(), published, &stamps.hashes).await;
+    let summary = record_what_is_live(&mp, sealed, target, history, live.as_ref(), published, &stamps.hashes, kept).await;
 
     if let Some(before) = copies_before {
         before.apply(folder, copies, live.as_ref(), &stamps.failed);
@@ -129,7 +130,7 @@ pub async fn record_publish_landed(
     // its URL on every publish would orphan the record it just wrote.
     if let Some(target) = crate::config::deployment::slot_for(&deployment.method, None) {
         let history = crate::deploy::history::HistoryStore::in_vault(folder);
-        record_landed(folder, sealed, &target, ports, &history).await;
+        record_landed(folder, sealed, &HashMap::new(), &target, ports, &history).await;
     }
 }
 
@@ -159,6 +160,10 @@ pub async fn record_publish_landed(
 /// `stamped` is source path → the hash of the bytes the uid stamp left, for a
 /// page whose bytes were the sealed ones: the record takes that hash, so the
 /// next build sees the page unchanged and plans no resend for the stamp.
+///
+/// `kept` is output path → the entry the host kept serving in place of the
+/// sealed one (`change_set::keep_published_renditions`).
+#[allow(clippy::too_many_arguments)]
 async fn record_what_is_live(
     mp: &MossPaths,
     sealed: &SealedManifest,
@@ -167,6 +172,7 @@ async fn record_what_is_live(
     live: Option<&ArticleMap>,
     published: live_baseline::LiveBaseline,
     stamped: &HashMap<String, String>,
+    kept: &HashMap<String, String>,
 ) -> PageChangeSummary {
     let now = chrono::Utc::now().to_rfc3339();
 
@@ -213,6 +219,7 @@ async fn record_what_is_live(
     };
 
     let mut record = PublishedSnapshot::from_sealed(sealed, target, now.clone());
+    record.files.extend(kept.iter().map(|(path, entry)| (path.clone(), entry.clone())));
     for (path, hash) in stamped {
         if let Some(recorded) = record.sources.get_mut(path) {
             recorded.clone_from(hash);

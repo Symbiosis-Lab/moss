@@ -641,6 +641,7 @@ fn a_record_with_triples_resolves_the_collision_without_the_heuristic() {
             }]),
             asset_source_to_output: None,
             page_stubs: Default::default(),
+            derivations: Default::default(),
         },
     )
     .unwrap();
@@ -685,6 +686,7 @@ fn a_half_updated_record_defers_instead_of_reaching_the_heuristic() {
             triples: None,
             asset_source_to_output: None,
             page_stubs: Default::default(),
+            derivations: Default::default(),
         },
     )
     .unwrap();

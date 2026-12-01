@@ -205,10 +205,10 @@ fn a_published_file_set_names_the_files_it_no_longer_produces() {
         &[("g.md", "gone/index.html", "h-g", b"G"), ("s.md", "stays/index.html", "h-s", b"S")],
         &[("style.aaaa.css", b"old")],
     );
-    let previous = previous.files().clone();
+    let previous = PublishedSnapshot { files: previous.files().into_owned(), ..Default::default() };
     let current = sealed(&[("s.md", "stays/index.html", "h-s", b"S")], &[("style.bbbb.css", b"new")]);
 
-    assert_eq!(removed_files(&previous, current.site_hashes_view()), vec!["gone/index.html", "style.aaaa.css"]);
+    assert_eq!(removed_files(&previous.files, current.site_hashes_view()), vec!["gone/index.html", "style.aaaa.css"]);
     assert_eq!(upload_count(&previous, current.site_hashes_view()), 1);
 }
 
@@ -849,4 +849,107 @@ fn becoming_members_only_is_not_a_removal_and_becoming_public_is_opened() {
     );
     assert_eq!(pending_removals(&removed_addresses(&snapshot(&gated), open.site_hashes_view(), |_| true), None).len(), 2);
     assert_eq!(removed_of(&snapshot(&gated), &gated), []);
+}
+
+fn rendition_files(entries: &[(&str, &str)]) -> HashMap<String, String> {
+    entries.iter().map(|(p, e)| (p.to_string(), e.to_string())).collect()
+}
+
+fn published_rendition(path: &str, entry: &str, key: &str) -> PublishedSnapshot {
+    PublishedSnapshot {
+        files: rendition_files(&[(path, entry)]),
+        derivations: rendition_files(&[(path, key)]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_re_encode_under_the_published_key_keeps_the_served_entry() {
+    let published = published_rendition("v.mp4", "100644:old", "k1");
+    let mut files = rendition_files(&[("v.mp4", "100644:new"), ("index.html", "100644:page")]);
+    let kept = keep_published_renditions(&mut files, &rendition_files(&[("v.mp4", "k1")]), Some(&published));
+    assert_eq!(files["v.mp4"], "100644:old");
+    assert_eq!(files["index.html"], "100644:page");
+    assert_eq!(kept, rendition_files(&[("v.mp4", "100644:new")]));
+}
+
+#[test]
+fn a_changed_key_or_no_record_sends_the_new_rendition() {
+    let published = published_rendition("v.mp4", "100644:old", "k1");
+    for (derivations, record) in [(rendition_files(&[("v.mp4", "k2")]), Some(&published)), (rendition_files(&[("v.mp4", "k1")]), None)] {
+        let mut files = rendition_files(&[("v.mp4", "100644:new")]);
+        assert!(keep_published_renditions(&mut files, &derivations, record).is_empty());
+        assert_eq!(files["v.mp4"], "100644:new");
+    }
+}
+
+#[test]
+fn a_rendition_the_host_lacks_one_file_of_is_sent_whole() {
+    let ladder = [("v.mp4", "k1"), ("v.hls/master.m3u8", "k1"), ("v.hls/720/seg0.ts", "k1"), ("w.mp4", "k2")];
+    let derivations = rendition_files(&ladder);
+    let mut files: HashMap<String, String> = ladder.iter().map(|(p, _)| (p.to_string(), format!("100644:old-{p}"))).collect();
+    let mut kept: HashMap<String, String> = ladder.iter().map(|(p, _)| (p.to_string(), format!("100644:new-{p}"))).collect();
+
+    assert!(restore_needed(&mut files, &mut kept, &derivations, ["v.hls/720/seg0.ts", "index.html"]));
+    for (path, _) in &ladder[..3] {
+        assert_eq!(files[*path], format!("100644:new-{path}"), "{path} goes with the rest of its rendition");
+    }
+    assert_eq!(files["w.mp4"], "100644:old-w.mp4");
+    assert_eq!(kept, rendition_files(&[("w.mp4", "100644:new-w.mp4")]));
+    assert!(!restore_needed(&mut files, &mut kept, &derivations, ["index.html"]));
+}
+
+/// The dry run counts what the publish sends: a rendition encoded again under
+/// the key the last publish served is not an upload.
+#[test]
+fn the_upload_count_leaves_out_a_kept_rendition() {
+    use crate::build::coordinator::{apply, EmitMessage};
+    use crate::build::manifest::HashBucket;
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    apply(&mut pending, EmitMessage::File { rel_path: "v.mp4".into(), hash: "bbbb".into(), bucket: HashBucket::VideoOutputs, oid: None });
+    apply(&mut pending, EmitMessage::Derived { rel_path: "v.mp4".into(), key: "k1".into() });
+    let current = pending.seal();
+
+    assert_eq!(upload_count(&published_rendition("v.mp4", "100644:aaaa", "k1"), current.site_hashes_view()), 0);
+    assert_eq!(upload_count(&published_rendition("v.mp4", "100644:aaaa", "k0"), current.site_hashes_view()), 1);
+}
+
+#[test]
+fn a_derivation_key_follows_the_bytes_it_was_bound_to() {
+    use crate::build::coordinator::{apply, EmitMessage};
+    use crate::build::manifest::HashBucket;
+    let file = |hash: &str| EmitMessage::File { rel_path: "v.mp4".into(), hash: hash.into(), bucket: HashBucket::VideoOutputs, oid: None };
+    let derived = |path: &str| EmitMessage::Derived { rel_path: path.into(), key: "k1".into() };
+
+    let mut first = PendingManifest::new(SiteHashes::default());
+    apply(&mut first, derived("v.mp4"));
+    apply(&mut first, file("aaaa"));
+    assert!(first.seal().derivations().is_empty(), "a key sent before its bytes binds to nothing");
+
+    let mut first = PendingManifest::new(SiteHashes::default());
+    apply(&mut first, file("aaaa"));
+    apply(&mut first, derived("v.mp4"));
+    let first = first.seal();
+    assert_eq!(first.derivations(), &rendition_files(&[("v.mp4", "k1")]));
+
+    // The next build registers the same bytes without a key: the key stays.
+    let mut same = PendingManifest::new(first.site_hashes_view().clone());
+    apply(&mut same, file("aaaa"));
+    let same = same.seal();
+    assert_eq!(same.derivations(), &rendition_files(&[("v.mp4", "k1")]));
+
+    // Other bytes at the path, with no key of their own: the key goes.
+    let mut other = PendingManifest::new(same.site_hashes_view().clone());
+    apply(&mut other, file("bbbb"));
+    assert!(other.seal().derivations().is_empty());
+}
+
+#[test]
+fn the_publish_record_keeps_the_sealed_derivations() {
+    use crate::build::coordinator::{apply, EmitMessage};
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    apply(&mut pending, EmitMessage::File { rel_path: "v.mp4".into(), hash: "aaaa".into(), bucket: crate::build::manifest::HashBucket::VideoOutputs, oid: None });
+    apply(&mut pending, EmitMessage::Derived { rel_path: "v.mp4".into(), key: "k1".into() });
+    let record = PublishedSnapshot::from_sealed(&pending.seal(), "moss:test", "2026-01-01T00:00:00Z".into());
+    assert_eq!(record.derivations, rendition_files(&[("v.mp4", "k1")]));
 }

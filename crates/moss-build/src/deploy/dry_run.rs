@@ -463,7 +463,7 @@ pub async fn run_dry_run(
         match published_record::load_for(&mp, target.as_deref()) {
             Some(record) => {
                 Transfer::SinceLastPublish {
-                    upload: change_set::upload_count(&record.files, sealed.site_hashes_view()) as u32,
+                    upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
                     removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
                 }
             }
