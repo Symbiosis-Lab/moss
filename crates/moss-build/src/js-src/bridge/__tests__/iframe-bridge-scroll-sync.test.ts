@@ -15,7 +15,8 @@
 import { describe, it, test, expect, beforeEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { getSourceLine, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "../scroll-interpolate";
+import { interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "../scroll-interpolate";
+import { getSourceLine } from "../source-target";
 
 const BUNDLE_PATH = resolve(
   __dirname,

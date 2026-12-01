@@ -17,7 +17,7 @@ import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
 import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
-import { FOCUS_FRACTION, getSourceLine, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
+import { FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
 import { installBlueprintFallback } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
@@ -28,7 +28,7 @@ import { installContextMenu } from "./context-menu";
 import { installPoint } from "./point";
 import { installReach, type ReachRequest } from "./reach";
 import { installPlainTabReload } from "./plain-tab-reload";
-import { installSelectionSync, resolveSourceTarget } from "./source-target";
+import { getSourceLine, installSelectionSync, resolveSourceTarget } from "./source-target";
 import { installCaptureResponder } from "./capture/responder";
 
 (function () {

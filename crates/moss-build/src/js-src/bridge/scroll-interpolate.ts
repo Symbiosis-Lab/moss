@@ -4,6 +4,8 @@
 // itself is an injected IIFE that can't be imported in jsdom). See
 // __tests__/iframe-bridge-scroll-sync.test.ts.
 
+import { getSourceLine } from './source-target';
+
 /**
  * Absolute document scrollTop to place a source line that falls BETWEEN two
  * annotated elements — `best` (the nearest annotated line ≤ target) and `next`
@@ -83,16 +85,6 @@ export const FOCUS_FRACTION = 0.5;
 const TOP_THRESHOLD = 4;
 /** Symmetric slack for the bottom edge. */
 const BOTTOM_THRESHOLD = 4;
-
-/** The source line an annotated element was rendered from (a range reports its
- *  first line), or 0 for an element that carries no annotation. */
-export function getSourceLine(el: Element): number {
-  const lineAttr = el.getAttribute('data-source-line');
-  if (lineAttr) return parseInt(lineAttr, 10);
-  const rangeAttr = el.getAttribute('data-source-range');
-  if (rangeAttr) return parseInt(rangeAttr.split('-')[0], 10);
-  return 0;
-}
 
 /** Where the preview is: the source line at its focus line, plus the two edge
  *  signals the editor honours before the line. */
