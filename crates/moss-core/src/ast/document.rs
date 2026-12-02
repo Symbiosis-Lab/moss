@@ -33,6 +33,19 @@ pub struct BlockMeta {
     /// attribute and the range attribute names a shortcode's wrapper.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_end_line: Option<usize>,
+    /// Index into [`Document::source_files`] of the file the block was
+    /// written in; 0 is the page itself. With `source_line` the block's place
+    /// when it is transcluded from another note.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub source_file: u32,
+    /// For a block written in another file: the page's line of the embed
+    /// that brought it in.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub source_host: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A parsed markdown document body.
@@ -55,6 +68,10 @@ pub struct Document {
     /// [`crate::ast::ParseConfig::emit_source_lines`]).
     #[serde(default)]
     pub block_meta: Vec<BlockMeta>,
+    /// Paths of the other files the blocks were written in, by
+    /// [`BlockMeta::source_file`]; index 0 stands for the page itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_files: Vec<String>,
     /// True if this document is a slot file (e.g. `footer.md`) — its
     /// content fills a layout slot rather than being rendered as an
     /// article. The renderer suppresses auto-injected article chrome
@@ -116,6 +133,7 @@ impl Document {
         Self {
             blocks,
             block_meta,
+            source_files: Vec::new(),
             slot_only: false,
             warnings: Vec::new(),
             advisories: Vec::new(),
@@ -134,6 +152,7 @@ impl Document {
         Self {
             blocks,
             block_meta,
+            source_files: Vec::new(),
             slot_only: false,
             warnings: Vec::new(),
             advisories: Vec::new(),

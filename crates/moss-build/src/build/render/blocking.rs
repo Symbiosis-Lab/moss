@@ -811,7 +811,7 @@ pub fn generate_blocking_content_for_build(
                         table: d.table(),
                         reader: &read_derived,
                     });
-                    let mut resolve_result = moss_core::resolve::resolve_content_with_derivations(
+                    let mut resolve_result = moss_core::resolve::resolve_content_mapped(
                         &file_info.path,
                         &content,
                         &content_graph,
@@ -827,6 +827,7 @@ pub fn generate_blocking_content_for_build(
                         &resolve_marker_handlers,
                         asset_snapshot,
                         derivations.as_ref(),
+                        emit_source_lines,
                     );
                     md_resolve_ns.fetch_add(t_resolve.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     if shows_unready.get() {
@@ -875,6 +876,7 @@ pub fn generate_blocking_content_for_build(
                         folder_lang,
                         derived_facts: &resolve_result.derived_facts,
                         authored_source: Some(&content),
+                        line_map: resolve_result.line_map.as_ref(),
                     };
 
                     let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;

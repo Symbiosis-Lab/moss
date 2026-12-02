@@ -1,0 +1,206 @@
+//! Click-to-source names the file the content was written in. Every content line
+//! of a site holding each embed form carries a marker naming its file and the
+//! line the editor shows it on; each rendered marker must sit under the
+//! `data-source-*` attributes that name that same place.
+
+use crate::site::Site;
+use scraper::{ElementRef, Html};
+
+const FILES: [&str; 11] = [
+    "index.md", "part-md.md", "part-short.md", "part-html.md", "part-nested.md", "essay.md", "notes/first.md",
+    "footer.md", "part-plain.md", "books.csv", "nb.ipynb",
+];
+
+/// Typed embeds name their file on the outer element, not each row's line.
+const FILE_ONLY: [&str; 3] = ["part-html.md", "books.csv", "nb.ipynb"];
+
+fn id(file: &str) -> usize {
+    FILES.iter().position(|f| *f == file).unwrap()
+}
+
+/// `template` with each `@` replaced by the marker of its line. `lines_before` is
+/// what the editor does not show above the template.
+fn marked(file: &str, template: &str, lines_before: usize) -> String {
+    template
+        .lines()
+        .enumerate()
+        .map(|(i, l)| l.replace('@', &format!("QQ{}x{}QQ", id(file), i + 1 + lines_before)))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+/// A file with a YAML frontmatter block of `fm`: the editor shows the body only.
+fn with_yaml(file: &str, fm: &str, template: &str) -> String {
+    format!("---\n{fm}\n---\n{}", marked(file, template, 0))
+}
+
+const HOST: &str = "\
+:::hero
+# Hero title @
+Hero tagline @
+:::
+
+Host intro @
+
+![[part-md]]
+
+## Host heading A @
+
+![[part-html]]
+
+Host para after html @
+
+![[part-nested]]
+
+## Host heading B @
+
+![[essay]]
+
+Host para after essay @
+
+![[essay#Method]]
+
+Host para after section @
+
+![[essay#^blk]]
+
+## Host heading C @
+
+![[part-plain]]
+
+Host para after plain @
+
+![[notes/]]
+
+![[books.csv]]
+
+Host para after csv @
+
+![[nb.ipynb]]
+
+> [!note] Callout title @
+> Callout body
+>
+> ![[part-md]]
+
+- list item @
+- ![[part-short]]
+
+Padded before @
+![[part-short]]
+Padded after @
+
+## Host heading D @
+
+Host last para @
+";
+
+fn site() -> Site {
+    let csv = format!(
+        "name,note\n{}",
+        (0..3).map(|i| format!("row{i},QQ{}x{}QQ\n", id("books.csv"), i + 2)).collect::<String>()
+    );
+    let nb = format!(
+        r#"{{"cells":[{{"cell_type":"markdown","metadata":{{}},"source":["Notebook cell QQ{}x1QQ"]}}],"metadata":{{}},"nbformat":4,"nbformat_minor":5}}"#,
+        id("nb.ipynb")
+    );
+    let files: Vec<(&str, String)> = vec![
+        ("index.md", with_yaml("index.md", "title: Home", HOST)),
+        ("part-md.md", with_yaml("part-md.md", "partial: true", "Partial para one @\ncontinued line @\n\n## Partial heading @\n\n- partial item one @\n- partial item two @\n\nPartial para last @\n")),
+        ("part-short.md", with_yaml("part-short.md", "partial: true", "Short partial @\n")),
+        ("part-html.md", with_yaml("part-html.md", "partial: true", "<figure class=\"rawfig\"><svg viewBox=\"0 0 10 10\"><a href=\"/\"><text>Raw html @</text></a></svg><figcaption>Raw caption @</figcaption></figure>\n")),
+        ("part-nested.md", with_yaml("part-nested.md", "partial: true", "Nested outer para @\n\n![[part-short]]\n\nNested outer after @\n")),
+        // The simplified dialect is not stripped from the editor's buffer: its lines count.
+        ("part-plain.md", format!("partial: true\n\n{}", marked("part-plain.md", "Plain partial @\n", 2))),
+        ("essay.md", with_yaml("essay.md", "title: Essay", "Essay intro @\n\n## Method\n\nMethod para @ ^blk\n\nMore method @\n\n## Results\n\nResults para @\n")),
+        ("notes/index.md", "---\ntitle: Notes\n---\nNotes folder note\n".to_string()),
+        ("notes/first.md", with_yaml("notes/first.md", "title: First note\ndescription: First desc", "First note body @\n")),
+        ("footer.md", marked("footer.md", "Footer text @\n", 0)),
+        ("books.csv", csv),
+        ("nb.ipynb", nb),
+    ];
+    let refs: Vec<(&str, &str)> = files.iter().map(|(p, b)| (*p, b.as_str())).collect();
+    Site::new(&refs)
+}
+
+/// The file an element was written in: its nearest `data-source-file`, else the page's.
+fn file_of(el: ElementRef) -> String {
+    std::iter::once(el)
+        .chain(el.ancestors().filter_map(ElementRef::wrap))
+        .find_map(|e| e.value().attr("data-source-file").map(str::to_string))
+        .unwrap_or_else(|| "index.md".to_string())
+}
+
+/// The first and last line an element names, in its own file.
+fn lines_of(el: ElementRef) -> Option<(u32, u32)> {
+    let attr = |n: &str| el.value().attr(n);
+    if let Some(r) = attr("data-source-range") {
+        let (a, b) = r.split_once('-')?;
+        return Some((a.parse().ok()?, b.parse().ok()?));
+    }
+    let a: u32 = attr("data-source-line")?.parse().ok()?;
+    Some((a, attr("data-source-end").and_then(|e| e.parse().ok()).unwrap_or(a)))
+}
+
+/// One verdict per marker found in the page: where it was written, and what the page says.
+fn audit(html: &str) -> Vec<(String, u32, Result<(), String>)> {
+    let doc = Html::parse_document(html);
+    let mut rows = Vec::new();
+    for node in doc.tree.nodes() {
+        let Some(text) = node.value().as_text() else { continue };
+        let Some(parent) = node.parent().and_then(ElementRef::wrap) else { continue };
+        if !parent.ancestors().filter_map(ElementRef::wrap).any(|e| e.value().name() == "body") {
+            continue;
+        }
+        let mut rest: &str = text;
+        while let Some(at) = rest.find("QQ") {
+            let tail = &rest[at + 2..];
+            let Some((spec, after)) = tail.split_once("QQ") else { break };
+            rest = after;
+            let Some((f, l)) = spec.split_once('x') else { continue };
+            let (Ok(f), Ok(line)) = (f.parse::<usize>(), l.parse::<u32>()) else { continue };
+            let want = FILES[f];
+            let got = file_of(parent);
+            let verdict = if got != want {
+                Err(format!("file {got}"))
+            } else if FILE_ONLY.contains(&want) {
+                Ok(())
+            } else {
+                let near = std::iter::once(parent).chain(parent.ancestors().filter_map(ElementRef::wrap)).find(|e| lines_of(*e).is_some());
+                match near.map(|e| (e, lines_of(e).unwrap())) {
+                    Some((e, (a, b))) if file_of(e) == want && (a..=b).contains(&line) => Ok(()),
+                    Some((e, (a, b))) => Err(format!("{}:{a}-{b}", file_of(e))),
+                    None => Err("no line".to_string()),
+                }
+            };
+            rows.push((want.to_string(), line, verdict));
+        }
+    }
+    rows
+}
+
+#[test]
+fn every_marker_resolves_to_the_file_and_line_it_was_written_at() {
+    let site = site();
+    let rows = audit(&site.html("index.html"));
+    let bad: Vec<String> = rows
+        .iter()
+        .filter_map(|(f, l, v)| v.as_ref().err().map(|e| format!("{f}:{l} -> {e}")))
+        .collect();
+    assert!(bad.is_empty(), "{} of {} markers resolve wrongly:\n{}", bad.len(), rows.len(), bad.join("\n"));
+    for want in ["part-md.md", "part-html.md", "part-nested.md", "part-plain.md", "essay.md", "footer.md", "books.csv"] {
+        assert!(rows.iter().any(|(f, ..)| f == want), "no marker of {want} reached the page");
+    }
+}
+
+#[test]
+fn a_folder_card_and_a_notebook_name_their_file() {
+    let html = site().html("index.html");
+    let doc = Html::parse_document(&html);
+    let has = |sel: &str, file: &str| {
+        doc.select(&scraper::Selector::parse(sel).unwrap()).any(|e| file_of(e) == file)
+    };
+    assert!(has(".moss-card, .moss-child-card, [class*=card]", "notes/first.md"), "card:\n{html}");
+    assert!(has("iframe", "nb.ipynb"), "notebook iframe");
+}

@@ -86,11 +86,9 @@ pub fn collect_footer_slots_by_language(
     }
     let mut out: HashMap<String, FooterByLanguage> = HashMap::new();
     for ((tree, slot), page) in sources.chosen {
-        // The fill is chrome on every OTHER page, where its own `data-source-line`
-        // values would collide with the host page's and pull the editor's
-        // scroll-sync to the footer.
-        let html = crate::build::ship::strip_source_annotations(page.slot_fill()).into_owned();
-        let source = page.source_path.clone().unwrap_or_default();
+        // The fill lands on every other page: its lines name its own file.
+        let source = path(page);
+        let html = crate::build::ship::attribute_source_file(page.slot_fill(), &source);
         let footer = out.entry(slot.as_str().to_string()).or_default();
         footer.sources.insert(tree.clone(), source);
         if tree.is_empty() {
@@ -140,7 +138,7 @@ fn collect_folder_slots(
             Entry::Vacant(free) => {
                 free.insert(FolderBlock {
                     source: path.to_string(),
-                    html: crate::build::ship::strip_source_annotations(&page.html_content).into_owned(),
+                    html: crate::build::ship::attribute_source_file(&page.html_content, path),
                 });
             }
         }
@@ -434,12 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn test_footer_slot_strips_source_line_annotations() {
-        // The footer is rendered from footer.md (with preview source-line
-        // annotations) but injected into every OTHER page. Its data-source-line
-        // values reference footer.md's lines; if they leak into the host page the
-        // editor's scroll-sync resolves e.g. line 1 to the footer <p> at the page
-        // bottom and jumps the preview there. The slot HTML must be annotation-free.
+    fn a_footer_slot_names_its_own_file_on_every_annotated_element() {
         use crate::i18n::Language;
         let pages = vec![make_page(
             "footer.md",
@@ -447,17 +440,10 @@ mod tests {
             Language::En,
         )];
         let slots = collect_footer_slots_by_language(&pages);
-        let html = slots
-            .get("footer-left")
-            .and_then(|f| f.default.as_deref())
-            .expect("footer-left present");
-        assert!(
-            !html.contains("data-source-line"),
-            "footer slot must not carry source annotations: {html}"
-        );
-        assert!(
-            html.contains(r#"<a href="/privacy">"#),
-            "footer content must be preserved after stripping: {html}"
+        let html = slots.get("footer-left").and_then(|f| f.default.as_deref()).expect("footer-left present");
+        assert_eq!(
+            html,
+            r#"<p data-source-file="footer.md" data-source-line="1"><a href="/privacy">Privacy</a> · 2026</p>"#
         );
     }
 
@@ -806,9 +792,12 @@ mod tests {
     }
 
     #[test]
-    fn an_end_block_loses_its_source_lines() {
+    fn an_end_block_names_its_own_file_on_its_source_lines() {
         let (blocks, _) = collect_folder_slots(&[end_block("letters/end.md", r#"<p data-source-line="1">x</p>"#)]);
-        assert_eq!(block_folder(&blocks, "letters").as_deref(), Some("<p>x</p>"));
+        assert_eq!(
+            block_folder(&blocks, "letters").as_deref(),
+            Some(r#"<p data-source-file="letters/end.md" data-source-line="1">x</p>"#)
+        );
     }
 
     #[test]

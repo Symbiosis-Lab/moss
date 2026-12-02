@@ -415,6 +415,9 @@ pub struct PageContext<'a> {
     /// frontmatter is checked as written, not as the path it resolved to.
     /// `None` (footer slots, tests) reads the frontmatter it was given.
     pub authored_source: Option<&'a str>,
+    /// Where each line of the resolved source was written, when the resolve
+    /// phase mapped it. `None` numbers the source's own lines.
+    pub line_map: Option<&'a moss_core::resolve::embeds::line_map::LineMap>,
 }
 
 /// What a page with no derived embeds is given.
@@ -423,7 +426,7 @@ static NO_FACTS: moss_core::resolve::embeds::derived::DerivedFacts =
 
 impl Default for PageContext<'_> {
     fn default() -> Self {
-        Self { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &NO_FACTS, authored_source: None }
+        Self { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &NO_FACTS, authored_source: None, line_map: None }
     }
 }
 
@@ -600,11 +603,22 @@ pub fn process_markdown_file(
     // Pre-parse source hygiene, in the one place that owns its ordering:
     // CriticMarkup accept, `%%` comment stripping, and the unterminated-`<!--`
     // warning. See `html_post::prepare_markdown_source`.
+    //
+    // The body's line map is carried through the passes that change its line
+    // count, so a block can name the file and editor line it was written in.
+    let mut body_map = emit_source_lines.then(|| {
+        let whole = page.line_map.cloned().unwrap_or_else(|| moss_core::resolve::embeds::line_map::LineMap::seed(content, None));
+        whole.skip(raw_body_line_offset(content, &markdown_content_raw, frontmatter_line_count))
+    });
     let markdown_content_raw =
-        prepare_markdown_source(&markdown_content_raw, file_path, frontmatter_line_count);
+        prepare_markdown_source(&markdown_content_raw, file_path, frontmatter_line_count, &mut body_map);
 
+    let lines_before_map = markdown_content_raw.lines().count();
     let (country_map, markdown_content_raw) =
         crate::build::place_map::country_map::resolve::prepare(file_path, markdown_content_raw, frontmatter.country_map.as_ref());
+    if let Some(map) = body_map.take() {
+        body_map = Some(map.prepend(markdown_content_raw.lines().count().saturating_sub(lines_before_map)));
+    }
 
     // Phase 2F: warn on author-typed raw <img>/<video> HTML in markdown source.
     // After Phase 2E retires placeholder.rs, raw HTML in markdown becomes
@@ -905,71 +919,16 @@ pub fn process_markdown_file(
     //      render as bare `<p><img></p>`. Default behavior is true,
     //      matching the always-on shape that callers assumed before this
     //      flag existed.
-    //    - `source_line_offset`: `data-source-line`/`-range` must match the
-    //      line the EDITOR shows a block on, because the whole scroll-sync +
-    //      click-to-source protocol passes a single bare line number between
-    //      the panes (editor-main.ts `onEditorScroll`, `editor:goto-line`).
-    //      The editor loads `moss_core::frontmatter::parse(content).body` into
-    //      CM6 (editor-main.ts `new CmEditor({ content: body })`) — the
-    //      frontmatter-stripped body, NOT the raw file — so annotations must be
-    //      relative to THAT buffer. The parser here sees a further-processed
-    //      body (`moss_core::frontmatter::normalize_body`, which drops leading blanks
-    //      + the trailing newline), so we bridge the two in two steps:
-    //
-    //        raw-body offset  — lines of `content` before the parser body's
-    //          first non-blank line, leading-blank-corrected. Locates the body
-    //          past the frontmatter so a body line equal to a frontmatter value
-    //          line isn't matched inside it (edge case B, below); leading-only so it is
-    //          immune to the trailing-newline drop.
-    //        − editor strip   — lines the EDITOR's `frontmatter::parse` removed
-    //          (`frontmatter_range`). On `---`-fenced files this is the
-    //          frontmatter length, cancelling the raw offset down to the body-
-    //          relative line the editor actually reports. On the SIMPLIFIED
-    //          `key: value` path `frontmatter::parse` detects no block and strips
-    //          nothing, so this is 0 and the annotation stays raw-relative —
-    //          which is correct there, because the editor also shows the whole
-    //          file (its parser didn't strip the pseudo-frontmatter either).
-    //
-    //      Historical note: commit 52a564963 made these REAL FILE lines to match
-    //      an editor believed to hold "the raw file (frontmatter + body)". That
-    //      premise was never true (the editor has been body-only since its first
-    //      commit, 7b4c79b30); the raw offset was a constant frontmatter-sized
-    //      error → "preview always lower".
-    //
-    //      KNOWN LIMITATION (edge case A): a single scalar offset assumes the
-    //      body's interior line count is preserved. Shortcode placeholders
-    //      preserve it, but MULTI-LINE CriticMarkup that `accept_criticmarkup`
-    //      collapses to fewer lines shifts every annotation AFTER the span. A
-    //      correct fix is a raw↔accepted line MAP, not a scalar; deferred —
-    //      CriticMarkup is a rare, transient authoring layer and the failure
-    //      degrades to a slightly-off scroll-sync, never a panic.
+    //    - `source_lines`: the editor line, in the file a block was written
+    //      in, that `data-source-line` / `-range` name; the editor holds a
+    //      file's body without its frontmatter.
     // Lines of the file above the parser's line 1: the frontmatter plus any
     // blank lines the body lost after it. Warnings name file lines with this.
     let raw_body_offset = raw_body_line_offset(content, &markdown_content_raw, frontmatter_line_count);
-    let source_line_offset = {
-        // Lines the EDITOR's frontmatter parser strips before CM6 line 1.
-        // Derive it from the ACTUAL buffer the editor loads —
-        // `frontmatter::parse(content).body` — not from `frontmatter_range`:
-        // on the MALFORMED-YAML path the parser returns `frontmatter_range =
-        // Some(..)` but `body = the WHOLE file` (kept verbatim so the author can
-        // repair the bad block — see frontmatter.rs + editor-main.ts "the raw
-        // block stays in CM6 body"), so the editor strips NOTHING there. The
-        // line-count delta captures that exactly: 0 on the malformed path,
-        // the frontmatter length on the clean `---` path (body is a suffix
-        // split on a line boundary), and 0 on the simplified/no-frontmatter
-        // path. CRLF is pre-normalized so both counts are over the same string.
-        let normalized_content = content.replace("\r\n", "\n");
-        let editor_body = moss_core::frontmatter::parse(&normalized_content).body;
-        let editor_stripped_lines = normalized_content
-            .lines()
-            .count()
-            .saturating_sub(editor_body.lines().count());
-        raw_body_offset.saturating_sub(editor_stripped_lines)
-    };
     let parse_config = moss_core::ast::ParseConfig {
         emit_source_lines,
         implicit_figure: site.implicit_figure,
-        source_line_offset,
+        source_lines: body_map.as_ref().map(|map| moss_core::resolve::embeds::line_map::SourceLines { map, skip: 0 }),
         warning_line_offset: raw_body_offset,
         math: site.math,
         hard_line_breaks: site.hard_line_breaks,
@@ -1871,7 +1830,7 @@ pub fn render_markdown_to_html_with(
 /// Authored raw HTML remains raw renderer output; callers handling untrusted
 /// documents must sanitize it and apply an appropriate content security policy.
 pub fn render_standalone_document(markdown: &str) -> (String, String) {
-    let (body, source_line_offset) = match moss_core::frontmatter::frontmatter_span(markdown) {
+    let (body, lines_above) = match moss_core::frontmatter::frontmatter_span(markdown) {
         Some(span) => (
             markdown.get(span.body..).unwrap_or_default(),
             markdown[..span.body]
@@ -1882,6 +1841,7 @@ pub fn render_standalone_document(markdown: &str) -> (String, String) {
         None => (markdown, 0),
     };
     let identity_resolver = |href: &str| href.to_string();
+    let map = moss_core::resolve::embeds::line_map::LineMap::page_from(lines_above + 1, body.lines().count());
     let html = render_markdown_to_html_with_config(
         body,
         &identity_resolver,
@@ -1889,7 +1849,7 @@ pub fn render_standalone_document(markdown: &str) -> (String, String) {
         true,
         moss_core::ast::ParseConfig {
             emit_source_lines: true,
-            source_line_offset,
+            source_lines: Some(moss_core::resolve::embeds::line_map::SourceLines { map: &map, skip: 0 }),
             math: true,
             hard_line_breaks: true,
             ..Default::default()

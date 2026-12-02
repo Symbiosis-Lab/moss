@@ -67,7 +67,8 @@ pub struct MarkedMedia {
 /// file for photography, a video file for video. The typed equivalent of the
 /// markdown half of the photography and video regexes that used to scan the
 /// rendered page, which depended on the exact markup around the `<img>`.
-pub fn marked_media_at(blocks: &[Block], i: usize) -> Option<MarkedMedia> {
+/// `blocks` is a sequence [`super::node::without_marks`].
+pub fn marked_media_at(blocks: &[&Block], i: usize) -> Option<MarkedMedia> {
     let Block::Other(html) = blocks.get(i)? else { return None };
     let marker = MediaMarker::parse(html)?;
     let (image, caption) = match blocks.get(i.checked_sub(1)?)? {
@@ -334,7 +335,7 @@ fn collect_images_in_block<'a>(
             _ => collect_images_in_blocks(children, notes, hoisted, out),
         },
 
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::Other(_) => {}
     }
 }
 
@@ -764,7 +765,7 @@ mod tests {
 
     fn marked(src: &str, marker: &str) -> Option<MarkedMedia> {
         let blocks = vec![Block::Paragraph(vec![img(src)]), Block::Other(marker.to_string())];
-        marked_media_at(&blocks, 1)
+        marked_media_at(&super::super::node::without_marks(&blocks), 1)
     }
 
     #[test]

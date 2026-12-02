@@ -12,9 +12,11 @@ use std::collections::HashSet;
 use crate::heading::anchor::obsidian_heading_anchor;
 
 use super::{Diagnostic, DiagnosticKind};
+use line_map::{newlines, LineMap, Rebuilt};
 
 pub mod derived;
 pub mod expand;
+pub mod line_map;
 mod splice;
 
 /// Maximum recursion depth for nested embeds.
@@ -39,6 +41,8 @@ pub struct EmbedResult {
     pub diagnostics: Vec<Diagnostic>,
     /// `(target_path, source_path)` pairs for watch-mode invalidation.
     pub embed_deps: Vec<(String, String)>,
+    /// Where each line of `content` was written, when the input's lines were mapped.
+    pub line_map: Option<LineMap>,
 }
 
 /// Resolve embed placeholders by inlining target file content.
@@ -49,8 +53,18 @@ pub fn resolve_embeds(
     from_path: &str,
     file_reader: &dyn Fn(&str) -> Option<String>,
 ) -> EmbedResult {
+    resolve_embeds_mapped(content, from_path, file_reader, None)
+}
+
+/// [`resolve_embeds`] that also maps the output's lines, given the map of `content`'s.
+pub fn resolve_embeds_mapped(
+    content: &str,
+    from_path: &str,
+    file_reader: &dyn Fn(&str) -> Option<String>,
+    map: Option<&LineMap>,
+) -> EmbedResult {
     let mut visited = HashSet::new();
-    resolve_embeds_inner(content, from_path, file_reader, &mut visited, 0)
+    resolve_embeds_inner(content, from_path, file_reader, &mut visited, 0, map)
 }
 
 /// Inner recursive implementation with depth tracking.
@@ -60,8 +74,10 @@ fn resolve_embeds_inner(
     file_reader: &dyn Fn(&str) -> Option<String>,
     visited: &mut HashSet<String>,
     depth: usize,
+    map: Option<&LineMap>,
 ) -> EmbedResult {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let mut out_map = map.map(LineMap::empty_like);
     let mut embed_deps: Vec<(String, String)> = Vec::new();
     let mut output = String::with_capacity(content.len());
 
@@ -73,6 +89,9 @@ fn resolve_embeds_inner(
         let Some(target) = parse_embed_marker(rest.trim()) else {
             output.push_str(line);
             output.push('\n');
+            if let (Some(out), Some(map)) = (out_map.as_mut(), map) {
+                out.push(map.get(index).unwrap_or_default());
+            }
             above = (!rest.trim().is_empty()).then_some(container);
             continue;
         };
@@ -89,6 +108,7 @@ fn resolve_embeds_inner(
             });
             missing_embed(target)
         };
+        let mut note_map = None;
         let text = if depth >= MAX_EMBED_DEPTH {
             fail(format!("Embed depth limit ({MAX_EMBED_DEPTH}) exceeded for '{file_path}'"))
         } else if visited.contains(file_path) {
@@ -98,17 +118,22 @@ fn resolve_embeds_inner(
                 None => fail(format!("Embed target not found: '{file_path}'")),
                 Some(file_content) => {
                     let body = crate::frontmatter::body(&file_content);
-                    let section = select_section(body, heading_anchor).unwrap_or_else(|| {
+                    let (section, first_line) = select_section(body, heading_anchor).unwrap_or_else(|| {
                         let anchor = heading_anchor.unwrap_or_default();
                         fail(match anchor.strip_prefix('^') {
                             Some(block_id) => format!("Block reference '^{block_id}' not found in '{file_path}'"),
                             None => format!("Heading '#{anchor}' not found in '{file_path}'"),
                         });
-                        body.to_string()
+                        (body.to_string(), 0)
+                    });
+                    let seed = map.is_some().then(|| {
+                        let above_body = file_content.lines().count().saturating_sub(body.lines().count());
+                        LineMap::seed(&file_content, Some(file_path)).skip(above_body + first_line)
                     });
                     visited.insert(file_path.to_string());
-                    let nested = resolve_embeds_inner(&section, file_path, file_reader, visited, depth + 1);
+                    let nested = resolve_embeds_inner(&section, file_path, file_reader, visited, depth + 1, seed.as_ref());
                     visited.remove(file_path);
+                    note_map = nested.line_map;
                     diagnostics.extend(nested.diagnostics);
                     embed_deps.extend(nested.embed_deps);
                     nested.content
@@ -116,7 +141,18 @@ fn resolve_embeds_inner(
             }
         };
         let blank_after = splice::needs_blank_after(lines.get(index + 1).copied());
-        splice::push_block(&mut output, 0, &text, &container, blank_after);
+        let mut sources = out_map.is_some().then(Vec::new);
+        splice::push_block(&mut output, 0, &text, &container, blank_after, sources.as_mut());
+        if let (Some(out), Some(map), Some(sources)) = (out_map.as_mut(), map, sources) {
+            let marker = map.get(index).unwrap_or_default();
+            let host = LineMap::host_of(marker);
+            for source in sources {
+                match (source, note_map.as_ref()) {
+                    (Some(i), Some(note)) => out.push_spliced(note, i, host),
+                    _ => out.push(marker),
+                }
+            }
+        }
         above = Some(container);
     }
 
@@ -130,6 +166,7 @@ fn resolve_embeds_inner(
         content: output,
         diagnostics,
         embed_deps,
+        line_map: out_map,
     }
 }
 
@@ -191,9 +228,10 @@ fn split_target(target: &str) -> (&str, Option<&str>) {
 /// The part of `body` an embed's `#anchor` selects: the whole body without
 /// one, the block for `^id`, the heading section otherwise. `None` when the
 /// anchor names something `body` does not have.
-pub(super) fn select_section(body: &str, anchor: Option<&str>) -> Option<String> {
+/// With the index of the body line the part starts on.
+pub(super) fn select_section(body: &str, anchor: Option<&str>) -> Option<(String, usize)> {
     match anchor {
-        None => Some(body.to_string()),
+        None => Some((body.to_string(), 0)),
         Some(a) => match a.strip_prefix('^') {
             Some(block_id) => extract_block_section(body, block_id),
             None => extract_heading_section(body, a),
@@ -205,7 +243,7 @@ pub(super) fn select_section(body: &str, anchor: Option<&str>) -> Option<String>
 ///
 /// Returns everything from the heading line through the next heading of equal
 /// or higher level (or end of file).
-fn extract_heading_section(body: &str, target_anchor: &str) -> Option<String> {
+fn extract_heading_section(body: &str, target_anchor: &str) -> Option<(String, usize)> {
     let lines: Vec<&str> = body.lines().collect();
     let mut start_idx = None;
     let mut heading_level = 0;
@@ -246,7 +284,7 @@ fn extract_heading_section(body: &str, target_anchor: &str) -> Option<String> {
     }
 
     let section = lines[start..end_idx].join("\n");
-    Some(section)
+    Some((section, start))
 }
 
 /// Extract the line containing a block reference marker, with the marker stripped.
@@ -256,14 +294,14 @@ fn extract_heading_section(body: &str, target_anchor: &str) -> Option<String> {
 ///
 /// The space-before-`^` check prevents substring collisions: looking up `^stem`
 /// must not match a line tagged `^def-stem`.
-fn extract_block_section(body: &str, block_id: &str) -> Option<String> {
+fn extract_block_section(body: &str, block_id: &str) -> Option<(String, usize)> {
     let marker = format!(" ^{}", block_id);
-    for line in body.lines() {
+    for (index, line) in body.lines().enumerate() {
         let trimmed = line.trim();
         if let Some(content) = trimmed.strip_suffix(marker.as_str()) {
             let content = content.trim_end();
             if !content.is_empty() {
-                return Some(content.to_string());
+                return Some((content.to_string(), index));
             }
         }
     }
@@ -376,54 +414,91 @@ impl<'a> Default for MarkerHandlers<'a> {
 /// This is a pure string transform. The handler closures may do I/O; this
 /// function does not.
 pub fn resolve_deferred_markers(content: &str, handlers: &MarkerHandlers<'_>) -> DeferredResult {
+    resolve_deferred_markers_mapped(content, handlers, None)
+}
+
+/// [`resolve_deferred_markers`] that also maps the output's lines, given the
+/// map of `content`'s. A notebook or table the marker names is written in
+/// that file, so its lines say so.
+pub fn resolve_deferred_markers_mapped(
+    content: &str,
+    handlers: &MarkerHandlers<'_>,
+    map: Option<&LineMap>,
+) -> DeferredResult {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
 
     if handlers.is_empty() {
         return DeferredResult {
             content: content.to_string(),
             diagnostics,
+            line_map: map.cloned(),
         };
     }
 
-    let mut out = String::with_capacity(content.len());
+    let track = map.is_some();
+    let mut out = Rebuilt::new(content.len(), track);
+    let mut typed: Vec<(std::ops::Range<usize>, String)> = Vec::new();
     let mut remaining = content;
+    let mut line = 0usize;
 
     loop {
         // Find the next "<!-- " marker start.
         let Some((before, after_start)) = remaining.split_once("<!-- ") else {
-            out.push_str(remaining);
+            out.push(remaining, line);
             break;
         };
         // Copy everything up to the marker verbatim.
-        out.push_str(before);
+        out.push(before, line);
+        line += newlines(before, track);
 
         // Find the closing " -->".
         let Some((marker_body, rest)) = after_start.split_once(" -->") else {
             // Unclosed; copy from "<!-- " onwards verbatim.
-            out.push_str("<!-- ");
-            out.push_str(after_start);
+            out.push("<!-- ", line);
+            out.push(after_start, line);
             break;
         };
+        let span_lines = newlines(marker_body, track) + 1;
 
         match handlers.find(marker_body) {
-            Some((_prefix, handler, target)) => {
+            Some((prefix, handler, target)) => {
                 let resolved = handler(target, &mut diagnostics);
-                out.push_str(&resolved);
+                let first = out.lines_written();
+                let on_own_line = out.starts_line(&resolved);
+                out.push_replacement(&resolved, line, span_lines);
+                if let (Some(file), true) = (typed_file(prefix, target), on_own_line) {
+                    typed.push((first..out.lines_written(), file.to_string()));
+                }
             }
             None => {
-                // Unrecognized marker — leave it as-is.
-                out.push_str("<!-- ");
-                out.push_str(marker_body);
-                out.push_str(" -->");
+                out.push("<!-- ", line);
+                out.push(marker_body, line);
+                out.push(" -->", line);
             }
         }
+        line += span_lines - 1;
         remaining = rest;
     }
 
+    let (text, from) = out.finish();
+    let line_map = map.zip(from).map(|(map, from)| {
+        let mut mapped = map.through(&from);
+        for (lines, file) in typed {
+            mapped.relabel(lines, &file);
+        }
+        mapped
+    });
     DeferredResult {
-        content: out,
+        content: text,
         diagnostics,
+        line_map,
     }
+}
+
+/// The file a typed marker's output is the rendering of: a notebook or a table.
+fn typed_file<'a>(prefix: &str, target: &'a str) -> Option<&'a str> {
+    let kinds = [super::embed_renderer::MARKER_IPYNB, super::embed_renderer::MARKER_TABLE];
+    kinds.contains(&prefix).then(|| target.split('?').next().unwrap_or(target))
 }
 
 /// Output of [`resolve_deferred_markers`].
@@ -431,6 +506,7 @@ pub fn resolve_deferred_markers(content: &str, handlers: &MarkerHandlers<'_>) ->
 pub struct DeferredResult {
     pub content: String,
     pub diagnostics: Vec<Diagnostic>,
+    pub line_map: Option<LineMap>,
 }
 
 #[cfg(test)]
@@ -455,6 +531,19 @@ mod tests {
 
         assert_eq!(result.content, "Before.\n\nHello from note.\n\nAfter.");
         assert!(result.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn the_lines_padding_a_note_take_the_markers_line_and_the_host_block_after_keeps_its_own() {
+        let mut files = HashMap::new();
+        files.insert("note.md".to_string(), "---\ntitle: Note\n---\nHello from note.".to_string());
+        let content = "Before.\n<!-- moss-embed:note.md -->\nAfter.\n";
+        let seed = LineMap::seed(content, None);
+        let map = resolve_embeds_mapped(content, "index.md", &mock_reader(&files), Some(&seed)).line_map.unwrap();
+        let lines: Vec<u32> = (0..5).map(|i| map.get(i).unwrap().line).collect();
+        // Before, padding, the note's own first line, padding, After.
+        assert_eq!(lines, [1, 2, 1, 2, 3]);
+        assert_ne!(map.get(2).unwrap().file, 0);
     }
 
     #[test]
@@ -519,7 +608,7 @@ mod tests {
         // anchor — spaces and mixed case — not just a pre-slugged one.
         let body = "## Template Slots\nBody.\n## Next\nNope.";
         let section =
-            extract_heading_section(body, "Template Slots").expect("raw anchor should match");
+            extract_heading_section(body, "Template Slots").map(|(s, _)| s).expect("raw anchor should match");
         assert!(section.contains("Body."));
         assert!(!section.contains("Nope."));
     }
@@ -847,17 +936,17 @@ mod tests {
     fn test_extract_heading_section_by_named_id_or_words() {
         let body = "## Opening hours {#hours}\nOpen daily.\n## Next\nNope.";
         for target in ["hours", "Opening hours", "opening-hours"] {
-            let s = extract_heading_section(body, target).unwrap_or_else(|| panic!("{target} should match"));
+            let s = extract_heading_section(body, target).map(|(s, _)| s).unwrap_or_else(|| panic!("{target} should match"));
             assert!(s.contains("Open daily."), "{target}: {s}");
             assert!(!s.contains("Nope."), "{target}: {s}");
         }
-        assert!(extract_heading_section(body, "opening-hours-{hours}").is_none());
+        assert!(extract_heading_section(body, "opening-hours-{hours}").map(|(s, _)| s).is_none());
     }
 
     #[test]
     fn test_extract_heading_section_basic() {
         let body = "# Intro\nIntro text.\n## Getting Started\nStart here.\n## Advanced\nAdvanced.";
-        let section = extract_heading_section(body, "getting-started");
+        let section = extract_heading_section(body, "getting-started").map(|(s, _)| s);
         assert!(section.is_some());
         let s = section.unwrap();
         assert!(s.contains("## Getting Started"));
@@ -869,7 +958,7 @@ mod tests {
     #[test]
     fn test_extract_heading_section_last() {
         let body = "# Intro\nIntro text.\n## Last Section\nLast content.";
-        let section = extract_heading_section(body, "last-section");
+        let section = extract_heading_section(body, "last-section").map(|(s, _)| s);
         assert!(section.is_some());
         let s = section.unwrap();
         assert!(s.contains("## Last Section"));
@@ -879,7 +968,7 @@ mod tests {
     #[test]
     fn test_extract_heading_section_not_found() {
         let body = "# Intro\nIntro text.";
-        assert!(extract_heading_section(body, "nonexistent").is_none());
+        assert!(extract_heading_section(body, "nonexistent").map(|(s, _)| s).is_none());
     }
 
     #[test]
@@ -935,7 +1024,7 @@ mod tests {
     fn test_extract_block_section_basic() {
         let body =
             "First paragraph.\n\nA **stem** is a folder's own page. ^def-stem\n\nLast paragraph.";
-        let section = extract_block_section(body, "def-stem");
+        let section = extract_block_section(body, "def-stem").map(|(s, _)| s);
         assert!(section.is_some());
         let s = section.unwrap();
         assert!(s.contains("stem"));
@@ -946,14 +1035,14 @@ mod tests {
     #[test]
     fn test_extract_block_section_not_found() {
         let body = "No block refs here.";
-        assert!(extract_block_section(body, "missing").is_none());
+        assert!(extract_block_section(body, "missing").map(|(s, _)| s).is_none());
     }
 
     #[test]
     fn test_extract_block_section_no_substring_collision() {
         let body = "About stems. ^stem\nA **stem** is a folder's own page. ^def-stem";
         // Looking for "stem" must match the line tagged ^stem, not ^def-stem
-        let section = extract_block_section(body, "stem");
+        let section = extract_block_section(body, "stem").map(|(s, _)| s);
         assert!(section.is_some());
         assert!(section.as_ref().unwrap().contains("About stems"));
         assert!(!section.unwrap().contains("folder"));

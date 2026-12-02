@@ -241,7 +241,7 @@ fn renders_thematic_break() {
 
 #[test]
 fn a_block_over_several_lines_gets_its_end_beside_its_line_and_only_there() {
-    let spans = BlockMeta { source_line: Some(4), source_end_line: Some(6) };
+    let spans = BlockMeta { source_line: Some(4), source_end_line: Some(6), ..Default::default() };
     let para = render_with_meta(vec![Block::Paragraph(vec![Inline::Text("hi".into())])], vec![spans]);
     assert_eq!(para, "<p data-source-line=\"4\" data-source-end=\"6\">hi</p>\n");
     let mut unlined = String::from("<div class=\"moss-chrome\"></div>");
@@ -1366,7 +1366,7 @@ fn end_to_end_parse_with_config_emits_data_source_line() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1738,7 +1738,7 @@ fn render_by_block(doc: &Document) -> String {
     let mut ctx = footnotes::FootnoteCtx::for_document(&doc.blocks);
     let mut out = String::new();
     for (block, meta) in doc.blocks.iter().zip(&doc.block_meta) {
-        render_block_with_meta(&hooks, &mut out, block, meta, &mut ctx);
+        render_block_with_meta(&hooks, &mut out, block, meta, &[], &mut ctx);
     }
     out
 }

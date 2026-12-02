@@ -336,6 +336,11 @@ pub enum Block {
     Shortcode(Shortcode),
     /// `<hr>` thematic break.
     ThematicBreak,
+    /// Precedes a block inside a container that was written in another file
+    /// (a note embedded in a callout or list item): the renderer names that
+    /// file on the block's first element. Present only when source lines are
+    /// emitted, and draws nothing itself.
+    SourceMark { file: String, host: u32, line: u32, end: u32 },
     /// Image-only paragraph promoted to a typed figure.
     ///
     /// Detected by the parser's `Tag::Paragraph` arm: a paragraph that contains exactly one
@@ -421,6 +426,14 @@ pub enum Block {
     /// `dispatch_wikilink_embeds`). Emitted verbatim. NOT a fallback for
     /// unmodeled pulldown constructs — see the module doc.
     Other(String),
+}
+
+/// A container's children as the author wrote them, without the
+/// [`Block::SourceMark`]s between them. Code that matches children by shape,
+/// count or neighbour goes through this, so content embedded from another file
+/// reads as it would written in place.
+pub fn without_marks(blocks: &[Block]) -> Vec<&Block> {
+    blocks.iter().filter(|b| !matches!(b, Block::SourceMark { .. })).collect()
 }
 
 /// An inline-level AST node.

@@ -184,14 +184,14 @@ fn expand_without_changes_returns_the_input() {
 #[test]
 fn a_marker_written_inside_a_code_fence_is_not_spliced() {
     let src = "```\n<!-- moss-derived:a.fake#text -->\n```\n\n<!-- moss-derived:a.fake#text -->\n";
-    let r = splice_markers(src, "page.md", &Derivations { table: &table(), reader: &|_, _| ready("X\n") });
+    let r = splice_markers(src, "page.md", &Derivations { table: &table(), reader: &|_, _| ready("X\n") }, None);
     assert_eq!(r.content.matches("<!-- moss-derived:a.fake#text -->").count(), 1, "{}", r.content);
     assert_eq!(r.deps.len(), 1);
 }
 
 #[test]
 fn a_derived_block_is_closed_by_a_blank_line_even_before_a_list_item() {
-    let r = splice_markers("<!-- moss-derived:a.fake#text -->\n- item\n", "page.md", &Derivations { table: &table(), reader: &|_, _| ready("X\n") });
+    let r = splice_markers("<!-- moss-derived:a.fake#text -->\n- item\n", "page.md", &Derivations { table: &table(), reader: &|_, _| ready("X\n") }, None);
     assert!(r.content.ends_with("</div><!-- /moss-derived -->\n\n- item\n"), "{}", r.content);
 }
 
@@ -307,6 +307,7 @@ fn ready_text_sits_in_a_wrapper_naming_its_fragment() {
         "<!-- moss-derived:a.fake#t\"<x -->\n",
         "page.md",
         &Derivations { table: &table(), reader: &|_, _| ready("X\n") },
+        None,
     );
     assert!(odd.content.contains("data-fragment=\"t&quot;&lt;x\">"), "{}", odd.content);
 }

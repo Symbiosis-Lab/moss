@@ -83,19 +83,38 @@ pub(in crate::resolve) fn needs_blank_after(next: Option<&str>) -> bool {
 /// turning the line before it into a setext heading: one before, unless what
 /// `out` holds from `start` is empty or ends in a blank line, or the block
 /// opens a list item; one after when `blank_after`.
-pub(in crate::resolve) fn push_block(out: &mut String, start: usize, text: &str, container: &Container, blank_after: bool) {
+///
+/// When `sources` is given, it gains one entry per line written: the index of
+/// the `text` line it holds, or `None` for a padding line.
+pub(in crate::resolve) fn push_block(
+    out: &mut String,
+    start: usize,
+    text: &str,
+    container: &Container,
+    blank_after: bool,
+    mut sources: Option<&mut Vec<Option<usize>>>,
+) {
+    let mut note = |source: Option<usize>| {
+        if let Some(sources) = sources.as_deref_mut() {
+            sources.push(source);
+        }
+    };
     let written = out.get(start..).unwrap_or("");
     let last_line = written.strip_suffix('\n').unwrap_or(written).rsplit('\n').next().unwrap_or("");
     if !written.is_empty() && !is_blank(last_line) && !container.opens_item {
         out.push_str(container.blank());
         out.push('\n');
+        note(None);
     }
-    let mut lines = text.trim_end().lines().skip_while(|l| l.trim().is_empty()).peekable();
+    let skipped = text.trim_end().lines().take_while(|l| l.trim().is_empty()).count();
+    let mut lines = text.trim_end().lines().skip(skipped).peekable();
     if lines.peek().is_none() {
         out.push_str(container.first.trim_end());
         out.push('\n');
+        note(None);
     }
     for (index, line) in lines.enumerate() {
+        note(Some(skipped + index));
         match index {
             0 => out.push_str(&container.first),
             _ if line.is_empty() => {
@@ -111,5 +130,6 @@ pub(in crate::resolve) fn push_block(out: &mut String, start: usize, text: &str,
     if blank_after {
         out.push_str(container.blank());
         out.push('\n');
+        note(None);
     }
 }

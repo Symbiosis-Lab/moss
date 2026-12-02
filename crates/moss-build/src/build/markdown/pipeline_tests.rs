@@ -448,7 +448,7 @@ fn nav_page_shows_its_article_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -475,7 +475,7 @@ fn nav_page_with_body_heading_has_exactly_one_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert_eq!(
@@ -508,7 +508,7 @@ fn non_nav_article_still_injects_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -537,7 +537,7 @@ fn nav_false_restores_article_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -564,7 +564,7 @@ fn nav_page_with_leading_image_then_h1_has_one_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert_eq!(
@@ -592,7 +592,7 @@ fn nav_page_keeps_authored_body_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -1067,7 +1067,7 @@ fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -3690,7 +3690,7 @@ fn per_page_language_subscribe_in_zh_hans_subdir() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -3729,7 +3729,7 @@ fn subscribe_in_grid_cell_renders_the_real_labelled_form() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     let html = &doc.html_content;
@@ -4528,7 +4528,7 @@ fn a_blank_title_or_description_takes_the_inferred_fact_and_a_written_one_wins()
             None,
             None,
             None,
-            PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &facts, authored_source: None },
+            PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &facts, authored_source: None, line_map: None },
         )
         .expect("should parse")
     };

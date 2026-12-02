@@ -177,6 +177,7 @@ mod site_identity_test;
 mod site_lang_holds_test;
 mod site_logo_served_url_test;
 mod skill_package_paths_test;
+mod source_provenance_test;
 mod source_safety_test;
 mod spaced_file_name_link_test;
 mod page_opening_card_test;

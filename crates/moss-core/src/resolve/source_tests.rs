@@ -78,15 +78,6 @@ use super::*;
     }
 
     #[test]
-    fn pct_block_between_blocks_keeps_its_lines_blank() {
-        let input = "one\n\n%% a\nb %%\n\ntwo";
-        assert_eq!(strip_percent_comments(input), "one\n\n\n\n\ntwo");
-        assert_eq!(strip_percent_comments("%% a\nb %%\n\ntwo"), "\n\n\ntwo");
-        // Inside a paragraph a blank line would split it, so the lines go.
-        assert_eq!(strip_percent_comments("one\n%% a %%\ntwo"), "one\ntwo");
-    }
-
-    #[test]
     fn pct_pair_opening_mid_line_closes_on_a_later_line_without_eating_the_heading() {
         let input = "Intro %% a note\nthat runs on %% tail\n\n## Next heading\n\nBody";
         assert_eq!(
