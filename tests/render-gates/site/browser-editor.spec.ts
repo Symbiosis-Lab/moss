@@ -85,7 +85,7 @@
  * Ports: playwright/gate-ports.ts, keys `browser-editor:ui` /
  * `browser-editor:preview`. Config: playwright/browser-editor.config.ts.
  */
-import { test, expect, type Frame, type Page } from '../../support/browser-test';
+import { test, expect, type Frame, type Locator, type Page } from '../../support/browser-test';
 import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { join } from 'node:path';
@@ -104,6 +104,9 @@ const EVENTS: Record<string, string> = {
 const BLOCKS = '---\ntitle: Blocks\n---\nIntro paragraph.\n\n:::callout\nFirst inside.\n\nSecond inside.\n:::\n\nAfter the block.\n';
 
 const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::\n\nA paragraph.\n\n:::note\n';
+
+// Three blocks deep, with the marks the margin holds: a heading, a quote, a run of three pictures, a PDF, a missing file.
+const MARGIN = '---\ntitle: Margin\n---\nPlain line.\n\n:::grid\n## Inner heading\n\n> Inner quote\n\n![[s-1.png]]\n![[s-2.png]]\n![[s-3.png]]\n\n> [!tip]\n> Called out.\n\n::::buttons\n[Go](about.md)\n\n:::::callout\nDeep text.\n:::::\n::::\n:::\n\n![[doc.pdf]]\n\n![[nowhere.png]]\n';
 
 const CELLS = '---\ntitle: Cells\n---\n:::grid 2\nOne.\n+++\nTwo.\n:::\n\n:::buttons\n[Go](about.md)\n+++\n[Back](/)\n:::\n';
 
@@ -296,6 +299,8 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
   writeFileSync(join(site, 'cells.md'), CELLS);
+  writeFileSync(join(site, 'margin.md'), MARGIN);
+  for (const n of [1, 2, 3]) writeFileSync(join(site, `s-${n}.png`), png(60, 60, [90 + 20 * n, 120, 150]));
   writeFileSync(join(site, 'drag.md'), DRAG);
   writeFileSync(join(site, 'embeds.md'), EMBEDS);
   writeFileSync(join(site, 'sections.md'), SECTIONS);
@@ -565,8 +570,9 @@ test(COLOUR_GATE, async ({ page }) => {
 for (const width of [420, 1280]) {
   test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
     // The editor opens beside the preview only at a desktop width; the width is set once it is open.
+    // Tall enough that the open tree above the editor leaves the scroller room for a line, its widget and both scroll margins.
     const { editor, preview } = await openEditor(page);
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: 1200 });
     await openThemeCss(editor, '--ledger-ink');
     const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
     const widget = editor.locator('.cm-moss-token');
@@ -733,7 +739,7 @@ test('Alt with an arrow on a heading moves its whole section past its sibling, o
   await expect.poll(file, { timeout: 15_000, message: 'a second undo restores the move before it' }).toBe(doc(ALPHA, GAMMA, BETA));
 });
 
-test('paired ::: fences hang in the margin beside a rail, an unpaired one stays text, and Backspace unwraps the block', async ({ page }) => {
+test('paired ::: fences hang in the margin, each block a lane in, an unpaired one stays text, and Backspace unwraps the block', async ({ page }) => {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -770,15 +776,18 @@ test('paired ::: fences hang in the margin beside a rail, an unpaired one stays 
     expect(open.hangRight!, 'the marker ends before the text column').toBeLessThanOrEqual(open.textLeft);
     expect(open.hangLeft!, 'the marker is not clipped off the left edge').toBeGreaterThanOrEqual(0);
     expect(open.railWidth, 'one rail beside the outer fence').toBeGreaterThan(0);
-    expect(open.railLeft!, 'the rail is in the margin, left of the marker').toBeLessThan(open.hangLeft!);
+    expect(Math.abs(open.railLeft! - open.textLeft), "the outer block's rail is the stripe at its fence's text edge, the marker outside it").toBeLessThanOrEqual(1);
 
+    // Each block adds one lane: the nested fence and the body line sit one lane in, the nested block's body two.
     const nested = await geometry('::::buttons');
     expect(nested.hung).toBe(true);
-    expect(nested.railWidth, 'a nested block stacks a second rail').toBeGreaterThan(open.railWidth);
-
+    const lane = nested.textLeft - open.textLeft;
+    expect(lane, 'a nested fence sits one lane in from the outer one').toBeGreaterThan(8);
     const body = await geometry('One.');
     expect(body.hung).toBe(false);
-    expect(body.railWidth, 'a body line keeps its rail').toBeGreaterThan(0);
+    expect(Math.abs(body.textLeft - nested.textLeft), 'a body line sits in the same lane as a nested fence').toBeLessThanOrEqual(1);
+    expect(Math.abs(body.railLeft! - open.railLeft!), 'the body line draws the outer rail at the same edge').toBeLessThanOrEqual(1);
+    expect(Math.abs((await geometry('[Go]')).textLeft - nested.textLeft - lane), "a nested block's body is a second lane in").toBeLessThanOrEqual(1);
 
     const close = await line(':::').evaluateAll((els) => els.map((el) => ({ text: el.textContent, hung: !!el.querySelector('.cm-hang') })));
     expect(close.filter((l) => l.hung).length, 'both closing fences hang and so does the outer opening one').toBeGreaterThanOrEqual(3);
@@ -794,6 +803,7 @@ test('paired ::: fences hang in the margin beside a rail, an unpaired one stays 
   await line(':::grid').locator('.cm-hang').click();
   await page.waitForTimeout(300);
   expect(await editor.locator('[role="menu"]').count(), 'a fence marker opens no line-type menu').toBe(0);
+  expect(file(), 'a press on a fence marker writes nothing').toBe(FENCES);
 
   // The press moved nothing; the caret goes to the start of the fence's text, where Backspace unwraps.
   await line(':::grid').click();
@@ -867,6 +877,145 @@ for (const width of [420, 1280]) test(`a +++ is one object at ${width}px: centre
   await page.keyboard.press('End');
   await page.keyboard.press('Delete');
   await expect.poll(file, { timeout: 15_000, message: 'Delete at the end of the cell before' }).toBe(JOINED);
+});
+
+/** A tile asks for its picture only once it is on screen: the tree above can leave it under the scroller's fold, so scroll it into the scroller until it has one. */
+const pictureOnScreen = (tile: Locator) => expect(async () => {
+  await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 2_000 });
+}).toPass({ timeout: 60_000 });
+
+/** The margin page, open in the editor, with the rows' measurements. */
+async function openMargin(page: Page) {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="margin.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Deep text.', { timeout: 15_000 });
+  const line = (text: string | RegExp) => editor.locator('.cm-line', { hasText: text });
+  const left = (text: string | RegExp) => line(text).evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+  return { editor, line, left };
+}
+
+for (const width of [420, 1280]) test(`the margin at ${width}px: lanes hold the marks, nested blocks stack lanes and a phone stops indenting after two`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1200 });
+  const { editor, line, left } = await openMargin(page);
+  const edge = await line('Plain line.').evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+  const body = await left('Inner heading'), nested = await left('Go'), deep = await left('Deep text.');
+  const lane = body - edge;
+  expect(lane, 'a block body sits a lane in from the page text').toBeGreaterThan(8);
+  expect(Math.abs(nested - body - lane), 'a nested block is a second lane').toBeLessThanOrEqual(1);
+  if (width <= 600) expect(Math.abs(deep - nested), 'past two lanes a phone stops indenting').toBeLessThanOrEqual(1);
+  else expect(Math.abs(deep - nested - lane), 'a computer keeps indenting').toBeLessThanOrEqual(1);
+  // A callout in a block keeps both its lane and its own indent past the bar.
+  expect(await left('Called out.') - body, 'a callout indents past its lane').toBeGreaterThan(8);
+  // The `#` and `>` hang in the body's lane: right of the block's rail, left of the text.
+  for (const text of ['Inner heading', 'Inner quote']) {
+    const m = await line(text).evaluate((el) => {
+      const h = el.querySelector('.cm-hang')!.getBoundingClientRect(), own = el.getBoundingClientRect();
+      return { left: h.left, right: h.right, rail: own.left + parseFloat(getComputedStyle(el, '::after').left), text: own.left + parseFloat(getComputedStyle(el).paddingLeft) };
+    });
+    expect(m.right, `${text}: the mark ends before its text`).toBeLessThanOrEqual(m.text);
+    expect(m.left, `${text}: the mark is inside the block's rail`).toBeGreaterThanOrEqual(m.rail - 1);
+  }
+  // A line's height is the same with or without a mark: a lane takes no vertical room.
+  const h = (text: string) => line(text).evaluate((el) => el.getBoundingClientRect().height);
+  expect(Math.abs((await h('Deep text.')) - (await h('Plain line.')))).toBeLessThanOrEqual(1);
+  expect(await editor.locator('.cm-scroller').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'no horizontal scroll').toBe(true);
+});
+
+for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin, the line's own height, an icon where there is no thumbnail, a run of pictures stacked clear of each other`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1200 });
+  const { editor, line } = await openMargin(page);
+  const tile = (text: string) => line(text).locator('.cm-hang.cm-tile');
+  await expect(tile('s-1.png')).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
+  await pictureOnScreen(tile('s-3.png'));
+  expect(await tile('doc.pdf').getAttribute('data-tile'), 'a PDF shows its icon').toBe('pdf');
+  await expect(tile('nowhere.png')).toHaveAttribute('data-tile', /missing|unreadable/, { timeout: 60_000 });
+  const rows = await editor.locator('.cm-line:has(.cm-tile)').evaluateAll((els) => els.map((el) => {
+    const t = el.querySelector('.cm-tile')!.getBoundingClientRect(), own = el.getBoundingClientRect();
+    return { text: el.textContent, w: t.width, h: t.height, top: t.top, bottom: t.bottom, right: t.right, textLeft: own.left + parseFloat(getComputedStyle(el).paddingLeft), line: own.height, role: el.querySelector('.cm-tile')!.getAttribute('role'), label: el.querySelector('.cm-tile')!.getAttribute('aria-label') };
+  }));
+  expect(rows.length).toBe(5);
+  const plain = await line('Plain line.').evaluate((el) => el.getBoundingClientRect().height);
+  for (const r of rows) {
+    expect([Math.round(r.w), Math.round(r.h)], `${r.text}: 24 px`).toEqual([24, 24]);
+    expect(r.right, `${r.text}: in the margin`).toBeLessThanOrEqual(r.textLeft);
+    expect(Math.abs(r.line - plain), `${r.text}: the tile does not raise its line`).toBeLessThanOrEqual(1);
+    expect(r.role).toBe('button');
+    expect(r.label).toBeTruthy();
+  }
+  for (let i = 0; i < 2; i++) expect(rows[i].bottom, 'tiles of a run do not overlap').toBeLessThanOrEqual(rows[i + 1].top);
+  // The tile is the line's grip: a press with no travel moves nothing and opens no line-type menu.
+  const before = readFileSync(join(serve.site, 'margin.md'), 'utf8');
+  await tile('s-2.png').click();
+  await page.waitForTimeout(300);
+  expect(await editor.locator('[role="menu"]').count()).toBe(0);
+  expect(readFileSync(join(serve.site, 'margin.md'), 'utf8')).toBe(before);
+});
+
+for (const width of [420, 1280]) test(`a click on a ::: fence selects its block at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="fences.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
+  const file = () => readFileSync(join(serve.site, 'fences.md'), 'utf8');
+  const line = (text: string | RegExp) => editor.locator('.cm-line', { hasText: text });
+  const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  const selected = () => editor.evaluate(() => getSelection()?.toString().replace(/\n+/g, '\n'));
+  const BLOCK = ':::grid\nOne.\n::::buttons\n[Go](about.md)\n::::\n:::';
+  const NO_BLOCK = FENCES.replace(':::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::', '');
+
+  await line(':::grid').locator('.cm-hang').click();
+  expect(await selected(), 'the opening fence selects the whole block').toBe(BLOCK);
+  await page.waitForTimeout(300);
+  expect(await editor.locator('[role="menu"]').count(), 'no menu').toBe(0);
+  expect(file(), 'a click writes nothing').toBe(FENCES);
+  await line('A paragraph.').click();
+  await line(/^:::$/).locator('.cm-hang').click();
+  expect(await selected(), 'the closing fence selects the same block').toBe(BLOCK);
+  await line('::::buttons').locator('.cm-hang').click();
+  expect(await selected(), 'a nested fence selects its own block').toBe('::::buttons\n[Go](about.md)\n::::');
+  await line(':::grid').locator('.cm-hang').click();
+  await page.keyboard.press('Backspace');
+  await expect.poll(file, { timeout: 15_000, message: 'Backspace on the selected block' }).toBe(NO_BLOCK);
+  await undo();
+  await expect.poll(file, { timeout: 15_000, message: 'one undo returns the block' }).toBe(FENCES);
+  // An unpaired fence is plain text: a click puts a caret and selects nothing.
+  await line(':::note').click();
+  expect(await selected(), 'an unpaired fence selects nothing').toBe('');
+});
+
+test.describe('a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('the touch margin: coarse pointer, tile 44 wide at its line height, a tap on a ::: or +++ selects, a tap on a tile writes nothing', async ({ page }) => {
+    const { editor, line } = await openMargin(page);
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the run is a coarse pointer').toBe(true);
+    const tile = line('s-1.png').locator('.cm-hang.cm-tile');
+    await pictureOnScreen(tile);
+    const target = await tile.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
+    expect(target.w, 'the touch target is 44 wide').toBeGreaterThanOrEqual(44);
+    const before = readFileSync(join(serve.site, 'margin.md'), 'utf8');
+    await tile.tap();
+    await page.waitForTimeout(300);
+    expect(readFileSync(join(serve.site, 'margin.md'), 'utf8'), 'a tap on a tile writes nothing').toBe(before);
+    expect(await editor.locator('[role="menu"]').count()).toBe(0);
+    await line(':::grid').locator('.cm-hang').tap();
+    expect(await editor.evaluate(() => getSelection()?.toString()), 'a tap on the opening fence selects the block').toContain('Deep text.');
+    expect(await editor.evaluate(() => getSelection()?.toString().startsWith(':::grid'))).toBe(true);
+    expect(await editor.evaluate(() => document.querySelector('.cm-scroller')!.scrollWidth <= document.querySelector('.cm-scroller')!.clientWidth + 1), 'no horizontal scroll').toBe(true);
+  });
+  test('a tap on a +++ selects its line', async ({ page }) => {
+    const { editor } = await openEditor(page);
+    await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+    await openTreeRoot(editor);
+    await editor.click('.seg[data-path="cells.md"]');
+    await expect(editor.locator('.cm-content')).toContainText('Two.', { timeout: 15_000 });
+    await editor.locator('.cm-sc-line-divider').first().tap({ position: { x: 100, y: 4 } });
+    expect(await editor.evaluate(() => getSelection()?.toString())).toBe('+++');
+  });
 });
 
 for (const width of [420, 1280]) test(`a block is dragged by its margin grip at ${width}px: a ::: block among its siblings, a heading's section whole, Esc cancels`, async ({ page }) => {
@@ -974,12 +1123,13 @@ test('a click on a file-tree row still opens the file when a build lands between
 });
 
 test('a folder embed is one line with its `!` in the margin, and dragging the `!` moves the line, one undo putting it back', async ({ page }) => {
+  // Sized before it opens: a resize moves the lines for a frame or two, under a drag measured at once.
+  await page.setViewportSize({ width: 1280, height: 1600 });
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
   await editor.click('.seg[data-path="embeds.md"]');
   await expect(editor.locator('.cm-content')).toContainText('After.', { timeout: 15_000 });
-  await page.setViewportSize({ width: 1280, height: 1600 });
   const file = () => readFileSync(join(serve.site, 'embeds.md'), 'utf8');
   // The resolver has answered for this page once the missing folder is marked.
   await expect(editor.locator('.cm-line:has-text("![[nowhere/") .cm-problem--blocks')).not.toHaveCount(0, { timeout: 30_000 });
@@ -2701,3 +2851,5 @@ test(PROVENANCE, async ({ page }) => {
     await page.waitForTimeout(700);
   }
 });
+
+
