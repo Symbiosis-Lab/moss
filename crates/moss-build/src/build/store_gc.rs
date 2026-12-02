@@ -18,7 +18,7 @@
 //!   [`effective_keep_generations`] clamps `n` when the probe says there is no
 //!   reflink. See [`supports_cow`].
 //!
-//! - **The content-addressed cache** — `cache::gc` is a correct mark-and-sweep
+//! - **This computer's content-addressed store** — `cache::gc` is a correct mark-and-sweep
 //!   that used to have no automatic caller at all: the only entry point
 //!   was the `run_cache_gc` Tauri command, which nothing in the app's UI ever
 //!   invoked. Measured on a real site: 10,143 objects on disk against 923
@@ -832,23 +832,20 @@ pub fn trim_to_current(build_dir: &Path, last_deployed: Option<&str>) -> std::io
 /// the worst case is one extra sweep.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Default)]
 struct GcWatermark {
-    objects_after_gc: usize,
-    /// Set by a sweep that moves source copies out of the synced store. A
-    /// watermark without it reads as "never swept", so that sweep runs once.
-    #[serde(default)]
-    sources_local: bool,
+    /// An older moss's `objects_after_gc` counted the synced store too; a
+    /// watermark with only that reads as "never swept".
+    local_objects_after_gc: usize,
 }
 
 fn load_watermark(path: &Path) -> Option<usize> {
     let raw = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<GcWatermark>(&raw)
         .ok()
-        .filter(|w| w.sources_local)
-        .map(|w| w.objects_after_gc)
+        .map(|w| w.local_objects_after_gc)
 }
 
-fn save_watermark(path: &Path, objects_after_gc: usize) {
-    let Ok(json) = serde_json::to_string(&GcWatermark { objects_after_gc, sources_local: true }) else {
+fn save_watermark(path: &Path, local_objects_after_gc: usize) {
+    let Ok(json) = serde_json::to_string(&GcWatermark { local_objects_after_gc }) else {
         return;
     };
     // `.moss/build.nosync/**` is regenerable output, so this goes through io_utils:
@@ -895,7 +892,7 @@ fn should_gc_cache(objects_on_disk: usize, watermark: Option<usize>) -> bool {
     }
 }
 
-/// Run `cache::gc` if the object store has grown past its watermark and no
+/// Run `cache::gc` if this computer's object store has grown past its watermark and no
 /// build or detached encode of the folder is writing it.
 ///
 /// Returns the result when a sweep ran, `None` when the threshold was not met
@@ -905,7 +902,7 @@ fn should_gc_cache(objects_on_disk: usize, watermark: Option<usize>) -> bool {
 /// Blocking — walks and unlinks. Async callers wrap it in `spawn_blocking`.
 pub fn maybe_gc_cache(mp: &crate::moss_paths::MossPaths) -> Option<cache::GcResult> {
     let watermark = mp.gc_watermark();
-    let before = count_objects(&mp.cache_objects()) + count_objects(&mp.cache_local_objects());
+    let before = count_objects(&mp.cache_local_objects());
     if !should_gc_cache(before, load_watermark(&watermark)) {
         return None;
     }

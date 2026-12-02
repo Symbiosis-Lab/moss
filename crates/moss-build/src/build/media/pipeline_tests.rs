@@ -1755,8 +1755,8 @@ fn spa_test_cache(
 ) -> (crate::build::cache::ObjectStore, crate::build::cache::TransformCache) {
     use crate::build::cache::{ObjectStore, TransformCache};
     let paths = MossPaths::from_moss_dir(tmp.join(".moss"));
-    let objects = ObjectStore::new(paths.cache_objects());
-    let transforms = TransformCache::new(paths.cache_transforms(), ObjectStore::new(paths.cache_objects()));
+    let objects = ObjectStore::new(paths.cache_local_objects());
+    let transforms = TransformCache::new(paths.cache_local_transforms(), ObjectStore::new(paths.cache_local_objects()));
     (objects, transforms)
 }
 
