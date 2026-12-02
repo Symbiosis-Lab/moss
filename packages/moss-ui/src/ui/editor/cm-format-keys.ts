@@ -19,7 +19,7 @@ import { t } from "../i18n/index";
 import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
 import { hangsOnLine, indicatorEndingAt, wholeOnLine, type Hang } from './cm-hangs';
-import { blockEmbedsIn } from './cm/embed/embed-lines';
+import { blockEmbedOnLine, blockEmbedsIn, embedAsLink } from './cm/embed/embed-lines';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';
@@ -726,6 +726,15 @@ function unwrapBlock(view: EditorView, fence: Hang): boolean {
   return true;
 }
 
+/** The embed on the line holding `pos` becomes a link to its target, in one undo step of its own. */
+function embedToLink(view: EditorView, pos: number, userEvent: string): boolean {
+  const b = blockEmbedOnLine(view.state, pos);
+  if (!b) return false;
+  const insert = embedAsLink(view.state.doc, b);
+  view.dispatch({ changes: { from: b.from, to: b.to, insert }, selection: { anchor: b.from }, userEvent, annotations: isolateHistory.of('full'), scrollIntoView: true });
+  return true;
+}
+
 /** Backspace at the first character of a heading's or quote's text: one level off, never the whole marker at once. */
 function stepBackspace(view: EditorView): boolean {
   if (view.composing) return false;
@@ -734,6 +743,7 @@ function stepBackspace(view: EditorView): boolean {
   const h = r.empty ? indicatorEndingAt(state, r.head) : null;
   if (!h) return false; // any other range: CM6's own Backspace
   if (isFence(h)) return unwrapBlock(view, h);
+  if (h.kind === 'embed' && embedToLink(view, h.from, 'delete.backward')) return true;
   const change: ChangeSpec =
     h.kind === 'heading' && h.level > 1 ? { from: h.from, to: h.from + 1 }
     : h.kind === 'quote' ? { from: h.from + state.doc.sliceString(h.from, h.to).lastIndexOf('>'), to: h.to }
@@ -750,6 +760,7 @@ function removeIndicators(view: EditorView): boolean {
   const hangs = hangsOnLine(view.state, r.head);
   if (!r.empty || !hangs.length || hangs[hangs.length - 1].to !== r.head) return false;
   if (isFence(hangs[hangs.length - 1])) return unwrapBlock(view, hangs[hangs.length - 1]);
+  if (hangs[hangs.length - 1].kind === 'embed' && embedToLink(view, r.head, 'delete.line')) return true;
   view.dispatch({ changes: { from: hangs[0].from, to: r.head }, userEvent: 'delete.line', annotations: isolateHistory.of('full'), scrollIntoView: true });
   return true;
 }

@@ -245,3 +245,27 @@ describe('a press on a paired fence selects its block', () => {
     expect(doc()).toBe(SRC);
   });
 });
+
+describe('Backspace at an embed\'s text start writes a link', () => {
+  test.each([
+    ['a wikilink embed loses its options', '![[a|60%]]', '[[a]]'],
+    ['a label is kept beside the options', '![[a|Report|60%]]', '[[a|Report]]'],
+    ['folder options go too', '![[docs|sort:date,limit:3]]', '[[docs]]'],
+    ['a markdown image keeps its label', '![Report](a.pdf)', '[Report](a.pdf)'],
+    ['a markdown image with no label takes its target\'s file name', '![](img/a.pdf)', '[a.pdf](img/a.pdf)'],
+    ['a markdown image drops its width', '![Report|60%](a.pdf)', '[Report](a.pdf)'],
+  ])('%s', (_n, src, link) => {
+    mount(`x\n\n${src}\n\ny`);
+    view.dispatch({ selection: { anchor: doc().indexOf(src) + 1 } });
+    expect(key('Backspace')).toBe(true);
+    expect(doc()).toBe(`x\n\n${link}\n\ny`);
+    expect(view.state.selection.main.head).toBe(doc().indexOf(link));
+  });
+  test('one undo step brings the embed back', () => {
+    mount('![[a|60%]]');
+    view.dispatch({ selection: { anchor: 1 } });
+    key('Backspace');
+    undo(view);
+    expect(doc()).toBe('![[a|60%]]');
+  });
+});

@@ -3,7 +3,7 @@
 
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { embedParts, isEmbedNode, linkUnitOfEmbed, type EmbedParts } from '@symbiosis-lab/moss-syntax/cm6';
+import { embedParts, isEmbedNode, linkUnitOfEmbed, widthFromPipe, type EmbedParts } from '@symbiosis-lab/moss-syntax/cm6';
 
 /** Structural slice of a Lezer SyntaxNode (matches `linkUnitOfEmbed`'s
  *  `TreeNode` parameter — `.parent`/`.getChild`, not just `.from`/`.to`). */
@@ -63,4 +63,16 @@ export function blockEmbedsIn(state: EditorState, from: number, to: number): Blo
 export function blockEmbedOnLine(state: EditorState, pos: number): BlockEmbed | null {
   const line = state.doc.lineAt(pos);
   return blockEmbedsIn(state, line.from, line.to)[0] ?? null;
+}
+
+/** A `|` segment that is an option, not words: a width or a `key:value` token. */
+const isOption = (seg: string): boolean => !!widthFromPipe(seg) || /^\s*[a-z-]+:\S/i.test(seg);
+
+/** The embed as a link to the same target: the author's label kept, its options dropped, and a markdown image with no label named by its target's file (`![[a|60%]]` is `[[a]]`, `![](a.pdf)` is `[a.pdf](a.pdf)`). */
+export function embedAsLink(doc: EditorState['doc'], b: BlockEmbed): string {
+  const { parts } = b;
+  const label = (parts.syntax === 'wikilink-embed' ? parts.pothole ?? '' : /^!\[([^\]]*)\]/.exec(doc.sliceString(b.from, b.to))?.[1] ?? '')
+    .split('|').filter((seg) => !isOption(seg)).join('|').trim();
+  if (parts.syntax === 'wikilink-embed') return `[[${parts.target}${label ? `|${label}` : ''}]]`;
+  return doc.sliceString(b.from + 1, b.to).replace(/^\[[^\]]*\]/, `[${label || parts.target.split('/').pop()}]`);
 }
