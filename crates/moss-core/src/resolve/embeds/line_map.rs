@@ -89,10 +89,7 @@ impl LineMap {
     pub fn extend(&mut self, other: &LineMap) {
         for index in 0..other.lines.len() {
             let o = other.lines[index];
-            let file = match other.file(o.file) {
-                Some(name) => self.intern(name),
-                None => 0,
-            };
+            let file = self.intern_from(other, o.file);
             self.lines.push(Origin { file, ..o });
         }
     }
@@ -139,14 +136,16 @@ impl LineMap {
         }
     }
 
+    /// `other`'s file `id` as an index into this map's files.
+    fn intern_from(&mut self, other: &LineMap, id: u32) -> u32 {
+        other.file(id).map_or(0, |name| self.intern(name))
+    }
+
     /// Append line `index` of `other`, a spliced note's map, as written in
     /// `other`'s file but brought in at page line `host`.
     pub fn push_spliced(&mut self, other: &LineMap, index: usize, host: u32) {
         let Some(o) = other.get(index) else { return };
-        let file = match other.file(o.file) {
-            Some(name) => self.intern(name),
-            None => 0,
-        };
+        let file = self.intern_from(other, o.file);
         self.lines.push(Origin { file, line: o.line, host });
     }
 
@@ -251,10 +250,6 @@ impl Rebuilt {
             }
         }
         self.text.push_str(s);
-    }
-
-    pub fn tracking(&self) -> bool {
-        self.sources.is_some()
     }
 
     /// Lines begun so far (0 when not tracking).

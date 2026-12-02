@@ -940,7 +940,7 @@ mod tests {
             assert!(s.contains("Open daily."), "{target}: {s}");
             assert!(!s.contains("Nope."), "{target}: {s}");
         }
-        assert!(extract_heading_section(body, "opening-hours-{hours}").map(|(s, _)| s).is_none());
+        assert!(extract_heading_section(body, "opening-hours-{hours}").is_none());
     }
 
     #[test]
@@ -968,7 +968,7 @@ mod tests {
     #[test]
     fn test_extract_heading_section_not_found() {
         let body = "# Intro\nIntro text.";
-        assert!(extract_heading_section(body, "nonexistent").map(|(s, _)| s).is_none());
+        assert!(extract_heading_section(body, "nonexistent").is_none());
     }
 
     #[test]
@@ -1035,7 +1035,7 @@ mod tests {
     #[test]
     fn test_extract_block_section_not_found() {
         let body = "No block refs here.";
-        assert!(extract_block_section(body, "missing").map(|(s, _)| s).is_none());
+        assert!(extract_block_section(body, "missing").is_none());
     }
 
     #[test]

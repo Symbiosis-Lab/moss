@@ -29,6 +29,5 @@ fn rebuilt_text_remembers_each_lines_source() {
 fn untracked_text_keeps_no_bookkeeping() {
     let mut out = Rebuilt::new(0, false);
     out.push("a\nb\n", 0);
-    assert!(!out.tracking());
     assert!(out.finish().1.is_none());
 }

@@ -36,8 +36,12 @@ pub fn prepare_markdown_source_mapped(
         warnings.push(warning);
     }
     let map = map.map(|m| {
-        let after_accept = accepted_from.as_deref().map_or_else(|| m.clone(), |from| m.through(from));
-        stripped_from.as_deref().map_or(after_accept.clone(), |from| after_accept.through(from))
+        let accepted = accepted_from.as_deref().map(|from| m.through(from));
+        match (stripped_from.as_deref(), accepted) {
+            (Some(from), accepted) => accepted.as_ref().unwrap_or(m).through(from),
+            (None, Some(accepted)) => accepted,
+            (None, None) => m.clone(),
+        }
     });
     (stripped, warnings, map)
 }

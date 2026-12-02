@@ -86,11 +86,10 @@ pub fn collect_footer_slots_by_language(
     }
     let mut out: HashMap<String, FooterByLanguage> = HashMap::new();
     for ((tree, slot), page) in sources.chosen {
-        // The fill lands on every other page: its lines name its own file.
-        let source = path(page);
-        let html = crate::build::ship::attribute_source_file(page.slot_fill(), &source);
+        // `<footer>` names the file these lines belong to.
+        let html = page.slot_fill().to_string();
         let footer = out.entry(slot.as_str().to_string()).or_default();
-        footer.sources.insert(tree.clone(), source);
+        footer.sources.insert(tree.clone(), path(page));
         if tree.is_empty() {
             footer.default = Some(html);
         } else {
@@ -429,22 +428,6 @@ mod tests {
         let footer = slots.get("footer-left").expect("footer-left present");
         assert_eq!(footer.default.as_deref(), Some("<p>EN</p>"));
         assert!(footer.by_lang.is_empty());
-    }
-
-    #[test]
-    fn a_footer_slot_names_its_own_file_on_every_annotated_element() {
-        use crate::i18n::Language;
-        let pages = vec![make_page(
-            "footer.md",
-            r#"<p data-source-line="1"><a href="/privacy">Privacy</a> · 2026</p>"#,
-            Language::En,
-        )];
-        let slots = collect_footer_slots_by_language(&pages);
-        let html = slots.get("footer-left").and_then(|f| f.default.as_deref()).expect("footer-left present");
-        assert_eq!(
-            html,
-            r#"<p data-source-line="1" data-source-file="footer.md"><a href="/privacy">Privacy</a> · 2026</p>"#
-        );
     }
 
     #[test]

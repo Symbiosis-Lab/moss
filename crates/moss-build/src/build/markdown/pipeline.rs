@@ -1879,7 +1879,13 @@ fn render_markdown_to_html_with_config(
     heading_anchors: bool,
     parse_config: moss_core::ast::ParseConfig,
 ) -> String {
-    let (accepted, _) = moss_core::resolve::prepare_markdown_source(markdown, parse_config.warning_line_offset);
+    let given = parse_config.source_lines.map(|s| s.map.clone().skip(s.skip));
+    let (accepted, _, mapped) =
+        moss_core::resolve::prepare_markdown_source_mapped(markdown, parse_config.warning_line_offset, given.as_ref());
+    let parse_config = moss_core::ast::ParseConfig {
+        source_lines: mapped.as_ref().map(|map| moss_core::resolve::embeds::line_map::SourceLines { map, skip: 0 }),
+        ..parse_config
+    };
 
     // Parse markdown into the typed AST. Mirrors
     // the call order in `process_markdown_file` minus the production-only
