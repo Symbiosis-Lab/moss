@@ -5,8 +5,8 @@
 // closing fence in one transaction, as an empty pair ahead of any text.
 
 import { EditorView, keymap } from '@codemirror/view';
-import { Prec, type EditorState } from '@codemirror/state';
-import { closeCompletion, completionStatus } from '@codemirror/autocomplete';
+import { Facet, Prec, type EditorState } from '@codemirror/state';
+import { acceptCompletion, closeCompletion, completionStatus } from '@codemirror/autocomplete';
 import { SHORTCODE_CATALOG } from '../cm-shortcode-catalog.js';
 import { isInCode } from '../cm-wikilink-complete.js';
 import { beginPending, cancelPending, commitPending, pendingOf, pendingQuery } from './pending-insert.js';
@@ -32,6 +32,9 @@ export function blockAlreadyClosed(state: Lines, lineNumber: number): boolean {
   return false;
 }
 
+/** Whether the page's front matter was read into its own store: a `---` that opens this document is then a rule of the body. */
+export const frontMatterApart = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
+
 /** Whether an open fence above `lineNumber` has no closer yet: a bare `:::` there is its closer, as the build reads it. */
 function enclosed(state: Lines, lineNumber: number): boolean {
   let depth = 0;
@@ -45,7 +48,7 @@ function enclosed(state: Lines, lineNumber: number): boolean {
 
 function inFrontMatter(state: EditorState, pos: number): boolean {
   const { doc } = state;
-  if (doc.line(1).text.trimEnd() !== '---') return false;
+  if (state.facet(frontMatterApart)() || doc.line(1).text.trimEnd() !== '---') return false;
   for (let n = 2; n <= doc.lines; n++) if (doc.line(n).text.trimEnd() === '---') return pos <= doc.line(n).to;
   return false;
 }
@@ -123,8 +126,8 @@ const fenceKeys = Prec.highest(keymap.of([
         return false;
       }
       if (rest !== null) return blockNames().includes(name) ? chooseFence(view, name) : true;
-      // One word: a highlighted row takes it; with none, a whole name is chosen and a word no block has leaves the insert pending.
-      if (completionStatus(view.state) === 'active') return false;
+      // One word: a highlighted row takes it (the list refuses a key in its first moment); else a whole name is chosen and a word no block has leaves the insert pending.
+      if (acceptCompletion(view)) return true;
       return blockNames().includes(name) ? chooseFence(view, name) : true;
     },
   },

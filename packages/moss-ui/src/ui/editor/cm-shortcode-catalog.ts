@@ -664,8 +664,8 @@ export const SHORTCODE_CATALOG: ShortcodeSpec[] = Object.entries(SHORTCODE_PRESE
 export interface MenuMeta {
   /** Place on the first screen. */
   first?: number;
-  /** On the first screen only where the bottom bar (Heading, Quote) is absent. */
-  barOnly?: boolean;
+  /** In the bottom bar, so off the first screen where there is one. */
+  inBar?: boolean;
   /** Extra words the filter matches besides the name and label. */
   aliases: readonly string[];
   /** The text the row writes, shown beside the highlighted row's name. */
@@ -680,10 +680,10 @@ export interface MenuMeta {
 const MENU_META: Record<string, MenuMeta> = {
   media: { first: 0, writes: '![](…)', aliases: ['image', 'photo', 'img', 'video', 'audio', 'pdf', 'upload'], picker: 'media' },
   page: { first: 1, writes: '![[…]]', aliases: ['include', 'embed', 'transclude', 'link', 'folder'] },
-  h2: { first: 2, barOnly: true, writes: '## ', aliases: ['title', 'heading 2', 'heading'] },
+  h2: { first: 2, inBar: true, writes: '## ', aliases: ['title', 'heading 2', 'heading'] },
   ul: { first: 3, writes: '- ', aliases: ['bullet', 'list', 'unordered'] },
   callout: { first: 4, writes: '> [!note]', aliases: ['note', 'aside', 'warning', 'tip'] },
-  grid: { first: 5, writes: ':::grid', aliases: ['columns', 'spalten', '分栏', '分欄', 'cards', 'list'] },
+  grid: { first: 5, writes: ':::grid', aliases: ['columns', 'spalten', '分栏', '分欄', 'raster', '网格', '網格', 'cards', 'list'] },
   buttons: { first: 6, writes: ':::buttons', aliases: ['button', 'link', 'call to action'] },
   part: { writes: '![[Page#Heading]]', aliases: ['include', 'embed', 'transclude', 'section'] },
   folderpages: { writes: '![[Folder/]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list'] },

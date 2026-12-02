@@ -22,7 +22,7 @@ import {
   type SlashCommandSpec,
 } from './cm-shortcode-catalog.js';
 import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingKept, pendingOf, pendingQuery } from './cm/pending-insert.js';
-import { isInCode } from './cm-wikilink-complete.js';
+import { insertAllowed } from './cm/fence-insert.js';
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
@@ -72,9 +72,6 @@ function matchRank(spec: SlashCommandSpec, q: string): number | null {
 /** Whether the page being edited is its folder's home, the tree's own election: there `![[./]]` lists that folder. Read live, as the open file changes. */
 export const ownFolderPage = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
 
-/** Whether the page's front matter was read into its own store: a `---` that opens this document is then a rule of the body. */
-export const frontMatterApart = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
-
 /** Whether the bottom bar, which carries Heading and Quote, is in this editor; where it is not, Heading stays on the first screen. */
 export const formatBarPresent = Facet.define<boolean, boolean>({ combine: (all) => all.some(Boolean) });
 
@@ -107,7 +104,7 @@ export function menuRows(state: EditorState, query: string, at = state.selection
   const bar = state.facet(formatBarPresent);
   const lead = offered.filter((s) => menuMeta(s).within).slice(0, CONTEXT_ROWS);
   const first = offered
-    .filter((s) => !lead.includes(s) && menuMeta(s).first !== undefined && (bar || !menuMeta(s).barOnly))
+    .filter((s) => !lead.includes(s) && menuMeta(s).first !== undefined && !(bar && menuMeta(s).inBar))
     .sort((a, b) => menuMeta(a).first! - menuMeta(b).first!);
   return [...lead, ...first].slice(0, FIRST_SCREEN);
 }
@@ -295,21 +292,6 @@ class SlashMenuPlugin {
 }
 
 // ── Input handler ───────────────────────────────────────────────────────
-
-/** Whether `pos` lies in a leading `---` front matter block, which is in this document only when its YAML does not parse. */
-function inFrontMatter(state: EditorState, pos: number): boolean {
-  const { doc } = state;
-  if (state.facet(frontMatterApart)() || doc.line(1).text.trimEnd() !== '---') return false;
-  for (let n = 2; n <= doc.lines; n++) {
-    if (doc.line(n).text.trimEnd() === '---') return pos <= doc.line(n).to;
-  }
-  return false;
-}
-
-/** The places the menu never opens: front matter and code, where `/` is a character of the text. */
-function insertAllowed(state: EditorState, pos: number): boolean {
-  return !inFrontMatter(state, pos) && !isInCode(state, pos);
-}
 
 /** Puts the pending `/` at `at` (after `lead`, a newline for a new line below) and opens the menu on it. */
 function openSlash(view: EditorView, from: number, to: number, lead: string, typed: boolean): boolean {

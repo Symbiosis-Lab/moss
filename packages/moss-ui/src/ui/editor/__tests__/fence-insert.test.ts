@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
@@ -24,8 +24,8 @@ function mount(marked: string) {
       doc, selection: { anchor },
       extensions: [
         markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension(), history(),
-        wikilinkCompleteExtension({ complete: () => Promise.reject(new Error('unused')), getCurrentPath: () => null }),
         fenceInsertExtension,
+        wikilinkCompleteExtension({ complete: () => Promise.reject(new Error('unused')), getCurrentPath: () => null }),
       ],
     }),
     parent,
@@ -124,11 +124,20 @@ describe('Enter', () => {
     const view = mount('::|');
     typeKey(view, ':'); typeWord(view, 'zzz');
     startCompletion(view); await wait();
-    expect(labels(view)).toEqual(['No block named “zzz”']);
+    await vi.waitFor(() => expect(labels(view)).toEqual(['No block named “zzz”']));
     expect(key(view, 'Enter')).toBe(true);
     expect(pendingOf(view.state)?.kind).toBe('fence');
     expect(committedText(view.state)).toBe('');
     expect(view.state.doc.toString()).toBe(':::zzz');
+  });
+
+  test('Enter as soon as the list shows writes the pair, not a newline', async () => {
+    const view = mount('::|');
+    typeKey(view, ':'); typeWord(view, 'grid');
+    startCompletion(view);
+    await vi.waitFor(() => expect(labels(view)).toContain('grid'), { interval: 5 });
+    expect(key(view, 'Enter')).toBe(true);
+    expect(view.state.doc.toString()).toBe(':::grid\n\n:::');
   });
 
   test('the row appears for a fence only, not for a typed word after ordinary :::', async () => {

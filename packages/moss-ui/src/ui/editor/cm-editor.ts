@@ -32,7 +32,8 @@ import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wi
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
 import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
-import { closeInsertMenu, frontMatterApart, ownFolderPage } from './cm-slash-menu';
+import { closeInsertMenu, ownFolderPage } from './cm-slash-menu';
+import { frontMatterApart } from './cm/fence-insert';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
