@@ -44,6 +44,8 @@ All notable changes to moss will be documented here.
 - A page renamed twice between publishes keeps every older address forwarding to it. Before, an address from before the first rename forwarded to the name the page had after it, which no longer existed.
 - A theme that styles `hr` draws the divider for `---` alone; moss's three dots no longer show on top of a line the theme draws. A divider in the footer is the footer's hairline, as before.
 - `moss site transfer --keep-publishing` says when the hosting service declines to hand the folder's key over. It used to promise the folder would keep publishing, and once the link was accepted the folder could no longer publish the site.
+- A form field's name keeps the letters of every script: `E-Mail für Rückfragen` is `e_mail_für_rückfragen`, where it used to be `e_mail_f_r_r_ckfragen`, so the columns of `.moss/data/forms/<form name>.csv` read as the questions. Entries sent before the site's next publish keep their answers in the same column as the ones after. A spreadsheet that refers to the old column heading needs the new one.
+- A single checkbox in a form is sent as `yes` when ticked, so its column in the form's CSV and in the Forms list reads as an answer; it used to be `on`. Entries already received keep `on`.
 
 ## [0.15.30] - 2026-11-27
 

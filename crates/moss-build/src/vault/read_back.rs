@@ -36,6 +36,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use moss_core::ast::extract_form::ascii_field_name;
 
 use crate::seta::client::{MossSetaClient, SetaError};
 use crate::seta::sites::RecordsPage;
@@ -418,11 +419,12 @@ fn write_forms_view(root: &Path) -> Result<(), SetaError> {
         scopes.entry(scope.to_string()).or_default().push(event);
     }
     for (scope, entries) in &scopes {
-        let questions: BTreeSet<&str> = entries
+        let asked: BTreeSet<&str> = entries
             .iter()
             .filter_map(|e| e["fact"]["answers"].as_object())
             .flat_map(|a| a.keys().map(String::as_str))
             .collect();
+        let questions = columns(&asked.into_iter().collect::<Vec<_>>());
         let mut csv = String::new();
         let header = ["recordedAt", "email"].into_iter().chain(questions.iter().copied());
         push_row(&mut csv, header.map(str::to_string));
@@ -430,7 +432,7 @@ fn write_forms_view(root: &Path) -> Result<(), SetaError> {
             let answers = &entry["fact"]["answers"];
             let row = [cell(&entry["recordedAt"]), cell(&entry["email"])]
                 .into_iter()
-                .chain(questions.iter().map(|q| cell(&answers[*q])));
+                .chain(questions.iter().map(|q| cell(answer(answers, q))));
             push_row(&mut csv, row);
         }
         write_view(root, scope, csv)?;
@@ -449,21 +451,39 @@ fn write_request_views(root: &Path) -> Result<(), SetaError> {
         }
     }
     for (form, entries) in forms {
-        let mut fields: Vec<&str> = Vec::new();
+        let mut declared: Vec<&str> = Vec::new();
         for name in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
-            if !fields.contains(&name) {
-                fields.push(name);
+            if !declared.contains(&name) {
+                declared.push(name);
             }
         }
+        let fields = columns(&declared);
         let mut csv = String::new();
         push_row(&mut csv, ["receivedAt", "page"].into_iter().chain(fields.iter().copied()).map(str::to_string));
         for entry in entries {
             let answers = &entry["answers"];
-            push_row(&mut csv, [cell(&entry["receivedAt"]), cell(&entry["page"])].into_iter().chain(fields.iter().map(|f| cell(&answers[*f]))));
+            push_row(&mut csv, [cell(&entry["receivedAt"]), cell(&entry["page"])].into_iter().chain(fields.iter().map(|f| cell(answer(answers, f)))));
         }
         write_view(root, form, csv)?;
     }
     Ok(())
+}
+
+/// A view's columns: a name from when field names kept only ASCII words
+/// (`e_mail_f_r_r_ckfragen`) is folded into the readable name the field has
+/// now (`e_mail_für_rückfragen`), so entries from before and after share one column.
+/// The old name is rebuilt from the new one, so where the 40-character cap cut
+/// the two at different words, the old column stays beside the new; no answer is lost.
+fn columns<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    names.iter().copied().filter(|old| !names.iter().any(|n| n != old && ascii_field_name(n) == *old)).collect()
+}
+
+/// A column's answer in one entry, under the field's ASCII-only name if it was stored under that.
+fn answer<'v>(answers: &'v Value, column: &str) -> &'v Value {
+    match &answers[column] {
+        Value::Null => &answers[ascii_field_name(column).as_str()],
+        found => found,
+    }
 }
 
 /// One answer as a spreadsheet cell: a pick-several answer joined by `; `.

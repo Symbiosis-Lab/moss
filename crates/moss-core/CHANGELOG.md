@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `page::nav::footer` draws the site footer (`footer_html`, `strip_empty_footer`, `section_footer_blocks`), and `page::nav::slot` holds `Slot`, `SourceRole` (what a file's body is for) and `slot_sources` (which page fills each slot per language tree), all generic over `SitePage`, which gains `footer()` and `slot()`. `SitePages::footer(path, texts, inputs)` draws a page's footer as the build does, without the feed link, the subscribe form and plugin widgets.
 - `BlockMeta::source_end_line`: a top-level block's last line, beside `source_line`, set when source lines are tracked. The renderer emits it as `data-source-end` next to a block's `data-source-line` when the block spans more than one line.
 - `ExtractionResult::line_anchors`: where the extracted text's lines stop matching the input's, around fenced divs.
+- `ast::extract_form::ascii_field_name` gives the name a form field had when names kept only ASCII words (`e_mail_für_rückfragen` gives `e_mail_f_r_r_ckfragen`), so entries stored under the old name can be read under the new one.
 
 ### Changed
 
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
 - `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
+- A form field named from its label keeps the letters of every script (`E-Mail für Rückfragen` is `e_mail_für_rückfragen`), and a field name may be a lowercase letter of any script followed by lowercase letters, digits or `_`.
 
 ### Fixed
 
