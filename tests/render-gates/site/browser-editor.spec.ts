@@ -924,6 +924,33 @@ for (const width of [420, 1280]) test(`the margin at ${width}px: lanes hold the 
   expect(await editor.locator('.cm-scroller').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'no horizontal scroll').toBe(true);
 });
 
+// The lane cap follows the editor's own width, not the window's: a narrow editor in a wide window caps at two lanes, and its fixed popover and insert menu still land on screen. No editor container existed to narrow, so the test narrows `.cm-editor` itself.
+test('a narrow editor in a wide window: lanes stop indenting after two, the popover and the insert menu are on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  const { editor, line, left } = await openMargin(page);
+  const tile = line('s-1.png').locator('.cm-hang.cm-tile');
+  await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
+  await editor.evaluate(() => { document.querySelector<HTMLElement>('.cm-editor')!.style.width = '520px'; });
+  await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-scroller')!.clientWidth)).toBeLessThan(600);
+  const frame = await editor.evaluate(() => innerWidth);
+  expect(frame, 'the window is wide').toBeGreaterThan(600);
+  const nested = await left('Go'), deep = await left('Deep text.');
+  expect(Math.abs(deep - nested), 'past two lanes a narrow editor stops indenting').toBeLessThanOrEqual(1);
+  const onScreen = (b: { x: number; y: number; width: number; height: number }) => b.x >= 0 && b.y >= 0 && b.x + b.width <= frame + 1;
+  await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await tile.click();
+  const popover = editor.locator('.moss-popover');
+  await expect(popover).toHaveCount(1);
+  expect(onScreen((await popover.boundingBox())!), 'the popover is on screen').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await line('Plain line.').click();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+j' : 'Control+j');
+  const menu = editor.locator('.cm-slash-menu');
+  await expect(menu).toHaveCount(1);
+  expect(onScreen((await menu.boundingBox())!), 'the insert menu is on screen').toBe(true);
+});
+
 for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin, the line's own height, an icon where there is no thumbnail, a run of pictures stacked clear of each other`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1200 });
   const { editor, line } = await openMargin(page);
@@ -946,10 +973,15 @@ for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin,
     expect(r.label).toBeTruthy();
   }
   for (let i = 0; i < 2; i++) expect(rows[i].bottom, 'tiles of a run do not overlap').toBeLessThanOrEqual(rows[i + 1].top);
-  // The tile is the line's grip: a press with no travel moves nothing and opens no line-type menu.
+  // The tile is the line's grip: a press with no travel moves nothing, opens no line-type menu, and opens the embed's popover.
   const before = readFileSync(join(serve.site, 'margin.md'), 'utf8');
   await tile('s-2.png').click();
-  await page.waitForTimeout(300);
+  const popover = editor.locator('.moss-popover');
+  await expect(popover.locator('.moss-popover-title'), 'it opens the embed').toHaveText('s-2.png');
+  const pop = (await popover.boundingBox())!;
+  expect(pop.x >= 0 && pop.y >= 0 && pop.x + pop.width <= width + 1, 'the popover is on screen').toBe(true);
+  await tile('s-2.png').click();
+  await expect(popover, 'the same press closes it').toHaveCount(0);
   expect(await editor.locator('[role="menu"]').count()).toBe(0);
   expect(readFileSync(join(serve.site, 'margin.md'), 'utf8')).toBe(before);
 });
@@ -990,7 +1022,7 @@ for (const width of [420, 1280]) test(`a click on a ::: fence selects its block 
 
 test.describe('a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-  test('the touch margin: coarse pointer, tile 44 wide at its line height, a tap on a ::: or +++ selects, a tap on a tile writes nothing', async ({ page }) => {
+  test('the touch margin: coarse pointer, tile 44 wide at its line height, a tap on a ::: or +++ selects, a tap on a tile opens its popover and writes nothing', async ({ page }) => {
     const { editor, line } = await openMargin(page);
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the run is a coarse pointer').toBe(true);
     const tile = line('s-1.png').locator('.cm-hang.cm-tile');
@@ -998,14 +1030,48 @@ test.describe('a phone', () => {
     const target = await tile.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
     expect(target.w, 'the touch target is 44 wide').toBeGreaterThanOrEqual(44);
     const before = readFileSync(join(serve.site, 'margin.md'), 'utf8');
-    await tile.tap();
-    await page.waitForTimeout(300);
+    // Each tile of a run answers for its own line down to the lower edge of its touch area, also at the smallest text.
+    const popover = editor.locator('.moss-popover');
+    for (const scale of ['1', '0.846']) {
+      await editor.evaluate((n) => document.documentElement.style.setProperty('--moss-editor-font-scale', n), scale);
+      for (const name of ['s-1.png', 's-2.png', 's-3.png']) {
+        const own = line(name).locator('.cm-hang.cm-tile');
+        await own.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
+        const area = await own.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
+        expect(area.h, `${name}: its touch area is never under 24 high`).toBeGreaterThanOrEqual(24);
+        const box = (await own.boundingBox())!;
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + area.h / 2 - 2);
+        await expect(popover.locator('.moss-popover-title'), `scale ${scale}: a tap near the lower edge of ${name}`).toHaveText(name);
+        await expect(popover, 'a phone gets the sheet').toHaveAttribute('data-placement', 'sheet');
+        const sheet = (await popover.boundingBox())!;
+        expect([Math.round(sheet.x), Math.round(sheet.x + sheet.width)], 'the sheet is as wide as the screen').toEqual([0, 390]);
+        await popover.locator('.moss-popover-done').tap();
+        await expect(popover).toHaveCount(0);
+      }
+    }
+    await editor.evaluate(() => document.documentElement.style.removeProperty('--moss-editor-font-scale'));
     expect(readFileSync(join(serve.site, 'margin.md'), 'utf8'), 'a tap on a tile writes nothing').toBe(before);
     expect(await editor.locator('[role="menu"]').count()).toBe(0);
     await line(':::grid').locator('.cm-hang').tap();
     expect(await editor.evaluate(() => getSelection()?.toString()), 'a tap on the opening fence selects the block').toContain('Deep text.');
     expect(await editor.evaluate(() => getSelection()?.toString().startsWith(':::grid'))).toBe(true);
     expect(await editor.evaluate(() => document.querySelector('.cm-scroller')!.scrollWidth <= document.querySelector('.cm-scroller')!.clientWidth + 1), 'no horizontal scroll').toBe(true);
+  });
+  test('the insert menu is a sheet along the bottom, its line above it, and a tapped row writes its block', async ({ page }) => {
+    const { editor, line } = await openMargin(page);
+    await line('Plain line.').tap();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+j' : 'Control+j');
+    const menu = editor.locator('.cm-slash-menu');
+    await expect(menu).toHaveAttribute('data-placement', 'sheet');
+    await expect.poll(async () => {
+      const m = (await menu.boundingBox())!, pending = (await line(/^\/$/).boundingBox())!;
+      return [Math.round(m.x), Math.round(m.x + m.width), pending.y + pending.height <= m.y];
+    }, { message: 'as wide as the screen, below the line' }).toEqual([0, 390, true]);
+    expect(Math.min(...await menu.locator('.cm-slash-menu-item').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))), 'rows a finger can hit').toBeGreaterThanOrEqual(44);
+    await menu.locator('.cm-slash-menu-item[data-name="callout"]').tap();
+    await expect(menu).toHaveCount(0);
+    await expect(line('[!note]')).toHaveCount(1);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   });
   test('a tap on a +++ selects its line', async ({ page }) => {
     const { editor } = await openEditor(page);
@@ -1015,6 +1081,25 @@ test.describe('a phone', () => {
     await expect(editor.locator('.cm-content')).toContainText('Two.', { timeout: 15_000 });
     await editor.locator('.cm-sc-line-divider').first().tap({ position: { x: 100, y: 4 } });
     expect(await editor.evaluate(() => getSelection()?.toString())).toBe('+++');
+  });
+
+  test("a tap on a missing picture's tile opens its sheet: what was looked for, then Choose a file… and Remove", async ({ page }) => {
+    const { editor, line } = await openMargin(page);
+    const file = () => readFileSync(join(serve.site, 'margin.md'), 'utf8');
+    const tile = line('nowhere.png').locator('.cm-hang.cm-tile');
+    await expect(tile).toHaveAttribute('data-tile', /missing/, { timeout: 60_000 });
+    await tile.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
+    await tile.tap();
+    const popover = editor.locator('.moss-popover');
+    await expect(popover, 'a phone gets the sheet').toHaveAttribute('data-placement', 'sheet');
+    await expect(popover.locator('.moss-popover-missing p')).toHaveText("No file named nowhere.png in your folder. The site can't be published without it.");
+    expect(await popover.locator('.moss-popover-missing button').allTextContents()).toEqual(['Choose a file…', 'Remove']);
+    await expect(popover.locator('.moss-popover-open'), 'nothing to open').toHaveCount(0);
+    await popover.locator('.moss-popover-missing button', { hasText: 'Remove' }).tap();
+    await expect.poll(file, { timeout: 15_000 }).not.toContain('nowhere.png');
+    await editor.locator('.cm-content').focus();
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+z`);
+    await expect.poll(file, { timeout: 15_000 }).toBe(MARGIN);
   });
 });
 

@@ -368,6 +368,25 @@ describe('one menu behind + and the insert shortcut', () => {
     cleanup();
   });
 
+  test.each([[true, 'sheet'], [false, undefined]])('on a narrow screen (%s) it is a sheet above the keyboard, and follows it', async (narrow, placement) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }));
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: window.innerHeight - 300 });
+    vi.stubGlobal('visualViewport', viewport);
+    Element.prototype.scrollIntoView ??= () => {};
+    const { view, cleanup } = mountMenu('');
+    view.coordsAtPos = () => ({ left: 0, right: 0, top: 10, bottom: 20 }) as DOMRect;
+    const menu = () => document.querySelector<HTMLElement>('.cm-slash-menu')!;
+    press(view);
+    await vi.waitFor(() => expect(menu().style.bottom).not.toBe(''));
+    expect(menu().dataset.placement).toBe(placement);
+    expect(menu().style.bottom).toBe(narrow ? '300px' : 'auto');
+    viewport.height = window.innerHeight;
+    viewport.dispatchEvent(new Event('resize'));
+    if (narrow) await vi.waitFor(() => expect(menu().style.bottom).toBe('0px'));
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   test('pressing the + again closes it and leaves the line empty', () => {
     const { view, cleanup } = mountMenu('a\n\nb', undefined, 2);
     press(view);

@@ -7,7 +7,7 @@ import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/vie
 import { Facet, MapMode, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { t } from '../../../../i18n/index';
 
-/** At or under this width the popover is a sheet from the bottom of the screen. */
+/** At or under this width a popover, and the insert menu, is a sheet from the bottom of the screen. */
 export const SHEET_BREAKPOINT = 560;
 
 export interface PopoverBody {
@@ -88,7 +88,7 @@ export const popoverState = (view: EditorView): Readonly<Shown> | null => view.s
 /** The open popover's element, for the doors that watch the pointer over it. */
 export const popoverDom = (view: EditorView): HTMLElement | null => view.plugin(shellPlugin)?.dom ?? null;
 
-const narrow = (view: EditorView): boolean => {
+export const narrow = (view: EditorView): boolean => {
   const win = view.dom.ownerDocument.defaultView;
   return !!win?.matchMedia?.(`(max-width: ${SHEET_BREAKPOINT}px)`).matches;
 };

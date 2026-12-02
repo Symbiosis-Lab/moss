@@ -22,6 +22,7 @@ import {
   type SlashCommandSpec,
 } from './cm-shortcode-catalog.js';
 import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingKept, pendingOf, pendingQuery } from './cm/pending-insert.js';
+import { narrow } from './cm/embed/popover/popover-shell.js';
 import { insertAllowed } from './cm/fence-insert.js';
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
@@ -145,10 +146,20 @@ export function closeInsertMenu(view: EditorView): void {
 
 // ── ViewPlugin ──────────────────────────────────────────────────────────
 
+/** The bottom of the screen a software keyboard covers. */
+const keyboardHeight = (): number => {
+  const vv = window.visualViewport;
+  return vv ? Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height)) : 0;
+};
+
 class SlashMenuPlugin {
   private dom: HTMLElement | null = null;
+  /** How much of the editor's bottom the sheet and the keyboard under it cover. */
+  covered = 0;
+  private readonly onViewport = () => { if (this.dom) this.scheduleMeasure(); };
 
   constructor(private view: EditorView) {
+    window.visualViewport?.addEventListener('resize', this.onViewport);
     // Read initial state directly — do NOT call this.update(plainObject)
     // ViewUpdate has a private constructor and cannot be created from plain objects.
     const state = view.state.field(slashMenuField);
@@ -208,6 +219,9 @@ class SlashMenuPlugin {
         if (!this.dom || !data) return;
         const { coords, menuW } = data;
         const MARGIN = 8;
+        if (narrow(this.view)) { this.placeSheet(); return; }
+        this.covered = 0;
+        delete this.dom.dataset.placement;
         const vh = window.innerHeight;
         const vw = window.innerWidth;
         const spaceBelow = vh - coords.bottom - MARGIN;
@@ -234,6 +248,23 @@ class SlashMenuPlugin {
         this.dom.querySelector<HTMLElement>('.is-active')
           ?.scrollIntoView({ block: 'nearest' });
       },
+    });
+  }
+
+  private placeSheet(): void {
+    const dom = this.dom!;
+    const keyboard = keyboardHeight();
+    dom.dataset.placement = 'sheet';
+    dom.style.top = dom.style.left = dom.style.maxHeight = '';
+    dom.style.bottom = `${keyboard}px`;
+    dom.querySelector<HTMLElement>('.is-active')?.scrollIntoView({ block: 'nearest' });
+    const covered = keyboard + dom.offsetHeight;
+    if (covered === this.covered) return;
+    this.covered = covered;
+    // The line being typed on stays above the sheet. A measure's write phase may not dispatch.
+    requestAnimationFrame(() => {
+      if (!this.dom) return;
+      this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head, { y: 'nearest', yMargin: 8 }) });
     });
   }
 
@@ -284,11 +315,15 @@ class SlashMenuPlugin {
 
   private hideMenu() {
     if (this.dom) { this.dom.remove(); this.dom = null; }
+    this.covered = 0;
     this.releaseTooltips?.();
     this.releaseTooltips = null;
   }
 
-  destroy() { this.hideMenu(); }
+  destroy() {
+    window.visualViewport?.removeEventListener('resize', this.onViewport);
+    this.hideMenu();
+  }
 }
 
 // ── Input handler ───────────────────────────────────────────────────────
@@ -401,6 +436,8 @@ function slashBlurHandler(): Extension {
   });
 }
 
+const slashMenuPlugin = ViewPlugin.fromClass(SlashMenuPlugin);
+
 export function slashMenuExtension(): Extension {
   return [
     slashMenuField,
@@ -411,7 +448,11 @@ export function slashMenuExtension(): Extension {
     // minimalSetup), which would otherwise move the cursor and dismiss the menu.
     Prec.highest(slashKeyHandler()),
     slashBlurHandler(),
-    ViewPlugin.fromClass(SlashMenuPlugin),
+    slashMenuPlugin,
+    EditorView.scrollMargins.of((view) => {
+      const bottom = view.plugin(slashMenuPlugin)?.covered ?? 0;
+      return bottom ? { bottom } : null;
+    }),
   ];
 }
 
