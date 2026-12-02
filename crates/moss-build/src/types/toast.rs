@@ -58,10 +58,9 @@ impl ToastAction {
 /// `ack: true` and the frontend renders it success-styled via `showAck`.
 ///
 /// Fields mirror `ToastAdvisory` + the options bag in
-/// the desktop app's toast manager. Per architecture decision 9:
-/// `Option<T>` serializes as
-/// `T | null` required, not `T?` optional. The TS listener accepts `null` the
-/// same as `undefined`.
+/// the desktop app's toast manager. `Option<T>` serializes as `T | null`
+/// required, not `T?` optional, so every field is present in the payload. The
+/// TS listener accepts `null` the same as `undefined`.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, specta::Type)]
 pub struct ToastPayload {
     /// What happened — the toast's message text (the advisory's `what`).

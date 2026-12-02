@@ -50,7 +50,7 @@ use crate::advisory::{Action, Advisory, AppOp, Scope, Severity};
 use crate::build::assets::binary_resolver::Tool;
 use crate::plugins::types::{PluginHook, TriggerContext};
 
-// ─────────────────────── Job value objects (Step 3 R2) ─────────────────────
+// ─────────────────────── Job value objects ─────────────────────
 
 /// The past-tense outcome a Job reports: "Built", "Published", "Deployed",
 /// "Connected", "Sent", "Synced", "Prepared", or a plugin-supplied verb.
@@ -104,8 +104,8 @@ impl Verb {
 }
 
 /// The quantity a Job reports on success: "142 pages", "3 posts". Present iff
-/// the run reached `Done` (§4 invariant #4). The renderer formats `count` +
-/// `noun`; never a pre-baked string (Hickey §3).
+/// the run reached `Done`. The renderer formats `count` + `noun`; never a
+/// pre-baked string, so the frontend owns wording and plurals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Amount {
     pub count: u64,
@@ -255,7 +255,7 @@ pub enum TaskState {
     /// link, accept device pairing). Distinct from Running because the
     /// system is idle and the user has work to do elsewhere.
     ///
-    /// `action` (Step 3 R3, typed) is the recovery affordance the Awaiting
+    /// `action` (typed) is the recovery affordance the Awaiting
     /// renderer paints next to the directive. `Action::None` is a bare
     /// cancel; `InApp`/`Command`/`Link` carry a labelled recovery control.
     Awaiting {
@@ -263,19 +263,20 @@ pub enum TaskState {
         action: Action,
     },
     /// Terminal: success. `receipt` is the human-readable result ("Saved",
-    /// "Imported 12 files"); `advisories` carry done-with-advisories
-    /// (invariant #2). Empty `advisories` = non-surfacing success (#6).
+    /// "Imported 12 files"); `advisories` carry a success that still has
+    /// something to say. Empty `advisories` is a success that surfaces nothing.
     Succeeded {
         receipt: Option<String>,
         #[serde(default)]
         advisories: Vec<Advisory>,
     },
-    /// Terminal: failure. `advisory` is the root cause (invariant #3) — it
+    /// Terminal: failure. `advisory` is the root cause — it
     /// carries everything the renderer and toast subscriber need: `what` (the
     /// human message, formerly `error`), `severity` (a `Blocking` advisory is
     /// the unrecoverable case that fires the toast — formerly `recoverable:
     /// false`), `scope`, and the recovery `action`. There is no separate
-    /// `error`/`recoverable` field: every failure IS an advisory (design §9).
+    /// `error`/`recoverable` field: every failure is an advisory, so one renderer
+    /// and one toast path handle all of them.
     Failed {
         advisory: Advisory,
     },
@@ -284,11 +285,10 @@ pub enum TaskState {
 }
 
 impl TaskState {
-    /// Terminal-success smart constructor enforcing §4 invariant #1: if ANY
-    /// advisory is `Blocking`, the run is `Failed` with the first blocking
-    /// advisory as root cause (a "succeeded-but-blocking" Job is
-    /// unrepresentable). Otherwise `Succeeded` carrying the advisories
-    /// (invariant #2; empty = non-surfacing success, #6).
+    /// Terminal-success smart constructor: if ANY advisory is `Blocking`, the
+    /// run is `Failed` with the first blocking advisory as root cause (a
+    /// "succeeded-but-blocking" Job is unrepresentable). Otherwise `Succeeded`
+    /// carrying the advisories (empty = a success that surfaces nothing).
     pub fn done(receipt: Option<String>, advisories: Vec<Advisory>) -> Self {
         if let Some(blocking) = advisories
             .iter()
@@ -303,7 +303,7 @@ impl TaskState {
         }
     }
 
-    /// Failure smart constructor enforcing §4 invariant #3: the `Failed` state
+    /// Failure smart constructor: the `Failed` state always
     /// carries the root-cause `advisory` directly (recoverability and the
     /// human message are projections of `advisory.severity` / `advisory.what`).
     pub fn failed_with(advisory: Advisory) -> Self {
@@ -313,8 +313,8 @@ impl TaskState {
 
 /// Synthesize the root-cause [`Advisory`] for a failure that has only a bare
 /// `error` string and a `recoverable` flag (the unstructured failure path —
-/// editor saves, `with_progress`, the plugin/dev fallback). Every failure IS
-/// an advisory (design §9), so the bare path builds one: `what` from the
+/// editor saves, `with_progress`, the plugin/dev fallback). Every failure is
+/// an advisory, so the bare path builds one: `what` from the
 /// message, `severity` from recoverability (unrecoverable → `Blocking`, the
 /// case the toast subscriber surfaces; recoverable → `NeedsAction`), a neutral
 /// `Config` scope (no file/account axis is implied by a bare error), and
@@ -468,16 +468,16 @@ pub struct PanelTask {
     /// For `Inline` terminal-state receipts ("Saved · 2s ago" =
     /// `fade_after: Some(30s)`). `None` for persistent live status.
     pub fade_after: Option<Duration>,
-    /// The past-tense outcome for the receipt header (Step 3 R2). `None` until
+    /// The past-tense outcome for the receipt header. `None` until
     /// a producer sets it; the renderer falls back to deriving from `kind`
     /// during migration.
     pub verb: Option<Verb>,
-    /// The success quantity (R2); present **iff** terminal `Succeeded`
-    /// (invariant #4). **Private (R-b)** — settable ONLY by the `done_with`
+    /// The success quantity; present **iff** terminal `Succeeded`.
+    /// **Private** — settable ONLY by the `done_with`
     /// terminal transition, never by a free field-set on a `Running` task.
     /// Read via `PanelTask::amount`.
     amount: Option<Amount>,
-    /// The frozen measured span at terminal (R-a, design §3) — a `Duration`,
+    /// The frozen measured span at terminal — a `Duration`,
     /// NOT a formatted "2.1s". Distinct from the live-ticking `started_at_ms`
     /// on the wire (which keeps measuring for fade logic); captured once at the
     /// terminal transition and is what the receipt header renders.
@@ -514,7 +514,7 @@ impl PanelTask {
         }
     }
 
-    /// Read the success quantity. The only writer is `done_with` (invariant #4).
+    /// Read the success quantity. The only writer is `done_with`.
     pub fn amount(&self) -> Option<&Amount> {
         self.amount.as_ref()
     }
@@ -736,9 +736,10 @@ pub struct PanelTaskWire {
     /// Milliseconds elapsed since the task was spawned (derived from
     /// `Instant::elapsed()`). Renderers use this for fade-after-N-ms logic.
     pub started_at_ms: u64,
-    /// The Job's past-tense verb for the receipt header (Step 3 R2).
+    /// The Job's past-tense verb for the receipt header.
     pub verb: Option<Verb>,
-    /// The success quantity (R2); present iff terminal `Succeeded` (#4).
+    /// The success quantity; present iff terminal `Succeeded`, since only a
+    /// finished run has a count to report.
     pub amount: Option<Amount>,
     /// The frozen terminal span in millis (R-a) — the receipt's elapsed,
     /// NOT the live-ticking `started_at_ms`. `None` until terminal.
@@ -1069,9 +1070,9 @@ impl TaskRegistry {
     /// elapsed span. The Build parent Job's receipt is applied from
     /// the post-join barrier, which holds only the `Arc<TaskRegistry>` + the parent
     /// `TaskId` — never a `&mut TaskHandle` (that was moved into the spawner). It sets
-    /// `verb`/`amount`/`elapsed` on the terminal transition only, enforces invariant #4
-    /// + the C2 fix (a Blocking advisory flips to `Failed` via `TaskState::done`, and a
-    /// `Failed` run keeps `amount = None`), and emits a fresh wire snapshot.
+    /// `verb`/`amount`/`elapsed` on the terminal transition only (a Blocking advisory
+    /// flips to `Failed` via `TaskState::done`, and a `Failed` run keeps
+    /// `amount = None`), and emits a fresh wire snapshot.
     ///
     /// No-ops if the task is not found (e.g. a generation race pruned it).
     pub fn done_with_elapsed_by_id(
@@ -1218,7 +1219,7 @@ impl TaskHandle {
         });
     }
 
-    /// Set the Job's past-tense verb (Step 3 R2) without driving a terminal
+    /// Set the Job's past-tense verb without driving a terminal
     /// transition. Used for media child Jobs, whose terminal state is set
     /// separately via `set_state(media_child_job_state(...))` — the child carries
     /// a task-named verb but its `amount`/`elapsed` are not the receipt header's
@@ -1264,7 +1265,7 @@ impl TaskHandle {
 
     /// Terminal: failure from a bare `error` string + `recoverable` flag.
     /// Synthesizes the root-cause advisory via [`advisory_from_error`] (every
-    /// failure IS an advisory, design §9): an unrecoverable failure becomes a
+    /// failure is an advisory): an unrecoverable failure becomes a
     /// `Blocking` advisory — the case the toast subscriber surfaces. For a
     /// caller that already holds a structured `Advisory`, use `failed_with`.
     pub fn failed(&self, error: impl Into<String>, recoverable: bool) {
@@ -1277,7 +1278,7 @@ impl TaskHandle {
     /// Terminal: success carrying advisories, through the `TaskState::done`
     /// smart constructor (`&self`, for callers that hold only a shared handle —
     /// e.g. the plugin lifecycle store, whose `HashMap<TaskId, TaskHandle>`
-    /// yields `&TaskHandle`). Enforces invariant #1: if any advisory is
+    /// yields `&TaskHandle`). If any advisory is
     /// `Blocking`, the run becomes `Failed` with that advisory as root cause
     /// (a "succeeded-but-blocking" Job is unrepresentable). Distinct from the
     /// fluent `done_with` (`&mut self`, which also stamps verb/amount/elapsed);
@@ -1290,7 +1291,7 @@ impl TaskHandle {
     }
 
     /// Terminal: failure carrying a structured root-cause advisory (`&self`).
-    /// Upholds invariant #3 (the `Failed` state always carries its cause). The
+    /// The `Failed` state always carries its cause. The
     /// advisory IS the failure — its `what` is the human message, its
     /// `severity` the recoverability — so there is no separate free-text error
     /// to thread through.
@@ -1300,11 +1301,10 @@ impl TaskHandle {
         });
     }
 
-    /// Terminal-success builder carrying the receipt fields (Step 3). Sets
-    /// `verb`/`amount`/`elapsed` on the terminal transition only. Enforces
-    /// invariant #4 + the C2 fix: a Blocking advisory flips the state to
-    /// `Failed` via `TaskState::done`, and a `Failed` run keeps `amount = None`.
-    /// `elapsed` is the frozen measured span (R-a).
+    /// Terminal-success builder carrying the receipt fields. Sets
+    /// `verb`/`amount`/`elapsed` on the terminal transition only. A Blocking
+    /// advisory flips the state to `Failed` via `TaskState::done`, and a
+    /// `Failed` run keeps `amount = None`. `elapsed` is the frozen measured span.
     pub fn done_with(
         &mut self,
         verb: Verb,
@@ -1344,7 +1344,7 @@ impl TaskHandle {
     /// descriptor's noun. moss renders "Syndicated · N posts" from these value
     /// objects, never the plugin's free-text string.
     ///
-    /// Enforces invariant #4 + the C2 fix exactly as `done_with`: a Blocking
+    /// Behaves exactly as `done_with`: a Blocking
     /// advisory flips the state to `Failed` via `TaskState::done`, and a
     /// `Failed` run keeps `amount = None`. `elapsed` is the frozen span since
     /// spawn.

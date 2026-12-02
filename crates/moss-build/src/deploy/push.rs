@@ -317,7 +317,7 @@ async fn push_site_inner_impl(
     // the plugin publish path — see `deploy::landed`.
     //
     // Also the source of the completion-scoped page rows the verification
-    // burst below names (task 4-6) — `record_landed` returns the same
+    // burst below names — `record_landed` returns the same
     // `PageChangeSummary` it hands `after_landing`, so this must run BEFORE
     // the burst rather than after it (the order task 4-3 originally landed
     // in, when nothing downstream needed the summary yet).
@@ -326,8 +326,8 @@ async fn push_site_inner_impl(
     let page_summary = landed::record_landed(folder_path, sealed, &sent, &target, ports, &history).await;
 
     // One-shot verification burst: does the origin now say this generation
-    // is live, and does the public address reach the site (and, task 4-6,
-    // each named page's URL). This supersedes the ad-hoc skew log it
+    // is live, and does the public address reach the site (and each named
+    // page's URL). This supersedes the ad-hoc skew log it
     // replaces — `ControlProbe::ServingOlderGeneration` is the same "server
     // is on a different generation" comparison, now folded into a real
     // verdict instead of a diagnostic-only warning. Fire-and-forget by the
@@ -794,7 +794,7 @@ mod tests {
 
     /// One event `SpyPorts` observed, in the order it happened — the shape
     /// `a_landed_publish_calls_begin_moss_verification` needs to assert
-    /// task 4-6's ordering (`after_landing` before the verification call),
+    /// the ordering (`after_landing` before the verification call),
     /// not just each call's own arguments in isolation.
     enum SpyEvent {
         Landed { target: String },
@@ -998,7 +998,7 @@ mod tests {
 
     /// The row's own test: `push_site_inner` must call
     /// `ports.begin_moss_verification(...)` once the deploy is live AND `record_landed` (`after_landing`) has already run —
-    /// task 4-6 moved the burst past landing so it can carry the same
+    /// the burst runs after landing so it can carry the same
     /// `PageChangeSummary` landing computed, never a second copy — carrying
     /// this publish's generation id and that summary. Ablation lives at the
     /// call site in `push_site_inner_impl` — comment it out and this

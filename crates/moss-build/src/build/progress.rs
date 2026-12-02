@@ -313,8 +313,8 @@ pub fn route(event: &PipelineEvent) -> RouteOutcome {
 }
 
 /// Map a completed media `BackgroundProgress`'s advisories to a child Job's
-/// terminal state. Advisories flow into `Done.advisories` (invariant #2); a
-/// Blocking one flips to `Failed` via the smart constructor (#1) — the ACL does
+/// terminal state. Advisories flow into `Done.advisories`; a
+/// Blocking one flips to `Failed` via the smart constructor — the ACL does
 /// not re-decide this, it delegates to `TaskState::done`.
 pub fn media_child_job_state(advisories: Vec<Advisory>) -> crate::tasks::TaskState {
     crate::tasks::TaskState::done(None, advisories)
@@ -1101,7 +1101,7 @@ mod tests {
             .iter()
             .find(|t| t.parent == Some(parent.id))
             .expect("a media completion with real work must mint a child Job under the parent");
-        // The child terminal carries the advisory (invariant #2).
+        // The child terminal carries the advisory.
         match &child.state {
             TaskState::Succeeded { advisories, .. } => assert_eq!(advisories.len(), 1),
             other => panic!("expected Succeeded child carrying the advisory, got {other:?}"),

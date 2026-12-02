@@ -148,7 +148,7 @@ fn records_are_sorted_by_path() {
     assert_eq!(paths, vec!["a-page", "b-page"]);
 }
 
-/// task 4-6's verification burst must probe exactly the rows the receipt
+/// The verification burst must probe exactly the rows the receipt
 /// shows: grouped by kind (Added, Moved, Removed), capped at
 /// `MAX_RECEIPT_ROWS`, never re-sorted within a kind.
 #[test]

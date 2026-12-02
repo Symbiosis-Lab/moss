@@ -90,9 +90,9 @@ pub trait DeployPorts: Send + Sync {
     /// this generation is live, and does the public address reach the site —
     /// without blocking the publish's own return.
     ///
-    /// Design §4a's two probes, called from `push.rs` right after
-    /// `record_landed` returns (task 4-6 moved this past landing: the page
-    /// rows below only exist once landing has computed them). This crate
+    /// The two probes, called from `push.rs` right after `record_landed`
+    /// returns, because the page rows below only exist once landing has
+    /// computed them. This crate
     /// cannot fold them into a verdict: `classify_moss_verification` and the
     /// `PublishVerdict` event it feeds live in the desktop app's stack-serving
     /// verification code, beside the

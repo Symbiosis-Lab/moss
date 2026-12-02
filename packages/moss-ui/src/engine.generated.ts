@@ -191,8 +191,8 @@ action: Action }
 
 /**
  * The quantity a Job reports on success: "142 pages", "3 posts". Present iff
- * the run reached `Done` (§4 invariant #4). The renderer formats `count` +
- * `noun`; never a pre-baked string (Hickey §3).
+ * the run reached `Done`. The renderer formats `count` + `noun`; never a
+ * pre-baked string, so the frontend owns wording and plurals.
  */
 export type Amount = { count: number; noun: string }
 
@@ -1893,9 +1893,9 @@ export type PageVerb =
 "restyled"
 
 /**
- * One page row's own post-landing reachability verdict — task 4-6's
- * per-URL burst judges each row by what its own kind promises (design
- * §4a): Added wants the new URL live with matching bytes, Moved wants the
+ * One page row's own post-landing reachability verdict — the per-URL burst
+ * judges each row by what its own kind promises: Added wants the new URL
+ * live with matching bytes, Moved wants the
  * old URL still serving the redirect stub, Removed wants the old URL gone.
  * `path` always echoes the row's own `PublishReceiptPage.path` (the URL
  * the receipt already shows for it), never the URL that was actually
@@ -1929,11 +1929,12 @@ fade_after_ms: number | null;
  */
 started_at_ms: number; 
 /**
- * The Job's past-tense verb for the receipt header (Step 3 R2).
+ * The Job's past-tense verb for the receipt header.
  */
 verb: Verb | null; 
 /**
- * The success quantity (R2); present iff terminal `Succeeded` (#4).
+ * The success quantity; present iff terminal `Succeeded`, since only a
+ * finished run has a count to report.
  */
 amount: Amount | null; 
 /**
@@ -2152,10 +2153,9 @@ export type PublishReceiptDomain = { host: string; confirmed: boolean }
  * from `PublishVerdictState` (the live-updating toast/panel state machine):
  * this is a snapshot taken once, at receipt-build time — a moss-hosted
  * publish starts at `Checking` (`PublishReceipt::from_moss_push`) and the
- * frontend patches it in place from the `PublishVerdict` event task 3b's
- * burst emits once the check settles (task 3c). `Unverifiable`
- * is the only value a non-moss target (or a target step 3 never wires) ever
- * carries.
+ * frontend patches it in place from the `PublishVerdict` event the
+ * verification burst emits once the check settles. `Unverifiable` is the
+ * only value a target with no verification burst ever carries.
  */
 export type PublishReceiptLive = "unverifiable" | "checking" | "live" | "unreachable_here" | "offline" | "incomplete"
 
@@ -2186,8 +2186,8 @@ export type PublishReceiptUploaded = { files_uploaded: number; files_removed: nu
  * Where a publish landed. `Other` covers a plugin target moss has no
  * dedicated case for yet — rendered as label + value, never dropped.
  * 
- * `Deserialize` joined the derive at task 5.4: `get_publish_verdict` grew a
- * `target` parameter so the email composer (a separate webview) can ask for
+ * `Deserialize` is derived because `get_publish_verdict` takes a `target`
+ * parameter, so the email composer (a separate webview) can ask for
  * the moss-hosting verdict specifically, instead of always reading the
  * OnionPress supervisor slot — every other use of this type is still
  * outbound-only (it rides `PublishVerdict`/`PublishReceipt` to the
@@ -2205,9 +2205,8 @@ export type PublishVerdict = {
 /**
  * Which publish this verdict is about — `handlePublishVerdict`
  * (`deploy-handler.ts`) dispatches on this instead of reading `state`
- * values as an implicit target signal (task 3e; `PublishVerdict` had no
- * target at all until this field, so a moss-hosted `live`/`checking`
- * fell into OnionPress's branches by default).
+ * values as an implicit target signal: without it, a moss-hosted
+ * `live`/`checking` would fall into OnionPress's branches by default.
  */
 target: PublishTarget; 
 /**
@@ -2240,8 +2239,8 @@ http_code: string | null;
  */
 bootstrap_pct: number | null; 
 /**
- * Per-URL verdicts for the page rows the receipt shows (task 4-6,
- * design §4a extended to page rows), verified in the same burst once
+ * Per-URL verdicts for the page rows the receipt shows, verified in the
+ * same burst once
  * the control probe confirms this generation. Always empty for
  * OnionPress — the per-URL burst is moss-hosting only — and for a
  * moss-hosted verdict whose control probe never confirmed (`Offline`,
@@ -2982,24 +2981,25 @@ export type TaskState = { state: "running"; fraction: number | null; message: st
  * link, accept device pairing). Distinct from Running because the
  * system is idle and the user has work to do elsewhere.
  * 
- * `action` (Step 3 R3, typed) is the recovery affordance the Awaiting
+ * `action` (typed) is the recovery affordance the Awaiting
  * renderer paints next to the directive. `Action::None` is a bare
  * cancel; `InApp`/`Command`/`Link` carry a labelled recovery control.
  */
 { state: "awaiting"; directive: string; action: Action } | 
 /**
  * Terminal: success. `receipt` is the human-readable result ("Saved",
- * "Imported 12 files"); `advisories` carry done-with-advisories
- * (invariant #2). Empty `advisories` = non-surfacing success (#6).
+ * "Imported 12 files"); `advisories` carry a success that still has
+ * something to say. Empty `advisories` is a success that surfaces nothing.
  */
 { state: "succeeded"; receipt: string | null; advisories?: Advisory[] } | 
 /**
- * Terminal: failure. `advisory` is the root cause (invariant #3) — it
+ * Terminal: failure. `advisory` is the root cause — it
  * carries everything the renderer and toast subscriber need: `what` (the
  * human message, formerly `error`), `severity` (a `Blocking` advisory is
  * the unrecoverable case that fires the toast — formerly `recoverable:
  * false`), `scope`, and the recovery `action`. There is no separate
- * `error`/`recoverable` field: every failure IS an advisory (design §9).
+ * `error`/`recoverable` field: every failure is an advisory, so one renderer
+ * and one toast path handle all of them.
  */
 { state: "failed"; advisory: Advisory } | 
 /**
@@ -3145,10 +3145,9 @@ url: string }
  * `ack: true` and the frontend renders it success-styled via `showAck`.
  * 
  * Fields mirror `ToastAdvisory` + the options bag in
- * the desktop app's toast manager. Per architecture decision 9:
- * `Option<T>` serializes as
- * `T | null` required, not `T?` optional. The TS listener accepts `null` the
- * same as `undefined`.
+ * the desktop app's toast manager. `Option<T>` serializes as `T | null`
+ * required, not `T?` optional, so every field is present in the payload. The
+ * TS listener accepts `null` the same as `undefined`.
  */
 export type ToastPayload = { 
 /**

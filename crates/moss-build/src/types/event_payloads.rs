@@ -70,9 +70,8 @@ pub enum LoginKind {
 pub struct PublishVerdict {
     /// Which publish this verdict is about — `handlePublishVerdict`
     /// (`deploy-handler.ts`) dispatches on this instead of reading `state`
-    /// values as an implicit target signal (task 3e; `PublishVerdict` had no
-    /// target at all until this field, so a moss-hosted `live`/`checking`
-    /// fell into OnionPress's branches by default).
+    /// values as an implicit target signal: without it, a moss-hosted
+    /// `live`/`checking` would fall into OnionPress's branches by default.
     pub target: PublishTarget,
     /// The folder (site root) this verdict is about. A verification burst is
     /// fire-and-forget and can land after the author has switched to a
@@ -98,8 +97,8 @@ pub struct PublishVerdict {
     /// Tor's bootstrap percentage, when the receiver reported one — feeds the
     /// "Tor is still connecting ({pct}%)" escalation line.
     pub bootstrap_pct: Option<u8>,
-    /// Per-URL verdicts for the page rows the receipt shows (task 4-6,
-    /// design §4a extended to page rows), verified in the same burst once
+    /// Per-URL verdicts for the page rows the receipt shows, verified in the
+    /// same burst once
     /// the control probe confirms this generation. Always empty for
     /// OnionPress — the per-URL burst is moss-hosting only — and for a
     /// moss-hosted verdict whose control probe never confirmed (`Offline`,
@@ -108,9 +107,9 @@ pub struct PublishVerdict {
     pub pages: Vec<PageVerdict>,
 }
 
-/// One page row's own post-landing reachability verdict — task 4-6's
-/// per-URL burst judges each row by what its own kind promises (design
-/// §4a): Added wants the new URL live with matching bytes, Moved wants the
+/// One page row's own post-landing reachability verdict — the per-URL burst
+/// judges each row by what its own kind promises: Added wants the new URL
+/// live with matching bytes, Moved wants the
 /// old URL still serving the redirect stub, Removed wants the old URL gone.
 /// `path` always echoes the row's own `PublishReceiptPage.path` (the URL
 /// the receipt already shows for it), never the URL that was actually
@@ -350,8 +349,8 @@ pub struct CredentialRequest {
 /// Where a publish landed. `Other` covers a plugin target moss has no
 /// dedicated case for yet — rendered as label + value, never dropped.
 ///
-/// `Deserialize` joined the derive at task 5.4: `get_publish_verdict` grew a
-/// `target` parameter so the email composer (a separate webview) can ask for
+/// `Deserialize` is derived because `get_publish_verdict` takes a `target`
+/// parameter, so the email composer (a separate webview) can ask for
 /// the moss-hosting verdict specifically, instead of always reading the
 /// OnionPress supervisor slot — every other use of this type is still
 /// outbound-only (it rides `PublishVerdict`/`PublishReceipt` to the
@@ -419,10 +418,9 @@ pub struct PublishReceiptPage {
 /// from `PublishVerdictState` (the live-updating toast/panel state machine):
 /// this is a snapshot taken once, at receipt-build time — a moss-hosted
 /// publish starts at `Checking` (`PublishReceipt::from_moss_push`) and the
-/// frontend patches it in place from the `PublishVerdict` event task 3b's
-/// burst emits once the check settles (task 3c). `Unverifiable`
-/// is the only value a non-moss target (or a target step 3 never wires) ever
-/// carries.
+/// frontend patches it in place from the `PublishVerdict` event the
+/// verification burst emits once the check settles. `Unverifiable` is the
+/// only value a target with no verification burst ever carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PublishReceiptLive {
@@ -502,7 +500,7 @@ impl PublishReceipt {
     /// Assemble the receipt for a completed moss-hosted push. `host` is
     /// derived from `url` via `host_from_url` (see its doc comment) so the two
     /// readings of the same URL never drift while both exist. `live` starts
-    /// at `Checking` (task 3b's verification burst always runs after this
+    /// at `Checking` (the verification burst always runs after this
     /// commit succeeds, so the receipt never opens on a value the burst is
     /// about to overwrite). `pages`, `newsletter`, `domain` and `addresses`
     /// start at their not-yet-wired defaults — steps 4-6 of the
@@ -618,9 +616,9 @@ mod publish_receipt_tests {
         assert_eq!(receipt.uploaded.files_removed, 1);
         assert!(receipt.first_publish);
         assert_eq!(receipt.generation_id, "gen-42");
-        // Task 3c: the moss target's receipt now opens in Checking, not
-        // Unverifiable — task 3b's verification burst always runs after a
-        // successful commit, so nothing is left permanently unverifiable.
+        // The moss target's receipt opens in Checking, not Unverifiable: the
+        // verification burst always runs after a successful commit, so
+        // nothing is left permanently unverifiable.
         assert_eq!(receipt.live, PublishReceiptLive::Checking);
         assert!(receipt.pages.is_empty());
         assert!(receipt.removed_public_addresses.is_empty());

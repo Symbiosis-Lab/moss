@@ -620,7 +620,7 @@ pub fn report_plugin_task_lifecycle(
                     // file is unoptimized") is NOT a failure root cause and must
                     // not present as one. If none qualifies, synthesize the
                     // advisory from the plugin's free-text `error` + recoverable
-                    // flag (every failure IS an advisory, design §9).
+                    // flag (every failure is an advisory).
                     use crate::advisory::Severity;
                     let clamped: Vec<_> = advisories
                         .into_iter()
