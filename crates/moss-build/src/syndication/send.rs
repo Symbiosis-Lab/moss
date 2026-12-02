@@ -419,7 +419,8 @@ impl Run<'_> {
             // that changed it: `update_due`) rewrites the draft the network still
             // shows with the page as it is now, never through `opts.retry`.
             let retry = opts.retry.contains(&record.channel) && (record.state != State::HandedOff || opts.only_source.is_some());
-            let reopen = record.state == State::HandedOff && (record.update_due || opts.only_source.is_some());
+            let asked = record.update_due || opts.only_source.is_some();
+            let reopen = record.state == State::HandedOff && asked;
             let rests = record.state == State::HandedOff && !retry;
             if rests && !reopen && !handoffs.contains(&(record.uid.clone(), record.channel.clone())) {
                 continue;
@@ -468,14 +469,27 @@ impl Run<'_> {
                         push(adopt(folder, &records, record, outcome));
                         continue;
                     }
-                    // A retry rewrites the draft the network holds.
-                    Found::Waiting(_) if (retry || reopen) && record.draft().is_some() => Op::Update,
-                    // A copy handed off before drafts had ids cannot be rewritten:
-                    // one new draft, made once and only on a channel that can
-                    // rewrite it, opens the editor and records its id; every
-                    // later reopen rewrites that one.
-                    Found::Waiting(_) | Found::Unknown(_) if reopen && can_update && !record.redrafted && record.draft().is_none() => {
-                        record.redrafted = true;
+                    // A retry or a page publish rewrites the draft the network holds,
+                    // also after an attempt that failed.
+                    Found::Waiting(found) if (retry || asked) && (record.draft().is_some() || found.id.is_some()) => {
+                        if record.draft().is_none() {
+                            record.handoff = Some(found);
+                        }
+                        record.state = State::HandedOff;
+                        Op::Update
+                    }
+                    // A copy with no draft id has none to rewrite, so it is handed off
+                    // again: the editor opens, and the id it gives is what every later
+                    // publish rewrites. A failed lookup does not say the author has not
+                    // posted it, so only the author's own publish of the post goes on.
+                    Found::Waiting(_) if asked && can_update => {
+                        // A deploy tries once for each change of the page.
+                        record.update_due = false;
+                        record.discard_attempt();
+                        record.state = State::Due;
+                        Op::Publish
+                    }
+                    Found::Unknown(_) if reopen && opts.only_source.is_some() && can_update && record.draft().is_none() => {
                         record.discard_attempt();
                         record.state = State::Due;
                         Op::Publish
@@ -1604,7 +1618,7 @@ mod tests {
     /// next page publish rewrites it.
     #[tokio::test]
     async fn a_page_publish_of_an_idless_draft_makes_one_draft_and_keeps_its_id() {
-        for find in [WAITING, "null"] {
+        for find in [WAITING_NO_ID, "null"] {
             let dir = tempfile::tempdir().unwrap();
             let (records, articles) = waiting_without_ids(dir.path(), find, true);
             let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
@@ -1617,21 +1631,19 @@ mod tests {
         }
     }
 
-    /// A publish that returned no draft id is not made again: the next page
-    /// publish says the draft as it stands.
+    /// A hand-off that gave no draft id is made again: a page publish always
+    /// reaches the network's editor.
     #[tokio::test]
-    async fn a_publish_that_returned_no_draft_id_is_not_repeated() {
+    async fn a_page_publish_hands_off_again_while_there_is_no_draft_id() {
         let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_without_ids(dir.path(), "null", false);
-        let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(only_a0_said(&out, "New"), "{out:?}");
-        assert!(records.get("aaaa0000", "social").unwrap().draft().is_none());
+        let (_, articles) = waiting_without_ids(dir.path(), WAITING_NO_ID, false);
         let bundle = dir.path().join(".moss/plugins/social/main.bundle.js");
-        let js = std::fs::read_to_string(&bundle).unwrap().replace("return { success: true, copy: { handoff: { text: 'New'", "throw new Error('a third draft'); return { success: true, copy: { handoff: { text: 'New'");
-        std::fs::write(&bundle, js).unwrap();
-        let again = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(only_a0_said(&again, "New"), "{again:?}");
-        assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::HandedOff);
+        for text in ["New", "Newer"] {
+            let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
+            assert!(only_a0_said(&out, text), "{out:?}");
+            let js = std::fs::read_to_string(&bundle).unwrap().replace("'New'", "'Newer'");
+            std::fs::write(&bundle, js).unwrap();
+        }
     }
 
     /// A channel found to have no `update_copy` earlier in the run is not
@@ -1639,7 +1651,7 @@ mod tests {
     #[tokio::test]
     async fn an_idless_draft_on_a_channel_without_update_copy_is_not_remade() {
         let dir = tempfile::tempdir().unwrap();
-        let (records, articles) = waiting_without_ids(dir.path(), WAITING, true);
+        let (records, articles) = waiting_without_ids(dir.path(), WAITING_NO_ID, true);
         let bundle = dir.path().join(".moss/plugins/social/main.bundle.js");
         let js = std::fs::read_to_string(&bundle).unwrap();
         let start = js.find(", update_copy").unwrap();
@@ -1656,7 +1668,7 @@ mod tests {
         records.save(&a).unwrap();
         run_lookups(dir.path(), &articles, &[], None, PER_RUN).await;
         let a = records.get("aaaa0001", "social").unwrap();
-        assert!(!a.redrafted && a.handoff.as_ref().is_some_and(|h| h.text == "Body"), "{a:?}");
+        assert!(a.handoff.as_ref().is_some_and(|h| h.text == "Body"), "{a:?}");
     }
 
     /// A draft the network says is gone, with no id, is not made again.
@@ -1670,6 +1682,7 @@ mod tests {
         assert!(a.state == State::HandedOff && a.draft().is_none());
     }
 
+    const WAITING_NO_ID: &str = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/new' } } }";
     const WAITING: &str = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/new', id: 'd-1' } } }";
 
     fn only_a0_said(out: &[Sent], text: &str) -> bool {
