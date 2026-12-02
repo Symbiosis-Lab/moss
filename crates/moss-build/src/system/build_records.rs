@@ -157,8 +157,6 @@ struct FolderRemovals {
     /// does, and one that stops being a removal leaves the set at the next
     /// seal. Always a subset of `removed`'s unexplained paths.
     accepted: BTreeSet<String>,
-    /// The promotion epoch of the build whose seal recorded `removed`.
-    sealed_by: u64,
 }
 
 impl FolderRemovals {
@@ -309,14 +307,7 @@ impl BuildRecords {
     /// find as an unexplained removal (the author fixed it, or redirected
     /// it), so one that goes offline again later is asked about again.
     pub fn record_removed_addresses(&self, folder_path: &str, removed: Vec<RemovedAddress>) {
-        self.record_sealed_removals(folder_path, 0, removed)
-    }
-
-    /// [`record_removed_addresses`](Self::record_removed_addresses) by the seal
-    /// of the build admitted with `epoch`.
-    pub(crate) fn record_sealed_removals(&self, folder_path: &str, epoch: u64, removed: Vec<RemovedAddress>) {
         self.removals.update(Self::key(folder_path), |r| {
-            r.sealed_by = epoch;
             r.removed = Some(removed);
             let current: BTreeSet<String> = r.unexplained().map(str::to_string).collect();
             r.accepted.retain(|path| current.contains(path));
@@ -341,13 +332,6 @@ impl BuildRecords {
     /// `None` means no build of the folder has recorded a list, which is not "none".
     pub(crate) fn public_scripts(&self, folder_path: &str) -> Option<Vec<String>> {
         self.public_scripts.get(&Self::key(folder_path))
-    }
-
-    /// Whether the removals on record were sealed by a build admitted after
-    /// `epoch` (a value of [`crate::build::ship::promotion_epochs_minted`]), so
-    /// they read every change made before that value was taken.
-    pub fn removals_sealed_after(&self, folder_path: &str, epoch: u64) -> bool {
-        self.removals.get(&Self::key(folder_path)).is_some_and(|r| r.sealed_by > epoch)
     }
 
     /// What the last seal of `folder_path` found going offline. `None` means

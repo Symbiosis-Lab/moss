@@ -401,7 +401,7 @@ impl AtEntry {
 /// it must build, what the check learned on the way. A serving build never
 /// waits on the network here: its outside reads are the background sync's, as
 /// for a build that renders.
-pub(super) async fn stop_at_entry(config: &PipelineConfig, pass: Pass, seal: &mut LastSeal, options: std::collections::BTreeMap<String, String>, port: Option<u16>, epoch: u64) -> Result<PassOutcome, AtEntry> {
+pub(super) async fn stop_at_entry(config: &PipelineConfig, pass: Pass, seal: &mut LastSeal, options: std::collections::BTreeMap<String, String>, port: Option<u16>) -> Result<PassOutcome, AtEntry> {
     if !config.may_stop_at_entry(pass) {
         return Err(AtEntry::Build { comments_refreshed: false });
     }
@@ -413,7 +413,7 @@ pub(super) async fn stop_at_entry(config: &PipelineConfig, pass: Pass, seal: &mu
     if at_entry != AtEntry::Unchanged {
         return Err(at_entry);
     }
-    hand_over(config, pass, seal, port, epoch).await.ok_or(AtEntry::Build { comments_refreshed: false })
+    hand_over(config, pass, seal, port).await.ok_or(AtEntry::Build { comments_refreshed: false })
 }
 
 /// What a build that ended at its entry reports: the generation it kept, and
@@ -431,7 +431,7 @@ fn unchanged_at_entry(config: &PipelineConfig, port: Option<u16>, problems: &[St
 /// for a serving build, staging shown as the seal left it, the background sync
 /// and `Build complete`. `None` when staging cannot be shown as it is; the
 /// caller then builds.
-async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: Option<u16>, epoch: u64) -> Option<PassOutcome> {
+async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: Option<u16>) -> Option<PassOutcome> {
     use crate::build::manifest::backfill;
     let sealed = crate::build::manifest::SealedManifest::kept(seal.manifest()?.clone())?;
     let manifest = sealed.site_hashes_view();
@@ -447,7 +447,7 @@ async fn hand_over(config: &PipelineConfig, pass: Pass, seal: &LastSeal, port: O
     let inputs = manifest.build_inputs.as_ref()?;
     records.install_kept_seal(folder, inputs.evidence.as_ref()?);
     let removed = backfill::removed_for_seal(&paths, manifest);
-    records.record_sealed_removals(folder, epoch, removed.clone());
+    records.record_removed_addresses(folder, removed.clone());
     let verdict = backfill::for_seal(&paths, Some(manifest)).await;
     config.host.announcer.adopt_sealed(sealed.clone()).await;
     config.host.announcer.publish_change_set(config.source(), verdict.map(|set| set.with_removed(removed))).await;

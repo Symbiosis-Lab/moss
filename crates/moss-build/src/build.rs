@@ -992,7 +992,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     // Below the server launch: a serving build that stops has already put the
     // sealed generation on screen.
-    let at_entry = match incremental_gates::stop_at_entry(config, pass, &mut last_seal, options.clone(), port_now(), build_generation).await {
+    let at_entry = match incremental_gates::stop_at_entry(config, pass, &mut last_seal, options.clone(), port_now()).await {
         Ok(outcome) => return Ok(outcome),
         Err(at_entry) => at_entry,
     };
@@ -2155,9 +2155,8 @@ async fn advertise_sealed(
 
     // The addresses this build stops serving, for the publish gate. Recorded
     // on every seal, empty included, like the promise verdict above.
-    crate::phase!("seal_removed", { crate::system::build_records::records().record_sealed_removals(
+    crate::phase!("seal_removed", { crate::system::build_records::records().record_removed_addresses(
         folder_path,
-        promotion_epoch,
         crate::build::manifest::backfill::removed_for_seal(mp, sealed.site_hashes_view()),
     ) });
 
