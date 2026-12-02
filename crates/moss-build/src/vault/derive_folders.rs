@@ -20,7 +20,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
-use super::config::{load_managed_toml, subtable, write_managed_toml};
+use super::config::{hold_config, load_managed_toml, subtable, write_managed_toml};
 use crate::moss_paths::MossPaths;
 
 /// The author's answer for one folder.
@@ -108,6 +108,7 @@ pub fn set_folder_decision(site: &MossPaths, folder: &Path, decision: Decision) 
     let key = folder_key(site, folder)
         .ok_or_else(|| format!("{} is outside the site", folder.display()))?;
     let path = site.config();
+    let _held = hold_config();
     let mut managed = load_managed_toml(&path)?;
     // A key written by hand may spell the same folder decomposed.
     if let Some(t) = managed.root.get_mut(TABLE).and_then(Value::as_table_mut) {
@@ -172,6 +173,7 @@ pub fn heal_renamed_folders(site: &MossPaths, renames: &[(String, String)]) -> R
         return Ok(());
     }
     let path = site.config();
+    let _held = hold_config();
     let mut managed = load_managed_toml(&path)?;
     if heal_renamed_keys(&mut managed.root, renames) {
         write_managed_toml(&path, &managed.original, &managed.root, crate::config::migrations::CURRENT_VERSION)?;

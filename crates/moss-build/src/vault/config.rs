@@ -174,6 +174,7 @@ pub fn require_members_moss(folder: &Path) -> Result<(), String> {
     use crate::config::migrations::CURRENT_VERSION;
     use crate::system::version_core;
     let path = folder.join(".moss/config.toml");
+    let _held = hold_config();
     let mut config = load_managed_toml(&path)?;
     let floor = config.root.get("min_moss_version").and_then(Value::as_str).and_then(version_core);
     if floor >= version_core(MEMBERS_MOSS) { return Ok(()); }
@@ -187,9 +188,18 @@ pub fn require_members_moss(folder: &Path) -> Result<(), String> {
     write_managed_toml(&path, &config.original, &config.root, CURRENT_VERSION)
 }
 
+/// Held from a writer's read of a managed file to its write, so two saves in
+/// one process cannot each start from the bytes the other is replacing. One
+/// lock serves every folder. Not re-entrant: an edit never starts another.
+pub(crate) fn hold_config() -> std::sync::MutexGuard<'static, ()> {
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Let `edit` change the folder's `.moss/config.toml`, then write back only
 /// what it changed.
 pub fn edit_config(folder: &Path, edit: impl FnOnce(&mut Table) -> Result<(), String>) -> Result<(), String> {
+    let _held = hold_config();
     let path = folder.join(".moss").join("config.toml");
     let ManagedToml { original, mut root } = load_managed_toml(&path)?;
     edit(&mut root)?;
@@ -284,26 +294,26 @@ pub fn save_newsletter_provider(project_path: &str, provider: Option<&str>) -> R
     if let Some(name) = provider {
         crate::config::provider_name(name)?;
     }
-    let config_path = Path::new(project_path).join(".moss").join("config.toml");
-    let ManagedToml { original, mut root } = load_managed_toml(&config_path)?;
-    let email = subtable(subtable(&mut root, "channels")?, "email")?;
-    match provider {
-        Some(provider) => email.insert("provider".to_string(), Value::String(provider.to_string())),
-        None => email.remove("provider"),
-    };
-    write_managed_toml(&config_path, &original, &root, crate::config::migrations::CURRENT_VERSION)
+    edit_config(Path::new(project_path), |root| {
+        let email = subtable(subtable(root, "channels")?, "email")?;
+        match provider {
+            Some(provider) => email.insert("provider".to_string(), Value::String(provider.to_string())),
+            None => email.remove("provider"),
+        };
+        Ok(())
+    })
 }
 
 /// Name `provider` as the site's analytics service, with the site's id there:
 /// `[services.analytics] provider` and `site_id`.
 pub fn save_analytics_service(project_path: &str, provider: &str, site_id: &str) -> Result<(), String> {
     crate::config::provider_name(provider)?;
-    let config_path = Path::new(project_path).join(".moss").join("config.toml");
-    let ManagedToml { original, mut root } = load_managed_toml(&config_path)?;
-    let analytics = subtable(subtable(&mut root, "services")?, "analytics")?;
-    analytics.insert("provider".to_string(), Value::String(provider.to_string()));
-    analytics.insert("site_id".to_string(), Value::String(site_id.to_string()));
-    write_managed_toml(&config_path, &original, &root, crate::config::migrations::CURRENT_VERSION)
+    edit_config(Path::new(project_path), |root| {
+        let analytics = subtable(subtable(root, "services")?, "analytics")?;
+        analytics.insert("provider".to_string(), Value::String(provider.to_string()));
+        analytics.insert("site_id".to_string(), Value::String(site_id.to_string()));
+        Ok(())
+    })
 }
 
 /// Set the site's address to a custom domain: `[site].url = "https://<domain>/"`
@@ -359,30 +369,36 @@ pub fn save_plugin_settings(
     for (path, value) in changes {
         site.check_change(path, value.as_ref())?;
     }
+    edit_plugin_settings(project_path, plugin, |table| Ok(with_followers(site, changes, table)))
+}
+
+/// `changes`, and what a removed entry takes with it: its name and its place in the order.
+fn with_followers(
+    site: &crate::plugins::contributions::site_settings::SiteSettingsContribution,
+    changes: &[SettingChange],
+    table: &serde_json::Value,
+) -> Vec<SettingChange> {
     let mut all = changes.to_vec();
     let gone: Vec<_> = changes.iter().filter(|(_, value)| value.is_none()).filter_map(|(path, _)| Some((path, site.followed_map(path)?))).collect();
-    if !gone.is_empty() {
-        let table = plugin_settings(project_path, plugin)?;
-        for (path, map) in gone {
-            let (Some((id, map_path)), Some(beside)) = (path.split_last(), path.len().checked_sub(2)) else { continue };
-            let sibling = |key: &str| [&map_path[..beside], &[key.to_string()]].concat();
-            if let Some(names) = &map.names_in {
-                all.push(([sibling(names), vec![id.clone()]].concat(), None));
-            }
-            if let Some(order) = &map.order_in {
-                let at = sibling(order);
-                if let Some((_, sent)) = all.iter_mut().rfind(|(path, _)| *path == at) {
-                    if let Some(serde_json::Value::Array(ids)) = sent {
-                        ids.retain(|v| v.as_str() != Some(id));
-                    }
-                } else if let Some(serde_json::Value::Array(ids)) = value_at(&table, &at) {
-                    let kept = ids.iter().filter(|v| v.as_str() != Some(id)).cloned().collect();
-                    all.push((at, Some(serde_json::Value::Array(kept))));
+    for (path, map) in gone {
+        let (Some((id, map_path)), Some(beside)) = (path.split_last(), path.len().checked_sub(2)) else { continue };
+        let sibling = |key: &str| [&map_path[..beside], &[key.to_string()]].concat();
+        if let Some(names) = &map.names_in {
+            all.push(([sibling(names), vec![id.clone()]].concat(), None));
+        }
+        if let Some(order) = &map.order_in {
+            let at = sibling(order);
+            if let Some((_, sent)) = all.iter_mut().rfind(|(path, _)| *path == at) {
+                if let Some(serde_json::Value::Array(ids)) = sent {
+                    ids.retain(|v| v.as_str() != Some(id));
                 }
+            } else if let Some(serde_json::Value::Array(ids)) = value_at(table, &at) {
+                let kept = ids.iter().filter(|v| v.as_str() != Some(id)).cloned().collect();
+                all.push((at, Some(serde_json::Value::Array(kept))));
             }
         }
     }
-    write_plugin_settings(project_path, plugin, &all)
+    all
 }
 
 /// The value at `path`. A map's id may hold `/` or `~`, which a JSON pointer reads as its own.
@@ -408,55 +424,69 @@ pub fn add_plugin_entry(
     let map = site.map_at(map_path)?;
     let (key, parent) = map_path.split_last().ok_or("a map has a key")?;
     let at = |key: &str| [parent, &[key.to_string()]].concat();
-    let table = plugin_settings(project_path, plugin)?;
-    let stored = |path: &[String]| value_at(&table, path);
-    let names = map.names_in.as_ref().map(|names| at(names));
-    let held = |path: &[String], id: &str| stored(path).is_some_and(|entries| entries.get(id).is_some());
+    let mut id = String::new();
+    edit_plugin_settings(project_path, plugin, |table| {
+        let stored = |path: &[String]| value_at(table, path);
+        let names = map.names_in.as_ref().map(|names| at(names));
+        let held = |path: &[String], id: &str| stored(path).is_some_and(|entries| entries.get(id).is_some());
 
-    let pattern = map.key_pattern.as_deref().unwrap_or(crate::plugins::contributions::settings::DEFAULT_KEY_PATTERN);
-    let pattern = regex::Regex::new(pattern).map_err(|e| e.to_string())?;
-    let id = crate::plugins::contributions::entry_id::entry_id(name, key, &pattern, |id| {
-        held(map_path, id) || names.as_deref().is_some_and(|names| held(names, id))
-    })
-    .ok_or_else(|| format!("no id can be made from `{name}`"))?;
+        let pattern = map.key_pattern.as_deref().unwrap_or(crate::plugins::contributions::settings::DEFAULT_KEY_PATTERN);
+        let pattern = regex::Regex::new(pattern).map_err(|e| e.to_string())?;
+        let made = crate::plugins::contributions::entry_id::entry_id(name, key, &pattern, |id| {
+            held(map_path, id) || names.as_deref().is_some_and(|names| held(names, id))
+        })
+        .ok_or_else(|| format!("no id can be made from `{name}`"))?;
 
-    let mut entry = entry;
-    if let (Some(from), Some(members)) = (&map.key_from, entry.as_object_mut()) {
-        members.insert(from.clone(), name.into());
-    }
-    let mut changes: Vec<SettingChange> = vec![([map_path, &[id.clone()]].concat(), Some(entry))];
-    if let Some(names) = names {
-        changes.push(([names, vec![id.clone()]].concat(), Some(name.into())));
-    }
-    if let Some(order) = map.order_in.as_ref().map(|order| at(order)) {
-        if let Some(serde_json::Value::Array(ids)) = stored(&order) {
-            let mut ids = ids.clone();
-            ids.push(id.clone().into());
-            changes.push((order, Some(ids.into())));
+        let mut entry = entry;
+        if let (Some(from), Some(members)) = (&map.key_from, entry.as_object_mut()) {
+            members.insert(from.clone(), name.into());
         }
-    }
-    save_plugin_settings(project_path, plugin, site, &changes)?;
+        let mut changes: Vec<SettingChange> = vec![([map_path, &[made.clone()]].concat(), Some(entry))];
+        if let Some(names) = names {
+            changes.push(([names, vec![made.clone()]].concat(), Some(name.into())));
+        }
+        if let Some(order) = map.order_in.as_ref().map(|order| at(order)) {
+            if let Some(serde_json::Value::Array(ids)) = stored(&order) {
+                let mut ids = ids.clone();
+                ids.push(made.clone().into());
+                changes.push((order, Some(ids.into())));
+            }
+        }
+        for (path, value) in &changes {
+            site.check_change(path, value.as_ref())?;
+        }
+        id = made;
+        Ok(changes)
+    })?;
     Ok(id)
 }
 
-/// Write `changes` into the plugin's table in one read and one write, so a change made of several keys (a kind replacing
-/// another's keys) never reaches the file half done. The file is read again
-/// on every call and only the changed lines are rewritten, so another writer's
-/// edit between two saves is kept, and so are comments and key order. No path
-/// can leave the plugin's table: it is relative to it, and a step that is not
-/// a table is refused rather than replaced.
-fn write_plugin_settings(project_path: &str, plugin: &str, changes: &[SettingChange]) -> Result<(), String> {
+/// Write the changes `edit` makes of the plugin's table in one read and one
+/// write, so a change made of several keys (a kind replacing another's keys)
+/// never reaches the file half done. The file is read again on every call and
+/// only the changed lines are rewritten, so another writer's edit between two
+/// saves is kept, and so are comments and key order. No path can leave the
+/// plugin's table: it is relative to it, and a step that is not a table is
+/// refused rather than replaced.
+fn edit_plugin_settings(
+    project_path: &str,
+    plugin: &str,
+    edit: impl FnOnce(&serde_json::Value) -> Result<Vec<SettingChange>, String>,
+) -> Result<(), String> {
     moss_core::page::block_names::validate_plugin_id(plugin)?;
-    let config_path = Path::new(project_path).join(".moss").join("config.toml");
-    let ManagedToml { original, mut root } = load_managed_toml(&config_path)?;
-    for (path, value) in changes {
-        let value = value
-            .clone()
-            .map(|v| Value::try_from(v).map_err(|e| format!("{plugin}.{}: {e}", path.join("."))))
-            .transpose()?;
-        apply_plugin_change(&mut root, plugin, path, value)?;
-    }
-    write_managed_toml(&config_path, &original, &root, crate::config::migrations::CURRENT_VERSION)
+    edit_config(Path::new(project_path), |root| {
+        let table = match root.get("services").and_then(|s| s.get(plugin)) {
+            Some(table) => serde_json::to_value(table).map_err(|e| e.to_string())?,
+            None => serde_json::Value::Null,
+        };
+        for (path, value) in edit(&table)? {
+            let value = value
+                .map(|v| Value::try_from(v).map_err(|e| format!("{plugin}.{}: {e}", path.join("."))))
+                .transpose()?;
+            apply_plugin_change(root, plugin, &path, value)?;
+        }
+        Ok(())
+    })
 }
 
 fn apply_plugin_change(root: &mut Table, plugin: &str, path: &[String], value: Option<Value>) -> Result<(), String> {

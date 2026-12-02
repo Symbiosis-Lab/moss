@@ -1,10 +1,15 @@
-use super::{add_plugin_entry, plugin_settings, save_plugin_settings, write_plugin_settings};
-
-fn save_plugin_setting(dir: &str, plugin: &str, path: &[String], value: Option<serde_json::Value>) -> Result<(), String> {
-    write_plugin_settings(dir, plugin, &[(path.to_vec(), value)])
-}
+use super::{add_plugin_entry, edit_plugin_settings, plugin_settings, save_plugin_settings, SettingChange};
 use serde_json::json;
 use std::fs;
+
+fn save_plugin_setting(dir: &str, plugin: &str, path: &[String], value: Option<serde_json::Value>) -> Result<(), String> {
+    write(dir, plugin, &[(path.to_vec(), value)])
+}
+
+/// A save with no manifest to check it against.
+fn write(dir: &str, plugin: &str, changes: &[SettingChange]) -> Result<(), String> {
+    edit_plugin_settings(dir, plugin, |_| Ok(changes.to_vec()))
+}
 
 const CONFIG: &str = r#"schema_version = 6
 
@@ -105,7 +110,7 @@ fn no_path_reaches_outside_the_plugins_own_table() {
 fn a_change_of_several_keys_lands_in_one_write() {
     let (_tmp, dir) = folder();
     let item = |k: &str| path(&["items", "walk", k]);
-    write_plugin_settings(&dir, "catalog", &[
+    write(&dir, "catalog", &[
         (item("charge"), Some(json!("fixed"))),
         (item("per_hour"), None),
         (item("hours"), None),
@@ -117,7 +122,7 @@ fn a_change_of_several_keys_lands_in_one_write() {
     assert_eq!(walk, &json!({"name": "Guided walk", "charge": "fixed", "minutes": 60, "price": 0}));
     // A batch with one bad change writes nothing.
     let before = text(&dir);
-    assert!(write_plugin_settings(&dir, "catalog", &[(item("name"), Some(json!("Walk"))), (path(&["currency", "code"]), Some(json!("x")))]).is_err());
+    assert!(write(&dir, "catalog", &[(item("name"), Some(json!("Walk"))), (path(&["currency", "code"]), Some(json!("x")))]).is_err());
     assert_eq!(text(&dir), before);
 }
 
@@ -184,6 +189,38 @@ fn an_order_the_file_does_not_hold_is_not_started_by_an_addition() {
     fs::write(tmp.path().join(".moss/config.toml"), TRIPS.replace("order = [\"walk\", \"intro\"]\n", "")).unwrap();
     add_plugin_entry(&dir, "trips", &site, &path(&["services"]), "Group tour", json!({})).unwrap();
     assert!(plugin_settings(&dir, "trips").unwrap().get("order").is_none());
+}
+
+/// Run `save` on eight threads that start together.
+fn at_once(save: impl Fn(usize) + Sync) {
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        for n in 0..8 {
+            let (start, save) = (&start, &save);
+            scope.spawn(move || {
+                start.wait();
+                save(n);
+            });
+        }
+    });
+}
+
+#[test]
+fn entries_of_one_name_added_at_once_are_all_kept() {
+    let (_tmp, dir, site) = trips();
+    let services = path(&["services"]);
+    at_once(|_| drop(add_plugin_entry(&dir, "trips", &site, &services, "Night watch", json!({})).unwrap()));
+    let table = plugin_settings(&dir, "trips").unwrap();
+    assert_eq!(table["services"].as_object().unwrap().keys().filter(|id| id.starts_with("night-watch")).count(), 8);
+    assert_eq!(table["order"].as_array().unwrap().len(), 2 + 8);
+}
+
+#[test]
+fn settings_saved_at_once_are_all_kept() {
+    let (_tmp, dir) = folder();
+    at_once(|n| save_plugin_setting(&dir, "catalog", &path(&[&format!("key{n}")]), Some(json!(n))).unwrap());
+    let table = plugin_settings(&dir, "catalog").unwrap();
+    assert!((0..8).all(|n| table[format!("key{n}")] == json!(n)), "{table}");
 }
 
 #[test]

@@ -134,6 +134,7 @@ pub(crate) fn write_items(
 /// A redirect the folder already has stays.
 pub(crate) fn add_redirects(folder: &Path, site: Option<&url::Url>, paths: &OutputPaths, rows: Vec<(String, String)>, report: &mut Vec<String>) -> Result<(), String> {
     let config_path = folder.join(".moss/config.toml");
+    let _held = crate::vault::config::hold_config();
     let mut config = load_managed_toml(&config_path)?;
     let redirects = subtable(&mut config.root, "redirects")?;
     for (from, to) in rows {

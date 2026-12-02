@@ -819,6 +819,7 @@ pub(crate) fn removed_copy(project_path: &str, plugin_id: &str) -> std::path::Pa
 /// plugin cannot delete the comments the user wrote, and a config the plugin
 /// was not in is not rewritten at all.
 fn strip_plugin_from_config(config_path: &std::path::Path, plugin_id: &str) -> Result<(), String> {
+    let _held = crate::vault::config::hold_config();
     let crate::vault::config::ManagedToml { original, root: mut table } =
         crate::vault::config::load_managed_toml(config_path)?;
     if let Some(hooks_table) = table.get_mut("hooks").and_then(|h| h.as_table_mut()) {
