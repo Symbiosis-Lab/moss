@@ -36,3 +36,5 @@ Icon
 /moss-darwin-universal
 /moss-windows-x86_64.exe
 
+# Saved browser sessions and test accounts for the syndication scripts.
+.auth/

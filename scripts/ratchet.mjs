@@ -201,7 +201,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { resolveCssImport } from './asset-aliases.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -744,26 +744,6 @@ export function topLevelSelectors(cssText) {
   return selectors;
 }
 
-// The app's stylesheet aliases, as its Vite config resolves them.
-const CSS_ALIASES = {
-  '@moss-build-assets': path.join('crates', 'moss-build', 'src', 'assets'),
-  '@moss-syntax-src': path.join('packages', 'moss-syntax', 'src'),
-};
-
-/** The file an `@import` in `fromFile` names, or undefined when a package specifier does not resolve. */
-function resolveCssImport(root, fromFile, spec) {
-  const alias = Object.keys(CSS_ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
-  if (alias) return path.join(root, CSS_ALIASES[alias], spec.slice(alias.length + 1));
-  if (spec.startsWith('@')) {
-    try {
-      return createRequire(path.join(root, APP_DIR, 'package.json')).resolve(spec);
-    } catch {
-      return undefined;
-    }
-  }
-  return path.resolve(path.dirname(fromFile), spec);
-}
-
 /** A stylesheet's selectors, through its `@import`s; `styles/shared/` is the legitimate shared home and is not followed. */
 function bundleSelectorSet(root, bundleAbs, problems) {
   const visited = new Set();
@@ -780,7 +760,7 @@ function bundleSelectorSet(root, bundleAbs, problems) {
     }
     const text = read(fileAbs);
     for (const m of text.matchAll(/@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/g)) {
-      const resolved = resolveCssImport(root, fileAbs, m[1]);
+      const resolved = resolveCssImport(fileAbs, m[1], root);
       if (resolved === undefined) {
         problems.push(`@import target did not resolve: ${m[1]} (from ${rel(root, fileAbs)}); a fresh worktree needs \`pnpm install\``);
         continue;

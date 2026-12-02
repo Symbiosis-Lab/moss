@@ -41,6 +41,7 @@ function tree(files, rows) {
   }
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'ratchet.mjs'));
+  fs.copyFileSync(path.join(path.dirname(SCRIPT), 'asset-aliases.mjs'), path.join(root, 'scripts', 'asset-aliases.mjs'));
   const baselineFile = path.join(root, 'scripts', 'ratchet-baseline.open.json');
   fs.writeFileSync(baselineFile, JSON.stringify({ rows }, null, 2) + '\n');
   return {
@@ -821,6 +822,7 @@ describe('verify-accepts --range (item 8)', () => {
       t.writeBaseline(perPath({ [A]: 850 }));
       t.stageBaseline();
       fs.copyFileSync(SCRIPT, scriptPath);
+      fs.copyFileSync(path.join(path.dirname(SCRIPT), 'asset-aliases.mjs'), path.join(path.dirname(scriptPath), 'asset-aliases.mjs'));
       t.git('add', 'scripts/ratchet.mjs');
       t.git('commit', '-q', '-m', 'add the verifier with an existing baseline raise');
 
