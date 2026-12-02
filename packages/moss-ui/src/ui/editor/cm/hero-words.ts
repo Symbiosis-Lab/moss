@@ -13,7 +13,7 @@ import {
   HERO_ALIGN, HERO_ALIGNS, HERO_WORDS, isLine,
   type HeroAlignRequest, type HeroWordsAt,
 } from '../session/instrument-events';
-import { heroLineWithAlign } from './hero-align';
+import { heroLineWithAlign } from './hero-opener';
 import { pictureAtCaretField } from './picture-context';
 
 /** `path` is the editor file's project-relative path. */
