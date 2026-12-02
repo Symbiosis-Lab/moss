@@ -724,3 +724,22 @@ async fn adding_an_undated_page_moves_the_sitemap_but_not_the_feed() {
     )
     .await;
 }
+
+/// A turns sharing cards off and never seals; B carries A's pages, with the last seal still naming the cards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pages_carried_from_an_unsealed_switch_off_bring_no_sharing_card_back() {
+    let names_card = |sealed: &SealedManifest| sealed.files().keys().any(|key| key.starts_with("_moss/og/"));
+    let vault = Overlap::new();
+    let warm = vault.run(BuildTrigger::Full, true).await;
+    assert!(warm.lock().unwrap().as_ref().is_some_and(names_card), "cards are on");
+    vault.write(".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\nsharing_cards = false\n");
+    drop(vault.build_holding_its_tail(BuildTrigger::Full).await);
+    until_background_work_is_done().await;
+    let pages = vault.pages_rendered_by_last_build();
+
+    edit_post_b("body. B-MARK")(&vault);
+    let b = vault.build_holding_its_tail(md_only("posts/b.md")).await;
+    until_background_work_is_done().await;
+    assert!(vault.pages_rendered_by_last_build() < pages, "B carries A's pages");
+    assert!(!names_card(&b.release(&vault.mp).await), "B names a card of the last seal's");
+}
