@@ -75,6 +75,7 @@ All notable changes to moss will be documented here.
 - Leaving for another page while the preview is still refreshing no longer leaves "Updating…" and the progress bar up until the next save.
 - Opening a second folder while a site is open: the wait screen no longer says “Opening” with the name and path of the site that was open before, and no longer counts “0 folders looked at”.
 - On a site with margin notes, between about 1000 and 1300 pixels wide, the bar that returns on scroll-up stands on the text column; it stood up to 40 pixels to its right.
+- The places explorer opened on a region (`?place=`) that the site's `shapes` outline shows that region, not a ten-degree area around its places.
 
 ## [0.15.32] - 2026-12-02
 

@@ -936,7 +936,7 @@ fn unwrap_longitude(longitude: f64, center: f64) -> f64 {
     center + shortest_longitude_delta(longitude - center)
 }
 
-fn circular_longitude_bounds(points: &[ProjectedPoint]) -> (f64, f64) {
+pub(super) fn circular_longitude_bounds(points: &[ProjectedPoint]) -> (f64, f64) {
     let mut longitudes: Vec<f64> = points
         .iter()
         .map(|point| normalize_longitude(point.longitude))

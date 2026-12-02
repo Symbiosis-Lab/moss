@@ -488,8 +488,16 @@ export function mountPlacesMap(figure: HTMLElement, options: MountOptions): Plac
       .map((place) => project(place.lat, place.lng));
   }
 
-  /** The camera the current `scope` fits to, within `frame`: the initial mount, the re-fit once the card row has real content, and every later scope change. A place scope fits its works' points and an `article` scope that work's own places, both with `fitWork`, the regional framing a marker or card click lands at (`selectWork`), so a region opens on the region rather than on the world's detail ceiling, which for a few nearby places is still a continent wide. A plain `all` scope with a work selected (the full-page `?article=` locator, which sets no scope: `state.ts`) fits that selection the same way. */
+  /** The camera the current `scope` fits to, within `frame`: the initial mount, the re-fit once the card row has real content, and every later scope change. A region with bounds fits those where the site's cells cover them; any other place scope fits its works' points, and an `article` scope that work's own places, both with `fitWork`, the regional framing a marker or card click lands at (`selectWork`), so a region opens on the region rather than on the world's detail ceiling, which for a few nearby places is still a continent wide. A plain `all` scope with a work selected (the full-page `?article=` locator, which sets no scope: `state.ts`) fits that selection the same way. */
   function fitForScope(viewport: Viewport, frame?: Rect): Fit {
+    const bounds = scope.kind === "place" ? placesById.get(scope.id)?.bounds : undefined;
+    if (bounds) {
+      const [west, south, east, north] = bounds;
+      const corners = [project(south, west), project(north, east)];
+      const fit = { ...options.fit, minSpanDegrees: 0 };
+      const { deep } = fitCleanly((maxZoom) => fitWork(corners, viewport, fit, frame && workFrame(viewport), maxZoom), tileDetailMaxZoom(viewport), viewport);
+      if (deep) return { camera: deep };
+    }
     const points = scope.kind === "place"
       ? pointsForWorks(options.places.works, options.places.places, scope)
       : workPoints(scope.kind === "article" ? scope.id : selectedId);

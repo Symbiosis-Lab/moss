@@ -585,11 +585,23 @@ impl PlaceMapRenderContext {
     /// may be another country's region of that name, so it frames the page
     /// only when none of the page's places lie outside it.
     fn region_frame(&self, name: &str, located: &[ProjectedPoint]) -> Option<Frame> {
+        match self.region_outline(name, located) {
+            Ok(outline) => Frame::of_outline(&outline?),
+            Err(why) => {
+                crate::build::cli_output::log_warn_problem!("{why}");
+                None
+            }
+        }
+    }
+
+    /// The outline a region's map is fitted to, for its page and for the
+    /// explorer's scope alike; `Err` says why the site's shapes gave none.
+    pub(super) fn region_outline(&self, name: &str, located: &[ProjectedPoint]) -> Result<Option<Vec<ProjectedPoint>>, String> {
         use super::shapes::{Feature, Found};
-        let (display, record) = self.gazetteer.find(name)?;
+        let Some((display, record)) = self.gazetteer.find(name) else { return Ok(None) };
         let shapes = &self.region_shapes;
         if record.precision != Precision::Region || shapes.features.is_empty() {
-            return None;
+            return Ok(None);
         }
         let mut country = None;
         let mut parent = record.parent.as_deref();
@@ -614,19 +626,12 @@ impl PlaceMapRenderContext {
                 let rings = &shapes.features[i].rings;
                 let confirmed = country.is_some_and(|c| shapes.features[i].has_parent(c));
                 if !confirmed && !located.iter().all(|p| super::geometry::point_in_any_ring(rings, (p.longitude, p.latitude))) {
-                    crate::build::cli_output::log_warn_problem!("{display}'s map is framed on its places: they lie outside the region shapes' {display}; give {display} the country it is in as its parent");
-                    return None;
+                    return Err(format!("{display}'s map is framed on its places: they lie outside the region shapes' {display}; give {display} the country it is in as its parent"));
                 }
-                Frame::of_outline(&rings.iter().flatten().filter_map(|&(lon, lat)| ProjectedPoint::new(lon, lat)).collect::<Vec<_>>())
+                Ok(Some(rings.iter().flatten().filter_map(|&(lon, lat)| ProjectedPoint::new(lon, lat)).collect()))
             }
-            Found::Many(_) => {
-                crate::build::cli_output::log_warn_problem!("{display}'s map is framed on its places: the region shapes hold more than one region named {display}{under}");
-                None
-            }
-            Found::None => {
-                crate::build::cli_output::log_warn_problem!("{display}'s map is framed on its places: the region shapes hold no region named {display}{under}");
-                None
-            }
+            Found::Many(_) => Err(format!("{display}'s map is framed on its places: the region shapes hold more than one region named {display}{under}")),
+            Found::None => Err(format!("{display}'s map is framed on its places: the region shapes hold no region named {display}{under}")),
         }
     }
 
@@ -640,7 +645,7 @@ impl PlaceMapRenderContext {
     /// repaired map instead fixes that by construction: there is only one
     /// cycle repair, and both walks read its result. The namespace root
     /// holds every place.
-    fn lies_under(&self, name: &str, key: &str) -> bool {
+    pub(super) fn lies_under(&self, name: &str, key: &str) -> bool {
         if key == self.namespace {
             return true;
         }
