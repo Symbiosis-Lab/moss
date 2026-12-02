@@ -5384,13 +5384,16 @@ article {
    are not justified. Structured components also opt out explicitly — see
    .review-colophon-details in review.css, and the card/grid opt-out below.
 
+   Prose holding inline code is left ragged: a run that cannot break drops to
+   the next line and justification spreads the rest of its line over wide gaps.
+
    What this CANNOT do is tell Chinese text from English text: `lang` is emitted
    on <html> only, never on individual paragraphs, so CSS has no way to ask what
    language a given run is written in. An English paragraph in the body of a
    Chinese page is therefore justified along with everything else. That is
    tolerable at the article measure (38em, where the stretch per space is tiny)
    and NOT tolerable in a card or grid cell, which is why those opt out. */
-html[lang^="zh"] article :is(p, li, blockquote) {
+html[lang^="zh"] article :is(p, li, blockquote):not(:where(:has(code:not(pre code)))) {
   text-align: justify;
 }
 
@@ -5399,7 +5402,7 @@ html[lang^="zh"] article :is(p, li, blockquote) {
    even on a Chinese page — justified across that measure, English opens
    whitespace rivers. Written as a separate rule rather than a `:not()` on the
    rule above, because the exclusions are ancestors: the extra class puts this
-   at (0,2,1) against (0,1,2), so it wins wherever it applies. The `:is()` sits
+   at (0,2,1) against (0,1,3), so it wins wherever it applies. The `:is()` sits
    after a class, never straight after `html[lang^="zh"]` — see the heading
    note below for why that position is unsafe. */
 html[lang^="zh"] .moss-cards-container :is(p, li, blockquote),
