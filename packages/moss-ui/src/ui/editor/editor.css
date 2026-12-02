@@ -813,7 +813,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 /* Set by roomBelowLastLine (cm-scroll-sync.ts). The webview is the viewport,
    so 2/3 of it covers the editor's height. */
 .moss-editor-cm .moss-room-below .cm-content { margin-bottom: calc(100vh * 2 / 3); }
-.moss-editor-cm .cm-line { padding-left: var(--moss-editor-line-inset); padding-right: var(--moss-editor-line-inset); }
+/* A line inside a block adds its lanes' room (`--sc-pad`, cm-markdown-style.css) here, so the rule that sets the room never also sets padding and no load order decides a callout's or quote's indent. */
+.moss-editor-cm .cm-line { padding-left: calc(var(--moss-editor-line-inset) + var(--sc-pad, 0px)); padding-right: var(--moss-editor-line-inset); }
 /* The inset for a pseudo-element positioned against the line: its `100%` is the line's width, a hang less than the padding's (`.cm-li-hang` has margin-left only), so it adds the hang back. */
 .moss-editor-cm .cm-line {
   --moss-line-inset-box: max(
@@ -1404,12 +1405,12 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    neither reveal nor typing shifts layout. */
 .moss-editor-cm .cm-line.cm-callout-block {
   position: relative;
-  padding-left: calc(var(--moss-editor-line-inset, 28px) + var(--moss-quote-indent, 12px));
+  padding-left: calc(var(--moss-editor-line-inset, 28px) + var(--sc-pad, 0px) + var(--moss-quote-indent, 12px));
 }
 .moss-editor-cm .cm-line.cm-callout-block::before {
   content: "";
   position: absolute;
-  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px));
+  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px) + var(--sc-pad, 0px));
   right: var(--moss-line-inset-box, 28px);
   top: 0;
   bottom: 0;

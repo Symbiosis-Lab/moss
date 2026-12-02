@@ -1082,9 +1082,10 @@ function addFenceLineMark(builder, ln) {
 function buildBlockDecorations(state, blocks, dividers, strings) {
 	const builder = new RangeSetBuilder();
 	const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
+	const marksOwnBlock = (kind) => kind === "fence" || kind === "divider";
 	const line = (kind, depth) => Decoration.line({
 		class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
-		attributes: { style: `--sc-depth:${depth}` }
+		attributes: { style: `--sc-depth:${depth};--sc-ind:${marksOwnBlock(kind) ? depth - 1 : depth}` }
 	});
 	for (const top of blocks) {
 		const subtree = flattenBlocks([top]);
@@ -1109,7 +1110,7 @@ function buildBlockDecorations(state, blocks, dividers, strings) {
 				builder.add(ln.from, ln.from, Decoration.line({
 					class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
 					attributes: {
-						style: `--sc-depth:${depth}`,
+						style: `--sc-depth:${depth};--sc-ind:${depth - 1}`,
 						...d?.block === "grid" && { "data-label": strings.cellLabel(d.cell) }
 					}
 				}));

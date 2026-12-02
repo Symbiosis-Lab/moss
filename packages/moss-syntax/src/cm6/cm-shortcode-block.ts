@@ -400,9 +400,11 @@ function buildBlockDecorations(
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
+  // `--sc-depth` is how many blocks enclose the line (a fence counts its own block); `--sc-ind`, how many lanes its text sits in: a fence or divider sits at its own block's outer edge, a body line inside it. The lane's width and the phone's cap are CSS (cm-markdown-style.css).
+  const marksOwnBlock = (kind: string) => kind === 'fence' || kind === 'divider';
   const line = (kind: string, depth: number) => Decoration.line({
     class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
-    attributes: { style: `--sc-depth:${depth}` },
+    attributes: { style: `--sc-depth:${depth};--sc-ind:${marksOwnBlock(kind) ? depth - 1 : depth}` },
   });
   for (const top of blocks) {
     const subtree = flattenBlocks([top]);
@@ -425,7 +427,7 @@ function buildBlockDecorations(
         const d = dividerAt.get(ln.from);
         builder.add(ln.from, ln.from, Decoration.line({
           class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
-          attributes: { style: `--sc-depth:${depth}`, ...(d?.block === 'grid' && { 'data-label': strings.cellLabel(d.cell) }) },
+          attributes: { style: `--sc-depth:${depth};--sc-ind:${depth - 1}`, ...(d?.block === 'grid' && { 'data-label': strings.cellLabel(d.cell) }) },
         }));
         addFenceLineMark(builder, ln);
       } else if (isLegacyDividerLine(ln.text) && legacyDividesCellsAt(ln.from, subtree)) {

@@ -127,16 +127,27 @@
 .cm-grip-dragging { cursor: grabbing; user-select: none; }
 .cm-grip-lifted { opacity: 0.4; }
 .cm-grip-insertion { position: absolute; height: 2px; margin-top: -1px; background: var(--moss-color-accent); pointer-events: none; z-index: 10; }
-/* One rail per enclosing `:::` block, the deepest outermost, so a line at depth n is n stripes of one gradient. */
+/* Lanes. A block's body sits one lane in from its fence, so the marks of the lines inside (`#`, `>`, a tile) hang in that lane, between the block's rail and the text; a nested block adds a lane. The lane's width and the phone's cap are written here only: a line holds `--sc-depth` (the blocks around it) and `--sc-ind` (the lanes its text sits in) and nothing else. The rail of block k is the stripe at the left edge of lane k; past the cap, deeper blocks stop indenting and only add a stripe. */
+.moss-editor-cm .cm-line.cm-sc-rail {
+  --sc-lane: calc(2 * var(--moss-editor-reading-size));
+  --sc-cap: 5;
+  --sc-stripe: 4px;
+  /* The lanes' room: every line's padding (editor.css) and a quote's or callout's adds it. */
+  --sc-pad: calc(min(var(--sc-ind), var(--sc-cap)) * var(--sc-lane));
+}
+@media (max-width: 600px) { .moss-editor-cm .cm-line.cm-sc-rail { --sc-cap: 2; } }
 .moss-editor-cm .cm-line.cm-sc-rail::after {
-  --sc-rail-step: calc(0.2 * var(--moss-editor-reading-size));
+  --sc-in: min(var(--sc-depth), var(--sc-cap));
+  --sc-extra: max(0, calc(var(--sc-depth) - var(--sc-cap)));
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--moss-editor-line-inset) - 1.35 * var(--moss-editor-reading-size) - var(--sc-depth) * var(--sc-rail-step));
-  width: calc(var(--sc-depth) * var(--sc-rail-step));
-  background: repeating-linear-gradient(90deg, var(--moss-color-muted) 0 1.5px, transparent 1.5px var(--sc-rail-step));
+  left: var(--moss-editor-line-inset);
+  right: 0;
+  background:
+    repeating-linear-gradient(90deg, var(--moss-color-muted) 0 1.5px, transparent 1.5px var(--sc-lane)) 0 0 / calc(var(--sc-in) * var(--sc-lane)) 100% no-repeat,
+    repeating-linear-gradient(90deg, var(--moss-color-muted) 0 1.5px, transparent 1.5px var(--sc-stripe)) calc((var(--sc-in) - 1) * var(--sc-lane) + var(--sc-stripe)) 0 / calc(var(--sc-extra) * var(--sc-stripe)) 100% no-repeat;
   opacity: 0.6;
   pointer-events: none;
 }
@@ -234,13 +245,13 @@
 .cm-lp-blockquote { color: var(--moss-color-text-secondary); }
 /* The text's offset past the bar, shared with callouts (editor.css) and with the hung `>`, which is measured from the column edge. */
 .cm-lp-blockquote, .cm-callout-block { --moss-quote-indent: 12px; --moss-hang-lean: var(--moss-quote-indent); }
-.moss-editor-cm .cm-line.cm-lp-blockquote { position: relative; padding-left: calc(var(--moss-editor-line-inset) + var(--moss-quote-indent)); }
+.moss-editor-cm .cm-line.cm-lp-blockquote { position: relative; padding-left: calc(var(--moss-editor-line-inset) + var(--sc-pad, 0px) + var(--moss-quote-indent)); }
 .moss-editor-cm .cm-line.cm-lp-blockquote::before {
   content: "";
   position: absolute;
   /* Pin to the content column — same inset as `.cm-line { padding-left }`
      (defined once as --moss-editor-line-inset in editor.css). */
-  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px));
+  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px) + var(--sc-pad, 0px));
   top: 0;
   bottom: 0;
   width: 3px;

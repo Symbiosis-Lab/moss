@@ -137,6 +137,15 @@ describe('the rail', () => {
   });
 });
 
+describe('lanes', () => {
+  test('a block\'s body sits one lane in from its fence, a nested block one more: --sc-ind from the same depth the rail counts', () => {
+    mount('p\n:::grid\na\n::::buttons\nb\n+++\nc\n::::\nd\n:::\nq');
+    const lines = [...view.dom.querySelectorAll<HTMLElement>('.cm-line')].map((l) => l.classList.contains('cm-sc-rail') ? `${l.style.getPropertyValue('--sc-depth')}/${l.style.getPropertyValue('--sc-ind')}` : '');
+    //            p   :::grid  a      ::::buttons  b      +++    c      ::::   d      :::    q
+    expect(lines).toEqual(['', '1/0', '1/1', '2/1', '2/2', '2/1', '2/2', '2/1', '1/1', '1/0', '']);
+  });
+});
+
 describe('Alt-arrow still moves a block whole, from a hung fence', () => {
   test('Alt-Up on the opening fence', () => {
     mount('p\n\n:::¦grid\nx\n:::');
