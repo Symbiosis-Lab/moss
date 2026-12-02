@@ -26,7 +26,7 @@ beforeEach(() => {
     }),
     parent: document.body,
   });
-  view.posAtCoords = () => pointerAt;
+  view.posAtCoords = (() => pointerAt) as typeof view.posAtCoords;
 });
 afterEach(() => { view.destroy(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
