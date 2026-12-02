@@ -28,6 +28,8 @@ const KINDS: Record<PendingKind, { confirms: boolean; ownsKeys: boolean; keepsOp
 };
 
 export interface Pending {
+  /** Names this insert for as long as it lasts, wherever other writers move it. */
+  id: number;
   from: number;
   to: number;
   open: string;
@@ -50,6 +52,33 @@ export const pendingCreateHook = Facet.define<PendingCreateHook, PendingCreateHo
   combine: (all) => all[0] ?? null,
 });
 
+/** The folder the host's create puts a new entry in (project-relative, '' the site folder), or null when unknown. */
+export const pendingCreateDestination = Facet.define<() => Promise<string | null>, (() => Promise<string | null>) | null>({
+  combine: (all) => all[0] ?? null,
+});
+
+/**
+ * The hook for a host whose `create` makes the entry for the open page and
+ * returns its reference. One choice makes one entry: a second choice for the
+ * same insert while the first is in flight does nothing. The confirmed
+ * reference replaces the insert unless the person has left it meanwhile.
+ */
+export function pendingCreateFrom(
+  create: (name: string, kind: PendingCreateRequest['kind']) => Promise<string | null | void>,
+): PendingCreateHook {
+  const inFlight = new Set<number>();
+  return (view, { kind, target }) => {
+    const id = pendingOf(view.state)?.id;
+    if (id === undefined || inFlight.has(id)) return;
+    inFlight.add(id);
+    const path = target.replace(/\/+$/, '');
+    void create(path.slice(path.lastIndexOf('/') + 1), kind)
+      .then((reference) => { if (reference && pendingOf(view.state)?.id === id) commitPending(view, reference); })
+      .finally(() => inFlight.delete(id));
+  };
+}
+
+let lastPendingId = 0;
 const setPending = StateEffect.define<Pending | null>();
 const OUTSIDE_HISTORY = Transaction.addToHistory.of(false);
 
@@ -131,7 +160,7 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
   trs.push(state.update({
     changes: { from, to, insert: open + close },
     selection: { anchor: from + open.length },
-    effects: setPending.of({ from, to: from + open.length + close.length, open, close, kind }),
+    effects: setPending.of({ id: ++lastPendingId, from, to: from + open.length + close.length, open, close, kind }),
     annotations: [OUTSIDE_HISTORY],
     userEvent: 'input.type',
   }));
@@ -249,7 +278,7 @@ const caretLeaves = ViewPlugin.fromClass(class {
     if (anchor >= lo && head <= hi && anchor <= hi && head >= lo) return;
     queueMicrotask(() => {
       const now = pendingOf(update.view.state);
-      if (now && now.from === p.from) cancelPending(update.view);
+      if (now?.id === p.id) cancelPending(update.view);
     });
   }
 });

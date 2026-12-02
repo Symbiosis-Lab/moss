@@ -6,11 +6,12 @@ import { minimalSetup } from 'codemirror';
 import { undo, redo } from '@codemirror/commands';
 import { MARKDOWN_EXTENSIONS } from '../cm/source-extensions';
 import {
-  beginPending, cancelPending, committedText, pendingCreateHook, pendingInsertExtension, pendingOf, pendingQuery,
+  beginPending, cancelPending, committedText, pendingCreateDestination, pendingCreateHook, pendingInsertExtension, pendingOf, pendingQuery,
 } from '../cm/pending-insert';
 import { applyCompletion, completionSource } from '../cm-completion';
 import { wikilinkBracketCloseHandler, wikilinkCompleteExtension } from '../cm-wikilink-complete';
 import { CmEditor } from '../cm-editor';
+import { engine } from '../../engine';
 import { ChangeSet } from '@codemirror/state';
 import { CompletionContext } from '@codemirror/autocomplete';
 
@@ -192,12 +193,105 @@ describe('pending insert', () => {
       return { view, res };
     };
     expect((await probe([])).res).toBeNull();
-    const { view, res } = await probe([pendingCreateHook.of(hook)]);
+    const { view, res } = await probe([pendingCreateHook.of(hook), pendingCreateDestination.of(async () => 'About')]);
     const rows = (res as unknown as { options: { label: string; apply: (v: EditorView) => void }[] }).options;
     expect(rows[0].label).toBe('Create page "Teaching" in About/');
     rows[0].apply(view);
     expect(hook).toHaveBeenCalledWith(view, { kind: 'page', target: 'About/Teaching' });
     expect(pendingOf(view.state)).not.toBeNull();
+  });
+});
+
+describe('the Create row in a real editor', () => {
+  type Create = (title: string, kind?: 'page' | 'folder') => Promise<string | null>;
+  function editorWith(createPageForLink: Create, typed = 'About/Teaching', open = '[[', dir = 'About') {
+    vi.spyOn(engine, 'pageDestination').mockResolvedValue({ status: 'ok', data: { dir, becomes_folder: false } });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const opts = { complete: async () => [], getCurrentPath: () => 'About/About.md' } as never;
+    const editor = new CmEditor({
+      content: 'Intro\n', container, onChange: () => {}, wikilinkComplete: opts, createPageForLink,
+      getFromFile: () => 'About/About.md', getProjectRoot: () => '/site',
+    });
+    beginPending(editor.getView(), 6, 6, open, ']]');
+    typeInto(editor.getView(), typed);
+    return { editor, opts };
+  }
+  type Row = { label: string; apply: (v: EditorView) => void };
+  const rowsOf = async (view: EditorView, opts: never) => ((await completionSource(opts)(
+    new CompletionContext(view.state, view.state.selection.main.head, true),
+  )) as unknown as { options: Row[] } | null)?.options ?? [];
+  afterEach(() => vi.restoreAllMocks());
+
+  test('choosing it creates the page once and commits the link it returns, in one undo step', async () => {
+    const create = vi.fn(async () => '[[Teaching]]');
+    const { editor, opts } = editorWith(create);
+    const view = editor.getView();
+    const rows = await rowsOf(view, opts);
+    expect(rows[0].label).toBe('Create page "Teaching" in About/');
+    rows[0].apply(view);
+    await vi.waitFor(() => expect(pendingOf(view.state)).toBeNull());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith('Teaching', 'page');
+    expect(editor.getContent()).toBe('Intro\n[[Teaching]]');
+    undo(view);
+    expect(editor.getContent()).toBe('Intro\n');
+    editor.destroy();
+  });
+
+  test('the Folder row creates the folder and commits its embed', async () => {
+    const create = vi.fn(async () => '![[Teaching/]]');
+    const { editor, opts } = editorWith(create, 'About/Teaching', '![[');
+    const view = editor.getView();
+    const row = (await rowsOf(view, opts)).find((r) => r.label === 'Create folder…')!;
+    row.apply(view);
+    await vi.waitFor(() => expect(pendingOf(view.state)).toBeNull());
+    expect(create).toHaveBeenCalledWith('Teaching', 'folder');
+    expect(editor.getContent()).toBe('Intro\n![[Teaching/]]');
+    editor.destroy();
+  });
+
+  test('a folder other than the one the page goes in gets no Create row', async () => {
+    const { editor, opts } = editorWith(async () => '[[Teaching]]', 'Other/Teaching');
+    expect(await rowsOf(editor.getView(), opts)).toEqual([]);
+    editor.destroy();
+  });
+
+  test('choosing again while the first create is in flight makes no second entry', async () => {
+    let finish!: (r: string) => void;
+    const create = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const { editor, opts } = editorWith(create);
+    const view = editor.getView();
+    const [row] = await rowsOf(view, opts);
+    row.apply(view);
+    row.apply(view);
+    expect(create).toHaveBeenCalledTimes(1);
+    finish('[[Teaching]]');
+    await vi.waitFor(() => expect(pendingOf(view.state)).toBeNull());
+    expect(editor.getContent()).toBe('Intro\n[[Teaching]]');
+    editor.destroy();
+  });
+
+  test('another writer moving the insert while the create is in flight does not lose the link', async () => {
+    let finish!: (r: string) => void;
+    const { editor, opts } = editorWith(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const view = editor.getView();
+    (await rowsOf(view, opts))[0].apply(view);
+    editor.applyExternal(ChangeSet.of({ from: 0, to: 0, insert: 'Added above.\n' }, 'Intro\n'.length));
+    finish('[[Teaching]]');
+    await vi.waitFor(() => expect(pendingOf(view.state)).toBeNull());
+    expect(editor.getContent()).toBe('Added above.\nIntro\n[[Teaching]]');
+    editor.destroy();
+  });
+
+  test('a failed create leaves the insert open and writes nothing', async () => {
+    const { editor, opts } = editorWith(async () => null);
+    const view = editor.getView();
+    (await rowsOf(view, opts))[0].apply(view);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(pendingOf(view.state)).not.toBeNull();
+    expect(editor.getContent()).toBe('Intro\n');
+    editor.destroy();
   });
 });
 

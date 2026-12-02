@@ -627,13 +627,13 @@ let headingController: HeadingController | null = null;
  *  heading is wired; null until then, so every call site is `createFlow?.`. */
 let createFlow: CreateFlow | null = null;
 
-/** The missing-link fix: the page the link names, made for the open page by
- *  the one create-for-page rule. The link already says its name, so nothing
- *  is written into the text. */
-async function createPageForLink(title: string): Promise<void> {
-  const page = currentFilePath();
-  const tree = fileTree;
-  if (!page || !tree) return;
+/** The one create for the open page, by the one create-for-page rule: the
+ *  missing-link fix (the link already says its name, so the caller writes
+ *  nothing) and the pending insert's Create rows (the caller writes the
+ *  returned reference). Null when nothing was made. */
+async function createPageForLink(title: string, kind: 'page' | 'folder' = 'page'): Promise<string | null> {
+  const page = currentFilePath(), tree = fileTree;
+  if (!page || !tree) return null;
   const deps: CreateForPageDeps = {
     projectRoot: () => projectRoot ?? '',
     destination: (pageAbs) => engine.pageDestination(pageAbs),
@@ -644,9 +644,10 @@ async function createPageForLink(title: string): Promise<void> {
     undo: (summary) => tree.undoThroughTree(summary),
   };
   try {
-    await createForPage(deps, page, 'page', title, { exact: true });
+    return (await createForPage(deps, page, kind, title, { exact: true })).reference;
   } catch (e) {
     showToast({ what: e instanceof Error ? e.message : String(e), severity: 'Blocking' });
+    return null;
   }
 }
 

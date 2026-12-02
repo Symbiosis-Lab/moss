@@ -2175,3 +2175,39 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   expect(file()).toContain('Added elsewhere.');
   expect(file()).not.toContain('[[');
 });
+
+test('the Create row of a pending [[ makes the page in the tree and writes the link', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="meetings"]:not(.bc)');
+  await editor.click('.seg[data-path="meetings/meetings.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Gone:', { timeout: 15_000 });
+  await editor.locator('.cm-line', { hasText: 'Gone:' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' See [[');
+  await expect(editor.locator('.cm-pending-insert').first()).toBeVisible();
+  await page.keyboard.type('meetings/Teaching');
+  await editor.locator('.moss-menu-row', { hasText: 'Create page "Teaching" in meetings/' }).click();
+  await expect.poll(() => existsSync(join(serve.site, 'meetings', 'Teaching.md')), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => readFileSync(join(serve.site, 'meetings', 'meetings.md'), 'utf8'), { timeout: 15_000 }).toContain('Gone: See [[Teaching]]');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+  await expect(editor.locator('.seg[data-path="meetings/Teaching.md"]')).toBeVisible({ timeout: 15_000 });
+});
+
+test('the Create row on a page that is not its folder\'s own page makes it a folder and writes the link in the moved page', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="blocks.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('After the block.', { timeout: 15_000 });
+  await editor.locator('.cm-line', { hasText: 'After the block.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' See [[Teaching');
+  await editor.locator('.moss-menu-row', { hasText: 'Create page "Teaching"' }).click();
+  const moved = join(serve.site, 'blocks', 'blocks.md');
+  await expect.poll(() => existsSync(join(serve.site, 'blocks', 'Teaching.md')), { timeout: 20_000 }).toBe(true);
+  expect(existsSync(join(serve.site, 'blocks.md'))).toBe(false);
+  await expect.poll(() => readFileSync(moved, 'utf8'), { timeout: 15_000 }).toContain('After the block. See [[Teaching]]');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+});

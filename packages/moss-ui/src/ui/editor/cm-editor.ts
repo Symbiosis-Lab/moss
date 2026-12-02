@@ -27,7 +27,7 @@ import {
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
-import { committedChangesToDoc, committedRangeToDoc, committedText, pendingOf } from './cm/pending-insert';
+import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
@@ -47,7 +47,7 @@ import {
   currentArticleCardProvider, isCurrentArticleMapAt, openCardAt, closeCard, withLinkControls, type CurrentArticleCardData, type CardProvider,
 } from './cm-reference-card';
 import { problemCardAugmenter, problemsExtension } from './cm-problems';
-import { toRelative } from './path-domain';
+import { toAbsolute, toRelative } from './path-domain';
 import { pasteExtension, type PasteOptions } from './cm-paste';
 import { assetBustQuery } from './asset-bust';
 import { sourceAssetUrl } from './source-asset-url';
@@ -202,8 +202,8 @@ export interface CmEditorOptions {
    * Required for link/asset resolution.
    */
   getFromFile?: () => string;
-  /** Creates the page a missing link names, for the open page (the problem card's "Create page"). */
-  createPageForLink?: (title: string) => Promise<void>;
+  /** Creates a page or folder for the open page and returns the reference to it, or null when none was made: behind the problem card's "Create page" and the pending insert's Create rows. */
+  createPageForLink?: (title: string, kind?: 'page' | 'folder') => Promise<string | null | void>;
   /** The build's token table, from the engine's bootstrap. */
   tokenTable?: StyleAidOptions['tokenTable'];
   /** Whether the open file is its folder's home as the tree lists it (`EntryRecord.isHome`). */
@@ -640,6 +640,14 @@ export class CmEditor {
     // so there is no competing instance.
     if (isMarkdown && options.wikilinkComplete) {
       const wl = options.wikilinkComplete;
+      if (options.createPageForLink) {
+        extensions.push(pendingCreateHook.of(pendingCreateFrom(options.createPageForLink)), pendingCreateDestination.of(async () => {
+          const page = options.getFromFile?.();
+          const root = options.getProjectRoot?.();
+          const dest = page && root ? await engine.pageDestination(toAbsolute(page, root)) : null;
+          return dest?.status === 'ok' ? dest.data.dir : null;
+        }));
+      }
       extensions.push(wikilinkCompleteExtension({
         ...wl,
         // Metadata for the preview card CM6 renders beside the HIGHLIGHTED

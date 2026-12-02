@@ -56,6 +56,11 @@ describe('createForPage', () => {
     expect(exact.d.create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Idea.md', frontmatter: {} }));
   });
 
+  test('a move that never runs the create fails plainly instead of reading a page that was not made', async () => {
+    const { d } = deps({ becomes: true, dir: 'About', moveThroughTree: async () => {} });
+    await expect(createForPage(d, 'About.md', 'page', 'Team')).rejects.toThrow('The page was not created');
+  });
+
   test('an engine refusal throws and leaves the tree alone', async () => {
     const { d } = deps({ create: async () => ({ status: 'error', error: 'nope' }) });
     await expect(createForPage(d, 'notes/notes.md', 'page', 'Idea')).rejects.toThrow('nope');
