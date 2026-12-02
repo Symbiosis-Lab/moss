@@ -38,6 +38,9 @@
 .moss-popover-btn[aria-pressed="true"] { background: var(--moss-accent-light); font-weight: 600; }
 .moss-popover-done { display: none; }
 .moss-popover-body { padding: 12px; overflow: auto; }
+.moss-popover-width-box { position: relative; min-height: 48px; padding: 8px; box-sizing: border-box; outline: 1px solid var(--moss-border-light); overflow: hidden; }
+.moss-popover-width-box .asset-preview-media { width: 100%; }
+.moss-popover-width-box .cm-lp-image-handle { opacity: 1; color: var(--moss-color-text-secondary); filter: none; }
 .moss-popover[data-placement="sheet"] {
   inset: auto 0 0 0;
   width: auto;

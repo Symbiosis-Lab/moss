@@ -16,7 +16,8 @@ const at = (text: string) => DOC.indexOf(text) + 1;
 
 let view: EditorView;
 const open = vi.fn();
-afterEach(() => { view?.destroy(); document.body.innerHTML = ''; vi.restoreAllMocks(); open.mockReset(); });
+const setWidth = vi.fn();
+afterEach(() => { view?.destroy(); document.body.innerHTML = ''; vi.restoreAllMocks(); open.mockReset(); setWidth.mockReset(); });
 
 function mount(doc = DOC, more: Extension[] = []): EditorView {
   view = new EditorView({
@@ -24,7 +25,7 @@ function mount(doc = DOC, more: Extension[] = []): EditorView {
       doc,
       extensions: [
         markdown({ extensions: [wikilinkConfig] }),
-        embedPopoverExtension({ resolved: { get: (text) => KINDS[text] as never }, open }),
+        embedPopoverExtension({ resolved: { get: (text) => KINDS[text] as never }, open, setWidth }),
         ...more,
       ],
     }),
@@ -157,5 +158,43 @@ describe('the popover shell', () => {
     openEmbedPopover(view, at('logo.png'), 'pinned');
     view.destroy();
     expect(popovers()).toHaveLength(0);
+  });
+});
+
+describe('the width body', () => {
+  const box = () => document.querySelector<HTMLElement>('.moss-popover-width-box');
+  function dragHandle(dx: number): void {
+    const handle = box()!.querySelector('.cm-lp-image-handle')!;
+    Object.defineProperty(box()!.parentElement!, 'clientWidth', { value: 400 });
+    box()!.getBoundingClientRect = () => ({ width: 200 }) as DOMRect;
+    Object.defineProperty(box()!, 'offsetWidth', { value: 200 });
+    handle.dispatchEvent(pointer('pointerdown', { clientX: 0 }));
+    window.dispatchEvent(pointer('pointermove', { clientX: dx }));
+    window.dispatchEvent(pointer('pointerup', { clientX: dx }));
+  }
+
+  test('a PDF has it, a picture does not', () => {
+    mount();
+    openEmbedPopover(view, at('paper.pdf'), 'pinned');
+    expect(box()).not.toBeNull();
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    expect(box()).toBeNull();
+  });
+
+  test('dragging the handle writes the width of this embed once, on release', () => {
+    mount(DOC.replace('paper.pdf]]', 'paper.pdf|50%]]'));
+    openEmbedPopover(view, at('paper.pdf'), 'pinned');
+    expect(box()!.style.width).toBe('50%');
+    dragHandle(40);
+    expect(setWidth.mock.calls).toEqual([[view, DOC.indexOf('![[paper.pdf'), '60%']]);
+  });
+
+  test('the written width redraws the same popover without reloading the file', () => {
+    mount();
+    openEmbedPopover(view, at('paper.pdf'), 'pinned');
+    const file = box()!.firstElementChild!.firstElementChild, from = DOC.indexOf('![[paper.pdf');
+    view.dispatch({ changes: { from, to: from + '![[paper.pdf]]'.length, insert: '![[paper.pdf|60%]]' } });
+    expect(box()!.style.width).toBe('60%');
+    expect(box()!.firstElementChild!.firstElementChild).toBe(file);
   });
 });

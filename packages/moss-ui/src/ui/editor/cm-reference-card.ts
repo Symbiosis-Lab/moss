@@ -9,6 +9,7 @@ import { EditorView, ViewPlugin, keymap, showTooltip, type Tooltip } from '@code
 import { EditorState, Extension, Facet, StateEffect, StateField } from '@codemirror/state';
 import { childrenNamed, extractImageTargets, footnoteIndex, folderParamsFromEmbed, type ReferenceCacheRead } from '@symbiosis-lab/moss-syntax/cm6';
 import { syntaxTree } from '@codemirror/language';
+import { isolateHistory } from '@codemirror/commands';
 import { charAtPointer, hitSiteAt, navigateToReference, referenceSiteAt } from './cm-link-nav';
 import { linkTextRange, type LinkTextNode } from './cm-markdown-style';
 import { embedAt } from './cm-block-embeds';
@@ -376,7 +377,7 @@ export function removeEmbed(view: EditorView, embed: { from: number; to: number 
     from = last.to < doc.length ? line.from : Math.max(0, line.from - 1);
     to = Math.min(doc.length, last.to + 1);
   }
-  view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete' });
+  view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete', annotations: isolateHistory.of('full') });
 }
 
 /** Read-only: the same asset preview card the old hover popover showed,
@@ -434,7 +435,7 @@ export async function replaceAsset(
   opts: { pagePath: () => string; projectRoot: () => string | null },
 ): Promise<void> {
   const picked = await pickAssetRef({ pagePath: opts.pagePath, projectRoot: opts.projectRoot, kinds: () => null, afterImport: undefined });
-  if (picked) view.dispatch({ changes: { from: target.from, to: target.to, insert: picked.insert } });
+  if (picked) view.dispatch({ changes: { from: target.from, to: target.to, insert: picked.insert }, annotations: isolateHistory.of('full') });
 }
 
 /** Read-only: a reference `[^1]` shows the note text; a definition's

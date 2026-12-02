@@ -6,6 +6,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { Facet, Prec, type Extension } from '@codemirror/state';
 import { embedAt } from '../../../cm-block-embeds';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
+import { createResizeController } from '../../../cm-resize-controller';
 import { closeCard } from '../../../cm-reference-card';
 import { t } from '../../../../i18n/index';
 import { closePopover, openPopover, popoverBodies, popoverShellExtension, popoverState, type PopoverBody, type PopoverTarget } from './popover-shell';
@@ -16,6 +17,8 @@ export interface EmbedPopoverDeps {
   resolved: { get(text: string, isEmbed: boolean): AssetReferenceEnvelope | undefined };
   /** Opens the original (what Cmd-click does). */
   open(target: string): void;
+  /** Writes the width option of the embed at `from`; null resets it. */
+  setWidth(view: EditorView, from: number, width: string | null): void;
 }
 
 export const embedPopoverDeps = Facet.define<EmbedPopoverDeps, EmbedPopoverDeps | null>({ combine: (all) => all[0] ?? null });
@@ -27,11 +30,11 @@ const KINDS: Record<string, { body: string; label: Parameters<typeof t>[0] } | u
   audio: { body: 'file', label: 'popover.kind.file' },
   notebook: { body: 'file', label: 'popover.kind.file' },
   table: { body: 'file', label: 'popover.kind.file' },
-  pdf: { body: 'file', label: 'popover.kind.pdf' },
-  iframe: { body: 'file', label: 'popover.kind.html' },
-  'folder-index-iframe': { body: 'file', label: 'popover.kind.app' },
-  external: { body: 'file', label: 'popover.kind.external' },
-  model: { body: 'file', label: 'popover.kind.model' },
+  pdf: { body: 'width', label: 'popover.kind.pdf' },
+  iframe: { body: 'width', label: 'popover.kind.html' },
+  'folder-index-iframe': { body: 'width', label: 'popover.kind.app' },
+  external: { body: 'width', label: 'popover.kind.external' },
+  model: { body: 'width', label: 'popover.kind.model' },
   transclusion: { body: 'file', label: 'popover.kind.page' },
   'folder-listing': { body: 'file', label: 'popover.kind.folder' },
 };
@@ -79,6 +82,32 @@ function fileBody(view: EditorView, target: PopoverTarget): PopoverBody {
   return { dom, refresh: fill };
 }
 
+/** The target as a file, in a box as wide as the embed is on the page, with the handle that sets that width. The box's column is the page's text column. */
+function widthBody(view: EditorView, target: PopoverTarget): PopoverBody {
+  const dom = document.createElement('div');
+  dom.className = 'moss-popover-width';
+  const box = dom.appendChild(document.createElement('div'));
+  box.className = 'moss-popover-width-box cm-lp-image-block';
+  const content = box.appendChild(document.createElement('div'));
+  const resize = createResizeController({
+    wrapper: box,
+    getContentWidth: () => dom.clientWidth,
+    onCommit: (width) => view.state.facet(embedPopoverDeps)?.setWidth(view, target.from(), width),
+    ariaLabel: t('editmisc.resize_embed'),
+  });
+  box.appendChild(resize.handle);
+  let shown: AssetReferenceEnvelope | undefined;
+  const fill = () => {
+    box.style.width = embedAt(view.state, target.from())?.parts.width ?? '100%';
+    const envelope = envelopeAt(view, target);
+    // A redraw for its width alone must not reload the file.
+    if (envelope !== shown || !content.firstChild) content.replaceChildren(buildHoverDom(envelope));
+    shown = envelope;
+  };
+  fill();
+  return { dom, refresh: fill, destroy: () => resize.destroy() };
+}
+
 export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
   return [
     popoverShellExtension(),
@@ -87,5 +116,6 @@ export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
     // Placeholder binding until the Edit menu item exists; Cmd-Y is Quick Look and Ctrl-Y is redo.
     Prec.high(keymap.of([{ key: 'Mod-Shift-y', run: (view) => toggleEmbedPopover(view) }])),
     popoverBodies.of({ kind: 'file', make: fileBody }),
+    popoverBodies.of({ kind: 'width', make: widthBody }),
   ];
 }

@@ -387,6 +387,16 @@ describe('one menu behind + and the insert shortcut', () => {
     vi.unstubAllGlobals();
   });
 
+  test('a Cell leaves an empty line of its own after the divider, caret in it', () => {
+    const doc = ':::grid 2\nOne.\n\n:::';
+    const { view, cleanup } = mountMenu(doc, undefined, doc.indexOf('\n\n') + 1);
+    press(view);
+    applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'cell')!);
+    expect(view.state.doc.toString()).toBe(':::grid 2\nOne.\n+++\n\n:::');
+    expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(4);
+    cleanup();
+  });
+
   test('pressing the + again closes it and leaves the line empty', () => {
     const { view, cleanup } = mountMenu('a\n\nb', undefined, 2);
     press(view);

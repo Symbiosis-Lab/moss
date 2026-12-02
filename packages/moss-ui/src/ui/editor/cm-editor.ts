@@ -539,6 +539,7 @@ export class CmEditor {
           embedPopoverExtension({
             resolved: refResolver.resolvedCache,
             open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
+            setWidth: (view, from, width) => { void applyEmbedWidth(view, from, width); },
           }),
           chordTrackingExtension(),
           ...(options.getCurrentArticle ? [cardProviders.of(currentArticleCardProvider(options.getCurrentArticle))] : []),

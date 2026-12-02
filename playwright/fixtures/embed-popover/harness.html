@@ -27,7 +27,7 @@
         doc,
         extensions: [
           markdown({ extensions: [wikilinkConfig] }),
-          embedPopoverExtension({ resolved: { get: (text) => kinds[text] }, open: () => {} }),
+          embedPopoverExtension({ resolved: { get: (text) => kinds[text] }, open: () => {}, setWidth: () => {} }),
         ],
       }),
       parent: document.getElementById('editor'),

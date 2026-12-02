@@ -180,7 +180,7 @@ describe.each([['mouse', false], ['touch', false], ['mouse', true]])("a tile und
         doc: EMBEDS,
         extensions: [
           markdown({ extensions: [...MARKDOWN_EXTENSIONS, wikilinkConfig] }), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), EditorState.readOnly.of(readOnly),
-          embedPopoverExtension({ resolved: { get: () => ({ kind: { kind: 'image' } }) as never }, open: () => {} }),
+          embedPopoverExtension({ resolved: { get: () => ({ kind: { kind: 'image' } }) as never }, open: () => {}, setWidth: () => {} }),
         ],
       }),
     });
