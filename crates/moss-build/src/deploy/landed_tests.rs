@@ -677,16 +677,14 @@ pub(crate) fn seal_post_naming(root: &std::path::Path, own: Option<&[&str]>) -> 
     sealed
 }
 
-/// A copy whose channel waits on a panel the person closed ends when moss
-/// cancels it: the send goes on to the next channel instead of holding the
-/// folder's turn until the plugin gives up.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_cancelled_copy_lets_the_next_channel_send() {
+/// Both channels' outcomes when the panel `first`'s copy waits on is closed;
+/// `first` answers with `publish`, a hook body.
+async fn sent_with_the_first_panel_closed(publish: &str) -> (Option<crate::syndication::send::Outcome>, Option<crate::syndication::send::Outcome>) {
     use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
     let vault = tempfile::tempdir().unwrap();
     let root = vault.path();
     let posted = "async function (job) { return { success: true, copy: { id: job.post.url, url: 'https://example.social/1' } }; }";
-    crate::syndication::test_channel(root, "first", "{ publish_copy: async function () { await new Promise(r => setTimeout(r, 60000)); return { success: true }; } }");
+    crate::syndication::test_channel(root, "first", &format!("{{ publish_copy: async function () {{ {publish} }} }}"));
     crate::syndication::test_channel(root, "second", &format!("{{ publish_copy: {posted} }}"));
     land(root, &seal_post_naming(root, Some(&["first", "second"]))).await;
 
@@ -712,8 +710,24 @@ async fn a_cancelled_copy_lets_the_next_channel_send() {
         send.await.unwrap()
     }).await.expect("the send ends once the waiting copy is cancelled");
     let outcome = |channel: &str| sent.iter().find(|s| s.channel == channel).map(|s| s.outcome.clone());
-    assert!(matches!(outcome("first"), Some(Outcome::Unconfirmed { .. })), "{sent:?}");
-    assert!(matches!(outcome("second"), Some(Outcome::Posted { .. })), "{sent:?}");
+    (outcome("first"), outcome("second"))
+}
+
+/// A copy whose channel waits on a panel the person closed ends when moss
+/// cancels it: the send goes on to the next channel instead of holding the
+/// folder's turn until the plugin gives up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_copy_lets_the_next_channel_send() {
+    use crate::syndication::send::Outcome;
+    let sent = sent_with_the_first_panel_closed("await new Promise(r => setTimeout(r, 60000)); return { success: true };").await;
+    assert!(matches!(sent, (Some(Outcome::Unconfirmed { .. }), Some(Outcome::Posted { .. }))), "{sent:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_that_answers_as_its_panel_closes_keeps_its_answer() {
+    use crate::syndication::send::Outcome;
+    let sent = sent_with_the_first_panel_closed("await new Promise(r => setTimeout(r, 1000)); return { success: true, copy: { id: '1', url: 'https://example.social/1' } };").await;
+    assert!(matches!(sent, (Some(Outcome::Posted { .. }), Some(Outcome::Posted { .. }))), "{sent:?}");
 }
 
 /// Naming a channel on a live post changes no output, so the next publish
