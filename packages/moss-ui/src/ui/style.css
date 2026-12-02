@@ -875,7 +875,8 @@ body:is(.home-gate-active, .starter-picker-active) .moss-publish-button {
 
 .moss-threshold__card--pick:focus-visible {
   outline: 2px solid var(--moss-color-accent);
-  outline-offset: 2px;
+  /* Inside the card: the stack scrolls, and cuts off what is drawn past it. */
+  outline-offset: -2px;
 }
 
 .moss-threshold__card-name {
