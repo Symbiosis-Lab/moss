@@ -69,12 +69,11 @@ pub enum UnownedPlan {
 /// wait only the person can know, so the question offers set-up, and a late
 /// arrival is left to the merge at build start.
 ///
-/// "Create anyway" needs a Normal-shaped folder whose own listing was
-/// complete, so no `.moss` or copy of one can be sitting in it unseen. Then
-/// it is offered when nothing was found (only deeper levels were cut short),
-/// or when a complete scan found one site that is not published (`published
-/// != Some(true)`: orphaning a published identity stays off the table) and
-/// that keeps its data in a real `.moss`.
+/// "Create anyway" is offered only when nothing was found (only deeper levels
+/// were cut short), in a Normal-shaped folder whose own listing was complete,
+/// so no `.moss` or copy of one can be sitting in it unseen. A folder with a
+/// site below it is never offered as a site of its own: the person opens the
+/// site.
 pub fn plan_unowned_open(report: &NestedRootsReport, listing: Listing) -> UnownedPlan {
     let copies: Vec<_> = report.moss_copies.iter().filter(|c| c.is_site_data()).collect();
     let normal = report.root_class == RootClass::Normal;
@@ -103,14 +102,7 @@ pub fn plan_unowned_open(report: &NestedRootsReport, listing: Listing) -> Unowne
     if quiet {
         return UnownedPlan::Proceed;
     }
-    let offer_create_anyway = copies.is_empty()
-        && normal
-        && report.root_listing_complete
-        && match report.nested.as_slice() {
-            [] => true,
-            [only] => !report.truncated && only.published != Some(true) && only.data_in.is_none(),
-            _ => false,
-        };
+    let offer_create_anyway = copies.is_empty() && normal && report.root_listing_complete && report.nested.is_empty();
     UnownedPlan::Confirm { offer_create_anyway }
 }
 

@@ -1813,17 +1813,10 @@ const EN = {
 
   // Nested-site threshold screen. User-facing noun is "site", never "vault"/"project".
   'threshold.checking': "Checking this folder… {count} folders looked at",            // {count}
-  'threshold.still_checking': "Still checking — more sites may appear",
-  'threshold.truncated_note': "moss stopped checking early — this folder is large, and there may be more sites it did not see.",      // walk ended capped — list may be incomplete
-  'threshold.one_title': "There is a site inside this folder",
-  'threshold.one_body': "You opened “{folder}”. moss found a site in it:",            // {folder}
-  'threshold.many_title': "There are {count} sites inside this folder",          // {count}
-  'threshold.many_body': "You opened “{folder}”. Choose the site you want:",           // {folder}
-  'threshold.open_site': "Open “{name}”",           // {name}
-  'threshold.make_root_instead': "Set up “{folder}” itself as a new site",   // {folder}
-  'threshold.make_root_title': "Set up “{folder}” as a new site?",     // {folder}
-  'threshold.make_root_body': "moss will create its workspace folder inside “{folder}” and build a page for everything in it. The site at “{path}” will stay separate.",      // {folder} {path}
-  'threshold.make_root_confirm': "Set up this folder",
+  'threshold.still_checking': "Still looking…",
+  'threshold.truncated_note': "moss stopped looking early. There may be more sites.",
+  'threshold.open': "Open",
+  'threshold.published': "Published",
   'threshold.which_title': "Which folder is your site?",
   'threshold.suggest_title': "This looks like your site: “{name}”",      // {name} — Amendment 2's guess-led title
   'threshold.which_body_one': "moss made “{folder}” a site, but it contains a site of its own. Choose the folder that is your site — moss will open it, and remove its own files from the other.",      // {folder}
@@ -3703,17 +3696,10 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'preview.build_overdue': 'Die Vorschau hinkt deinen neuesten Änderungen möglicherweise hinterher',
     'preview.build_overdue_hint': 'Ein Neuaufbau dauert länger als üblich, oder moss verpasst kurz Dateiänderungen. Das holt moss von selbst auf.',
     'threshold.checking': 'Dieser Ordner wird geprüft … {count} Ordner durchsucht',
-    'threshold.still_checking': 'Prüfung läuft noch – es können weitere Websites erscheinen',
-    'threshold.truncated_note': 'moss hat die Prüfung vorzeitig abgebrochen – dieser Ordner ist groß, und es gibt womöglich weitere Websites, die moss nicht gesehen hat.',
-    'threshold.one_title': 'In diesem Ordner liegt eine Website',
-    'threshold.one_body': 'Du hast „{folder}“ geöffnet. moss hat darin eine Website gefunden:',
-    'threshold.many_title': 'In diesem Ordner liegen {count} Websites',
-    'threshold.many_body': 'Du hast „{folder}“ geöffnet. Wähle die Website, die du willst:',
-    'threshold.open_site': '„{name}“ öffnen',
-    'threshold.make_root_instead': '„{folder}“ selbst als neue Website einrichten',
-    'threshold.make_root_title': '„{folder}“ als neue Website einrichten?',
-    'threshold.make_root_body': 'moss legt darin seinen Arbeitsordner an und baut eine Seite für alles, was in „{folder}“ liegt. Die Website unter „{path}“ bleibt getrennt.',
-    'threshold.make_root_confirm': 'Diesen Ordner einrichten',
+    'threshold.still_checking': "Suche läuft noch …",
+    'threshold.truncated_note': "moss hat die Suche vorzeitig beendet. Es gibt womöglich weitere Websites.",
+    'threshold.open': "Öffnen",
+    'threshold.published': "Veröffentlicht",
     'threshold.which_title': 'Welcher Ordner ist deine Website?',
     'threshold.suggest_title': 'Das sieht nach deiner Website aus: „{name}“',
     'threshold.which_body_one': 'moss hat „{folder}“ zur Website gemacht, aber darin liegt eine eigene Website. Wähle den Ordner, der deine Website ist – moss öffnet ihn und entfernt die eigenen Dateien aus dem anderen.',
@@ -5573,17 +5559,10 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'preview.build_overdue_hint': "这次构建耗时异常地长，或青苔暂时未能察觉到某些文件改动。它通常会自行恢复。",
 
     'threshold.checking': "正在检查这个文件夹… 已查看 {count} 个文件夹",
-    'threshold.still_checking': "仍在检查——可能还会发现更多网站",
-    'threshold.truncated_note': "检查提前结束——这个文件夹很大，可能还有青苔没有看到的网站。",
-    'threshold.one_title': "这个文件夹里有一个网站",
-    'threshold.one_body': "你打开了“{folder}”。青苔在其中找到一个网站：",
-    'threshold.many_title': "这个文件夹里有 {count} 个网站",
-    'threshold.many_body': "你打开了“{folder}”。请选择你想要的网站：",
-    'threshold.open_site': "打开“{name}”",
-    'threshold.make_root_instead': "把“{folder}”本身设为一个新网站",
-    'threshold.make_root_title': "把“{folder}”设为一个新网站？",
-    'threshold.make_root_body': "青苔会在“{folder}”里创建它的工作文件夹，并为其中的所有内容生成页面。“{path}”处的网站将保持独立。",
-    'threshold.make_root_confirm': "设置这个文件夹",
+    'threshold.still_checking': "仍在查找…",
+    'threshold.truncated_note': "青苔提前停止了查找，可能还有更多网站。",
+    'threshold.open': "打开",
+    'threshold.published': "已发布",
     'threshold.which_title': "哪个文件夹才是你的网站？",
     'threshold.suggest_title': "这看起来才是你的网站：“{name}”",
     'threshold.which_body_one': "青苔曾把“{folder}”整个设为网站，但它里面还有一个自己的网站。请选择哪个才是你的网站——青苔会打开它，并把自己的文件从另一个文件夹中移除。",
@@ -7469,17 +7448,10 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'preview.build_overdue_hint': "這次建置耗時異常地長，或青苔暫時未能察覺到某些檔案改動。它通常會自行恢復。",
 
     'threshold.checking': "正在檢查這個資料夾… 已查看 {count} 個資料夾",
-    'threshold.still_checking': "仍在檢查——可能還會發現更多網站",
-    'threshold.truncated_note': "檢查提前結束——這個資料夾很大，可能還有青苔沒有看到的網站。",
-    'threshold.one_title': "這個資料夾裡有一個網站",
-    'threshold.one_body': "你開啟了「{folder}」。青苔在其中找到一個網站：",
-    'threshold.many_title': "這個資料夾裡有 {count} 個網站",
-    'threshold.many_body': "你開啟了「{folder}」。請選擇你想要的網站：",
-    'threshold.open_site': "開啟「{name}」",
-    'threshold.make_root_instead': "把「{folder}」本身設為一個新網站",
-    'threshold.make_root_title': "把「{folder}」設為一個新網站？",
-    'threshold.make_root_body': "青苔會在「{folder}」裡建立它的工作資料夾，並為其中的所有內容產生頁面。「{path}」處的網站將保持獨立。",
-    'threshold.make_root_confirm': "設定這個資料夾",
+    'threshold.still_checking': "仍在查找…",
+    'threshold.truncated_note': "青苔提前停止了查找，可能還有更多網站。",
+    'threshold.open': "開啟",
+    'threshold.published': "已發布",
     'threshold.which_title': "哪個資料夾才是你的網站？",
     'threshold.suggest_title': "這看起來才是你的網站：「{name}」",
     'threshold.which_body_one': "青苔曾把「{folder}」整個設為網站，但它裡面還有一個自己的網站。請選擇哪個才是你的網站——青苔會開啟它，並把自己的檔案從另一個資料夾中移除。",

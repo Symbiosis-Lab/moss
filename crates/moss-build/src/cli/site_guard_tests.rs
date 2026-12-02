@@ -39,9 +39,10 @@ fn a_large_folder_with_a_complete_root_listing_is_offered_set_up() {
 }
 
 #[test]
-fn a_complete_scan_with_one_unpublished_site_still_offers_it() {
-    assert_eq!(plan_unowned_open(&report(vec![site(Some(false))], false), Listing::Settled), UnownedPlan::Confirm { offer_create_anyway: true });
-    assert_eq!(plan_unowned_open(&report(vec![site(Some(true))], false), Listing::Settled), UnownedPlan::Confirm { offer_create_anyway: false });
+fn a_folder_with_a_site_below_is_never_offered_as_a_site() {
+    for published in [Some(false), Some(true), None] {
+        assert_eq!(plan_unowned_open(&report(vec![site(published)], false), Listing::Settled), UnownedPlan::Confirm { offer_create_anyway: false });
+    }
     assert_eq!(plan_unowned_open(&report(vec![], false), Listing::Settled), UnownedPlan::Proceed);
 }
 

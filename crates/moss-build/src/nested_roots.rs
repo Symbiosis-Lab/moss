@@ -205,11 +205,21 @@ pub fn classify_root(path: &Path, home: Option<&Path>) -> RootClass {
         {
             return RootClass::CloudProviderRoot { provider: "Google Drive".to_string() };
         }
+        // A mounted disk's own root is as whole-disk as `/`, and `/Volumes`
+        // holds every disk.
+        if comps.len() <= 2 && comps.first().is_some_and(|c| c == "Volumes") {
+            return RootClass::FilesystemRoot;
+        }
     }
 
     let Some(home) = home else { return RootClass::Normal };
     if path == home {
         return RootClass::HomeDir;
+    }
+    // `/Users`, `/home`: every account's home sits inside.
+    if home.starts_with(path) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return RootClass::SystemSpecial(name);
     }
 
     if let Ok(rel) = path.strip_prefix(home) {
@@ -239,6 +249,11 @@ pub fn classify_root(path: &Path, home: Option<&Path>) -> RootClass {
             }
             [name] if name.starts_with("OneDrive") => {
                 return RootClass::CloudProviderRoot { provider: "OneDrive".to_string() };
+            }
+            // iCloud Drive has no wrapper level: its root and the folder
+            // holding every app's iCloud container.
+            ["Library", "Mobile Documents"] | ["Library", "Mobile Documents", "com~apple~CloudDocs"] => {
+                return RootClass::CloudProviderRoot { provider: "iCloud Drive".to_string() };
             }
             _ => {}
         }

@@ -661,8 +661,7 @@ body:is(.home-gate-active, .starter-picker-active) .moss-publish-button {
 
 /* `display: flex` beats the UA's `[hidden] { display: none }`, so without this
    the checking state's 10s escape renders from second zero — caught by the
-   render gate, invisible to jsdom. Moved here from .moss-threshold__actions
-   with the markup it protects */
+   render gate, invisible to jsdom. */
 .moss-waiting-screen__actions[hidden] {
   display: none;
 }
@@ -898,13 +897,6 @@ body:is(.home-gate-active, .starter-picker-active) .moss-publish-button {
   max-width: 100%;
 }
 
-.moss-threshold__actions {
-  display: flex;
-  gap: 0.5rem;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
 /* What happens to the loser's moss files (case (d)): honest about the Trash
    without promising it for a folder that holds user-authored data. */
 .moss-threshold__note {
@@ -934,6 +926,91 @@ body:is(.home-gate-active, .starter-picker-active) .moss-publish-button {
   flex-direction: column;
   gap: 0.75rem;
   align-items: center;
+}
+
+/* The unowned picker: the folder you opened over the sites inside it. The
+   rail is the nesting, so no sentence has to say one is inside the other. */
+.moss-threshold[data-mode="tree"] .moss-threshold__stack {
+  align-items: stretch;
+  text-align: left;
+  width: min(24rem, 88%);
+  gap: 0.75rem;
+}
+
+.moss-threshold__folder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.moss-threshold__folder svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--moss-color-muted);
+}
+
+.moss-threshold__tree {
+  width: auto;
+  margin-left: 0.6rem;
+  padding-left: 1.1rem;
+  border-left: 1px solid var(--moss-border-light);
+}
+
+.moss-threshold__card--row {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.moss-threshold__card-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Folders between the opened folder and the site; absent for a direct child. */
+.moss-threshold__card-prefix {
+  color: var(--moss-color-muted);
+  font-weight: 400;
+}
+
+.moss-threshold__card-meta {
+  font-size: 0.75rem;
+  color: var(--moss-color-muted);
+  white-space: nowrap;
+}
+
+/* The verb shows on the card Return or a click would open: the hovered or
+   focused one, else the roving tab stop. */
+.moss-threshold__card-go {
+  font-size: 0.8125rem;
+  color: var(--moss-color-text-secondary);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.moss-threshold__card--pick:is(:hover, :focus-visible, [tabindex="0"]) .moss-threshold__card-go {
+  opacity: 1;
+}
+
+.moss-threshold__tree:has(.moss-threshold__card--pick:is(:hover, :focus-visible)) [tabindex="0"]:not(:hover, :focus-visible) .moss-threshold__card-go {
+  opacity: 0;
+}
+
+.moss-threshold[data-mode="tree"] .moss-threshold__escapes {
+  align-items: flex-start;
+  margin-top: 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moss-threshold__card-go {
+    transition: none;
+  }
 }
 
 /* Starter frame — rendered into

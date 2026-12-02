@@ -404,7 +404,22 @@ fn classify_home_system_special_and_filesystem_root() {
         RootClass::SystemSpecial("Downloads".into())
     );
     assert_eq!(classify_root(Path::new("/"), Some(home)), RootClass::FilesystemRoot);
+    // Whole-drive shapes that are not `/` itself.
+    assert_eq!(classify_root(Path::new("/Volumes"), Some(home)), RootClass::FilesystemRoot);
+    assert_eq!(classify_root(Path::new("/Volumes/Archive"), Some(home)), RootClass::FilesystemRoot);
+    assert_eq!(classify_root(Path::new("/Users"), Some(home)), RootClass::SystemSpecial("Users".into()));
+    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
+    assert_eq!(
+        classify_root(&icloud, Some(home)),
+        RootClass::CloudProviderRoot { provider: "iCloud Drive".into() }
+    );
+    assert_eq!(
+        classify_root(&home.join("Library/Mobile Documents"), Some(home)),
+        RootClass::CloudProviderRoot { provider: "iCloud Drive".into() }
+    );
     // Deep normal folders stay normal.
+    assert_eq!(classify_root(&icloud.join("blog"), Some(home)), RootClass::Normal);
+    assert_eq!(classify_root(Path::new("/Volumes/Archive/blog"), Some(home)), RootClass::Normal);
     assert_eq!(
         classify_root(&home.join("Sites/blog"), Some(home)),
         RootClass::Normal
