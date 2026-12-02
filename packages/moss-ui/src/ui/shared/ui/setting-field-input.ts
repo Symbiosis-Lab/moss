@@ -60,7 +60,7 @@ export interface SettingField {
   format?: string | null;
   /** On a `number`: values offered as choices, with "Other…" for the rest. */
   suggest?: Suggestion[];
-  /** On an `acct`: sign-in fills it, so the form does not draw it. */
+  /** On an `acct` or a `string`: sign-in fills it, so the form does not draw it. */
   from?: "account" | null;
 }
 

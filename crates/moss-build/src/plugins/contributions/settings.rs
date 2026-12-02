@@ -292,8 +292,9 @@ pub struct Field {
     #[serde(default)]
     pub fold: bool,
 
-    /// On an `acct`: sign-in fills it, so the form does not draw it, and an
-    /// identity proof reads the signed-in account while the table has no value.
+    /// On an `acct` or a `string`: sign-in fills it, so the form does not draw
+    /// it, and an identity proof reads the signed-in account (its address, or
+    /// its id) while the table has no value.
     #[serde(default)]
     pub from: Option<FieldSource>,
 
@@ -536,8 +537,8 @@ fn shared_rules(fields: &[Field], index: usize, list: &str) -> Result<(), String
     if key.is_empty() {
         return Err(format!("a field in {list} has no `key`"));
     }
-    if field.from.is_some() && field.field_type != FieldType::Acct {
-        return Err(format!("field `{key}`: `from` fills an `acct` setting only"));
+    if field.from.is_some() && !matches!(field.field_type, FieldType::Acct | FieldType::String) {
+        return Err(format!("field `{key}`: `from` fills an `acct` or `string` setting only"));
     }
     if field.at_sign_in && (field.field_type != FieldType::String || field.hidden || !field.options.is_empty()) {
         return Err(format!("field `{key}`: `at_sign_in` asks for a plain, drawn `string` setting"));
