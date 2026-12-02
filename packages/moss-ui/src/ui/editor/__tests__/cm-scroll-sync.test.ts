@@ -9,7 +9,7 @@
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
-import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, findTokenLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, REVEAL_FRACTION } from '../cm-scroll-sync';
+import { findNearestHeading, headingToAnchor, gotoLine, findRuleLine, findTokenLine, selectTextNearLine, mapStrippedToOriginal, scrollEditorToLine, scrollEditorToTop, scrollEditorToBottom, computeContentOffset, getFocusLine, revealLine, lastLineInView, titleMargin, REVEAL_FRACTION } from '../cm-scroll-sync';
 
 /** A 600px editor whose every line sits at `lineTop`, inside the upper band unless moved. */
 const layout = (lineTop = 100) => ({
@@ -437,6 +437,14 @@ describe('revealLine', () => {
   });
 });
 
+describe('titleMargin', () => {
+  const at = (clientHeight: number, offsetTop: number) => titleMargin({ scrollDOM: { clientHeight }, contentDOM: { offsetTop } } as unknown as EditorView);
+
+  test('is the title\'s height, and in a short pane leaves half the room to the text', () => {
+    expect([at(800, 150), at(155, 150), at(40, 150)]).toEqual([150, 45.5, 0]);
+  });
+});
+
 describe('scrollEditorToLine', () => {
   // CM6 places the line (it can render one that is off screen; coordsAtPos
   // cannot see it). What is ours is what we ask for: which line, and a margin
@@ -463,7 +471,7 @@ describe('scrollEditorToLine', () => {
     const into = vi.spyOn(EditorView, 'scrollIntoView');
     scrollEditorToLine(mockView(10, 800, 0), 999);
     expect(into).toHaveBeenLastCalledWith(90, { y: 'start', yMargin: 400 });
-    scrollEditorToLine(mockView(10, 200, 300), 0);
+    scrollEditorToLine(mockView(10, 200, 300), 0, 0.1);
     expect(into).toHaveBeenLastCalledWith(0, { y: 'start', yMargin: 0 });
   });
 });

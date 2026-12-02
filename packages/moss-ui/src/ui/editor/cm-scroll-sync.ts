@@ -143,6 +143,18 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
   return line.number;
 }
 
+/** Room kept at the editor's bottom for the insert pill (36px, and its 16px inset). */
+export const BOTTOM_BAND = 64;
+
+/**
+ * The scroll margin for the title and chips above the text, so line 1 scrolls
+ * to below them. At most half the room: CM6 hides a menu whose caret is in a
+ * margin, so in a short pane a whole title's margin would hide every menu.
+ */
+export function titleMargin(view: Pick<EditorView, 'scrollDOM' | 'contentDOM'>): number {
+  return Math.max(0, Math.min(view.contentDOM.offsetTop, (view.scrollDOM.clientHeight - BOTTOM_BAND) / 2));
+}
+
 /**
  * Scroll the editor so that the given 1-based line number sits at the focus
  * line — `fraction` of the viewport down from the top (default
@@ -157,8 +169,7 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
  * CM6 does the positioning, because only CM6 can place a line it has not
  * rendered: it renders the target first, then scrolls by its real coordinates
  * (`coordsAtPos` is null for any line outside the rendered viewport). `start` plus a margin puts the line's top `fraction` of the
- * viewport down; the margin is counted from below the scroll margin cm-editor
- * reserves for the title and chips (`contentDOM.offsetTop`), which CM6 adds
+ * viewport down; the margin is counted from below `titleMargin`, which CM6 adds
  * first. (`center` would ignore the margin and land below the middle.)
  *
  * @param view - The CM6 EditorView instance
@@ -168,7 +179,7 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
 export function scrollEditorToLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch'>, lineNumber: number, fraction: number = FOCUS_FRACTION): void {
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
   const pos = view.state.doc.line(clampedLine).from;
-  const yMargin = Math.max(0, view.scrollDOM.clientHeight * fraction - view.contentDOM.offsetTop);
+  const yMargin = Math.max(0, view.scrollDOM.clientHeight * fraction - titleMargin(view));
   view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin }) });
 }
 

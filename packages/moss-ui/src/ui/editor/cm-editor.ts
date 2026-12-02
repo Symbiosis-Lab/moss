@@ -54,7 +54,7 @@ import { sourceAssetUrl } from './source-asset-url';
 import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
-import { roomBelowLastLine } from './cm-scroll-sync';
+import { BOTTOM_BAND, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
 import { dropExtension, type RefFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
@@ -364,22 +364,9 @@ export class CmEditor {
         if (update.selectionSet || update.docChanged) options.onCaretMove?.();
         if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
       }),
-      // Tell CM6's scrollIntoView about the editor heading we re-parent
-      // into `.cm-scroller`. Without this, `view.dispatch({ scrollIntoView: true })`
-      // for line 1 thinks the line is fully visible at scrollTop=0 even
-      // though the heading is covering it. With this, CM6 reserves the
-      // top `headingHeight` px as a margin, so the cursor scrolls below
-      // the heading. Returning null when there's no heading keeps the
-      // default (no margin).
-      EditorView.scrollMargins.of(view => {
-        const top = view.contentDOM.offsetTop;
-        // Keep the caret clear of the fixed bottom band (36px pill + 16px
-        // inset) so typing near the viewport bottom never puts fresh text
-        // under it.
-        const bottom = options.bottomBand ? 64 : 0;
-        if (top <= 0 && bottom <= 0) return null;
-        return { top: Math.max(0, top), bottom };
-      }),
+      // The title sits in `.cm-scroller` above the text; the band below keeps
+      // the caret clear of the fixed insert pill.
+      EditorView.scrollMargins.of(view => ({ top: titleMargin(view), bottom: options.bottomBand ? BOTTOM_BAND : 0 })),
       // ArrowUp escape into the title (Obsidian inline-title parity — the mirror
       // of the heading's ArrowDown-descend). When the caret is an EMPTY cursor
       // on line 1 and a title is wired, ArrowUp hands off to `onEscapeTop`
