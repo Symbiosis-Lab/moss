@@ -542,7 +542,7 @@ mod tests {
         let (root, mut link_meta, hashes, original) = first_generation("unregistered", &tiny_png_bytes(), "png");
         let name = link_meta["https://example.com/post"].cover.clone().unwrap();
         let oid = name.split_once('.').unwrap().0;
-        TransformCache::for_site(&MossPaths::from_moss_dir(root.join(".moss"))).remove(oid).unwrap();
+        std::fs::remove_file(TransformCache::for_site(&MossPaths::from_moss_dir(root.join(".moss"))).record_path(oid)).unwrap();
         let cover = crate::build::page::link_snapshot::cover_path(&root.join(".moss"), &name);
         std::fs::write(&cover, b"no longer a picture").unwrap();
         assert!(root.join("site").join(&original).exists(), "the fixture needs the old files left in place");

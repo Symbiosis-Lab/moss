@@ -578,65 +578,6 @@ fn test_find_cached_output_no_record() {
     assert!(result.is_none(), "should return None when no record exists");
 }
 
-#[test]
-fn test_transform_cache_remove() {
-    let dir = make_test_dir("transform_remove");
-    let store = ObjectStore::new(dir.join("objects"));
-
-    // Store a file so there's a real blob for the output OID.
-    let src = write_temp_file(&dir, "output.bin", b"remove test output");
-    let output_oid = store.store_file(&src).expect("store output");
-
-    // Hash a source file.
-    let source_src = write_temp_file(&dir, "source.bin", b"remove test source");
-    let source_oid = ObjectStore::hash_file(&source_src).expect("hash source");
-
-    let cache = TransformCache::new(
-        dir.join("transforms"),
-        ObjectStore::new(dir.join("objects")),
-    );
-
-    let params = serde_json::json!({"width": 200});
-    let mut transforms = HashMap::new();
-    transforms.insert(
-        "thumbnail".to_string(),
-        TransformEntry {
-            kept_for: None, validation: None,
-            oid: output_oid.clone(),
-            size: 18,
-            params: params.clone(),
-        },
-    );
-
-    let record = TransformRecord {
-        source_oid: source_oid.clone(),
-        source_size: 18,
-        transforms,
-    };
-    cache.put(&record, crate::build::cache::RecordMode::Request).expect("put");
-
-    // Verify the record exists before removal.
-    assert!(
-        cache.get_with(&source_oid, crate::build::cache::RecordMode::Request).is_some(),
-        "record should exist after put"
-    );
-
-    // Remove the record.
-    cache.remove(&source_oid).expect("remove");
-
-    // Verify get() returns None after removal.
-    assert!(
-        cache.get_with(&source_oid, crate::build::cache::RecordMode::Request).is_none(),
-        "record should be gone after remove"
-    );
-
-    // Removing a non-existent record should be a no-op (no error).
-    let fake_oid = "eeee".repeat(16);
-    cache
-        .remove(&fake_oid)
-        .expect("removing non-existent record should succeed");
-}
-
 // -----------------------------------------------------------------------
 // ObjectStore::store_bytes tests
 // -----------------------------------------------------------------------
@@ -3541,84 +3482,33 @@ fn availability_owned_record_replace_removes_omitted_entries_and_keeps_later_mer
 }
 
 #[test]
-fn availability_owned_record_delete_cannot_be_resurrected_by_older_pending_publication() {
-    crate::infra::home::with_moss_home(|_| {
-        use crate::build::cloud_readiness::{StorageOperation, storage::TestFault};
-        let dir = tempfile::tempdir().unwrap();
-        let paths = crate::moss_paths::MossPaths::new(dir.path());
-        let cache = TransformCache::for_site(&paths);
-        let oid = "e".repeat(64);
-        let path = cache.record_path(&oid);
-        let fault = TestFault::install(cache.root(), &path, StorageOperation::CacheWrite, 1000, std::time::Duration::from_millis(20));
-        let _ = cache.merge(&oid, 1, RecordMode::Request, |record| {
-            record.transforms.insert("invalid".into(), TransformEntry { kept_for: None, validation: None, oid: "invalid-old-output".into(), size: 1, params: serde_json::Value::Null });
-        });
-        let _ = cache.remove(&oid);
-        drop(fault);
-        let started = std::time::Instant::now();
-        loop {
-            if let Ok(token) = crate::build::lifecycle::try_begin_cache_gc(&paths) { drop(token); break; }
-            assert!(started.elapsed() < std::time::Duration::from_secs(30));
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        assert!(!path.exists(), "an owned delete shares the same revisioned key as the older pending writer");
-    });
-}
-
-#[test]
-fn availability_owned_record_delete_retries_its_actual_refused_operation() {
-    crate::infra::home::with_moss_home(|_| {
-        use crate::build::cloud_readiness::{StorageOperation, storage::TestFault};
-        let dir = tempfile::tempdir().unwrap();
-        let paths = crate::moss_paths::MossPaths::new(dir.path());
-        let cache = TransformCache::for_site(&paths);
-        let oid = "f".repeat(64);
-        let path = cache.record_path(&oid);
-        let record = TransformRecord { source_oid: oid.clone(), source_size: 1, transforms: HashMap::new() };
-        cache.put(&record, RecordMode::Request).unwrap();
-        let fault = TestFault::install(cache.root(), &path, StorageOperation::CacheRemove, 1000, std::time::Duration::from_millis(20));
-        assert!(cache.remove(&oid).is_err(), "a refused deletion cannot be accepted before the actual operation completes");
-        assert!(path.is_file());
-        assert!(crate::build::lifecycle::try_begin_cache_gc(&paths).is_err());
-        assert!(crate::build::lifecycle::park_for_rebuild(&paths, false, Default::default()).is_some());
-        drop(fault);
-        let started = std::time::Instant::now();
-        while path.exists() && started.elapsed() < std::time::Duration::from_secs(30) { std::thread::sleep(std::time::Duration::from_millis(1)); }
-        assert!(!path.exists(), "owned cache eviction recovers without another build");
-    });
-}
-
-#[test]
 fn availability_new_merge_after_owned_full_intent_survives_unreadable_old_record() {
     crate::infra::home::with_moss_home(|_| {
         use crate::build::cloud_readiness::{StorageOperation, storage::TestFault};
-        for delete in [false, true] {
-            let dir = tempfile::tempdir().unwrap();
-            let paths = crate::moss_paths::MossPaths::new(dir.path());
-            let cache = TransformCache::for_site(&paths);
-            let oid = "1".repeat(64);
-            let path = cache.record_path(&oid);
-            let record = TransformRecord { source_oid: oid.clone(), source_size: 1, transforms: HashMap::new() };
-            cache.put(&record, RecordMode::Request).unwrap();
-            let stage = if delete { StorageOperation::CacheRemove } else { StorageOperation::CacheWrite };
-            let blocked = TestFault::install(cache.root(), &path, stage, 1000, std::time::Duration::from_millis(20));
-            if delete { let _ = cache.remove(&oid); } else { let _ = cache.put(&record, RecordMode::Request); }
-            let read = TestFault::install(cache.root(), &path, StorageOperation::CacheRead, 1000, std::time::Duration::from_millis(20));
-            let mut edited = false;
-            let _ = cache.merge_via(&oid, 1, RecordMode::Request, &|_, _| Err(std::io::Error::from_raw_os_error(libc::EDEADLK)), |r| {
-                edited = true;
-                r.transforms.insert("reencoded".into(), TransformEntry { kept_for: None, validation: None, oid: "fresh".into(), size: 1, params: serde_json::Value::Null });
-            });
-            assert!(edited, "an owned replacement or accepted deletion supplies a complete baseline for the next edit");
-            drop(read);
-            drop(blocked);
-            let started = std::time::Instant::now();
-            loop {
-                let observed = fs::read(&path).ok().and_then(|b| serde_json::from_slice::<TransformRecord>(&b).ok());
-                if observed.is_some_and(|r| r.transforms.contains_key("reencoded")) { break; }
-                assert!(started.elapsed() < std::time::Duration::from_secs(30));
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::moss_paths::MossPaths::new(dir.path());
+        let cache = TransformCache::for_site(&paths);
+        let oid = "1".repeat(64);
+        let path = cache.record_path(&oid);
+        let record = TransformRecord { source_oid: oid.clone(), source_size: 1, transforms: HashMap::new() };
+        cache.put(&record, RecordMode::Request).unwrap();
+        let blocked = TestFault::install(cache.root(), &path, StorageOperation::CacheWrite, 1000, std::time::Duration::from_millis(20));
+        let _ = cache.put(&record, RecordMode::Request);
+        let read = TestFault::install(cache.root(), &path, StorageOperation::CacheRead, 1000, std::time::Duration::from_millis(20));
+        let mut edited = false;
+        let _ = cache.merge_via(&oid, 1, RecordMode::Request, &|_, _| Err(std::io::Error::from_raw_os_error(libc::EDEADLK)), |r| {
+            edited = true;
+            r.transforms.insert("reencoded".into(), TransformEntry { kept_for: None, validation: None, oid: "fresh".into(), size: 1, params: serde_json::Value::Null });
+        });
+        assert!(edited, "an owned replacement supplies a complete baseline for the next edit");
+        drop(read);
+        drop(blocked);
+        let started = std::time::Instant::now();
+        loop {
+            let observed = fs::read(&path).ok().and_then(|b| serde_json::from_slice::<TransformRecord>(&b).ok());
+            if observed.is_some_and(|r| r.transforms.contains_key("reencoded")) { break; }
+            assert!(started.elapsed() < std::time::Duration::from_secs(30));
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     });
 }

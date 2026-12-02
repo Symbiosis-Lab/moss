@@ -16,7 +16,6 @@ pub enum StorageOperation {
     /// `WalkDir` reports the affected path but does not say which syscall
     /// failed; keep that uncertainty explicit.
     WalkEntry,
-    CacheRemove,
     CacheRead,
     CacheMkdir,
     CacheWrite,
@@ -97,7 +96,6 @@ impl fmt::Display for StorageFailure {
             StorageOperation::ReadDirNext => "reading next directory entry",
             StorageOperation::EntryMetadata => "reading directory-entry metadata",
             StorageOperation::WalkEntry => "walking directory entry",
-            StorageOperation::CacheRemove => "removing invalid cache record",
             StorageOperation::CacheRead => "reading current cache record",
             StorageOperation::CacheMkdir => "creating cache shard",
             StorageOperation::CacheWrite => "writing owned cache candidate",
