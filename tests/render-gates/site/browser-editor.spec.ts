@@ -1259,7 +1259,8 @@ for (const [what, leave] of LEAVINGS) test(`a build landing while ${what} loads 
   await expect(preview.locator('body')).toContainText('你好，花园。', { timeout: 15_000 });
 });
 
-// The editor opens the file of the page on screen and asks the preview to show that page; the request must not undo a load started since.
+const soon = (p: Promise<void>) => Promise.race([p, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+// The editor opens the file of the page on screen; a request to show that page, were it sent, must not undo a load started since.
 for (const [what, leave] of LEAVINGS) test(`the editor opening the page on screen as ${what} loads does not send the preview back`, async ({ page }) => {
   // The editor's request lands while the next page is in flight: its address is answered only once that load has begun, which waits for the answer.
   let left!: () => void;
@@ -1274,7 +1275,7 @@ for (const [what, leave] of LEAVINGS) test(`the editor opening the page on scree
   await page.route('**/zh-hans/**', async (route) => {
     if (route.request().isNavigationRequest()) {
       left();
-      await answer;
+      await soon(answer);
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     await route.continue().catch(() => {}); // a navigation the frame cancelled has nothing to continue
@@ -1282,6 +1283,40 @@ for (const [what, leave] of LEAVINGS) test(`the editor opening the page on scree
   const { preview } = await openEditor(page);
   await leave(preview);
   await expect(preview.locator('body')).toContainText('你好，花园。', { timeout: 15_000 });
+  expect(new URL(preview.url()).pathname).toBe('/zh-hans/');
+});
+
+test('the editor opening a page the preview has already left does not send the preview back', async ({ page }) => {
+  // A request would be answered once the next page is on screen, before the shell can name that page's file.
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  let answered!: () => void;
+  const answer = new Promise<void>((resolve) => (answered = resolve));
+  let asked!: () => void;
+  const asking = new Promise<void>((resolve) => (asked = resolve));
+  let tell!: () => void;
+  const told = new Promise<void>((resolve) => (tell = resolve));
+  await page.route((url) => url.pathname === '/__moss/read/resolve_url_for_file', async (route) => {
+    const response = await route.fetch();
+    asked();
+    await arrived;
+    await route.fulfill({ response }).catch(() => {});
+    answered();
+  });
+  await page.route((url) => url.pathname === '/__moss/read/resolve_page_source', async (route) => {
+    if ((route.request().postData() ?? '').includes('zh-hans')) {
+      arrive(); // the shell asks once the page has reported in
+      await told;
+    }
+    await route.continue().catch(() => {});
+  });
+  const { preview } = await openEditor(page);
+  await soon(asking);
+  await preview.evaluate(() => location.assign('/zh-hans/'));
+  await soon(answer);
+  await page.waitForTimeout(1_000); // a page sent back would have started loading
+  tell();
+  await expect(preview.locator('body')).toContainText('你好，花园。');
   expect(new URL(preview.url()).pathname).toBe('/zh-hans/');
 });
 

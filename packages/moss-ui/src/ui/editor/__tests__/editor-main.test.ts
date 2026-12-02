@@ -4410,7 +4410,7 @@ describe('a failed file open is visible and never leaves the tree lying', () => 
     await initEditor();
 
     await listenCallbacks.get('editor:load-source')!({ sourcePath: '/Users/test/blog/open.md', isDir: false });
-    await vi.waitFor(() => expect(navigations()).toContain('/open/'));
+    await vi.waitFor(() => expect(tree().highlight).toHaveBeenCalledWith('open.md', expect.anything()));
     mockEmit.mockClear();
 
     // broken.md HAS a resolvable URL — the preview would happily go there. The
@@ -4489,7 +4489,7 @@ describe('a failed file open is visible and never leaves the tree lying', () => 
     // file-selected: that channel is delivered to THIS editor-main instance
     // only, so the supersede under test is unambiguous.
     await listenCallbacks.get('editor:load-source')!({ sourcePath: '/Users/test/blog/good.md', isDir: false });
-    await vi.waitFor(() => expect(navigations()).toContain('/good/'));
+    await vi.waitFor(() => expect(tree().highlight).toHaveBeenCalledWith('good.md', expect.anything()));
 
     // A's read now fails, long after B took over.
     releaseSlow({ status: 'error', error: 'unreadable' });

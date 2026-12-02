@@ -1243,7 +1243,7 @@ async function init(): Promise<void> {
   // Listen for direct file load events
   pendingListeners.push(
     uiHost.bus.on<{ filePath: string; from?: 'point' }>('editor:load-file', async (payload) => {
-      await (payload.from === 'point' && previewFollower ? previewFollower.opening(payload.filePath, 'stay', () => loadFile(payload.filePath)) : loadFile(payload.filePath));
+      await (payload.from === 'point' && previewFollower ? previewFollower.opening(payload.filePath, () => loadFile(payload.filePath)) : loadFile(payload.filePath));
     }),
   );
 
@@ -2323,7 +2323,7 @@ async function flushPendingSave(): Promise<boolean> {
  * point (window.__moss_editor_open). Re-bakes an answer into the document
  * query (history.replaceState) so an HMR full reload or the navigate fallback
  * stays consistent with the live surface. `previewsPage`: the node is the page
- * the preview shows, so following the file it opens only answers the preview.
+ * the preview shows, so the preview does not follow the file it opens.
  */
 async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Promise<void> {
   let { node, homeFromDisk } = readEditorNode(wire);
@@ -2344,7 +2344,7 @@ async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Pr
 
   if (surface.kind === 'content') {
     const load = () => loadContentPageDeduped(surface.sourcePath);
-    await (previewsPage && previewFollower ? previewFollower.opening(surface.sourcePath, 'echo', load) : load());
+    await (previewsPage && previewFollower ? previewFollower.opening(surface.sourcePath, load) : load());
     return;
   }
   applyEditorSurface(surface);

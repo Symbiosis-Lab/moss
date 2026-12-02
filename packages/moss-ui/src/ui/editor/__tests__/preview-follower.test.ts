@@ -33,6 +33,7 @@ function fireFileChanged(): void {
 function mkFollower(
   registry: EntryRegistry,
   describeSourceRole?: ReturnType<typeof vi.fn>,
+  setNote?: ReturnType<typeof vi.fn>,
 ): PreviewFollower {
   return new PreviewFollower({
     registry,
@@ -42,6 +43,7 @@ function mkFollower(
     emit: mockEmit,
     onMossEvent: mockOnMossEvent,
     describeSourceRole,
+    setNote,
   });
 }
 
@@ -112,45 +114,26 @@ describe('PreviewFollower', () => {
     expect(mockResolveUrlForFile).toHaveBeenCalledWith('/tmp/proj/posts/hello.md');
   });
 
-  test("following the file the editor opens for the preview's page is an echo, after a build too; any other open is not", async () => {
+  test("the file the editor opens for the page on screen, or for a point pick, is not followed, after a build neither; any other open is, the same file's too", async () => {
     const registry = new EntryRegistry();
-    const page = registry.upsert('posts/hello.md', false);
-    const draft = registry.upsert('posts/draft.md', false);
+    const shown = registry.upsert('posts/hello.md', false);
     const other = registry.upsert('posts/other.md', false);
-    mockResolveUrlForFile.mockImplementation(async (p: string) => ({ status: 'ok', data: p.endsWith('draft.md') ? null : '/posts/x/' }));
-    const follower = mkFollower(registry);
+    const setNote = vi.fn();
+    const follower = mkFollower(registry, undefined, setNote);
     follower.start();
 
-    await follower.opening('/tmp/proj/posts/hello.md', 'echo', async () => registry.setActive(page));
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/posts/x/', echo: true }));
-
-    await follower.opening('/tmp/proj/posts/draft.md', 'echo', async () => registry.setActive(draft));
-    await vi.waitFor(() => expect(fileChangedCallbacks).toHaveLength(1));
-    mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/posts/draft/' });
-    fireFileChanged();
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/', echo: true }));
-
-    await follower.opening('/tmp/proj/posts/hello.md', 'echo', async () => registry.setActive(other));
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' }));
-    registry.setActive(page);
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledTimes(4));
-    expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' });
-  });
-
-  test('a file opened for a point pick is not followed; a normal open still is', async () => {
-    const registry = new EntryRegistry();
-    const picked = registry.upsert('about.md', false);
-    const normal = registry.upsert('blocks.md', false);
-    mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/x/' });
-    const follower = mkFollower(registry);
-    follower.start();
-
-    await follower.opening('/tmp/proj/about.md', 'stay', async () => registry.setActive(picked));
+    await follower.opening('/tmp/proj/posts/hello.md', async () => registry.setActive(shown));
     await new Promise((r) => setTimeout(r, 20));
+    expect(mockResolveUrlForFile).not.toHaveBeenCalled();
+    expect(fileChangedCallbacks).toHaveLength(0);
     expect(mockEmit).not.toHaveBeenCalled();
+    expect(setNote).toHaveBeenLastCalledWith(null);
 
-    registry.setActive(normal);
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/x/' }));
+    mockResolveUrlForFile.mockImplementation(async (p: string) => ({ status: 'ok', data: p.endsWith('other.md') ? '/posts/other/' : '/posts/hello/' }));
+    await follower.opening('/tmp/proj/posts/hello.md', async () => registry.setActive(other));
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/other/' }));
+    registry.setActive(shown);
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/hello/' }));
   });
 
   test('start() emits for an already-active entry (initial sync)', async () => {
