@@ -321,6 +321,7 @@ const EN = {
   'versions.empty_title': 'No versions yet.',
   'versions.empty_body': 'moss saves one every time you publish. You can also save one now.',
   'versions.not_kept': 'The bytes of this file were not kept, so this version cannot be restored.',
+  'versions.unreadable': 'The saved copy of this file cannot be read, so this version cannot be restored.',
   'versions.modal_title': 'Restore the whole site to {when}?',        // {when} placeholder — the whole-site restore confirm
   'versions.modal_title_scope': 'Restore "{name}" to {when}?',  // {name}, {when} placeholders — the folder-restore confirm
   'versions.modal_body': '{pages} pages go back to how they were then. {added} pages added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.',         // {pages}, {added} placeholders
@@ -2393,6 +2394,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'versions.empty_title': 'Noch keine Versionen.',
     'versions.empty_body': 'moss speichert bei jedem Veröffentlichen eine Version. Du kannst auch jetzt eine speichern.',
     'versions.not_kept': 'Die Daten dieser Datei wurden nicht aufbewahrt, daher kann diese Version nicht wiederhergestellt werden.',
+    'versions.unreadable': 'Die gesicherte Kopie dieser Datei kann nicht gelesen werden, daher kann diese Version nicht wiederhergestellt werden.',
     'versions.modal_title': 'Die ganze Website auf {when} zurücksetzen?',
     'versions.modal_title_scope': '„{name}“ auf {when} zurücksetzen?',
     'versions.modal_body': '{pages} Seiten kehren zu ihrem damaligen Stand zurück. {added} seitdem hinzugefügte Seiten wandern in den Papierkorb. Alles, wie es jetzt ist, wird vorher als Version gespeichert, damit du es rückgängig machen kannst.',
@@ -4219,6 +4221,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'versions.empty_title': '还没有版本。',
     'versions.empty_body': '每次发布时青苔都会保存一个版本。你也可以现在保存一个。',
     'versions.not_kept': '此文件的内容未被保留，因此无法恢复此版本。',
+    'versions.unreadable': '无法读取此文件保存的副本，因此无法恢复此版本。',
     'versions.modal_title': '要将全站恢复到 {when} 吗？',
     'versions.modal_title_scope': '要将「{name}」恢复到 {when} 吗？',
     'versions.modal_body': '{pages} 个页面会恢复到当时的样子。{added} 个此后新增的页面会移到废纸篓。当前的一切会先保存为一个版本，方便你撤销。',
@@ -6108,6 +6111,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'versions.empty_title': '還沒有版本。',
     'versions.empty_body': '每次發布時青苔都會儲存一個版本。你也可以現在儲存一個。',
     'versions.not_kept': '此檔案的內容未被保留，因此無法恢復此版本。',
+    'versions.unreadable': '無法讀取此檔案儲存的副本，因此無法恢復此版本。',
     'versions.modal_title': '要將全站恢復到 {when} 嗎？',
     'versions.modal_title_scope': '要將「{name}」恢復到 {when} 嗎？',
     'versions.modal_body': '{pages} 個頁面會恢復到當時的樣子。{added} 個此後新增的頁面會移到垃圾桶。目前的一切會先儲存為一個版本，方便你復原。',

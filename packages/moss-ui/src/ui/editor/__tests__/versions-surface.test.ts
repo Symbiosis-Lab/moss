@@ -324,7 +324,7 @@ describe("renderVersionsSurface — screen two, a page's version", () => {
     const { root } = mount("page", "notes/harbor.md");
     await drain();
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, text: "# Notes from the harbor" }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, unreadable: false, text: "# Notes from the harbor" }));
     root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
     await drain();
 
@@ -352,7 +352,7 @@ describe("renderVersionsSurface — screen two, a page's version", () => {
     const { root } = mount("page", "notes/harbor.md");
     await drain();
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, text: "# Notes" }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, unreadable: false, text: "# Notes" }));
     root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
     await drain();
 
@@ -373,12 +373,28 @@ describe("renderVersionsSurface — screen two, a page's version", () => {
     const { root } = mount("page", "notes/harbor.md");
     await drain();
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: false, text: null }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: false, unreadable: false, text: null }));
     root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
     await drain();
 
     expect(root.querySelector(".moss-versions__not-kept")?.textContent).toBe(
       "The bytes of this file were not kept, so this version cannot be restored.",
+    );
+    expect(titleBar().querySelector<HTMLButtonElement>(".moss-versions__restore")!.disabled).toBe(true);
+    expect(root.querySelector(".moss-versions__source")).toBeFalsy();
+  });
+
+  test("a saved copy that cannot be read says so, and Restore is disabled", async () => {
+    mockListVersions.mockResolvedValueOnce(ok(list([row({ id: "v1" })])));
+    const { root } = mount("page", "notes/harbor.md");
+    await drain();
+
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: false, unreadable: true, text: null }));
+    root.querySelector<HTMLElement>('[data-id="v1"]')!.click();
+    await drain();
+
+    expect(root.querySelector(".moss-versions__not-kept")?.textContent).toBe(
+      "The saved copy of this file cannot be read, so this version cannot be restored.",
     );
     expect(titleBar().querySelector<HTMLButtonElement>(".moss-versions__restore")!.disabled).toBe(true);
     expect(root.querySelector(".moss-versions__source")).toBeFalsy();
@@ -430,7 +446,7 @@ describe("renderVersionsSurface — screen three, a site version", () => {
       unchanged: ["home.md"],
     });
 
-    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, text: "old content" }));
+    mockReadVersion.mockResolvedValueOnce(ok({ kept: true, unreadable: false, text: "old content" }));
     root.querySelector<HTMLElement>(".moss-versions__row")!.click();
     await drain();
 

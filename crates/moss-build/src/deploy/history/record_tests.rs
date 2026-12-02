@@ -47,6 +47,59 @@ fn dedup_skips_a_hash_already_in_the_store() {
 }
 
 #[test]
+fn a_later_publish_writes_over_a_damaged_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("post.md"), b"published").unwrap();
+    let store = ObjectStore::new(dir.path().join("objects"));
+    let hash = store.store_bytes(b"published").unwrap();
+    fs::write(store.blob_path(&hash), b"publi").unwrap();
+
+    let fresh = ObjectStore::new(store.root().to_path_buf());
+    record_one(dir.path(), &fresh, "post.md", &hash, Some(9), &never_evicted, &mut BTreeMap::new());
+
+    assert_eq!(fs::read(store.blob_path(&hash)).unwrap(), b"published");
+}
+
+#[test]
+fn a_kept_copy_in_the_cloud_is_not_written_again() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("post.md"), b"published").unwrap();
+    let store = ObjectStore::new(dir.path().join("objects"));
+    let hash = store.store_bytes(b"published").unwrap();
+    fs::write(store.blob_path(&hash), b"stand-in").unwrap();
+    let _cloud = crate::build::icloud::pretend::evicted(&store.blob_path(&hash));
+
+    let fresh = ObjectStore::new(store.root().to_path_buf());
+    record_one(dir.path(), &fresh, "post.md", &hash, Some(9), &never_evicted, &mut BTreeMap::new());
+
+    assert_eq!(fs::read(store.blob_path(&hash)).unwrap(), b"stand-in");
+    assert!(!fresh.is_unreadable(&hash));
+}
+
+#[test]
+fn a_publish_does_not_read_again_what_an_earlier_one_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(vault.join("hello.md"), b"hello").unwrap();
+    let root = dir.path().join("history");
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    pending.register_page_source_hash(
+        "hello.md".to_string(),
+        SourceMetadata { hash: ObjectStore::oid_of(b"hello"), stat: FileStat::whole_second(5, 1) },
+    );
+    let tree = SourceTree::from_sealed(&pending.seal());
+    snapshot(&root, &vault, &tree, "moss:test", "2026-01-01T08:12:33Z").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    snapshot(&root, &vault, &tree, "moss:test", "2026-01-02T08:12:33Z").unwrap();
+
+    let reads = || crate::build::cache::blob_residency::HASH_READS.with(|count| count.get());
+    let before = reads();
+    snapshot(&root, &vault, &tree, "moss:test", "2026-01-03T08:12:33Z").unwrap();
+    assert_eq!(reads(), before);
+}
+
+#[test]
 fn oversize_files_are_recorded_by_hash_only() {
     let dir = tempfile::tempdir().unwrap();
     let vault = dir.path().join("vault");

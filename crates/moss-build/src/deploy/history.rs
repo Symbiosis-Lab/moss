@@ -122,6 +122,13 @@ impl HistoryStore {
         store::read_version(&self.root, id, path)
     }
 
+    /// Whether a copy of `path` at version `id` is kept and cannot be read.
+    pub(crate) fn is_unreadable(&self, id: &str, path: &str) -> bool {
+        let record = self.load_record(id);
+        let entry = record.as_ref().and_then(|record| record.entries.get(path));
+        entry.is_some_and(|entry| store::object_store(&self.root).is_unreadable(&entry.hash))
+    }
+
     /// See [`record::snapshot`].
     pub fn snapshot(&self, vault_root: &Path, tree: &SourceTree, target: &str, published_at: &str) -> Result<Option<String>, String> {
         record::snapshot(&self.root, vault_root, tree, target, published_at)

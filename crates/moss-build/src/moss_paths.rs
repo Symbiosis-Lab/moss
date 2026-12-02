@@ -511,6 +511,12 @@ impl MossPaths {
         self.facts_dir().join("verified-asset-blobs.json")
     }
 
+    /// `<facts>/verified-history-blobs.json` — the same record for the kept
+    /// content of published versions.
+    pub fn cache_verified_history_blobs(&self) -> PathBuf {
+        self.facts_dir().join("verified-history-blobs.json")
+    }
+
     /// `build_dir()/cache/dep-cache.json` — per-page facade fingerprints from
     /// the previous build, keyed by source path.
     pub fn cache_dep_graph(&self) -> PathBuf {

@@ -153,6 +153,57 @@ fn the_sweep_never_reaches_publish_history() {
     assert!(kept.exists());
 }
 
+/// A history blob may be the only copy of what was published, so bytes that do
+/// not match their name are left for the person, not removed by a read.
+#[test]
+fn a_damaged_history_blob_is_not_removed_by_a_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = ObjectStore::new(dir.path().join("history").join("objects"));
+    let path = history.blob_path(&history.store_bytes(b"a published page").unwrap());
+    let oid = path.file_name().unwrap().to_str().unwrap().to_string();
+    fs::write(&path, b"a published pa").unwrap();
+    let fresh = ObjectStore::new(dir.path().join("history").join("objects"));
+    assert!(fresh.ready_blob(&oid).is_none());
+    assert!(path.exists());
+}
+
+/// A sync client that writes a file in place under its own name shows a build
+/// the first part of it.
+#[test]
+fn a_read_of_a_blob_still_arriving_keeps_it_and_the_whole_of_it_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("objects");
+    let path = ObjectStore::new(base.clone()).blob_path(&ObjectStore::oid_of(b"a picture, whole"));
+    let oid = path.file_name().unwrap().to_str().unwrap().to_string();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"a pict").unwrap();
+    let reader = ObjectStore::new(base);
+
+    assert!(reader.get_path(&oid).is_none());
+    assert!(path.exists(), "the file being written was removed under its writer");
+
+    let mut rest = fs::File::options().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut rest, b"ure, whole").unwrap();
+    assert_eq!(reader.get_path(&oid), Some(path));
+}
+
+/// What a read no longer removes must not be a miss for ever.
+#[cfg(unix)]
+#[test]
+fn a_damaged_blob_is_encoded_again_once_and_then_hit() {
+    let s = shared();
+    let source = "ab".repeat(32);
+    let (blob, _) = encode(&s.a, &source, "webp", b"a picture");
+    fs::write(&blob, b"a pict").unwrap();
+    let lookup = || TransformCache::for_site(&s.b).find_cached_output(&source, "webp", &serde_json::json!({}), RecordMode::Request);
+
+    assert_eq!(lookup(), None);
+    encode(&s.b, &source, "webp", b"a picture");
+
+    assert!(lookup().is_some());
+    assert_eq!(fs::read(&blob).unwrap(), b"a picture");
+}
+
 /// A sync client may be about to fill it.
 #[cfg(unix)]
 #[test]
