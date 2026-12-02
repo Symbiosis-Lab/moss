@@ -105,6 +105,8 @@ const BLOCKS = '---\ntitle: Blocks\n---\nIntro paragraph.\n\n:::callout\nFirst i
 
 const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::\n\nA paragraph.\n\n:::note\n';
 
+const CELLS = '---\ntitle: Cells\n---\n:::grid 2\nOne.\n+++\nTwo.\n:::\n\n:::buttons\n[Go](about.md)\n+++\n[Back](/)\n:::\n';
+
 const SECTIONS = '---\ntitle: Sections\n---\n## Alpha\n\nalpha text\n\n## Beta\n\nbeta text\n\n### Beta sub\n\nsub text\n\n:::callout\nBeta block.\n:::\n\n## Gamma\n\ngamma text\n';
 
 const EMBEDS = '---\ntitle: Embeds\n---\n# Embeds\n\n![[meetings/|style:summary]]\n![[Workshops/]]\n![[nowhere/|style:summary]]\n\nAfter.\n';
@@ -293,6 +295,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
+  writeFileSync(join(site, 'cells.md'), CELLS);
   writeFileSync(join(site, 'drag.md'), DRAG);
   writeFileSync(join(site, 'embeds.md'), EMBEDS);
   writeFileSync(join(site, 'sections.md'), SECTIONS);
@@ -800,6 +803,70 @@ test('paired ::: fences hang in the margin beside a rail, an unpaired one stays 
     .toBe('---\ntitle: Fences\n---\n# Heading\n\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n\nA paragraph.\n\n:::note\n');
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   await expect.poll(file, { timeout: 15_000, message: 'one undo restores the block' }).toBe(FENCES);
+});
+
+for (const width of [420, 1280]) test(`a +++ is one object at ${width}px: centred on its dashed line, crossed by the arrows, selected by a click, joined by Backspace and Delete, never moved`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="cells.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Two.', { timeout: 15_000 });
+  const file = () => readFileSync(join(serve.site, 'cells.md'), 'utf8');
+  const line = (text: string) => editor.locator('.cm-line', { hasText: text });
+  const caretLine = () => editor.evaluate(() => { const n = getSelection()?.anchorNode; return { text: (n instanceof Element ? n : n?.parentElement)?.closest('.cm-line')?.textContent ?? null, offset: getSelection()?.anchorOffset ?? -1 }; });
+  const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  const grid = editor.locator('.cm-sc-line-divider').first();
+
+  const centres = await grid.evaluate((el) => {
+    const row = el.getBoundingClientRect(), mark = el.querySelector('.cm-hang')!.getBoundingClientRect();
+    return { rowMid: row.top + row.height / 2, markMid: mark.top + mark.height / 2, markRight: mark.right, textLeft: row.left + parseFloat(getComputedStyle(el).paddingLeft), label: el.getAttribute('data-label') };
+  });
+  expect(Math.abs(centres.markMid - centres.rowMid), 'the mark is centred on the dashed line').toBeLessThanOrEqual(1.5);
+  expect(centres.markRight, 'the mark hangs in the margin').toBeLessThanOrEqual(centres.textLeft);
+  expect(centres.label).toBe('Cell 2');
+  expect(await editor.locator('.cm-sc-line-divider').nth(1).getAttribute('data-label'), 'a buttons block labels no cell').toBeNull();
+
+  // The arrows cross it, keeping the column.
+  await line('One.').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  expect(await caretLine(), '↓ lands on the next cell at the same column').toEqual({ text: 'Two.', offset: 1 });
+  await page.keyboard.press('ArrowUp');
+  expect(await caretLine(), '↑ comes back').toEqual({ text: 'One.', offset: 1 });
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  expect(await caretLine(), '→ from the end of the cell crosses it').toEqual({ text: 'Two.', offset: 0 });
+  await page.keyboard.press('ArrowLeft');
+  expect(await caretLine(), '← from the next cell crosses it back').toEqual({ text: 'One.', offset: 4 });
+
+  // A click anywhere on the row selects its line; Alt with an arrow moves nothing.
+  await grid.click({ position: { x: 200, y: 4 } });
+  expect(await editor.evaluate(() => getSelection()?.toString()), 'a click on the row selects the `+++`').toBe('+++');
+  await grid.locator('.cm-hang').click();
+  expect(await editor.evaluate(() => getSelection()?.toString()), 'so does a click on its mark').toBe('+++');
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(400);
+  expect(file(), 'a `+++` is never moved').toBe(CELLS);
+
+  // Backspace and Delete join the cells and leave a blank line, so two paragraphs never merge.
+  const JOINED = CELLS.replace('One.\n+++\nTwo.', 'One.\n\nTwo.');
+  await page.keyboard.press('Backspace');
+  await expect.poll(file, { timeout: 15_000, message: 'a selected `+++` is joined by Backspace' }).toBe(JOINED);
+  await undo();
+  await expect.poll(file, { timeout: 15_000, message: 'one undo puts it back' }).toBe(CELLS);
+  await line('Two.').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect.poll(file, { timeout: 15_000, message: 'Backspace at the start of the next cell' }).toBe(JOINED);
+  await undo();
+  await expect.poll(file, { timeout: 15_000 }).toBe(CELLS);
+  await line('One.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Delete');
+  await expect.poll(file, { timeout: 15_000, message: 'Delete at the end of the cell before' }).toBe(JOINED);
 });
 
 for (const width of [420, 1280]) test(`a block is dragged by its margin grip at ${width}px: a ::: block among its siblings, a heading's section whole, Esc cancels`, async ({ page }) => {

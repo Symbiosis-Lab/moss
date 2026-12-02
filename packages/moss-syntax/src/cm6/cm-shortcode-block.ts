@@ -25,12 +25,15 @@ export interface ShortcodeBlockStrings {
   legacyDividerLabel: () => string;
   /** Tooltip on that label. */
   legacyDividerTooltip: () => string;
+  /** The muted name of a grid's `n`th cell, drawn on the `+++` before it. */
+  cellLabel: (n: number) => string;
 }
 
 const DEFAULT_STRINGS: ShortcodeBlockStrings = {
   legacyDividerLabel: () => 'old divider — use +++',
   legacyDividerTooltip: () =>
     'The grid still splits here, but --- is the old way to write a cell divider. Replace it with +++.',
+  cellLabel: (n) => `Cell ${n}`,
 };
 
 export interface ShortcodeBlockInfo {
@@ -53,8 +56,18 @@ export interface ShortcodeFence {
 
 type Tree = ReturnType<typeof syntaxTree>;
 
+/** A `+++` that divides a paired block's cells: `from`/`to` is its text on the line, `cell` the number of the cell it opens (the first cell is 1), `block` the name of the block it divides. */
+export interface ShortcodeDivider {
+  from: number;
+  to: number;
+  cell: number;
+  block: string;
+}
+
 interface ShortcodePairs {
   blocks: ShortcodeBlockInfo[];
+  /** Document order. */
+  dividers: ShortcodeDivider[];
   /** Document order. */
   fences: ShortcodeFence[];
 }
@@ -105,7 +118,19 @@ function pairShortcodes(state: EditorState, tree: Tree): ShortcodePairs {
     },
   });
   if (tree.length < state.doc.length) for (const open of stack) fences.push(open.fence);
-  return { blocks, fences: fences.sort((a, b) => a.from - b.from) };
+  return { blocks, fences: fences.sort((a, b) => a.from - b.from), dividers: dividersOf(state, blocks) };
+}
+
+/** The `+++` lines of every block's own cells, once per pairing. The cell number counts the retired `---` too, as the build does. */
+function dividersOf(state: EditorState, blocks: ShortcodeBlockInfo[]): ShortcodeDivider[] {
+  const out: ShortcodeDivider[] = [];
+  for (const block of flattenBlocks(blocks)) {
+    ownDividerLines(state, block).forEach((l, i) => {
+      const text = state.doc.sliceString(l.from, l.to);
+      if (isCellDividerLine(text)) out.push({ from: l.from + text.length - text.trimStart().length, to: l.from + text.trimEnd().length, cell: i + 2, block: block.name });
+    });
+  }
+  return out.sort((a, b) => a.from - b.from);
 }
 
 /**
@@ -127,7 +152,7 @@ const shortcodeStringsFacet = Facet.define<Partial<ShortcodeBlockStrings>, Short
 
 const buildState = (state: EditorState): ShortcodeBlockState => {
   const pairs = pairShortcodes(state, syntaxTree(state));
-  return { ...pairs, decorations: buildBlockDecorations(state, pairs.blocks, state.facet(shortcodeStringsFacet)) };
+  return { ...pairs, decorations: buildBlockDecorations(state, pairs.blocks, pairs.dividers, state.facet(shortcodeStringsFacet)) };
 };
 
 /** The pairing every reader of the blocks needs, rebuilt with the decorations when the document changes or the parse advances. An extension that reads it lists it; the editor's `shortcodeBlockExtension` shares it. */
@@ -150,6 +175,9 @@ export const shortcodeBlocksIn = (state: EditorState, tree: Tree): ShortcodeBloc
 
 /** The margin runs of every paired fence, in document order. */
 export const shortcodeFences = (state: EditorState): readonly ShortcodeFence[] => pairsOf(state).fences;
+
+/** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
+export const shortcodeDividers = (state: EditorState): readonly ShortcodeDivider[] => pairsOf(state).dividers;
 
 /** Flatten a block tree to a document-ordered list (parent before children). */
 export function flattenBlocks(blocks: ShortcodeBlockInfo[]): ShortcodeBlockInfo[] {
@@ -367,9 +395,11 @@ function addFenceLineMark(
 function buildBlockDecorations(
   state: EditorState,
   blocks: ShortcodeBlockInfo[],
+  dividers: readonly ShortcodeDivider[],
   strings: ShortcodeBlockStrings,
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
+  const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
   const line = (kind: string, depth: number) => Decoration.line({
     class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
     attributes: { style: `--sc-depth:${depth}` },
@@ -392,7 +422,11 @@ function buildBlockDecorations(
         builder.add(ln.from, ln.from, line('fence', depth--));
         addFenceLineMark(builder, ln);
       } else if (isCellDividerLine(ln.text) && dividesCellsAt(ln.from, subtree)) {
-        builder.add(ln.from, ln.from, line('divider', depth));
+        const d = dividerAt.get(ln.from);
+        builder.add(ln.from, ln.from, Decoration.line({
+          class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
+          attributes: { style: `--sc-depth:${depth}`, ...(d?.block === 'grid' && { 'data-label': strings.cellLabel(d.cell) }) },
+        }));
         addFenceLineMark(builder, ln);
       } else if (isLegacyDividerLine(ln.text) && legacyDividesCellsAt(ln.from, subtree)) {
         builder.add(ln.from, ln.from, line('legacy-divider', depth));

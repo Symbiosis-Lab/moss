@@ -764,7 +764,8 @@ function mossHighlightExtension() {
 */
 const DEFAULT_STRINGS$1 = {
 	legacyDividerLabel: () => "old divider — use +++",
-	legacyDividerTooltip: () => "The grid still splits here, but --- is the old way to write a cell divider. Replace it with +++."
+	legacyDividerTooltip: () => "The grid still splits here, but --- is the old way to write a cell divider. Replace it with +++.",
+	cellLabel: (n) => `Cell ${n}`
 };
 /**
 * Pair Open↔Close fence markers with a plain stack: a close pops the innermost
@@ -827,8 +828,23 @@ function pairShortcodes(state, tree) {
 	if (tree.length < state.doc.length) for (const open of stack) fences.push(open.fence);
 	return {
 		blocks,
-		fences: fences.sort((a, b) => a.from - b.from)
+		fences: fences.sort((a, b) => a.from - b.from),
+		dividers: dividersOf(state, blocks)
 	};
+}
+/** The `+++` lines of every block's own cells, once per pairing. The cell number counts the retired `---` too, as the build does. */
+function dividersOf(state, blocks) {
+	const out = [];
+	for (const block of flattenBlocks(blocks)) ownDividerLines(state, block).forEach((l, i) => {
+		const text = state.doc.sliceString(l.from, l.to);
+		if (isCellDividerLine(text)) out.push({
+			from: l.from + text.length - text.trimStart().length,
+			to: l.from + text.trimEnd().length,
+			cell: i + 2,
+			block: block.name
+		});
+	});
+	return out.sort((a, b) => a.from - b.from);
 }
 /**
 * True when the incremental parse extended the tree without a doc change —
@@ -845,7 +861,7 @@ const buildState = (state) => {
 	const pairs = pairShortcodes(state, syntaxTree(state));
 	return {
 		...pairs,
-		decorations: buildBlockDecorations(state, pairs.blocks, state.facet(shortcodeStringsFacet))
+		decorations: buildBlockDecorations(state, pairs.blocks, pairs.dividers, state.facet(shortcodeStringsFacet))
 	};
 };
 /** The pairing every reader of the blocks needs, rebuilt with the decorations when the document changes or the parse advances. An extension that reads it lists it; the editor's `shortcodeBlockExtension` shares it. */
@@ -864,6 +880,8 @@ const collectShortcodeBlocks = (state) => pairsOf(state).blocks;
 const shortcodeBlocksIn = (state, tree) => pairShortcodes(state, tree).blocks;
 /** The margin runs of every paired fence, in document order. */
 const shortcodeFences = (state) => pairsOf(state).fences;
+/** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
+const shortcodeDividers = (state) => pairsOf(state).dividers;
 /** Flatten a block tree to a document-ordered list (parent before children). */
 function flattenBlocks(blocks) {
 	const out = [];
@@ -1061,8 +1079,9 @@ function addFenceLineMark(builder, ln) {
 	const len = ln.text.trim().length;
 	if (len > 0) builder.add(ln.from + indent, ln.from + indent + len, MARK_SC_FENCE);
 }
-function buildBlockDecorations(state, blocks, strings) {
+function buildBlockDecorations(state, blocks, dividers, strings) {
 	const builder = new RangeSetBuilder();
+	const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
 	const line = (kind, depth) => Decoration.line({
 		class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
 		attributes: { style: `--sc-depth:${depth}` }
@@ -1086,7 +1105,14 @@ function buildBlockDecorations(state, blocks, strings) {
 				builder.add(ln.from, ln.from, line("fence", depth--));
 				addFenceLineMark(builder, ln);
 			} else if (isCellDividerLine(ln.text) && dividesCellsAt(ln.from, subtree)) {
-				builder.add(ln.from, ln.from, line("divider", depth));
+				const d = dividerAt.get(ln.from);
+				builder.add(ln.from, ln.from, Decoration.line({
+					class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
+					attributes: {
+						style: `--sc-depth:${depth}`,
+						...d?.block === "grid" && { "data-label": strings.cellLabel(d.cell) }
+					}
+				}));
 				addFenceLineMark(builder, ln);
 			} else if (isLegacyDividerLine(ln.text) && legacyDividesCellsAt(ln.from, subtree)) {
 				builder.add(ln.from, ln.from, line("legacy-divider", depth));
@@ -2511,4 +2537,4 @@ const colourAidTheme = EditorView.baseTheme({
 });
 
 //#endregion
-export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

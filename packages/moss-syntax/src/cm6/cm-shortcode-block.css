@@ -9,24 +9,37 @@
    or document-mode surface, --moss-editor-line-inset > the 16px spine) a
    `right: 0` tint runs hundreds of px past the text it is supposed to be
    backing, and the block reads as full-bleed chrome instead of content. */
-/* Cell divider (`+++` between grid/buttons cells): drawn as a soft DASHED rule
-   under the hung `+++` text, distinct from a solid rule, so a cell break never
-   reads as a thematic break. */
+/* Cell divider (`+++` between grid/buttons cells): a soft dashed rule through the middle of the row, so a cell break never reads as a thematic break; the hung `+++` mark is centred on it. The rule and tint are the line's own background, because the line's `::after` is the rail; `::before` carries the grid's "Cell N" label, shown on hover. */
 .moss-editor-cm .cm-line.cm-sc-line-divider {
   position: relative;
-  opacity: 0.55;
+  min-height: 1.9em;
+  cursor: pointer;
+  background:
+    repeating-linear-gradient(90deg, var(--moss-border-medium, #d1cdc4) 0 4px, transparent 4px 7px) var(--moss-editor-line-inset, 28px) 50% / calc(100% - 2 * var(--moss-editor-line-inset, 28px)) 1px no-repeat,
+    linear-gradient(rgba(120, 120, 138, 0.06), rgba(120, 120, 138, 0.06)) var(--moss-editor-line-inset, 28px) 0 / calc(100% - 2 * var(--moss-editor-line-inset, 28px)) 100% no-repeat;
 }
-.moss-editor-cm .cm-line.cm-sc-line-divider::before {
-  content: "";
+.moss-editor-cm .cm-line.cm-sc-line-divider > .cm-hang {
+  top: 50%;
+  line-height: 1;
+  transform: translate(calc(-100% - 0.35 * var(--moss-editor-reading-size)), -50%) scale(var(--moss-hang-scale, 0.8));
+  transform-origin: 100% 50%;
+}
+.moss-editor-cm .cm-line.cm-sc-line-divider[data-label]::before {
+  content: attr(data-label);
   position: absolute;
-  left: var(--moss-editor-line-inset, 28px);
-  right: var(--moss-editor-line-inset, 28px);
-  top: 0;
-  bottom: 0;
-  background: rgba(120, 120, 138, 0.06);
-  border-top: 1px dashed var(--moss-border-medium, #d1cdc4);
+  right: calc(var(--moss-editor-line-inset, 28px) + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 6px;
+  font: 11px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--moss-color-muted, #676c76);
+  background: var(--moss-color-bg, #fff);
+  border-radius: var(--moss-radius-sm);
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 0.12s;
 }
+.moss-editor-cm .cm-line.cm-sc-line-divider[data-label]:hover::before { opacity: 1; }
 /* Deprecated cell divider (`---` inside a grid). It still builds, so this is a
    nudge, not an alarm: the same body tint as the rest of the block, plus a warm
    marker in the left inset that a correct `+++` divider never draws. No dashed

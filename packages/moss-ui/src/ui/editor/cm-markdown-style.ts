@@ -47,6 +47,7 @@ const markHang = (h: Hang, lineFrom: number) =>
     class: 'cm-hang',
     attributes: {
       ...((h.kind === 'heading' || h.kind === 'quote') && { 'data-indicator': h.kind, 'data-tooltip': indicatorLabel(h), 'data-tooltip-position': 'top' }),
+      ...(h.kind === 'divider' && { 'data-indicator': h.kind }),
       ...(isGrip(h, lineFrom) && { 'data-grip': '' }),
     },
   });

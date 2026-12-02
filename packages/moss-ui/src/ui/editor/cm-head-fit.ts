@@ -5,7 +5,7 @@
 
 import { EditorSelection, EditorState, Prec, type Extension, type SelectionRange } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { hangsIn, indicatorEndingAt, textStartOf } from './cm-hangs';
+import { hangsIn, indicatorEndingAt, textStartOf, wholeOnLine } from './cm-hangs';
 
 /**
  * A caret is never in the margin of a hung line, `[line.from, textStart)`. A
@@ -31,9 +31,27 @@ import { hangsIn, indicatorEndingAt, textStartOf } from './cm-hangs';
  * Only the main range: the editor never allows multiple selections
  * (`allowMultipleSelections` is not set), so there is no other range to fit.
  */
-function fitHead(state: EditorState, r: SelectionRange): SelectionRange | null {
+/**
+ * Where a caret can rest, walking from `line` one line at a time in `dir` past every line that is all mark (a run of `+++`): the next line's text start going down, the previous line's end going up.
+ */
+function restingPlace(state: EditorState, line: { number: number }, dir: 1 | -1): number {
+  const { doc } = state;
+  let n = line.number + dir;
+  while (n >= 1 && n <= doc.lines && wholeOnLine(state, doc.line(n).from)) n += dir;
+  const at = doc.line(Math.min(Math.max(n, 1), doc.lines));
+  if (dir < 0) return at.to;
+  return Math.max(at.from, textStartOf(hangsIn(state, at.from, at.to)));
+}
+
+function fitHead(state: EditorState, r: SelectionRange, prevHead: number): SelectionRange | null {
   const line = state.doc.lineAt(r.head);
-  const textStart = textStartOf(hangsIn(state, line.from, line.to));
+  const hangs = hangsIn(state, line.from, line.to);
+  // An object the arrows cross has no caret position: the caret goes to the other side of it, the way it was heading.
+  if (r.empty && hangs.some((h) => h.whole)) {
+    const head = restingPlace(state, line, prevHead < line.from ? 1 : -1);
+    return EditorSelection.cursor(head, prevHead < line.from ? 1 : -1, r.bidiLevel ?? undefined, r.goalColumn);
+  }
+  const textStart = textStartOf(hangs);
   if (textStart < 0 || r.head > textStart || (r.head === textStart && r.assoc === 1)) return null;
   const backwards = !r.empty && r.head < textStart && r.anchor >= line.from;
   if (!r.empty && !backwards && r.head === line.from) return null;
@@ -57,7 +75,7 @@ function fitHead(state: EditorState, r: SelectionRange): SelectionRange | null {
 const pinCaretToTextSide = EditorState.transactionFilter.of((tr) => {
   if ((!tr.selection && !tr.docChanged) || tr.isUserEvent('input.type.compose')) return tr;
   const sel = tr.newSelection;
-  const fitted = fitHead(tr.docChanged ? tr.state : tr.startState, sel.main);
+  const fitted = fitHead(tr.docChanged ? tr.state : tr.startState, sel.main, tr.startState.selection.main.head);
   return fitted ? [tr, { selection: EditorSelection.create([fitted], 0), sequential: true }] : tr;
 });
 
@@ -74,7 +92,7 @@ function stepLeftOffIndicator(view: EditorView): boolean {
   const r = view.state.selection.main;
   if (!r.empty || !indicatorEndingAt(view.state, r.head)) return false;
   const line = view.state.doc.lineAt(r.head);
-  const selection = line.number > 1 ? EditorSelection.cursor(line.from - 1) : r;
+  const selection = line.number > 1 ? EditorSelection.cursor(restingPlace(view.state, line, -1)) : r;
   view.dispatch({ selection, scrollIntoView: true, userEvent: 'select' });
   return true;
 }
@@ -134,7 +152,14 @@ function moveLine(forward: boolean) {
     const r = view.state.selection.main;
     if (!r.empty) return false; // CM6 collapses a selection to its end
     renderNeighbour(view, r.head, forward);
-    const moved = view.moveVertically(r, forward);
+    let moved = view.moveVertically(r, forward);
+    // Past a `+++`, keeping the goal column.
+    for (let guard = 0; guard < 64 && moved.head !== r.head && wholeOnLine(view.state, moved.head); guard++) {
+      renderNeighbour(view, moved.head, forward);
+      const beyond = view.moveVertically(moved, forward);
+      if (beyond.head === moved.head) break;
+      moved = beyond;
+    }
     let next: SelectionRange;
     if (moved.head === r.head) next = view.moveToLineBoundary(r, forward); // first/last line: as cursorLineUp/Down
     else {

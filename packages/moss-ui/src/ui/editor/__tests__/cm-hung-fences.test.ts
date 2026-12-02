@@ -97,12 +97,17 @@ describe('Backspace unwraps a block', () => {
   test('removes the block\'s own dividers and keeps a nested block whole', () => {
     mount(':::¦grid\na\n+++\n::::buttons\n+++\nb\n::::\n+++\nc\n:::');
     key('Backspace');
-    expect(doc()).toBe('a\n::::buttons\n+++\nb\n::::\nc');
+    expect(doc()).toBe('a\n\n::::buttons\n+++\nb\n::::\n\nc'); // text on both sides of a divider keeps a blank line, so no two paragraphs merge
   });
   test('the old --- divider of a grid goes too', () => {
     mount(':::¦grid\na\n---\nb\n:::');
     key('Backspace');
-    expect(doc()).toBe('a\nb');
+    expect(doc()).toBe('a\n\nb');
+  });
+  test('a divider beside a blank line goes whole', () => {
+    mount(':::¦grid\na\n\n+++\nb\n:::');
+    key('Backspace');
+    expect(doc()).toBe('a\n\nb');
   });
   test('an unpaired fence is not a hang: Backspace is left to CM6', () => {
     mount(':::¦grid\nx');

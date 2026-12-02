@@ -580,6 +580,7 @@ export class CmEditor {
         // where t() used to be called), so a locale switch stays live.
         strings: {
           legacyDividerLabel: () => t('shortcode.divider.legacy_label'),
+          cellLabel: (n) => t('shortcode.divider.cell', { n: String(n) }),
           legacyDividerTooltip: () => t('shortcode.divider.legacy_tooltip'),
         },
       }));
