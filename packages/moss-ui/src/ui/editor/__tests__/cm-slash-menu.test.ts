@@ -199,10 +199,14 @@ vi.mock('@codemirror/autocomplete', async (orig) => ({
 }));
 
 function menuState(doc: string, anchor = doc.length) {
-  return SlashEditorState.create({
+  // The first parse stops at 3000 characters or 20 ms: with the clock held, always at the characters.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+  const state = SlashEditorState.create({
     doc, selection: { anchor },
     extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension()],
   });
+  clock.mockRestore();
+  return state;
 }
 const names = (rows: ReturnType<typeof menuRows>) => rows.flatMap((r) => ('spec' in r ? [r.spec.name] : []));
 
@@ -285,11 +289,12 @@ describe('one menu behind + and the insert shortcut', () => {
 
   const modJ = { ctrlKey: true, metaKey: false };
 
-  test('pressing the + opens the menu with no header row and writes nothing', async () => {
+  test('pressing the + opens the menu with no header row and writes nothing to the file', async () => {
     const { view, cleanup } = mountMenu('');
     press(view);
     await Promise.resolve();
-    expect(view.state.doc.toString()).toBe('');
+    expect(committedText(view.state)).toBe('');
+    expect(view.state.doc.toString()).toBe('/');
     expect(view.state.field(slashMenuField).active).toBe(true);
     expect(rowNames().length).toBeGreaterThan(6);
     expect(document.querySelector('.cm-slash-menu-head, .cm-slash-menu-key')).toBeNull();
@@ -330,13 +335,13 @@ describe('one menu behind + and the insert shortcut', () => {
     cleanup();
   });
 
-  test('Escape keeps the typed letters as plain text, with no slash', async () => {
+  test('Escape keeps the typed letters as plain text, slash included', async () => {
     const { view, cleanup } = mountMenu('');
     press(view);
     type(view, 'pic');
     key(view, 'Escape');
-    expect(view.state.doc.toString()).toBe('pic');
-    expect(committedText(view.state)).toBe('pic');
+    expect(view.state.doc.toString()).toBe('/pic');
+    expect(committedText(view.state)).toBe('/pic');
     expect(pendingOf(view.state)).toBeNull();
     expect(view.state.field(slashMenuField).active).toBe(false);
     cleanup();
@@ -359,20 +364,11 @@ describe('one menu behind + and the insert shortcut', () => {
     view.dispatch({ selection: { anchor: 0 } });
     await Promise.resolve();
     await Promise.resolve();
-    expect(view.state.doc.toString()).toBe('a\npic\nb');
+    expect(view.state.doc.toString()).toBe('a\n/pic\nb');
     expect(view.state.field(slashMenuField).active).toBe(false);
     cleanup();
   });
 
-  test('typing a slash opens nothing and stays in the document', async () => {
-    const { view, cleanup } = mountMenu('');
-    const handled = view.state.facet(SlashEditorView.inputHandler).some((h) => h(view, 0, 0, '/', () => view.state.update({})));
-    await Promise.resolve();
-    expect(handled).toBe(false);
-    expect(view.state.field(slashMenuField).active).toBe(false);
-    expect(document.querySelector('.cm-slash-menu')).toBeNull();
-    cleanup();
-  });
 
   test('the insert shortcut opens the same menu as the +, writing nothing, and closes it again', async () => {
     const { view, cleanup } = mountMenu('');
@@ -384,7 +380,7 @@ describe('one menu behind + and the insert shortcut', () => {
     expect(INSERT_KEY).toBe('Mod-j');
     expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor')).toBe(true);
     await Promise.resolve();
-    expect(view.state.doc.toString()).toBe('');
+    expect(committedText(view.state)).toBe('');
     expect(rowNames()).toEqual(fromPlus);
     runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
     expect(view.state.doc.toString()).toBe('');
@@ -420,7 +416,7 @@ describe('one menu behind + and the insert shortcut', () => {
       const { view, cleanup } = await open();
       type(view, 'pic');
       key(view, 'Escape');
-      expect(view.state.doc.toString()).toBe('hello\npic');
+      expect(view.state.doc.toString()).toBe('hello\n/pic');
       cleanup();
     });
 
@@ -457,9 +453,9 @@ describe('one menu behind + and the insert shortcut', () => {
     for (const ch of 'zq now') { type(view, ch); await Promise.resolve(); await Promise.resolve(); }
     expect(pendingOf(view.state)).toBeNull();
     expect(view.state.field(slashMenuField).active).toBe(false);
-    expect(committedText(view.state)).toBe('zq now');
-    view.dispatch({ changes: { from: 6, insert: '\nsecond' }, selection: { anchor: 13 }, userEvent: 'input.type' });
-    expect(view.state.doc.toString()).toBe('zq now\nsecond');
+    expect(committedText(view.state)).toBe('/zq now');
+    view.dispatch({ changes: { from: 7, insert: '\nsecond' }, selection: { anchor: 14 }, userEvent: 'input.type' });
+    expect(view.state.doc.toString()).toBe('/zq now\nsecond');
     expect(undo(view)).toBe(true);
     expect(view.state.doc.toString()).not.toContain('second');
     cleanup();
@@ -476,7 +472,7 @@ describe('one menu behind + and the insert shortcut', () => {
     view.dispatch({ selection: { anchor: 2 } });
     await Promise.resolve(); await Promise.resolve();
     expect(pendingOf(view.state)).toBeNull();
-    expect(committedText(view.state)).toBe('你好');
+    expect(committedText(view.state)).toBe('/你好');
     cleanup();
   });
 

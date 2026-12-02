@@ -307,7 +307,7 @@ const versionsMode = createVersionsMode({
   rootName: () => rootName,
   currentFilePath,
   lastSurface: () => lastSurface,
-  flushPendingSave: () => flushPendingSave(),
+  flushPendingSave: () => flushLeavingFile(),
   clearSlot: (cm) => { teardownFileMode(); unmountFolderMode(); unmountPaneState(cm); },
   hideChrome: () => hideEditorChromeForSurface(),
   showChrome: () => showEditorChromeForSurface(),
@@ -1393,7 +1393,7 @@ async function init(): Promise<void> {
     uiHost.onSaveRequest(async () => {
       // A document left with text no save could write is parked, not
       // written: closing must not report it saved.
-      const ok = await flushPendingSave() && ![...parked.values()].some((doc) => doc.unsaved);
+      const ok = await flushLeavingFile() && ![...parked.values()].some((doc) => doc.unsaved);
       // The composer owns the panel on the ?compose= path; its draft rides the
       // same request (panel switch, app shutdown).
       await composerHandle?.flush();
@@ -1834,7 +1834,8 @@ export function setChipBarVisible(visible: boolean): void { // exported for test
  * the folder-page empty-state. Called by `applyEditorSurface` (pre-mount) and
  * `loadFile`.
  */
-function teardownFileMode(): void {
+/** The editor, chip bar and viewer of the open file, destroyed in the one order that keeps the outgoing document's history from being stamped with the incoming one's generation. */
+function destroyOpenFile(): void {
   // Reset BEFORE the destroy sequence, never after. ChipBar.destroy closes any
   // open popover, and a close fires the history boundary — which after the
   // generation moved on would stamp the OUTGOING document's edit with the
@@ -1846,6 +1847,10 @@ function teardownFileMode(): void {
   if (frontmatterStore) { frontmatterStore.destroy(); frontmatterStore = null; }
   if (chipBar) { chipBar.destroy(); chipBar = null; }
   destroyFileViewer();
+}
+
+function teardownFileMode(): void {
+  destroyOpenFile();
   // Hide the chip bar via the single owner (empties it too so its border-bottom
   // can't paint as a stray hairline in no-file states — issue #4). Re-shown by
   // loadFile's markdown branch when real chips render.
@@ -2318,6 +2323,12 @@ async function flushPendingSave(): Promise<boolean> {
   return lastWriteOk ?? true;
 }
 
+/** The flush for leaving the open file: a pending insert's words join the text first, so this save writes them. A window blur is not leaving. */
+function flushLeavingFile(): Promise<boolean> {
+  cmEditor?.cancelPendingInsert();
+  return flushPendingSave();
+}
+
 /**
  * Route a node through the single surface decision and mount it — the shared
  * body of the 'editor:load-source' listener and the eval-driven open entry
@@ -2546,7 +2557,7 @@ async function loadFileBody(
 ): Promise<LoadOutcome> {
   // A document whose file left outside moss keeps its text when the author moves on.
   outsideFile.leaving();
-  await flushPendingSave();
+  await flushLeavingFile();
   if (loadGeneration.isStale(thisLoad)) return 'superseded';
   parkActiveDocument();
   otherWriters.leaving();
@@ -2570,18 +2581,7 @@ async function loadFileBody(
   if (category !== 'text') {
     // Synchronous from here to showFileViewer — no white-pane gap.
     teardownEmptyStateSurfaces();
-    // Tear down editor state
-    // Reset BEFORE the destroy sequence, never after. ChipBar.destroy closes any
-    // open popover, and a close fires the history boundary — which after the
-    // generation moved on would stamp the OUTGOING document's edit with the
-    // INCOMING one's generation, forging exactly the stale entry the stamp
-    // exists to make unforgeable. ChipBar.destroy() suppresses that emit via
-    // its own `tearingDown`; this ordering is the other half of the same belt.
-    resetDocumentHistory();
-    if (cmEditor) { cmEditor.destroy(); cmEditor = null; }
-    if (frontmatterStore) { frontmatterStore.destroy(); frontmatterStore = null; }
-    if (chipBar) { chipBar.destroy(); chipBar = null; }
-    destroyFileViewer();
+    destroyOpenFile();
 
     // Hide editor-only UI. Chip bar off (empties it too) via the single owner so
     // its border-bottom doesn't paint as a stray hairline over the viewer (#4).

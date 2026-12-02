@@ -12,19 +12,31 @@ import {
 } from '@codemirror/state';
 import { completionStatus } from '@codemirror/autocomplete';
 
-export type PendingKind = 'wikilink' | 'plus-menu';
+export type PendingKind = 'wikilink' | 'slash';
 
 /** The keys that end a range. */
 const LEAVE = /[[\]\n]/;
 
 /**
  * What differs between the ranges: whether `]` at the
- * end confirms, who owns Escape and Enter, and whether the open delimiter
- * stays with the typed words on cancel or a row choice.
+ * end confirms, who owns Escape and Enter, and what stays in the file for each
+ * of the three ways out: a row chosen (`chosen`), words left (`words`, given
+ * the typed query) and nothing typed (`words` with an empty query).
  */
-const KINDS: Record<PendingKind, { confirms: boolean; ownsKeys: boolean; keepsOpen: boolean }> = {
-  wikilink: { confirms: true, ownsKeys: true, keepsOpen: false },
-  'plus-menu': { confirms: false, ownsKeys: false, keepsOpen: true },
+interface KindRule {
+  confirms: boolean;
+  ownsKeys: boolean;
+  chosen: (p: Pending) => string;
+  words: (p: Pending, query: string) => string;
+}
+const KINDS: Record<PendingKind, KindRule> = {
+  wikilink: { confirms: true, ownsKeys: true, chosen: () => '', words: (_p, query) => query },
+  // The `/` is kept with words, and alone only when the person typed it; the newline a `+` press added stays only for a chosen row.
+  slash: {
+    confirms: false, ownsKeys: false,
+    chosen: (p) => p.lead,
+    words: (p, query) => (query ? p.open + query : p.typed ? '/' : ''),
+  },
 };
 
 export interface Pending {
@@ -35,12 +47,16 @@ export interface Pending {
   open: string;
   close: string;
   kind: PendingKind;
+  /** The newline a `slash` range added ahead of its `/` (the menu opened from a text line); part of `open`. */
+  lead: string;
+  /** Whether the person typed the `/`, rather than a `+` or the shortcut writing it. */
+  typed: boolean;
 }
 
-/** What stays in the file when a row is chosen: the open delimiter of a menu range (a new line's newline), else nothing. */
+/** What stays in the file when a row is chosen: a new line's newline, else nothing. */
 export function pendingKept(state: EditorState): string {
   const p = pendingOf(state);
-  return p && KINDS[p.kind].keepsOpen ? p.open : '';
+  return p ? KINDS[p.kind].chosen(p) : '';
 }
 
 /** What the Create row asks for: a page or a folder named by the typed path. */
@@ -87,9 +103,9 @@ export const pendingField = StateField.define<Pending | null>({
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setPending)) return e.value;
     if (!value || !tr.docChanged) return value;
-    // Without a delimiter on a side, text typed at that edge belongs to the range; an outside change there stays outside it.
+    // Without a closing delimiter, text typed at the end belongs to the range; an outside change there stays outside it.
     const typing = tr.isUserEvent('input.type') || tr.isUserEvent('input.paste');
-    const from = tr.changes.mapPos(value.from, value.open || !typing ? 1 : -1);
+    const from = tr.changes.mapPos(value.from, 1);
     const to = Math.max(from, tr.changes.mapPos(value.to, value.close || !typing ? -1 : 1));
     const intact = to - from >= value.open.length + value.close.length
       && tr.state.sliceDoc(from, from + value.open.length) === value.open
@@ -148,7 +164,10 @@ export function committedChangesToDoc(state: EditorState, changes: ChangeSet): C
 }
 
 /** Replaces `[from, to)` with `open + close` and puts the caret between them. A pending insert already open is cancelled first. */
-export function beginPending(view: EditorView, from: number, to: number, open: string, close: string, kind: PendingKind = 'wikilink'): boolean {
+export function beginPending(
+  view: EditorView, from: number, to: number, open: string, close: string, kind: PendingKind = 'wikilink',
+  { lead = '', typed = false }: Partial<Pick<Pending, 'lead' | 'typed'>> = {},
+): boolean {
   if (view.state.field(pendingField, false) === undefined) return false;
   const trs: Tr[] = [];
   let state = view.state;
@@ -160,7 +179,7 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
   trs.push(state.update({
     changes: { from, to, insert: open + close },
     selection: { anchor: from + open.length },
-    effects: setPending.of({ id: ++lastPendingId, from, to: from + open.length + close.length, open, close, kind }),
+    effects: setPending.of({ id: ++lastPendingId, from, to: from + open.length + close.length, open, close, kind, lead, typed }),
     annotations: [OUTSIDE_HISTORY],
     userEvent: 'input.type',
   }));
@@ -168,11 +187,10 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
   return true;
 }
 
-/** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does). */
-function cancelTrs(state: EditorState): Tr[] {
+/** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does); with `drop`, nothing is put back. */
+function cancelTrs(state: EditorState, drop = false): Tr[] {
   const p = pendingOf(state)!;
-  const typed = pendingQuery(state);
-  const words = typed && KINDS[p.kind].keepsOpen ? p.open + typed : typed;
+  const words = drop ? '' : KINDS[p.kind].words(p, pendingQuery(state));
   const removed = state.update({
     changes: { from: p.from, to: p.to },
     selection: { anchor: p.from },
@@ -200,6 +218,13 @@ export function cancelPending(view: EditorView, then = ''): boolean {
     }));
   }
   view.dispatch(trs);
+  return true;
+}
+
+/** Removes the whole range, typed words included: Backspace on an insert with nothing typed. */
+export function dropPending(view: EditorView): boolean {
+  if (!pendingOf(view.state)) return false;
+  view.dispatch(cancelTrs(view.state, true));
   return true;
 }
 
@@ -258,7 +283,7 @@ const pendingKeys = Prec.highest(keymap.of([
     key: 'Backspace',
     run: (view) => {
       const p = pendingOf(view.state);
-      return !!p && !view.composing && pendingQuery(view.state) === '' && cancelPending(view);
+      return !!p && !view.composing && pendingQuery(view.state) === '' && dropPending(view);
     },
   },
   {

@@ -32,7 +32,7 @@ import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wi
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
 import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
-import { ownFolderPage } from './cm-slash-menu';
+import { closeInsertMenu, frontMatterApart, ownFolderPage } from './cm-slash-menu';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
@@ -613,6 +613,7 @@ export class CmEditor {
       }));
       extensions.push(mediaHooksFacet.of({ ...options.insertBar, refFor: options.refFor }));
       extensions.push(ownFolderPage.of(() => options.getIsHome?.() ?? false));
+      extensions.push(frontMatterApart.of(() => Object.keys(options.getFrontmatter?.() ?? {}).length > 0));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
       extensions.push(quietChromeExtension());
@@ -743,6 +744,11 @@ export class CmEditor {
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({ changes, effects: wash ? [wash] : [], userEvent: 'input' });
     if (wash) clearOutsideWashLater(view);
+  }
+
+  /** Ends a pending insert, keeping its typed words as text, so a save that follows writes them (closing the page, quitting). */
+  cancelPendingInsert(): void {
+    if (pendingOf(this.view.state)) closeInsertMenu(this.view);
   }
 
   destroy(): void {

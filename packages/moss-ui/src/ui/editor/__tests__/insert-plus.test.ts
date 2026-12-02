@@ -5,6 +5,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { MARKDOWN_EXTENSIONS } from '../cm/source-extensions';
 import { insertPlusExtension } from '../cm/insert-plus';
 import { slashMenuExtension, slashMenuField } from '../cm-slash-menu';
+import { committedText } from '../cm/pending-insert';
 import { emptyLinesIn } from '../cm-hangs';
 import { kbdLabel, INSERT_KEY } from '../../utils/kbd-label';
 
@@ -89,17 +90,17 @@ describe('the margin +', () => {
     cleanup();
   });
 
-  test('pressing it opens the menu without writing; the line keeps its + while typed letters fill it', () => {
+  test('pressing it opens the menu and writes nothing to the file; the line keeps its + while typed letters fill it', () => {
     const { view, cleanup } = mount('a\n\nb', 2);
     const press = () => view.contentDOM.querySelector('.cm-plus')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     press();
-    expect(view.state.doc.toString()).toBe('a\n\nb');
+    expect(committedText(view.state)).toBe('a\n\nb');
     expect(view.state.field(slashMenuField).active).toBe(true);
-    view.dispatch({ changes: { from: 2, insert: 'pi' }, selection: { anchor: 4 }, userEvent: 'input.type' });
+    view.dispatch({ changes: { from: 3, insert: 'pi' }, selection: { anchor: 5 }, userEvent: 'input.type' });
     expect(plusLines(view)).toEqual([2]);
     expect(view.contentDOM.querySelector('.cm-plus--open')).not.toBeNull();
     press();
-    expect(view.state.doc.toString()).toBe('a\npi\nb');
+    expect(view.state.doc.toString()).toBe('a\n/pi\nb');
     expect(view.state.field(slashMenuField).active).toBe(false);
     cleanup();
   });

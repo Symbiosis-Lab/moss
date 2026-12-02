@@ -1,9 +1,10 @@
 /**
  * The insert menu for shortcode and block command insertion.
- * The margin `+` (cm/insert-plus.ts) and the insert shortcut open a floating
- * menu at the caret and write nothing: the letters typed next are a pending
- * range (cm/pending-insert.ts) the menu filters on, and choosing a row
- * replaces that range with the row's insert. A typed `/` is plain text.
+ * A `/` typed on an empty line, the margin `+` (cm/insert-plus.ts) and the
+ * insert shortcut all put the same pending `/` on the line (cm/pending-insert.ts):
+ * the letters typed next filter the menu, nothing reaches the file while it is
+ * pending, and choosing a row replaces the whole `/query` with the row's insert.
+ * A `/` anywhere else is plain text.
  *
  * Architecture notes:
  * - coordsAtPos() MUST NOT be called inside ViewPlugin.update() — throws
@@ -21,6 +22,7 @@ import {
   type MenuGroup, type SlashCommandSpec,
 } from './cm-shortcode-catalog.js';
 import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingKept, pendingOf, pendingQuery } from './cm/pending-insert.js';
+import { isInCode } from './cm-wikilink-complete.js';
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
@@ -71,6 +73,9 @@ function matchRank(spec: SlashCommandSpec, q: string): number | null {
 
 /** Whether the page being edited is its folder's home, the tree's own election: there `![[./]]` lists that folder. Read live, as the open file changes. */
 export const ownFolderPage = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
+
+/** Whether the page's front matter was read into its own store: a `---` that opens this document is then a rule of the body. */
+export const frontMatterApart = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
 
 export type MenuRow = { group: MenuGroup } | { spec: SlashCommandSpec };
 
@@ -297,15 +302,46 @@ class SlashMenuPlugin {
 
 // ── Input handler ───────────────────────────────────────────────────────
 
-/** The insert shortcut and the margin `+`: opens the menu at the caret, writing nothing; closes it when open. */
+/** Whether `pos` lies in a leading `---` front matter block, which is in this document only when its YAML does not parse. */
+function inFrontMatter(state: EditorState, pos: number): boolean {
+  const { doc } = state;
+  if (state.facet(frontMatterApart)() || doc.line(1).text.trimEnd() !== '---') return false;
+  for (let n = 2; n <= doc.lines; n++) {
+    if (doc.line(n).text.trimEnd() === '---') return pos <= doc.line(n).to;
+  }
+  return false;
+}
+
+/** The places the menu never opens: front matter and code, where `/` is a character of the text. */
+function insertAllowed(state: EditorState, pos: number): boolean {
+  return !inFrontMatter(state, pos) && !isInCode(state, pos);
+}
+
+/** Puts the pending `/` at `at` (after `lead`, a newline for a new line below) and opens the menu on it. */
+function openSlash(view: EditorView, from: number, to: number, lead: string, typed: boolean): boolean {
+  const opened = beginPending(view, from, to, lead + '/', '', 'slash', { lead, typed });
+  if (opened) view.dispatch({ effects: setSlashMenu.of({ active: true, selectedIndex: 0 }) });
+  return opened;
+}
+
+/** The insert shortcut and the margin `+`: put the pending `/` on the caret's empty line, or on a new line below a text line; close the menu when open. */
 export function toggleInsertMenu(view: EditorView): boolean {
   if (view.state.field(slashMenuField).active) { closeInsertMenu(view); return true; }
-  const line = view.state.doc.lineAt(view.state.selection.main.head);
-  // On a text line the menu is for a new line below, whose newline stays out of the file until a row or words land on it.
-  const [at, open] = line.text.trim() === '' ? [view.state.selection.main.head, ''] : [line.to, '\n'];
-  if (beginPending(view, at, at, open, '', 'plus-menu')) view.dispatch({ effects: setSlashMenu.of({ active: true, selectedIndex: 0 }) });
+  const { head } = view.state.selection.main;
+  const line = view.state.doc.lineAt(head);
+  if (!insertAllowed(view.state, head)) return true;
+  if (line.text.trim() === '') openSlash(view, head, head, '', false);
+  else openSlash(view, line.to, line.to, '\n', false);
   return true;
 }
+
+/** `/` typed on an empty line opens the menu; typed anywhere else, in code or front matter, or while an input method composes, it is a character. */
+const slashTrigger = EditorView.inputHandler.of((view, from, to, text) => {
+  if (text !== '/' || view.composing || from !== to) return false;
+  const line = view.state.doc.lineAt(from);
+  if (line.text.trim() !== '' || !insertAllowed(view.state, from)) return false;
+  return openSlash(view, from, to, '', true);
+});
 
 // ── Keyboard handler ────────────────────────────────────────────────────
 
@@ -393,6 +429,7 @@ export function slashMenuExtension(): Extension {
   return [
     slashMenuField,
     pendingInsertExtension,
+    slashTrigger,
     // Prec.highest so ArrowUp/Down/Enter/Escape reach the menu BEFORE CM6's
     // default keymap (registered earlier in the editor's extension array via
     // minimalSetup), which would otherwise move the cursor and dismiss the menu.
