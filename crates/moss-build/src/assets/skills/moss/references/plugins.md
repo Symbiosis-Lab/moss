@@ -164,7 +164,7 @@ A network that lets a person's domain stand for their account (a Bluesky handle,
 
 ## A provider: one account, the parts it serves
 
-A plugin for an outside company holds one account there. It declares how the person signs in once, in `contributes.account`, and lists in `contributes.provider` each part of the site that one sign-in serves: the part, every outside address the site's pages or moss reach for it, what the part `needs` from the account in the company's own word (a permission or a scope), what each of its actions costs, and the part's own fields. A second part at the same company is another entry in the same plugin, never a second plugin. A plugin's `deploy_target` and `channel` read as its host and channels entries.
+A plugin for an outside company holds one account there. It declares how the person signs in once, in `contributes.account`, and lists in `contributes.provider` each part of the site that one sign-in serves: the part, every outside address the site's pages or moss reach for it, what the part `needs` from the account in the company's own word (a permission or a scope), what each of its actions costs, and the part's own fields. A second part at the same company is another entry in the same plugin, never a second plugin. A plugin's `deploy_target` and `channel` read as its host and channels entries, so a deploy or channel plugin writes no `provider` for them.
 
 `account` is one of these, by `kind`:
 
@@ -231,9 +231,12 @@ A channel posts a copy of each new page to a network once the page is live. The 
 
 ```json
 { "name": "echo", "version": "0.1.0", "entry": "main.bundle.js", "global_name": "EchoPlugin",
+  "network": { "hosts": ["echo.example"] },
   "contributes": { "channel": { "display_name": "Echo",
     "syndication": { "forms": ["short", "teaser"], "max_chars": 300 } } } }
 ```
+
+`network` names what the plugin's code may reach; without it every request is refused. `hosts` takes exact hosts or `*.example.org`, each optionally with `:<port>`; a loopback address needs its port (`127.0.0.1:8080`). `setting_hosts` names settings holding an address the person types, and `site: true` allows the site's own address: `[site] url`, or the one moss hosting gave it, never an address a deploy plugin answered. `moss plugin check` and a dry run do not test this.
 
 ```js
 window.EchoPlugin = {
@@ -248,11 +251,13 @@ window.EchoPlugin = {
 };
 ```
 
+`job.post` has `url`, `source_path`, `title` (empty for an untitled post), `lang`, `date` and `tags`; `job.site` has `url`, `name` and, when the site has one, `icon`; `job.config` is the channel's settings.
+
 `syndication` says what the network carries, and moss shapes each copy to it before the hook runs: `job.form` is the form that fit, `job.parts` its text (one part, or a thread's parts in order), `job.teaser` or `job.article` for those forms. Every key it takes is listed by `moss describe --json | jq '.manifest_fields[] | select(.name | startswith("contributes.channel.syndication"))'`, and a key it does not list refuses the manifest. The hooks a channel may export are `moss describe --json | jq '.plugin_hooks[] | select(.capability == "contributes.channel.syndication")'`.
 
 Every hook answers `{ success, message?, copy? }`. `publish_copy` answers the copy's `id` and `url`; a network that refused is `{ success: false, copy: { refused: { cause, message } } }`, `cause` one of `auth`, `content`, `rate`, `network`, `locked`, `unknown`. `copy_account` answers `copy.account`, an id that stays the same while it is that account, and `copy.name`, shown to the person; a channel with no session answers `copy: { signed_out: true }`.
 
-A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`. After `moss deploy --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), that address is the `url` its `deploy` hook answered, as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss deploy <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing.
+To run it, copy the manifest and bundle into `<site>/.moss/plugins/echo/` (see Distribution below; `--allow-plugins` is the trust consent). A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`; a page that names it and has no copy yet is sent, including one written before the first publish. After `moss deploy --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), its manifest declares `"contributes": { "deploy_target": {} }`, its `deploy(ctx)` finds the built files in `ctx.site_dir`, and that address is the `url` the hook answered (`http://127.0.0.1:<port>` works for a local trial), as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss deploy <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing. A copy that is refused or unconfirmed does not fail the deploy, so read the report. A refused one is tried again on the next deploy; an unconfirmed one is looked up with `find_copy` on the next deploy; where the channel has no `find_copy`, or it cannot say, it waits until you have checked that the network did not take it and run `moss deploy <folder> --retry-copies=echo --allow-plugins`.
 
 `console.info`, `console.warn` and `console.error` reach moss's log, prefixed `[plugin console]`; `console.log` and `console.debug` appear only under `MOSS_LOG_LEVEL=debug`. From the command line the log is stderr, at `warn` unless `MOSS_LOG_LEVEL` asks for more, so a channel's `console.info` lines need `MOSS_LOG_LEVEL=info`.
 

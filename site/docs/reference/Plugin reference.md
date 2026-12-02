@@ -105,6 +105,9 @@ The folder's name is the plugin's `name`. moss reads a plugin's settings from `c
 | `homepage` | `string` | no | Homepage URL. Display only. |
 | `requires_stack` | `boolean` | no | Legacy alias: parses as needs: ["stack"] on every contribution. New manifests declare the need inside the contribution's setup block. |
 | `requires` | `array` | no | Declared host-capability requirements, named per binary: "execute_binary:`<basename>`" grants exactly one executable (e.g. "execute_binary:git"). The bare "execute_binary" blanket is a deprecated alias that still grants every binary, with a warning per run. |
+| `network.hosts` | `array` | no | Hosts the plugin's code may reach: exact, or "*.domain", each optionally ":`<port>`"; a loopback host needs its port. Without network, every request is refused. |
+| `network.setting_hosts` | `array` | no | Settings whose value is an address the person typed; its host may be reached. |
+| `network.site` | `boolean` | no | Allows the site's own address: [site] url, or the one moss hosting gave it. |
 <!-- auto:end:manifest -->
 
 A deploy plugin, for example:
