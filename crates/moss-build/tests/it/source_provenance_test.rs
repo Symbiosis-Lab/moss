@@ -205,28 +205,34 @@ fn a_folder_card_and_a_notebook_name_their_file() {
     assert!(has("iframe", "nb.ipynb"), "notebook iframe");
 }
 
-/// The published `index.html` of a site holding `host` and the `parts`, without
-/// the preview's `data-source-*` attributes.
-fn published(host: &str, parts: &[(&str, &str)]) -> String {
+/// A site whose home page is `host`, beside the `parts`.
+fn site_of(host: &str, parts: &[(&str, &str)]) -> Site {
     let host = format!("---\ntitle: Home\n---\n{host}");
     let mut files: Vec<(&str, &str)> = vec![("index.md", host.as_str())];
     files.extend_from_slice(parts);
-    let html = Site::new(&files).html("index.html");
-    moss_build::build::ship::strip_source_annotations(&html).into_owned()
+    Site::new(&files)
+}
+
+/// The published article of that home page, without the preview's
+/// `data-source-*` attributes.
+fn published(host: &str, parts: &[(&str, &str)]) -> String {
+    let html = site_of(host, parts).html("index.html");
+    let article = html.split("<article").nth(1).and_then(|a| a.split("</article>").next()).unwrap_or_default();
+    moss_build::build::ship::strip_source_annotations(article).into_owned()
 }
 
 /// Content embedded from another note publishes the same bytes as that content written in place.
 fn assert_embed_publishes_like_inline(embedded: &str, inline: &str, parts: &[(&str, &str)]) {
     let with_embed = published(embedded, parts);
-    let in_place = published(inline, &[("one.png", "x"), ("two.png", "x")]);
+    let in_place = published(inline, parts);
     assert_eq!(with_embed, in_place, "embedded:\n{embedded}\ninline:\n{inline}");
 }
 
 #[test]
 fn two_embedded_picture_notes_in_a_callout_group_like_pictures_written_in_place() {
     assert_embed_publishes_like_inline(
-        "> [!note] Gallery\n> ![[pic-one]]\n>\n> ![[pic-two]]\n",
-        "> [!note] Gallery\n> ![One](one.png)\n>\n> ![Two](two.png)\n",
+        "> [!note] Gallery\n> Intro\n>\n> ![[pic-one]]\n>\n> ![[pic-two]]\n",
+        "> [!note] Gallery\n> Intro\n>\n> ![One](one.png)\n>\n> ![Two](two.png)\n",
         &[
             ("pic-one.md", "---\npartial: true\n---\n![One](one.png)\n"),
             ("pic-two.md", "---\npartial: true\n---\n![Two](two.png)\n"),
@@ -252,6 +258,33 @@ fn a_tight_list_with_an_embedded_item_stays_tight() {
         "- first\n- Short note\n- last\n",
         &[("short-note.md", "---\npartial: true\n---\nShort note\n")],
     );
+}
+
+#[test]
+fn a_folder_card_in_an_embedded_grid_publishes_like_the_card_in_place() {
+    let grid = ":::grid 2\n- [My Folder](essays)\n+++\n- [Notes](notes)\n:::\n";
+    let cards = format!("---\npartial: true\n---\n{grid}");
+    let parts = [
+        ("cards.md", cards.as_str()),
+        ("essays/index.md", "---\ntitle: Essays\n---\nAll essays\n"),
+        ("essays/first.md", "---\ntitle: First\n---\nFirst essay\n"),
+        ("notes/index.md", "---\ntitle: Notes\n---\nAll notes\n"),
+        ("notes/second.md", "---\ntitle: Second\n---\nSecond note\n"),
+    ];
+    assert!(published(grid, &parts).contains("moss-card"), "the grid written in place draws no card");
+    assert_embed_publishes_like_inline("![[cards]]\n", grid, &parts);
+}
+
+#[test]
+fn a_marked_photo_in_an_embedded_note_reaches_the_photography_page() {
+    let parts = [
+        ("shot.md", "---\npartial: true\n---\n![Sunset](one.png)\n\n<!-- photography -->\n"),
+        ("one.png", "x"),
+    ];
+    for host in ["> [!note] Shots\n> ![Sunset](one.png)\n>\n> <!-- photography -->\n", "> [!note] Shots\n> ![[shot]]\n"] {
+        let photos = site_of(host, &parts).html("photography/index.html");
+        assert!(photos.contains(r#"data-title="Sunset""#), "{host}\n{photos}");
+    }
 }
 
 #[test]
