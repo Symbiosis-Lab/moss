@@ -7108,14 +7108,10 @@ article a:where(:not(.moss-btn)):focus {
   transition: color 0.15s ease;
 }
 
-/* The lift's shadow now comes from one place, `var(--moss-elevation-1)`,
-   which carries its own dark-mode value — so cancelling it here needs no
-   dark-mode-scoped twin. The selector still has to be long enough to
-   outrank the grid-shape hover rule on specificity rather than on source
-   order — otherwise hovering an index label paints a shadow around a box
-   that is not drawn. What replaces the lift is the accent every other card
-   shape already uses for the same signal: chrome is gone, the affordance
-   is not. */
+/* Cancels the grid card's hover lift (card-decoration.css), which comes
+   later in source, so this selector must outrank it on specificity: else
+   hovering an index label shadows a box that is not drawn. The accent every
+   other card shape uses takes the lift's place. */
 .moss-cards[data-layout="grid"][data-list-axis]:not([data-list-has-covers]):not(:has(.moss-card-description)) .moss-card:where(:hover, :focus-visible) {
   transform: none;
   box-shadow: none;
@@ -7125,7 +7121,7 @@ article a:where(:not(.moss-btn)):focus {
   color: var(--moss-color-accent);
 }
 
-.moss-cards[data-layout="grid"][data-list-axis]:not([data-list-has-covers]):not(:has(.moss-card-description)) .moss-card-content {
+.moss-cards[data-layout="grid"][data-list-axis]:not([data-list-has-covers]):not(:has(.moss-card-description)) .moss-card-body {
   min-block-size: 0;
   padding: 0;
   background: none;
@@ -7207,18 +7203,12 @@ article a:where(:not(.moss-btn)):focus {
      which overrides CSS-Grid's default `stretch` and lets resolved `:::grid`
      cards size to their own content — ragged rows when titles differ in
      length. `align-self` restores per-cell stretch; the card's internal
-     `.moss-card-content { flex: 1 1 auto }` then equalizes the band. No-op on
+     `.moss-card-body { flex: 1 1 auto }` then equalizes the band. No-op on
      the listing grid (already stretch). */
   align-self: stretch;
   border-radius: 6px;
   overflow: hidden;
   background: var(--moss-color-surface);
-}
-
-.moss-cards[data-layout="grid"] .moss-card:where(a, :has(a)):hover,
-.moss-grid > .moss-card:where(a, :has(a)):hover {
-  transform: translateY(-2px);
-  box-shadow: var(--moss-elevation-1);
 }
 
 /* The media track belongs to the ROW, not to a shim inside each card.
@@ -7277,7 +7267,7 @@ article a:where(:not(.moss-btn)):focus {
     align-self: start;
   }
 
-  .moss-cards[data-layout="grid"] .moss-card-content {
+  .moss-cards[data-layout="grid"] .moss-card-body {
     grid-row: 2;
   }
 }
@@ -7334,22 +7324,12 @@ article a:where(:not(.moss-btn)):focus {
   }
 
   .moss-cards[data-layout="grid"] .moss-card-cover,
-  .moss-cards[data-layout="grid"] .moss-card-content {
+  .moss-cards[data-layout="grid"] .moss-card-body {
     grid-row: auto;
     align-self: auto;
   }
 }
 
-/* Linkblog cards (`.moss-card[data-linkblog]`) are `<div>` rather than
- * `<a>` so the kicker can host a `<a>★</a>` archive link inside it
- * (HTML forbids nested anchors). Title + cover + description each
- * carry their own anchor to the canonical URL. Hover lift mirrors
- * ordinary cards. */
-.moss-cards[data-layout="grid"] .moss-card[data-linkblog]:hover,
-.moss-grid > .moss-card[data-linkblog]:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--moss-elevation-1);
-}
 .moss-card-title-link,
 .moss-card-cover-link,
 .moss-card-description-link {
@@ -7463,7 +7443,7 @@ article a:where(:not(.moss-btn)):focus {
   line-height: 1.35;
 }
 
-.moss-card-content {
+:where(.moss-card[data-shape="grid"]) .moss-card-body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -7475,7 +7455,6 @@ article a:where(:not(.moss-btn)):focus {
      space lands at the bottom because justify-content is flex-start. */
   flex: 1 1 auto;
   padding: var(--moss-space-sm);
-  background: var(--moss-color-surface);
   gap: 0.3rem;
   min-block-size: 5rem;
   /* Logical: the seam the -1px closes is the one against the cover, which is
@@ -7559,18 +7538,6 @@ article a:where(:not(.moss-btn)):focus {
   color: var(--moss-color-accent);
 }
 
-/* Cover color background: applied when parent card carries a dominant color
-   extracted from its cover image. The Rust emitter sets --item-cover-color on
-   the outer <a class="moss-card"> and reads it only as the fallback: the
-   public --moss-cover-color wins whenever a theme sets it, which an inline
-   --moss-cover-color could never allow (inline beats every stylesheet rule).
-   allow:runtime-token --item-cover-color set inline beside data-cover-color by
-   build/render/grid_cells.rs — the selector is gated on the same attribute. */
-[data-cover-color] .moss-card-content {
-    background: var(--moss-cover-color, var(--item-cover-color));
-    color: var(--moss-cover-ink, #fff);
-}
-
 /* Child summary — full-width text-dominant summary for children lists.
    No vertical padding: peer separation is the container's `gap` (see gap-model
    note above). The card owns only its content. */
@@ -7635,7 +7602,7 @@ span.moss-embed-missing {
   color: var(--moss-color-accent);
 }
 
-.moss-card-body {
+:where(.moss-card[data-shape="list"]) .moss-card-body {
   flex: 1;
   min-inline-size: 0;
 }
@@ -7677,15 +7644,6 @@ span.moss-embed-missing {
   margin-block-end: 0.3em;
 }
 
-/* Every line on a cover band is set in the full cover ink — white, or the
-   theme's --moss-cover-ink. The band is darkened only until full ink reaches
-   4.5:1, so any fade of it falls short. After the list layout's muted lines,
-   which it must beat at the same specificity. */
-[data-cover-color] .moss-card-content :is(.moss-card-title, .moss-card-meta, .moss-card-kicker, .moss-card-description) {
-  color: var(--moss-cover-ink, #fff);
-  opacity: 1;
-}
-
 /* The page's subtitle under a card's or row's title: quieter and smaller than
    the title, on its own line. */
 .moss-card-subtitle {
@@ -7713,11 +7671,6 @@ span.moss-embed-missing {
   color: var(--moss-color-muted);
   vertical-align: 0.15em;
   white-space: nowrap;
-}
-
-[data-cover-color] .moss-card-content .moss-lang-mark {
-  color: inherit;
-  border-color: currentColor;
 }
 
 /* A row with a subtitle stacks it under the title; the prefix stays beside both. */
@@ -8081,7 +8034,7 @@ span.moss-embed-missing {
    never pushes the words off the picture. */
 .moss-cards[data-poster] > .moss-card:has(> .moss-card-cover:not(.moss-card-no-cover, [data-cover])) { position: relative; align-self: start; }
 .moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) { aspect-ratio: var(--moss-card-cover-ratio, 3 / 4); }
-.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content {
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body {
   position: absolute;
   inset: auto 0 0;
   min-block-size: 0;
@@ -8089,12 +8042,12 @@ span.moss-embed-missing {
   padding: 2.5rem var(--moss-space-sm) var(--moss-space-sm);
   background: var(--moss-poster-scrim, linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8)));
 }
-.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content :is(.moss-card-title, .moss-card-subtitle, .moss-card-meta, .moss-card-kicker, .moss-card-description, .moss-card-action) {
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body :is(.moss-card-title, .moss-card-subtitle, .moss-card-meta, .moss-card-kicker, .moss-card-description, .moss-card-action) {
   color: var(--moss-poster-ink, #fff);
   opacity: 1;
 }
-.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content .moss-card-action { border-color: currentColor; }
-.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content .moss-lang-mark {
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body .moss-card-action { border-color: currentColor; }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body .moss-lang-mark {
   color: inherit;
   border-color: currentColor;
 }
@@ -9697,7 +9650,7 @@ a.moss-grid-card:hover {
   /* A collection card has two parts, its cover and its content, as in a
      listing's grid. */
   .moss-grid[data-rows="equal"] > .moss-card .moss-card-cover { grid-row: 1; align-self: start; }
-  .moss-grid[data-rows="equal"] > .moss-card .moss-card-content { grid-row: 2; }
+  .moss-grid[data-rows="equal"] > .moss-card:where([data-shape="grid"]) .moss-card-body { grid-row: 2; }
 }
 
 /* Collage (`:::grid {collage}`, 3 to 9 cells). The first cell is the lead: one

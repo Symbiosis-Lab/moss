@@ -27,14 +27,14 @@ test("over an all-white cover at phone width, the first line of words is 4.5:1 o
   const firsts = [];
   for (let i = 0; i < 2; i++) {
     const card = cards.nth(i);
-    const first = card.locator(".moss-card-content > :is(.moss-card-meta, .moss-card-title):not(:empty)").first();
+    const first = card.locator(".moss-card-body > :is(.moss-card-meta, .moss-card-title):not(:empty)").first();
     const box = (await first.boundingBox())!;
     const cover = (await card.locator(".moss-card-cover").boundingBox())!;
     expect(box.y, "the words sit over the picture").toBeGreaterThan(cover.y);
     expect(box.y + box.height, "the words end on the picture").toBeLessThanOrEqual(cover.y + cover.height + 1);
     firsts.push({ box, ink: await first.evaluate((el) => getComputedStyle(el).color) });
   }
-  await page.addStyleTag({ content: ".moss-card-content, .moss-card-content * { color: transparent !important; border-color: transparent !important; }" });
+  await page.addStyleTag({ content: ".moss-card-body, .moss-card-body * { color: transparent !important; border-color: transparent !important; }" });
   for (const [i, { box, ink }] of firsts.entries()) {
     const ground = await groundAt(page, box);
     const ratio = contrastRatio(luminanceOfCss(ink), luminanceOfCss(ground));
@@ -44,7 +44,7 @@ test("over an all-white cover at phone width, the first line of words is 4.5:1 o
 
 test("every line of a poster card's words takes the poster ink, the subtitle too", async ({ page }) => {
   await page.goto("/films/");
-  const content = page.locator(`${covered} .moss-card-content`).filter({ has: page.locator(".moss-card-subtitle") });
+  const content = page.locator(`${covered} .moss-card-body`).filter({ has: page.locator(".moss-card-subtitle") });
   const colors = await content.evaluate((el) => {
     const ink = getComputedStyle(el.querySelector(".moss-card-title")!).color;
     return { ink, subtitle: getComputedStyle(el.querySelector(".moss-card-subtitle")!).color };
@@ -54,7 +54,7 @@ test("every line of a poster card's words takes the poster ink, the subtitle too
 
 test("a poster card's action link takes the poster ink, its rule too", async ({ page }) => {
   await page.goto("/films/");
-  const content = page.locator(`${covered} .moss-card-content`).filter({ has: page.locator(".moss-card-action") });
+  const content = page.locator(`${covered} .moss-card-body`).filter({ has: page.locator(".moss-card-action") });
   const colors = await content.evaluate((el) => {
     const action = getComputedStyle(el.querySelector(".moss-card-action")!);
     return { ink: getComputedStyle(el.querySelector(".moss-card-title")!).color, color: action.color, rule: action.borderBottomColor };
@@ -66,7 +66,7 @@ test("a poster card's action link takes the poster ink, its rule too", async ({ 
 test("a card with no picture keeps its quote and its words below it", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/films/");
-  const bare = page.locator('.moss-cards[data-poster] > .moss-card:has(> .moss-card-cover[data-cover="quote"]) .moss-card-content');
+  const bare = page.locator('.moss-cards[data-poster] > .moss-card:has(> .moss-card-cover[data-cover="quote"]) .moss-card-body');
   expect(await bare.evaluate((el) => getComputedStyle(el).position)).toBe("static");
 });
 

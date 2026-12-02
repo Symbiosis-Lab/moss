@@ -92,7 +92,7 @@ const VARIANT_FEATURES: &[(&str, &[&[u8; 4]])] = &[
 /// inline `style` attribute asks for is not kept in the slices.
 fn requested_features(css: &str) -> Vec<[u8; 4]> {
     let mut out = Vec::new();
-    for rule in crate::build::theme_lint::style_rules(css) {
+    for rule in moss_core::css::style_rules(css) {
         for (property, value) in rule.declarations() {
             let value = value.to_ascii_lowercase();
             if property.starts_with("font-variant") {
@@ -437,7 +437,7 @@ pub fn slice_faces(css: &str, strategy: usize, mut read: impl FnMut(&str) -> Opt
     let pinnable = !css.to_ascii_lowercase().contains("font-variation-settings");
     let features = std::sync::Arc::new(kept_features(css));
     let mut groups: Vec<Vec<Face>> = Vec::new();
-    for rule in crate::build::theme_lint::style_rules(css) {
+    for rule in moss_core::css::style_rules(css) {
         if !rule.conditions.is_empty() || !rule.prelude.trim().eq_ignore_ascii_case("@font-face") {
             continue;
         }

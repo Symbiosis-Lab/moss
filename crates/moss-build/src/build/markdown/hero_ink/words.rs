@@ -238,7 +238,7 @@ impl TypeTheme {
 
     fn read(theme_css: Option<&str>, mut on_first_unread: impl FnMut(&str, &str)) -> Self {
         let mut theme = Self::default();
-        for rule in crate::build::theme_lint::style_rules(theme_css.unwrap_or_default()) {
+        for rule in moss_core::css::style_rules(theme_css.unwrap_or_default()) {
             let prelude = rule.prelude.split_whitespace().collect::<String>();
             let root = rule.conditions.is_empty() && prelude == ":root";
             let every_hero = root || (rule.conditions.is_empty() && matches!(prelude.as_str(), ".moss-hero" | ".moss-hero-content"));

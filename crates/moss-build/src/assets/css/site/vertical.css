@@ -377,7 +377,7 @@ body[data-typesetting="vertical"] .moss-table-scroll {
    any of this: a vertical page's column height is `100svh`-derived
    (`--moss-vertical-column` above), not viewport WIDTH, so the physical
    `max-width` breakpoints that used to live here never measured the
-   quantity that would justify overriding the rule. `.moss-card-content`'s
+   quantity that would justify overriding the rule. `.moss-card-body`'s
    band-content ordering (meta before title, grid_card.rs) then gives
    "count nearer the block-start, title nearer block-end" — physically
    right-then-left — for free.

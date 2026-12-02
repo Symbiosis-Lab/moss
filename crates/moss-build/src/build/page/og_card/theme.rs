@@ -13,7 +13,8 @@ use crate::build::cli_output::log_note;
 use crate::build::cloud_ledger::{InputEvidence, InputRole};
 use crate::build::emit::theme_css_assets::{normalize, read_theme_source, urls};
 use crate::build::emit::theme_font_weights::{hosted_faces, unquoted};
-use crate::build::theme_lint::{strip_comments, Layered};
+use moss_core::css::strip_comments;
+use crate::build::theme_lint::Layered;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 

@@ -4646,7 +4646,7 @@ fn children_count_text_without_a_placeholder_warns() {
 #[test]
 fn the_bindings_page_css_matches_the_standalone_stylesheet() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../moss-bindings/assets/page.css");
-    let css = standalone_document_css();
+    let css = bindings_page_css();
     if std::env::var_os("UPDATE_PAGE_CSS").is_some() {
         std::fs::write(&path, &css).unwrap();
     }

@@ -51,7 +51,7 @@ const LIST_CARDS =
 
 const GRID_CARDS =
   `<div class="moss-cards-container"><div class="moss-cards" data-layout="grid">`
-  + `<a href="#" class="moss-card"><div class="moss-card-content"><span class="moss-card-title">Sibling</span></div></a>`
+  + `<a href="#" class="moss-card"><div class="moss-card-body moss-card-content"><span class="moss-card-title">Sibling</span></div></a>`
   + `</div></div>`;
 
 // A FLAT (ungrouped) minimal listing: folder_embed.rs emits items directly

@@ -13,7 +13,7 @@ fn test_render_child_article() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::ZhHans, None);
-    assert!(html.contains(r#"<div class="moss-card">"#));
+    assert!(html.contains(r#"<div class="moss-card" data-shape="minimal">"#));
     // No year heading sits above a flat row, so the prefix carries the year
     // and month, not the month alone.
     assert!(html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-11-17">2025年11月</time></span>"#), "{html}");
@@ -393,9 +393,9 @@ fn every_card_style_names_the_file_it_stands_for() {
     let attr = r#"data-source-file="posts/first &amp; last.md""#;
 
     let row = render_child(&p, Language::En, None);
-    assert!(row.starts_with(&format!(r#"<div class="moss-card" {attr}>"#)), "{row}");
+    assert!(row.starts_with(&format!(r#"<div class="moss-card" data-shape="minimal" {attr}>"#)), "{row}");
     let summary = child_summary::render_with_sort(&p, Language::En, None, &(), moss_core::sort::SortAxis::Date);
-    assert!(summary.contains(&format!(r#"class="moss-card" {attr}>"#)), "{summary}");
+    assert!(summary.contains(&format!(r#"class="moss-card" data-shape="list" {attr}>"#)), "{summary}");
     let grid = grid_card::render_item_with_typesetting(&p, &(), Language::En, None, moss_core::render::image::Loading::Lazy, false, None);
     assert!(grid.starts_with("<a ") && grid.contains(&format!(r#" {attr}>"#)), "{grid}");
     let year_row = render(
@@ -411,7 +411,7 @@ fn every_card_style_names_the_file_it_stands_for() {
         Language::En,
         None,
     );
-    assert!(year_row.starts_with(&format!(r#"<p class="moss-card" {attr}>"#)), "{year_row}");
+    assert!(year_row.starts_with(&format!(r#"<p class="moss-card" data-shape="minimal" {attr}>"#)), "{year_row}");
 }
 
 #[test]
@@ -477,9 +477,9 @@ fn a_card_takes_its_band_color_from_the_covers_color_override() {
         ..ChildItemProps::default()
     };
     let html = render_item_with_typesetting(&props, &crate::build::media::cover::BuildPictures { root: None, lookup: None }, Language::En, None, Loading::Lazy, false, None);
-    // The colour rides on the outer <a>, not on .moss-card-content.
+    // The colour rides on the outer <a>, not on .moss-card-body.
     assert!(
-        html.contains(r#"<a href="/research/" class="moss-card" aria-label="Research" data-cover-color style="--item-cover-color: hsla(203, 73%, 14%, 1)">"#),
+        html.contains(r#"<a href="/research/" class="moss-card" data-shape="grid" aria-label="Research" data-cover-color style="--item-cover-color: hsla(203, 73%, 14%, 1)">"#),
         "outer <a> must carry the band colour, got: {html}"
     );
     // A cover with no override, no root and no cache yields no colour at all.

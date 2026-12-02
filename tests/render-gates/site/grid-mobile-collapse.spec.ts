@@ -72,7 +72,7 @@ test.describe("grid mobile collapse", () => {
       return {
         cardBox: rect(card),
         coverBox: rect(card.querySelector('.moss-card-cover')!),
-        contentBox: rect(card.querySelector('.moss-card-content')!),
+        contentBox: rect(card.querySelector('.moss-card-body')!),
       };
     });
   }

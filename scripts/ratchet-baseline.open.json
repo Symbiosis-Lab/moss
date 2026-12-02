@@ -78,7 +78,7 @@
         "crates/moss-build/src/js-src/bridge": 20,
         "crates/moss-build/src/js-src/site": 28,
         "crates/moss-build/src/plugins": 19,
-        "crates/moss-core/src": 49,
+        "crates/moss-core/src": 51,
         "crates/moss-core/src/ast": 29,
         "crates/moss-core/src/resolve": 20,
         "crates/moss-build/src/ops/serve": 19,
@@ -100,7 +100,7 @@
         "crates/moss-build/src/build/feeds": 16,
         "crates/moss-build/src/seta": 16,
         "crates/moss-core/src/page": 17,
-        "crates/moss-build/src/assets/css/site": 17,
+        "crates/moss-build/src/assets/css/site": 16,
         "crates/moss-desktop/src": 53,
         "crates/moss-desktop/src/system": 27,
         "packages/vscode-moss/src": 18,
@@ -200,7 +200,7 @@
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "moss-build": 218,
+        "moss-build": 202,
         "moss-cli": 0
       }
     },

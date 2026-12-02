@@ -19,11 +19,19 @@ fn the_design_system_page_links_every_partial() {
     let missing: Vec<&str> = CSS_PARTIALS
         .iter()
         .map(|p| p.name)
-        .filter(|name| !html.contains(&format!("assets/css/site/{name}.css")))
+        .filter(|name| !html.contains(&format!("/{name}.css\"")))
         .collect();
     assert!(
         missing.is_empty(),
         "apps/desktop/design-system/index.html does not link {missing:?}; \
          their components render unstyled on the reference page"
     );
+    let dir = page.parent().unwrap();
+    let broken: Vec<&str> = html
+        .split("href=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .filter(|href| href.ends_with(".css") && !dir.join(href).exists())
+        .collect();
+    assert!(broken.is_empty(), "apps/desktop/design-system/index.html links missing stylesheets {broken:?}");
 }

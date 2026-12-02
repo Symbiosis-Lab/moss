@@ -293,7 +293,7 @@ fn a_pinned_slice_encodes_to_the_bytes_its_encoder_version_names() {
 
 /// The slice rules of `css`, as (font-weight, unicode-range) in order.
 fn faces(css: &str) -> Vec<(String, String)> {
-    crate::build::theme_lint::style_rules(css)
+    moss_core::css::style_rules(css)
         .into_iter()
         .filter(|rule| rule.prelude.trim() == "@font-face")
         .map(|rule| {

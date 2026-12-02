@@ -1571,7 +1571,7 @@ pub fn generate_blocking_content_for_build(
             selection_tools: site_config.selection_tools,
             selection_comments: site_config.selection_comments,
             subscribe: site_config.email_installed,
-            theme_hr: crate::build::theme_lint::styles_element(user_css_content.as_deref(), "hr"),
+            theme_takes: moss_core::css::ThemeTakes::of(user_css_content.as_deref()),
             // `search`, `link_preview`, `heading_anchors` and `math` already
             // live here, written by the config phase above. Re-reading them
             // from `site_config` would be a second copy of the same four

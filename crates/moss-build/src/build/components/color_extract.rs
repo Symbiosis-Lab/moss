@@ -519,7 +519,7 @@ pub(crate) fn scan_webpage_color(html: &str) -> Option<(u8, u8, u8)> {
     // Rung 3: static background scan, scoped to html/body.
     let style_attr_bg = |sel: &str| -> Option<(u8, u8, u8)> {
         let s = Selector::parse(sel).unwrap();
-        doc.select(&s).next()?.value().attr("style").and_then(|style| scan_decls_for_background(&crate::build::theme_lint::declarations(style)))
+        doc.select(&s).next()?.value().attr("style").and_then(|style| scan_decls_for_background(&moss_core::css::declarations(style)))
     };
     let body_attr = style_attr_bg("body");
     let html_attr = style_attr_bg("html");
@@ -530,9 +530,9 @@ pub(crate) fn scan_webpage_color(html: &str) -> Option<(u8, u8, u8)> {
     let (mut body_css, mut html_css) = (None, None);
     let style_sel = Selector::parse("style").unwrap();
     for st in doc.select(&style_sel) {
-        let css = crate::build::theme_lint::strip_comments(&st.text().collect::<String>());
-        for rule in crate::build::theme_lint::style_rules(&css).iter().filter(|r| r.conditions.is_empty()) {
-            let sels: Vec<String> = crate::build::theme_lint::split_top_level(&rule.prelude, ',').iter().map(|s| s.to_ascii_lowercase()).collect();
+        let css = moss_core::css::strip_comments(&st.text().collect::<String>());
+        for rule in moss_core::css::style_rules(&css).iter().filter(|r| r.conditions.is_empty()) {
+            let sels: Vec<String> = moss_core::css::split_top_level(&rule.prelude, ',').iter().map(|s| s.to_ascii_lowercase()).collect();
             if !sels.iter().all(|s| s == "body" || s == "html") {
                 continue;
             }

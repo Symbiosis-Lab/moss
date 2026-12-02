@@ -25,13 +25,14 @@ pub struct Site {
     policy: SourcePolicy,
 }
 
-/// moss's page stylesheet, kept equal to the build's by a moss-build test.
+/// moss's page stylesheet without its decorations, kept equal to the build's
+/// by a moss-build test.
 const PAGE_CSS: &str = include_str!("../assets/page.css");
 
 impl Site {
     pub fn from_json(site_json: &str) -> Result<Self, String> {
         let bundle: SiteBundle = serde_json::from_str(site_json).map_err(|e| e.to_string())?;
-        let css = format!("{PAGE_CSS}\n{}", bundle.theme_css);
+        let css = moss_core::css::page_css(PAGE_CSS, &bundle.theme_css);
         let pictures = bundle.files.iter().map(String::as_str).filter(|f| page::card_pictures::is_raster_picture(f));
         let policy = SourcePolicy::default().with_plain(bundle.plain.clone(), pictures);
         Ok(Self { inputs: bundle.clone().inputs(), css, bundle, pages: Default::default(), texts: Default::default(), policy })

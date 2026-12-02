@@ -299,14 +299,22 @@ A raw `<style>` block in a page body is not in any layer, so its rules beat ever
 
 - Delete rules that restate a moss default or repeat another rule.
 - Delete rules that match nothing (`moss doctor --surface` names them) only after a build that has every kind of content the site will carry, an upcoming and a past event included: a listing filtered by date or by drafts is empty on some days, and the rules for its entries match nothing on those days, and a rule for an empty listing matches nothing on the days it has entries. Doctor lists rules that name a listing's markup apart from the dead ones for that reason.
-- Fold a value that appears more than twice (a colour, a gap, a width) into a `--moss-*` override or a custom property of your own in `:root {}`.
+- Fold a value that appears more than twice (a colour, a gap, a width) into a `--moss-*` override or a custom property of your own in `:root {}`. Never retype the value of a moss token: name the token.
 - Merge rules that differ in one property into one selector list; prefer one rule per component over the same selector reopened in several places.
 - Group the file by what it styles: tokens first, then page-wide type and layout, then one block per component, then page-specific blocks, with each block's responsive and dark-mode overrides right after it.
 - Head each group with a one-line comment, and comment a rule only for the reason the CSS cannot show (why this offset, which default it displaces). No commented-out code, no history.
 
-A `---` is drawn as moss's three dots until the theme styles `hr`. Any rule whose selector ends at an `hr` counts, one that only sets its margin included, and from then on the theme draws the divider itself, so that rule must also give it a line or a mark.
-
 A stylesheet that is longer than the design needs is a defect even when it renders correctly: build before and after and compare the pages.
+
+## Style a building block once
+
+moss draws a card, a list and a divider the same way wherever they appear: a folder's listing, a folder embedded in a page, a grid. Each card says its shape (`data-shape="grid"`, `"list"` or `"minimal"`), and each part has one class (`.moss-card-title`, `.moss-card-body`, `.moss-card-meta`, `.moss-card-cover`). Write the theme's rules on those, so that one rule reaches every page that shows the block.
+
+- Select a block by its own class and attributes, never by what it sits in. `.moss-card[data-shape=list] .moss-card-title` reaches every list card; `.moss-cards[data-layout=list] .moss-card-title` misses the same card in an embed or a grid. `moss doctor --surface` names a card rule that reaches only some of its cards. The same holds for room made for a part: put it on the card that has the part, `.moss-card:has(.moss-card-meta) { grid-template-columns: … }`, so a row without a date gets no empty column, and draw nothing in place of a missing part: no placeholder image, icon or tile.
+- When the theme styles an element, it draws all of it. moss's own decoration of that element steps aside: a `---` is drawn as moss's three dots until the theme styles `hr`, and a card keeps moss's fill, cover band, ink and hover lift until the theme styles `.moss-card`. Any rule whose selector ends at the element counts, one that only sets a margin or styles a variant (`.moss-card[data-when=past]`) included, so that rule must also give the element what it should still show: a line or a mark for the divider, a hover and focus state for the card.
+- Before handing the theme over, build a page that shows the same block through each route the site uses (a listing, a folder embed, a grid, a link card) and compare them side by side.
+- A `:hover` rule that changes how a link or a card reads also names `:focus-visible` in its selector list, so that a keyboard reader sees the same change. Check each hit of `grep -n ':hover' .moss/theme/*.css`.
+- A rule that stands in for something moss lacks says in its comment which moss version ends it, and is deleted when `min_moss_version` reaches that version. Check each hit of `grep -n -i 'shim\|stand-in' .moss/theme/*.css` against `min_moss_version`.
 
 ## The `.moss/theme/` packaging API
 

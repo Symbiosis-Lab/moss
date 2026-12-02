@@ -144,7 +144,7 @@ pub fn render_item_with_typesetting(
     let event = card_links(props, lang);
     let (open, close, title_html, actions_html) = match &event {
         Some(links) => (
-            format!(r#"<div class="moss-card"{}{}>"#, props.root_attrs(), cover_color_attrs),
+            format!(r#"<div class="moss-card" data-shape="grid"{}{}>"#, props.root_attrs(), cover_color_attrs),
             "</div>".to_string(),
             format!(r#"<span class="moss-card-title"{}>{}{}</span>"#, super::lang_attr(props.lang.as_ref()), links.title, super::lang_mark(props.lang.as_ref())),
             links.actions.as_str(),
@@ -161,7 +161,7 @@ pub fn render_item_with_typesetting(
             let (open, close) = super::link_or_box(
                 props.url.as_deref(),
                 "div",
-                &format!(r#" class="moss-card"{}{}{}{}"#, props.rel_attr, label_attr, props.root_attrs(), cover_color_attrs),
+                &format!(r#" class="moss-card" data-shape="grid"{}{}{}{}"#, props.rel_attr, label_attr, props.root_attrs(), cover_color_attrs),
             );
             (
                 open,
@@ -181,7 +181,7 @@ pub fn render_item_with_typesetting(
     };
 
     format!(
-        r#"{}{}<div class="moss-card-content">{}{}{}{}{}{}</div>{}"#,
+        r#"{}{}<div class="moss-card-body moss-card-content">{}{}{}{}{}{}</div>{}"#,
         open,
         cover_html,
         kicker_html,
@@ -315,7 +315,7 @@ pub fn render_external_card(
         html_escape(domain)
     );
     format!(
-        r#"<a href="{}" class="moss-card" data-external target="_blank" rel="noopener">{}<div class="moss-card-content">{}<span class="moss-card-meta"></span><span class="moss-card-title">{}</span></div></a>"#,
+        r#"<a href="{}" class="moss-card" data-shape="grid" data-external target="_blank" rel="noopener">{}<div class="moss-card-body moss-card-content">{}<span class="moss-card-meta"></span><span class="moss-card-title">{}</span></div></a>"#,
         html_escape(href),
         cover_html,
         kicker_html,

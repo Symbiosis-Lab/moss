@@ -47,7 +47,7 @@ fn domain_and_path_drops_query_and_fragment() {
 fn no_authored_content_keeps_the_missing_cover_slot_and_a_domain_path_title() {
     let resolved = resolved("https://example.com/story");
     let html = render_external_link_card(&resolved, &[]);
-    assert!(html.contains(r#"class="moss-card" data-external target="_blank" rel="noopener""#));
+    assert!(html.contains(r#"class="moss-card" data-shape="grid" data-external target="_blank" rel="noopener""#));
     assert!(html.contains(MISSING_COVER));
     assert!(html.contains(r#"<span class="moss-card-title">example.com/story</span>"#));
     assert!(html.contains(r#"<span class="moss-card-kicker">example.com</span>"#));

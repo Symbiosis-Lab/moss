@@ -28,7 +28,7 @@ fn all_on() -> SiteAssets {
         field_places: true,
         diagrams: true,
         code: true,
-        theme_hr: false,
+        theme_takes: Default::default(),
         stream: true,
         country_map: true,
     }

@@ -23,7 +23,7 @@ pub(super) fn found(folder: &Path) -> Result<Vec<Found>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("could not read {THEME_CSS}: {e}")),
     };
-    let stripped = crate::build::theme_lint::strip_comments(&css);
+    let stripped = moss_core::css::strip_comments(&css);
     Ok(crate::build::theme_lint::retired_uses(&stripped)
         .into_iter()
         .map(|(row, occurrences)| Found { row, files: vec![THEME_CSS.to_string()], occurrences })

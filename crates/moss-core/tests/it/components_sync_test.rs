@@ -96,7 +96,13 @@ fn emitter_classes_match_components_table() {
         }
     }
 
-    let declared: HashSet<String> = COMPONENTS.iter().map(|e| e.class.to_string()).collect();
+    // An aliased retired class is still written beside its new name, on purpose.
+    let declared: HashSet<String> = COMPONENTS
+        .iter()
+        .map(|e| e.class)
+        .chain(RETIRED.iter().filter(|r| r.kind == RetiredKind::Class && r.aliased).map(|r| r.name))
+        .map(str::to_string)
+        .collect();
 
     let missing_from_table: Vec<&String> = emitted.difference(&declared).collect();
     if !missing_from_table.is_empty() {

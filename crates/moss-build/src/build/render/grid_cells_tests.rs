@@ -714,7 +714,7 @@ fn an_external_image_link_cell_becomes_a_moss_card_keeping_its_image() {
     let page = Page::new("index.html", &docs);
     let md = ":::grid 1\n[![Alt text](a.jpg)](https://example.org/)\n:::\n";
     let html = both_passes(md, &page, None);
-    assert!(html.contains(r#"class="moss-card" data-external"#), "got: {html}");
+    assert!(html.contains(r#"class="moss-card" data-shape="grid" data-external"#), "got: {html}");
     assert!(
         html.contains(r#"<div class="moss-card-cover">"#),
         "authored image becomes the cover, not the no-cover placeholder: {html}"
@@ -778,7 +778,7 @@ fn an_external_link_cell_becomes_a_moss_card() {
         &page,
         None,
     );
-    assert!(html.contains(r#"class="moss-card" data-external"#), "got: {html}");
+    assert!(html.contains(r#"class="moss-card" data-shape="grid" data-external"#), "got: {html}");
     assert!(html.contains("mdn.dev"), "domain kicker: {html}");
     assert!(
         html.contains(r#"<span class="moss-card-title">MDN</span>"#),
@@ -878,9 +878,9 @@ fn external_and_internal_cards_share_the_same_shell() {
     // difference. Cover, content, meta and title are unconditional on both
     // sides and are the real "same shell" claim.
     for class in [
-        r#"class="moss-card""#,
+        r#"class="moss-card" data-shape="grid""#,
         r#"class="moss-card-cover"#,
-        r#"class="moss-card-content""#,
+        r#"class="moss-card-body moss-card-content""#,
         r#"class="moss-card-meta""#,
         r#"class="moss-card-title""#,
     ] {
@@ -897,7 +897,7 @@ fn a_bare_url_with_no_cached_metadata_falls_back_to_the_url_itself() {
     let docs: Vec<ParsedDocument> = vec![];
     let page = Page::new("index.html", &docs);
     let html = both_passes(":::grid 1\n<https://lantern.example/>\n:::\n", &page, None);
-    assert!(html.contains(r#"class="moss-card" data-external"#), "got: {html}");
+    assert!(html.contains(r#"class="moss-card" data-shape="grid" data-external"#), "got: {html}");
     assert!(html.contains("lantern.example"), "domain kicker: {html}");
     assert!(
         html.contains(r#"<span class="moss-card-title">lantern.example</span>"#),
@@ -1280,7 +1280,7 @@ fn a_picked_summary_card_names_the_file_of_its_page() {
     }];
     let page = Page::new("index.html", &docs);
     let html = page.summary(":::grid {.summary}\n[Ink Study](works/ink-study/)\n:::\n");
-    assert!(html.contains(r#"class="moss-card" data-source-file="works/ink-study.md""#), "got: {html}");
+    assert!(html.contains(r#"class="moss-card" data-shape="list" data-source-file="works/ink-study.md""#), "got: {html}");
 }
 
 /// `.summary` REPLACES the grid's container. Summary styling rides entirely on

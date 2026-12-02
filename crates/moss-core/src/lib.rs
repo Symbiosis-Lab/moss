@@ -94,6 +94,7 @@ pub(crate) mod path_ext;
 pub mod asset_snapshot;
 pub mod content_graph;
 pub mod contract;
+pub mod css;
 pub mod csv_table;
 pub mod date;
 pub mod dep_graph;

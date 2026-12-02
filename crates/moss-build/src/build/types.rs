@@ -1207,9 +1207,9 @@ pub struct SiteAssets {
     pub diagrams: bool,
     /// Some page has a code block or a line of code on its own. Gates `code-copy.js` and the `code` stylesheet partial.
     pub code: bool,
-    /// The theme stylesheet styles `hr`, so it draws its own divider and the
-    /// `divider` partial (moss's three dots) does not ship.
-    pub theme_hr: bool,
+    /// The moss decorations the theme stylesheet takes over (the divider's
+    /// dots, the card's band), whose partials then do not ship.
+    pub theme_takes: moss_core::css::ThemeTakes,
     /// Some page draws a `style:stream` listing, a thread or a reply line. Gates the `stream` stylesheet partial.
     pub stream: bool,
     /// The site ships the search overlay: `[site].search`, resolved once by the config phase

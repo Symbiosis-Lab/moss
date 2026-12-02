@@ -59,7 +59,7 @@ const card = (i) => {
   const cover = i < 3
     ? `<div class="moss-card-cover"><img src="${PORTRAIT_IMG}" width="2339" height="3994" alt=""></div>`
     : '';
-  return `<a href="#${i}" class="moss-card"><div class="moss-card-row"><div class="moss-card-body">`
+  return `<a href="#${i}" class="moss-card" data-shape="list"><div class="moss-card-row"><div class="moss-card-body">`
     + `${kicker}${meta}<h3 class="moss-card-title">畫 ${i}</h3>`
     + `<p class="moss-card-description">紙本墨筆。立軸。範例美術館藏。</p>`
     + `</div>${cover}</div></a>`;
@@ -153,8 +153,8 @@ const shelfCard = (name, count, covered) => {
   const cover = covered
     ? `<div class="moss-card-cover"><img src="${PORTRAIT_IMG}" width="2339" height="3994" alt=""></div>`
     : '<div class="moss-card-cover moss-card-no-cover"></div>';
-  return `<a href="#${name}" class="moss-card"${covered ? ' data-cover-color style="--item-cover-color: hsla(38,26%,42%,1)"' : ''}>`
-    + `${cover}<div class="moss-card-content"><span class="moss-card-meta">${count}</span>`
+  return `<a href="#${name}" class="moss-card" data-shape="grid"${covered ? ' data-cover-color style="--item-cover-color: hsla(38,26%,42%,1)"' : ''}>`
+    + `${cover}<div class="moss-card-body moss-card-content"><span class="moss-card-meta">${count}</span>`
     + `<span class="moss-card-title">${name}</span></div></a>`;
 };
 const SHELF = [['書', '四篇', true], ['畫', '三十八篇', true], ['文', '四篇', false]];
@@ -188,7 +188,7 @@ ${colophon}
 // the sections. Two years, the first with one work, the second with two, and
 // one work whose date names only its year (so it carries no month prefix).
 const chronRow = (month, title) =>
-  `<p class="moss-card"><a href="#${title}" class="moss-prefix-link">`
+  `<p class="moss-card" data-shape="minimal"><a href="#${title}" class="moss-prefix-link">`
   + (month ? `<span class="moss-prefix-link-prefix date">${month}</span>` : '')
   + `<span class="moss-prefix-link-title title">${title}</span></a></p>`;
 
@@ -768,7 +768,7 @@ test.describe('vertical-rl grid cards', () => {
     test(`${label}: cover and band are two boxes sharing a hard edge, as horizontally`, async ({ page }) => {
       const card = await rect(page, `${root} .moss-card`);
       const cover = await rect(page, `${root} .moss-card-cover`);
-      const content = await rect(page, `${root} .moss-card-content`);
+      const content = await rect(page, `${root} .moss-card-body`);
 
       // Both boxes run the card's full cross extent (its height) — no
       // letterbox — and split its measure (its width) between them, the way
@@ -794,7 +794,7 @@ test.describe('vertical-rl grid cards', () => {
       expect(Math.abs(cover.right - card.right)).toBeLessThanOrEqual(1);
       expect(Math.abs(content.left - card.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(cover.left - content.right)).toBeLessThanOrEqual(1);
-      expect(await page.$eval(`${root} .moss-card-content`,
+      expect(await page.$eval(`${root} .moss-card-body`,
         (el) => getComputedStyle(el).backgroundImage)).toBe('none');
 
       // Much wider than the overlay shape's 134px at this viewport: the
@@ -857,7 +857,7 @@ test.describe('vertical-rl grid cards', () => {
 
       const card = await rect(page, '.moss-grid .moss-card');
       const cover = await rect(page, '.moss-grid .moss-card-cover');
-      const content = await rect(page, '.moss-grid .moss-card-content');
+      const content = await rect(page, '.moss-grid .moss-card-body');
       const meta = await rect(page, '.moss-grid .moss-card-meta');
       const title = await rect(page, '.moss-grid .moss-card-title');
 
@@ -880,7 +880,7 @@ test.describe('vertical-rl grid cards', () => {
       // Neither the card nor its band ever opts back to horizontal-tb: the
       // whole card stays in the page's own writing mode.
       expect(await page.$eval('.moss-grid .moss-card', (el) => getComputedStyle(el).writingMode)).toBe('vertical-rl');
-      expect(await page.$eval('.moss-grid .moss-card-content',
+      expect(await page.$eval('.moss-grid .moss-card-body',
         (el) => getComputedStyle(el).writingMode)).toBe('vertical-rl');
       // Meta nearer the band's block-start (its physical right), title after
       // it (left) — true source order (grid_card.rs emits meta before
@@ -891,7 +891,7 @@ test.describe('vertical-rl grid cards', () => {
 
   test('a longer title grows the band past its floor instead of clipping', async ({ page }) => {
     // Three cards sharing a `:::grid 3` row stretch-equalize their bands
-    // (`.moss-card-content`'s `flex: 1 1 auto` under CSS Grid's default
+    // (`.moss-card-body`'s `flex: 1 1 auto` under CSS Grid's default
     // `align-items: stretch`, site.css) to the row's widest need — a real
     // layout behaviour (documented in site.css), not a bug, but it means a
     // short card's own band cannot be compared against its long neighbour
@@ -902,13 +902,13 @@ test.describe('vertical-rl grid cards', () => {
     // to grow.
     await page.setContent(shelfPage({ vertical: true, longTitle: false }));
     await page.locator('.moss-grid .moss-card-cover img').first().evaluate((img) => img.decode());
-    const shortRowContent = await rect(page, '.moss-grid .moss-card:first-of-type .moss-card-content');
+    const shortRowContent = await rect(page, '.moss-grid .moss-card:first-of-type .moss-card-body');
 
     await page.setContent(shelfPage({ vertical: true, longTitle: true }));
     await page.locator('.moss-grid .moss-card-cover img').first().evaluate((img) => img.decode());
-    const longRowContent = await rect(page, '.moss-grid .moss-card:first-of-type .moss-card-content');
+    const longRowContent = await rect(page, '.moss-grid .moss-card:first-of-type .moss-card-body');
     const longTitle = await rect(page, '.moss-grid .moss-card:nth-of-type(2) .moss-card-title');
-    const longContent = await rect(page, '.moss-grid .moss-card:nth-of-type(2) .moss-card-content');
+    const longContent = await rect(page, '.moss-grid .moss-card:nth-of-type(2) .moss-card-body');
 
     // `min-block-size` (site.css) is logical; under vertical-rl it floors the
     // band's physical WIDTH, not its height — the floor holds when every
@@ -944,7 +944,7 @@ test.describe('vertical-rl grid cards', () => {
   test('the count sits beside the title, on the right, sharing its head line — as horizontally, turned', async ({ page }) => {
     const title = await rect(page, '.moss-grid .moss-card-title');
     const meta = await rect(page, '.moss-grid .moss-card-meta');
-    const content = await rect(page, '.moss-grid .moss-card-content');
+    const content = await rect(page, '.moss-grid .moss-card-body');
     // Horizontally meta sits above the title, sharing its left edge — one
     // physical line of overline-then-headline reading down the page. Turned,
     // "above" becomes "toward the block-start" (the card's right, closer to
@@ -999,7 +999,7 @@ for (const width of [1440, 390]) {
     }
     const card = await rect(page, '.moss-grid .moss-card');
     const cover = await rect(page, '.moss-grid .moss-card-cover');
-    const content = await rect(page, '.moss-grid .moss-card-content');
+    const content = await rect(page, '.moss-grid .moss-card-body');
     expect(cover.width / cover.height).toBeCloseTo(expectedRatio, 1);
     // And the band is still IN FLOW below the poster, not over it: the overlay
     // belongs to the turned card only.

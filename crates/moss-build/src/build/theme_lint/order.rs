@@ -16,7 +16,7 @@
 
 use std::sync::LazyLock;
 
-use super::{split_top_level, syntax_chars, StyleRule};
+use moss_core::css::{compounds, split_top_level, style_rules, syntax_chars, Compound, StyleRule};
 
 /// The seam properties, one per line of `seam-properties.txt`, which the
 /// reorder render gate reads too.
@@ -49,46 +49,6 @@ const POSITION: &[&str] = &[
 
 /// Functional pseudo-classes whose argument is a selector about the element itself.
 const SELF_FUNCTIONS: &[&str] = &["is", "where", "not", "matches", "any", "-webkit-any"];
-
-/// One compound of a complex selector and the combinator before it: `' '`,
-/// `'>'`, `'+'` or `'~'`, and `None` for a leading compound.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Compound<'s> {
-    pub combinator: Option<char>,
-    pub text: &'s str,
-}
-
-/// `selector` split into its compounds, outside parentheses, brackets and quotes.
-// Every slice is taken at a char index from `char_indices`.
-#[allow(clippy::string_slice)]
-pub(crate) fn compounds(selector: &str) -> Vec<Compound<'_>> {
-    let indices: Vec<(usize, char)> = selector.char_indices().collect();
-    let chars: Vec<char> = indices.iter().map(|(_, c)| *c).collect();
-    let mut out = Vec::new();
-    let (mut start, mut combinator) = (None::<usize>, None::<char>);
-    fn close<'s>(selector: &'s str, out: &mut Vec<Compound<'s>>, start: &mut Option<usize>, combinator: &mut Option<char>, end: usize) {
-        if let Some(from) = start.take() {
-            out.push(Compound { combinator: combinator.take(), text: selector[from..end].trim() });
-        }
-    }
-    syntax_chars(&chars, |i, c, depth| {
-        let at = indices[i].0;
-        if depth == 0 && (c.is_whitespace() || matches!(c, '>' | '+' | '~')) {
-            let had = start.is_some() || !out.is_empty();
-            close(selector, &mut out, &mut start, &mut combinator, at);
-            if matches!(c, '>' | '+' | '~') {
-                combinator = Some(c);
-            } else if had && combinator.is_none() {
-                combinator = Some(' ');
-            }
-        } else if start.is_none() {
-            start = Some(at);
-        }
-        None
-    });
-    close(selector, &mut out, &mut start, &mut combinator, selector.len());
-    out
-}
 
 /// The element a compound names, lowercased, or `""` for none (`.x`, `*`).
 pub(crate) fn element_of(compound: &str) -> String {
@@ -132,7 +92,7 @@ impl Hit {
 /// A warning for each selector the selector alone shows reads a body block's
 /// position, the certain subset of what `moss doctor --surface` reports.
 pub(crate) fn lint(stripped: &str, warnings: &mut Vec<String>) {
-    for hit in super::style_rules(stripped).iter().flat_map(hits).filter(|h| h.certain) {
+    for hit in style_rules(stripped).iter().flat_map(hits).filter(|h| h.certain) {
         warnings.push(format!(
             "theme selector `{}` styles a block by its place among the page's blocks, so moving content changes its look; key it on what the block is, or put the blocks in a :::grid",
             hit.selector

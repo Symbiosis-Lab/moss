@@ -209,7 +209,7 @@ test.describe("equal rows", () => {
         display: getComputedStyle(card).display,
         cover: top(card.querySelector(".moss-card-cover")),
         picture: top(prose.querySelector("figure")),
-        content: top(card.querySelector(".moss-card-content")),
+        content: top(card.querySelector(".moss-card-body")),
         title: top(prose.querySelector("h3")) - parseFloat(getComputedStyle(prose.querySelector("h3")!).marginTop),
         heights: [...grid.children].map((c) => Math.round(c.getBoundingClientRect().height)),
       };

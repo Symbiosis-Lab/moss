@@ -1863,11 +1863,14 @@ pub fn render_standalone_document(markdown: &str) -> (String, String) {
             ..Default::default()
         },
     );
-    (html, standalone_document_css())
+    (html, moss_core::css::page_css(&bindings_page_css(), ""))
 }
 
-fn standalone_document_css() -> String {
+/// The preview's core stylesheet, without the decorations
+/// `moss_core::css::page_css` adds for the theme it is shown with.
+pub(crate) fn bindings_page_css() -> String {
     let assets = crate::build::types::SiteAssets {
+        theme_takes: moss_core::css::ThemeTakes::ALL,
         callouts: true,
         has_footnotes: true,
         search: true,

@@ -51,7 +51,7 @@ use crate::build::types::SiteAssets;
 
 /// One optional stylesheet partial and the fact that turns it on.
 pub struct CssPartial {
-    /// Basename in `assets/css/site/`, without `.css`.
+    /// Basename in `assets/css/site/`, or of a decoration in moss-core's `css/`, without `.css`.
     pub name: &'static str,
     /// The file's bytes, `include_str!`-ed at compile time.
     pub source: &'static str,
@@ -142,9 +142,14 @@ pub const CSS_PARTIALS: &[CssPartial] = &[
         gate: |a| a.code,
     },
     CssPartial {
-        name: "divider",
-        source: include_str!("../../assets/css/site/divider.css"),
-        gate: |a| !a.theme_hr,
+        name: moss_core::css::DIVIDER.name,
+        source: moss_core::css::DIVIDER.source,
+        gate: |a| a.theme_takes.keeps(&moss_core::css::DIVIDER),
+    },
+    CssPartial {
+        name: moss_core::css::CARD_DECORATION.name,
+        source: moss_core::css::CARD_DECORATION.source,
+        gate: |a| a.theme_takes.keeps(&moss_core::css::CARD_DECORATION),
     },
     CssPartial {
         name: "map-layers",

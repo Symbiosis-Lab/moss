@@ -9,7 +9,7 @@
 //! Terminology follows Hugo conventions:
 //! Reference: https://gohugo.io/quick-reference/glossary/
 
-use crate::build::theme_lint::{comment_end, string_end};
+use moss_core::css::{comment_end, string_end};
 use crate::build::types::ParsedDocument;
 use moss_core::PageKind;
 

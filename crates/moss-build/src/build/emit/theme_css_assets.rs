@@ -20,7 +20,7 @@ use crate::build::assets::paths::compute_binary_hash;
 use crate::build::context::BuildContext;
 use crate::build::manifest::{HashBucket, PendingManifest};
 use crate::build::served_path::ServedPath;
-use crate::build::theme_lint::{comment_end, string_end};
+use moss_core::css::{comment_end, string_end};
 use std::collections::BTreeMap;
 use std::path::Path;
 
