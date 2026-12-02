@@ -10,9 +10,11 @@ import type { EditorView } from '@codemirror/view';
 import { getLocale } from "../i18n/index";
 import type { AppLocale } from "../i18n/index";
 import { beginPending } from './cm/pending-insert';
-import type { MediaPickKind } from './media-pick-kind';
 import type { ExtKind } from '@symbiosis-lab/moss-syntax';
 import { SHORTCODES } from '@symbiosis-lab/moss-syntax';
+
+/** Chips that open the file picker instead of inserting a bare template. */
+export type MediaPickKind = 'media' | 'gallery' | 'hero';
 
 // ---------------------------------------------------------------------------
 // Slash-menu / fence-autocomplete localised strings

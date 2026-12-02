@@ -7,7 +7,7 @@ import type { EditorView } from '@codemirror/view';
 import { renderShortcodeAttrValue } from '@symbiosis-lab/moss-syntax';
 import { embedFor, type RefFor } from '../cm-drop';
 import { baseName } from '../path-domain';
-import type { MediaPickKind } from '../media-pick-kind';
+import type { MediaPickKind } from '../cm-shortcode-catalog';
 
 export type { MediaPickKind };
 

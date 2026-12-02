@@ -79,7 +79,7 @@
         "crates/moss-build/src/build/place_map": 16,
         "packages/moss-ui/src/ui/shared/ui": 19,
         "packages/moss-ui/src/ui": 20,
-        "packages/moss-ui/src/ui/editor": 98,
+        "packages/moss-ui/src/ui/editor": 97,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
         "crates/moss-build/src/vault/import": 24,
