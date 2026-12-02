@@ -16,6 +16,7 @@
 pub mod abilities;
 pub mod blocks;
 pub mod derivation;
+pub mod entry_id;
 pub mod identity;
 pub mod listing_style;
 pub mod provider;
@@ -842,6 +843,13 @@ impl PluginManifest {
                 add_label: None,
                 scale: None,
                 unit: None,
+                format: None,
+                suggest: Vec::new(),
+                summary: Vec::new(),
+                key_from: None,
+                order_in: None,
+                names_in: None,
+                fold: false,
                 from: None,
                 at_sign_in: false,
             });

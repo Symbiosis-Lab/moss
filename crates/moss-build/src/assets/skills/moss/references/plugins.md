@@ -109,23 +109,31 @@ A plugin whose settings belong to the site, and should travel with it and be rea
 ```json
 "site_settings": {
   "settings": [
-    { "key": "currency", "type": "string", "label": "Currency" },
+    { "key": "currency", "type": "string", "label": "Currency", "format": "currency" },
     { "key": "items", "type": "map", "label": "Products", "add_label": "Add product",
+      "key_from": "name", "summary": ["sold_as", "price"], "order_in": "order",
       "items": { "type": "object", "fields": [
         { "key": "name", "type": "string", "label": "Name" },
         { "key": "sold_as", "type": "string", "label": "Sold", "default": "unit",
           "options": [{ "value": "unit", "label": "Each" }, { "value": "weight", "label": "By weight" }] },
-        { "key": "price", "type": "number", "label": "Price", "scale": 100, "when": { "sold_as": "unit" } },
-        { "key": "per_kilo", "type": "number", "label": "Price", "unit": "per kg", "scale": 100, "when": { "sold_as": "weight" } }
+        { "key": "price", "type": "number", "label": "Price", "scale": 100, "format": "money", "when": { "sold_as": "unit" } },
+        { "key": "per_kilo", "type": "number", "label": "Price", "unit": "per kg", "scale": 100, "format": "money", "when": { "sold_as": "weight" } }
       ] } },
     { "key": "open", "type": "object", "label": "Opening hours", "fields": [
-      { "key": "mon", "type": "array", "label": "Monday", "items": { "type": "string" } } ] }
+      { "key": "mon", "type": "array", "label": "Monday", "items": { "type": "string", "format": "time-range" } } ] }
   ],
   "actions": [{ "id": "connect", "label": "Connect payments", "service": "commerce", "method": "POST", "path": "/sites/{site}/stripe/onboarding" }]
 }
 ```
 
-- The field vocabulary is `setup.settings`' plus `object` (named `fields`, a table; `optional: true` draws a switch that adds or removes it), `map` (entries under ids the person names, fixed once made, checked by `key_pattern`; its `placeholder` shows an example id in the box where a new one is typed; `items` is an `object` or a scalar) and `array` (scalar values, written comma-separated). A `number` takes `scale` (a power of ten: `100` shows `12000` as `120.00`) and `unit` (the word after the input).
+- The field vocabulary is `setup.settings`' plus `object` (named `fields`, a table; `optional: true` draws a switch that adds or removes it), `map` (entries under ids, fixed once made, checked by `key_pattern`; `items` is an `object` or a scalar) and `array` (scalar values, written comma-separated). A `number` takes `scale` (a power of ten: `100` shows `12000` as `120.00`) and `unit` (the word after the input).
+- A screen drawn from a manifest is a screen. Open the tab on a filled-in site and look: nobody should have to type an id, a code or a format, and what is set once should not stand open every day. The keys that do this:
+  - `format` on a `string`: `timezone` and `currency` are chosen from a list that can be searched; `options` beside `currency` limits the codes. `time-range` on an `array`'s `items` draws two times and Add hours, and stores `09:00-17:00`. On a `number`, `money` takes the symbol and decimals of the `currency` field in the same table or the one around it, so `12000` is $120.00 and ¥12,000. A format moss does not know is a plain input.
+  - `suggest` on a `number` offers choices, each a number or `{ "value", "label" }`, and Other, which takes any number. It is never the default: with nothing stored and no `default`, the field says Choose….
+  - A `map` whose entries are named things declares `key_from`, the member the person types (`name`); moss makes the id from it, and the id stays when the name changes. `summary` lists the members a closed entry prints, `order_in` the key beside the map that holds the ids in order, and `names_in` the map of strings beside it that holds each entry's name, drawn as one row. Without `key_from` the person types the id, and the map's `placeholder` shows an example of one; a plugin in moss's registry must declare it for named objects.
+  - `fold: true` closes a field to its label and a count, at the end of the form: for words, templates and what is rarely opened.
+  - A value the list does not offer stays as it is stored and is shown.
+- An older moss leaves these keys out and draws the plain input. `unit` under `setup.settings` is refused before 0.15.32, so a plugin using it there says `"min_moss_version": "0.15.32"`. An older moss divides every `scale: 100` amount by 100, yen included.
 - `when` looks back within the same table. A select with no stored value is read from the fields it reveals; changing it removes the keys of the fields it hides and writes the defaults of the ones it shows, in one save.
 - `secret` and `hidden` are refused: the table syncs with the folder, and a key the tab does not draw is simply left out of the manifest and kept as written.
 - An action calls a route on one of moss's own services, signed by the folder, and opens the `https` address in the answer. moss makes the call only for plugins it ships or its registry lists.

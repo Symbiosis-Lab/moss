@@ -1,4 +1,4 @@
-use super::{plugin_settings, save_plugin_settings, write_plugin_settings};
+use super::{add_plugin_entry, plugin_settings, save_plugin_settings, write_plugin_settings};
 
 fn save_plugin_setting(dir: &str, plugin: &str, path: &[String], value: Option<serde_json::Value>) -> Result<(), String> {
     write_plugin_settings(dir, plugin, &[(path.to_vec(), value)])
@@ -133,4 +133,96 @@ fn a_save_writes_nothing_the_manifest_does_not_draw() {
     let private = json!({"mon": ["09:00-12:00"], "calendar": "https://cal.example/private.ics"});
     assert!(save_plugin_settings(&dir, "catalog", &site, &[(path(&["open"]), Some(private))]).is_err());
     assert_eq!(text(&dir), before, "a refused change writes nothing");
+}
+
+const TRIPS: &str = r#"schema_version = 6
+
+[services.trips]
+order = ["walk", "intro"]
+
+[services.trips.services.intro]
+name = "Intro call"
+
+[services.trips.services.walk]
+name = "Guided walk"
+fields = { guests = "optional" }
+labels = { guests = "How many guests" }
+"#;
+
+fn trips() -> (tempfile::TempDir, String, crate::plugins::contributions::site_settings::SiteSettingsContribution) {
+    let (tmp, dir) = folder();
+    fs::write(tmp.path().join(".moss/config.toml"), TRIPS).unwrap();
+    let manifest = crate::plugins::types::PluginManifest::parse(&json!({"name":"trips","version":"1.0.0","contributes":{"site_settings":{"settings":[
+        {"key":"services","type":"map","key_pattern":"^[a-z0-9-]{1,40}$","key_from":"name","order_in":"order","summary":["name"],
+         "items":{"type":"object","fields":[
+            {"key":"name","type":"string"},
+            {"key":"fields","type":"map","names_in":"labels","key_pattern":"^[a-z][a-z0-9_]{0,39}$","items":{"type":"string"}},
+            {"key":"labels","type":"map","key_pattern":"^[a-z][a-z0-9_]{0,39}$","items":{"type":"string"}}]}}]}}}).to_string()).unwrap();
+    (tmp, dir, manifest.contributes.unwrap().site_settings.unwrap())
+}
+
+#[test]
+fn an_entry_is_added_by_name_with_its_siblings_in_one_save() {
+    let (_tmp, dir, site) = trips();
+    let id = add_plugin_entry(&dir, "trips", &site, &path(&["services"]), " Guided walk ", json!({})).unwrap();
+    assert_eq!(id, "guided-walk");
+    let fields = path(&["services", "guided-walk", "fields"]);
+    assert_eq!(add_plugin_entry(&dir, "trips", &site, &fields, "Where to meet", json!("required")).unwrap(), "where_to_meet");
+    let table = plugin_settings(&dir, "trips").unwrap();
+    assert_eq!(table["order"], json!(["walk", "intro", "guided-walk"]));
+    assert_eq!(
+        table["services"]["guided-walk"],
+        json!({"name": "Guided walk", "fields": {"where_to_meet": "required"}, "labels": {"where_to_meet": "Where to meet"}})
+    );
+    assert!(add_plugin_entry(&dir, "trips", &site, &path(&["services"]), "  ", json!({})).is_err());
+    assert!(add_plugin_entry(&dir, "trips", &site, &path(&["order"]), "x", json!({})).is_err());
+}
+
+#[test]
+fn an_order_the_file_does_not_hold_is_not_started_by_an_addition() {
+    let (tmp, dir, site) = trips();
+    fs::write(tmp.path().join(".moss/config.toml"), TRIPS.replace("order = [\"walk\", \"intro\"]\n", "")).unwrap();
+    add_plugin_entry(&dir, "trips", &site, &path(&["services"]), "Group tour", json!({})).unwrap();
+    assert!(plugin_settings(&dir, "trips").unwrap().get("order").is_none());
+}
+
+#[test]
+fn a_removed_entry_leaves_its_order_and_its_name() {
+    let (_tmp, dir, site) = trips();
+    save_plugin_settings(&dir, "trips", &site, &[(path(&["services", "walk", "fields", "guests"]), None)]).unwrap();
+    assert_eq!(plugin_settings(&dir, "trips").unwrap()["services"]["walk"]["labels"], json!({}));
+    save_plugin_settings(&dir, "trips", &site, &[(path(&["services", "walk"]), None)]).unwrap();
+    assert_eq!(plugin_settings(&dir, "trips").unwrap()["order"], json!(["intro"]));
+}
+
+#[test]
+fn the_order_a_save_sends_stands_less_the_entry_it_removes() {
+    let (_tmp, dir, site) = trips();
+    let sent = [(path(&["order"]), Some(json!(["intro", "walk", "tour"]))), (path(&["services", "walk"]), None)];
+    save_plugin_settings(&dir, "trips", &site, &sent).unwrap();
+    assert_eq!(plugin_settings(&dir, "trips").unwrap()["order"], json!(["intro", "tour"]));
+}
+
+#[test]
+fn an_id_may_hold_what_a_json_pointer_reads_as_its_own() {
+    let (tmp, dir, _) = trips();
+    fs::write(tmp.path().join(".moss/config.toml"), "[services.trips.rooms.\"a/b~c\"]\nname = \"Attic\"\n").unwrap();
+    let manifest = crate::plugins::types::PluginManifest::parse(&json!({"name":"trips","version":"1.0.0","contributes":{"site_settings":{"settings":[
+        {"key":"rooms","type":"map","key_pattern":"^[a-z/~-]{1,40}$","items":{"type":"object","fields":[
+            {"key":"name","type":"string"},
+            {"key":"fields","type":"map","key_from":"name","order_in":"order","key_pattern":"^[a-z0-9-]{1,40}$",
+             "items":{"type":"object","fields":[{"key":"name","type":"string"}]}}]}}]}}}).to_string()).unwrap();
+    let site = manifest.contributes.unwrap().site_settings.unwrap();
+    let fields = path(&["rooms", "a/b~c", "fields"]);
+    assert_eq!(add_plugin_entry(&dir, "trips", &site, &fields, "Bed", json!({})).unwrap(), "bed");
+    assert_eq!(add_plugin_entry(&dir, "trips", &site, &fields, "Bed", json!({})).unwrap(), "bed-2");
+}
+
+#[test]
+fn an_order_is_written_undeclared_and_any_other_undeclared_key_is_refused() {
+    let (_tmp, dir, site) = trips();
+    save_plugin_settings(&dir, "trips", &site, &[(path(&["order"]), Some(json!(["intro", "walk"])))]).unwrap();
+    for (bad, value) in [(path(&["orders"]), json!(["a"])), (path(&["order"]), json!("a")), (path(&["services", "walk", "order"]), json!(["a"]))] {
+        assert!(save_plugin_settings(&dir, "trips", &site, &[(bad.clone(), Some(value))]).is_err(), "{bad:?}");
+    }
 }

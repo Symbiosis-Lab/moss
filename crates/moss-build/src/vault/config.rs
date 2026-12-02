@@ -359,7 +359,84 @@ pub fn save_plugin_settings(
     for (path, value) in changes {
         site.check_change(path, value.as_ref())?;
     }
-    write_plugin_settings(project_path, plugin, changes)
+    let mut all = changes.to_vec();
+    let gone: Vec<_> = changes.iter().filter(|(_, value)| value.is_none()).filter_map(|(path, _)| Some((path, site.followed_map(path)?))).collect();
+    if !gone.is_empty() {
+        let table = plugin_settings(project_path, plugin)?;
+        for (path, map) in gone {
+            let (Some((id, map_path)), Some(beside)) = (path.split_last(), path.len().checked_sub(2)) else { continue };
+            let sibling = |key: &str| [&map_path[..beside], &[key.to_string()]].concat();
+            if let Some(names) = &map.names_in {
+                all.push(([sibling(names), vec![id.clone()]].concat(), None));
+            }
+            if let Some(order) = &map.order_in {
+                let at = sibling(order);
+                if let Some((_, sent)) = all.iter_mut().rfind(|(path, _)| *path == at) {
+                    if let Some(serde_json::Value::Array(ids)) = sent {
+                        ids.retain(|v| v.as_str() != Some(id));
+                    }
+                } else if let Some(serde_json::Value::Array(ids)) = value_at(&table, &at) {
+                    let kept = ids.iter().filter(|v| v.as_str() != Some(id)).cloned().collect();
+                    all.push((at, Some(serde_json::Value::Array(kept))));
+                }
+            }
+        }
+    }
+    write_plugin_settings(project_path, plugin, &all)
+}
+
+/// The value at `path`. A map's id may hold `/` or `~`, which a JSON pointer reads as its own.
+fn value_at<'a>(table: &'a serde_json::Value, path: &[String]) -> Option<&'a serde_json::Value> {
+    path.iter().try_fold(table, |value, key| value.get(key))
+}
+
+/// Add an entry to the map at `map_path` under an id made from `name`, and
+/// answer the id. The name is kept where the map declares it, and the id
+/// joins an order the file already holds, all in one save.
+pub fn add_plugin_entry(
+    project_path: &str,
+    plugin: &str,
+    site: &crate::plugins::contributions::site_settings::SiteSettingsContribution,
+    map_path: &[String],
+    name: &str,
+    entry: serde_json::Value,
+) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a new entry needs a name".into());
+    }
+    let map = site.map_at(map_path)?;
+    let (key, parent) = map_path.split_last().ok_or("a map has a key")?;
+    let at = |key: &str| [parent, &[key.to_string()]].concat();
+    let table = plugin_settings(project_path, plugin)?;
+    let stored = |path: &[String]| value_at(&table, path);
+    let names = map.names_in.as_ref().map(|names| at(names));
+    let held = |path: &[String], id: &str| stored(path).is_some_and(|entries| entries.get(id).is_some());
+
+    let pattern = map.key_pattern.as_deref().unwrap_or(crate::plugins::contributions::settings::DEFAULT_KEY_PATTERN);
+    let pattern = regex::Regex::new(pattern).map_err(|e| e.to_string())?;
+    let id = crate::plugins::contributions::entry_id::entry_id(name, key, &pattern, |id| {
+        held(map_path, id) || names.as_deref().is_some_and(|names| held(names, id))
+    })
+    .ok_or_else(|| format!("no id can be made from `{name}`"))?;
+
+    let mut entry = entry;
+    if let (Some(from), Some(members)) = (&map.key_from, entry.as_object_mut()) {
+        members.insert(from.clone(), name.into());
+    }
+    let mut changes: Vec<SettingChange> = vec![([map_path, &[id.clone()]].concat(), Some(entry))];
+    if let Some(names) = names {
+        changes.push(([names, vec![id.clone()]].concat(), Some(name.into())));
+    }
+    if let Some(order) = map.order_in.as_ref().map(|order| at(order)) {
+        if let Some(serde_json::Value::Array(ids)) = stored(&order) {
+            let mut ids = ids.clone();
+            ids.push(id.clone().into());
+            changes.push((order, Some(ids.into())));
+        }
+    }
+    save_plugin_settings(project_path, plugin, site, &changes)?;
+    Ok(id)
 }
 
 /// Write `changes` into the plugin's table in one read and one write, so a change made of several keys (a kind replacing

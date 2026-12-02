@@ -6370,103 +6370,14 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   border-bottom: none; /* three-row list — no dangling trailing rule */
 }
 
-/* Search & AI tab: the switches beside the files they publish. The side panel
-   takes the column's full height and scrolls inside itself, so the longest
-   robots.txt never makes the tab scroll. */
-.moss-search-ai {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 18.75rem);
-  gap: var(--moss-space-md);
-  height: 100%;
-}
-.moss-search-ai__intro,
-.moss-search-ai__note {
-  margin: 0 0 var(--moss-space-xs);
-  font-size: 0.8125rem;
-  color: var(--moss-color-text-secondary);
-  line-height: 1.4;
-}
-.moss-search-ai__note {
-  margin-top: calc(-1 * var(--moss-space-xs));
-  padding-left: var(--moss-space-xs);
-  border-left: 2px solid var(--moss-warning-amber);
-}
-.moss-search-ai__state {
-  margin-left: var(--moss-space-xs);
-  font-size: 0.8125rem;
-  color: var(--moss-color-muted);
-}
-.moss-search-ai__named {
-  display: flex;
-  align-items: baseline;
-  gap: var(--moss-space-sm);
-  padding-top: var(--moss-space-sm);
-  font-size: 0.875rem;
-}
-.moss-search-ai__who {
-  margin-top: var(--moss-space-xs);
-}
-.moss-search-ai__side {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--moss-space-sm);
-  border: 1px solid var(--moss-border-light);
-  border-radius: var(--moss-border-radius);
-  background: var(--moss-color-surface);
-}
-.moss-search-ai__tabs {
+.moss-search-ai__foot {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--moss-space-2xs);
-  margin-bottom: var(--moss-space-xs);
-}
-.moss-search-ai__tab {
-  border: none;
-  background: none;
-  border-radius: var(--moss-radius-capsule);
-  padding: 2px var(--moss-space-xs);
-  font: 0.75rem/1.5 var(--moss-font-mono, ui-monospace, monospace);
-  color: var(--moss-color-text-secondary);
-  cursor: pointer;
-}
-.moss-search-ai__tab[aria-selected="true"] {
-  background: var(--moss-color-accent-quiet);
-  color: var(--moss-color-text);
-}
-.moss-search-ai__tab:focus-visible {
-  outline: 2px solid var(--moss-color-accent);
-  outline-offset: -2px;
-}
-.moss-search-ai__code {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 0.71875rem/1.5 var(--moss-font-mono, ui-monospace, monospace);
-}
-.moss-search-ai__absent,
-.moss-search-ai__readers {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  color: var(--moss-color-text-secondary);
-}
-.moss-search-ai__readers dt {
-  margin-top: var(--moss-space-xs);
-  font-weight: 600;
-  color: var(--moss-color-text);
-}
-.moss-search-ai__readers dd {
-  margin: 0;
-}
-@media (max-width: 760px) {
-  .moss-search-ai {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-  }
+  gap: var(--moss-space-2xs) var(--moss-space-sm);
+  align-items: baseline;
+  padding-top: var(--moss-space-sm);
+  font-size: 0.875rem;
+  color: var(--moss-color-muted);
 }
 
 .moss-services-row__helper {
