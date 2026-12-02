@@ -20,7 +20,7 @@ import {
   SLASH_CATALOG, applyShortcodeTemplate, menuMeta, specLabel,
   type MenuGroup, type SlashCommandSpec,
 } from './cm-shortcode-catalog.js';
-import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingOf, pendingQuery } from './cm/pending-insert.js';
+import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingKept, pendingOf, pendingQuery } from './cm/pending-insert.js';
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
@@ -119,18 +119,14 @@ function filteredItems(state: EditorState, query: string): SlashCommandSpec[] {
  */
 export function applyInsert(view: EditorView, spec: SlashCommandSpec): Promise<void> | void {
   view.dispatch({ effects: setSlashMenu.of(CLOSED) });
-  const open = pendingOf(view.state)?.open ?? '';
-  commitPending(view, open.trim() === '' ? open : '');
-  const at = view.state.selection.main.head;
   const picker = menuMeta(spec)?.picker;
   const hooks = view.state.facet(mediaHooksFacet);
+  // A picker row writes nothing until the pick: the new line's newline goes in with the embed.
+  commitPending(view, picker && hooks ? '' : pendingKept(view.state));
+  const at = view.state.selection.main.head;
   if (picker && hooks) {
     view.focus();
-    const settled = view.state.doc.length;
-    return pickAndInsert(view, picker, hooks).catch((err) => console.error('media pick failed', err)).then(() => {
-      // A cancelled picker leaves the document as it was, the new line's newline included.
-      if (open && view.state.doc.length === settled) view.dispatch({ changes: { from: at - open.length, to: at, insert: '' } });
-    });
+    return pickAndInsert(view, picker, hooks).catch((err) => console.error('media pick failed', err));
   }
   if (spec.kind === 'block') {
     spec.apply(view, at, at);
@@ -307,7 +303,7 @@ export function toggleInsertMenu(view: EditorView): boolean {
   const line = view.state.doc.lineAt(view.state.selection.main.head);
   // On a text line the menu is for a new line below, whose newline stays out of the file until a row or words land on it.
   const [at, open] = line.text.trim() === '' ? [view.state.selection.main.head, ''] : [line.to, '\n'];
-  if (beginPending(view, at, at, open, '')) view.dispatch({ effects: setSlashMenu.of({ active: true, selectedIndex: 0 }) });
+  if (beginPending(view, at, at, open, '', 'plus-menu')) view.dispatch({ effects: setSlashMenu.of({ active: true, selectedIndex: 0 }) });
   return true;
 }
 

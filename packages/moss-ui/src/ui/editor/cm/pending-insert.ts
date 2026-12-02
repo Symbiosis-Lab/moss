@@ -12,11 +12,30 @@ import {
 } from '@codemirror/state';
 import { completionStatus } from '@codemirror/autocomplete';
 
+export type PendingKind = 'wikilink' | 'plus-menu';
+
+/**
+ * What differs between the ranges: the keys that end it, whether `]` at the
+ * end confirms, who owns Escape and Enter, and whether the open delimiter
+ * stays with the typed words on cancel or a row choice.
+ */
+const KINDS: Record<PendingKind, { leave: RegExp; confirms: boolean; ownsKeys: boolean; keepsOpen: boolean }> = {
+  wikilink: { leave: /[[\]\n]/, confirms: true, ownsKeys: true, keepsOpen: false },
+  'plus-menu': { leave: /[[\]\n]/, confirms: false, ownsKeys: false, keepsOpen: true },
+};
+
 export interface Pending {
   from: number;
   to: number;
   open: string;
   close: string;
+  kind: PendingKind;
+}
+
+/** What stays in the file when a row is chosen: the open delimiter of a menu range (a new line's newline), else nothing. */
+export function pendingKept(state: EditorState): string {
+  const p = pendingOf(state);
+  return p && KINDS[p.kind].keepsOpen ? p.open : '';
 }
 
 /** What the Create row asks for: a page or a folder named by the typed path. */
@@ -37,7 +56,7 @@ export const pendingField = StateField.define<Pending | null>({
     for (const e of tr.effects) if (e.is(setPending)) return e.value;
     if (!value || !tr.docChanged) return value;
     // Without a delimiter on a side, text typed at that edge belongs to the range; an outside change there stays outside it.
-    const typing = tr.isUserEvent('input');
+    const typing = tr.isUserEvent('input.type') || tr.isUserEvent('input.paste');
     const from = tr.changes.mapPos(value.from, value.open || !typing ? 1 : -1);
     const to = Math.max(from, tr.changes.mapPos(value.to, value.close || !typing ? -1 : 1));
     const intact = to - from >= value.open.length + value.close.length
@@ -97,7 +116,7 @@ export function committedChangesToDoc(state: EditorState, changes: ChangeSet): C
 }
 
 /** Replaces `[from, to)` with `open + close` and puts the caret between them. A pending insert already open is cancelled first. */
-export function beginPending(view: EditorView, from: number, to: number, open: string, close: string): boolean {
+export function beginPending(view: EditorView, from: number, to: number, open: string, close: string, kind: PendingKind = 'wikilink'): boolean {
   if (view.state.field(pendingField, false) === undefined) return false;
   const trs: Tr[] = [];
   let state = view.state;
@@ -109,7 +128,7 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
   trs.push(state.update({
     changes: { from, to, insert: open + close },
     selection: { anchor: from + open.length },
-    effects: setPending.of({ from, to: from + open.length + close.length, open, close }),
+    effects: setPending.of({ from, to: from + open.length + close.length, open, close, kind }),
     annotations: [OUTSIDE_HISTORY],
     userEvent: 'input.type',
   }));
@@ -120,9 +139,8 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
 /** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does). */
 function cancelTrs(state: EditorState): Tr[] {
   const p = pendingOf(state)!;
-  // A range opened by a bare newline keeps that newline with the words: they stay on the new line.
   const typed = pendingQuery(state);
-  const words = typed && p.open.trim() === '' ? p.open + typed : typed;
+  const words = typed && KINDS[p.kind].keepsOpen ? p.open + typed : typed;
   const removed = state.update({
     changes: { from: p.from, to: p.to },
     selection: { anchor: p.from },
@@ -193,16 +211,17 @@ const nameKeys = EditorView.inputHandler.of((view, from, to, text) => {
   if (!p || view.composing) return false;
   const [lo, hi] = interior(p);
   if (from < lo || to > hi) return false;
-  if (text === ']' && p.close && to === hi) {
+  if (text === ']' && KINDS[p.kind].confirms && to === hi) {
     return commitPending(view, p.open + pendingQuery(view.state) + p.close);
   }
-  if (/[[\]\n]/.test(text)) return cancelPending(view, text);
+  if (KINDS[p.kind].leave.test(text)) return cancelPending(view, text);
   return false;
 });
 
-// A range with no syntax (empty or a bare newline) is the insert menu's, which takes Escape and Enter itself.
+// The insert menu's range leaves Escape and Enter to the menu.
+const owns = (view: EditorView) => { const p = pendingOf(view.state); return !!p && KINDS[p.kind].ownsKeys; };
 const pendingKeys = Prec.highest(keymap.of([
-  { key: 'Escape', run: (view) => !!pendingOf(view.state)?.open.trim() && !view.composing && cancelPending(view) },
+  { key: 'Escape', run: (view) => owns(view) && !view.composing && cancelPending(view) },
   {
     key: 'Backspace',
     run: (view) => {
@@ -213,7 +232,7 @@ const pendingKeys = Prec.highest(keymap.of([
   {
     // A row commits through its own accept; with none highlighted Enter does nothing.
     key: 'Enter',
-    run: (view) => !!pendingOf(view.state)?.open.trim() && !view.composing && completionStatus(view.state) !== 'active',
+    run: (view) => owns(view) && !view.composing && completionStatus(view.state) !== 'active',
   },
 ]));
 

@@ -44,6 +44,12 @@ export async function mediaEmbeds(
   return Promise.all(paths.map((p) => embedFor(p, refFor)));
 }
 
+/** The caret, and the newline a block needs first when the caret ends a text line. */
+function caretAndLead(view: EditorView): { caret: number; lead: string } {
+  const caret = view.state.selection.main.head;
+  return { caret, lead: view.state.doc.lineAt(caret).text.trim() === '' ? '' : '\n' };
+}
+
 /** Hero block from the picker. Plain dispatch (not a CM6 snippet — snippet
  * syntax has no escape for `${…}` in filenames); "Title" is selected
  * manually so typing replaces it immediately.
@@ -56,17 +62,18 @@ export async function mediaEmbeds(
  * lines are the hero's crossfading slides (videos become ambient loops). */
 export function insertHeroAtCaret(view: EditorView, names: string[], embeds: string[]): void {
   if (names.length === 0) return;
-  const caret = view.state.selection.main.head;
+  const { caret, lead } = caretAndLead(view);
   let prefix: string;
   if (names.length === 1) {
     prefix = `:::hero {image=${renderShortcodeAttrValue(names[0])}}\n# `;
   } else {
     prefix = `:::hero\n${embeds.join('\n')}\n# `;
   }
-  const text = `${prefix}Title\nSubtitle\n:::`;
+  const text = `${lead}${prefix}Title\nSubtitle\n:::`;
+  const start = caret + lead.length + prefix.length;
   view.dispatch({
     changes: { from: caret, to: caret, insert: text },
-    selection: { anchor: caret + prefix.length, head: caret + prefix.length + 'Title'.length },
+    selection: { anchor: start, head: start + 'Title'.length },
   });
   view.focus();
 }
@@ -85,8 +92,8 @@ export async function pickAndInsert(view: EditorView, kind: MediaPickKind, hooks
   if (kind === 'hero') {
     insertHeroAtCaret(view, names, embeds);
   } else {
-    const caret = view.state.selection.main.head;
-    const text = kind === 'media' ? embeds[0] : buildGalleryInsert(embeds);
+    const { caret, lead } = caretAndLead(view);
+    const text = lead + (kind === 'media' ? embeds[0] : buildGalleryInsert(embeds));
     view.dispatch({
       changes: { from: caret, to: caret, insert: text },
       selection: { anchor: caret + text.length },

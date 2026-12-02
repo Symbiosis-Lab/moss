@@ -183,6 +183,7 @@ import { shortcodeBlockExtension } from '@symbiosis-lab/moss-syntax/cm6';
 import { MARKDOWN_EXTENSIONS } from '../cm/source-extensions';
 import { markdown } from '@codemirror/lang-markdown';
 import { startCompletion } from '@codemirror/autocomplete';
+import { history, undo, undoDepth } from '@codemirror/commands';
 import { vi } from 'vitest';
 import { runScopeHandlers } from '@codemirror/view';
 import { INSERT_KEY } from '../../utils/kbd-label';
@@ -265,7 +266,7 @@ describe('one menu behind + and the insert shortcut', () => {
         doc, selection: { anchor },
         extensions: [
           markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension(),
-          slashMenuExtension(), insertPlusExtension(),
+          slashMenuExtension(), insertPlusExtension(), history(),
           ...(hooks ? [mediaHooksFacet.of(hooks as never)] : []),
         ],
       }),
@@ -442,30 +443,67 @@ describe('one menu behind + and the insert shortcut', () => {
     cleanup();
   });
 
-  test('an outside append at the end of the file stays in the file while the new-line menu is open', () => {
-    const { view, cleanup } = mountMenu('hello');
-    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
-    view.dispatch({ changes: { from: 5, insert: ' world' } });
-    expect(committedText(view.state)).toBe('hello world');
+  test('the editor\'s own edit (an undo of an outside change, an `input` event) at the + stays outside the range', () => {
+    const { view, cleanup } = mountMenu('a\n\nb', undefined, 2);
+    press(view);
+    view.dispatch({ changes: { from: 2, insert: 'X' }, userEvent: 'input' });
+    expect(committedText(view.state)).toBe('a\nX\nb');
     cleanup();
   });
 
-  test('typing a sentence no row matches ends the insert and leaves it as ordinary text', async () => {
+  test('typing a sentence no row matches ends the insert; Enter, a second line and undo act on the file', async () => {
     const { view, cleanup } = mountMenu('');
     press(view);
     for (const ch of 'zq now') { type(view, ch); await Promise.resolve(); await Promise.resolve(); }
     expect(pendingOf(view.state)).toBeNull();
     expect(view.state.field(slashMenuField).active).toBe(false);
     expect(committedText(view.state)).toBe('zq now');
+    view.dispatch({ changes: { from: 6, insert: '\nsecond' }, selection: { anchor: 13 }, userEvent: 'input.type' });
+    expect(view.state.doc.toString()).toBe('zq now\nsecond');
+    expect(undo(view)).toBe(true);
+    expect(view.state.doc.toString()).not.toContain('second');
     cleanup();
   });
 
-  test('a cancelled picker on a text line leaves the document as it was', async () => {
-    const pickMedia = vi.fn(async () => null);
+  test('a composition that ends with no match closes the range on the next update and keeps the text', async () => {
+    const { view, cleanup } = mountMenu('');
+    press(view);
+    (view as unknown as { inputState: { composing: number } }).inputState.composing = 1;
+    type(view, '你好');
+    await Promise.resolve(); await Promise.resolve();
+    expect(pendingOf(view.state)).not.toBeNull();
+    (view as unknown as { inputState: { composing: number } }).inputState.composing = -1;
+    view.dispatch({ selection: { anchor: 2 } });
+    await Promise.resolve(); await Promise.resolve();
+    expect(pendingOf(view.state)).toBeNull();
+    expect(committedText(view.state)).toBe('你好');
+    cleanup();
+  });
+
+  test('a picker row on a text line writes nothing until the pick, a cancel changes nothing, and a pick is one undo step', async () => {
+    let release!: (v: string[] | null) => void;
+    const pickMedia = vi.fn(() => new Promise<string[] | null>((r) => { release = r; }));
     const { view, cleanup } = mountMenu('hello', { pickMedia });
-    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
-    await applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'media')!);
-    expect(pickMedia).toHaveBeenCalled();
+    const media = SLASH_CATALOG.find((s) => s.name === 'media')!;
+    const open = () => runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
+    const depth = undoDepth(view.state);
+
+    open();
+    const cancelled = applyInsert(view, media) as Promise<void>;
+    expect(view.state.doc.toString()).toBe('hello');
+    expect(view.state.selection.main.head).toBe(5);
+    release(null);
+    await cancelled;
+    expect(view.state.doc.toString()).toBe('hello');
+    expect(undoDepth(view.state)).toBe(depth);
+
+    open();
+    const picked = applyInsert(view, media) as Promise<void>;
+    release(['photo.jpg']);
+    await picked;
+    expect(view.state.doc.toString()).toBe('hello\n![[photo.jpg]]');
+    expect(undoDepth(view.state)).toBe(depth + 1);
+    undo(view);
     expect(view.state.doc.toString()).toBe('hello');
     cleanup();
   });
