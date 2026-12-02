@@ -144,3 +144,4 @@ heading-anchor:off
 code-copy
 path-menu
 path-menu:mount
+places-explorer-region

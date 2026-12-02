@@ -5411,6 +5411,54 @@ Thanks.
 // opens its panel. Its borders are the site's own, the test files moss's unit
 // tests read. Served by playwright/country-map.config.ts.
 const SHAPES = (name: string) => fs.readFileSync(path.join(WORKTREE, "crates/moss-build/tests/fixtures/shapes", name), "utf8");
+
+/** One work in a town of a region the site's shapes outline. Served by playwright/places-explorer-region.config.ts. */
+export const PLACES_EXPLORER_REGION_GATE: ScratchSiteSpec = {
+  name: "places-explorer-region-gate",
+  files: {
+    "places/index.md": `---
+title: Places
+---
+
+Every work this site locates, gathered on one map.
+`,
+    "concert.md": `---
+title: Concert
+uid: "per001aa"
+location: "Leipzig"
+date: 2024-06-10
+---
+
+A concert.
+`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+
+[terms.places]
+type = "place"
+fields = ["location"]
+shapes = "maps/germany-states.geojson"
+`,
+    ".moss/places.toml": `["Germany"]
+precision = "country"
+
+["Sachsen"]
+precision = "region"
+parent = "Germany"
+
+["Leipzig"]
+lat = 51.34
+lng = 12.37
+precision = "city"
+parent = "Sachsen"
+`,
+    ".moss/theme/style.css": null,
+    "maps/germany-states.geojson": SHAPES("germany-states.geojson"),
+  },
+};
+
 export const COUNTRY_MAP_GATE: ScratchSiteSpec = {
   name: "country-map-gate",
   files: {

@@ -139,6 +139,7 @@ GATES_BUILD=(
   places-explorer-perf
   places-explorer-vertical
   places-explorer-single
+  places-explorer-region
   footer-end-space
   colophon-credit
   request-form
