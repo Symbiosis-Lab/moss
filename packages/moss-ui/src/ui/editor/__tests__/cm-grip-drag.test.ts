@@ -67,7 +67,7 @@ describe('dragging a grip', () => {
 
   test('a read-only editor does not drag', () => {
     mount(true);
-    drag(85);
+    drag(85, () => expect(view.dom.querySelector('.cm-grip-lifted')).toBeNull());
     expect(view.state.doc.toString()).toBe(SRC);
     expect(view.dom.classList.contains('cm-grippable')).toBe(false);
   });
@@ -158,6 +158,7 @@ test.each([['with no siblings', false], ['in a read-only editor', true]])('a gri
   expect(press).toHaveBeenCalledTimes(1);
   pointer(grip(), 'pointerdown');
   pointer(view.dom, 'pointermove', 20);
+  expect(view.dom.classList.contains('cm-grip-dragging')).toBe(false);
   pointer(view.dom, 'pointerup', 20);
   expect(press).toHaveBeenCalledTimes(1);
   expect(move).not.toHaveBeenCalled();
