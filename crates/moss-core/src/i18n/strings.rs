@@ -204,7 +204,7 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Request forms
         "form_send" => ["Send", "Senden", "发送", "送出"],
         "form_optional" => ["Optional", "freiwillig", "选填", "選填"],
-        "form_required" => ["This field is required.", "Dieses Feld ist erforderlich.", "此项必填。", "此項必填。"],
+        "form_required" => ["Fill this in.", "Bitte ausfüllen.", "请填写。", "請填寫。"],
         "form_pick_several" => ["Select all that apply.", "Mehrere Antworten möglich.", "可多选。", "可複選。"],
         "form_pick_one" => ["Select at least one.", "Wählen Sie mindestens eine Antwort.", "请至少选一项。", "請至少選一項。"],
         "form_email" => ["Enter an email address like name@example.com.", "Geben Sie eine E-Mail-Adresse wie name@example.com ein.", "请输入邮箱地址，例如 name@example.com。", "請輸入電子郵件地址，例如 name@example.com。"],

@@ -185,17 +185,17 @@ pub fn render_comment_section(
         html_escape(server_url), html_escape(site_name), html_escape(page_key), html_escape(page_title)
     ));
     html.push_str(&format!(
-        "  <textarea id=\"moss-comment-text\" name=\"content\" required rows=\"2\" placeholder=\"{}\"></textarea>\n",
-        html_escape(i18n.placeholder)
+        "  <textarea id=\"moss-comment-text\" name=\"content\" required rows=\"2\" placeholder=\"{p}\" aria-label=\"{p}\" data-field=\"content\"></textarea>\n",
+        p = html_escape(i18n.placeholder)
     ));
     html.push_str("  <div class=\"comment-form-meta\">\n");
     html.push_str(&format!(
-        "    <input type=\"text\" name=\"name\" class=\"comment-field\" placeholder=\"{}\" autocomplete=\"name\" required>\n",
-        html_escape(i18n.name_label)
+        "    <input type=\"text\" name=\"name\" class=\"comment-field\" placeholder=\"{p}\" aria-label=\"{p}\" autocomplete=\"name\" required data-field=\"name\">\n",
+        p = html_escape(i18n.name_label)
     ));
     html.push_str(&format!(
-        "    <input type=\"email\" name=\"email\" class=\"comment-field\" placeholder=\"{}\" autocomplete=\"email\" required>\n",
-        html_escape(i18n.email_label)
+        "    <input type=\"email\" name=\"email\" class=\"comment-field\" placeholder=\"{p}\" aria-label=\"{p}\" autocomplete=\"email\" required data-field=\"email\">\n",
+        p = html_escape(i18n.email_label)
     ));
     html.push_str(&format!(
         "    <input type=\"text\" name=\"link\" class=\"comment-field\" placeholder=\"{}\" autocomplete=\"url\">\n",
@@ -207,7 +207,9 @@ pub fn render_comment_section(
         check_svg = CHECK_SVG,
     ));
     html.push_str("  </div>\n");
-    html.push_str("  <div class=\"comment-form-status\" id=\"moss-comment-status\" aria-live=\"assertive\" aria-atomic=\"true\"></div>\n");
+    html.push_str("  <div class=\"comment-form-status moss-form__status\" id=\"moss-comment-status\" aria-live=\"assertive\" aria-atomic=\"true\"></div>\n");
+    html.push_str(&crate::build::features::forms::refusal_copy(lang));
+    html.push('\n');
     html.push_str("</form>\n</div>\n");
 
     // Comment list

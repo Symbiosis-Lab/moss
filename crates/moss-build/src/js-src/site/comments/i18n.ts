@@ -16,7 +16,6 @@ import { langBucket, type Lang } from '../subscribe/i18n';
 
 export interface CommentWidgetCopy {
   /** Shown when submit is attempted without a name. */
-  nameRequired: string;
   /** Announced after a successful post. */
   posted: string;
   /** Author label for the optimistic insert when no name was given. */
@@ -29,28 +28,24 @@ export interface CommentWidgetCopy {
 
 export const COPY: Record<Lang, CommentWidgetCopy> = {
   en: {
-    nameRequired: 'Name is required',
     posted: 'Sent',
     anonymous: 'Anonymous',
     justNow: 'just now',
     errorPrefix: 'Error: ',
   },
   de: {
-    nameRequired: 'Bitte geben Sie einen Namen an',
     posted: 'Gesendet',
     anonymous: 'Anonym',
     justNow: 'gerade eben',
     errorPrefix: 'Fehler: ',
   },
   'zh-hans': {
-    nameRequired: '请填写名字',
     posted: '已发送',
     anonymous: '匿名',
     justNow: '刚刚',
     errorPrefix: '出错了：',
   },
   'zh-hant': {
-    nameRequired: '請填寫名字',
     posted: '已發送',
     anonymous: '匿名',
     justNow: '剛剛',

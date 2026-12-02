@@ -976,7 +976,8 @@ pub fn process_markdown_file(
         blocks: site.blocks.map(|plan| &plan.names),
     };
     let mut doc = moss_core::ast::parse_with_config(&markdown_content_raw, &parse_config);
-    let (block_assets, placement_problems) = site.blocks.map(|plan| plan.place(&mut doc)).unwrap_or_default();
+    let placement = site.blocks.map(|plan| plan.place(&mut doc)).unwrap_or_default();
+    let (block_assets, block_forms) = (placement.assets, placement.forms);
     // Mirrors the `frontmatter:` warning line above: a misspelled shortcode
     // used to leave no trace but a `moss-unknown-shortcode` div in the output.
     // A page whose embeds were expanded into `content` would repeat each
@@ -986,8 +987,8 @@ pub fn process_markdown_file(
         moss_core::ast::parse_with_config(&parse_ready_body(a), &parse_config)
     });
     let placement_problems = match (site.blocks, authored_doc.as_mut()) {
-        (Some(plan), Some(authored)) => plan.place(authored).1,
-        _ => placement_problems,
+        (Some(plan), Some(authored)) => plan.place(authored).problems,
+        _ => placement.problems,
     };
     let findings = authored_doc.as_ref().unwrap_or(&doc);
     for w in findings.warnings.iter().chain(&placement_problems) {
@@ -1165,7 +1166,7 @@ pub fn process_markdown_file(
     // SCRIPT (the sidenotes bundle) rather than a stylesheet partial.
     let has_footnotes = !moss_core::ast::footnotes::FootnoteIndex::build(&doc.blocks).is_empty();
     let has_scroll_row = moss_core::ast::has_scroll_row_recursive(&doc);
-    let has_forms = moss_core::ast::has_form_fields_recursive(&doc);
+    let has_forms = block_forms || moss_core::ast::has_form_fields_recursive(&doc);
     let has_viewer = moss_core::ast::has_viewable_picture_recursive(&doc);
 
     // `:::toc` was removed in the unified grammar migration; the post-pass

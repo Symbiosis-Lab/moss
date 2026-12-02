@@ -723,8 +723,8 @@ The classes moss writes on the components it draws. Target them directly.
 | `.moss-form__choice` | instance | One radio button or checkbox with its label. |
 | `.moss-form__other` | instance | The text field after the choice that asks for its own answer, such as "Other"; hidden until that choice is picked. |
 | `.moss-form__help` | instance | A field's help text, tied to it with `aria-describedby`. |
-| `.moss-form__error` | instance | The message for a field the service refused; filled and shown by the form script. |
-| `.moss-form__status` | instance | The one live line under the button for errors that are not about a single field. |
+| `.moss-form__error` | instance | A field's reason when a press is refused, by the form script before sending or by the service after; tied to the field with `aria-describedby`. |
+| `.moss-form__status` | instance | The one live line under the button: on a refused press, the names of what is still to fill in; otherwise errors that are not about a single field. A form a theme or plugin draws gets the same check by adding `data-moss-check` (see `moss guide authoring`). |
 | `.moss-country-map` | container | A country map: inline SVG with one path per country (or, under `within`, per region of one country), a legend, the as-of stamp and the panel a reader's choice fills; embedded on another page it also carries the rows as a list, unless that page places the list itself with `style:levels`, when `data-moss-country-map` holds the key that list carries. Drawn from a page's `country_map:` frontmatter and its table. |
 | `.moss-country-own` | instance | The map on its own page, the page whose table it is drawn from. While script runs, the page's first table after it is clipped out of sight (kept for screen readers, shown on focus or when the search's see-the-list link targets it), so the map is the display and the rows are not repeated. |
 | `.moss-country-regions` | instance | A map of one country's regions (`within:`): it keeps the country's own shape at every width, no taller than 80% of the window, with no graticule. |

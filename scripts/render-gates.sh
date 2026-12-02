@@ -140,6 +140,7 @@ GATES_BUILD=(
   footer-end-space
   colophon-credit
   request-form
+  refused-submit
   facts-margin
   closing-picture
   content-grid
