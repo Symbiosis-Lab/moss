@@ -1,7 +1,6 @@
-//! A build on a folder still laid out the oldest way — one `.moss/build` root,
-//! plus a root a cloud sync client renamed aside — writes its output to this
-//! computer's store and removes both roots from the folder. The migration
-//! itself is unit-tested beside its code; this proves the pipeline runs it.
+//! A build on a folder an older moss built, its output still in it, writes to
+//! this computer's store and leaves the older output and a sync client's copy
+//! of the shared store as they are.
 
 use std::path::Path;
 
@@ -12,7 +11,7 @@ fn blob(dir: &Path, bytes: &[u8]) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_build_removes_the_oldest_output_roots_from_the_folder() {
+async fn a_build_leaves_the_output_an_older_moss_kept_in_the_folder() {
     let turn = crate::site::turn();
     use moss_build::build::{null_sink, BuildTrigger, PipelineConfig, PluginMode};
     use moss_build::cli::host::cli_host_ports;
@@ -24,10 +23,12 @@ async fn a_build_removes_the_oldest_output_roots_from_the_folder() {
     let folder = tmp.path().canonicalize().unwrap();
     std::fs::write(folder.join("index.md"), "---\ntitle: Home\n---\n\nHello.\n").unwrap();
     let moss = folder.join(".moss");
-    let legacy = moss.join("build");
-    let aside = moss.join("build 2");
-    blob(&legacy.join("cache").join("objects"), b"encoded on this machine");
-    blob(&aside.join("cache").join("objects"), b"encoded before the swap");
+    let left = ["build", "build 2", "build.nosync", "build.nosync 2", "cache 2"].map(|name| moss.join(name));
+    let blobs = left.each_ref().map(|dir| {
+        let objects = if dir.ends_with("cache 2") { dir.join("objects") } else { dir.join("cache").join("objects") };
+        let oid = blob(&objects, dir.to_string_lossy().as_bytes());
+        ObjectStore::new(objects).blob_path(&oid)
+    });
 
     let folder_str = folder.to_string_lossy().to_string();
     crate::site::run(&turn, PipelineConfig {
@@ -51,12 +52,8 @@ async fn a_build_removes_the_oldest_output_roots_from_the_folder() {
     let paths = moss_build::moss_paths::MossPaths::new(&folder);
     assert!(paths.staging_dir().join("index.html").exists(), "the build wrote its output to the store");
     assert!(!paths.staging_dir().starts_with(&folder));
-    // Removed in the background, a step per build; these hold no generations.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while (legacy.exists() || aside.exists()) && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(50));
+    for blob in &blobs {
+        assert!(blob.exists(), "{} stays", blob.display());
     }
-    assert!(!legacy.exists(), "the old root is gone");
-    assert!(!aside.exists(), "and so is the sibling");
-    assert!(!moss.join("build.nosync").exists(), "and nothing is written in their place");
+    assert!(paths.cache_objects().join(blobs[4].strip_prefix(left[4].join("objects")).unwrap()).exists(), "the copy's blob joined the store");
 }

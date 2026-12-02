@@ -849,11 +849,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // the first attempt's handle took it down with it.
     let lifecycle_paths = crate::moss_paths::MossPaths::new(config.source());
     // A build with no place on this computer for its output stops here, so
-    // the output never lands in the folder. Then the output an older moss
-    // kept in the folder moves out, before anything below reads the records
-    // that came with it.
+    // the output never lands in the folder.
     let build_root = lifecycle_paths.resolve_build_root()?;
-    crate::build::lifecycle::tree_migration::move_output_out(&lifecycle_paths);
     // A sweep an earlier run's exit cut off resumes during this build.
     crate::build::store_gc::sweep_in_background(crate::build::store_gc::gone_dir(&lifecycle_paths.generations_dir()));
     log::info!(target: "build", "build.root {}", build_root.display());
@@ -883,7 +880,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // allow:raw_write `.moss` itself
     std::fs::create_dir_all(&moss_dir_path).map_err(|e| format!("Failed to create .moss directory: {}", e))?;
     let paths_at_start = crate::moss_paths::MossPaths::from_moss_dir(moss_dir_path.to_path_buf());
-    crate::build::lifecycle::tree_migration::migrate_build_tree(&paths_at_start);
+    crate::build::lifecycle::tree_migration::fold_store_copies(&paths_at_start);
     crate::infra::moss_paths::move_local_facts_out(&paths_at_start);
     crate::vault::synced_siblings::reconcile_synced_state(&paths_at_start);
 

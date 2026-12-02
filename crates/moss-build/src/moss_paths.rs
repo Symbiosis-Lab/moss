@@ -74,8 +74,7 @@
 //! that does travel is `cache/`, the content-addressed store: the same bytes on
 //! every machine, each blob carrying its checksum, so it syncs as an optional
 //! replica. A cloud-only blob there is a miss, requested and recomputed without
-//! a wait. `build::lifecycle::tree_migration` moves an older moss's output out
-//! of the folder at build start.
+//! a wait. What an older moss built inside the folder stays where it is.
 //!
 //! **Tracked by git, except the rows marked `gitignore`.** Settings, theme and
 //! deploy records travel in a site's repository; identity, keys, caches and
@@ -375,13 +374,6 @@ impl MossPaths {
         crate::infra::folder_store::try_for_folder(self.project_root())
             .map(|store| store.cache_dir.join("build"))
             .map_err(|e| format!("no place on this computer for the build output of {}: {e}", self.project_root().display()))
-    }
-
-    /// `.moss/build.nosync/`, where an older moss kept the build output inside
-    /// the folder. A build moves or deletes what is there
-    /// (`build::lifecycle::tree_migration::move_output_out`).
-    pub fn legacy_build_dir(&self) -> PathBuf {
-        self.root.join("build.nosync")
     }
 
     /// `build_dir()/cache/` — the PER-MACHINE caches; each path method
@@ -2012,7 +2004,6 @@ mod tests {
         assert_eq!(paths.identity_secret(), moss.join("identity").join("secret-key"));
         let build = paths.build_dir();
         assert!(!build.starts_with(&base), "the build output is outside the folder");
-        assert_eq!(paths.legacy_build_dir(), moss.join("build.nosync"));
         assert_eq!(paths.generation_dir("abc123"), build.join("generations").join("abc123"));
         assert_eq!(paths.current_ptr(), build.join("current"));
         assert_eq!(paths.staging_dir(), build.join("staging"));

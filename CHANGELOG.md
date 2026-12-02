@@ -59,6 +59,7 @@ All notable changes to moss will be documented here.
 - A switch in a site's settings is read out by its label; a screen reader said only "switch".
 - A page with no `description:` that opens with a list shows the items in its link preview and on cards without the dashes typed before them: "400g spaghetti · 2 cloves garlic". A numbered list keeps its numbers.
 - A folder that holds its own `index.html`, or that `[build] passthrough` names, publishes its JPEG and PNG pictures byte for byte, as it already did its videos. They were re-encoded, and scaled down to 1200 pixels when larger. Their metadata, such as the place a camera recorded, is now published too; re-encoding dropped it.
+- A second copy of the shared cache that a sync client made (`cache 2`) stays in the folder after moss takes what only it holds, and the build output an older moss kept in the folder stays where it is. The first build after updating from before 0.15.29 makes the whole site again.
 
 ## [0.15.30] - 2026-11-27
 

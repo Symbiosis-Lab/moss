@@ -1,6 +1,6 @@
 //! Two computers, each with its own home, build one folder through the real
 //! binary. What a build writes into the folder's shared store follows edits and
-//! settings, never the number of builds: nothing there is swept.
+//! settings, never the number of builds. The folder is too small to be swept.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
