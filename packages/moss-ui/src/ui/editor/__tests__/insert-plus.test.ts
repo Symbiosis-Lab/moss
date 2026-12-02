@@ -24,28 +24,35 @@ const plusLines = (view: EditorView) =>
   [...view.contentDOM.querySelectorAll('.cm-plus')].map((el) => view.state.doc.lineAt(view.posAtDOM(el)).number);
 
 describe('the margin +', () => {
-  test('only empty lines carry it, never a text line', () => {
-    const { view, cleanup } = mount('# Title\n\ntext\n  \nmore\n\n', 0);
-    expect(plusLines(view)).toEqual([2, 4, 6, 7]);
+  test('only the caret\'s empty line carries one, never a text line or the other empty lines', () => {
+    const empty = mount('# Title\n\ntext\n  \nmore\n\n', 8);
+    expect(plusLines(empty.view)).toEqual([2]);
+    empty.cleanup();
+    const text = mount('# Title\n\ntext\n  \nmore\n\n', 0);
+    expect(plusLines(text.view)).toEqual([]);
+    text.cleanup();
+  });
+
+  test('a selection carries none', () => {
+    const { view, cleanup } = mount('a\n\nb', 0);
+    view.dispatch({ selection: { anchor: 0, head: 3 } });
+    expect(plusLines(view)).toEqual([]);
     cleanup();
   });
 
   test('a blank line inside a code fence is code, so it gets none', () => {
-    const { view, cleanup } = mount('```\n\ncode\n```\n\nafter', 0);
+    const { view, cleanup } = mount('```\n\ncode\n```\n\nafter', 4);
+    expect(plusLines(view)).toEqual([]);
+    view.dispatch({ selection: { anchor: 14 } });
     expect(plusLines(view)).toEqual([5]);
     cleanup();
   });
 
-  test('the caret line is marked, other empty lines are not', () => {
+  test('the + follows the caret from one empty line to the next', () => {
     const { view, cleanup } = mount('a\n\nb\n\nc', 2);
-    const carets = [...view.contentDOM.querySelectorAll('.cm-plus--caret')].map((el) => view.state.doc.lineAt(view.posAtDOM(el)).number);
-    expect(carets).toEqual([2]);
-    cleanup();
-  });
-
-  test('the caret on a text line marks nothing', () => {
-    const { view, cleanup } = mount('a\n\nb', 0);
-    expect(view.contentDOM.querySelector('.cm-plus--caret')).toBeNull();
+    expect(plusLines(view)).toEqual([2]);
+    view.dispatch({ selection: { anchor: 5 } });
+    expect(plusLines(view)).toEqual([4]);
     cleanup();
   });
 
@@ -82,15 +89,17 @@ describe('the margin +', () => {
     cleanup();
   });
 
-  test('pressing it types the slash and opens the menu; pressing again closes it', () => {
+  test('pressing it opens the menu without writing; the line keeps its + while typed letters fill it', () => {
     const { view, cleanup } = mount('a\n\nb', 2);
-    const press = () => view.contentDOM.querySelector('.cm-plus--caret, .cm-plus--open')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    press();
-    expect(view.state.doc.toString()).toBe('a\n/\nb');
-    expect(view.state.field(slashMenuField).active).toBe(true);
-    expect(plusLines(view)).toContain(2);
+    const press = () => view.contentDOM.querySelector('.cm-plus')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     press();
     expect(view.state.doc.toString()).toBe('a\n\nb');
+    expect(view.state.field(slashMenuField).active).toBe(true);
+    view.dispatch({ changes: { from: 2, insert: 'pi' }, selection: { anchor: 4 }, userEvent: 'input.type' });
+    expect(plusLines(view)).toEqual([2]);
+    expect(view.contentDOM.querySelector('.cm-plus--open')).not.toBeNull();
+    press();
+    expect(view.state.doc.toString()).toBe('a\npi\nb');
     expect(view.state.field(slashMenuField).active).toBe(false);
     cleanup();
   });

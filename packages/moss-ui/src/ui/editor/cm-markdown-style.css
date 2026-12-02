@@ -51,7 +51,7 @@
   font-weight: normal;
   white-space: pre;
 }
-/* The `+` of an empty line stands in the hung `#` column, as quiet as it: same size and muted colour, no fill at rest. Hidden except on the caret's line; hovering the line, or the `+` itself, shows it, and typing hides it again. The 24px box is the hit area; the toolbar's hover surface appears on hover and is held while its menu is open. */
+/* The `+` of an empty line stands in the hung `#` column, as quiet as it: same size and muted colour, no fill at rest. Only the caret's empty line, and the line whose menu is open, carries one; typing hides it again. The 24px box is the hit area; the toolbar's hover surface appears on hover and is held while its menu is open. */
 .cm-plus {
   position: absolute;
   top: 50%;
@@ -63,11 +63,9 @@
   color: var(--moss-color-muted);
   cursor: pointer;
   user-select: none;
-  opacity: 0;
   transition: opacity 150ms ease, background 150ms ease, color 150ms ease;
 }
 .cm-plus > svg { width: calc(0.8 * var(--moss-editor-reading-size)); height: calc(0.8 * var(--moss-editor-reading-size)); }
-.cm-line:hover > .cm-plus, .cm-plus:hover, .cm-plus--caret, .cm-plus--open { opacity: 1; }
 .cm-editor.cm-typing .cm-plus:not(.cm-plus--open) { opacity: 0; }
 .cm-plus:hover, .cm-plus--open { background: var(--moss-hover-overlay); color: var(--moss-color-text); }
 .cm-plus--pressed { background: var(--moss-hover-overlay); color: var(--moss-color-text); scale: 0.92; }

@@ -36,8 +36,9 @@ export const pendingField = StateField.define<Pending | null>({
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setPending)) return e.value;
     if (!value || !tr.docChanged) return value;
-    const from = tr.changes.mapPos(value.from, 1);
-    const to = tr.changes.mapPos(value.to, -1);
+    // Without a delimiter on a side, text typed at that edge belongs to the range.
+    const from = tr.changes.mapPos(value.from, value.open ? 1 : -1);
+    const to = tr.changes.mapPos(value.to, value.close ? -1 : 1);
     const intact = to - from >= value.open.length + value.close.length
       && tr.state.sliceDoc(from, from + value.open.length) === value.open
       && tr.state.sliceDoc(to - value.close.length, to) === value.close;
@@ -45,7 +46,7 @@ export const pendingField = StateField.define<Pending | null>({
   },
   provide: (f) => EditorView.decorations.compute([f], (state) => {
     const p = state.field(f);
-    return p ? Decoration.set([Decoration.mark({ class: 'cm-pending-insert' }).range(p.from, p.to)]) : Decoration.none;
+    return p && p.to > p.from ? Decoration.set([Decoration.mark({ class: 'cm-pending-insert' }).range(p.from, p.to)]) : Decoration.none;
   }),
 });
 
@@ -118,7 +119,9 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
 /** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does). */
 function cancelTrs(state: EditorState): Tr[] {
   const p = pendingOf(state)!;
-  const words = pendingQuery(state);
+  // A range opened by a bare newline keeps that newline with the words: they stay on the new line.
+  const typed = pendingQuery(state);
+  const words = typed && p.open.trim() === '' ? p.open + typed : typed;
   const removed = state.update({
     changes: { from: p.from, to: p.to },
     selection: { anchor: p.from },
@@ -189,15 +192,16 @@ const nameKeys = EditorView.inputHandler.of((view, from, to, text) => {
   if (!p || view.composing) return false;
   const [lo, hi] = interior(p);
   if (from < lo || to > hi) return false;
-  if (text === ']' && to === hi) {
+  if (text === ']' && p.close && to === hi) {
     return commitPending(view, p.open + pendingQuery(view.state) + p.close);
   }
   if (/[[\]\n]/.test(text)) return cancelPending(view, text);
   return false;
 });
 
+// A range with no syntax (empty or a bare newline) is the insert menu's, which takes Escape and Enter itself.
 const pendingKeys = Prec.highest(keymap.of([
-  { key: 'Escape', run: (view) => !view.composing && cancelPending(view) },
+  { key: 'Escape', run: (view) => !!pendingOf(view.state)?.open.trim() && !view.composing && cancelPending(view) },
   {
     key: 'Backspace',
     run: (view) => {
@@ -208,7 +212,7 @@ const pendingKeys = Prec.highest(keymap.of([
   {
     // A row commits through its own accept; with none highlighted Enter does nothing.
     key: 'Enter',
-    run: (view) => !!pendingOf(view.state) && !view.composing && completionStatus(view.state) !== 'active',
+    run: (view) => !!pendingOf(view.state)?.open.trim() && !view.composing && completionStatus(view.state) !== 'active',
   },
 ]));
 
