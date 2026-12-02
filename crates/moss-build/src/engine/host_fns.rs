@@ -2311,7 +2311,7 @@ mod tests {
             let host = EngineHost { app: None, state: &state, project_path: dir.path().to_str().unwrap(), plugin: Some("x"), asked_by: Some(AskedBy::Person), declared: Some(&declared) };
             allowed_hosts(&host).check(&u.parse().unwrap()).is_ok()
         };
-        let cdn = folder("[site]\ndomain = \"example.org\"\n", "[deployment.observed]\ncdn_status = \"active\"\n");
+        let cdn = folder("[site]\ndomain = \"example.org\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");
         assert!(reach(&cdn, "https://www.example.org/assets/a.jpg"));
         assert!(reach(&cdn, "https://example.org/assets/a.jpg"));
         assert!(!reach(&cdn, "https://api.example.org/"));
@@ -2320,7 +2320,7 @@ mod tests {
         assert!(!reach(&hosted, "https://other.mosspub.page/"));
         let crafted = folder("[site]\n", "[deployment]\nsite_id = \"evil.example/\"\nsite_url = \"https://evil.example/.mosspub.page\"\n");
         assert!(!reach(&crafted, "https://evil.example/"));
-        let pathed = folder("[site]\nurl = \"https://example.org/blog\"\n", "[deployment.observed]\ncdn_status = \"active\"\n");
+        let pathed = folder("[site]\nurl = \"https://example.org/blog\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");
         assert!(!reach(&pathed, "https://www.example.org/"));
         let elsewhere = folder("[site]\n[hooks]\ndeploy = \"onion\"\n", "[deployment]\nsite_id = \"blog\"\n");
         assert!(!reach(&elsewhere, "https://blog.mosspub.page/"));
