@@ -6,6 +6,9 @@ import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { embedPopoverExtension, openEmbedPopover } from '../embed-popover';
 import { openPopover, popoverBodies, popoverState, closePopover, SHEET_BREAKPOINT } from '../popover-shell';
 
+/** jsdom has no PointerEvent: a MouseEvent carrying the one pointer field read. */
+const pointer = (type: string, init: MouseEventInit = {}) => Object.assign(new MouseEvent(type, { bubbles: true, ...init }), { pointerType: 'mouse' });
+
 const PICTURE = { kind: { kind: 'image' }, resolved: { absolute_path: '/v/logo.png', request_url: 'logo.png', mime_type: 'image/png', size_bytes: 10, width: 4, height: 3 } };
 const KINDS: Record<string, unknown> = { 'logo.png': PICTURE, 'paper.pdf': { kind: { kind: 'pdf' } }, 'gone.png': { kind: { kind: 'not-found' } } };
 const DOC = 'Intro.\n\n![[logo.png]]\n\n![[paper.pdf]]\n\n![[gone.png]]\n';
@@ -97,7 +100,7 @@ describe('the popover shell', () => {
   test('a press on a peek pins it', () => {
     mount();
     openEmbedPopover(view, at('logo.png'), 'peek');
-    popovers()[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    popovers()[0].dispatchEvent(pointer('pointerdown'));
     expect(popoverState(view)?.mode).toBe('pinned');
   });
 
@@ -107,14 +110,14 @@ describe('the popover shell', () => {
     grip.className = 'cm-hang';
     grip.dataset.grip = 'embed';
     openEmbedPopover(view, at('logo.png'), 'peek');
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    document.body.dispatchEvent(pointer('pointerdown'));
     expect(popovers()).toHaveLength(1);
     openEmbedPopover(view, at('logo.png'), 'pinned');
-    grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    grip.dispatchEvent(pointer('pointerdown'));
     expect(popovers()).toHaveLength(1);
-    popovers()[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    popovers()[0].dispatchEvent(pointer('pointerdown'));
     expect(popovers()).toHaveLength(1);
-    view.contentDOM.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    view.contentDOM.dispatchEvent(pointer('pointerdown'));
     expect(popovers()).toHaveLength(0);
   });
 

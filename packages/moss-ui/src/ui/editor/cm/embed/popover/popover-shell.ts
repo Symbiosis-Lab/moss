@@ -31,7 +31,7 @@ export const popoverBodies = Facet.define<{ kind: string; make: PopoverBodyFacto
 });
 
 export interface PopoverSpec {
-  /** The object's span; the popover follows it through edits and closes when it is deleted. */
+  /** The object's span; the popover follows it through edits and closes when it, or an end of it, is deleted. */
   from: number;
   to: number;
   kind: string;
@@ -66,7 +66,7 @@ export const popoverField = StateField.define<Shown | null>({
     if (value && tr.docChanged) {
       const from = tr.changes.mapPos(value.from, 1, MapMode.TrackDel);
       const to = tr.changes.mapPos(value.to, -1, MapMode.TrackDel);
-      return from === null || to === null || to < from ? null : { ...value, from, to };
+      return from === null || to === null || to <= from ? null : { ...value, from, to };
     }
     return value;
   },

@@ -7,6 +7,9 @@ import { embedPopoverExtension, toggleEmbedPopover } from '../embed-popover';
 import { PEEK_GRACE_MS } from '../embed-peek';
 import { popoverState } from '../popover-shell';
 
+/** jsdom has no PointerEvent: a MouseEvent carrying the one pointer field read. */
+const pointer = (type: string, init: MouseEventInit = {}) => Object.assign(new MouseEvent(type, { bubbles: true, ...init }), { pointerType: 'mouse' });
+
 const KINDS: Record<string, unknown> = { 'logo.png': { kind: { kind: 'image' } }, 'paper.pdf': { kind: { kind: 'pdf' } } };
 const DOC = 'Intro.\n\n![[logo.png]]\n\n![[paper.pdf]]\n';
 const LOGO = DOC.indexOf('![[logo.png]]');
@@ -27,7 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => { view.destroy(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
-const move = (target: Element, meta: boolean, buttons = 0) => target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, metaKey: meta, buttons, pointerType: 'mouse' }));
+const move = (target: Element, meta: boolean, buttons = 0) => target.dispatchEvent(pointer('pointermove', { metaKey: meta, buttons }));
 const onLine = (meta: boolean) => { pointerAt = LOGO + 2; move(view.contentDOM, meta); };
 const onPopover = () => move(document.querySelector('.moss-popover')!, false);
 const offBoth = () => move(document.body, false);
@@ -95,7 +98,7 @@ describe('the Cmd-hover peek', () => {
 describe('the key', () => {
   test('Mod-Shift-y opens the popover of the embed at the caret, pinned, and closes it again', () => {
     view.dispatch({ selection: { anchor: LOGO + 3 } });
-    const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Y', ctrlKey: true, metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Y', keyCode: 89, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
     press();
     expect(popoverState(view)?.mode).toBe('pinned');
     press();
