@@ -34,7 +34,7 @@ export const ALLOW = [
 ];
 
 const SKIP_DIRS = new Set(["node_modules", "target", "dist", "fixtures", "__snapshots__", "snapshots", "generated", ".git"]);
-const EXTS = new Set([".rs", ".ts", ".js", ".mjs"]);
+const EXTS = new Set([".rs", ".ts", ".js", ".mjs", ".cjs"]);
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -55,6 +55,15 @@ function sourceFiles(root) {
       try { out.push(...walk(join(root, "packages", pkg, "src"))); } catch {}
     }
   } catch {}
+  // The desktop app and the bundled plugins, whole: their scripts and tests
+  // are as public as their sources.
+  for (const top of ["apps", "plugins"]) {
+    try {
+      for (const pkg of readdirSync(join(root, top))) {
+        try { if (statSync(join(root, top, pkg)).isDirectory()) out.push(...walk(join(root, top, pkg))); } catch {}
+      }
+    } catch {}
+  }
   return out;
 }
 

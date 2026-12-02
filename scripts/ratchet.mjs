@@ -602,18 +602,23 @@ function rustProdRoots(root) {
   return roots.filter(isDir);
 }
 
-// Workspace TS packages (packages/*/src) — rows (a) and (b) scan these so an
+// Workspace TS sources (packages/*/src, plugins/*/src and the desktop app's
+// UI) — rows (a) and (b) scan these so an
 // extraction into packages/ can never become the way around a file-size or
 // dir-child budget.
 function packagesSrcRoots(root) {
-  const pkgsDir = path.join(root, 'packages');
   const roots = [];
-  if (isDir(pkgsDir)) {
-    for (const e of fs.readdirSync(pkgsDir, { withFileTypes: true })) {
-      if (e.isDirectory() && isDir(path.join(pkgsDir, e.name, 'src'))) {
-        roots.push(path.join(pkgsDir, e.name, 'src'));
-      }
+  for (const top of ['packages', 'plugins']) {
+    const dir = path.join(root, top);
+    if (!isDir(dir)) continue;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory() && isDir(path.join(dir, e.name, 'src'))) roots.push(path.join(dir, e.name, 'src'));
     }
+  }
+  // The desktop app's UI has no src/: its sources are these three trees.
+  for (const sub of ['app', 'site', 'bridge']) {
+    const dir = path.join(root, 'apps', 'desktop', sub);
+    if (isDir(dir)) roots.push(dir);
   }
   return roots;
 }

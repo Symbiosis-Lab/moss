@@ -8,11 +8,17 @@
     "check:backend-scripts": "node scripts/build-backend-scripts.mjs --check",
     "test:render-gates": "bash scripts/render-gates.sh",
     "test:demo-player": "node --test scripts/demo-player.test.mjs && node scripts/check-demo-scenes.mjs",
-    "docs:after-harvest": "node scripts/capture-editor-guide-assets.mjs && npm run -s test:demo-player"
+    "docs:after-harvest": "node scripts/capture-editor-guide-assets.mjs && npm run -s test:demo-player",
+    "tauri": "tauri",
+    "frontend:dev": "pnpm --filter moss-desktop run frontend:dev",
+    "frontend:build": "pnpm --filter moss-desktop run frontend:build",
+    "build-plugins": "pnpm --filter moss-desktop run build-plugins",
+    "build:browser": "pnpm --filter moss-desktop run build:browser"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
     "@playwright/test": "1.61.1",
+    "@tauri-apps/cli": "2.11.4",
     "axe-core": "4.10.3",
     "esbuild": "^0.25.12",
     "pele": "1.13.0",
@@ -24,13 +30,38 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "esbuild"
+      "@symbiosis-lab/moss-api",
+      "@symbiosis-lab/moss-syntax",
+      "edgedriver",
+      "esbuild",
+      "geckodriver"
     ],
     "patchedDependencies": {
       "idiomorph@0.7.4": "patches/idiomorph@0.7.4.patch"
     },
     "overrides": {
-      "@types/node": "24.13.3"
+      "@types/node": "24.13.3",
+      "minimatch@<10.2.3": "10.2.3",
+      "fast-xml-parser@<5.7.0": "5.7.0",
+      "tmp@<0.2.7": "0.2.7",
+      "vite@^5.0.0": "$vite",
+      "serialize-javascript@<=7.0.4": "7.0.5",
+      "lodash@<=4.17.23": "4.18.0",
+      "happy-dom@<20.8.9": "20.8.9",
+      "defu@<=6.1.4": "6.1.5",
+      "flatted@<3.4.2": "3.4.2",
+      "picomatch@<2.3.2": "2.3.2",
+      "picomatch@>=3.0.0 <4.0.4": "4.0.4",
+      "brace-expansion@>=4.0.0 <5.0.8": "5.0.8",
+      "rollup@>=4.0.0 <4.59.0": "4.59.0",
+      "undici@<7.28.0": "7.28.0",
+      "basic-ftp@<5.3.1": "5.3.1",
+      "immutable@<3.8.3": "3.8.3",
+      "yaml@<2.8.3": "2.8.3",
+      "@isaacs/brace-expansion@<5.0.1": "5.0.1",
+      "postcss@<8.5.18": "8.5.18",
+      "uuid@<11.1.1": "11.1.1",
+      "esbuild@>=0.27.3 <0.28.1": "0.28.1"
     }
   }
 }
