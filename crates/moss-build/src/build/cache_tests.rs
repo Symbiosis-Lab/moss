@@ -2260,12 +2260,12 @@ fn test_cached_media_meta_none_lqip_omitted_in_json() {
 // -----------------------------------------------------------------------
 
 /// Helper: set up a mock build directory with cache structure.
-/// Returns (build_dir, objects_dir, transforms_dir).
+/// Returns the paths and this computer's objects and records, which a sweep reaches.
 fn make_gc_test_dir(name: &str) -> (crate::moss_paths::MossPaths, PathBuf, PathBuf) {
     let dir = make_test_dir(name);
     let mp = crate::moss_paths::MossPaths::from_moss_dir(dir.join(".moss"));
-    let objects_dir = mp.cache_objects();
-    let transforms_dir = mp.cache_transforms();
+    let objects_dir = mp.cache_local_objects();
+    let transforms_dir = mp.cache_local_transforms();
     fs::create_dir_all(&objects_dir).expect("create objects dir");
     fs::create_dir_all(&transforms_dir).expect("create transforms dir");
     fs::create_dir_all(mp.cache_dir()).expect("create the per-machine cache dir");
@@ -2385,11 +2385,9 @@ fn test_gc_removes_orphaned_transform() {
     put_transform(&transforms_dir, &orphan_record);
     age_past_ttl(&transforms_dir, &orphan_record.source_oid);
 
-    // Sources are this machine's copies; outputs are shared
-    let local_dir = mp.cache_local_objects();
-    put_object(&local_dir, &live_oid, b"live source");
+    put_object(&objects_dir, &live_oid, b"live source");
     put_object(&objects_dir, &live_output, b"live output");
-    put_object(&local_dir, &orphan_oid, b"orphan source");
+    put_object(&objects_dir, &orphan_oid, b"orphan source");
     put_object(&objects_dir, &orphan_output, b"orphan output");
 
     let result = gc(&mp, &crate::build::lifecycle::gc_token_for_test()).expect("every mark input is readable");
@@ -2409,9 +2407,8 @@ fn test_gc_removes_orphaned_transform() {
 
     // Verify live objects still exist
     let store = ObjectStore::new(objects_dir.clone());
-    let local = ObjectStore::new(local_dir.clone());
     assert!(
-        local.blob_path(&live_oid).exists(),
+        store.blob_path(&live_oid).exists(),
         "live source should still exist"
     );
     assert!(
@@ -2421,7 +2418,7 @@ fn test_gc_removes_orphaned_transform() {
 
     // Verify orphaned objects are gone
     assert!(
-        !local.blob_path(&orphan_oid).exists(),
+        !store.blob_path(&orphan_oid).exists(),
         "orphan source should be removed"
     );
     assert!(
@@ -2495,14 +2492,13 @@ fn test_gc_preserves_objects_referenced_by_site_hashes() {
 }
 
 #[test]
-fn gc_sweeps_local_cas_under_the_same_live_marks() {
-    let (mp, _, transforms_dir) = make_gc_test_dir("gc_local_cas");
-    let local = mp.cache_local_objects();
+fn gc_keeps_a_local_blob_a_synced_record_names() {
+    let (mp, local, _) = make_gc_test_dir("gc_local_cas");
     let kept = "abcd".repeat(16);
     let orphan = "dcba".repeat(16);
     put_object(&local, &kept, b"kept bytes");
     put_object(&local, &orphan, b"orphan bytes");
-    put_transform(&transforms_dir, &record_with(&"1111".repeat(16), &kept));
+    put_transform(&mp.cache_transforms(), &record_with(&"1111".repeat(16), &kept));
 
     let result = gc(&mp, &crate::build::lifecycle::gc_token_for_test()).expect("readable marks");
     assert_eq!(result.objects_removed, 1);
@@ -2556,8 +2552,7 @@ fn test_gc_preserves_objects_referenced_by_transforms() {
     };
     put_transform(&transforms_dir, &record);
 
-    // Put all objects: the source as this machine's copy
-    put_object(&mp.cache_local_objects(), &source_oid, b"source image");
+    put_object(&objects_dir, &source_oid, b"source image");
     put_object(&objects_dir, &output_oid, b"converted webp");
     put_object(&objects_dir, &orphan_oid, b"orphaned blob");
 
@@ -2571,7 +2566,7 @@ fn test_gc_preserves_objects_referenced_by_transforms() {
 
     let store = ObjectStore::new(objects_dir);
     assert!(
-        ObjectStore::new(mp.cache_local_objects()).blob_path(&source_oid).exists(),
+        store.blob_path(&source_oid).exists(),
         "source should survive"
     );
     assert!(
@@ -2607,22 +2602,17 @@ fn record_with(source_oid: &str, output_oid: &str) -> TransformRecord {
     TransformRecord { source_oid: source_oid.to_string(), source_size: 500, transforms }
 }
 
-/// The cache is shared between machines, and this machine's hash index only
-/// names the sources IT scanned. A record for a source it never saw is another
-/// machine's live work until it has aged past the TTL; its outputs stay with it.
+/// A record whose source the hash index does not name keeps its source and
+/// outputs until it has aged past the TTL.
 #[test]
-fn gc_keeps_another_machines_record_and_its_blobs_until_the_record_ages_out() {
+fn gc_keeps_an_unindexed_record_and_its_blobs_until_the_record_ages_out() {
     let (mp, objects_dir, transforms_dir) = make_gc_test_dir("gc_shared_records");
     let fresh = record_with(&"aaaa".repeat(16), &"bbbb".repeat(16));
     let aged = record_with(&"cccc".repeat(16), &"dddd".repeat(16));
     put_transform(&transforms_dir, &fresh);
     put_transform(&transforms_dir, &aged);
     age_past_ttl(&transforms_dir, &aged.source_oid);
-    // Sources are per-machine copies; outputs are shared.
-    for oid in ["aaaa", "cccc"] {
-        put_object(&mp.cache_local_objects(), &oid.repeat(16), oid.as_bytes());
-    }
-    for oid in ["bbbb", "dddd"] {
+    for oid in ["aaaa", "bbbb", "cccc", "dddd"] {
         put_object(&objects_dir, &oid.repeat(16), oid.as_bytes());
     }
     // No hash index at all: nothing is live on this machine.
@@ -2632,17 +2622,18 @@ fn gc_keeps_another_machines_record_and_its_blobs_until_the_record_ages_out() {
     let store = ObjectStore::new(objects_dir);
     assert_eq!(result.transforms_removed, 1, "only the aged record is condemned");
     assert!(store.blob_path(&"bbbb".repeat(16)).exists(), "the fresh record's output survives");
-    assert!(ObjectStore::new(mp.cache_local_objects()).blob_path(&"aaaa".repeat(16)).exists(), "and so does its source");
+    assert!(store.blob_path(&"aaaa".repeat(16)).exists(), "and so does its source");
     assert!(!store.blob_path(&"dddd".repeat(16)).exists(), "the aged record's output goes with it");
     assert_eq!(result.objects_removed, 2);
 }
 
 /// A sync client's conflict copy of a record (`<oid> (1).json`, `<oid> 2.json`)
-/// is never read: lookup opens the exact name. GC removes it at any age, and
-/// the output only it named goes with it; the record it copies stays.
+/// is never read: lookup opens the exact name. It stays, as every file of the
+/// synced store does, and keeps no blob of this computer's.
 #[test]
-fn gc_removes_conflict_copies_of_records_and_keeps_the_record() {
-    let (mp, objects_dir, transforms_dir) = make_gc_test_dir("gc_record_conflict_copies");
+fn a_conflict_copy_of_a_record_marks_nothing() {
+    let (mp, objects_dir, _) = make_gc_test_dir("gc_record_conflict_copies");
+    let transforms_dir = mp.cache_transforms();
     let record = record_with(&"aaaa".repeat(16), &"bbbb".repeat(16));
     put_transform(&transforms_dir, &record);
     let shard = transforms_dir.join("aa").join("aa");
@@ -2656,10 +2647,8 @@ fn gc_removes_conflict_copies_of_records_and_keeps_the_record() {
 
     let result = gc(&mp, &crate::build::lifecycle::gc_token_for_test()).expect("readable");
 
-    let mut left: Vec<String> = fs::read_dir(&shard).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-    left.sort();
-    assert_eq!(left, [format!("{}.json", record.source_oid)], "only the record itself is left");
-    assert_eq!(result.transforms_removed, 3);
+    assert_eq!(fs::read_dir(&shard).unwrap().count(), 4, "the record and its copies stay");
+    assert_eq!(result.transforms_removed, 0);
     let store = ObjectStore::new(objects_dir);
     assert!(store.blob_path(&"bbbb".repeat(16)).exists(), "the record's output stays");
     for oid in ["cccc", "dddd", "eeee"] {
@@ -2669,7 +2658,7 @@ fn gc_removes_conflict_copies_of_records_and_keeps_the_record() {
 
 /// Older versions filed a stat-keyed record under its key's own path, below the
 /// two shard levels. GC reaches it there: a young one keeps its blob (an older
-/// moss on another machine still reads it), an aged one goes, and so does the
+/// moss still reads it), an aged one goes, and so does the
 /// directory it leaves empty.
 #[test]
 fn gc_reaches_stat_records_filed_below_the_shards_and_ages_them_out() {
@@ -3314,16 +3303,14 @@ fn a_cloud_record_miss_in_a_managed_folder_requests_its_download() {
 }
 
 #[test]
-fn generation_original_receipts_keep_this_machines_copy_and_sweep_a_shared_one() {
+fn generation_original_receipts_keep_this_machines_copy() {
     let (mp, objects, _) = make_gc_test_dir("generation_original_gc");
     let generation = "1234567890abcdef";
     fs::create_dir_all(mp.generation_dir(generation)).unwrap();
     let oid = "eeee".repeat(16);
     let orphan = "ffff".repeat(16);
-    for base in [&objects, &mp.cache_local_objects()] {
-        put_object(base, &oid, b"old original");
-        put_object(base, &orphan, b"unreferenced");
-    }
+    put_object(&objects, &oid, b"old original");
+    put_object(&objects, &orphan, b"unreferenced");
     let receipt = crate::build::manifest::preview_originals::Originals {
         generation: generation.into(),
         images: [("cover.webp".into(), crate::build::manifest::preview_originals::Original {
@@ -3334,32 +3321,10 @@ fn generation_original_receipts_keep_this_machines_copy_and_sweep_a_shared_one()
     receipt.bind(&mp.generations_dir()).unwrap();
     lock.finish();
     let result = gc(&mp, &crate::build::lifecycle::gc_token_for_test()).unwrap();
-    assert_eq!(result.objects_removed, 3, "both orphans, and the original's copy in the shared store");
-    assert!(ObjectStore::new(mp.cache_local_objects()).blob_path(&oid).exists(), "the receipt keeps this machine's copy");
-    assert!(!ObjectStore::new(objects.clone()).blob_path(&oid).exists(), "an original is a source file, which syncs itself");
-    for base in [objects, mp.cache_local_objects()] {
-        assert!(!ObjectStore::new(base).blob_path(&orphan).exists());
-    }
-}
-
-#[test]
-fn gc_sweeps_a_source_copy_from_the_shared_store_and_keeps_this_machines() {
-    let (mp, objects_dir, _) = make_gc_test_dir("gc_source_copy_shared");
-    let source = "abab".repeat(16);
-    let hash_index = HashIndex {
-        entries: [("report.pdf".to_string(), HashIndexEntry {
-            stat: FileStat::whole_second(7, 1000), recorded_at: None, content_hash: source.clone(),
-        })].into_iter().collect(),
-    };
-    hash_index.save(&mp.cache_hash_index()).expect("save hash index");
-    put_object(&objects_dir, &source, b"a copy a build stored before");
-    put_object(&mp.cache_local_objects(), &source, b"a copy a build stored before");
-
-    let result = gc(&mp, &crate::build::lifecycle::gc_token_for_test()).expect("readable");
-
     assert_eq!(result.objects_removed, 1);
-    assert!(!ObjectStore::new(objects_dir).blob_path(&source).exists(), "the synced store keeps no copy of a source file");
-    assert!(ObjectStore::new(mp.cache_local_objects()).blob_path(&source).exists(), "this machine's copy is live");
+    let store = ObjectStore::new(objects);
+    assert!(store.blob_path(&oid).exists(), "the receipt keeps this machine's copy");
+    assert!(!store.blob_path(&orphan).exists());
 }
 
 #[test]
@@ -3713,52 +3678,14 @@ fn availability_new_merge_after_owned_full_intent_survives_unreadable_old_record
 
 #[test]
 fn a_source_copy_is_stored_on_this_machine_only() {
-    let (mp, objects_dir, _) = make_gc_test_dir("source_copy_local");
+    let (mp, _, _) = make_gc_test_dir("source_copy_local");
     let source = mp.cache_dir().join("report.pdf");
     fs::write(&source, b"%PDF a site's own file").unwrap();
 
     let oid = ObjectStore::for_site(&mp).store_source_file(&source).unwrap();
 
     assert!(ObjectStore::new(mp.cache_local_objects()).blob_path(&oid).exists(), "the copy is this machine's");
-    assert!(!ObjectStore::new(objects_dir).blob_path(&oid).exists(), "the synced store gets none");
-}
-
-#[test]
-fn gc_moves_a_source_copy_only_the_synced_store_holds_to_this_machine() {
-    let (mp, objects_dir, _) = make_gc_test_dir("source_copy_moves");
-    let bytes = b"%PDF stored by an older build";
-    let oid = format!("{:x}", Sha256::digest(bytes));
-    HashIndex {
-        entries: [("report.pdf".to_string(), HashIndexEntry {
-            stat: FileStat::whole_second(7, 1000), recorded_at: None, content_hash: oid.clone(),
-        })].into_iter().collect(),
-    }.save(&mp.cache_hash_index()).expect("save hash index");
-    put_object(&objects_dir, &oid, bytes);
-
-    let result = gc(&mp, &crate::build::lifecycle::gc_token_for_test()).expect("readable");
-
-    assert_eq!(result.objects_removed, 0, "moved, not removed");
-    assert_eq!(fs::read(ObjectStore::new(mp.cache_local_objects()).blob_path(&oid)).unwrap(), bytes);
-    assert!(!ObjectStore::new(objects_dir).blob_path(&oid).exists());
-}
-
-#[test]
-fn gc_drops_a_shared_copy_of_an_original_kept_as_its_own_output() {
-    let (mp, objects_dir, transforms_dir) = make_gc_test_dir("kept_original_moves");
-    let oid = "abcd".repeat(16);
-    put_transform(&transforms_dir, &TransformRecord {
-        source_oid: oid.clone(),
-        source_size: 9,
-        transforms: [("video/mp4".to_string(), TransformEntry { kept_for: None, validation: None, oid: oid.clone(), size: 9, params: serde_json::json!({}) })]
-            .into_iter().collect(),
-    });
-    put_object(&objects_dir, &oid, b"web-ready");
-    put_object(&mp.cache_local_objects(), &oid, b"web-ready");
-
-    gc(&mp, &crate::build::lifecycle::gc_token_for_test()).expect("readable");
-
-    assert!(ObjectStore::new(mp.cache_local_objects()).blob_path(&oid).exists(), "the record keeps it, on this machine");
-    assert!(!ObjectStore::new(objects_dir).blob_path(&oid).exists(), "a source copy, though also an output, is not shared");
+    assert!(!ObjectStore::new(mp.cache_objects()).blob_path(&oid).exists(), "the synced store gets none");
 }
 
 #[test]
@@ -3935,7 +3862,7 @@ fn the_second_pass_waits_for_the_first_to_end() {
 
 /// The hash index lives in this computer's store, which the system may purge
 /// while the build it marks stays in the folder. A sweep then would condemn
-/// what that build still uses, in the synced store too: it must not run.
+/// what that build still uses: it must not run.
 #[test]
 fn a_sweep_stops_when_the_index_is_gone_but_its_build_is_not() {
     let (mp, objects_dir, _) = make_gc_test_dir("gc_index_purged");
@@ -3950,24 +3877,4 @@ fn a_sweep_stops_when_the_index_is_gone_but_its_build_is_not() {
     let refused = gc(&mp, &crate::build::lifecycle::gc_token_for_test());
     assert!(refused.is_err(), "swept with no index: {refused:?}");
     assert!(blob.exists());
-}
-
-#[test]
-fn a_source_copy_moves_across_volumes_by_copy_then_remove() {
-    let tmp = tempfile::tempdir().unwrap();
-    let from = tmp.path().join("synced-blob");
-    let to = tmp.path().join("local").join("blob");
-    fs::create_dir_all(to.parent().unwrap()).unwrap();
-    fs::write(&from, b"bytes").unwrap();
-    let cross_device = |_: &Path, _: &Path| Err(std::io::Error::from(std::io::ErrorKind::CrossesDevices));
-
-    assert!(crate::build::io_utils::move_across_volumes(&from, &to, cross_device));
-    assert_eq!(fs::read(&to).unwrap(), b"bytes");
-    assert!(!from.exists());
-    assert_eq!(fs::read_dir(to.parent().unwrap()).unwrap().count(), 1, "no copy left pending");
-
-    fs::write(&from, b"bytes").unwrap();
-    let refused = |_: &Path, _: &Path| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
-    assert!(!crate::build::io_utils::move_across_volumes(&from, &tmp.path().join("local").join("other"), refused));
-    assert!(from.exists(), "any other failure keeps the original");
 }

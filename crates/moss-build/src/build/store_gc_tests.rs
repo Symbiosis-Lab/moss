@@ -341,12 +341,12 @@ fn corrupt_watermark_reads_as_never_swept() {
 }
 
 #[test]
-fn a_watermark_from_before_source_copies_moved_reads_as_never_swept() {
+fn a_watermark_that_counted_the_synced_store_reads_as_never_swept() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path().join("cache").join("gc-watermark.json");
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, br#"{"objects_after_gc":6811}"#).unwrap();
-    assert_eq!(load_watermark(&p), None, "the first sweep that moves source copies must not wait for growth");
+    assert_eq!(load_watermark(&p), None, "its count is not of this computer's store");
 }
 
 /// A writer stores blobs and transform records before the hash index that
@@ -360,13 +360,12 @@ fn the_object_store_is_swept_only_when_no_build_holds_a_cache_lease() {
     let tmp = tempfile::tempdir().unwrap();
     let mp = crate::moss_paths::MossPaths::new(tmp.path());
     let _record = crate::build::lifecycle::lock_for(&mp);
-    let cache = mp.store_dir();
     // Big enough to be worth sweeping.
     for i in 0..CACHE_GC_MIN_OBJECTS {
-        std::fs::create_dir_all(cache.join("objects").join("zz").join(format!("{i:04}"))).unwrap();
+        std::fs::create_dir_all(mp.cache_local_objects().join("zz").join(format!("{i:04}"))).unwrap();
     }
-    let objects = ObjectStore::new(cache.join("objects"));
-    let transforms = TransformCache::new(cache.join("transforms"), ObjectStore::new(cache.join("objects")));
+    let objects = ObjectStore::new(mp.cache_local_objects());
+    let transforms = TransformCache::new(mp.cache_local_transforms(), ObjectStore::new(mp.cache_local_objects()));
     let blob = objects.store_bytes(b"just encoded").unwrap();
     let orphan = objects.store_bytes(b"nothing names this").unwrap();
     // Its source is not in hash-index.json yet: the writer saves the index last.
@@ -389,10 +388,30 @@ fn the_object_store_is_swept_only_when_no_build_holds_a_cache_lease() {
     drop(lease);
     assert!(maybe_gc_cache(&mp).is_some(), "with no lease open the sweep runs");
     assert!(!objects.blob_path(&orphan).exists(), "and collects what nothing names");
-    // The record is days from its TTL, so the shared-cache rule keeps its blob
-    // even now: the lease guards the window between storing a blob and
-    // writing the record that names it, which no age can cover.
+    // The record is days from its TTL, so it keeps its blob even now:
+    // the lease guards the window between storing a blob and writing the record that names it, which no age can cover.
     assert!(objects.blob_path(&blob).exists(), "a just-written record keeps what it names");
+}
+
+/// The first build after an upgrade has no watermark it can read, so every
+/// computer sweeps once. One whose index was purged must not.
+#[test]
+fn an_unreadable_watermark_sweeps_nothing_when_the_index_is_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mp = crate::moss_paths::MossPaths::new(tmp.path());
+    let _record = crate::build::lifecycle::lock_for(&mp);
+    for i in 0..CACHE_GC_MIN_OBJECTS {
+        std::fs::create_dir_all(mp.cache_local_objects().join("zz").join(format!("{i:04}"))).unwrap();
+    }
+    let objects = crate::build::cache::ObjectStore::new(mp.cache_local_objects());
+    let blob = objects.store_bytes(b"still served").unwrap();
+    std::fs::create_dir_all(mp.build_dir()).unwrap();
+    std::fs::write(mp.hashes(), "{}").unwrap();
+    std::fs::create_dir_all(mp.gc_watermark().parent().unwrap()).unwrap();
+    std::fs::write(mp.gc_watermark(), br#"{"objects_after_gc":6811,"sources_local":true}"#).unwrap();
+
+    assert!(maybe_gc_cache(&mp).is_none());
+    assert!(objects.blob_path(&blob).exists());
 }
 
 #[test]
