@@ -1830,6 +1830,13 @@ describe('set rows (keyed by name or site, not by file)', () => {
     });
   });
 
+  it('tighten keeps a site that is still there, though its key names no file', () => {
+    within(tree({ [PARSER]: 'fn f() { Parser::new(s); }\n' }, rows({ [`${PARSER}:1`]: 1 })), (t) => {
+      assert.equal(t.run('tighten').status, 0);
+      assert.deepEqual(t.baseline().rows.raw_pulldown_parser.value, { [`${PARSER}:1`]: 1 });
+    });
+  });
+
   it('a site that is gone is stale while its file remains, and tighten drops it', () => {
     within(tree({ [PARSER]: 'fn f() {}\n' }, rows({ [`${PARSER}:1`]: 1 })), (t) => {
       assert.match(t.run('check').stdout, /no longer a raw parser call site/);
