@@ -128,6 +128,9 @@ const PICTURE_MENU = 'a right-click on a picture in the preview';
 const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
+// A paragraph below an embedded five-line note: the click must land on its own line, not the line the inlined note pushed it to.
+const BELOW_EMBED_PAGE = '---\ntitle: Below\n---\n![[below-note]]\n\nAfter the embed.\n';
+const BELOW_EMBED_NOTE = '---\ntitle: Below note\n---\nn1\n\nn2\n\nn3\n';
 const POINT = 'pointing at the page';
 const POINT_THEME = ':root {\n  --moss-color-text: #222;\n}\nh2 {\n  color: var(--moss-color-text);\n}\n';
 
@@ -261,6 +264,8 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   if (testInfo.titlePath.includes(POINT)) {
     writeFileSync(join(site, 'point.md'), POINT_PAGE);
+    writeFileSync(join(site, 'below-embed.md'), BELOW_EMBED_PAGE);
+    writeFileSync(join(site, 'below-note.md'), BELOW_EMBED_NOTE);
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), POINT_THEME);
   }
@@ -1774,6 +1779,20 @@ test.describe(POINT, () => {
     expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-point-inert');
     await preview.evaluate(() => scrollTo(0, 0));
   }
+
+  test('a click below an embed puts the caret on the paragraph\'s own line', async ({ page }) => {
+    const { editor, preview } = await onPoint(page, 1280);
+    await preview.evaluate(() => location.assign('/below-embed/'));
+    await preview.waitForFunction(() => location.pathname === '/below-embed/', null, { timeout: 15_000 });
+    await expect(editor.locator('.cm-content')).toContainText('After the embed', { timeout: 15_000 });
+    await page.keyboard.down('Alt');
+    const at = await center(preview, 'p:has-text("After the embed")');
+    await page.mouse.move(at.x - 3, at.y - 2);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('After the embed.');
+    await page.keyboard.up('Alt');
+  });
 
   for (const width of [420, 1280]) {
     test(`at ${width}px: hover, flash, an inert element, click to the line and the walk`, async ({ page }) => {

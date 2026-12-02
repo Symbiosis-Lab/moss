@@ -2829,6 +2829,13 @@ fn standalone_document_uses_original_lines_math_and_authored_markdown_links() {
 }
 
 #[test]
+fn standalone_document_numbers_blocks_below_a_comment_by_their_authored_line() {
+    let source = "---\ntitle: T\n---\n%%\nhidden\n%%\n\nbelow\n";
+    let (html, _) = crate::build::markdown::render_standalone_document(source);
+    assert!(html.contains("<p data-source-line=\"8\">below</p>"), "{html}");
+}
+
+#[test]
 fn standalone_document_preserves_raw_html_for_the_embedding_boundary() {
     let (html, _) = crate::build::markdown::render_standalone_document("<script>example()</script>\n");
     assert!(html.contains("<script>example()</script>"), "renderer leaves raw HTML to caller policy: {html}");
