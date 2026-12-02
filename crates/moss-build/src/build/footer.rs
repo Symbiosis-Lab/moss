@@ -443,7 +443,7 @@ mod tests {
         let html = slots.get("footer-left").and_then(|f| f.default.as_deref()).expect("footer-left present");
         assert_eq!(
             html,
-            r#"<p data-source-file="footer.md" data-source-line="1"><a href="/privacy">Privacy</a> · 2026</p>"#
+            r#"<p data-source-line="1" data-source-file="footer.md"><a href="/privacy">Privacy</a> · 2026</p>"#
         );
     }
 
@@ -796,7 +796,7 @@ mod tests {
         let (blocks, _) = collect_folder_slots(&[end_block("letters/end.md", r#"<p data-source-line="1">x</p>"#)]);
         assert_eq!(
             block_folder(&blocks, "letters").as_deref(),
-            Some(r#"<p data-source-file="letters/end.md" data-source-line="1">x</p>"#)
+            Some(r#"<p data-source-line="1" data-source-file="letters/end.md">x</p>"#)
         );
     }
 

@@ -92,8 +92,8 @@ pub fn attribute_source_file(html: &str, path: &str) -> String {
             if !located || tag.contains(" data-source-file=") {
                 return tag.to_string();
             }
-            let name_end = tag.find(char::is_whitespace).unwrap_or(tag.len());
-            format!("{}{attr}{}", &tag[..name_end], &tag[name_end..])
+            let at = tag.trim_end_matches('>').trim_end_matches('/').len();
+            format!("{}{attr}{}", &tag[..at], &tag[at..])
         })
         .into_owned()
 }
