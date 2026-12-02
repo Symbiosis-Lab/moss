@@ -133,10 +133,11 @@ export class TreeEditSession {
   }
 
   /**
-   * Run work that was deferred while an inline edit was open. Called from
-   * the end of startRename's `finish` (via try/finally), from the create
-   * flow's `finish` and `cancelCreate`, and by the controller when the gate
-   * reaps a session or a listing lands.
+   * Run work that was deferred while an inline edit was open or a pointer was
+   * pressed. Called from the end of startRename's `finish` (via try/finally),
+   * from the create flow's `finish` and `cancelCreate`, a task after a press is
+   * released, and by the controller when the gate reaps a session or a listing
+   * lands.
    */
   flushPendingWork(): void {
     switch (this.host.gate.takeDeferred()) {
@@ -144,6 +145,19 @@ export class TreeEditSession {
       case 'render': this.host.render(); break;
       case 'none': break;
     }
+  }
+
+  /**
+   * A render between press and release would lose the click (tree/edit-gate.ts,
+   * `pressedAt`). The click's own handler renders at once; what parked runs a
+   * task after the release.
+   */
+  holdRendersDuringPress(container: HTMLElement, signal: AbortSignal): void {
+    const { gate } = this.host;
+    container.addEventListener('pointerdown', (e) => e.button === 0 && gate.press(), { signal });
+    container.addEventListener('click', () => gate.release(), { capture: true, signal });
+    const released = () => setTimeout(() => { gate.release(); this.flushPendingWork(); });
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, released, { capture: true, signal });
   }
 
   // ── Rename lifecycle events ─────────────────────────────────────────

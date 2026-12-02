@@ -10,7 +10,7 @@
  * `hasLiveInput` predicate. Runs in the node lane (vitest.config.js).
  */
 import { describe, test, expect, vi } from 'vitest';
-import { EditGate, EDIT_PHANTOM_GRACE_MS, EDIT_WATCHDOG_MS, type EditSession } from '../edit-gate';
+import { EditGate, EDIT_PHANTOM_GRACE_MS, EDIT_WATCHDOG_MS, PRESS_HOLD_MS, type EditSession } from '../edit-gate';
 import type { EntryId } from '../../entry-registry';
 
 const RENAME: EditSession = { kind: 'rename', path: 'index.md' };
@@ -119,6 +119,27 @@ describe('EditGate — the deferred lattice', () => {
     // A refresh does satisfy a parked render: it renders on the way out.
     expect(gate.admit('refresh')).toBe(true);
     expect(gate.takeDeferred()).toBe('none');
+  });
+});
+
+describe('EditGate — a press', () => {
+  test('parks a render until the release, and lets a refresh fetch meanwhile', () => {
+    const { gate } = makeGate();
+    gate.press();
+    expect(gate.admit('render')).toBe(false);
+    expect(gate.admit('refresh')).toBe(true);
+    expect(gate.admit('render')).toBe(false);
+    gate.release();
+    expect(gate.takeDeferred()).toBe('render');
+    expect(gate.admit('render')).toBe(true);
+  });
+
+  test('older than its hold, is taken as released outside the frame', () => {
+    const { gate, starve } = makeGate();
+    gate.press();
+    starve(PRESS_HOLD_MS + 1);
+    expect(gate.admit('render')).toBe(true);
+    expect(gate.admit('render')).toBe(true);
   });
 });
 

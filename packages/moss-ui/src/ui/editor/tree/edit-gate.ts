@@ -1,7 +1,7 @@
 // The file tree's coordination state: every reason a piece of tree work
 // cannot happen right now, in one place, with the booleans as derivations.
 //
-// THE MODEL. Two facts, neither derived from the other:
+// THE MODEL. Three facts, none derived from another:
 //
 //   open           — the inline rename/create the USER has on screen, or null.
 //                    Backed by a real <input>, so it can leak; the gate arms
@@ -9,9 +9,14 @@
 //   renameCommit   — a rename IPC the TREE has in flight. Set by commitRename,
 //                    which the inline gesture, a drag-drop move and the CM6
 //                    heading rename all reach, so it is NOT a phase of `open`.
+//   pressedAt      — when a pointer pressed in the tree and has not let go.
+//                    render() detaches every row and puts it back, and a
+//                    browser drops a click whose pressed element left the
+//                    document, so a render waits for the release.
 //
 // They answer different questions and the gate keeps them apart:
-//   `admit(work)`      — may this render/refresh run? Closed by `open` only.
+//   `admit(work)`      — may this render/refresh run? Closed by `open`, and a
+//                        render by a press too.
 //                        A rename IPC deliberately does NOT close it; painting
 //                        the predicted name while the vault-wide link rewrite
 //                        runs is the whole point of the optimistic path.
@@ -83,6 +88,12 @@ export const EDIT_WATCHDOG_MS = 1500;
  */
 export const EDIT_PHANTOM_GRACE_MS = 2000;
 
+/**
+ * How long (ms) a press holds renders back. A release outside the editor's
+ * frame never reaches it, so an older press is taken as released.
+ */
+export const PRESS_HOLD_MS = 2000;
+
 export interface EditGateDeps {
   /** True while the inline rename/create <input> is mounted. The DOM-side
    *  truth a session must be backed by. */
@@ -119,6 +130,7 @@ export class EditGate {
    *  second lands first it renames a path the first has not created yet and is
    *  silently discarded. */
   private renameCommit = false;
+  private pressedAt: number | null = null;
 
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
@@ -206,6 +218,18 @@ export class EditGate {
     }
   }
 
+  // ── Press ───────────────────────────────────────────────────────────
+
+  /** A pointer pressed in the tree: renders park until `release()`. */
+  press(): void {
+    this.pressedAt = this.deps.now();
+  }
+
+  /** The press ended. The caller flushes what parked once its click has run. */
+  release(): void {
+    this.pressedAt = null;
+  }
+
   // ── The gate ────────────────────────────────────────────────────────
 
   /**
@@ -235,6 +259,13 @@ export class EditGate {
         this.defer(work);
         return false;
       }
+    }
+    if (work === 'render' && this.pressedAt !== null) {
+      if (this.deps.now() - this.pressedAt <= PRESS_HOLD_MS) {
+        this.defer(work);
+        return false;
+      }
+      this.pressedAt = null;
     }
     if (RANK[work] >= RANK[this.deferred]) this.deferred = 'none';
     return true;
@@ -272,5 +303,6 @@ export class EditGate {
     this.end();
     this.deferred = 'none';
     this.renameCommit = false;
+    this.pressedAt = null;
   }
 }

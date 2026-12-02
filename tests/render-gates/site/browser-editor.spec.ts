@@ -833,6 +833,45 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
   await expect.poll(file, { timeout: 15_000, message: 'one undo restores the sections' }).toBe(DRAG);
 });
 
+// A build's results re-render the file tree. A browser drops a click whose pressed element leaves the document before the release, even when the same element comes back.
+test('a click on a file-tree row still opens the file when a build lands between the press and the release', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
+
+  // Each build's results reach the tree through this read; it is answered only once the row is pressed,
+  // and the row is pressed only once the read waits, so the press stays as short as a click.
+  let press!: () => void;
+  const pressed = new Promise<void>((resolve) => (press = resolve));
+  let asked = 0;
+  let answered = 0;
+  await page.route((url) => url.pathname === '/__moss/read/get_publish_preflight', async (route) => {
+    asked += 1;
+    await pressed;
+    await route.fulfill({ response: await route.fetch() });
+    answered += 1;
+  });
+  await editor.evaluate(() => {
+    const w = window as unknown as { treeRenders: number };
+    w.treeRenders = 0;
+    new MutationObserver(() => (w.treeRenders += 1)).observe(document.querySelector('.nav-body')!, { childList: true });
+  });
+
+  const row = (await editor.locator('.seg[data-path="drag.md"]').boundingBox())!;
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+  writeFileSync(join(serve.site, 'index.md'), readFileSync(join(serve.site, 'index.md'), 'utf8') + '\nA line while a row is pressed.\n');
+  await expect.poll(() => asked, { timeout: 30_000, message: 'the build asked for its results' }).toBeGreaterThan(0);
+  await page.mouse.down();
+  press();
+  await expect.poll(() => answered, { timeout: 30_000, message: 'the build answered the tree' }).toBeGreaterThan(0);
+  await editor.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await page.mouse.up();
+
+  await expect(editor.locator('.cm-content')).toContainText('two text', { timeout: 15_000 });
+  await expect.poll(() => editor.evaluate(() => (window as unknown as { treeRenders: number }).treeRenders), { message: "the build's results re-rendered the tree" }).toBeGreaterThan(0);
+});
+
 test("an event's start and end open date and time controls that write what the build reads", async ({ page }, testInfo) => {
   const { editor, preview } = await openEditor(page);
   const pop = editor.locator('.pop');

@@ -765,11 +765,10 @@ export class FileTree {
       }
     }, { signal });
 
-    // A right-button press must not start a selection or drag gesture. Was
-    // six identical per-row listeners; the rows have nothing to add to it.
-    container.addEventListener('mousedown', (e) => {
-      if (e.button === 2) e.preventDefault();
-    }, { signal });
+    // A right-button press must not start a selection or drag gesture.
+    container.addEventListener('mousedown', (e) => e.button === 2 && e.preventDefault(), { signal });
+
+    this.editSession.holdRendersDuringPress(container, signal);
 
     // The drag listeners — source, target, the margin fallback — register
     // from tree/dnd.ts against the same signal.
