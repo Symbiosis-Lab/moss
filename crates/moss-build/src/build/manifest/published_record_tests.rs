@@ -311,3 +311,12 @@ fn the_newest_record_is_chosen_by_instant_not_by_text() {
         Some("moss:site-2".to_string())
     );
 }
+
+#[test]
+fn a_record_is_never_named_like_a_sync_copy() {
+    let paths = MossPaths::new(Path::new("site"));
+    for target in ["moss:My Site 2", "my plugin 2", "git:https://example.org/a 2", " 2"] {
+        let name = path_for(&paths, target).file_name().unwrap().to_str().unwrap().to_string();
+        assert!(!name.contains(' '), "{target}: {name}");
+    }
+}

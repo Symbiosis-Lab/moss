@@ -49,6 +49,7 @@ All notable changes to moss will be documented here.
 - A single checkbox in a form is sent as `yes` when ticked, so its column in the form's CSV and in the Forms list reads as an answer; it used to be `on`. Entries already received keep `on`.
 - The picture viewer carries no empty `src` or `href`: an empty address is invalid HTML and resolves to the page itself.
 - Publishing a post again opens the channel's editor and fills it when the last send failed or left no draft to rewrite. It used to say the draft was saved and open nothing.
+- The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
 
 ## [0.15.30] - 2026-11-27
 

@@ -603,6 +603,16 @@ mod tests {
     }
 
     #[test]
+    fn a_record_is_never_named_like_a_sync_copy() {
+        let records = Records::at("copies".into());
+        for (uid, channel) in [("Letter 2", "bluesky"), ("ab12", "bluesky 2"), (" 2", "bluesky"), ("ab12.x 2", "bluesky")] {
+            assert!(records.path(uid, channel).is_err(), "{uid:?} / {channel:?}");
+            let mp = MossPaths::new(std::path::Path::new("site"));
+            assert!(super::super::choose::record_choice(&mp, uid, channel, None).is_err(), "{uid:?} / {channel:?}");
+        }
+    }
+
+    #[test]
     fn an_unreadable_record_still_counts_as_existing() {
         let dir = tempfile::tempdir().unwrap();
         let records = Records::at(dir.path().to_path_buf());
