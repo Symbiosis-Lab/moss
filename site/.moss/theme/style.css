@@ -125,8 +125,8 @@ article {
   & .moss-card:hover .moss-card-title { color: var(--moss-color-accent); text-decoration: underline; }
 }
 
-/* Page turn: previous and next under a heavy rule. */
-.moss-series-nav { border-block-start: 0; }
+/* Page turn: previous and next under a heavy rule. The base's own hairline above it is dropped, or the two stack. */
+.moss-series-nav::before { content: none; }
 .moss-series-nav-links { padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
 .moss-series-nav-title { font-family: var(--docs-serif); font-size: 1.375rem; color: var(--moss-color-text); }
 
