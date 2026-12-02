@@ -21,11 +21,16 @@ const TOKEN_RUN: usize = 32;
 type Key = (PathBuf, String);
 
 /// (folder, channel) → the note ids of the copies being sent, newest last.
-/// `PathBuf` compares by components, so `a/` and `a` are one folder.
 static SENDING: Mutex<BTreeMap<Key, Vec<String>>> = Mutex::new(BTreeMap::new());
 
 fn sending() -> std::sync::MutexGuard<'static, BTreeMap<Key, Vec<String>>> {
     SENDING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One key for a folder however it is reached: a plugin's engine holds the
+/// resolved path, a send the path it was given.
+fn key(folder: &Path, channel: &str) -> Key {
+    (folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf()), channel.to_string())
 }
 
 /// The file, under the folder.
@@ -40,7 +45,7 @@ pub struct Sending { key: Key, send: String }
 
 /// Mark `send` as the copy `channel` is sending in `folder`.
 pub fn begin(folder: &Path, channel: &str, send: &str) -> Sending {
-    let key = (folder.to_path_buf(), channel.to_string());
+    let key = key(folder, channel);
     sending().entry(key.clone()).or_default().push(send.to_string());
     Sending { key, send: send.to_string() }
 }
@@ -61,7 +66,7 @@ impl Drop for Sending {
 /// Append a step of `channel`'s send in `folder`; nothing when no send holds it.
 /// A log that cannot be written never stops a send.
 pub fn note(folder: &Path, channel: &str, step: &str, detail: &str) {
-    let Some(send) = sending().get(&(folder.to_path_buf(), channel.to_string())).and_then(|h| h.last().cloned()) else {
+    let Some(send) = sending().get(&key(folder, channel)).and_then(|h| h.last().cloned()) else {
         return;
     };
     let line = serde_json::json!({
@@ -137,6 +142,18 @@ mod tests {
         assert_eq!(got[0]["channel"], "linkedin");
         assert_eq!(got[0]["step"], "fill-start");
         assert_eq!(got[0]["detail"], "2 parts, 3 pictures");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_reached_through_a_link_is_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("site"), dir.path().join("link"));
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let _held = begin(&link, "x", "id-1");
+        note(&real, "x", "console", "warn: slow");
+        assert_eq!(lines(&real).len(), 1);
     }
 
     #[test]
