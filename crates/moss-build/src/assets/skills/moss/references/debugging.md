@@ -1,6 +1,6 @@
 # Debugging a moss site
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 ## Logs
 

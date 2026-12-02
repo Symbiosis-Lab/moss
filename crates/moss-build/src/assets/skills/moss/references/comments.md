@@ -1,6 +1,6 @@
 # Reviewing and hiding comments
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 Nothing reviews a new comment before it goes live. Whatever is in the site's comment data at publish time appears on the page, spam included. Before publishing a site that has comments turned on, list them and hide what does not belong.
 

@@ -1550,7 +1550,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A large number under the page title for a declared field whose `place` is `key-figure`: the count in a `<data value>` element, then its noun. One paragraph per such field, in declaration order. Emitted only on a page that has a value for it.",
+        description: "A large number under the page title for a declared field whose `place` is `key-figure`: the count in a `<data value>` element, then its noun; any other value, such as a word or a date, is one `<span>`, so `.moss-key-figure > span:only-child` styles it. One paragraph per such field, in declaration order. Emitted only on a page that has a value for it.",
     },
     ComponentEntry {
         class: "moss-facts",

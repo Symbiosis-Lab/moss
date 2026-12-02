@@ -77,6 +77,36 @@ mod tests {
         }
     }
 
+    /// An agent reads the top of `moss guide` and stops: the switch has to be
+    /// the first section, and each answer has to send it to exactly one topic.
+    #[test]
+    fn the_entry_point_opens_on_the_switch_and_each_answer_names_one_topic() {
+        let text = skill_package::guide_text(None).expect("entry point");
+        let first_section = text.lines().find(|l| l.starts_with("## ")).expect("a section");
+        assert_eq!(first_section, "## What are you doing?");
+        let switch: Vec<&str> = text
+            .split("## What are you doing?")
+            .nth(1)
+            .and_then(|rest| rest.split("\n## ").next())
+            .expect("switch body")
+            .lines()
+            .filter(|l| l.starts_with("- "))
+            .collect();
+        let named: Vec<String> = switch
+            .iter()
+            .map(|answer| {
+                let topics: Vec<&str> = answer.split("`moss guide ").skip(1).collect();
+                assert_eq!(topics.len(), 1, "an answer must name one topic: {answer}");
+                let topic = topics[0].split('`').next().unwrap_or_default().to_string();
+                assert!(skill_package::guide_text(Some(&topic)).is_some(), "`moss guide {topic}` does not resolve");
+                topic
+            })
+            .collect();
+        for topic in skill_package::topics() {
+            assert!(named.contains(&topic), "the switch never offers `moss guide {topic}`");
+        }
+    }
+
     #[test]
     fn an_unknown_topic_is_an_error_not_an_empty_page() {
         assert!(skill_package::guide_text(Some("nonexistent")).is_none());

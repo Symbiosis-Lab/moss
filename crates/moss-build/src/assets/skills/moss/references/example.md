@@ -1,9 +1,21 @@
 # Canonical site example
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 A minimal moss site the agent can copy and adapt. Personalize the content;
 keep the file-shape intact.
+
+## Start from a blank folder
+
+1. Create a folder. Its name becomes the site title — choose it deliberately.
+2. Add `.md` files, named as `moss guide` says and shaped like the example below.
+3. `moss build <folder>` — auto-creates `.moss/` on first run. No init step.
+   No wizard.
+4. `moss preview <folder>` — opens the live preview in moss desktop for you to watch. An agent has no display: use `moss build --serve` instead (`moss guide`, "Build and check").
+5. Decide how the site should look before writing any CSS: `moss guide design`.
+6. For every kind of page the owner will keep adding (an event, a news item, a work), add a template in `.moss/templates/` that names its folder, so a new page lands in the right place and shows in every listing without another file being edited: `moss guide authoring`, Templates.
+
+**Set the site's language.** Write `[site]` / `lang = "de"` in `.moss/config.toml` (or whichever of `en`, `de`, `zh-hans`, `zh-hant` the site is written in) before anything else on a site that is not English. Once set, it holds on every page, however much of another language a page contains; only a page's own `lang:`, a folder index's `lang:`, a language folder (`en/`) or a filename suffix (`about.en.md`) says otherwise. Without `lang`, moss guesses each folder's language from its text, for English and Chinese (Simplified and Traditional) only, so a German site is built as English: `<html lang="en">`, English dates ("Thursday") and English interface strings. `moss list` shows the language each page was built as. Details: `moss guide authoring`, "Multilingual sites".
 
 ## On-disk shape
 

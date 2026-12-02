@@ -1,6 +1,6 @@
 # Authoring a moss site
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 The canonical worldview is already embedded in this skill. Always confirm live
 vocabulary with `moss describe --json` — it reports the token names, values and
@@ -14,29 +14,71 @@ Edit `.moss/theme/style.css`: override any `--moss-*` token in `:root {}` (light
 and `:root[data-theme="dark"] {}` (dark), then write ordinary CSS selectors for
 the rest. No `!important`, no `@layer`.
 
+moss's default rules ship **compiled into the binary** — there is no readable
+default stylesheet on disk anywhere in a site folder. Everything in the build output
+(the `output` path `moss build --json` prints) is regenerated, not source. A themed site has at least two
+stylesheets there: `_moss/style.<hash>.css` (the built-in defaults, minified to
+one line with comments stripped) and `_moss/theme/style.<hash>.css` (a
+hashed copy of your own `.moss/theme/style.css`), plus one
+`_moss/css/<name>.<hash>.css` for each enabled feature (comments, email,
+review). Never read any of them — the defaults alone are ~20k tokens of
+unskimmable minified text — and never edit them: the next build overwrites all
+of them. Read the defaults with `moss describe --css <selector>`; write
+overrides in `.moss/theme/style.css`.
+
+## Before styling: where a fact lives
+
+A fact is a field, and moss places it. Before writing CSS, a classed div or HTML for something a page states (a date, a credit, a place, a role, a label), stop at the first of these that holds:
+
+1. It is a fact about this page: declare a field with a `place` in `.moss/config.toml` (Declared fields, below), and write the value in frontmatter.
+2. Every page in a folder shares the value: write it once in `cascade:` on the folder's home page; a page's own value wins, then the nearest folder's.
+3. Several facts read as one line: a group field, `type = "group"` with `of = [...]`, draws the parts that have a value, in order.
+4. A picture needs its crop or framing: display words on the embed, `![[photo.jpg|focus:30%,20%]]` keeps that point in view, `|contain` shows it whole (Embedding media, below).
+5. A section a link must reach: a heading's own words already give a clean id (`## Opening hours` is `#opening-hours`, punctuation dropped); add `{#hours}` only to give it a different name, linked as `[[Page#hours]]`.
+
+Only then style it, with the rungs below. Never write `{.class}` on an image, link or inline span: other markdown tools print it as text.
+
 ## The four styling rungs
 
-Reach for the cheapest rung that works; earn each step:
+The pages are what the site's owner keeps editing, so keep them plain. Of two routes to the same design, take the one that leaves less markup in the pages: a convention or a selector over a shortcode, a shortcode over HTML. Every `:::` fence, `{.class}`, `{#id}`, definition list (`: ` lines) or HTML block in a page is something the owner must keep intact on every edit and that other markdown tools show as clutter. When a design is done, list what the pages still carry (`grep -rn --include='*.md' --exclude-dir='.*' '^:::\|^: \|{[.#]' .`) and keep each one only if no field, convention or selector could replace it; "Style by what the content is", below, shows the selectors that replace buttons, fact tables and section anchors.
 
-1. **Token override.** Set a `--moss-*` token in `:root {}` (and
-   `:root[data-theme="dark"] {}` for dark mode). Run `moss describe --json` for
-   every current token name, its light value, and its dark value.
+When a design call needs a visual treatment, stop at the first rung that reaches it:
+
+1. **Token override.** Set `--moss-*` tokens in `:root {}`. Run
+   `moss describe --json` for every current token name, its light value, and its
+   `dark_value`. To keep nav/buttons neutral, set
+   `--moss-color-ui-accent: var(--moss-color-text)`; to accent links in prose
+   at rest, set `--moss-link-color` (and `--moss-link-hover-color`).
 2. **Selector on semantic HTML.** Target the existing semantic structure (a
-   heading, a blockquote, a list) with a CSS rule. No new markup required.
+   heading, a blockquote, a list) with a plain CSS rule. No new markup. Select
+   by what an element holds or where it sits (`:has()`, `~`) before adding a
+   class: "Style by what the content is", below, has checked
+   selectors for bands, columns, cards and anchors.
 3. **A declared field with a `place`, or a shortcode option.** First ask
    whether the content is a fact about the page (a year, a count, a role, a
    place). If it is, declare it as a field and give it a `place` (see Declared fields below),
    so moss draws it from frontmatter instead of a block repeated on every page.
-   If it is a choice about the page's shape, write it with the shortcode and
-   option that say it (`:::grid 3`, `:::grid 2 1:2`, `{screen}`). If neither
-   reaches it, it is a gap in moss, not a place for `::: {.your-class}`: a class
-   only means something to one stylesheet (`moss guide`, "Pages stay plain"). A heading takes no class or key=value:
-   `## Title {.x}` prints the braces as text, in the heading and in its anchor
-   id, and the build warns. A lone
-   `{#id}` is the exception: `## Title {#id}` names the heading's anchor. The warning looks at `#`
-   headings that start a line: a heading inside a blockquote or a list item, and
-   a setext heading (underlined with `===` or `---`), are not checked.
-4. **Structural override.** Re-lay-out a page against moss's defaults.
+   If it is a choice about the page's shape (how many per row, which column is
+   wider, a band across the window), write it with the shortcode and option that
+   say it (`:::grid 3`, `:::grid 2 1:2`, `{screen}`). If neither reaches it, it
+   is a gap in moss (`moss guide`, "Pages stay plain"), not a place for `::: {.your-class}`. A heading takes no class or key=value: `## Title {.x}` prints the braces as text, in the heading and in its anchor id, and the build warns. A lone `{#id}` is the exception: `## Title {#id}` names the heading's anchor. The warning looks at `#` headings that start a line: a heading inside a blockquote or a list item, and a setext heading (underlined with `===` or `---`), are not checked.
+4. **Structural override.** Re-lay-out a page against moss's defaults: scope to
+   a declared attribute (`body[data-page="home"]`, `[data-theme="dark"]`), never
+   a page's address or a folder's name, set
+   the component's declared custom properties rather than re-declaring its
+   layout, and read `moss describe --css <selector>` for the rules you are
+   displacing. Reach here when a whole page has a different shape, not when one
+   element has a different colour.
+
+After moving a theme rule onto a new selector, build and run
+`moss doctor --surface`: it names every rule in `.moss/theme/` that matches no
+element on any built page, which is how a rule left on a class the pages no
+longer carry shows up.
+
+Rung 4 exists because rungs 1–3 restyle a component and some designs need to
+re-lay-out a page. It is the last rung, not an escape hatch: `moss describe`
+lists which properties a component exposes precisely so that "override the
+layout" stays a supported operation rather than a fight with the cascade.
 
 ### Style by what the content is, before adding a class
 
@@ -210,6 +252,21 @@ A `@layer` block written inside your own `style.css` creates a *nested* layer
 inside `themes` and changes precedence unpredictably. Write plain CSS.
 
 A raw `<style>` block in a page body is not in any layer, so its rules beat every theme rule, yours included. Build notes name the page; put those rules in `.moss/theme/style.css` instead, where they stay in `themes` and can be overridden.
+
+## Keep the theme stylesheet readable
+
+`.moss/theme/style.css` is read and edited by the person who owns the site long after you finish, so write it for them. Before handing it over, simplify and consolidate:
+
+- Delete rules that restate a moss default or repeat another rule.
+- Delete rules that match nothing (`moss doctor --surface` names them) only after a build that has every kind of content the site will carry, an upcoming and a past event included: a listing filtered by date or by drafts is empty on some days, and the rules for its entries match nothing on those days, and a rule for an empty listing matches nothing on the days it has entries. Doctor lists rules that name a listing's markup apart from the dead ones for that reason.
+- Fold a value that appears more than twice (a colour, a gap, a width) into a `--moss-*` override or a custom property of your own in `:root {}`.
+- Merge rules that differ in one property into one selector list; prefer one rule per component over the same selector reopened in several places.
+- Group the file by what it styles: tokens first, then page-wide type and layout, then one block per component, then page-specific blocks, with each block's responsive and dark-mode overrides right after it.
+- Head each group with a one-line comment, and comment a rule only for the reason the CSS cannot show (why this offset, which default it displaces). No commented-out code, no history.
+
+A `---` is drawn as moss's three dots until the theme styles `hr`. Any rule whose selector ends at an `hr` counts, one that only sets its margin included, and from then on the theme draws the divider itself, so that rule must also give it a line or a mark.
+
+A stylesheet that is longer than the design needs is a defect even when it renders correctly: build before and after and compare the pages.
 
 ## The `.moss/theme/` packaging API
 
@@ -977,17 +1034,7 @@ in   = ["Housing"]
 
 A page then writes plain values, such as `kind: Building`, `years: 1927/1933` or `architects: ["[[Anna Weber]]"]`. Quote a page link, because unquoted `[[…]]` is read as a nested list. A link is checked as the author wrote it, so `[[Riverside Court]]` and `[[Housing/Riverside Court]]` both pass. A field a page does not carry is fine. A folder's home page can set a declared field for every page beneath it with `cascade:` (see Folder cascade).
 
-| Type | A page writes | Plugins receive |
-|---|---|---|
-| `text` | any text | the text |
-| `number` | `48.1` | the number |
-| `date` | `1930-10-12`, `1930-10` or `1930`; `1923?` uncertain, `~1930` approximate, `1930%` both | `{ value, precision, qualifier }` |
-| `url` | `https://…` or `/path/` | the address |
-| `choice` | one of the values in `of` | `{ value, label }`, the label in the page's language |
-| `period` | `1927/1933` or `1927–1933`, `1927/..` for an open end, or one date | `{ start, end, open, text }`, each date as `{ value, precision, qualifier }`; `open` is true only for an interval with no end |
-| `count` | `1,382 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
-| `page`, `pages` | `"[[Page name]]"` or `"[[Page name\|text]]"`, or an `https://` address for a page elsewhere | `{ target, alias? }` per page of the site, `{ url }` per address |
-| `group` | no value of its own: it names other fields in `of` and is drawn as one element (see below) | nothing; a page that writes a value for it gets a warning |
+Each type, what a page writes for it and what a plugin receives are listed under `[fields.<name>]` in the Configuration reference.
 
 A `url` field can name the link text every value of it is drawn with, as `text = "View the item"` in its declaration (a table gives one per language, as `label` does); the link still goes to the address, and when `text` is set the address itself is not shown. A `text` on any other type is a build warning.
 
@@ -999,13 +1046,7 @@ A count's digits follow the page's language. On a German page `.` groups digits 
 
 `place` makes moss draw the field on every page that carries a valid value, so the fact is written once in frontmatter and never repeated as a styled block. The value is read in the page's language, so a German page shows an open period as "ab 1923" and groups a count with ".". A folder index and a generated term page draw nothing.
 
-| `place` | Drawn as | Class |
-|---|---|---|
-| `eyebrow` | a small line above the title; every eyebrow field, in the order the file declares them, one `<span data-field>` each | `moss-eyebrow` |
-| `subtitle` | a line under the title; only the first subtitle field is drawn (a page's own `subtitle:` is drawn there too, unless a declared field already shows the same text) | `moss-subtitle` |
-| `key-figure` | a large number under the title, then its noun, for a number or a count; any other value, such as `Start` or a text field, draws as one `<span>`, so a theme can style `.moss-key-figure > span:only-child`; one line per field | `moss-key-figure` |
-| `facts` | a label and value row per field, in a list | `moss-facts` |
-| `end` | for a `page` or `pages` field: a section after the page's body, headed by the field's label, with one card per linked page (see below) | `moss-field-end` |
+The values `place` takes are listed under `[fields.<name>]` in the Configuration reference, and the markup each one draws, with its class, in `moss describe --json | jq '.components'` (the Theme reference, Component classes). Every eyebrow field is drawn, in the order the file declares them; only the first subtitle field is, and a page's own `subtitle:` is drawn there too unless a declared field already shows the same text.
 
 `end` ends a page with the pages its `page` or `pages` field links to, drawn as the cards a summary listing draws, so a case study can close on a hand-picked next project that a folder's order cannot say. The section sits inside the article after the body, before comments and series navigation, headed by the field's `label` as an `<h2>`, and carries `data-field`. Each card links to the page and shows its headline and its pictures. The headline is the opening `# Heading` of the linked page's body when that differs from its title (a case study's question), else its title. `pictures = 2` draws the first two pictures of the page as a strip (1 to 12; the default is the cover alone). A link that names no page of the site draws nothing, and a page with no value draws no section. `end` on any other type is a build warning. A theme styles the section by `.moss-field-end` and `[data-field="next"]`.
 
@@ -1245,7 +1286,7 @@ A one-page site (an index of collections, each a `##` section) usually wants `he
 
 ### The nav bar
 
-A section can show a shorter name in the nav bar than its title: `nav_label: Reading` on a page titled "Course of Reading". The nav bar and the footer links (`footer: true`) use it; the page's own heading, the browser tab title, listing cards, breadcrumbs and feeds keep the title. A blank `nav_label` is ignored. The home page needs no nav entry for this: with `header = "nav"` under `[site]` in `.moss/config.toml`, the nav bar's link list always opens with a Home link, whatever the home page's `weight:` is (the build inserts it at the front of the list). A page with no header at all is `header = "none"`; see "One-page sites: no header" above, which also covers ending the contents list with `contents=end`.
+A section can show a shorter name in the nav bar than its title: `nav_label: Reading` on a page titled "Course of Reading". The nav bar and the footer links (`footer: true`) use it; the page's own heading, the browser tab title, listing cards, breadcrumbs and feeds keep the title. A blank `nav_label` is ignored. The home page needs no nav entry for this: with `header = "nav"` under `[site]` in `.moss/config.toml`, the nav bar's link list always opens with a Home link, whatever the home page's `order:` is (the build inserts it at the front of the list). A page with no header at all is `header = "none"`; see "One-page sites: no header" above, which also covers ending the contents list with `contents=end`.
 
 A page in the nav bar that sits inside a folder whose home page is also in the nav bar appears under that folder's entry, as a submenu, ordered by `order` then name and labelled by `nav_label`. The folder's entry stays a link; a button beside it opens the list. Two levels only: deeper nav pages join the same list. A folder's home page needs `nav: true` to be in the nav bar, and so does each page inside it to join the submenu: a folder is not added by its position. Without script the folder's entry is a plain link, so the folder's own page lists its pages (a folder home lists its direct pages by default). `cascade: {nav: true}` on the folder lists every page in it; `nav: false` removes one.
 

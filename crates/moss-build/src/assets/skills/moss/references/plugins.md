@@ -1,6 +1,6 @@
 # Building a moss plugin
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 ## When something is a plugin (not core)
 
