@@ -577,6 +577,12 @@ const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fen
 /** A fence or an embed's `!` has no line type: turning it into a heading would orphan its partner or break the embed. */
 const hasNoLineType = (h: Hang): boolean => isFence(h) || h.kind === 'embed' || h.kind === 'divider';
 
+/** The paired block whose opening or closing fence is on the line holding `pos`; null for an unpaired fence. */
+const blockOfFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)) => {
+  const lineFrom = state.doc.lineAt(pos).from;
+  return flattenBlocks(shortcodeBlocksIn(state, tree)).find((b) => b.from === lineFrom || state.doc.lineAt(b.closeFrom).from === lineFrom) ?? null;
+};
+
 /** A hung fence the partial parse has not paired: the key does nothing, since falling through would delete a colon or move one fence line. */
 const hungUnpairedFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)): boolean => {
   if (tree.length >= state.doc.length || !hangsOnLine(state, pos).some(isFence)) return false;
@@ -702,9 +708,8 @@ function enterOnDivider(view: EditorView): boolean {
 function unwrapBlock(view: EditorView, fence: Hang): boolean {
   const { state } = view;
   const { doc } = state;
-  const lineFrom = doc.lineAt(fence.from).from;
   const tree = treeUpTo(state, doc.length);
-  const block = flattenBlocks(shortcodeBlocksIn(state, tree)).find((b) => b.from === lineFrom || doc.lineAt(b.closeFrom).from === lineFrom);
+  const block = blockOfFence(state, fence.from, tree);
   if (!block) return hungUnpairedFence(state, fence.from, tree);
   const dividers = ownDividerLines(state, block);
   const gone = new Set([doc.lineAt(block.from).number, doc.lineAt(block.closeFrom).number, ...dividers.map((l) => doc.lineAt(l.from).number)]);
@@ -813,16 +818,26 @@ export function lineIndicatorExtension(): Extension {
 /** The whole line holding `pos` is selected, head at its end on the text side. */
 function selectLine(view: EditorView, pos: number): void {
   const line = view.state.doc.lineAt(pos);
-  view.dispatch({ selection: EditorSelection.range(line.from, line.to, undefined, undefined, 1), userEvent: 'select' });
+  selectRange(view, line.from, line.to);
+}
+
+/** `from` to `to` selected, the head on the text side of the last line. */
+function selectRange(view: EditorView, from: number, to: number): void {
+  view.dispatch({ selection: EditorSelection.range(from, to, undefined, undefined, 1), userEvent: 'select' });
   view.focus();
 }
 
-/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence's marker does nothing and a `+++` selects its line. */
+/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a paired fence selects its whole block, an unpaired one nothing, and a `+++` selects its line. */
 function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
   if (h?.whole) { selectLine(view, pos); return; }
+  if (h && isFence(h)) {
+    const block = blockOfFence(view.state, pos);
+    if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);
+    return;
+  }
   if (!h || hasNoLineType(h)) return;
   view.dispatch({ selection: { anchor: hangs[hangs.length - 1].to } });
   view.focus();

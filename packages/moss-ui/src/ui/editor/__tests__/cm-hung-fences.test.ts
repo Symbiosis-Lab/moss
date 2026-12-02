@@ -181,3 +181,67 @@ describe('a block whose close the parse has not reached', () => {
     expect(doc()).toBe(`:::grid\nx\n${body}\n:::\n\na\n\nb`);
   });
 });
+
+describe('a press on a paired fence selects its block', () => {
+  const hangOf = (needle: string, nth = 0): HTMLElement => {
+    let i = -1;
+    for (let k = 0; k <= nth; k++) i = doc().indexOf(needle, i + 1);
+    return [...view.dom.querySelectorAll<HTMLElement>('.cm-hang[data-indicator]')].find((el) => view.posAtDOM(el) === i)!;
+  };
+  // An opening fence is a grip (pointer press, no travel); a closing one takes the mousedown. jsdom has no PointerEvent.
+  const press = (el: HTMLElement): void => {
+    if (!el.hasAttribute('data-grip')) { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })); return; }
+    const pointer = (type: string) => Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }), { isPrimary: true, pointerId: 1 });
+    el.dispatchEvent(pointer('pointerdown'));
+    el.dispatchEvent(pointer('pointerup'));
+  };
+  const picked = (): string => { const r = view.state.selection.main; return doc().slice(r.from, r.to); };
+  const SRC = 'a\n\n:::grid\nx\n:::\n\nb';
+
+  test('the opening fence selects from its line start to the closing fence end', () => {
+    mount(SRC);
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\nx\n:::');
+  });
+  test('the closing fence selects the same range, with the head at the end', () => {
+    mount(SRC);
+    press(hangOf(':::', 1));
+    expect(picked()).toBe(':::grid\nx\n:::');
+    expect(view.state.selection.main.head).toBe(doc().indexOf('\n\nb'));
+  });
+  test('nested blocks: each fence selects its own block', () => {
+    mount(':::grid\n::::buttons\nx\n::::\n:::');
+    press(hangOf('::::buttons'));
+    expect(picked()).toBe('::::buttons\nx\n::::');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\n::::buttons\nx\n::::\n:::');
+  });
+  test('a block that ends the document, and a closing fence with trailing text', () => {
+    mount('a\n:::grid\nx\n:::');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\nx\n:::');
+    mount(':::grid\nx\n::: tail\ny');
+    press(hangOf(':::grid'));
+    expect(picked()).toBe(':::grid\nx\n::: tail');
+  });
+  test('an unpaired fence selects nothing', () => {
+    mount('x\n:::\ny');
+    view.dispatch({ selection: { anchor: 1 } });
+    const el = [...view.dom.querySelectorAll<HTMLElement>('.cm-hang[data-indicator]')][0];
+    if (el) press(el);
+    expect(view.state.selection.main.empty).toBe(true);
+    mount(':::grid\nx');
+    press(hangOf(':::grid'));
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+  test('a press changes no text and adds no undo step; typing then replaces the whole source, one undo restores it', () => {
+    mount(SRC);
+    press(hangOf(':::grid'));
+    expect(doc()).toBe(SRC);
+    expect(undo(view)).toBe(false);
+    view.dispatch(view.state.replaceSelection('Z'));
+    expect(doc()).toBe('a\n\nZ\n\nb');
+    undo(view);
+    expect(doc()).toBe(SRC);
+  });
+});
