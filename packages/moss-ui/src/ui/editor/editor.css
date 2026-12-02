@@ -18,6 +18,7 @@
 @import './file-tree.css';
 @import './cm-markdown-style.css';
 @import './cm-block-embeds.css';
+@import './cm/embed/popover/popover.css';
 /* The moss-syntax package exports its shared CM6 stylesheet from
    packages/moss-syntax/src/cm6/cm-shortcode-block.css. Both bundlers and
    the selector ratchet resolve this package import through its exports. */

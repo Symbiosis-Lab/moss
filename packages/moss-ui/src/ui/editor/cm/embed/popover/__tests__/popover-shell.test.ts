@@ -1,0 +1,158 @@
+import { describe, test, expect, afterEach, vi } from 'vitest';
+import { markdown } from '@codemirror/lang-markdown';
+import { EditorView } from '@codemirror/view';
+import { EditorState, type Extension } from '@codemirror/state';
+import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
+import { embedPopoverExtension, openEmbedPopover } from '../embed-popover';
+import { openPopover, popoverBodies, popoverState, closePopover, SHEET_BREAKPOINT } from '../popover-shell';
+
+const PICTURE = { kind: { kind: 'image' }, resolved: { absolute_path: '/v/logo.png', request_url: 'logo.png', mime_type: 'image/png', size_bytes: 10, width: 4, height: 3 } };
+const KINDS: Record<string, unknown> = { 'logo.png': PICTURE, 'paper.pdf': { kind: { kind: 'pdf' } }, 'gone.png': { kind: { kind: 'not-found' } } };
+const DOC = 'Intro.\n\n![[logo.png]]\n\n![[paper.pdf]]\n\n![[gone.png]]\n';
+const at = (text: string) => DOC.indexOf(text) + 1;
+
+let view: EditorView;
+const open = vi.fn();
+afterEach(() => { view?.destroy(); document.body.innerHTML = ''; vi.restoreAllMocks(); open.mockReset(); });
+
+function mount(doc = DOC, more: Extension[] = []): EditorView {
+  view = new EditorView({
+    state: EditorState.create({
+      doc,
+      extensions: [
+        markdown({ extensions: [wikilinkConfig] }),
+        embedPopoverExtension({ resolved: { get: (text) => KINDS[text] as never }, open }),
+        ...more,
+      ],
+    }),
+    parent: document.body,
+  });
+  return view;
+}
+const popovers = () => [...document.querySelectorAll<HTMLElement>('.moss-popover')];
+const narrow = (on: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: on && q.includes(`${SHEET_BREAKPOINT}px`), addEventListener() {}, removeEventListener() {} }));
+
+describe('the popover shell', () => {
+  test('an embed opens one dialog named for its target, with its kind in words', () => {
+    mount();
+    expect(openEmbedPopover(view, at('logo.png'), 'pinned')).toBe(true);
+    const [dom] = popovers();
+    expect(dom.getAttribute('role')).toBe('dialog');
+    expect(dom.querySelector('.moss-popover-title')!.textContent).toBe('logo.png');
+    expect(dom.querySelector('.moss-popover-kind')!.textContent).toBe('Picture');
+    expect(dom.querySelector('.asset-preview')).not.toBeNull();
+  });
+
+  test('one is open at a time: opening another embed replaces the first', () => {
+    mount();
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    openEmbedPopover(view, at('paper.pdf'), 'pinned');
+    expect(popovers().map((p) => p.querySelector('.moss-popover-title')!.textContent)).toEqual(['paper.pdf']);
+  });
+
+  test('a target that resolves to no object opens nothing', () => {
+    mount();
+    expect(openEmbedPopover(view, at('gone.png'), 'pinned')).toBe(false);
+    expect(openEmbedPopover(view, at('Intro'), 'pinned')).toBe(false);
+    expect(popovers()).toHaveLength(0);
+  });
+
+  test('the body is the one registered for the kind; the shell takes any kind', () => {
+    mount(DOC, [popoverBodies.of({ kind: 'custom', make: () => ({ dom: Object.assign(document.createElement('p'), { textContent: 'custom body' }) }) })]);
+    expect(openPopover(view, { from: 0, to: 3, kind: 'custom', mode: 'pinned', title: 'x', label: 'y' })).toBe(true);
+    expect(popovers()[0].querySelector('.moss-popover-body')!.textContent).toBe('custom body');
+    expect(openPopover(view, { from: 0, to: 3, kind: 'unregistered', mode: 'pinned', title: 'x', label: 'y' })).toBe(false);
+  });
+
+  test('Escape closes it and focus goes back to the text', () => {
+    mount();
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    const dom = popovers()[0];
+    expect(document.activeElement).toBe(dom);
+    dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(popovers()).toHaveLength(0);
+    expect(popoverState(view)).toBeNull();
+    expect(view.hasFocus).toBe(true);
+  });
+
+  test('Escape in the text closes it too, and with none open the key is left alone', () => {
+    mount();
+    const idle = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    view.contentDOM.dispatchEvent(idle);
+    expect(idle.defaultPrevented).toBe(false);
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(popovers()).toHaveLength(0);
+  });
+
+  test('a peek takes no focus', () => {
+    mount();
+    view.focus();
+    openEmbedPopover(view, at('logo.png'), 'peek');
+    expect(popovers()).toHaveLength(1);
+    expect(popovers()[0].contains(document.activeElement)).toBe(false);
+    expect(view.hasFocus).toBe(true);
+  });
+
+  test('a press on a peek pins it', () => {
+    mount();
+    openEmbedPopover(view, at('logo.png'), 'peek');
+    popovers()[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(popoverState(view)?.mode).toBe('pinned');
+  });
+
+  test('a press outside closes a pinned popover, but not on a grip, and never a peek', () => {
+    mount();
+    const grip = document.body.appendChild(document.createElement('span'));
+    grip.className = 'cm-hang';
+    grip.dataset.grip = 'embed';
+    openEmbedPopover(view, at('logo.png'), 'peek');
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(popovers()).toHaveLength(1);
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(popovers()).toHaveLength(1);
+    popovers()[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(popovers()).toHaveLength(1);
+    view.contentDOM.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(popovers()).toHaveLength(0);
+  });
+
+  test('it follows its embed through edits above, and closes when the embed is deleted', () => {
+    mount();
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    view.dispatch({ changes: { from: 0, insert: 'Added. ' } });
+    expect(popoverState(view)!.from).toBe(DOC.indexOf('![[logo.png]]') + 'Added. '.length);
+    const from = popoverState(view)!.from;
+    view.dispatch({ changes: { from, to: from + '![[logo.png]]'.length } });
+    expect(popoverState(view)).toBeNull();
+    expect(popovers()).toHaveLength(0);
+  });
+
+  test('the original opens from the header', () => {
+    mount();
+    openEmbedPopover(view, at('paper.pdf'), 'pinned');
+    popovers()[0].querySelector<HTMLButtonElement>('.moss-popover-open')!.click();
+    expect(open).toHaveBeenCalledWith('paper.pdf');
+  });
+
+  test('a narrow screen shows it as a sheet, a wide one hangs it from the line', () => {
+    narrow(true);
+    mount();
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    expect(popovers()[0].dataset.placement).toBe('sheet');
+    expect(popovers()[0].style.top).toBe('');
+    closePopover(view);
+    narrow(false);
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    expect(popovers()[0].dataset.placement).not.toBe('sheet');
+    expect(popovers()[0].style.top).not.toBe('');
+  });
+
+  test('destroying the editor removes the popover', () => {
+    mount();
+    openEmbedPopover(view, at('logo.png'), 'pinned');
+    view.destroy();
+    expect(popovers()).toHaveLength(0);
+  });
+});

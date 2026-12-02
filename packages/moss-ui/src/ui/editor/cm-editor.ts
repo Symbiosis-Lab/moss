@@ -26,7 +26,8 @@ import {
   type StyleAidOptions,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
-import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
+import { embedPopoverExtension } from './cm/embed/popover/embed-popover';
+import { followFilePath, followTarget, navigateToReference, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
 import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
@@ -535,6 +536,10 @@ export class CmEditor {
         const pickOpts = { pagePath: () => options.getFromFile?.() ?? '', projectRoot: () => options.getProjectRoot?.() ?? null };
         extensions.push(
           referenceCardExtension(),
+          embedPopoverExtension({
+            resolved: refResolver.resolvedCache,
+            open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
+          }),
           chordTrackingExtension(),
           ...(options.getCurrentArticle ? [cardProviders.of(currentArticleCardProvider(options.getCurrentArticle))] : []),
           cardProviders.of(assetCardProvider(refResolver.resolvedCache, { ...pickOpts, applyWidth: applyEmbedWidth })),

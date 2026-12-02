@@ -1481,17 +1481,11 @@ test('a missing picture says what was looked for, and its card offers the ways o
   const actions = () => card.locator('.cm-reference-card-actions button').allTextContents();
   const mark = (name: string) => editor.locator(`.cm-problem--blocks:has-text("${name}")`);
 
-  // Resting on the path: the reason, and nothing to press.
-  await mark('slide-03.jpg').hover();
-  await expect(card).toHaveText("No file named slide-03.jpg in your folder. The site can't be published without it.", { timeout: 10_000 });
-  await expect(card.locator('button, input')).toHaveCount(0);
-  await shots(page, 'missing-hover', browserName);
-  await page.mouse.move(0, 0);
-
-  // The card opened from the keyboard: choose a file or remove, and no widths.
+  // An embed has no hover card: the card opened from the keyboard says what was looked for, then offers choose a file or remove, and no widths.
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
   await mark('slide-01.jpg').click();
   await page.keyboard.press(`${mod}+k`);
+  await expect(card).toContainText("No file named slide-01.jpg in your folder. The site can't be published without it.", { timeout: 10_000 });
   await expect(card).toHaveClass(/cm-reference-card--editable/);
   expect(await actions()).toEqual(['Choose a file…', 'Remove']);
   // No preview frame for a file that is not there.

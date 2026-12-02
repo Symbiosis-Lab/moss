@@ -11,8 +11,8 @@ import { childrenNamed, extractImageTargets, footnoteIndex, folderParamsFromEmbe
 import { syntaxTree } from '@codemirror/language';
 import { charAtPointer, hitSiteAt, navigateToReference, referenceSiteAt } from './cm-link-nav';
 import { linkTextRange, type LinkTextNode } from './cm-markdown-style';
-import { drawnPictureBelow, embedAt } from './cm-block-embeds';
-import { blockEmbedOnLine } from './cm/embed/embed-lines';
+import { embedAt } from './cm-block-embeds';
+import { problemAt } from './cm-problems';
 import { buildHoverDom, type AssetReferenceEnvelope } from './asset-preview';
 import type { ApplyEmbedWidthFn } from './embed-width';
 import { pickAssetRef } from './asset-picker/browse-button';
@@ -194,27 +194,13 @@ export function unlinkAt(view: EditorView, pos: number): boolean {
   return true;
 }
 
-/** What's under `pos`, or null: a link's URL, a wikilink's page, an embed's
- *  path (`hitSiteAt` — never the brackets, the text, the label or the alt text), a footnote
- *  reference, or the rendered block (picture, card, player) drawn below an
- *  embed's source line (`onBlock`: `pos` is then that line's end, and `probe` a
- *  position inside the embed for the providers). */
-function referenceAt(state: EditorState, pos: number, onBlock: boolean): { from: number; to: number; probe: number } | null {
-  if (onBlock) {
-    const b = blockEmbedOnLine(state, pos);
-    return b ? { from: b.line.from, to: b.line.to, probe: b.parts.targetFrom } : null;
-  }
+/** What the pointer is on, or null: a link's URL, a wikilink's page (`hitSiteAt` — never the brackets, the text, the label or the alt text), or a footnote
+ *  reference. An embed has no hover card: the embed popover is its one panel. */
+function referenceAt(state: EditorState, pos: number): { from: number; to: number; probe: number } | null {
   const site = hitSiteAt(state, pos);
-  if (site) return { from: site.targetFrom, to: site.targetTo, probe: site.targetFrom };
+  if (site) return site.isEmbed ? null : { from: site.targetFrom, to: site.targetTo, probe: site.targetFrom };
   const note = footnoteRefAt(state, pos);
   return note ? { ...note, probe: pos } : null;
-}
-
-/** The reference is a picture's own address (an embed's, or a hero's
- *  `image=`) and the picture is drawn below its line: a card would only repeat
- *  it. A link around a picture has its own address, and keeps its card. */
-export function pictureIsDrawn(view: EditorView, ref: { probe: number }): boolean {
-  return extractImageTargets(view.state).some((t) => t.from <= ref.probe && ref.probe <= t.to) && !!drawnPictureBelow(view, ref.probe);
 }
 
 const dwellPlugin = ViewPlugin.fromClass(class {
@@ -226,15 +212,11 @@ const dwellPlugin = ViewPlugin.fromClass(class {
     view.dom.addEventListener('mouseleave', this.onLeave);
   }
   private onMove = (event: MouseEvent) => {
-    // Over a rendered block the pointer's own position is meaningless (it is
-    // not text); the block's anchor is the end of the source line above it.
-    const row = (event.target as Element | null)?.closest?.('.cm-lp-image-row');
-    const onBlock = !!row && this.view.dom.contains(row);
-    const pos = onBlock ? this.view.posAtDOM(row!) : charAtPointer(this.view, event.clientX, event.clientY);
+    const pos = charAtPointer(this.view, event.clientX, event.clientY);
     const card = this.view.state.field(cardField, false) ?? null;
     // Persistence: stay open (or keep waiting) while the pointer is on the same reference.
     const held = card && !card.editable ? card.from : this.waiting;
-    if (held !== null && pos !== null && referenceAt(this.view.state, pos, onBlock)?.from === held) return;
+    if (held !== null && pos !== null && referenceAt(this.view.state, pos)?.from === held) return;
     this.waiting = null;
     if (this.timer) clearTimeout(this.timer);
     // Left the construct: close a read-only card unless the pointer landed on
@@ -244,14 +226,14 @@ const dwellPlugin = ViewPlugin.fromClass(class {
       this.view.dispatch({ effects: setCard.of(null) });
     }
     // Off the text (the margin, a gap): nothing to open.
-    if (pos !== null) this.timer = setTimeout(() => this.open(pos, onBlock), DWELL_MS);
+    if (pos !== null) this.timer = setTimeout(() => this.open(pos), DWELL_MS);
   };
   /** Open the card for the reference at `pos`, once its body holds something:
    *  a card that would only repeat the line is never drawn. */
-  private open(pos: number, onBlock: boolean): void {
+  private open(pos: number): void {
     const { state } = this.view;
-    const ref = referenceAt(state, pos, onBlock);
-    if (!ref || pictureIsDrawn(this.view, ref)) return;
+    const ref = referenceAt(state, pos);
+    if (!ref) return;
     const spec = cardSpecAt(state, ref.probe);
     if (!spec) return;
     const show = () => {
@@ -382,7 +364,7 @@ export function currentArticleCardProvider(current: () => CurrentArticleCardData
 const WIDTH_PRESETS = ['25%', '50%', '75%', '100%'] as const;
 
 /** Deletes the embed, and its whole line when nothing else is on it. */
-function removeEmbed(view: EditorView, embed: { from: number; to: number }): void {
+export function removeEmbed(view: EditorView, embed: { from: number; to: number }): void {
   const doc = view.state.doc;
   const line = doc.lineAt(embed.from);
   let { from, to } = embed;
@@ -421,7 +403,8 @@ export function assetCardProvider(
       // async closure below (TS does not carry a parameter's narrowing
       // across a function-expression boundary).
       const pickOpts = opts;
-      const missing = env?.kind.kind === 'not-found';
+      // The verdict the card's sentence carries, from the resolver or, before it answers, the build.
+      const missing = problemAt(state, pos)?.consequence === 'blocks';
       return {
         title: target.target,
         body,
