@@ -7,6 +7,7 @@ import { forceParsing } from '@codemirror/language';
 import { MARKDOWN_EXTENSIONS, endsGesture } from '../cm-editor';
 import { formatKeysExtension, lineIndicatorExtension } from '../cm-format-keys';
 import { markdownStyleExtension } from '../cm-markdown-style';
+import { gripDragExtension } from '../cm/grip-drag';
 
 // jsdom paints nothing: every line is given a 10px row so gaps have places.
 beforeAll(() => {
@@ -38,8 +39,8 @@ function mount(readOnly = false): void {
   view.coordsAtPos = (pos) => ({ left: 0, right: 0, top: row(pos) - 10, bottom: row(pos) }) as DOMRect;
 }
 
-const pointer = (target: Element, type: string, y = 0) =>
-  target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 0, clientY: y }), { isPrimary: true, pointerId: 1 }));
+const pointer = (target: Element, type: string, y = 0, pointerType = 'mouse') =>
+  target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 0, clientY: y }), { isPrimary: true, pointerId: 1, pointerType }));
 const grip = () => view.dom.querySelector('.cm-hang[data-grip]')!;
 /** Press the first grip, travel past the threshold, then run `between` before releasing at `releaseY`. */
 function drag(releaseY: number, between?: () => void): void {
@@ -99,4 +100,65 @@ describe('dragging a grip', () => {
     runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }), 'editor');
     expect(written.map(endsGesture)).toEqual([false]);
   });
+});
+
+describe('a finger on a grip', () => {
+  const HOLD = 350;
+  const scrollBlocked = () => { const e = new Event('touchmove', { bubbles: true, cancelable: true }); view.contentDOM.dispatchEvent(e); return e.defaultPrevented; };
+  afterEach(() => { vi.useRealTimers(); });
+
+  test('moving before the hold is a scroll: nothing lifts, nothing moves, the page may scroll', () => {
+    mount();
+    pointer(grip(), 'pointerdown', 0, 'touch');
+    pointer(view.dom, 'pointermove', 20, 'touch');
+    expect(scrollBlocked()).toBe(false);
+    pointer(view.dom, 'pointermove', 85, 'touch');
+    pointer(view.dom, 'pointerup', 85, 'touch');
+    expect(view.state.doc.toString()).toBe(SRC);
+    expect(view.state.selection.main.empty).toBe(true);
+  });
+
+  test('held, then moved, it drags, and the page does not scroll with it', () => {
+    vi.useFakeTimers();
+    mount();
+    pointer(grip(), 'pointerdown', 0, 'touch');
+    vi.advanceTimersByTime(HOLD);
+    grip().dispatchEvent(new Event('lostpointercapture', { bubbles: true })); // the grip gives the finger up to the editor
+    expect(scrollBlocked()).toBe(true);
+    pointer(view.dom, 'pointermove', 20, 'touch');
+    pointer(view.dom, 'pointermove', 85, 'touch');
+    pointer(view.dom, 'pointerup', 85, 'touch');
+    expect(view.state.doc.toString()).toBe('b\n\nc\n\n:::callout\nx\n:::');
+    expect(scrollBlocked()).toBe(false);
+  });
+
+  test('a tap is a press', () => {
+    mount();
+    pointer(grip(), 'pointerdown', 0, 'touch');
+    pointer(view.dom, 'pointerup', 2, 'touch');
+    expect(view.state.selection.main.to).toBe(SRC.indexOf('\n\nb'));
+  });
+});
+
+test.each([['with no siblings', false], ['in a read-only editor', true]])('a grip %s is still pressed, and never dragged', (_name, readOnly) => {
+  const press = vi.fn(), move = vi.fn();
+  view = new EditorView({
+    parent: document.body,
+    state: EditorState.create({
+      doc: SRC,
+      extensions: [
+        markdown({ extensions: MARKDOWN_EXTENSIONS }), markdownStyleExtension(), EditorState.readOnly.of(readOnly),
+        gripDragExtension({ press, move, siblingsAt: () => null }),
+      ],
+    }),
+  });
+  forceParsing(view, SRC.length, 1e9);
+  pointer(grip(), 'pointerdown');
+  pointer(view.dom, 'pointerup');
+  expect(press).toHaveBeenCalledTimes(1);
+  pointer(grip(), 'pointerdown');
+  pointer(view.dom, 'pointermove', 20);
+  pointer(view.dom, 'pointerup', 20);
+  expect(press).toHaveBeenCalledTimes(1);
+  expect(move).not.toHaveBeenCalled();
 });

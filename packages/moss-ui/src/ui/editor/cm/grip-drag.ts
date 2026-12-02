@@ -6,7 +6,10 @@
 // (cm-format-keys.ts), so Alt-↑/↓ and a drag move text the same way.
 //
 // A press that never travels `THRESHOLD` px is a click: `press` decides what that
-// means. Everything follows from the document; the caret is not consulted.
+// means, for a grip that cannot be dragged too (in a grid cell, or in a read-only
+// editor). A touch holds first: a finger that moves before `HOLD_MS` is scrolling
+// the page, so a swipe that starts on a grip scrolls, and a tap is a click.
+// Everything follows from the document; the caret is not consulted.
 
 import { Decoration, EditorView, ViewPlugin, type DecorationSet } from '@codemirror/view';
 import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
@@ -22,6 +25,9 @@ export interface GripOps {
 }
 
 const THRESHOLD = 4;
+const HOLD_MS = 350;
+/** A held finger is allowed this much wander before it counts as a scroll. */
+const TOUCH_SLOP = 8;
 
 const lift = StateEffect.define<Span | null>();
 
@@ -54,9 +60,17 @@ function gapYs(view: EditorView, siblings: readonly Span[]): number[] {
 /** The gesture in progress on a view, so destroying the view can end it. */
 const active = new WeakMap<EditorView, () => void>();
 
-function gesture(view: EditorView, event: PointerEvent, grip: HTMLElement, siblings: Span[], at: number, ops: GripOps): void {
+/** Views with a finger that has held on a grip: the page must not scroll under the drag. */
+const held = new WeakSet<EditorView>();
+
+function gesture(view: EditorView, event: PointerEvent, grip: HTMLElement, run: { siblings: Span[]; at: number } | null, ops: GripOps): void {
+  active.get(view)?.();
   const doc0 = view.state.doc;
+  const { siblings, at } = run ?? { siblings: [], at: -1 };
   const unit = siblings[at];
+  const touch = event.pointerType === 'touch';
+  let armed = !touch;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
   const line = document.createElement('div');
   line.className = 'cm-grip-insertion';
   let dragging = false;
@@ -79,8 +93,11 @@ function gesture(view: EditorView, event: PointerEvent, grip: HTMLElement, sibli
   const onMove = (e: PointerEvent) => {
     if (e.pointerId !== event.pointerId) return;
     if (view.state.doc !== doc0) return finish(false); // the siblings were read from the document as it was
+    const travelled = Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY);
+    if (!armed) { if (travelled > TOUCH_SLOP) finish(false); return; } // the finger is scrolling
     if (!dragging) {
-      if (Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < THRESHOLD) return;
+      if (travelled < THRESHOLD) return;
+      if (!run) return finish(false); // a grip that cannot be dragged is only ever a click
       dragging = true;
       view.dom.classList.add('cm-grip-dragging');
       view.dispatch({ effects: lift.of(unit) });
@@ -94,9 +111,12 @@ function gesture(view: EditorView, event: PointerEvent, grip: HTMLElement, sibli
     finish(false);
   };
   const onUp = (e: PointerEvent) => { if (e.pointerId === event.pointerId) finish(e.type === 'pointerup'); };
-  const onLost = () => finish(false);
+  // Taking a held finger from the grip that had it fires this at the grip.
+  const onLost = (e: PointerEvent) => { if (e.target === view.dom) finish(false); };
   const finish = (commit: boolean, destroyed = false) => {
     active.delete(view);
+    clearTimeout(holdTimer);
+    held.delete(view);
     view.dom.removeEventListener('pointermove', onMove);
     view.dom.removeEventListener('pointerup', onUp);
     view.dom.removeEventListener('pointercancel', onUp);
@@ -113,7 +133,9 @@ function gesture(view: EditorView, event: PointerEvent, grip: HTMLElement, sibli
     view.focus();
   };
 
-  try { view.dom.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ }
+  const capture = () => { try { view.dom.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ } };
+  if (armed) capture();
+  else holdTimer = setTimeout(() => { armed = true; held.add(view); capture(); }, HOLD_MS);
   view.dom.addEventListener('pointermove', onMove);
   view.dom.addEventListener('pointerup', onUp);
   view.dom.addEventListener('pointercancel', onUp);
@@ -123,8 +145,7 @@ function gesture(view: EditorView, event: PointerEvent, grip: HTMLElement, sibli
 }
 
 export function gripDragExtension(ops: GripOps): Extension {
-  const gripOf = (event: Event, view: EditorView): HTMLElement | null =>
-    view.state.readOnly ? null : (event.target as Element | null)?.closest?.<HTMLElement>('.cm-hang[data-grip]') ?? null;
+  const gripOf = (event: Event): HTMLElement | null => (event.target as Element | null)?.closest?.<HTMLElement>('.cm-hang[data-grip]') ?? null;
   return [
     liftedField,
     ViewPlugin.define((view) => ({ destroy: () => active.get(view)?.() })),
@@ -132,17 +153,22 @@ export function gripDragExtension(ops: GripOps): Extension {
     EditorView.editorAttributes.compute([EditorState.readOnly], (state) => ({ class: state.readOnly ? '' : 'cm-grippable' })),
     EditorView.domEventHandlers({
       pointerdown(event, view) {
-        const grip = gripOf(event, view);
+        const grip = gripOf(event);
         if (!grip || event.button !== 0 || !event.isPrimary) return false;
         const lineFrom = view.state.doc.lineAt(view.posAtDOM(grip)).from;
-        const run = ops.siblingsAt(view.state, lineFrom);
-        if (!run || run.siblings[run.at].from !== lineFrom) return false;
-        gesture(view, event, grip, run.siblings, run.at, ops);
+        const run = view.state.readOnly ? null : ops.siblingsAt(view.state, lineFrom);
+        gesture(view, event, grip, run && run.siblings[run.at].from === lineFrom ? run : null, ops);
+        return true;
+      },
+      // Once a held finger drags, the page must not scroll with it.
+      touchmove(event, view) {
+        if (!held.has(view)) return false;
+        event.preventDefault();
         return true;
       },
       // The grip sits outside the text: CM6 would otherwise start a selection from the margin.
-      mousedown(event, view) {
-        if (!gripOf(event, view) || event.button !== 0) return false;
+      mousedown(event) {
+        if (!gripOf(event) || event.button !== 0) return false;
         event.preventDefault();
         return true;
       },

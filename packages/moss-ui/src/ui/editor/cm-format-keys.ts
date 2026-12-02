@@ -837,12 +837,13 @@ function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
-  if (h && isFence(h)) {
+  if (!h || view.state.readOnly) return;
+  if (isFence(h)) {
     const block = blockOfFence(view.state, pos);
     if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);
     return;
   }
-  if (!h || hasNoLineType(h)) return;
+  if (hasNoLineType(h)) return;
   view.dispatch({ selection: { anchor: hangs[hangs.length - 1].to } });
   view.focus();
   openIndicatorMenu(view, el, view.state.doc.lineAt(pos).from, h.kind);

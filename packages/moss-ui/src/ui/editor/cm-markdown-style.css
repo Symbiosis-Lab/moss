@@ -124,7 +124,7 @@
 .cm-hang[data-indicator]:hover { color: var(--moss-color-text-secondary); }
 /* A grip (cm/grip-drag.ts) also drags its block: the lifted block dims in place and one line marks where it would land. */
 .cm-grippable .cm-hang[data-grip] { cursor: grab; }
-.cm-hang[data-grip] { touch-action: none; }
+.cm-hang[data-grip] { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .cm-grip-dragging { cursor: grabbing; user-select: none; }
 .cm-grip-lifted { opacity: 0.4; }
 .cm-grip-insertion { position: absolute; height: 2px; margin-top: -1px; background: var(--moss-color-accent); pointer-events: none; z-index: 10; }
