@@ -45,6 +45,7 @@ pub mod plugin_push;
 pub mod prebuilt;
 mod publish_error;
 pub use publish_error::PublishError;
+pub use removal_gate::{proposed_redirects, ProposedRedirect};
 // The gate that reads the deploy target's declared `setup` block against this
 // user's settings and credential store: what is still missing, and the refusal
 // a publish gets when something is. It sits beside the other publish

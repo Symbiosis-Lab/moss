@@ -268,6 +268,16 @@ pub fn save_site_bool(project_path: &str, field: &str, value: bool) -> Result<()
     save_site_value(project_path, field, Value::Boolean(value))
 }
 
+/// Keep `old` working by sending it to `new`: the `[redirects]` line a refused
+/// publish proposes (`deploy::proposed_redirects`). A line already there for
+/// `old` is replaced.
+pub fn add_redirect(folder: &Path, old: &str, new: &str) -> Result<(), String> {
+    edit_config(folder, |root| {
+        subtable(root, "redirects")?.insert(old.to_string(), Value::String(new.to_string()));
+        Ok(())
+    })
+}
+
 /// Write `[channels.email] provider`, or remove it for `None`; the channel's
 /// other keys stay.
 pub fn save_newsletter_provider(project_path: &str, provider: Option<&str>) -> Result<(), String> {
@@ -487,6 +497,22 @@ mod tests {
         assert_eq!(get_site_lang(path).unwrap(), Some("en".to_string()));
         let bytes = fs::read_to_string(moss.join("config.toml")).unwrap();
         assert!(bytes.contains("# kept"), "the hand-written comment must survive: {bytes}");
+    }
+
+    #[test]
+    fn add_redirect_keeps_the_file_and_replaces_a_line_for_the_same_address() {
+        let tmp = tempfile::tempdir().unwrap();
+        let moss = tmp.path().join(".moss");
+        fs::create_dir_all(&moss).unwrap();
+        fs::write(moss.join("config.toml"), "# kept\n[redirects]\n# old talks\n\"/a/\" = \"/b/\"\n").unwrap();
+        add_redirect(tmp.path(), "/x.html", "/y.html").unwrap();
+        add_redirect(tmp.path(), "/a/", "/c/").unwrap();
+        let bytes = fs::read_to_string(moss.join("config.toml")).unwrap();
+        assert!(bytes.contains("# kept") && bytes.contains("# old talks"), "{bytes}");
+        let redirects = toml::from_str::<Table>(&bytes).unwrap()["redirects"].as_table().unwrap().clone();
+        assert_eq!(redirects.len(), 2, "{bytes}");
+        assert_eq!(redirects["/a/"].as_str(), Some("/c/"));
+        assert_eq!(redirects["/x.html"].as_str(), Some("/y.html"));
     }
 
     #[test]

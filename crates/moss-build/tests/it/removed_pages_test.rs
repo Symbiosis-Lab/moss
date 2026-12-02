@@ -126,3 +126,24 @@ fn a_members_file_opened_to_everyone_still_holds_the_publish() {
     assert_eq!(removed.iter().map(|r| (r.path.as_str(), r.reason)).collect::<Vec<_>>(), [("data/rows.csv", RemovalReason::Opened)]);
     assert!(moss_build::deploy::refuse_publish(&site.root.to_string_lossy()).is_err());
 }
+
+/// The removals a reader waits on name the build that sealed them, whether it
+/// rendered or stopped at its entry because nothing changed: a reader that took
+/// the epoch counter before a change knows which record has read it.
+#[test]
+fn the_removals_on_record_name_the_build_that_sealed_them() {
+    let site = Site::unbuilt("en", "", PAGES);
+    let folder = site.root.to_string_lossy().to_string();
+    let records = moss_build::system::build_records::records();
+    let before = moss_build::build::ship::promotion_epochs_minted();
+    site::build_sync(&folder, moss_build::build::BuildTrigger::Unobserved).unwrap();
+    assert!(records.removals_sealed_after(&folder, before), "a rendered build's seal");
+
+    let rendered = moss_build::build::ship::promotion_epochs_minted();
+    assert!(!records.removals_sealed_after(&folder, rendered));
+    site::build_sync(&folder, moss_build::build::BuildTrigger::Unobserved).unwrap();
+    let profile = std::fs::read_to_string(moss_build::moss_paths::MossPaths::new(&site.root).profile()).unwrap();
+    let record: serde_json::Value = serde_json::from_str(profile.lines().last().unwrap()).unwrap();
+    assert_eq!(record["counts"]["unchanged_at_entry"].as_u64(), Some(1), "the second build stops at its entry");
+    assert!(records.removals_sealed_after(&folder, rendered), "a build that stopped at its entry");
+}

@@ -1659,6 +1659,9 @@ const EN = {
   'removed_addresses.opened_rows_aria': 'Addresses that will be open to everyone',
   'removed_addresses.cancel': 'Cancel',
   'removed_addresses.publish_anyway': 'Publish anyway',
+  'removed_addresses.redirect': 'Redirect',
+  'removed_addresses.redirects_to': 'Redirects to {to}',
+  'removed_addresses.cause_folder_moved': '{count} pages moved to {to}, and the old links have no redirect',
 
   // [editor pane-states + domain phone]
   // Takeover pane: title is the page's display name; desc takes {name}.
@@ -3558,6 +3561,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'removed_addresses.opened_rows_aria': 'Adressen, die für alle offen werden',
     'removed_addresses.cancel': 'Abbrechen',
     'removed_addresses.publish_anyway': 'Trotzdem veröffentlichen',
+    'removed_addresses.redirect': 'Weiterleiten',
+    'removed_addresses.redirects_to': 'Leitet weiter nach {to}',
+    'removed_addresses.cause_folder_moved': '{count} Seiten nach {to} verschoben, und die alten Links haben keine Weiterleitung',
     'editor.takeover_root_desc': 'Hier liegt die Startseite deiner Website. Es gibt dort noch keine Datei.',
     'editor.takeover_root_cta': 'Startseitendatei erstellen',
     'editor.takeover_folder_desc': 'Dieser Ordner hat noch keine Seite.',
@@ -5422,6 +5428,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'removed_addresses.opened_rows_aria': '会对所有人公开的地址',
     'removed_addresses.cancel': '取消',
     'removed_addresses.publish_anyway': '仍然发布',
+    'removed_addresses.redirect': '跳转',
+    'removed_addresses.redirects_to': '跳转到 {to}',
+    'removed_addresses.cause_folder_moved': '{count} 个页面已移到 {to}，旧链接没有跳转',
 
     'editor.takeover_root_desc': "这是你网站的主页，还没有文件。",
     'editor.takeover_root_cta': "创建主页文件",
@@ -7315,6 +7324,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'removed_addresses.opened_rows_aria': '會對所有人公開的地址',
     'removed_addresses.cancel': '取消',
     'removed_addresses.publish_anyway': '仍然發布',
+    'removed_addresses.redirect': '跳轉',
+    'removed_addresses.redirects_to': '跳轉到 {to}',
+    'removed_addresses.cause_folder_moved': '{count} 個頁面已移到 {to}，舊連結沒有跳轉',
 
     'editor.takeover_root_desc': "這是你網站的首頁，尚未有檔案。",
     'editor.takeover_root_cta': "建立首頁檔案",

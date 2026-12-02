@@ -395,6 +395,22 @@ fn redirect_lines_are_the_config_lines_for_every_move() {
     assert_eq!(lines, [r#""/review/old/" = "/review/new/""#, r#""/files/x.html" = "/archive/x.html""#]);
 }
 
+/// Each proposed redirect names the removals it keeps, so the app can draw one
+/// row per line without grouping them again.
+#[test]
+fn a_proposed_redirect_names_the_removals_it_keeps() {
+    let removed = [
+        moved("review/old/a.html", "review/new/a.html", "review/old/a.html"),
+        moved("review/old/b.html", "review/new/b.html", "review/old/b.html"),
+        moved("files/x.html", "archive/x.html", "files/x.html"),
+        address("feed.html", RemovalReason::Unexplained),
+    ];
+    let proposed = super::removal_gate::proposed_redirects(&pending_removals(&removed, None));
+    let kept: Vec<(&str, Vec<&str>)> =
+        proposed.iter().map(|r| (r.from.as_str(), r.paths.iter().map(String::as_str).collect())).collect();
+    assert_eq!(kept, [("/review/old/", vec!["review/old/a.html", "review/old/b.html"]), ("/files/x.html", vec!["files/x.html"])]);
+}
+
 /// A file name with a quote still gives a line TOML reads back as written.
 #[test]
 fn a_redirect_line_quotes_an_address_toml_can_read_back() {

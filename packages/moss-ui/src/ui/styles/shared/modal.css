@@ -302,6 +302,11 @@ body:has(#moss-titlebar) {
   outline: none;
   box-shadow: var(--moss-focus-ring);
 }
+/* A row action that waits keeps its label, so the row does not move. */
+.moss-publish-preflight-open[aria-busy="true"] {
+  opacity: 0.5;
+  cursor: progress;
+}
 
 /* ============================================================
    ReverifyConfirmModal — shell-only in practice, but kept beside its

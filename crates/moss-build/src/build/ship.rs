@@ -480,6 +480,11 @@ pub fn next_promotion_epoch() -> u64 {
     PROMOTION_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
+/// The last epoch handed out: every build admitted later gets a greater one.
+pub fn promotion_epochs_minted() -> u64 {
+    PROMOTION_SEQ.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// What [`materialize_and_promote`] did with the generation it was handed.
 ///
 /// The question every caller downstream is really asking is whether `current`
