@@ -23,7 +23,7 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 // exercise the same scenes zh-hans would.
 const CHECKED_PAGES = [
   { path: '/docs/write/editor/', source: 'site/docs/Write/The editor.md' },
-  { path: '/zh-hant/開始使用/editor/', source: 'site/zh-hant/開始使用/認識編輯器.md' },
+  { path: '/zh-hant/docs/write/editor/', source: 'site/zh-hant/docs/Write/編輯器.md' },
 ];
 
 // The markers each page carries (in source order) come from the same page→scene-link walk
@@ -214,7 +214,7 @@ async function readVersionsMenuLabel(browser, path) {
 
 async function checkContextMenuFollowsLocale(browser, engine) {
   const en = await readVersionsMenuLabel(browser, '/docs/write/editor/');
-  const zhHant = await readVersionsMenuLabel(browser, '/zh-hant/開始使用/editor/');
+  const zhHant = await readVersionsMenuLabel(browser, '/zh-hant/docs/write/editor/');
   assert(en === 'Versions…', `[${engine}] English guide's context-menu versions row reads "${en}", not "Versions…"`);
   assert(zhHant.length > 0 && zhHant !== en && /[一-鿿]/.test(zhHant),
     `[${engine}] zh-hant guide's context-menu versions row did not localize: en="${en}" zh-hant="${zhHant}"`);
@@ -234,7 +234,7 @@ async function checkFixturesFrameDifferentProjects(browser, engine) {
     return text;
   };
   const en = await leafPath('/docs/write/editor/');
-  const zhHant = await leafPath('/zh-hant/開始使用/editor/');
+  const zhHant = await leafPath('/zh-hant/docs/write/editor/');
   assert(en.length > 0 && zhHant.length > 0, `[${engine}] one of the two fixtures framed no open file: en="${en}" zh-hant="${zhHant}"`);
   assert(en !== zhHant, `[${engine}] en and zh-hant framed the same open file: "${en}"`);
   assert(!/[一-鿿]/.test(en), `[${engine}] en fixture's open-file path contains CJK characters: "${en}"`);
