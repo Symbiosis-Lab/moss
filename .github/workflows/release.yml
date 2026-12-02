@@ -40,8 +40,7 @@ jobs:
   release-plz-release:
     needs: notes-guard
     if: >-
-      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'crates-io')
+      github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'crates-io'
     concurrency:
       group: release-plz
       cancel-in-progress: false
