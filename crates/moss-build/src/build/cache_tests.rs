@@ -257,72 +257,19 @@ fn test_blob_path_sharding() {
     assert_eq!(path, base.join("ab").join("cd").join(oid));
 }
 
-// -----------------------------------------------------------------------
-// ObjectStore::validate_blob tests
-// -----------------------------------------------------------------------
-
 #[test]
-fn test_validate_blob_removes_zero_byte_blob() {
-    let dir = make_test_dir("validate_zero");
-    let store = ObjectStore::new(dir.join("objects"));
-    let src = write_temp_file(&dir, "photo.jpg", b"real image data");
-    let oid = store.store_file(&src).expect("store_file");
-    let blob_path = store.blob_path(&oid);
+fn storing_a_file_writes_over_a_damaged_blob() {
+    for damage in [&b""[..], b"real im"] {
+        let dir = make_test_dir("store_over_damage");
+        let store = ObjectStore::new(dir.join("objects"));
+        let src = write_temp_file(&dir, "photo.jpg", b"real image data");
+        let oid = store.store_file(&src).expect("store_file");
+        fs::write(store.blob_path(&oid), damage).expect("damage the blob");
 
-    // Corrupt the blob to 0 bytes (simulating iCloud race).
-    fs::write(&blob_path, b"").expect("truncate blob");
-    assert_eq!(fs::metadata(&blob_path).unwrap().len(), 0);
+        store.store_file(&src).expect("stored again");
 
-    let result = store.validate_blob(&oid, 15);
-    assert!(result.is_err(), "should reject 0-byte blob");
-    assert!(!blob_path.exists(), "corrupt blob should be removed");
-}
-
-#[test]
-fn test_validate_blob_accepts_healthy_blob() {
-    let dir = make_test_dir("validate_healthy");
-    let store = ObjectStore::new(dir.join("objects"));
-    let src = write_temp_file(&dir, "photo.jpg", b"real image data");
-    let oid = store.store_file(&src).expect("store_file");
-
-    let result = store.validate_blob(&oid, 15);
-    assert!(result.is_ok(), "healthy blob should validate");
-    assert!(store.blob_path(&oid).exists(), "blob should still exist");
-}
-
-#[test]
-fn test_validate_blob_accepts_zero_source_zero_blob() {
-    let dir = make_test_dir("validate_zero_source");
-    let store = ObjectStore::new(dir.join("objects"));
-    let src = write_temp_file(&dir, "empty.txt", b"");
-    let oid = store.store_file(&src).expect("store_file");
-
-    // source_size=0 and blob_size=0 is valid (genuinely empty file).
-    let result = store.validate_blob(&oid, 0);
-    assert!(result.is_ok(), "0-byte source + 0-byte blob is valid");
-}
-
-// -----------------------------------------------------------------------
-// ObjectStore::store_file self-healing tests
-// -----------------------------------------------------------------------
-
-#[test]
-fn test_store_file_self_heals_zero_byte_blob() {
-    let dir = make_test_dir("store_self_heal");
-    let store = ObjectStore::new(dir.join("objects"));
-    let src = write_temp_file(&dir, "photo.jpg", b"real image data");
-    let oid = store.store_file(&src).expect("first store");
-    let blob_path = store.blob_path(&oid);
-
-    // Corrupt the blob to 0 bytes.
-    fs::write(&blob_path, b"").expect("truncate");
-    assert_eq!(fs::metadata(&blob_path).unwrap().len(), 0);
-
-    // Re-storing should self-heal: detect corrupt, remove, re-copy.
-    let oid2 = store.store_file(&src).expect("re-store should succeed");
-    assert_eq!(oid, oid2, "OID should be the same");
-    let blob_size = fs::metadata(&blob_path).unwrap().len();
-    assert_eq!(blob_size, 15, "blob should be re-stored with correct size");
+        assert_eq!(fs::read(store.blob_path(&oid)).unwrap(), b"real image data");
+    }
 }
 
 #[test]
@@ -2784,7 +2731,7 @@ fn find_cached_output_trusts_a_cloud_blob_only_when_it_hashes_to_its_oid() {
     assert_eq!(cache.find_cached_output(&"2222".repeat(16), "webp", &params, crate::build::cache::RecordMode::Request), None);
     drop(_also_in_cloud);
     assert_eq!(cache.find_cached_output(&"2222".repeat(16), "webp", &params, crate::build::cache::RecordMode::Request), None);
-    assert!(!store.blob_path(&forged).exists(), "a blob that fails its checksum is removed");
+    assert!(store.blob_path(&forged).exists(), "a blob that fails its checksum is a miss, and stays");
 }
 
 /// A GC mark input that exists but cannot be read marks less, and marking less
@@ -3254,7 +3201,7 @@ fn repeated_resident_blob_hits_hash_once_and_revalidate_changed_bytes() {
 
     std::fs::write(&path, b"wrong bytes").unwrap();
     assert!(store.ready_blob(&oid).is_none());
-    assert!(!path.exists());
+    assert!(path.exists());
     assert_eq!(super::blob_residency::HASH_READS.with(|count| count.get()), 2);
 }
 

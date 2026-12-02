@@ -202,8 +202,13 @@ fn write_snapshot(
         return Ok(None);
     }
 
-    let object_store = store::object_store(root);
+    // Remembered, so a publish reads only the blobs no earlier one checked.
+    let verified = crate::moss_paths::MossPaths::new(vault_root).cache_verified_history_blobs();
+    let object_store = store::object_store(root).remembering_verified(&verified);
     let entries = build_entries(vault_root, tree, &object_store, &crate::build::icloud::is_evicted);
+    if let Err(e) = object_store.save_verified_keeping_unchecked() {
+        log::info!("history: could not save the verified-blob record: {e}");
+    }
     let record = PublishRecord {
         version: 1,
         published_at: published_at.to_string(),
@@ -314,7 +319,8 @@ pub(crate) fn record_one(
     // the manifest's own hash is still the honest answer to "what was
     // published".
     let oversize = manifest_size.is_some_and(|s| s > store::HISTORY_MEDIA_CEILING);
-    let already_kept = store.holds(manifest_hash);
+    // A damaged blob is written over; one the cloud holds is not.
+    let already_kept = store.holds_intact(manifest_hash);
     if !already_kept && !oversize && !is_evicted(&full) {
         match store.store_file(&full) {
             Ok(oid) if oid != manifest_hash => {

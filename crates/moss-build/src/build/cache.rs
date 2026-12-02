@@ -319,13 +319,11 @@ impl ObjectStore {
         let dest = self.blob_path(oid);
         let source_size = fs::metadata(source).map(|m| m.len()).unwrap_or(0);
 
-        // Reuse validated local bytes. validate_blob removes a downloaded
-        // empty blob before re-storing.
+        // Reuse local bytes that match their name.
         // Best-effort: a probe that cannot tell (permission, not-a-directory,
         // an undownloaded shard) reads as absent and falls through to the
         // write, which handles its own directory failures and reports them.
         if dest.exists() && !crate::build::icloud::is_still_in_the_cloud(&dest)
-            && self.validate_blob(oid, source_size).is_ok()
             && Self::hash_file_once(&dest).is_ok_and(|hash| hash == oid)
         {
             return Ok(());
@@ -419,42 +417,6 @@ impl ObjectStore {
     /// placeholder; `find_cached_output()` would serve those as cache hits.
     pub fn get_path(&self, oid: &str) -> Option<PathBuf> {
         self.ready_blob(oid)
-    }
-
-    /// Validate a stored blob's size against the expected source size.
-    ///
-    /// If the source was non-empty but the blob is a downloaded 0-byte stub, it
-    /// is removed so that [`store_file`](Self::store_file) can write fresh
-    /// content, and an `Err` is returned. A blob the cloud holds is present, not
-    /// corrupt: its key is its hash, so it is the same bytes on every machine,
-    /// and validation never removes it. A store with no site writes it again
-    /// under the same hash.
-    ///
-    /// This is the single place where blob integrity is checked and
-    /// self-healing happens. Called by `store_file` (idempotency check).
-    ///
-    /// A blob that cannot be CHECKED is not removed: an I/O error other than a
-    /// positive `NotFound` says nothing about the bytes, and deleting on it
-    /// takes a healthy blob every other build still links.
-    pub fn validate_blob(&self, oid: &str, source_size: u64) -> Result<(), String> {
-        use crate::build::io_utils::Presence;
-        if source_size == 0 {
-            return Ok(());
-        }
-        let path = self.blob_path(oid);
-        if crate::build::icloud::is_still_in_the_cloud(&path) {
-            return Ok(());
-        }
-        match crate::build::io_utils::probe_path(&path) {
-            Presence::Present => Ok(()),
-            Presence::Unverified(e) => Err(format!("Unverifiable blob {}: {}", oid, e)),
-            Presence::Absent | Presence::Evicted => {
-                log::info!("[CAS] unusable blob detected, removing: {}", oid);
-                // allow:unlink an unusable blob under cache/objects, not staging
-                let _ = fs::remove_file(&path);
-                Err(format!("Unusable blob: {}", oid))
-            }
-        }
     }
 
     /// Copy a cached blob to a target path.

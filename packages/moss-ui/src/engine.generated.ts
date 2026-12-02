@@ -3233,12 +3233,13 @@ export type Verb = string
  * [`read_version`]'s answer. `kept: false` means the bytes at this version
  * were never stored (over the size ceiling, cloud-evicted at publish time,
  * or otherwise unreadable) — the panel shows "not kept" and disables
- * Restore, never a fabricated body. `kept: true, text: None` is a kept
+ * Restore, never a fabricated body. `unreadable` with it means a copy is kept
+ * and does not give that version's bytes: damaged, or still arriving. `kept: true, text: None` is a kept
  * binary entry (a media file): moss never ships raw bytes over a command
  * for a history read, only the fact that they exist. A symlink entry's
  * stored bytes are its target string, which decodes as ordinary text.
  */
-export type VersionContent = { kept: boolean; text: string | null }
+export type VersionContent = { kept: boolean; unreadable: boolean; text: string | null }
 
 /**
  * [`list_versions`]'s answer. Without a `version`, `rows` is the scope's

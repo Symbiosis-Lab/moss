@@ -544,7 +544,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
         restoreBtn.disabled = true;
         const notKept = document.createElement('p');
         notKept.className = 'moss-versions__not-kept';
-        notKept.textContent = t('versions.not_kept');
+        notKept.textContent = t(result.data.unreadable ? 'versions.unreadable' : 'versions.not_kept');
         pageBody.appendChild(notKept);
         return;
       }

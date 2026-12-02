@@ -113,6 +113,31 @@ fn restore_page_names_the_reason_when_the_content_was_not_kept() {
     assert!(err.contains("ceiling"), "{err}");
 }
 
+/// The kept copy may be the only one of what was published.
+#[test]
+fn restoring_an_unreadable_version_says_so_and_keeps_both_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(&vault).unwrap();
+    fs::write(vault.join("a.md"), b"today").unwrap();
+    let history_root = dir.path().join("history");
+    let kept = store::object_store(&history_root);
+    let hash = kept.store_bytes(b"a published page").unwrap();
+    let entry = Entry { source_mtime: None, mode: MODE_FILE.to_string(), hash: hash.clone(), size: Some(16) };
+    let id = write_record_directly(&history_root, "2026-01-01T00:00:00Z", "gen-1", BTreeMap::from([("a.md".to_string(), entry)]));
+    fs::write(kept.blob_path(&hash), b"a published pa").unwrap();
+
+    for mode in [RestoreMode::InPlace, RestoreMode::AsCopy] {
+        let err = restore_page(&history_root, &vault, &id, "a.md", mode).unwrap_err();
+        assert!(err.contains("cannot be read"), "{err}");
+    }
+    let err = store::read_version(&history_root, &id, "a.md").unwrap_err();
+    assert!(err.contains("cannot be read"), "{err}");
+    assert_eq!(fs::read(kept.blob_path(&hash)).unwrap(), b"a published pa");
+    assert_eq!(fs::read(vault.join("a.md")).unwrap(), b"today");
+    assert_eq!(fs::read_dir(&vault).unwrap().count(), 1, "no copy of the damaged bytes");
+}
+
 #[test]
 fn restore_page_errors_for_a_path_absent_from_the_version() {
     let dir = tempfile::tempdir().unwrap();

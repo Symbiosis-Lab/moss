@@ -417,8 +417,8 @@ export const mockCommands = {
   },
   readVersion: async (id: string, path: string) => {
     const rec = allVersionRecords().find((r) => r.id === id);
-    if (!rec) return { status: 'ok' as const, data: { kept: false, text: null } };
-    return { status: 'ok' as const, data: { kept: true, text: versionText(rec, path) } };
+    if (!rec) return { status: 'ok' as const, data: { kept: false, unreadable: false, text: null } };
+    return { status: 'ok' as const, data: { kept: true, unreadable: false, text: versionText(rec, path) } };
   },
   restoreVersion: async (id: string, scope: VersionScope, mode: RestoreMode) => {
     const rec = allVersionRecords().find((r) => r.id === id);
