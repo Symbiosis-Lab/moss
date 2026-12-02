@@ -1090,7 +1090,7 @@ test('the margin + of the empty line at the caret stands in the column of the hu
   await shots(page, 'plus-menu', browserName);
 });
 
-/** The `/` door, in both engines: where focus and the caret are, what the file holds meanwhile, and a composition. */
+/** The `/` door and the pending `:::`, in both engines: where focus and the caret are, what the file holds meanwhile, and a composition. */
 async function emptyLineAfterHeading(page: Page) {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
@@ -1125,6 +1125,15 @@ test('a typed / on an empty line opens the menu with focus and the caret after t
   expect((await caretInLine(editor)).focused).toBe(true);
 });
 
+test('Escape on a typed / keeps the slash and the words as text', async ({ page }) => {
+  const editor = await emptyLineAfterHeading(page);
+  await page.keyboard.type('/usr');
+  await page.keyboard.press('Escape');
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain('/usr');
+  expect((await caretInLine(editor)).focused).toBe(true);
+});
+
 test('a callout picked from a / typed on the empty line right above a paragraph leaves that paragraph outside it', async ({ page }) => {
   const editor = await emptyLineAfterHeading(page);
   await editor.locator('.cm-line:has-text("A paragraph.")').click();
@@ -1138,13 +1147,18 @@ test('a callout picked from a / typed on the empty line right above a paragraph 
   await expect.poll(fencesFile, { timeout: 15_000 }).toContain('> [!note] Mind the step.\n\nA paragraph.');
 });
 
-test('Escape on a typed / keeps the slash and the words as text', async ({ page }) => {
+test('a typed ::: is pending: the file never holds a lone fence, and Enter on a name writes the pair with the caret inside', async ({ page }) => {
   const editor = await emptyLineAfterHeading(page);
-  await page.keyboard.type('/usr');
-  await page.keyboard.press('Escape');
-  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
-  await expect.poll(fencesFile, { timeout: 15_000 }).toContain('/usr');
-  expect((await caretInLine(editor)).focused).toBe(true);
+  const before = fencesFile();
+  await page.keyboard.type(':::grid 2');
+  await expect(editor.locator('.cm-pending-insert').first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(fencesFile()).toBe(before);
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain(':::grid 2\n\n:::');
+  await page.keyboard.type('x');
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain(':::grid 2\nx\n:::');
 });
 
 test('a / typed while an input method composes is a character, not a door', async ({ page, browserName }) => {
