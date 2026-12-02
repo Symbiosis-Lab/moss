@@ -959,7 +959,7 @@ test("a folder's own page listing its folder by name is not marked missing", asy
   await expect(marked('meetings')).toHaveCount(0);
 });
 
-test('the margin + of an empty line stands in the column of the hung #, at rest, hovered and with its menu open', async ({ page, browserName }) => {
+test('the margin + of the empty line at the caret stands in the column of the hung #, at rest, hovered and with its menu open; no other line has one', async ({ page, browserName }) => {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -969,6 +969,9 @@ test('the margin + of an empty line stands in the column of the hung #, at rest,
   await empty.click();
   const plus = empty.locator('.cm-plus');
   await expect(plus).toHaveCSS('opacity', '1');
+  await expect(editor.locator('.cm-plus')).toHaveCount(1);
+  await editor.locator('.cm-line:has-text("A paragraph.")').hover();
+  await expect(editor.locator('.cm-plus')).toHaveCount(1);
   const centre = (loc: typeof plus) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   const hash = editor.locator('.cm-line:has-text("# Heading") .cm-hang');
   const [p, h] = [await centre(plus), await centre(hash)];
@@ -978,6 +981,7 @@ test('the margin + of an empty line stands in the column of the hung #, at rest,
   await shots(page, 'plus-hover', browserName);
   await plus.click();
   await expect(editor.locator('.cm-slash-menu')).toBeVisible();
+  expect(await empty.innerText()).not.toContain('/');
   await shots(page, 'plus-menu', browserName);
 });
 
@@ -1393,7 +1397,7 @@ test(PICTURE_GATE, async ({ page }) => {
     await page.keyboard.press('Enter');
     await expect.poll(() => readFileSync(join(serve.site, 'album.md'), 'utf8'), { timeout: 15_000 }).toMatch(/Last line\.\n\n/);
     const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
-    await editor.click('.cm-plus--caret');
+    await editor.click('.cm-plus');
     await editor.click('.cm-slash-menu-item[data-name="media"]');
     await (await chooser).setFiles({ name: 'harbour.png', mimeType: 'image/png', buffer: gradient(3600, 2400, 120) });
     await shown('harbour');
