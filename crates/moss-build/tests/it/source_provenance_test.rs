@@ -204,3 +204,68 @@ fn a_folder_card_and_a_notebook_name_their_file() {
     assert!(has(".moss-card, .moss-child-card, [class*=card]", "notes/first.md"), "card:\n{html}");
     assert!(has("iframe", "nb.ipynb"), "notebook iframe");
 }
+
+/// The published `index.html` of a site holding `host` and the `parts`, without
+/// the preview's `data-source-*` attributes.
+fn published(host: &str, parts: &[(&str, &str)]) -> String {
+    let host = format!("---\ntitle: Home\n---\n{host}");
+    let mut files: Vec<(&str, &str)> = vec![("index.md", host.as_str())];
+    files.extend_from_slice(parts);
+    let html = Site::new(&files).html("index.html");
+    moss_build::build::ship::strip_source_annotations(&html).into_owned()
+}
+
+/// Content embedded from another note publishes the same bytes as that content written in place.
+fn assert_embed_publishes_like_inline(embedded: &str, inline: &str, parts: &[(&str, &str)]) {
+    let with_embed = published(embedded, parts);
+    let in_place = published(inline, &[("one.png", "x"), ("two.png", "x")]);
+    assert_eq!(with_embed, in_place, "embedded:\n{embedded}\ninline:\n{inline}");
+}
+
+#[test]
+fn two_embedded_picture_notes_in_a_callout_group_like_pictures_written_in_place() {
+    assert_embed_publishes_like_inline(
+        "> [!note] Gallery\n> ![[pic-one]]\n>\n> ![[pic-two]]\n",
+        "> [!note] Gallery\n> ![One](one.png)\n>\n> ![Two](two.png)\n",
+        &[
+            ("pic-one.md", "---\npartial: true\n---\n![One](one.png)\n"),
+            ("pic-two.md", "---\npartial: true\n---\n![Two](two.png)\n"),
+            ("one.png", "x"),
+            ("two.png", "x"),
+        ],
+    );
+}
+
+#[test]
+fn a_list_item_embedding_a_note_that_opens_with_a_heading_publishes_like_the_heading_in_place() {
+    assert_embed_publishes_like_inline(
+        "- first\n- ![[heading-note]]\n- last\n",
+        "- first\n- ## Heading\n\n  Body line\n- last\n",
+        &[("heading-note.md", "---\npartial: true\n---\n## Heading\n\nBody line\n")],
+    );
+}
+
+#[test]
+fn a_tight_list_with_an_embedded_item_stays_tight() {
+    assert_embed_publishes_like_inline(
+        "- first\n- ![[short-note]]\n- last\n",
+        "- first\n- Short note\n- last\n",
+        &[("short-note.md", "---\npartial: true\n---\nShort note\n")],
+    );
+}
+
+#[test]
+fn a_folder_end_block_names_its_own_file_on_every_page_it_closes() {
+    let site = Site::new(&[
+        ("index.md", "---\ntitle: Home\n---\nHome\n"),
+        ("essays/first.md", "---\ntitle: First\n---\nFirst essay\n"),
+        ("essays/end.md", "---\npartial: true\nslot: before-article-end\n---\nThanks for reading\n"),
+    ]);
+    let html = site.html("essays/first/index.html");
+    let doc = Html::parse_document(&html);
+    let closing = doc
+        .select(&scraper::Selector::parse("[data-source-file]").unwrap())
+        .find(|e| e.text().any(|t| t.contains("Thanks for reading")))
+        .unwrap_or_else(|| panic!("no element names the closing block's file:\n{html}"));
+    assert_eq!(closing.value().attr("data-source-file"), Some("essays/end.md"));
+}
