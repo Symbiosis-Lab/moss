@@ -1108,11 +1108,10 @@ pub(crate) fn convert_single_image(
             };
         } else {
             log::info!(
-                "Cached WebP for {} failed size check (recorded={}, actual={}) — evicting",
+                "Cached WebP for {} failed size check (recorded={}, actual={}) — encoding again",
                 filename, recorded_size, actual_size
             );
-            transforms.remove(source_oid).ok();
-            // Fall through to re-encode.
+            // The record stays: the re-encode replaces this entry, and the others may be another computer's.
         }
     }
 

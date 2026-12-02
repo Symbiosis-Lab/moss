@@ -739,25 +739,6 @@ impl TransformCache {
         self.put_sync(record)
     }
 
-    /// Remove a transform record for the given source OID.
-    ///
-    /// Used to evict corrupt or invalid cached outputs so the next build
-    /// re-runs the transform.
-    pub fn remove(&self, source_oid: &str) -> Result<(), String> {
-        if let Some(result) = self.remove_owned(source_oid) {
-            return match result? {
-                Merged::Written | Merged::Kept => Ok(()),
-                Merged::PendingOptionalCache => Err("optional record deletion is pending".into()),
-            };
-        }
-        let path = self.record_path(source_oid);
-        match fs::remove_file(&path) { // allow:unlink explicit invalid-record eviction under cache/transforms
-            Ok(()) => Ok(()),
-            Err(error) if crate::build::icloud::is_definitely_absent(&path, &error) => Ok(()),
-            Err(error) => Err(format!("Failed to remove {}: {}", path.display(), error)),
-        }
-    }
-
     /// Look up a cached transform output.
     ///
     /// This is the main query entry point. It performs a **4-way check**

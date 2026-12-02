@@ -227,3 +227,87 @@ fn the_last_copy_of_a_source_no_longer_in_the_folder_is_kept() {
     sweep(&s.b);
     assert!(copy.exists());
 }
+
+/// A picture whose entry gives the wrong size. `original` is the file it is encoded from.
+#[cfg(unix)]
+fn convert_over_a_wrong_size(s: &Shared, original: &Path) -> (PathBuf, TransformRecord) {
+    use crate::build::media::image::{convert_single_image, ImageCompressionConfig};
+    let config = ImageCompressionConfig::default();
+    let source = ObjectStore::hash_file(original).unwrap();
+    let cache = TransformCache::for_site(&s.b);
+    let oid = cache.objects().store_bytes(b"a's encode").unwrap();
+    let entry = |params, size| TransformEntry { kept_for: None, validation: None, oid: oid.clone(), size, params };
+    let record = TransformRecord {
+        source_oid: source.clone(),
+        source_size: 1,
+        transforms: [
+            ("image/webp".to_string(), entry(config.to_params(), 9999)),
+            ("another computer's".to_string(), entry(serde_json::json!({}), 10)),
+        ].into_iter().collect(),
+    };
+    cache.put(&record, RecordMode::Request).unwrap();
+    let (staging, temp) = (s.b.project_root().join("staging"), s.b.project_root().join("temp"));
+    fs::create_dir_all(&staging).unwrap();
+    fs::create_dir_all(&temp).unwrap();
+    convert_single_image(original, &source, "photo.webp", &temp, &staging, cache.objects(), &cache, &config, None, None, &Default::default());
+    let path = cache.record_path(&source);
+    let after = serde_json::from_slice(&fs::read(&path).expect("the record is kept")).unwrap();
+    (path, after)
+}
+
+#[cfg(unix)]
+#[test]
+fn an_entry_of_the_wrong_size_is_replaced_and_the_others_stay() {
+    let s = shared();
+    let original = s.a.project_root().join("photo.png");
+    image::RgbImage::from_fn(64, 64, |x, y| image::Rgb([x as u8, y as u8, 7])).save(&original).unwrap();
+    let (_, record) = convert_over_a_wrong_size(&s, &original);
+    assert!(record.transforms.contains_key("another computer's"));
+    let encoded = &record.transforms["image/webp"];
+    assert_eq!(fs::metadata(TransformCache::for_site(&s.b).objects().blob_path(&encoded.oid)).unwrap().len(), encoded.size);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_entry_of_the_wrong_size_stays_when_the_encode_fails() {
+    let s = shared();
+    let original = s.a.project_root().join("photo.png");
+    fs::write(&original, b"not a picture").unwrap();
+    let (path, record) = convert_over_a_wrong_size(&s, &original);
+    assert!(path.is_file() && record.transforms.len() == 2);
+}
+
+fn names_under(dir: &Path) -> std::collections::BTreeSet<PathBuf> {
+    walkdir::WalkDir::new(dir).follow_links(true).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect()
+}
+
+/// A builds, B builds, sweeps and builds: nothing that was in the folder leaves it.
+#[cfg(unix)]
+#[test]
+fn the_names_in_the_folder_never_shrink() {
+    let s = shared();
+    let history = ObjectStore::new(s.b.root().join("history").join("objects"));
+    let kept = history.store_bytes(b"a published page").unwrap();
+    fs::write(history.blob_path(&kept), b"a published pa").unwrap();
+    let original = s.a.project_root().join("photo.png");
+    fs::write(&original, b"not a picture").unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut check = |step: &str| {
+        let now: std::collections::BTreeSet<PathBuf> = names_under(&s.b.store_dir()).union(&names_under(&s.b.root().join("history"))).cloned().collect();
+        let gone: Vec<_> = seen.difference(&now).cloned().collect();
+        assert!(gone.is_empty(), "{step} removed {gone:?}");
+        seen = now;
+    };
+    let (_, unsynced) = encode(&s.a, &"ab".repeat(32), "webp", b"a's picture");
+    encode(&s.a, &"cd".repeat(32), page_sources::SLOT_PAGE_TRANSFORM, b"a's page");
+    fs::remove_file(unsynced).unwrap();
+    check("A's build");
+    convert_over_a_wrong_size(&s, &original);
+    check("B's build");
+    fs::write(s.b.cache_page_sources(), r#"{"index.html":"other"}"#).unwrap();
+    sweep(&s.b);
+    check("B's sweep");
+    convert_over_a_wrong_size(&s, &original);
+    assert!(history.ready_blob(&kept).is_none());
+    check("B's second build");
+}
