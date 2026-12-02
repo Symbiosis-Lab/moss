@@ -3,7 +3,8 @@
 //! `build/theme_lint/order.rs`).
 //!
 //! The build warns only where the selector alone shows the block is a child
-//! of the page body. This matches the rest against the last build's pages:
+//! of the page body (`article.container`, `footer.container`).
+//! Where a build exists this matches every rule against its pages instead:
 //! a rule is a finding where the element whose position it reads is a child
 //! of `article.container` or `footer.container`, or, for a `:has(> …)` that
 //! reads its children, is one of them. So `ul > li:last-child`, order inside
@@ -14,7 +15,7 @@ use std::path::Path;
 use scraper::{ElementRef, Selector};
 
 use super::theme_rules::{built_page, site_files, static_form, NOT_SELECTOR_BLOCKS};
-use crate::build::theme_lint::order::{hits, Hit, Reach};
+use crate::build::theme_lint::order::{hits, is_page_body, Hit, Reach};
 use crate::build::theme_lint::style_rules;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +28,9 @@ pub struct OrderRule {
     /// Built pages on which it reads a body block's position; `None` when
     /// the selector could not be matched.
     pub pages: Option<usize>,
-    /// The selector alone shows it, as the build's warning does.
+    /// The selector alone shows it, as the build's warning does; kept only
+    /// when there is no build to read or the selector could not be matched,
+    /// since the pages decide otherwise.
     pub certain: bool,
 }
 
@@ -81,6 +84,8 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> OrderRules {
     for p in &mut pending {
         if p.prefix.is_none() {
             p.rule.pages = None;
+        } else if pages > 0 {
+            p.rule.certain = false;
         }
     }
     let rules = pending.into_iter().map(|p| p.rule).filter(|r| r.is_finding() || r.pages.is_none()).collect();
@@ -98,7 +103,7 @@ fn reaches_body(el: ElementRef<'_>, reach: Reach) -> bool {
 /// `article.container` or `footer.container`, whose children are the page's blocks.
 fn is_body(el: ElementRef<'_>) -> bool {
     let el = el.value();
-    matches!(el.name(), "article" | "footer") && el.classes().any(|c| c == "container")
+    is_page_body(el.name(), el.classes().any(|c| c == "container"))
 }
 
 #[cfg(test)]

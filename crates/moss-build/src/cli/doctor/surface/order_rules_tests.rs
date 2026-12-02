@@ -5,15 +5,24 @@ use super::*;
 /// a line with its buttons in the footer.
 const PAGE: &str = "<html><body><main><article class=\"container\"><h1 class=\"moss-article-title\">T</h1><p>Lead</p><h2>A</h2><ul><li>a</li><li>b</li></ul></article></main><footer class=\"container\"><p>Line</p><div class=\"moss-buttons\"></div></footer></body></html>";
 
-fn built(dir: &Path) {
+/// A page with a title above an opening band, a stream of two items (each an
+/// `<article>` that is not the page body), and a footer with the shapes moss's
+/// own sheets pair.
+const STREAM_PAGE: &str = "<html><body><main><article class=\"container\"><h1 class=\"moss-article-title\">T</h1><div data-width=\"screen\" data-header=\"over\"></div><p>Lead</p><ul><li>a</li></ul><div class=\"moss-stream\"><article class=\"moss-stream-item h-entry\"><h3>One</h3><p>a</p></article><article class=\"moss-stream-item h-entry\"><h3>Two</h3><p>b</p></article></div></article></main><footer class=\"container\"><p>Line</p><div class=\"moss-buttons\"></div><div class=\"moss-edition\"></div><div class=\"moss-colophon\"></div></footer></body></html>";
+
+fn built(dir: &Path, html: &str) {
     let page = crate::moss_paths::MossPaths::new(dir).staging_dir().join("index.html");
     std::fs::create_dir_all(page.parent().unwrap()).unwrap();
-    std::fs::write(page, PAGE).unwrap();
+    std::fs::write(page, html).unwrap();
 }
 
 fn rules(css: &str) -> Vec<(String, Option<usize>, bool)> {
+    rules_on(PAGE, css)
+}
+
+fn rules_on(html: &str, css: &str) -> Vec<(String, Option<usize>, bool)> {
     let dir = tempfile::tempdir().unwrap();
-    built(dir.path());
+    built(dir.path(), html);
     let site = crate::moss_paths::MossPaths::new(dir.path()).initial_serve_dir();
     let found = check(&[("style.css".to_string(), css.to_string())], &site);
     assert_eq!(found.pages, 1);
@@ -25,15 +34,14 @@ fn a_rule_is_a_finding_where_the_position_it_reads_is_a_body_block_s() {
     let css = "article :is(h2, p:first-of-type) + h2 { color: red }\n\
                ul > li:last-child { color: red }\n\
                .moss-article-title + p { font-size: 2rem }\n\
-               article > .missing:first-child { color: red }\n\
+               article.container > .missing:first-child { color: red }\n\
                article p:has(> b:last-of-type) { color: red }\n\
                footer.container > p:has(+ .moss-buttons) { flex: 1 }\n\
                div :not(:hover) + p { color: red }\n";
     assert_eq!(rules(css), vec![
         ("article :is(h2, p:first-of-type) + h2".to_string(), Some(1), false),
         (".moss-article-title + p".to_string(), Some(1), false),
-        ("article > .missing:first-child".to_string(), Some(0), true),
-        ("footer.container > p:has(+ .moss-buttons)".to_string(), Some(1), true),
+        ("footer.container > p:has(+ .moss-buttons)".to_string(), Some(1), false),
         ("div :not(:hover) + p".to_string(), None, false),
     ]);
 }
@@ -43,15 +51,26 @@ fn a_rule_is_a_finding_where_the_position_it_reads_is_a_body_block_s() {
 /// that break when content moves.
 #[test]
 fn every_rule_the_build_warns_on_is_a_finding() {
-    let theme = "article.container > p:nth-of-type(-n+5) { grid-column: 1 }\narticle > ul:first-of-type { grid-row: 1 }\narticle > p:first-of-type { font-size: 2rem }\n";
+    let theme = "article.container > p:nth-of-type(-n+5) { grid-column: 1 }\narticle.container > ul:first-of-type { grid-row: 1 }\narticle > h3:first-child { color: red }\n";
     let core = crate::cli::describe::css_query::sheets().into_iter().map(|(_, css)| css.to_string());
     for css in core.chain([theme.to_string()]) {
         let warned: Vec<String> = style_rules(&css).iter().flat_map(hits).filter(|h| h.certain).map(|h| h.selector).collect();
-        let found = rules(&css);
+        let found = rules_on(STREAM_PAGE, &css);
         for selector in warned {
             assert!(found.iter().any(|(s, _, _)| *s == selector), "{selector} is warned on but not reported");
         }
     }
+}
+
+/// Order inside one stream item moves with the item: neither the build nor
+/// the report flags it, though moss writes each item as an `<article>`.
+#[test]
+fn a_stream_item_is_not_the_page_body() {
+    let css = "article > h3:first-child { color: red }\n";
+    let mut warnings = Vec::new();
+    crate::build::theme_lint::order::lint(css, &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(rules_on(STREAM_PAGE, css).is_empty());
 }
 
 #[test]
@@ -59,7 +78,7 @@ fn the_report_lists_each_finding_and_exits_1() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".moss/theme")).unwrap();
     std::fs::write(dir.path().join(".moss/theme/style.css"), "/* lead */\narticle > p:first-of-type { font-size: 2rem }\nul > li:last-child { color: red }\n").unwrap();
-    built(dir.path());
+    built(dir.path(), PAGE);
     let report = audit(dir.path());
     let text = render_text(&report);
     assert!(text.contains("Theme rules that style a block by its place among the page's blocks"), "{text}");

@@ -173,13 +173,17 @@ fn parent_of(parts: &[Compound<'_>], mut k: usize) -> Option<usize> {
     (k > 0 && parts[k].combinator == Some('>')).then(|| k - 1)
 }
 
-/// Whether a compound names the page body: any `article`, or `footer.container`.
+/// Whether an element is the page body, whose children are the page's
+/// blocks: an `article` or `footer` with the `container` class. A bare
+/// `article` is not, since moss also writes `<article>` for one item of a
+/// stream.
+pub(crate) fn is_page_body(element: &str, has_container: bool) -> bool {
+    has_container && matches!(element, "article" | "footer")
+}
+
+/// Whether a compound names the page body.
 fn is_body(compound: &str) -> bool {
-    match element_of(compound).as_str() {
-        "article" => true,
-        "footer" => super::count_complete_class(compound, ".container") > 0,
-        _ => false,
-    }
+    is_page_body(&element_of(compound), super::count_complete_class(compound, ".container") > 0)
 }
 
 /// Whether a compound reads a position, and whose: a position pseudo-class,

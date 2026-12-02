@@ -23,12 +23,14 @@ fn a_selector_splits_into_compounds_outside_brackets_and_strings() {
 fn a_rule_reads_a_body_block_s_position_or_order_inside_one_block() {
     let cases: &[(&str, &[(&str, Reach, bool)])] = &[
         ("article.container > p:nth-of-type(-n+5) { grid-column: 1 }", &[("article.container > p:nth-of-type(-n+5)", Itself, true)]),
-        ("article > ul:first-of-type { grid-column: 2; grid-row: 1 }", &[("article > ul:first-of-type", Itself, true)]),
-        ("body[data-page] article > p:first-of-type { font-size: 2rem }", &[("body[data-page] article > p:first-of-type", Itself, true)]),
+        ("article.container > ul:first-of-type { grid-column: 2; grid-row: 1 }", &[("article.container > ul:first-of-type", Itself, true)]),
+        ("body[data-page] article.container > p:first-of-type { font-size: 2rem }", &[("body[data-page] article.container > p:first-of-type", Itself, true)]),
         ("footer.container > p + .moss-buttons { color: red }", &[("footer.container > p + .moss-buttons", Itself, true)]),
         ("footer.container:has(> p + .moss-buttons) { display: flex }", &[("footer.container:has(> p + .moss-buttons)", Children, true)]),
-        ("main > article:is(:has(> h1:first-child), .x) { color: red }", &[("main > article:is(:has(> h1:first-child), .x)", Children, true)]),
-        ("article > .moss-article-title:has(+ figure) { display: none }", &[("article > .moss-article-title:has(+ figure)", Itself, true)]),
+        ("main > article.container:is(:has(> h1:first-child), .x) { color: red }", &[("main > article.container:is(:has(> h1:first-child), .x)", Children, true)]),
+        ("article.container > .moss-article-title:has(+ figure) { display: none }", &[("article.container > .moss-article-title:has(+ figure)", Itself, true)]),
+        // moss also writes `<article>` for one item of a stream: not certain the page body.
+        ("article > h3:first-child { color: red }", &[("article > h3:first-child", Itself, false)]),
         // A descendant combinator leaves the parent unknown: doctor decides on built pages.
         ("article :is(h2, p:first-of-type) + h2 { color: red }", &[("article :is(h2, p:first-of-type)", Itself, false)]),
         (".moss-article-title + p { font-size: 2rem }", &[(".moss-article-title + p", Itself, false)]),
@@ -90,14 +92,11 @@ fn placing_a_block_by_number_is_fine_when_the_selector_names_what_it_is() {
 
 /// moss's own sheets read a body block's position only in these selectors,
 /// each a deliberate exception, and the test fails both ways: a new hit and
-/// an entry that no longer hits. The page title hides above an opening band;
-/// the title keeps room for the floating controls; the footer pairs its line
+/// an entry that no longer hits. The page title hides above an opening band; the footer pairs its line
 /// with its buttons, and its edition with its colophon (it should become a
 /// footer `:::grid`).
 const CORE_EXCEPTIONS: &[&str] = &[
     "article.container > .moss-article-title:has(+ [data-width=\"screen\"][data-header=\"over\"])",
-    "body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before",
-    "body[data-typesetting=\"vertical\"]:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before",
     "footer.container > .moss-edition + .moss-colophon",
     "footer.container > .moss-edition:has(+ .moss-colophon)",
     "footer.container > p:has(+ .moss-buttons)",
