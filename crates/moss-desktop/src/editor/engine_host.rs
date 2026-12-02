@@ -114,6 +114,10 @@ impl CommandHost for DesktopHost<'_> {
         crate::build_shell::resolve_served_dir(self.app, &self.root)
     }
 
+    fn preview_origin(&self) -> Option<String> {
+        crate::build_shell::resolve_preview_server_port(self.app, &self.root.to_string_lossy()).map(|port| format!("http://localhost:{port}"))
+    }
+
     fn publish(&self, event: &MossEvent) {
         crate::events::emit_moss_event(self.app, event.clone());
     }
@@ -157,6 +161,9 @@ mod tests {
         }
         fn served_dir(&self) -> PathBuf {
             self.root.join(".moss")
+        }
+        fn preview_origin(&self) -> Option<String> {
+            None
         }
         fn publish(&self, _: &MossEvent) {}
         fn changed(&self, _: moss_build::commands::Change<'_>) {}

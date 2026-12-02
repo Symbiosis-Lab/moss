@@ -43,7 +43,7 @@ import { FileTree, createOneFile } from './tree';
 import { EntryRegistry } from './entry-registry';
 import { PreviewFollower } from './preview-follower';
 import { setPreviewNote } from './preview-note';
-import { onMossEvent } from "../utils/moss-events";
+import { onMossEvent, onMossSignal } from "../utils/moss-events";
 import { ChipDiagnostics } from './chip-diagnostics';
 import { installFullscreenBodyClass, applyOwnTitlebarClass, wireMainShellCaptionButtons, applyCaptionOwnerClass } from "../utils/fullscreen-class";
 import type { EntryId } from './entry-registry';
@@ -56,7 +56,7 @@ import { getInternalToggleState } from './internal-toggle';
 import { initTooltips } from "../components/tooltip";
 import { initEditHistoryMenu } from "../utils/edit-history";
 import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
-import { onEditMenu, toggleInsertMenu } from "./cm-slash-menu";
+import { toggleInsertMenu } from "./cm-slash-menu";
 import { initLocale } from "../i18n/locale-detect";
 import { followTheme } from "../shared/theme";
 import { getLocale, t } from "../i18n/index";
@@ -766,8 +766,10 @@ async function init(): Promise<void> {
   // only one that knows about the edits moss makes for the author. Elsewhere
   // in the panel (chip-bar fields) the field's own history does.
   initEditHistoryMenu((direction) => routeHistory(direction));
-  // The app menu's Insert item and its accelerator open the same menu as the margin `+`.
-  onEditMenu(() => cmEditor?.getView(), { 'menu:edit-insert': toggleInsertMenu, 'menu:edit-embed': toggleEmbedPopover });
+  // Edit ▸ Insert / Embed act only in the focused webview.
+  const inFocus = (act: typeof toggleInsertMenu) => () => { const view = document.hasFocus() ? cmEditor?.getView() : undefined; if (view) { view.focus(); act(view); } };
+  void onMossSignal('menu:edit-insert', inFocus(toggleInsertMenu));
+  void onMossSignal('menu:edit-embed', inFocus(toggleEmbedPopover));
 
   // Mount the Inline renderer here. It MUST live in the action-panel
   // webview because its primary anchor — the titlebar's `#moss-save-status`
@@ -2803,10 +2805,7 @@ async function loadFileBody(
     // field is a history entry like any chip edit (expand-derived/extension.ts).
     getFrontmatter: () => frontmatterStore?.getValues() ?? {},
     applyFrontmatter: (patch) => {
-      if (patch.title !== undefined) chipBar?.setFieldValue('title', patch.title);
-      if (patch.description !== undefined) chipBar?.setFieldValue('description', patch.description);
-      if (patch.date !== undefined) chipBar?.setFieldValue('date', patch.date);
-      if (patch.inferred !== undefined) chipBar?.setFieldValue('inferred', patch.inferred ?? undefined);
+      for (const key of ['title', 'description', 'date', 'inferred'] as const) if (patch[key] !== undefined) chipBar?.setFieldValue(key, patch[key] ?? undefined);
     },
     onDerivedFacts: (facts) => chipBar?.setSuggestions(Object.fromEntries(Object.entries(facts).filter(([, v]) => !!v)) as Record<string, string>),
     // The second editor→preview sync trigger. See onEditorCaretMove.
@@ -2828,6 +2827,7 @@ async function loadFileBody(
     // project root, the same accessor shape the insert bar's media picker
     // already uses below.
     getProjectRoot: () => projectRoot,
+    saveNow: flushPendingSave,
     revealFile: (path) => fileTree?.revealNewFile(path),
     getCurrentArticle: () => ({
       title: headingController?.saved()?.text ?? '',

@@ -363,6 +363,11 @@ export type BuildComplete = { videos_converted: number; total_time_ms: number;
 skipped_symlinks: number }
 
 /**
+ * A page as the preview serves it: the address it is at, and its HTML.
+ */
+export type BuiltPage = { url: string; html: string }
+
+/**
  * The resting answer to "what will publishing do?".
  */
 export type ChangeSet = { 
@@ -3486,6 +3491,7 @@ export type EngineCommands = {
 	page_facts: { args: FileArgs; out: PageFacts };
 	page_comments: { args: FileArgs; out: PageComments };
 	resolve_url_for_file: { args: FileArgs; out: string | null };
+	built_page: { args: FileArgs; out: BuiltPage | null };
 	validate_content: { args: FileArgs; out: EditorDiagnostic[] };
 	get_publish_preflight: { args: FolderArgs; out: PublishPreflightProjection | null };
 	list_vault_terms: { args: NoArgs; out: VaultTerms };
@@ -3553,6 +3559,7 @@ export const ENGINE_TIER = {
 	page_facts: "session_read",
 	page_comments: "session_read",
 	resolve_url_for_file: "session_read",
+	built_page: "session_read",
 	validate_content: "session_read",
 	get_publish_preflight: "session_read",
 	list_vault_terms: "session_read",
@@ -3620,6 +3627,7 @@ export type EngineParams = {
 	page_facts: [filePath: VaultPath];
 	page_comments: [filePath: VaultPath];
 	resolve_url_for_file: [filePath: VaultPath];
+	built_page: [filePath: VaultPath];
 	validate_content: [filePath: VaultPath];
 	get_publish_preflight: [folderPath: string];
 	list_vault_terms: [];
@@ -3685,6 +3693,7 @@ export const ENGINE_PARAMS = {
 	page_facts: ["filePath"],
 	page_comments: ["filePath"],
 	resolve_url_for_file: ["filePath"],
+	built_page: ["filePath"],
 	validate_content: ["filePath"],
 	get_publish_preflight: ["folderPath"],
 	list_vault_terms: [],

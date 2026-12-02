@@ -786,8 +786,10 @@ pub async fn start_server(
     // headless CLI cases) simply binds nothing: the read-only carrier is
     // unaffected, and any gated request is 401. NEVER logs the token value.
     if let Some(ctx) = &invoke_ctx {
+        ctx.listening(Some(port));
         ctx.bind(&site_dir_state);
     }
+    let stopping = invoke_ctx.clone();
     // Spawn the server task. We use a helper closure to avoid duplicating the
     // serve logic — both code paths run the same axum::serve with graceful shutdown.
     let app = build_router(
@@ -806,6 +808,7 @@ pub async fn start_server(
         let (ui_tx, ui_rx) = tokio::sync::oneshot::channel();
         let shutdown = async move {
             let _ = shutdown_rx.await;
+            let _ = stopping.inspect(|ctx| ctx.listening(None));
             // Released at the stop signal, before the drain: a response still
             // being sent must not keep the next owner out.
             drop(owner_guard);

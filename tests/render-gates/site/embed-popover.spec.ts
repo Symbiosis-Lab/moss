@@ -55,3 +55,27 @@ test('Mod-Shift-y opens the popover of the embed at the caret, and Escape closes
   await expect(page.locator('.moss-popover')).toHaveCount(0);
   await expect(page.locator('.cm-content')).toBeFocused();
 });
+
+test('a page embed shows its own blocks as built, runs nothing, follows no link and redraws after a rebuild', async ({ page }) => {
+  await page.goto('/playwright/fixtures/embed-popover/harness.html');
+  await page.waitForFunction(() => (window as unknown as { __ready?: boolean }).__ready);
+  await page.locator('.cm-line', { hasText: '![[note]]' }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+y');
+  let windows = 0;
+  page.context().on('page', () => windows++);
+  const shown = page.frameLocator('.moss-popover-page');
+  await expect(shown.locator('body')).toContainText('Embedded note');
+  await expect(shown.locator('body')).not.toContainText('Host only');
+  expect(await shown.locator('section p').evaluate((el) => getComputedStyle(el).color), "the page's :root and ancestor rules apply").toBe('rgb(1, 2, 3)');
+  expect((await page.locator('.moss-popover-page').boundingBox())!.height, 'the frame is as tall as what it shows').toBeGreaterThanOrEqual(120);
+  await shown.locator('#run').click();
+  await shown.locator('#go').click();
+  await shown.locator('#self').click();
+  await page.waitForTimeout(500);
+  await expect(shown.locator('body'), 'no link was followed').toContainText('Embedded note');
+  expect(windows, 'no window opened').toBe(0);
+  expect(new URL(page.url()).pathname).toBe('/playwright/fixtures/embed-popover/harness.html');
+  expect(await page.evaluate(() => (window as unknown as { __ran?: string }).__ran ?? null), 'no script, handler or javascript: link ran').toBeNull();
+  await page.evaluate(() => (window as unknown as { __rebuild(t: string): void }).__rebuild('After the rebuild'));
+  await expect(shown.locator('body')).toContainText('After the rebuild');
+});

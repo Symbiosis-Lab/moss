@@ -31,6 +31,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("page_facts", json!({ "filePath": "a.md" })),
         ("page_comments", json!({ "filePath": "a.md" })),
         ("resolve_url_for_file", json!({ "filePath": "a.md" })),
+        ("built_page", json!({ "filePath": "a.md" })),
         ("validate_content", json!({ "filePath": "a.md" })),
         ("get_publish_preflight", json!({ "folderPath": "/open/folder" })),
         ("list_vault_terms", json!({})),
@@ -141,6 +142,7 @@ pub(super) struct TestHost {
     created: std::sync::Mutex<Vec<String>>,
     saved: std::sync::Mutex<Vec<String>>,
     refuses_moss_dir: bool,
+    preview: Option<String>,
 }
 
 impl TestHost {
@@ -162,6 +164,7 @@ impl TestHost {
             announced: Default::default(),
             withdrawn: Default::default(),
             moved: Default::default(),
+            preview: Some("http://localhost:9".into()),
             created: Default::default(),
             saved: Default::default(),
             refuses_moss_dir: false,
@@ -208,6 +211,9 @@ impl CommandHost for TestHost {
     }
     fn served_dir(&self) -> PathBuf {
         self.root().join(".moss")
+    }
+    fn preview_origin(&self) -> Option<String> {
+        self.preview.clone()
     }
     fn publish(&self, _: &MossEvent) {}
     fn saving(
@@ -306,6 +312,7 @@ async fn site_facts_are_refused_in_a_loose_document() {
         ("describe_source_role", json!({ "filePath": "a.md" })),
         ("page_facts", json!({ "filePath": "a.md" })),
         ("resolve_url_for_file", json!({ "filePath": "a.md" })),
+        ("built_page", json!({ "filePath": "a.md" })),
         ("resolve_page_source", json!({ "urlPath": "/a/" })),
         ("list_vault_terms", json!({})),
         ("editor_reference_card", json!({ "fromFile": "b.md", "target": "a.md" })),
@@ -490,6 +497,38 @@ async fn a_page_whose_name_the_disk_spells_decomposed_finds_its_built_url() {
     map.save(&root.join(".moss")).unwrap();
     let url: Option<String> = ok(session_read::dispatch(&TestHost::site(&root), "resolve_url_for_file", json!({ "filePath": page })).await).await;
     assert_eq!(url.as_deref(), Some("/menu/"));
+}
+
+/// The built page is the served file at its address on the running preview; with no preview, no build, or a file a
+/// symlink puts outside the served directory there is none.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_built_page_is_the_served_file_at_the_previews_address() {
+    let (_d, root) = pages();
+    std::fs::create_dir_all(MossPaths::new(&root).build_dir()).unwrap();
+    let mut map = crate::build::scan::article_map::ArticleMap::new();
+    map.pages.insert("men\u{fc}/".into(), "a.md".into());
+    map.save(&root.join(".moss")).unwrap();
+    let read = |preview: Option<&str>| {
+        let host = TestHost { preview: preview.map(Into::into), ..TestHost::site(&root) };
+        async move { ok::<Value>(session_read::dispatch(&host, "built_page", json!({ "filePath": "a.md" })).await).await }
+    };
+    assert_eq!(read(Some("http://localhost:9")).await, Value::Null, "nothing built");
+
+    let dir = root.join(".moss/men\u{fc}");
+    std::fs::create_dir_all(&dir).unwrap();
+    // allow:raw_write test fixture page in the served directory
+    std::fs::write(dir.join("index.html"), "<p>Hi").unwrap();
+    assert_eq!(read(Some("http://localhost:9")).await, json!({ "url": "http://localhost:9/men%C3%BC/", "html": "<p>Hi" }));
+    assert_eq!(read(Some("http://localhost:10")).await["url"], json!("http://localhost:10/men%C3%BC/"), "the port as it is now");
+    assert_eq!(read(None).await, Value::Null, "no preview running");
+
+    let outside = tempfile::tempdir().unwrap();
+    // allow:raw_write test fixture outside the folder
+    std::fs::write(outside.path().join("secret.html"), "secret").unwrap();
+    std::fs::remove_file(dir.join("index.html")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret.html"), dir.join("index.html")).unwrap();
+    assert_eq!(read(Some("http://localhost:9")).await, Value::Null, "a symlink out");
 }
 
 #[tokio::test]

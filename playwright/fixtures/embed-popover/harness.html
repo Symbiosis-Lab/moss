@@ -20,14 +20,18 @@
     import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
     import { embedPopoverExtension } from '/packages/moss-ui/src/ui/editor/cm/embed/popover/embed-popover.ts';
 
-    const doc = 'Intro.\n\n![[logo.png]]\n\nMiddle text.\n\n![[paper.pdf]]\n\nEnd.\n';
-    const kinds = { 'logo.png': { kind: { kind: 'image' } }, 'paper.pdf': { kind: { kind: 'pdf' } } };
+    const doc = 'Intro.\n\n![[logo.png]]\n\nMiddle text.\n\n![[paper.pdf]]\n\nEnd.\n\n![[note]]\n';
+    const kinds = { 'logo.png': { kind: { kind: 'image' } }, 'paper.pdf': { kind: { kind: 'pdf' } }, note: { kind: { kind: 'transclusion' } } };
+    // The built page: styles on :root, and an embedded note that tries to run by a script, a handler and a javascript: link.
+    const page = (text) => `<html><head><style>:root { --ink: rgb(1, 2, 3); } main > section p { color: var(--ink); min-height: 120px }</style></head><body><main><p>Host only</p><section data-source-host="11"><p>${text}</p><script>parent.__ran = 'script'</${''}script><img src="data:," onerror="parent.__ran = 'handler'"><a id="run" href="javascript:parent.__ran = 'link'">Run</a> <a id="go" href="/elsewhere">Go</a> <a id="self" href="/elsewhere" target="_self">Self</a></section></main></body></html>`;
+    let text = 'Embedded note';
+    const page_deps = { load: async () => ({ url: location.origin + '/site/page/', html: page(text) }), onRebuilt: (run) => { window.__rebuild = (next) => { text = next; run(); }; return () => {}; } };
     window.__view = new EditorView({
       state: EditorState.create({
         doc,
         extensions: [
           markdown({ extensions: [wikilinkConfig] }),
-          embedPopoverExtension({ resolved: { get: (text) => kinds[text] }, open: () => {}, setWidth: () => {} }),
+          embedPopoverExtension({ resolved: { get: (text) => kinds[text] }, open: () => {}, setWidth: () => {}, page: page_deps }),
         ],
       }),
       parent: document.getElementById('editor'),

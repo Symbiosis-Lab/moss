@@ -27,6 +27,7 @@ import {
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { embedPopoverExtension } from './cm/embed/popover/embed-popover';
+import { builtPageSource } from './cm/embed/popover/page-body';
 import { followFilePath, followTarget, navigateToReference, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
 import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
@@ -276,6 +277,8 @@ export interface CmEditorOptions {
    * through ONE shared coordinator rather than each subsystem self-subscribing.
    */
   fileEvents?: FileEventsCoordinator;
+  /** Writes a save still waiting, so a rebuild shows it. */
+  saveNow?: () => Promise<unknown>;
   /**
    * Resolve file-tree entry IDs to project-relative paths for the internal
    * tree→editor drop (cm-drop.ts). Called with an array of entry
@@ -540,6 +543,8 @@ export class CmEditor {
             resolved: refResolver.resolvedCache,
             open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
             setWidth: (view, from, width) => { void applyEmbedWidth(view, from, width); },
+            page: builtPageSource({ file: pathOpts.fromFile, saveNow: options.saveNow, fileEvents: options.fileEvents }),
+            pick: pickOpts,
           }),
           chordTrackingExtension(),
           ...(options.getCurrentArticle ? [cardProviders.of(currentArticleCardProvider(options.getCurrentArticle))] : []),

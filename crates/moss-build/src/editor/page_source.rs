@@ -227,6 +227,27 @@ pub struct PageInfo {
     pub title: String,
 }
 
+/// A page as the preview serves it: the address it is at, and its HTML.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct BuiltPage {
+    pub url: String,
+    pub html: String,
+}
+
+/// The page at `url_path` (as the resolvers answer it, `/posts/a/`) of the build in `served_dir`, at its address under
+/// `origin`. `None` when there is no such file, or it is outside `served_dir`, a symlink out included.
+pub fn built_page(served_dir: &Path, origin: &str, url_path: &str) -> Option<BuiltPage> {
+    let rel = url_path.trim_start_matches('/');
+    let file = if rel.is_empty() || rel.ends_with('/') { format!("{rel}index.html") } else { rel.to_string() };
+    let file = served_dir.join(file).canonicalize().ok()?;
+    if !file.starts_with(served_dir.canonicalize().ok()?) {
+        return None;
+    }
+    let mut url = url::Url::parse(origin).ok()?;
+    url.set_path(url_path);
+    Some(BuiltPage { url: url.into(), html: std::fs::read_to_string(file).ok()? })
+}
+
 /// Every HTML page under `served_dir`, sorted by path. The caller passes the
 /// directory the preview is serving now: before the first seal and after a
 /// rebuild that is not the promoted generation, and a guess would miss pages.

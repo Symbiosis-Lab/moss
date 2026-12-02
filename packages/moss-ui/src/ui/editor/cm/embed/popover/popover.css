@@ -41,6 +41,10 @@
 .moss-popover-width-box { position: relative; min-height: 48px; padding: 8px; box-sizing: border-box; outline: 1px solid var(--moss-border-light); overflow: hidden; }
 .moss-popover-width-box .asset-preview-media { width: 100%; }
 .moss-popover-width-box .cm-lp-image-handle { opacity: 1; color: var(--moss-color-text-secondary); filter: none; }
+.moss-popover-missing p { margin: 0 0 8px; }
+/* The buttons' own padding lines their text up with the sentence. */
+.moss-popover-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: -8px; }
+.moss-popover-page { display: block; width: 100%; min-height: 48px; border: 0; background: var(--moss-color-bg); }
 .moss-popover[data-placement="sheet"] {
   inset: auto 0 0 0;
   width: auto;

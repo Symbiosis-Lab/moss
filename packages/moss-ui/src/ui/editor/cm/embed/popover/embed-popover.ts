@@ -4,12 +4,15 @@
 
 import { EditorView, keymap } from '@codemirror/view';
 import { Facet, Prec, type Extension } from '@codemirror/state';
+import { extractImageTargets } from '@symbiosis-lab/moss-syntax/cm6';
 import { embedAt } from '../../../cm-block-embeds';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
 import { createResizeController } from '../../../cm-resize-controller';
-import { closeCard } from '../../../cm-reference-card';
+import { closeCard, removeEmbed, replaceAsset } from '../../../cm-reference-card';
+import { problemAt } from '../../../cm-problems';
 import { t } from '../../../../i18n/index';
 import { closePopover, openPopover, popoverBodies, popoverShellExtension, popoverState, type PopoverBody, type PopoverTarget } from './popover-shell';
+import { pageBody, type PageBodyDeps } from './page-body';
 import { embedPeekExtension } from './embed-peek';
 
 /** The embed's resolution, as the reference cache holds it. */
@@ -19,6 +22,10 @@ export interface EmbedPopoverDeps {
   open(target: string): void;
   /** Writes the width option of the embed at `from`; null resets it. */
   setWidth(view: EditorView, from: number, width: string | null): void;
+  /** The open page as built, for what a page or folder embed brings in; absent where nothing builds. */
+  page?: PageBodyDeps;
+  /** Where a file chosen for a missing target is written from; absent where there is no picker. */
+  pick?: { pagePath: () => string; projectRoot: () => string | null };
 }
 
 export const embedPopoverDeps = Facet.define<EmbedPopoverDeps, EmbedPopoverDeps | null>({ combine: (all) => all[0] ?? null });
@@ -35,9 +42,12 @@ const KINDS: Record<string, { body: string; label: Parameters<typeof t>[0] } | u
   'folder-index-iframe': { body: 'width', label: 'popover.kind.app' },
   external: { body: 'width', label: 'popover.kind.external' },
   model: { body: 'width', label: 'popover.kind.model' },
-  transclusion: { body: 'file', label: 'popover.kind.page' },
-  'folder-listing': { body: 'file', label: 'popover.kind.folder' },
+  transclusion: { body: 'page', label: 'popover.kind.page' },
+  'folder-listing': { body: 'page', label: 'popover.kind.folder' },
 };
+
+/** A target the build cannot find: its body says what was looked for and offers the ways out. */
+const MISSING = { body: 'missing', label: 'popover.kind.missing' } as const;
 
 /** The embed at `at`, opened in the popover. False when there is none, it resolves to no object, or no body is registered for its kind. */
 export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'pinned'): boolean {
@@ -45,13 +55,14 @@ export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'p
   const embed = embedAt(view.state, at);
   if (!deps || !embed) return false;
   const { target } = embed.parts;
-  const kind = KINDS[deps.resolved.get(target, true)?.kind.kind ?? ''];
+  const missing = problemAt(view.state, embed.from, embed.to)?.consequence === 'blocks';
+  const kind = missing ? MISSING : KINDS[deps.resolved.get(target, true)?.kind.kind ?? ''];
   if (!kind) return false;
   closeCard(view);
   return openPopover(view, {
     from: embed.from, to: embed.to, kind: kind.body, mode,
     title: target, label: t(kind.label),
-    open: () => deps.open(target),
+    open: missing ? undefined : () => deps.open(target),
     door: (el) => !!el.closest('.cm-hang[data-grip]'),
   });
 }
@@ -108,6 +119,36 @@ function widthBody(view: EditorView, target: PopoverTarget): PopoverBody {
   return { dom, refresh: fill, destroy: () => resize.destroy() };
 }
 
+/** The sentence the build's problem carries, then Choose a file… (where there is a picker) and Remove: a missing file has no width to set. */
+function missingBody(view: EditorView, target: PopoverTarget): PopoverBody {
+  const dom = document.createElement('div');
+  dom.className = 'moss-popover-missing';
+  const sentence = dom.appendChild(document.createElement('p'));
+  const actions = dom.appendChild(document.createElement('div'));
+  actions.className = 'moss-popover-actions';
+  const action = (key: Parameters<typeof t>[0], run: (embed: { from: number; to: number }) => void) => {
+    const b = actions.appendChild(document.createElement('button'));
+    b.type = 'button';
+    b.className = 'moss-popover-btn';
+    b.textContent = t(key);
+    b.addEventListener('click', () => {
+      const embed = embedAt(view.state, target.from());
+      if (embed) { closePopover(view); run(embed); }
+    });
+  };
+  const pick = view.state.facet(embedPopoverDeps)?.pick;
+  // Only the path is replaced: a wikilink embed keeps its brackets and options.
+  const path = (embed: { from: number; to: number }) => extractImageTargets(view.state).find((t) => t.from >= embed.from && t.to <= embed.to);
+  if (pick) action('problem.choose_file', (embed) => { const at = path(embed); if (at) void replaceAsset(view, at, pick); });
+  action('problem.remove', (embed) => removeEmbed(view, embed));
+  const fill = () => {
+    const embed = embedAt(view.state, target.from());
+    sentence.textContent = (embed && problemAt(view.state, embed.from, embed.to)?.sentence) ?? '';
+  };
+  fill();
+  return { dom, refresh: fill };
+}
+
 export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
   return [
     popoverShellExtension(),
@@ -117,5 +158,7 @@ export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
     Prec.high(keymap.of([{ key: 'Mod-Shift-y', run: (view) => toggleEmbedPopover(view) }])),
     popoverBodies.of({ kind: 'file', make: fileBody }),
     popoverBodies.of({ kind: 'width', make: widthBody }),
+    popoverBodies.of({ kind: 'missing', make: missingBody }),
+    popoverBodies.of({ kind: 'page', make: (view, target) => deps.page ? pageBody(view, target, deps.page, () => fileBody(view, target)) : fileBody(view, target) }),
   ];
 }

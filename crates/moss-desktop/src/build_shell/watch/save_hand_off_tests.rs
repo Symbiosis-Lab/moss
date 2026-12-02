@@ -44,6 +44,9 @@ impl CommandHost for SavingHost {
     fn served_dir(&self) -> PathBuf {
         self.root.join(".moss")
     }
+    fn preview_origin(&self) -> Option<String> {
+        None
+    }
     fn publish(&self, _: &moss_build::types::events::MossEvent) {}
     fn changed(&self, change: Change<'_>) {
         ask_for_rebuild(self.scope, None, &self.root, change);
