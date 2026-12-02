@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/packages/moss-ui/src/ui/styles/shared/tokens.css">
+  <link rel="stylesheet" href="/packages/moss-ui/src/ui/editor/cm/embed/popover/popover.css">
+  <style>
+    body { margin: 0; font: 16px system-ui; }
+    #editor { width: 640px; margin: 60px auto; }
+    .cm-content { padding: 0 24px; }
+  </style>
+</head>
+<body>
+  <div id="editor"></div>
+  <script type="module">
+    import { EditorView } from '@codemirror/view';
+    import { EditorState } from '@codemirror/state';
+    import { markdown } from '@codemirror/lang-markdown';
+    import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
+    import { embedPopoverExtension } from '/packages/moss-ui/src/ui/editor/cm/embed/popover/embed-popover.ts';
+
+    const doc = 'Intro.\n\n![[logo.png]]\n\nMiddle text.\n\n![[paper.pdf]]\n\nEnd.\n';
+    const kinds = { 'logo.png': { kind: { kind: 'image' } }, 'paper.pdf': { kind: { kind: 'pdf' } } };
+    window.__view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [
+          markdown({ extensions: [wikilinkConfig] }),
+          embedPopoverExtension({ resolved: { get: (text) => kinds[text] }, open: () => {} }),
+        ],
+      }),
+      parent: document.getElementById('editor'),
+    });
+    window.__ready = true;
+  </script>
+</body>
+</html>

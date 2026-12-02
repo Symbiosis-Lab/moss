@@ -2,13 +2,14 @@
 // This file knows embeds: which body a resolved target gets, and how a body is opened.
 // The doors that open it (the margin grip, Cmd-hover, a key) call `openEmbedPopover`.
 
-import { EditorView } from '@codemirror/view';
-import { Facet, type Extension } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
+import { Facet, Prec, type Extension } from '@codemirror/state';
 import { embedAt } from '../../../cm-block-embeds';
 import { buildHoverDom, type AssetReferenceEnvelope } from '../../../asset-preview';
 import { closeCard } from '../../../cm-reference-card';
 import { t } from '../../../../i18n/index';
-import { openPopover, popoverBodies, popoverShellExtension, type PopoverBody, type PopoverTarget } from './popover-shell';
+import { closePopover, openPopover, popoverBodies, popoverShellExtension, popoverState, type PopoverBody, type PopoverTarget } from './popover-shell';
+import { embedPeekExtension } from './embed-peek';
 
 /** The embed's resolution, as the reference cache holds it. */
 export interface EmbedPopoverDeps {
@@ -52,6 +53,18 @@ export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'p
   });
 }
 
+/** The key's door: the popover of the embed at the caret, pinned; closed again when it is already open there. False when the caret is on no embed that has one. */
+export function toggleEmbedPopover(view: EditorView): boolean {
+  const embed = embedAt(view.state, view.state.selection.main.head);
+  if (!embed) return false;
+  const shown = popoverState(view);
+  if (shown?.mode === 'pinned' && shown.from === embed.from) {
+    closePopover(view);
+    return true;
+  }
+  return openEmbedPopover(view, embed.from, 'pinned');
+}
+
 /** What the resolver knows of the embed the popover is on, now. */
 function envelopeAt(view: EditorView, target: PopoverTarget): AssetReferenceEnvelope | undefined {
   const embed = embedAt(view.state, target.from());
@@ -70,6 +83,9 @@ export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
   return [
     popoverShellExtension(),
     embedPopoverDeps.of(deps),
+    embedPeekExtension,
+    // Placeholder binding until the Edit menu item exists; Cmd-Y is Quick Look and Ctrl-Y is redo.
+    Prec.high(keymap.of([{ key: 'Mod-Shift-y', run: toggleEmbedPopover }])),
     popoverBodies.of({ kind: 'file', make: fileBody }),
   ];
 }

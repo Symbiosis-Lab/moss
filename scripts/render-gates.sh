@@ -174,6 +174,7 @@ GATES_NOBUILD=(
   card-video-in-view
   bridge-capture
   iframe-open-url
+  embed-popover
   grid-block-rhythm
   newpage-stall
   term-index-layout
