@@ -458,8 +458,6 @@ export function moveBlock(view: EditorView, dir: -1 | 1): boolean {
   if (state.readOnly) return false;
   const blocks = blocksOf(state);
   if (hungUnpairedFence(state, state.selection.main.head, blocks.tree)) return true;
-  // A `+++` moves with no one: it is not a unit of its own.
-  if (state.selection.ranges.some((r) => wholeOnLine(state, r.from) || wholeOnLine(state, r.to))) return true;
   const range = state.selection.main;
   const { doc } = state;
   // A selection that ends at a line start has not touched that line.
@@ -805,9 +803,13 @@ export function lineIndicatorExtension(): Extension {
       // A grip is taken by its drag gesture, which calls `press` when nothing was dragged.
       mousedown(event, view) {
         // A `+++` is a whole row: a press anywhere on it selects it.
-        if ((event.target as Element | null)?.closest?.('.cm-sc-line-divider') && event.button === 0 && !view.state.readOnly) {
-          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
-          if (wholeOnLine(view.state, pos)) { event.preventDefault(); selectLine(view, pos); return true; }
+        const row = (event.target as Element | null)?.closest?.('.cm-sc-line-divider');
+        const at = row && event.button === 0 && !view.state.readOnly ? view.posAtDOM(row) : -1;
+        if (at >= 0 && wholeOnLine(view.state, at)) {
+          event.preventDefault();
+          const line = view.state.doc.lineAt(at);
+          selectRange(view, line.from, line.to);
+          return true;
         }
         const el = (event.target as Element | null)?.closest?.<HTMLElement>('.cm-hang[data-indicator]:not([data-grip])');
         if (!el || event.button !== 0 || view.state.readOnly) return false;
@@ -824,24 +826,17 @@ export function lineIndicatorExtension(): Extension {
   ];
 }
 
-/** The whole line holding `pos` is selected, head at its end on the text side. */
-function selectLine(view: EditorView, pos: number): void {
-  const line = view.state.doc.lineAt(pos);
-  selectRange(view, line.from, line.to);
-}
-
 /** `from` to `to` selected, the head on the text side of the last line. */
 function selectRange(view: EditorView, from: number, to: number): void {
   view.dispatch({ selection: EditorSelection.range(from, to, undefined, undefined, 1), userEvent: 'select' });
   view.focus();
 }
 
-/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a paired fence selects its whole block, an unpaired one nothing, and a `+++` selects its line. */
+/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence selects its whole block. */
 function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
-  if (h?.whole) { selectLine(view, pos); return; }
   if (h && isFence(h)) {
     const block = blockOfFence(view.state, pos);
     if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);

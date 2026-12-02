@@ -280,6 +280,12 @@ describe('Backspace at an embed\'s text start writes a link', () => {
     expect(doc()).toBe(`x\n\n${link}\n\ny`);
     expect(view.state.selection.main.head).toBe(doc().indexOf(link));
   });
+  test('Cmd-Backspace writes the link too', () => {
+    mount('![[a|60%]]');
+    view.dispatch({ selection: { anchor: 1 } });
+    expect(key('Backspace', { ctrlKey: true })).toBe(true);
+    expect(doc()).toBe('[[a]]');
+  });
   test('one undo step brings the embed back', () => {
     mount('![[a|60%]]');
     view.dispatch({ selection: { anchor: 1 } });

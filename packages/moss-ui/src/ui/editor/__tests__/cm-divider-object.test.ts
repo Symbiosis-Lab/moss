@@ -173,6 +173,16 @@ describe('a divider is not a unit', () => {
     }
     expect(doc()).toBe(':::grid\na\n+++\nb\n:::');
   });
+  test('a press on its mark, or anywhere on its row, selects the line and changes nothing', () => {
+    for (const sel of ['.cm-sc-line-divider .cm-hang', '.cm-sc-line-divider']) {
+      mount(GRID);
+      view.dom.querySelector(sel)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      const { from, to } = view.state.selection.main;
+      expect([from, to]).toEqual([at('+++'), at('+++') + 3]);
+      expect(doc()).toBe(GRID);
+      view.destroy();
+    }
+  });
   test('it is no grip', () => {
     mount(GRID);
     const mark = view.dom.querySelector('.cm-sc-line-divider .cm-hang');

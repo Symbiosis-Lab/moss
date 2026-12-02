@@ -74,6 +74,8 @@ describe('the tile on the line', () => {
     mount('![[ok.jpg]]\n![[bad.jpg]]', (t) => photo({ srcset: `/${t}?w=320 320w`, url: `/${t}` }), () => ({ kind: 'image' }));
     expect(requested, 'nothing is requested before a tile is on screen').toEqual([]);
     expect(tiles().map((t) => t.dataset.thumb)).toEqual(['/ok.jpg?w=320', '/bad.jpg?w=320']);
+    seen[0](tiles().map((target) => ({ isIntersecting: false, target }) as unknown as IntersectionObserverEntry));
+    expect(requested, 'nor for one reported off screen').toEqual([]);
     return (async () => {
       seen[0](tiles().map((target) => ({ isIntersecting: true, target }) as unknown as IntersectionObserverEntry));
       await new Promise((r) => setTimeout(r, 20));
