@@ -368,14 +368,15 @@ impl PublishedPost {
         Self { article: article.clone(), lang: effective_language(article, Some(map), None).map(|l| l.into_owned()) }
     }
 
-    /// Whether a copy shaped from `other` would be this one's. `syndicate:`,
-    /// `syndicated:` and `uid:` are left out, since a send itself writes them,
-    /// and so is a date read from the file rather than the page.
+    /// Whether a copy shaped from `other` would be this one's. The
+    /// markdown is compared and not its rendering, which a new moss may change
+    /// under an unchanged page; `syndicated:` and `uid:`, which a send writes,
+    /// and a date read from the file are left out.
     pub(super) fn makes_the_same_copy(&self, other: &Self) -> bool {
         let (a, b) = (&self.article, &other.article);
         let authored = ["title", "description", "cover", "date"];
         self.lang == other.lang
-            && (&a.title, a.untitled, &a.content, &a.html_content, &a.url_path, &a.tags) == (&b.title, b.untitled, &b.content, &b.html_content, &b.url_path, &b.tags)
+            && (&a.title, a.untitled, &a.content, &a.url_path, &a.tags) == (&b.title, b.untitled, &b.content, &b.url_path, &b.tags)
             && authored.iter().all(|key| a.frontmatter.get(*key) == b.frontmatter.get(*key))
     }
 }

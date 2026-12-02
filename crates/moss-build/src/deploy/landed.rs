@@ -104,13 +104,14 @@ pub async fn record_landed(
     summary
 }
 
-/// Plan the copies of a landing that changed no page: one a waiting draft was
-/// left behind by, or a channel chosen since.
+/// Bring waiting drafts up to a live page an earlier publish left them behind:
+/// a landing that changed no page makes no copy due.
 pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &str) {
     let mp = MossPaths::new(folder);
     let Some(before) = crate::syndication::landing::Before::capture(&mp, sealed, Some(target)) else { return };
     let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) else { return };
-    let copies = before.decide(folder, &live);
+    let mut copies = before.decide(folder, &live);
+    copies.iter_mut().for_each(|plan| plan.entries.retain(|e| e.action == crate::syndication::plan::Action::Update));
     before.apply(folder, copies, Some(&live), &Default::default());
 }
 

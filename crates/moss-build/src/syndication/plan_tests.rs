@@ -443,7 +443,10 @@ fn a_waiting_draft_the_live_page_left_behind_is_updated_though_this_publish_chan
     };
     assert_eq!(hand_off(State::HandedOff, Some(page(serde_json::json!({"cover": "new.jpg"})))), None, "a send's own `syndicated:` line is not a change");
     assert_eq!(hand_off(State::Posted, Some(page(serde_json::json!({})))), None, "a posted copy is edited only by a publish that changed its page");
-    assert_eq!(hand_off(State::HandedOff, None), Some(Action::Update));
+    assert_eq!(hand_off(State::HandedOff, None), None, "with no saved post nothing says it differs");
+    let mut rendered = page(serde_json::json!({"cover": "new.jpg"}));
+    rendered.html_content = Some("<p class=\"older\">Hello.</p>".into());
+    assert_eq!(hand_off(State::HandedOff, Some(rendered)), None, "a new rendering of the same page is not a change");
     assert_eq!(hand_off(State::HandedOff, Some(page(serde_json::json!({})))), Some(Action::Update));
     apply(decide(&inputs, &records), &records, Some("https://example.org"), Some(&live), &HashMap::new());
     let saved = records.get("u", "bluesky").unwrap();

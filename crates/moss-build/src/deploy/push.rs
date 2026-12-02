@@ -193,12 +193,12 @@ async fn settle_already_live(
             let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
             landed::record_landed(folder_path, sealed, kept, &target, ports, &history).await
         }
-        Some((_, target)) => {
+        Some((_, target)) if server_says.is_none_or(|live| live == sealed.generation_id()) => {
             landed::plan_unchanged(folder_path, sealed, &target);
             Default::default()
         }
         // With no record a plan would read every post as new and post the back catalogue.
-        None => Default::default(),
+        _ => Default::default(),
     };
     ports
         .begin_moss_verification(identity, environment.clone(), site_id, &folder, server_says.unwrap_or(sealed.generation_id()), &summary)
@@ -897,27 +897,46 @@ mod tests {
         assert_eq!(verified_generation(&events).as_deref(), Some(sealed.generation_id()));
     }
 
-    /// A press that uploads nothing still brings a waiting draft up to the live
-    /// page, and never to an edit only the latest build has.
-    #[tokio::test]
-    async fn a_generation_already_live_refreshes_the_draft_it_left_behind() {
+    /// What a press that uploads nothing makes of a draft handed off with an
+    /// older title, where the server says `live` is live and the latest build
+    /// holds an edit not published. `None` when the copy's record was `lost` and no
+    /// new one was made.
+    async fn draft_after_nothing_uploaded(live: Option<&str>, lost: bool) -> Option<crate::syndication::record::CopyRecord> {
         use crate::deploy::landed::tests::{land, rebuild_with_an_edit, seal_post_naming, syndicating_vault};
         let vault = syndicating_vault();
         let sealed = seal_post_naming(vault.path(), Some(&["notes"]));
         land(vault.path(), &sealed).await;
-        let records = crate::syndication::record::Records::in_vault(&MossPaths::new(vault.path()));
+        let mp = MossPaths::new(vault.path());
+        let records = crate::syndication::record::Records::in_vault(&mp);
         let mut draft = records.get("aaaa0001", "notes").unwrap();
         draft.state = crate::syndication::record::State::HandedOff;
         draft.post.as_mut().unwrap().article.title = "Old".into();
         records.save(&draft).unwrap();
         rebuild_with_an_edit(vault.path());
+        if lost {
+            std::fs::remove_dir_all(mp.deploy_dir().join("copies")).unwrap();
+        }
+        push_against(vault.path(), &sealed, vec![already_live(sealed.generation_id(), live.unwrap_or(sealed.generation_id()))]).await;
+        records.get("aaaa0001", "notes")
+    }
 
-        let live = already_live(sealed.generation_id(), sealed.generation_id());
-        push_against(vault.path(), &sealed, vec![live]).await;
-
-        let draft = records.get("aaaa0001", "notes").unwrap();
+    #[tokio::test]
+    async fn a_generation_already_live_refreshes_the_draft_it_left_behind() {
+        let draft = draft_after_nothing_uploaded(None, false).await.unwrap();
         assert!(draft.update_due);
         assert_eq!(draft.post.unwrap().article.title, "A");
+    }
+
+    #[tokio::test]
+    async fn a_draft_is_not_refreshed_from_a_generation_the_server_does_not_serve() {
+        let draft = draft_after_nothing_uploaded(Some("another"), false).await.unwrap();
+        assert!(!draft.update_due);
+        assert_eq!(draft.post.unwrap().article.title, "Old");
+    }
+
+    #[tokio::test]
+    async fn a_press_that_uploads_nothing_makes_no_copy_due() {
+        assert_eq!(draft_after_nothing_uploaded(None, true).await, None);
     }
 
     /// A fresh clone of a live site has no record to compare with. Planning

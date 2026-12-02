@@ -2328,6 +2328,26 @@ mod tests {
         assert!(!reach(&reported, "https://chosen-by-plugin.example/"));
     }
 
+    /// In its own process: the variable would reach every other test's builds.
+    #[test]
+    fn the_address_a_variable_names_is_not_a_host_of_the_site() {
+        const NAME: &str = "engine::host_fns::tests::the_address_a_variable_names_is_not_a_host_of_the_site";
+        if std::env::var("MOSS_SITE_URL").is_err() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", NAME]).env("MOSS_SITE_URL", "https://named.example").output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(out.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        // allow:raw_write a test fixture in a temporary folder
+        std::fs::write(dir.path().join(".moss/config.toml"), "[site]\nurl = \"https://example.org\"\n").unwrap();
+        assert_eq!(crate::build::site_url::resolve_for_project(dir.path().to_str().unwrap(), None).unwrap().as_str(), "https://named.example", "the premise");
+        let mut hosts = own_site_hosts(dir.path().to_str().unwrap());
+        hosts.dedup();
+        assert_eq!(hosts, ["example.org"]);
+    }
+
     #[tokio::test]
     async fn a_plugin_cannot_write_the_settings_that_grant_hosts() {
         let dir = tempfile::tempdir().unwrap();

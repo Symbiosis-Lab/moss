@@ -126,7 +126,7 @@ pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFact
         return match records.get(post.uid, channel) {
             Some(r) if r.state == State::Posted && edited => Verdict::Update,
             // The author's waiting draft is rewritten or said again, not sent as a second copy.
-            Some(r) if r.state == State::HandedOff && (edited || live.is_some_and(|live| !r.post.as_deref().is_some_and(|sent| sent.makes_the_same_copy(live)))) => adopt().unwrap_or(Verdict::Update),
+            Some(r) if r.state == State::HandedOff && (edited || live.zip(r.post.as_deref()).is_some_and(|(live, sent)| !sent.makes_the_same_copy(live))) => adopt().unwrap_or(Verdict::Update),
             Some(r) if r.definite_first() && edited => {
                 adopt().unwrap_or(Verdict::Due)
             }
