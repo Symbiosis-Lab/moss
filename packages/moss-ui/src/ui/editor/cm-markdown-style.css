@@ -51,6 +51,50 @@
   font-weight: normal;
   white-space: pre;
 }
+/* The margin tile of an embed alone on its line (cm/embed/embed-tiles.ts): the hung `!` as a 24px box, a small derivative of a picture or an icon of the embed's kind, in the column of the other marks. The `!` stays in the text under it, and the box is absolute, so a tile never raises its line. On a touch screen the hit area widens to 44px across the margin, at the line's own height so a neighbouring tile is never covered. */
+.cm-hang.cm-tile {
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+  box-sizing: border-box;
+  transform: translateX(calc(-100% - 0.35 * var(--moss-editor-reading-size) - var(--moss-hang-lean, 0px)));
+  border-radius: var(--moss-radius-sm);
+  font-size: 0;
+  color: transparent;
+  background: var(--moss-color-surface) center / cover no-repeat;
+  outline: 1px solid color-mix(in srgb, var(--moss-color-text) 18%, transparent);
+  outline-offset: -1px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.cm-hang.cm-tile[data-tile-img] { background-image: var(--tile-img); }
+.cm-hang.cm-tile:hover, .cm-hang.cm-tile:focus-visible { outline: 2px solid var(--moss-color-accent); outline-offset: 0; }
+.cm-hang.cm-tile:not([data-tile-img])::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: var(--moss-hl-punct);
+  -webkit-mask: var(--tile-icon) center / contain no-repeat;
+  mask: var(--tile-icon) center / contain no-repeat;
+}
+.cm-hang.cm-tile[data-tile="missing"]::after, .cm-hang.cm-tile[data-tile="unreadable"]::after { background: var(--moss-color-error, #b3261e); }
+@media (pointer: coarse) {
+  .cm-hang.cm-tile::before { content: ""; position: absolute; inset: -1px -10px; }
+}
+.cm-hang.cm-tile[data-tile="picture"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223.5%22 y=%225%22 width=%2217%22 height=%2214%22 rx=%222%22/%3E%3Cpath d=%22M4 16l5-5 4 4 3-3 4 4%22/%3E%3Ccircle cx=%229%22 cy=%229.5%22 r=%221.2%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="video"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M8 5.5v13l11-6.5z%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="audio"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M4 10v4h3.5l5 4V6l-5 4z%22/%3E%3Cpath d=%22M16 9.5a3.5 3.5 0 010 5M18.5 7a7 7 0 010 10%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="pdf"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M7 3.5h7l4 4V20.5H7z%22/%3E%3Cpath d=%22M14 3.5v4h4M9.5 12h6M9.5 15.5h6%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="folder"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M3.5 7v11h17V9.5h-8l-2-2.5z%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="app"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223.5%22 y=%225%22 width=%2217%22 height=%2214%22 rx=%222%22/%3E%3Cpath d=%22M3.5 9.5h17%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="model"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z%22/%3E%3Cpath d=%22M4.5 7.7L12 12l7.5-4.3M12 12v8.5%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="external"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M10 5H5.5v13.5H19V14%22/%3E%3Cpath d=%22M14 4.5h5.5V10M19.5 4.5L11 13%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="missing"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M7 3.5h7l4 4V20.5H7z%22/%3E%3Cpath d=%22M10 11l5 5M15 11l-5 5%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="unreadable"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x=%223.5%22 y=%225%22 width=%2217%22 height=%2214%22 rx=%222%22/%3E%3Cpath d=%22M9 9.5l6 6M15 9.5l-6 6%22/%3E%3C/svg%3E"); }
+.cm-hang.cm-tile[data-tile="page"] { --tile-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d=%22M7 3.5h7l4 4V20.5H7z%22/%3E%3Cpath d=%22M14 3.5v4h4M9.5 12h6M9.5 15.5h6%22/%3E%3C/svg%3E"); }
+
 /* The `+` of an empty line stands in the hung `#` column, as quiet as it: same size and muted colour, no fill at rest. Only the caret's empty line, and the line whose menu is open, carries one; typing hides it again. The 24px box is the hit area; the toolbar's hover surface appears on hover and is held while its menu is open. */
 .cm-plus {
   position: absolute;

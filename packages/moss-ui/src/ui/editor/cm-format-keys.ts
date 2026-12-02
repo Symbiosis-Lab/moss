@@ -19,7 +19,7 @@ import { t } from "../i18n/index";
 import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
 import { hangsOnLine, indicatorEndingAt, wholeOnLine, type Hang } from './cm-hangs';
-import { blockEmbedsIn } from './cm/embed-lines';
+import { blockEmbedsIn } from './cm/embed/embed-lines';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';

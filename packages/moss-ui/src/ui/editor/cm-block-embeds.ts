@@ -12,7 +12,7 @@ import {
   embedParts, extractImageTargets, isEmbedNode, type EmbedParts,
   shortcodeBodyRanges, inShortcodeBody, shortcodeBlockField,
 } from '@symbiosis-lab/moss-syntax/cm6';
-import { blockEmbedsIn, blockEmbedOnLine, type BlockEmbed, type EmbedTreeNode } from './cm/embed-lines';
+import { blockEmbedsIn, blockEmbedOnLine, type BlockEmbed, type EmbedTreeNode } from './cm/embed/embed-lines';
 import { refsResolvedEffect } from './cm-reference-resolver';
 import { refreshEditorColumnWidth, sampleBlockChromeHeights, type MediaRowShape } from './block-row-height';
 import {

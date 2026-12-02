@@ -37,6 +37,7 @@ import { frontMatterApart } from './cm/fence-insert';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
+import { embedTilesExtension } from './cm/embed/embed-tiles';
 import type { ResolveImageFn } from './cm-block-embed-widgets';
 import { actAtCaretExtension } from './cm-act-at-caret';
 import { createReferenceResolver, type FileEventsCoordinator } from './cm-reference-resolver';
@@ -567,6 +568,7 @@ export class CmEditor {
         canFollowLink,
         onSetWidth: (from, _to, width) => { void applyEmbedWidth(this.view, from, width); },
       }));
+      extensions.push(embedTilesExtension({ resolveImage, resolveEmbed }));
       const currentFile = () => options.getFromFile?.() ?? '';
       const host = uiHost.bus;
       extensions.push(pictureAtCaretField);

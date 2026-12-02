@@ -12,7 +12,7 @@ import { syntaxTree } from '@codemirror/language';
 import { charAtPointer, hitSiteAt, navigateToReference, referenceSiteAt } from './cm-link-nav';
 import { linkTextRange, type LinkTextNode } from './cm-markdown-style';
 import { drawnPictureBelow, embedAt } from './cm-block-embeds';
-import { blockEmbedOnLine } from './cm/embed-lines';
+import { blockEmbedOnLine } from './cm/embed/embed-lines';
 import { buildHoverDom, type AssetReferenceEnvelope } from './asset-preview';
 import type { ApplyEmbedWidthFn } from './embed-width';
 import { pickAssetRef } from './asset-picker/browse-button';

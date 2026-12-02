@@ -5,7 +5,7 @@
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { shortcodeDividers, shortcodeFences } from '@symbiosis-lab/moss-syntax/cm6';
-import { blockEmbedsIn } from './cm/embed-lines';
+import { blockEmbedsIn } from './cm/embed/embed-lines';
 
 // ── What is a hang ───────────────────────────────────────────────────────
 //

@@ -999,6 +999,7 @@ const EN = {
   // Editor slash / shortcode menu (+ the deprecated `---` divider note)
   'shortcode.divider.legacy_label': 'old divider — use +++',
   'shortcode.divider.cell': 'Cell {n}',
+  'tile.show': 'Show {name}',
   'shortcode.divider.legacy_tooltip': 'The grid still splits here, but --- is the old way to write a cell divider. Replace it with +++.',
 
   // Schema field renderer feedback
@@ -2955,6 +2956,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'starter.frame_aria': 'Vorschau der Vorlage',
     'shortcode.divider.legacy_label': 'alter Trenner — verwende +++',
     'shortcode.divider.cell': 'Zelle {n}',
+    'tile.show': '{name} zeigen',
     'shortcode.divider.legacy_tooltip': 'Das Raster teilt hier noch auf, aber --- ist die alte Schreibweise für einen Zellentrenner. Ersetze es durch +++.',
     'credentials.title': '{plugin} braucht Zugangsdaten',
     'credentials.get_one': 'So bekommst du sie',
@@ -4792,6 +4794,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     'shortcode.divider.legacy_label': '旧分隔符 — 请用 +++',
     'shortcode.divider.cell': '单元格 {n}',
+    'tile.show': '显示 {name}',
     'shortcode.divider.legacy_tooltip': '此处仍会分栏，但 --- 是旧的单元格分隔写法。请改用 +++。',
 
     'credentials.title': '{plugin} 需要一个凭证',
@@ -6670,6 +6673,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
 
     'shortcode.divider.legacy_label': '舊分隔符 — 請用 +++',
     'shortcode.divider.cell': '儲存格 {n}',
+    'tile.show': '顯示 {name}',
     'shortcode.divider.legacy_tooltip': '此處仍會分欄，但 --- 是舊的儲存格分隔寫法。請改用 +++。',
 
     'credentials.title': '{plugin} 需要一個憑證',
