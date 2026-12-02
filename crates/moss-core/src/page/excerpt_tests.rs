@@ -371,7 +371,7 @@ fn a_fragment_does_not_read_on_across_a_heading() {
 
     assert_eq!(
         extract_description(content, true),
-        "- 400g spaghetti - 2 cloves garlic",
+        "400g spaghetti · 2 cloves garlic",
         "a heading between two paragraphs ends the read-on"
     );
 }
@@ -416,7 +416,7 @@ fn an_opening_is_not_passed_over_for_a_sentence_in_a_later_section() {
     let content = ":::grid 2 {.hero}\n![A singer on stage|](hero.jpg)\n+++\n# Ada Example\n\n\
          From opera to musicals.\n:::\n\n- Lead in a touring comedy\n- Guest lecturer\n\n\
          ## Work\n\n![[/work/|style:grid]]\n\n## Training\n\nTrained at a conservatory. Ten years on stage.";
-    assert_eq!(extract_description(content, true), "- Lead in a touring comedy - Guest lecturer");
+    assert_eq!(extract_description(content, true), "Lead in a touring comedy · Guest lecturer");
 }
 
 #[test]
@@ -1764,7 +1764,7 @@ fn the_footnote_gate_gives_the_excerpt_an_index_parse_would() {
             let indexed = super::indexed_footnote_labels(&processed, true);
             let (always_parsed, _) = super::select_excerpt(
                 &view.redact(&processed, |label| indexed.contains(label)),
-                &view.skip_lines,
+                &view,
                 strip_callout_marker,
                 true,
             );
@@ -1825,6 +1825,47 @@ fn a_card_opening_drops_a_block_anchor_written_or_resolved() {
 fn a_page_opening_with_a_heading_or_a_list_gives_text_or_nothing() {
     assert_eq!(opening("# Pasta\n\nBoil water first.", true).as_deref(), Some("Boil water first."));
     assert_eq!(opening("## Steps\n", true), None);
-    let list = opening("- flour\n- eggs\n", true);
-    assert!(list.as_deref().is_none_or(|t| !t.trim().is_empty()), "an opening is text or nothing: {list:?}");
+    assert_eq!(opening("- flour\n- eggs\n", true).as_deref(), Some("flour · eggs"));
+    assert_eq!(opening("-\n", true), None);
+}
+
+#[test]
+fn a_page_opening_with_a_list_gives_its_items_without_their_markers() {
+    for (content, expected) in [
+        ("- flour\n- eggs\n", "flour · eggs"),
+        ("* flour\n+ eggs\n", "flour · eggs"),
+        ("- flour\n  - sifted\n- eggs, from\n  the farm\n", "flour · sifted · eggs, from the farm"),
+        ("- - flour\n  - eggs\n", "flour · eggs"),
+        ("> - flour\n> - eggs\n", "flour · eggs"),
+        ("- [ ] flour\n- [x] eggs\n", "flour · eggs"),
+        ("- [ ] flour\n\n- [x] eggs\n", "flour"),
+        ("- Boil water.\n- **Salt it.**\n- Wait\n", "Boil water. Salt it. Wait"),
+        ("- 歌剧演员\n- 客座讲师，\n- 编剧\n", "歌剧演员 · 客座讲师， 编剧"),
+        ("Buy:\n- flour\n- eggs\n", "Buy: flour · eggs"),
+        ("-\n- eggs\n", "eggs"),
+        ("- #music practice\n- scales\n", "#music practice · scales"),
+        ("- ---flag turns it on\n- flour\n", "---flag turns it on · flour"),
+        ("-\n\nFresh eggs\n", "Fresh eggs"),
+        ("- flour\n  1. sift\n", "flour 1. sift"),
+        // Not bullets: a number the page shows, a dash and a sum in prose.
+        ("1986. A great year.\n", "1986. A great year."),
+        ("1. flour\n2. eggs\n", "1. flour 2. eggs"),
+        ("It rained - hard.\n", "It rained - hard."),
+        ("\\- flour is not a bullet.\n", "- flour is not a bullet."),
+    ] {
+        assert_eq!(extract_description(content, true), expected, "{content:?}");
+    }
+}
+
+#[test]
+fn a_list_cut_for_length_does_not_end_on_a_separator() {
+    let content = format!("- {}\n- {}\n", "word ".repeat(31).trim(), "longer".repeat(5));
+    assert_eq!(extract_description(&content, true), format!("{}…", "word ".repeat(31).trim()));
+    assert_eq!(extract_description_markdown(&content, true), format!("{}…", "word ".repeat(31).trim()));
+}
+
+#[test]
+fn a_cut_trims_any_whitespace_before_the_ellipsis() {
+    let words = "字".repeat(159);
+    assert_eq!(extract_description(&format!("{words}\u{3000}{words}"), true), format!("{words}…"));
 }
