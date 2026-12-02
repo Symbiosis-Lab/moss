@@ -1,4 +1,5 @@
 import { describe, test, expect, afterEach, vi } from 'vitest';
+import { forceParsing } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
 import { EditorState, type Extension } from '@codemirror/state';
@@ -31,6 +32,7 @@ function mount(doc = DOC, more: Extension[] = []): EditorView {
     }),
     parent: document.body,
   });
+  forceParsing(view, view.state.doc.length, 5000);
   return view;
 }
 const popovers = () => [...document.querySelectorAll<HTMLElement>('.moss-popover')];

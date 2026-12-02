@@ -1,4 +1,5 @@
 import { describe, test, expect, afterEach, vi } from 'vitest';
+import { forceParsing } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
@@ -29,6 +30,7 @@ function open(load: () => Promise<{ url: string; html: string } | null>, on = 'n
     }),
     parent: document.body,
   });
+  forceParsing(view, view.state.doc.length, 5000);
   openEmbedPopover(view, DOC.indexOf(on), 'pinned');
 }
 const frame = () => document.querySelector<HTMLIFrameElement>('.moss-popover-page');

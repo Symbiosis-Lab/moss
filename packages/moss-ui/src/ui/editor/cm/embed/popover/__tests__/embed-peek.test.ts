@@ -1,4 +1,5 @@
 import { describe, test, expect, afterEach, beforeEach, vi } from 'vitest';
+import { forceParsing } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
@@ -26,6 +27,7 @@ beforeEach(() => {
     }),
     parent: document.body,
   });
+  forceParsing(view, view.state.doc.length, 5000);
   view.posAtCoords = (() => pointerAt) as typeof view.posAtCoords;
 });
 afterEach(() => { view.destroy(); document.body.innerHTML = ''; vi.useRealTimers(); });
