@@ -384,6 +384,11 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    highlight, is the affordance. See design-vocabulary.md "Dividers". */
 .divider { height: 12px; margin: -5.5px 0; flex-shrink: 0; background: transparent; cursor: ns-resize; position: relative; z-index: 10; }
 .divider::after { content: ''; position: absolute; left: 0; right: 0; top: 5.5px; height: 1px; background: var(--moss-border-medium); pointer-events: none; transition: background .15s, height .15s, top .15s; transition-delay: 150ms; }
+/* A host that keeps a strip of the window's right edge for its own divider pads
+   the page by it. Full-width bars run under the strip; the tree's scrollbar
+   stays beside it. */
+.moss-editor > :is(.nav-surface, .divider, .chip-bar, .preview-note, .create-status) { margin-right: calc(-1 * var(--moss-divider-strip, 0px)); }
+.nav-body { margin-right: var(--moss-divider-strip, 0px); }
 .divider:hover::after, .divider.dragging::after { background: var(--moss-color-accent); height: 2px; top: 5px; }
 .divider.dragging::after { transition-delay: 0ms; }
 
