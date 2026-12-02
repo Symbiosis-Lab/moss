@@ -4,6 +4,10 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
+
 ## [0.15.30] - 2026-11-27
 
 ### New
