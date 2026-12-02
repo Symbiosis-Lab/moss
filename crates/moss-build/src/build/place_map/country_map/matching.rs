@@ -3,7 +3,6 @@
 use super::shapes::{self, Shapes};
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 /// Names an author is likely to write that Natural Earth spells differently,
 /// each with the alpha-3 code of the country it means.
@@ -36,21 +35,8 @@ pub(crate) enum Matched {
     Unmatched,
 }
 
-/// A name or code compared without case, accents or punctuation.
-fn fold(text: &str) -> String {
-    let plain: String = text.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase();
-    plain.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
-}
-
-/// A level or column header compared the way a country name is.
-pub(crate) fn same(a: &str, b: &str) -> bool {
-    fold(a) == fold(b)
-}
-
-/// The URL-fragment form of a country's name.
-pub(crate) fn slug(name: &str) -> String {
-    fold(name).replace(' ', "-")
-}
+pub(crate) use crate::build::place_map::shapes::{same, slug};
+use crate::build::place_map::shapes::fold;
 
 /// The embedded shapes, or one country's regions, and the names that reach them.
 pub(crate) struct Atlas {

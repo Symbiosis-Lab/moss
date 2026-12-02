@@ -15,6 +15,7 @@ pub(crate) mod layer_warp;
 // not private: `build/pipeline.rs` calls `places_data::emit` directly once
 // per build, the same way it reaches `build::emit::feature_styles::emit`.
 pub(crate) mod places_data;
+pub(crate) mod shapes;
 mod simplify;
 mod svg;
 pub(crate) mod country_map;

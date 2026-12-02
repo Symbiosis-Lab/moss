@@ -75,7 +75,7 @@
         "crates/moss-build/src/build/components": 11,
         "crates/moss-build/src/build/emit": 22,
         "crates/moss-build/src/assets/js": 18,
-        "crates/moss-build/src/build/place_map": 16,
+        "crates/moss-build/src/build/place_map": 17,
         "packages/moss-ui/src/ui/shared/ui": 19,
         "packages/moss-ui/src/ui": 20,
         "packages/moss-ui/src/ui/editor": 97,
