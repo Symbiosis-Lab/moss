@@ -46,6 +46,7 @@ All notable changes to moss will be documented here.
 - `moss site transfer --keep-publishing` says when the hosting service declines to hand the folder's key over. It used to promise the folder would keep publishing, and once the link was accepted the folder could no longer publish the site.
 - A form field's name keeps the letters of every script: `E-Mail für Rückfragen` is `e_mail_für_rückfragen`, where it used to be `e_mail_f_r_r_ckfragen`, so the columns of `.moss/data/forms/<form name>.csv` read as the questions. Entries sent before the site's next publish keep their answers in the same column as the ones after. A spreadsheet that refers to the old column heading needs the new one.
 - A single checkbox in a form is sent as `yes` when ticked, so its column in the form's CSV and in the Forms list reads as an answer; it used to be `on`. Entries already received keep `on`.
+- The picture viewer carries no empty `src` or `href`: an empty address is invalid HTML and resolves to the page itself.
 
 ## [0.15.30] - 2026-11-27
 

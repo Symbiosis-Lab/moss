@@ -285,13 +285,13 @@ pub(crate) fn lightbox_html(lang: crate::i18n::Language) -> String {
   <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="{viewer_label}" hidden tabindex="-1">
     <button class="lightbox-close" aria-label="{close_label}">&times;</button>
     <div class="lightbox-content">
-      <img class="lightbox-image" src="" alt="" hidden />
+      <img class="lightbox-image" alt="" hidden />
       <video class="lightbox-video" controls playsinline hidden></video>
       <iframe class="lightbox-iframe" hidden></iframe>
     </div>
     <div class="lightbox-caption">
       <p class="lightbox-title"></p>
-      <a class="lightbox-article-link" href="" data-article-label="{view_in_article} &rarr;" data-page-label="{open_its_page} &rarr;">{view_in_article} &rarr;</a>
+      <a class="lightbox-article-link" data-article-label="{view_in_article} &rarr;" data-page-label="{open_its_page} &rarr;">{view_in_article} &rarr;</a>
     </div>
     <button class="lightbox-nav lightbox-prev" aria-label="{previous_label}">&lsaquo;</button>
     <button class="lightbox-nav lightbox-next" aria-label="{next_label}">&rsaquo;</button>
