@@ -36,9 +36,10 @@ export const pendingField = StateField.define<Pending | null>({
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setPending)) return e.value;
     if (!value || !tr.docChanged) return value;
-    // Without a delimiter on a side, text typed at that edge belongs to the range.
-    const from = tr.changes.mapPos(value.from, value.open ? 1 : -1);
-    const to = tr.changes.mapPos(value.to, value.close ? -1 : 1);
+    // Without a delimiter on a side, text typed at that edge belongs to the range; an outside change there stays outside it.
+    const typing = tr.isUserEvent('input');
+    const from = tr.changes.mapPos(value.from, value.open || !typing ? 1 : -1);
+    const to = Math.max(from, tr.changes.mapPos(value.to, value.close || !typing ? -1 : 1));
     const intact = to - from >= value.open.length + value.close.length
       && tr.state.sliceDoc(from, from + value.open.length) === value.open
       && tr.state.sliceDoc(to - value.close.length, to) === value.close;

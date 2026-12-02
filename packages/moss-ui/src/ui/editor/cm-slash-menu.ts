@@ -126,7 +126,11 @@ export function applyInsert(view: EditorView, spec: SlashCommandSpec): Promise<v
   const hooks = view.state.facet(mediaHooksFacet);
   if (picker && hooks) {
     view.focus();
-    return pickAndInsert(view, picker, hooks).catch((err) => console.error('media pick failed', err));
+    const settled = view.state.doc.length;
+    return pickAndInsert(view, picker, hooks).catch((err) => console.error('media pick failed', err)).then(() => {
+      // A cancelled picker leaves the document as it was, the new line's newline included.
+      if (open && view.state.doc.length === settled) view.dispatch({ changes: { from: at - open.length, to: at, insert: '' } });
+    });
   }
   if (spec.kind === 'block') {
     spec.apply(view, at, at);
@@ -170,6 +174,12 @@ class SlashMenuPlugin {
     // Dispatching from inside update() is a CM6 anti-pattern, so defer it.
     if (!pendingOf(update.state)) {
       queueMicrotask(() => update.view.dispatch({ effects: setSlashMenu.of(CLOSED) }));
+      return;
+    }
+
+    // No row matches what was typed: it is a sentence, so it ends the insert and stays as ordinary text.
+    if (!update.view.composing && menuRows(update.state, pendingQuery(update.state)).length === 0) {
+      queueMicrotask(() => closeInsertMenu(update.view));
       return;
     }
 

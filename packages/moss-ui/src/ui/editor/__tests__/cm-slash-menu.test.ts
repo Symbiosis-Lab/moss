@@ -434,6 +434,42 @@ describe('one menu behind + and the insert shortcut', () => {
     });
   });
 
+  test('an outside change at the + stays in the file and is not swallowed by the range', () => {
+    const { view, cleanup } = mountMenu('a\n\nb', undefined, 2);
+    press(view);
+    view.dispatch({ changes: { from: 2, insert: 'X' } });
+    expect(committedText(view.state)).toBe('a\nX\nb');
+    cleanup();
+  });
+
+  test('an outside append at the end of the file stays in the file while the new-line menu is open', () => {
+    const { view, cleanup } = mountMenu('hello');
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
+    view.dispatch({ changes: { from: 5, insert: ' world' } });
+    expect(committedText(view.state)).toBe('hello world');
+    cleanup();
+  });
+
+  test('typing a sentence no row matches ends the insert and leaves it as ordinary text', async () => {
+    const { view, cleanup } = mountMenu('');
+    press(view);
+    for (const ch of 'zq now') { type(view, ch); await Promise.resolve(); await Promise.resolve(); }
+    expect(pendingOf(view.state)).toBeNull();
+    expect(view.state.field(slashMenuField).active).toBe(false);
+    expect(committedText(view.state)).toBe('zq now');
+    cleanup();
+  });
+
+  test('a cancelled picker on a text line leaves the document as it was', async () => {
+    const pickMedia = vi.fn(async () => null);
+    const { view, cleanup } = mountMenu('hello', { pickMedia });
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
+    await applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'media')!);
+    expect(pickMedia).toHaveBeenCalled();
+    expect(view.state.doc.toString()).toBe('hello');
+    cleanup();
+  });
+
   test('the Picture row opens the host picker and inserts what it returns', async () => {
     const pickMedia = vi.fn(async () => ['photo.jpg']);
     const afterMediaInsert = vi.fn();
