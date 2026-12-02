@@ -181,6 +181,11 @@ const REACH_THEME = [
 const REACH_PAGE = '---\ntitle: Reach\n---\n## First heading\n\nPlain words.\n\n## Second *inner* heading\n\n### Fading heading\n\n> A quote.\n\n' + Array.from({ length: 40 }, (_, i) => `Filler ${i}.`).join('\n\n') + '\n';
 const REACH = 'the reach of a theme token';
 
+const PROVENANCE = 'content embedded from another file opens that file at its line, and leaves scroll sync on the page';
+// Sixty paragraphs, then one note embedded at the top level, one in a callout, one in a list item.
+const PROVENANCE_PAGE = '---\ntitle: Provenance\n---\n' + Array.from({ length: 60 }, (_, i) => `Own paragraph ${i + 1}.\n\n`).join('') +
+  '![[prov-top]]\n\n> [!note] Box\n> Box words.\n>\n> ![[prov-box]]\n\n- own item\n- ![[prov-item]]\n\nOwn closer.\n';
+
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
 /** A PNG of a diagonal gradient, large enough that its encode outlasts the build after it. */
@@ -260,6 +265,12 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   if (testInfo.title.startsWith(STYLES_GATE)) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), STYLES_THEME);
+  }
+  if (testInfo.title === PROVENANCE) {
+    writeFileSync(join(site, 'provenance.md'), PROVENANCE_PAGE);
+    for (const [name, line] of [['top', 'Top target.'], ['box', 'Box target.'], ['item', 'Item target.']]) {
+      writeFileSync(join(site, `prov-${name}.md`), `---\npartial: true\n---\nOpening of ${name}.\n\n${line}\n`);
+    }
   }
   if (testInfo.title === PICTURE_GATE) {
     mkdirSync(join(site, 'pictures'));
@@ -2335,4 +2346,41 @@ test('the Create row on a page that is not its folder\'s own page makes it a fol
   expect(existsSync(join(serve.site, 'blocks.md'))).toBe(false);
   await expect.poll(() => readFileSync(moved, 'utf8'), { timeout: 15_000 }).toContain('After the block. See [[Teaching]]');
   await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+});
+
+test(PROVENANCE, async ({ page }) => {
+  const { editor, preview } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await expect.poll(() => preview.evaluate(() => {
+    if (location.pathname !== '/provenance/' && !(window as { going?: true }).going) { (window as { going?: true }).going = true; location.assign('/provenance/'); }
+    return location.pathname === '/provenance/' && document.querySelector('[data-source-file="prov-top.md"]') !== null;
+  }).catch(() => false), { timeout: 30_000, intervals: [250] }).toBe(true);
+  await expect(editor.locator('.cm-content')).toContainText('Own paragraph', { timeout: 15_000 });
+  await page.waitForTimeout(700);
+
+  const openFile = () => editor.evaluate(() => decodeURIComponent(location.search));
+  const scrolled = () => editor.evaluate(() => document.querySelector('.cm-scroller')!.scrollTop);
+  const caretLine = () => editor.evaluate(() => {
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
+    return view ? view.state.doc.lineAt(view.state.selection.main.head).text : '';
+  });
+
+  // The page's own lines drive scroll sync: the embedded notes' lines (1 to 6) must not pull the editor to its top.
+  await preview.evaluate(() => document.querySelector('[data-source-file="prov-item.md"]')!.scrollIntoView({ block: 'center' }));
+  await expect.poll(scrolled, { timeout: 10_000, message: 'the editor follows the preview to the end of the page' }).toBeGreaterThan(400);
+  await page.waitForTimeout(1_000);
+  expect(await scrolled(), 'the editor stays at the page line').toBeGreaterThan(400);
+
+  const cases: [string, string, string][] = [
+    ['at the top level', 'prov-top.md', 'Top target.'],
+    ['in a callout', 'prov-box.md', 'Box target.'],
+    ['in a list item', 'prov-item.md', 'Item target.'],
+    ['in the footer', 'footer.md', 'Tended by hand.'],
+  ];
+  for (const [where, file, line] of cases) {
+    await preview.locator(`[data-source-file="${file}"]:has-text("${line}"), [data-source-file="${file}"] :text("${line}")`).first().dblclick();
+    await expect.poll(openFile, { timeout: 15_000, message: `the file a double click opens ${where}` }).toContain(file);
+    await expect.poll(caretLine, { timeout: 15_000, message: `the line a double click puts the caret on ${where}` }).toBe(line);
+    await page.waitForTimeout(700);
+  }
 });
