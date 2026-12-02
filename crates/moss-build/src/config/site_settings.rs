@@ -18,11 +18,15 @@ pub fn config_keys() -> impl Iterator<Item = String> {
         .flat_map(|(table, keys)| keys.into_iter().map(move |k| format!("{table}.{k}")))
 }
 
+pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
+    SITE_SETTINGS.to_vec()
+}
+
 /// `[site]` table in `.moss/config.toml` — one entry per key the build reads
 /// through `site_bool` / `site_str`. The drift test in `cli::describe` fails when
 /// a key is read in code and missing here.
-pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
-    vec![
+const SITE_SETTINGS: &[SiteSettingInfo] =
+    &[
         SiteSettingInfo {
             name: "ai_answers",
             r#type: "bool",
@@ -204,6 +208,12 @@ pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
             description: "Which picture a page's link preview shows when its cover is not landscape. \"auto\" shares a landscape cover as it is and a portrait or square one inside moss's generated card. \"as-is\" shares a page's own cover, or its first usable body picture, whatever its shape; only a page with no picture gets the generated card. Any other value stops the build.",
         },
         SiteSettingInfo {
+            name: "sharing_cards",
+            r#type: "bool",
+            default: Some("true"),
+            description: "Draw a card for the link preview of a page with no picture, and of one whose cover is not landscape. false draws no card: a page with a picture shares it whatever its shape, a page with none shares no picture, and the next publish removes the cards already online.",
+        },
+        SiteSettingInfo {
             name: "typesetting",
             r#type: "string",
             default: None,
@@ -215,8 +225,7 @@ pub(crate) fn site_settings() -> Vec<SiteSettingInfo> {
             default: None,
             description: "The address the site is published at, path included when it is served under one: \"https://example.org/\" or \"https://example.edu/~alice/\". Canonical links, feeds and the sitemap start with it, and every link the site makes is put under its path. Replaces `domain`, which is still read when `url` is absent.",
         },
-    ]
-}
+    ];
 
 /// The known key `key` most likely meant: the closest one within a limit that
 /// grows with the key's length, so a short key cannot match a different short key.

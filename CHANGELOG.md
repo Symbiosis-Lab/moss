@@ -12,6 +12,7 @@ All notable changes to moss will be documented here.
 - In the editor, the + search offers New setting “name” for a name that matches no field. Pick its kind (text, number, date, link or page) and Add: moss declares the field in `.moss/config.toml` with `place = "facts"`, so its value shows in the page's facts, and opens it on the page. Fields you declare in the config file are now offered under + too, and the editor no longer calls them unknown.
 - A theme's nested rules (`.card { & h2 { … } }`) are read like any other by the build's theme checks and by `moss doctor --surface`; they were skipped.
 - A theme rule that styles a block by where it sits among the page's blocks, so that moving a section changes how it looks, is reported. The build warns where the selector alone shows it, such as `article.container > p:first-of-type { font-size: 2rem }`, and `moss doctor --surface` matches the rest against the built pages, with each rule's line. A rule that sets only the space or the line between two blocks (`p + p { margin-block-start: … }`) is not reported. The build's warning adds to the problem count, so `moss build --strict` fails on such a theme.
+- `sharing_cards = false` under `[site]` turns sharing cards off: moss draws none, a page shares its own picture whatever its shape, and a page with no picture names none. The next publish removes the cards already online, so a link shared earlier can lose its preview picture. On by default.
 
 ### Changed
 

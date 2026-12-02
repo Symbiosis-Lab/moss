@@ -110,7 +110,7 @@ pub struct ManifestFieldInfo {
 ///
 /// Describes one key under `[site]` in `.moss/config.toml`. Populated by
 /// moss-build's `cli::describe`.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct SiteSettingInfo {
     /// Key name under `[site]`.
     pub name: &'static str,

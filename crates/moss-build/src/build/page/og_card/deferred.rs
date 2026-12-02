@@ -113,7 +113,7 @@ mod tests {
     fn planned(root: &Path) -> (ServedPath, Vec<CardRequest>) {
         let previous = HashMap::new();
         let covers = crate::build::page::cover::FilenameCovers::default();
-        let mut sink = super::super::OgSink::for_build(true, &previous, &covers, Default::default());
+        let mut sink = super::super::OgSink::for_build(true, &previous, &covers, Some(Default::default()));
         let path = sink.render(&inputs(), root).unwrap().clone();
         let (cards, requests) = sink.into_parts();
         assert!(cards.is_empty(), "foreground must not render PNG bytes");

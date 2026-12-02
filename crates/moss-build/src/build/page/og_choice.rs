@@ -136,7 +136,8 @@ pub fn resolve(
     };
     // Only render where there is a sink to track the path; otherwise we'd
     // orphan the PNG (no caller would register it for stale-cleanup).
-    let can_render_card = is_card_eligible
+    let can_render_card = share_cover.draws_cards()
+        && is_card_eligible
         && output_dir.is_some()
         && og_outputs.is_some()
         && !card_title.is_empty();

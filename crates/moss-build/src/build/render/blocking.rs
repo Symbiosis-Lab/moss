@@ -1588,7 +1588,7 @@ pub fn generate_blocking_content_for_build(
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
-    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, std::sync::Arc::clone(&card_theme));
+    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
     let user_css_version = user_css_content.as_ref().zip(theme_css.as_ref()).map(|(content, themed)| {
         // Non-fatal: a theme problem never fails a build.
         for warning in crate::build::theme_lint::lint_theme_css(content, site_config.color_scheme) {
@@ -2186,7 +2186,7 @@ pub fn generate_blocking_content_for_build(
             // A page's auto-generated OG card is written and registered by
             // the SAME render call the carry above skipped, so the cards of
             // every carried page have to be re-registered too.
-            if !to_carry.is_empty() || homepage_carried {
+            if layout_config.share_cover.draws_cards() && (!to_carry.is_empty() || homepage_carried) {
                 crate::build::page::og_card::carry_previous_cards(
                     &previous_hashes,
                     output_dir,

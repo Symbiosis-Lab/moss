@@ -167,16 +167,16 @@ impl<'a> OgSink<'a> {
         Self { previous_files, filename_covers, cards: Vec::new(), requests: None, theme: None }
     }
 
-    /// The build's sink: cards follow `theme`, and with `defer` title cards
+    /// The build's sink: cards follow `theme` (`None` where the site draws none), and with `defer` title cards
     /// are planned for the build to settle rather than drawn here.
     pub fn for_build(
         defer: bool,
         previous_files: &'a std::collections::HashMap<String, String>,
         filename_covers: &'a crate::build::page::cover::FilenameCovers,
-        theme: std::sync::Arc<theme::CardTheme>,
+        theme: Option<std::sync::Arc<theme::CardTheme>>,
     ) -> Self {
         let requests = defer.then(Vec::new);
-        Self { requests, theme: Some(theme), ..Self::new(previous_files, filename_covers) }
+        Self { requests, theme, ..Self::new(previous_files, filename_covers) }
     }
 
     pub fn theme(&self) -> Option<&std::sync::Arc<theme::CardTheme>> {

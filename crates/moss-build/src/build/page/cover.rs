@@ -866,24 +866,32 @@ mod tests {
 pub const PASSTHROUGH_MIN_AR: f32 = 1.25;
 pub const PASSTHROUGH_MAX_AR: f32 = 2.4;
 
-/// `[site].share_cover`: whether a cover outside the passthrough band is
-/// shared as itself or drawn into the generated card.
+/// What moss draws for a link preview, from `[site].share_cover` and
+/// `[site].sharing_cards`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShareCover {
     #[default]
     Auto,
+    /// A cover of any shape is shared as itself; only a page with no picture gets a card.
     AsIs,
+    /// [`AsIs`](Self::AsIs), and a page with no picture shares none.
+    NoCard,
 }
 
 impl ShareCover {
     /// An unknown value is an error, not a fallback: a site that asked for its
     /// poster to be shared as it is must not quietly get the card.
-    pub fn from_config(value: Option<&str>) -> Result<Self, String> {
-        match value {
-            None | Some("auto") => Ok(Self::Auto),
-            Some("as-is") => Ok(Self::AsIs),
-            Some(other) => Err(format!("[site].share_cover must be \"auto\" or \"as-is\", not \"{other}\"")),
-        }
+    pub fn from_config(share_cover: Option<&str>, sharing_cards: bool) -> Result<Self, String> {
+        let named = match share_cover {
+            None | Some("auto") => Self::Auto,
+            Some("as-is") => Self::AsIs,
+            Some(other) => return Err(format!("[site].share_cover must be \"auto\" or \"as-is\", not \"{other}\"")),
+        };
+        Ok(if sharing_cards { named } else { Self::NoCard })
+    }
+
+    pub fn draws_cards(self) -> bool {
+        self != Self::NoCard
     }
 }
 
@@ -914,10 +922,10 @@ pub fn served_cover_dims(
     }
 }
 
-/// Is this cover's shape one a platform's centre crop would gut? Under
-/// [`ShareCover::AsIs`] no shape is.
+/// Is this cover's shape one a platform's centre crop would gut? Outside
+/// [`ShareCover::Auto`] no shape is.
 pub fn needs_plate(width: u32, height: u32, share_cover: ShareCover) -> bool {
-    if share_cover == ShareCover::AsIs || width == 0 || height == 0 {
+    if share_cover != ShareCover::Auto || width == 0 || height == 0 {
         return false;
     }
     let ar = width as f32 / height as f32;
@@ -1070,15 +1078,20 @@ mod plate_tests {
     fn as_is_needs_no_plate_for_any_shape() {
         for (w, h) in [(2290, 4000), (3400, 447), (480, 480), (1080, 1350)] {
             assert!(!needs_plate(w, h, ShareCover::AsIs), "{w}x{h}");
+            assert!(!needs_plate(w, h, ShareCover::NoCard), "{w}x{h}");
         }
     }
 
     #[test]
     fn share_cover_names_two_values_and_refuses_the_rest() {
-        assert_eq!(ShareCover::from_config(None), Ok(ShareCover::Auto));
-        assert_eq!(ShareCover::from_config(Some("auto")), Ok(ShareCover::Auto));
-        assert_eq!(ShareCover::from_config(Some("as-is")), Ok(ShareCover::AsIs));
-        assert!(ShareCover::from_config(Some("asis")).unwrap_err().contains("share_cover"));
+        assert_eq!(ShareCover::from_config(None, true), Ok(ShareCover::Auto));
+        assert_eq!(ShareCover::from_config(Some("auto"), true), Ok(ShareCover::Auto));
+        assert_eq!(ShareCover::from_config(Some("as-is"), true), Ok(ShareCover::AsIs));
+        for named in [None, Some("auto"), Some("as-is")] {
+            assert_eq!(ShareCover::from_config(named, false), Ok(ShareCover::NoCard));
+        }
+        assert!(ShareCover::from_config(Some("asis"), false).is_err(), "off does not hide a wrong value");
+        assert!(ShareCover::from_config(Some("asis"), true).unwrap_err().contains("share_cover"));
     }
 
     #[test]
