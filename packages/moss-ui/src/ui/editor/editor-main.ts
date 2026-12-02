@@ -2636,7 +2636,7 @@ async function loadFileBody(
     // where runAction's guard would refuse the second click. `loadGeneration`
     // is that supersede check and doubles as `stale()`: a superseded load still
     // toasts (the read did fail) but owns no UI, so it touches no selection.
-    parsedData = await runAction({
+    parsedData = await runAction({ name: 'editor.open',
       run: () => engine.parseFrontmatter(toAbsolute(filePath, projectRoot ?? '')),
       failMessage: (error) => { parseError = error; return t('editor.open_failed', { file: filePath.split('/').pop() || filePath, error }); },
     });

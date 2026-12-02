@@ -743,6 +743,7 @@ export class ServicesSection implements SettingsSection {
         // minute ago — a dead click, just a slower one.
         let stillSyncing = false;
         bindAction(retryBtn, {
+          name: 'settings.comment-sync-retry',
           // Keyed rather than element-identified: a build-triggered sync can
           // replace this row (and this button) mid-retry, and the guard has to
           // survive that or the fresh button would spawn a second sync.

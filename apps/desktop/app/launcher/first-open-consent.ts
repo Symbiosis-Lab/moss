@@ -83,6 +83,7 @@ class FirstOpenConsent extends BaseModal {
     if (this.answering) return;
     this.answering = true;
     const saved = await runAction({
+      name: send ? "first-open.reports-yes" : "first-open.reports-no",
       trigger,
       run: () => saveReportsAnswer(send).then(() => true),
       failMessage: () => t("appsettings.save_failed"),

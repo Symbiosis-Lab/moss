@@ -112,7 +112,7 @@ export async function mountAnalyticsService(place: (row: HTMLElement) => void, d
     said.setAttribute('role', 'status');
     button.addEventListener('click', async () => {
       said.textContent = '';
-      const answer = await runAction({ trigger: button, busyLabel: t('newsletter_service.connecting'), run: () => deps.connect(p.id, input.value.trim()) });
+      const answer = await runAction({ name: 'settings.analytics-connect', trigger: button, busyLabel: t('newsletter_service.connecting'), run: () => deps.connect(p.id, input.value.trim()) });
       if (!answer) return;
       if (answer.refused) { said.textContent = refusalWords(answer.refused, p); return; }
       countedBy();

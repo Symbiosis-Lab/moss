@@ -130,6 +130,7 @@ export class TreeOps {
     if (paths.length === 0) return;
     const absPaths = paths.map(p => toAbsolute(p, this.host.projectRoot()));
     await runAction({
+      name: 'tree.delete',
       key: `tree.delete:${absPaths.join('\n')}`,
       run: () => this.decideAndTrash(paths, absPaths),
       // The one failure surface: a rejected command, an error-shaped result

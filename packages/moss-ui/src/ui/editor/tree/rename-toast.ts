@@ -118,7 +118,7 @@ export function showRenameSummaryToast(
     duration: RENAME_TOAST_DURATION_MS,
     actions: [{
       label: t('versions.undo'),
-      onClick: () => void runAction({ key: 'rename-undo', run: onUndo }),
+      onClick: () => void runAction({ name: 'tree.rename-undo', key: 'rename-undo', run: onUndo }),
     }],
   });
 }

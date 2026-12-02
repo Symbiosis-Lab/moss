@@ -154,6 +154,7 @@ export class DeleteConfirmModal extends OutcomeModal {
         return;
       }
       void runAction({
+        name: 'tree.delete-confirm',
         trigger: trashBtn,
         busyLabel: t('tree.delete_checking_links'),
         run: () => this.opts.hits,

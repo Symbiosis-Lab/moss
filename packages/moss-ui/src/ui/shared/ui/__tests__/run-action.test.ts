@@ -68,6 +68,7 @@ describe('paints before the work resolves', () => {
   it('has already marked the trigger busy by the time `run` is invoked', () => {
     let busyAtRunTime: boolean | undefined;
     void runAction({
+      name: 'test.action',
       trigger: btn,
       run: async () => {
         // This body runs synchronously up to its first await — i.e. as early as
@@ -81,7 +82,7 @@ describe('paints before the work resolves', () => {
 
   it('paints synchronously — before control returns to the caller', () => {
     const gate = deferred<null>();
-    void runAction({ trigger: btn, run: () => gate.promise, busyLabel: 'Working…' });
+    void runAction({ name: 'test.action', trigger: btn, run: () => gate.promise, busyLabel: 'Working…' });
 
     // No await between the click and this assertion: the same frame.
     expect(btn.getAttribute('aria-busy')).toBe('true');
@@ -95,7 +96,7 @@ describe('paints before the work resolves', () => {
   it('runs a custom in-progress surface synchronously too', () => {
     const busy = vi.fn();
     const gate = deferred<null>();
-    void runAction({ trigger: btn, busy, run: () => gate.promise });
+    void runAction({ name: 'test.action', trigger: btn, busy, run: () => gate.promise });
     expect(busy).toHaveBeenCalledOnce();
     gate.resolve(null);
   });
@@ -106,7 +107,7 @@ describe('paints before the work resolves', () => {
     document.body.appendChild(card);
 
     const gate = deferred<null>();
-    void runAction({ trigger: card, busyLabel: 'Creating…', run: () => gate.promise });
+    void runAction({ name: 'test.action', trigger: card, busyLabel: 'Creating…', run: () => gate.promise });
 
     expect(card.querySelector('.icon')).not.toBeNull(); // children survive
     expect(card.querySelector(`[${BUSY_LABEL_ATTR}]`)?.textContent).toBe('Creating…');
@@ -123,7 +124,7 @@ describe('paints before the work resolves', () => {
 
 describe('always tells the user when the action fails', () => {
   it('reports a REJECTED promise', async () => {
-    await runAction({ trigger: btn, run: async () => Promise.reject(new Error('network down')) });
+    await runAction({ name: 'test.action', trigger: btn, run: async () => Promise.reject(new Error('network down')) });
     expect(showToastMock).toHaveBeenCalledOnce();
     expect(showToastMock.mock.calls[0][0].what).toContain('network down');
     expect(showToastMock.mock.calls[0][0].severity).toBe('NeedsAction');
@@ -131,6 +132,7 @@ describe('always tells the user when the action fails', () => {
 
   it('reports an ERROR-SHAPED RESULT identically — same toast, same severity', async () => {
     await runAction({
+      name: 'test.action',
       trigger: btn,
       run: async () => ({ status: 'error' as const, error: 'network down' }),
     });
@@ -141,6 +143,7 @@ describe('always tells the user when the action fails', () => {
 
   it('uses the caller\'s wording when given', async () => {
     await runAction({
+      name: 'test.action',
       trigger: btn,
       run: async () => ({ status: 'error' as const, error: 'no route' }),
       failMessage: (e) => `Couldn't send the test email: ${e}`,
@@ -150,6 +153,7 @@ describe('always tells the user when the action fails', () => {
 
   it('reports even when the surface went stale — a toast outlives the widget', async () => {
     await runAction({
+      name: 'test.action',
       trigger: btn,
       stale: () => true,
       run: async () => Promise.reject(new Error('gone')),
@@ -160,6 +164,7 @@ describe('always tells the user when the action fails', () => {
   it('is silent on success unless okMessage is given, and unwraps the ok result', async () => {
     const onOk = vi.fn();
     const value = await runAction({
+      name: 'test.action',
       trigger: btn,
       run: async () => ({ status: 'ok' as const, data: { id: 7 } }),
       onOk,
@@ -169,7 +174,7 @@ describe('always tells the user when the action fails', () => {
     expect(showAckMock).not.toHaveBeenCalled();
     expect(showToastMock).not.toHaveBeenCalled();
 
-    await runAction({ trigger: btn, run: async () => null, okMessage: 'Test email sent' });
+    await runAction({ name: 'test.action', trigger: btn, run: async () => null, okMessage: 'Test email sent' });
     expect(showAckMock).toHaveBeenCalledWith('Test email sent');
   });
 });
@@ -181,7 +186,7 @@ describe('always tells the user when the action fails', () => {
 describe('gives the surface back on every path', () => {
   it('restores after success', async () => {
     const restore = vi.fn();
-    await runAction({ trigger: btn, busyLabel: 'Working…', restore, run: async () => null });
+    await runAction({ name: 'test.action', trigger: btn, busyLabel: 'Working…', restore, run: async () => null });
     expect(btn.getAttribute('aria-busy')).toBeNull();
     expect(btn.getAttribute('aria-disabled')).toBeNull();
     expect(btn.classList.contains(BUSY_CLASS)).toBe(false);
@@ -192,6 +197,7 @@ describe('gives the surface back on every path', () => {
   it('restores after a rejection', async () => {
     const restore = vi.fn();
     await runAction({
+      name: 'test.action',
       trigger: btn,
       busyLabel: 'Working…',
       restore,
@@ -204,6 +210,7 @@ describe('gives the surface back on every path', () => {
 
   it('restores after an error-shaped result', async () => {
     await runAction({
+      name: 'test.action',
       trigger: btn,
       busyLabel: 'Working…',
       run: async () => ({ status: 'error' as const, error: 'x' }),
@@ -214,6 +221,7 @@ describe('gives the surface back on every path', () => {
 
   it('restores even when the success handler itself throws', async () => {
     await runAction({
+      name: 'test.action',
       trigger: btn,
       busyLabel: 'Working…',
       run: async () => null,
@@ -227,15 +235,15 @@ describe('gives the surface back on every path', () => {
 
   it('releases the guard on every path, so a retry actually runs', async () => {
     const run = vi.fn().mockRejectedValueOnce(new Error('flaky')).mockResolvedValueOnce(null);
-    await runAction({ trigger: btn, run });
-    await runAction({ trigger: btn, run });
+    await runAction({ name: 'test.action', trigger: btn, run });
+    await runAction({ name: 'test.action', trigger: btn, run });
     expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('releases a string key even when the surface is stale', async () => {
     const run = vi.fn().mockResolvedValue(null);
-    await runAction({ key: 'sync', stale: () => true, run });
-    await runAction({ key: 'sync', run });
+    await runAction({ name: 'test.action', key: 'sync', stale: () => true, run });
+    await runAction({ name: 'test.action', key: 'sync', run });
     expect(run).toHaveBeenCalledTimes(2);
   });
 });
@@ -249,8 +257,8 @@ describe('re-entrancy', () => {
     const gate = deferred<null>();
     const run = vi.fn(() => gate.promise);
 
-    void runAction({ trigger: btn, run });
-    const second = await runAction({ trigger: btn, run });
+    void runAction({ name: 'test.action', trigger: btn, run });
+    const second = await runAction({ name: 'test.action', trigger: btn, run });
 
     expect(run).toHaveBeenCalledOnce();
     expect(second).toBeUndefined();
@@ -262,13 +270,13 @@ describe('re-entrancy', () => {
   it('re-asserts the busy paint on a repeat click instead of returning blind', async () => {
     const gate = deferred<null>();
     const onRepeat = vi.fn();
-    void runAction({ trigger: btn, busyLabel: 'Working…', run: () => gate.promise, onRepeat });
+    void runAction({ name: 'test.action', trigger: btn, busyLabel: 'Working…', run: () => gate.promise, onRepeat });
 
     // Something else stomped the affordance (a re-render, say).
     btn.classList.remove(BUSY_CLASS);
     btn.removeAttribute('aria-busy');
 
-    await runAction({ trigger: btn, busyLabel: 'Working…', run: () => gate.promise, onRepeat });
+    await runAction({ name: 'test.action', trigger: btn, busyLabel: 'Working…', run: () => gate.promise, onRepeat });
     expect(btn.classList.contains(BUSY_CLASS)).toBe(true);
     expect(btn.getAttribute('aria-busy')).toBe('true');
     expect(onRepeat).toHaveBeenCalledOnce();
@@ -280,8 +288,8 @@ describe('re-entrancy', () => {
   it('guards by `key` when there is no element trigger', async () => {
     const gate = deferred<null>();
     const run = vi.fn(() => gate.promise);
-    void runAction({ key: 'comment-sync', run });
-    await runAction({ key: 'comment-sync', run });
+    void runAction({ name: 'test.action', key: 'comment-sync', run });
+    await runAction({ name: 'test.action', key: 'comment-sync', run });
     expect(run).toHaveBeenCalledOnce();
     gate.resolve(null);
     await flush();
@@ -291,8 +299,8 @@ describe('re-entrancy', () => {
     const other = document.createElement('button');
     const gate = deferred<null>();
     const run = vi.fn(() => gate.promise);
-    void runAction({ trigger: btn, run });
-    void runAction({ trigger: other, run });
+    void runAction({ name: 'test.action', trigger: btn, run });
+    void runAction({ name: 'test.action', trigger: other, run });
     expect(run).toHaveBeenCalledTimes(2);
     gate.resolve(null);
     await flush();
@@ -306,7 +314,7 @@ describe('re-entrancy', () => {
 describe('bindAction', () => {
   it('paints on click and carries the same guarantees', async () => {
     const gate = deferred<null>();
-    bindAction(btn, { busyLabel: 'Working…', run: () => gate.promise });
+    bindAction(btn, { name: 'test.action', busyLabel: 'Working…', run: () => gate.promise });
 
     btn.click();
     expect(btn.classList.contains(BUSY_CLASS)).toBe(true);
@@ -321,7 +329,7 @@ describe('bindAction', () => {
   it('double click runs the work once', async () => {
     const gate = deferred<null>();
     const run = vi.fn(() => gate.promise);
-    bindAction(btn, { run });
+    bindAction(btn, { name: 'test.action', run });
     btn.click();
     btn.click();
     expect(run).toHaveBeenCalledOnce();
@@ -331,7 +339,7 @@ describe('bindAction', () => {
 
   it('the disposer removes the listener', () => {
     const run = vi.fn().mockResolvedValue(null);
-    const dispose = bindAction(btn, { run });
+    const dispose = bindAction(btn, { name: 'test.action', run });
     dispose();
     btn.click();
     expect(run).not.toHaveBeenCalled();
@@ -345,32 +353,45 @@ describe('bindAction', () => {
 // ---------------------------------------------------------------------------
 
 describe('control.clicked / command.failed breadcrumbs', () => {
-  it('logs control.clicked once the guard is claimed, naming the trigger', async () => {
+  it('logs control.clicked once the guard is claimed, with the control\'s name alone', async () => {
     btn.id = 'send-test';
-    await runAction({ trigger: btn, run: async () => null });
+    await runAction({ name: 'email.send-test', key: 'k', trigger: btn, run: async () => null });
 
-    expect(uiEventMock).toHaveBeenCalledWith('[ui] control.clicked trigger=#send-test');
+    expect(uiEventMock).toHaveBeenCalledWith('[ui] control.clicked name=email.send-test');
+  });
+
+  it.each(['/Users/ada/Site/a.md', 'Dear Ada', ''])('logs a name that is not a plain word (%j) as unnamed', async (name) => {
+    await runAction({ name, trigger: btn, run: async () => null });
+
+    expect(uiEventMock).toHaveBeenCalledWith('[ui] control.clicked name=unnamed');
+  });
+
+  it('never logs the key, on the click or on the failure', async () => {
+    await runAction({ name: 'tree.delete', key: 'tree.delete:/Users/ada/Site/a.md', run: async () => Promise.reject(new Error('busy')) });
+
+    expect(uiEventMock).toHaveBeenCalledWith('[ui] control.clicked name=tree.delete');
+    expect(uiEventMock).toHaveBeenCalledWith('[ui] command.failed name=tree.delete error=busy');
+    expect(uiEventMock).not.toHaveBeenCalledWith(expect.stringContaining('/Users/ada'));
   });
 
   it('does not log control.clicked on a repeat click while busy', () => {
     const gate = deferred<null>();
-    void runAction({ trigger: btn, run: () => gate.promise });
+    void runAction({ name: 'test.action', trigger: btn, run: () => gate.promise });
     uiEventMock.mockClear();
 
-    void runAction({ trigger: btn, run: () => gate.promise });
+    void runAction({ name: 'test.action', trigger: btn, run: () => gate.promise });
 
     expect(uiEventMock).not.toHaveBeenCalledWith(expect.stringContaining('control.clicked'));
   });
 
-  it('logs command.failed with the trigger and the error detail on a rejection', async () => {
-    btn.classList.add('danger');
-    await runAction({ trigger: btn, run: async () => { throw new Error('disk is full'); } });
+  it('logs command.failed with the name and the error detail on a rejection', async () => {
+    await runAction({ name: 'test.action', trigger: btn, run: async () => { throw new Error('disk is full'); } });
 
-    expect(uiEventMock).toHaveBeenCalledWith('[ui] command.failed trigger=button.danger error=disk is full');
+    expect(uiEventMock).toHaveBeenCalledWith('[ui] command.failed name=test.action error=disk is full');
   });
 
   it('logs command.failed on an error-shaped Result, not just a thrown rejection', async () => {
-    await runAction({ trigger: btn, run: async () => ({ status: 'error', error: 'nope' }) });
+    await runAction({ name: 'test.action', trigger: btn, run: async () => ({ status: 'error', error: 'nope' }) });
 
     expect(uiEventMock).toHaveBeenCalledWith(expect.stringContaining('error=nope'));
   });

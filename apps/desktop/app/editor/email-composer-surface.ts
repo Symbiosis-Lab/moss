@@ -397,6 +397,7 @@ export function renderComposer(
   // from a delivered one. Unlike the real send this reports through a toast, not
   // the banner: the banner belongs to the send that is about to go to everybody.
   bindAction(sendTestBtn, {
+    name: "email.send-test",
     busyLabel: t("composer.sendTestSending"),
     run: () => commands.emailSendTest(buildSendArgs(state, { type: "test", value: ctx.accountEmail }, [])),
     okMessage: t("composer.sendTestSent", { email: ctx.accountEmail }),

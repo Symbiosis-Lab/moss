@@ -419,6 +419,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
       });
 
       bindAction(confirmBtn, {
+        name: 'versions.save',
         run: () => engine.saveVersion(field.value.trim() === '' ? null : field.value.trim()),
         onOk: (newRow) => {
           list = { ...list, rows: [newRow, ...list.rows] };
@@ -518,6 +519,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
     }
 
     bindAction(restoreBtn, {
+      name: 'versions.restore',
       run: () => engine.restoreVersion(row.id, { kind: 'page', path }, 'in_place'),
       onOk: (report) => {
         if (report.failed.length > 0) {
@@ -660,6 +662,7 @@ export function renderVersionsSurface(root: HTMLElement, ctx: VersionsSurfaceCon
         folderName: isSite ? null : ctx.title,
         onConfirm: () => {
           void runAction({
+            name: 'versions.restore-tree',
             key: 'versions-restore-tree',
             run: () => engine.restoreVersion(row.id, versionScope, 'in_place'),
             onOk: (report) => {
