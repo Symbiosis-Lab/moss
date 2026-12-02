@@ -508,6 +508,18 @@ describe('one menu behind + and the insert shortcut', () => {
     cleanup();
   });
 
+  test('a caret moved into a word while the picker is open leaves the word whole', async () => {
+    let release!: (v: string[] | null) => void;
+    const { view, cleanup } = mountMenu('hello', { pickMedia: () => new Promise<string[] | null>((r) => { release = r; }) });
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'j', ...modJ }), 'editor');
+    const picked = applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'media')!) as Promise<void>;
+    view.dispatch({ selection: { anchor: 2 } });
+    release(['photo.jpg']);
+    await picked;
+    expect(view.state.doc.toString()).toBe('hello\n![[photo.jpg]]');
+    cleanup();
+  });
+
   test('the Picture row opens the host picker and inserts what it returns', async () => {
     const pickMedia = vi.fn(async () => ['photo.jpg']);
     const afterMediaInsert = vi.fn();

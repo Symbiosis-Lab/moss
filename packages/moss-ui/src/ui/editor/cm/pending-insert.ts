@@ -14,14 +14,17 @@ import { completionStatus } from '@codemirror/autocomplete';
 
 export type PendingKind = 'wikilink' | 'plus-menu';
 
+/** The keys that end a range. */
+const LEAVE = /[[\]\n]/;
+
 /**
- * What differs between the ranges: the keys that end it, whether `]` at the
+ * What differs between the ranges: whether `]` at the
  * end confirms, who owns Escape and Enter, and whether the open delimiter
  * stays with the typed words on cancel or a row choice.
  */
-const KINDS: Record<PendingKind, { leave: RegExp; confirms: boolean; ownsKeys: boolean; keepsOpen: boolean }> = {
-  wikilink: { leave: /[[\]\n]/, confirms: true, ownsKeys: true, keepsOpen: false },
-  'plus-menu': { leave: /[[\]\n]/, confirms: false, ownsKeys: false, keepsOpen: true },
+const KINDS: Record<PendingKind, { confirms: boolean; ownsKeys: boolean; keepsOpen: boolean }> = {
+  wikilink: { confirms: true, ownsKeys: true, keepsOpen: false },
+  'plus-menu': { confirms: false, ownsKeys: false, keepsOpen: true },
 };
 
 export interface Pending {
@@ -214,7 +217,7 @@ const nameKeys = EditorView.inputHandler.of((view, from, to, text) => {
   if (text === ']' && KINDS[p.kind].confirms && to === hi) {
     return commitPending(view, p.open + pendingQuery(view.state) + p.close);
   }
-  if (KINDS[p.kind].leave.test(text)) return cancelPending(view, text);
+  if (LEAVE.test(text)) return cancelPending(view, text);
   return false;
 });
 
