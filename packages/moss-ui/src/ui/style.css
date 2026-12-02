@@ -381,8 +381,8 @@ body {
      which is 0 whenever a panel is open (the native origin provides the offset),
      so the iframe spans the full inset body. */
   left: var(--action-panel-width);
-  /* Preview zoom (preview-zoom.ts sets --moss-preview-zoom inline): the box is
-     laid out 1/zoom as large in both axes and scaled back, so the page fills
+  /* allow:runtime-token --moss-preview-zoom set inline by preview-zoom.ts.
+     Preview zoom: the box is laid out 1/zoom as large in both axes and scaled back, so the page fills
      the pane at every zoom. The property is unset at 100%, which makes the
      transform compute to none rather than scale(1). */
   width: calc((100% - var(--action-panel-width)) / var(--moss-preview-zoom, 1));
