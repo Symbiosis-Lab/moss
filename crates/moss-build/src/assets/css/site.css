@@ -6926,13 +6926,6 @@ article a:where(:not(.moss-btn)):focus {
   background-color: var(--moss-color-surface);
 }
 
-.collection-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--moss-space-md);
-}
-
 .collection-name {
   font-size: var(--moss-size-lg);
   font-weight: 500;
@@ -10321,9 +10314,8 @@ a.moss-grid-card:hover {
 
 /* ==========================================================================
    13. Series Navigation (Article Page)
-   Unified clickable cards:
-     Row 1: [← Prev Title]  [Next Title →] (unified clickable cards, side by side)
-     Row 2: Collection Name (centered link)
+   One line: [← Prev Title]  Collection Name  [Next Title →]; on a phone the
+   collection takes a line of its own
    ========================================================================== */
 
 /* Series-nav placement (`{post_article}` template token in article.html):
@@ -10340,17 +10332,22 @@ a.moss-grid-card:hover {
    above (when preceded by `.moss-comments`) and `space-md` below before
    content — mirroring footer's above/below rhythm. */
 .moss-series-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) minmax(0, 1fr);
+  grid-auto-flow: dense;  /* the collection, last in the markup, returns to the links' row */
+  gap: var(--moss-space-md);
   max-inline-size: var(--moss-content-width);
   margin-block: var(--moss-space-xl) 0;
   margin-inline: auto;
   padding: 0 var(--moss-container-padding);
+  font-size: var(--moss-size-sm);
+  line-height: 1.4;
   text-autospace: normal;
 }
 .moss-series-nav::before {
   content: "";
-  display: block;
+  grid-column: 1 / -1;
   border-block-start: 1px solid var(--moss-border-light);
-  margin-block-end: var(--moss-space-md);
 }
 
 /* When comments precede series-nav, the comment toggle hugs this divider —
@@ -10370,33 +10367,38 @@ main.has-sidebar > .moss-series-nav {
   order: 4;
 }
 
-/* Row 1: Navigation cards - always side by side */
+/* The span acts only where a theme gives the row a box again: its links then
+   keep the full line, above the collection. */
 .moss-series-nav-links {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--moss-space-sm);  /* Small gap between titles */
+  display: contents;
+  grid-column: 1 / -1;
 }
 
-/* Navigation link - flexbox keeps arrow fixed, title wraps */
+/* The arrow keeps its place while the title wraps. */
 .moss-series-nav-link {
   display: flex;
   align-items: baseline;
   gap: var(--moss-space-xs);
-  width: 50%;
-  font-size: var(--moss-size-sm);
-  line-height: 1.4;
   color: var(--moss-color-muted);
   text-decoration: none;  /* Override article a default */
 }
 
-/* Next link: flex-end to align arrow to right edge */
+.moss-series-nav-prev {
+  grid-column: 1;
+}
+
+/* -2 is the last column, however many a theme's own grid has. */
 .moss-series-nav-next {
+  grid-column: -2;
   justify-content: flex-end;
-  text-align: right;
+  text-align: end;
 }
 
 .moss-series-nav-arrow {
   flex-shrink: 0;
+}
+.moss-series-nav-arrow:dir(rtl) {
+  transform: scaleX(-1);
 }
 
 /* Hover: only underline the title, not the arrow */
@@ -10404,43 +10406,38 @@ main.has-sidebar > .moss-series-nav {
   text-decoration: underline;
 }
 
-/* Empty placeholder to maintain layout */
 .moss-series-nav-link.empty {
   visibility: hidden;
 }
 
-/* Row 2: Collection link centered (below nav links) */
 .moss-series-nav-collection-row {
+  display: grid;
+  grid-column: 2;
+  align-content: start;
+  justify-items: center;
+  gap: var(--moss-space-xs);
   text-align: center;
-  margin-top: var(--moss-space-md);
 }
 
 .moss-series-nav-collection {
   color: var(--moss-color-text-secondary);  /* Darker than muted for differentiation */
-  font-size: var(--moss-size-sm);
   text-decoration: underline;
 }
 
 /* "2 of 3" — quieter than the collection link it follows, on its own line so a
    long collection title does not push it off the row. */
 .moss-series-nav-position {
-  display: block;
-  margin-top: var(--moss-space-xs);
   color: var(--moss-color-muted);
   font-size: var(--moss-size-xs);
 }
 
-/* Dark mode */
-.dark .moss-series-nav {
-  border-color: var(--moss-border-light);
-}
-
-/* Mobile: keep same layout, just ensure touch targets */
+/* A phone's line is too short for three: the collection goes below. */
 @media (max-width: 600px) {
-  .collection-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--moss-space-xs);
+  .moss-series-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moss-series-nav-collection-row {
+    grid-column: 1 / -1;
   }
 }
 
