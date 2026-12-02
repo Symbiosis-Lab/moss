@@ -19,4 +19,29 @@ node scripts/check-dist-freshness.mjs || exit 1
 # The size and style budgets, at the commit that would break one.
 node scripts/ratchet.mjs check >/dev/null || { node scripts/ratchet.mjs check | grep -A20 "^RED"; exit 1; }
 node scripts/check-public-comments.mjs || exit 1
-exec node scripts/check-site-watercolor-freshness.mjs
+node scripts/check-site-watercolor-freshness.mjs || exit 1
+
+# The desktop app's checks, each scoped to the files it reads. The scripts
+# resolve their paths from apps/desktop, so they run from there.
+staged=$(git diff --cached --name-only)
+staged_any() { printf '%s\n' "$staged" | grep -qE "$1"; }
+desktop() { (cd apps/desktop && node "scripts/$@") || exit 1; }
+[ -d apps/desktop/scripts ] || exit 0
+
+# Frontend import rules. depcruise comes from node_modules.
+if [ -d apps/desktop/node_modules ] && staged_any '^(apps|packages)/.*\.(ts|tsx|js|mjs|cjs|json)$'; then
+  desktop check-depcruise.mjs
+fi
+# No tauri or wry under the engine crates (cargo metadata, no build).
+if command -v cargo >/dev/null 2>&1 && staged_any '(^|/)Cargo\.(toml|lock)$'; then
+  desktop check-crate-dag.mjs
+fi
+# A Tauri plugin's npm and crate versions move together.
+if staged_any '^(Cargo\.lock|pnpm-lock\.yaml|apps/desktop/package\.json|crates/moss-desktop/Cargo\.toml)$'; then
+  desktop check-tauri-plugin-parity.mjs
+fi
+# Each floating surface's shadow and stacking tier against the layer table.
+if staged_any '^apps/desktop/(app/.*\.css|design-system/layer-|scripts/layer-audit\.mjs)|^packages/moss-ui/.*\.css$|^crates/moss-build/src/assets/css/'; then
+  desktop layer-audit.mjs --check
+fi
+exit 0
