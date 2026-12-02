@@ -378,9 +378,9 @@ describe('a right-click on a picture', () => {
     expect(d.openTarget).toHaveBeenLastCalledWith({ ...hero, act: { act: 'focus', picture: 0 } });
   });
 
-  it("a grid's Columns row is only for its own area", () => {
+  it("a grid's Grid row is only for its own area", () => {
     const d = deps({ canEdit: true, pageFile: '/site/index.md' });
-    expect(labels(buildPreviewCtxEntries(ctx({ targets: gridCell.slice(1) }), d))).toContain('Columns');
-    expect(labels(buildPreviewCtxEntries(ctx({ targets: gridCell }), d))).not.toContain('Columns');
+    expect(labels(buildPreviewCtxEntries(ctx({ targets: gridCell.slice(1) }), d))).toContain('Grid');
+    expect(labels(buildPreviewCtxEntries(ctx({ targets: gridCell }), d))).not.toContain('Grid');
   });
 });

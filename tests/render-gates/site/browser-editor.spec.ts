@@ -2034,10 +2034,10 @@ test.describe(POINT, () => {
 
     // The keyboard stayed in the page: Alt with the arrows walks on from the pick.
     const steps: [string, string, string][] = [
-      ['ArrowRight', ':::grid 2', 'Columns · point.md:8–12'],
+      ['ArrowRight', ':::grid 2', 'Grid · point.md:8–12'],
       ['ArrowDown', 'Left words.', ''],
       ['ArrowRight', 'Right words.', ''],
-      ['ArrowUp', ':::grid 2', 'Columns · point.md:8–12'],
+      ['ArrowUp', ':::grid 2', 'Grid · point.md:8–12'],
       ['ArrowLeft', 'Intro words and [About](about.md).', 'Paragraph · point.md:6'],
       ['ArrowLeft', '## Point here', 'Heading · point.md:4'],
     ];

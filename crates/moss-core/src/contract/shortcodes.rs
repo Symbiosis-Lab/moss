@@ -159,7 +159,7 @@ fn summary(kind: ShortcodeKind) -> &'static str {
         ShortcodeKind::Buttons => "Row of link buttons",
         ShortcodeKind::Gallery => "Photo grid",
         ShortcodeKind::Hero => "Full-width banner with image and text",
-        ShortcodeKind::Grid => "Columns of text and images",
+        ShortcodeKind::Grid => "Grid of text and images",
         ShortcodeKind::Recent => "List of recent posts",
         ShortcodeKind::Form => "Request form, one field per line",
     }

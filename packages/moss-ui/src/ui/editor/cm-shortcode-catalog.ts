@@ -87,7 +87,7 @@ export type SlashKey =
  * the guard reported a clean sweep. */
 export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
   en: {
-    'slash.grid.label': 'Columns',
+    'slash.grid.label': 'Grid',
     'slash.grid.detail': 'Multi-column layout for text and images',
     'slash.grid.per_line_hint': 'How many cards fit along one line',
     'slash.grid.wide_hint': 'width token: body | wide | page | screen',
@@ -145,7 +145,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.cell.label': "Cell",
   },
   de: {
-    'slash.grid.label': 'Spalten',
+    'slash.grid.label': 'Raster',
     'slash.grid.detail': 'Mehrspaltiges Layout für Text und Bilder',
     'slash.grid.per_line_hint': 'Wie viele Karten in eine Zeile passen',
     'slash.grid.wide_hint': 'Breitenwert: body | wide | page | screen',
@@ -203,7 +203,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.cell.label': "Zelle",
   },
   'zh-hans': {
-    'slash.grid.label': '分栏',
+    'slash.grid.label': '网格',
     'slash.grid.detail': '多列文字与图片布局',
     'slash.grid.per_line_hint': '一行放几张卡片',
     'slash.grid.wide_hint': '宽度模式：body | wide | page | screen',
@@ -261,7 +261,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.cell.label': "单元格",
   },
   'zh-hant': {
-    'slash.grid.label': '分欄',
+    'slash.grid.label': '網格',
     'slash.grid.detail': '多欄文字與圖片佈局',
     'slash.grid.per_line_hint': '一行放幾張卡片',
     'slash.grid.wide_hint': '寬度模式：body | wide | page | screen',
@@ -680,7 +680,7 @@ const MENU_META: Record<string, MenuMeta> = {
   media: { group: 'media', first: 1, writes: '![](…)', aliases: ['image', 'photo', 'img', 'video', 'audio', 'pdf', 'upload'], picker: 'media' },
   h2: { group: 'text', first: 2, writes: '## ', aliases: ['title', 'heading 2'] },
   ul: { group: 'text', first: 3, writes: '- ', aliases: ['bullet', 'list', 'unordered'] },
-  grid: { group: 'layout', first: 4, writes: ':::grid', aliases: ['columns', 'cards', 'grid', 'list'] },
+  grid: { group: 'layout', first: 4, writes: ':::grid', aliases: ['columns', 'spalten', '分栏', '分欄', 'cards', 'list'] },
   callout: { group: 'text', first: 5, writes: '> [!note]', aliases: ['note', 'aside', 'warning', 'tip'] },
   h1: { group: 'text', writes: '# ', aliases: ['title', 'heading 1'] },
   h3: { group: 'text', writes: '### ', aliases: ['heading 3'] },

@@ -248,6 +248,15 @@ describe('menuRows', () => {
     },
   );
 
+  test.each(['columns', 'Spalten', '分栏', '分欄', 'grid', 'raster', '网格', '網格'])('the block called Grid is found by %s', (word) => {
+    expect(names(menuRows(menuState(''), word))).toContain('grid');
+  });
+
+  test('the block is named Grid in the menu', () => {
+    const label = specLabel(SLASH_CATALOG.find((s) => s.name === 'grid')!);
+    expect(label).toBe('Grid');
+  });
+
   test('a query matches the name and the label, prefixes first', () => {
     expect(names(menuRows(menuState(''), 'h2'))[0]).toBe('h2');
     const byLabel = names(menuRows(menuState(''), 'pict'));
