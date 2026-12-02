@@ -265,10 +265,7 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
             if end > line {
                 attrs.push_str(&format!(r#" data-source-end="{end}""#));
             }
-            attrs.push_str(&format!(r#" data-source-file="{}""#, crate::media::html_escape_attr(file)));
-            if *host > 0 {
-                attrs.push_str(&format!(r#" data-source-host="{host}""#));
-            }
+            attrs.push_str(&file_attrs(file, *host));
             insert_on_first_tag(out, start, &attrs);
         }
     }
@@ -303,13 +300,17 @@ fn render_located_block<H: RenderHooks + ?Sized>(
 /// counts that file's lines, and a typed embed's outer element carries its own
 /// file. A block written in the page itself gets nothing.
 fn push_source_file_attr(out: &mut String, start: usize, meta: &BlockMeta, files: &[String]) {
-    use std::fmt::Write as _;
     let Some(file) = files.get(meta.source_file as usize).filter(|f| meta.source_file != 0 && !f.is_empty()) else { return };
+    insert_on_first_tag(out, start, &file_attrs(file, meta.source_host));
+}
+
+/// ` data-source-file` and, when the embed's page line is known, ` data-source-host`.
+fn file_attrs(file: &str, host: u32) -> String {
     let mut attrs = format!(r#" data-source-file="{}""#, crate::media::html_escape_attr(file));
-    if meta.source_host > 0 {
-        let _ = write!(attrs, r#" data-source-host="{}""#, meta.source_host);
+    if host > 0 {
+        attrs.push_str(&format!(r#" data-source-host="{host}""#));
     }
-    insert_on_first_tag(out, start, &attrs);
+    attrs
 }
 
 /// Put `attrs` on the first element `out` holds from byte `start` on.
@@ -508,10 +509,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                 let item_line = item_source_lines.get(idx).copied().flatten();
                 push_source_line_attr(&mut body, item_line);
                 if let Some(Block::SourceMark { file, host, .. }) = item_blocks.first() {
-                    body.push_str(&format!(r#" data-source-file="{}""#, crate::media::html_escape_attr(file)));
-                    if *host > 0 {
-                        body.push_str(&format!(r#" data-source-host="{host}""#));
-                    }
+                    body.push_str(&file_attrs(file, *host));
                 }
                 body.push('>');
                 body.push_str(&item);
