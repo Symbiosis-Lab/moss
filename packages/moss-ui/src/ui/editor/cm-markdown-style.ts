@@ -20,7 +20,7 @@ import { EditorState, RangeSet, RangeSetBuilder, StateEffect, type Extension } f
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { t, onLocaleChange } from "../i18n/index";
-import { hangsInRanges, isGrip, type Hang } from './cm-hangs';
+import { hangsInRanges, isFence, isGrip, type Hang } from './cm-hangs';
 import { headFitExtension } from './cm-head-fit';
 import { tileAttributes, tilesChanged } from './cm/embed/embed-tiles';
 import { listDecorations, listHangExtension, type DecoRange, type SyntaxNode } from './cm-lists';
@@ -49,7 +49,7 @@ const markHang = (state: EditorState, h: Hang, lineFrom: number) =>
     attributes: {
       ...(h.kind === 'embed' && tileAttributes(state, h.from)),
       ...((h.kind === 'heading' || h.kind === 'quote') && { 'data-indicator': h.kind, 'data-tooltip': indicatorLabel(h), 'data-tooltip-position': 'top' }),
-      ...(h.kind === 'divider' && { 'data-indicator': h.kind }),
+      ...((h.kind === 'divider' || isFence(h)) && { 'data-indicator': h.kind }),
       ...(isGrip(h, lineFrom) && { 'data-grip': '' }),
     },
   });

@@ -1,8 +1,8 @@
 import { describe, test, expect, afterEach, beforeAll } from 'vitest';
 import { markdown } from '@codemirror/lang-markdown';
-import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { EditorView, keymap, runScopeHandlers, type KeyBinding } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
-import { history, undo } from '@codemirror/commands';
+import { defaultKeymap, history, undo } from '@codemirror/commands';
 import { forceParsing } from '@codemirror/language';
 import { collectShortcodeBlocks, shortcodeFences } from '@symbiosis-lab/moss-syntax/cm6';
 import { MARKDOWN_EXTENSIONS } from '../cm-editor';
@@ -20,7 +20,7 @@ let view: EditorView;
 afterEach(() => { view?.destroy(); document.body.innerHTML = ''; });
 
 /** `¦` marks the caret. The view parses to `parseTo` whatever the machine's load, and its state carries that tree. */
-function mount(src: string, parseTo = Infinity): void {
+function mount(src: string, parseTo = Infinity, keys: readonly KeyBinding[] = []): void {
   const doc = src.replace('¦', '');
   const parent = document.createElement('div');
   document.body.appendChild(parent);
@@ -29,12 +29,12 @@ function mount(src: string, parseTo = Infinity): void {
     state: EditorState.create({
       doc,
       selection: { anchor: src.includes('¦') ? src.indexOf('¦') : 0 },
-      extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension()],
+      extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), keymap.of(keys)],
     }),
   });
   forceParsing(view, Math.min(parseTo, doc.length), 1e9);
 }
-const key = (k: string, mods: { altKey?: boolean; ctrlKey?: boolean } = {}): boolean =>
+const key = (k: string, mods: { altKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {}): boolean =>
   runScopeHandlers(view, new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }), 'editor');
 const doc = (): string => view.state.doc.toString();
 const hangsAt = (needle: string) => hangsOnLine(view.state, doc().indexOf(needle)).map((h) => [h.kind, h.level, doc().slice(h.from, h.to)]);
@@ -124,8 +124,8 @@ describe('a fence has no line type', () => {
   });
   test('a fence marker carries no menu target', () => {
     mount(':::grid\nx\n:::');
-    expect(view.dom.querySelector('.cm-hang')).not.toBeNull();
-    expect(view.dom.querySelector('.cm-hang[data-indicator]')).toBeNull();
+    for (const el of view.dom.querySelectorAll<HTMLElement>('.cm-hang')) expect(el.dataset.tooltip).toBeUndefined();
+    expect(view.dom.querySelectorAll('.cm-hang')).toHaveLength(2);
   });
 });
 
@@ -216,23 +216,17 @@ describe('a press on a paired fence selects its block', () => {
     press(hangOf(':::grid'));
     expect(picked()).toBe(':::grid\n::::buttons\nx\n::::\n:::');
   });
-  test('a block that ends the document, and a closing fence with trailing text', () => {
+  test('a block that ends the document, and one with text right under it', () => {
     mount('a\n:::grid\nx\n:::');
     press(hangOf(':::grid'));
     expect(picked()).toBe(':::grid\nx\n:::');
-    mount(':::grid\nx\n::: tail\ny');
+    mount(':::grid\nx\n:::\ntail');
     press(hangOf(':::grid'));
-    expect(picked()).toBe(':::grid\nx\n::: tail');
+    expect(picked()).toBe(':::grid\nx\n:::');
   });
-  test('an unpaired fence selects nothing', () => {
-    mount('x\n:::\ny');
-    view.dispatch({ selection: { anchor: 1 } });
-    const el = [...view.dom.querySelectorAll<HTMLElement>('.cm-hang[data-indicator]')][0];
-    if (el) press(el);
-    expect(view.state.selection.main.empty).toBe(true);
-    mount(':::grid\nx');
-    press(hangOf(':::grid'));
-    expect(view.state.selection.main.empty).toBe(true);
+  test.each(['x\n:::\ny', ':::grid\nx', ':::grid\nx\n::: tail'])('an unpaired fence has no mark to press: %j', (src) => {
+    mount(src);
+    expect(view.dom.querySelector('.cm-hang')).toBeNull();
   });
   test('a press changes no text and adds no undo step; typing then replaces the whole source, one undo restores it', () => {
     mount(SRC);
@@ -243,6 +237,31 @@ describe('a press on a paired fence selects its block', () => {
     expect(doc()).toBe('a\n\nZ\n\nb');
     undo(view);
     expect(doc()).toBe(SRC);
+  });
+  test('Backspace and Delete remove the block whole, one undo brings it back', () => {
+    for (const k of ['Backspace', 'Delete']) {
+      mount(SRC, Infinity, defaultKeymap);
+      press(hangOf(':::grid'));
+      expect(key(k)).toBe(true);
+      expect(doc()).toBe('a\n\n\n\nb');
+      undo(view);
+      expect(doc()).toBe(SRC);
+    }
+  });
+  test('Shift-arrow extends from the closing end; the opening fence stays the anchor', () => {
+    mount(SRC, Infinity, defaultKeymap);
+    press(hangOf(':::grid'));
+    key('ArrowRight', { shiftKey: true });
+    expect(view.state.selection.main.anchor).toBe(doc().indexOf(':::grid'));
+    expect(view.state.selection.main.head).toBe(doc().indexOf('\n\nb') + 1);
+  });
+  test('copy takes the whole source', () => {
+    mount(SRC);
+    press(hangOf(':::', 1));
+    const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: { clearData() {}, setData(_t: string, text: string) { taken = text; } } });
+    let taken = '';
+    view.contentDOM.dispatchEvent(event);
+    expect(taken).toBe(':::grid\nx\n:::');
   });
 });
 

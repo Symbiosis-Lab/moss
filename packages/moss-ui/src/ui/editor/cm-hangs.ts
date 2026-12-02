@@ -124,6 +124,8 @@ export function indicatorEndingAt(state: EditorState, pos: number): Hang | null 
   return textStartOf(hangs) === pos ? hangs[hangs.length - 1] : null;
 }
 
+export const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fence-close';
+
 /** A hung opening fence, heading `#` or embed `!` that starts its line: the handle for dragging its block, section or line. A heading after a quote's `>` or a list marker is not one. */
 export const isGrip = (h: Hang, lineFrom: number): boolean => (h.kind === 'fence-open' || h.kind === 'heading' || h.kind === 'embed') && h.atomFrom === lineFrom;
 

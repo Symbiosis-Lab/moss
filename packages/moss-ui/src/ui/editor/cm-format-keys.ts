@@ -18,7 +18,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { t } from "../i18n/index";
 import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
-import { hangsOnLine, indicatorEndingAt, wholeOnLine, type Hang } from './cm-hangs';
+import { hangsOnLine, indicatorEndingAt, isFence, wholeOnLine, type Hang } from './cm-hangs';
 import { blockEmbedOnLine, blockEmbedsIn, embedAsLink } from './cm/embed/embed-lines';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
@@ -572,8 +572,6 @@ type LineType = { kind: 'heading'; level: number } | { kind: 'paragraph' } | { k
 
 const PARAGRAPH: LineType = { kind: 'paragraph' };
 
-/** A fence has no line type: retyping one would orphan its partner. */
-const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fence-close';
 /** A fence or an embed's `!` has no line type: turning it into a heading would orphan its partner or break the embed. */
 const hasNoLineType = (h: Hang): boolean => isFence(h) || h.kind === 'embed' || h.kind === 'divider';
 
