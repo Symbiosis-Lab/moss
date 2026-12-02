@@ -28,7 +28,6 @@ import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
 import { t } from "../i18n/index";
 import { INSERT_KEY } from "../utils/kbd-label";
-import { onMossSignal } from "../utils/moss-events";
 
 // ── State ───────────────────────────────────────────────────────────────
 
@@ -454,10 +453,4 @@ export function slashMenuExtension(): Extension {
       return bottom ? { bottom } : null;
     }),
   ];
-}
-
-/** The app menu's Insert item (`menu:edit-insert`): answered in the focused webview only. */
-export function initInsertMenu(run: () => void): () => void {
-  const off = onMossSignal('menu:edit-insert', () => { if (document.hasFocus()) run(); });
-  return () => { void off.then((fn) => fn()); };
 }

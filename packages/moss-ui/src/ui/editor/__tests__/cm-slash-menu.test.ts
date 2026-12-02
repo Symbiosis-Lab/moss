@@ -198,12 +198,9 @@ import { history, undo, undoDepth } from '@codemirror/commands';
 import { vi } from 'vitest';
 import { runScopeHandlers } from '@codemirror/view';
 import { INSERT_KEY } from '../../utils/kbd-label';
-import { initInsertMenu } from '../cm-slash-menu';
-import { onMossSignal } from '../../utils/moss-events';
 import type { RefFor } from '../cm-drop';
 import { pickedRef } from './mock-data';
 
-vi.mock('../../utils/moss-events', () => ({ onMossSignal: vi.fn() }));
 vi.mock('@codemirror/autocomplete', async (orig) => ({
   ...(await orig<typeof import('@codemirror/autocomplete')>()),
   startCompletion: vi.fn(() => true),
@@ -657,23 +654,5 @@ describe('one menu behind + and the insert shortcut', () => {
     const sel = view.state.selection.main;
     expect(view.state.doc.sliceString(sel.from, sel.to)).toBe('Page');
     cleanup();
-  });
-});
-
-describe('insert menu routing (app menu)', () => {
-  test('opens the menu from the app menu in the focused webview only', () => {
-    const handlers: Record<string, () => void> = {};
-    vi.mocked(onMossSignal).mockImplementation((name: string, cb: () => void) => {
-      handlers[name] = cb;
-      return Promise.resolve(() => {});
-    });
-    const run = vi.fn();
-    initInsertMenu(run);
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    handlers['menu:edit-insert']();
-    expect(run).not.toHaveBeenCalled();
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    handlers['menu:edit-insert']();
-    expect(run).toHaveBeenCalledOnce();
   });
 });

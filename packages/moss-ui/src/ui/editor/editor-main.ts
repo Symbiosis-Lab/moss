@@ -55,7 +55,8 @@ import { initEdgeRestore } from './edge-restore';
 import { getInternalToggleState } from './internal-toggle';
 import { initTooltips } from "../components/tooltip";
 import { initEditHistoryMenu } from "../utils/edit-history";
-import { initInsertMenu, toggleInsertMenu } from "./cm-slash-menu";
+import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
+import { onEditMenu, toggleInsertMenu } from "./cm-slash-menu";
 import { initLocale } from "../i18n/locale-detect";
 import { followTheme } from "../shared/theme";
 import { getLocale, t } from "../i18n/index";
@@ -766,7 +767,7 @@ async function init(): Promise<void> {
   // in the panel (chip-bar fields) the field's own history does.
   initEditHistoryMenu((direction) => routeHistory(direction));
   // The app menu's Insert item and its accelerator open the same menu as the margin `+`.
-  initInsertMenu(() => { const v = cmEditor?.getView(); if (v) { v.focus(); toggleInsertMenu(v); } });
+  onEditMenu(() => cmEditor?.getView(), { 'menu:edit-insert': toggleInsertMenu, 'menu:edit-embed': toggleEmbedPopover });
 
   // Mount the Inline renderer here. It MUST live in the action-panel
   // webview because its primary anchor — the titlebar's `#moss-save-status`

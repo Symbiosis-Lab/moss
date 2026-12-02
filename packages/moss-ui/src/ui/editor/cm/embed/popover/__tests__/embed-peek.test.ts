@@ -22,7 +22,7 @@ beforeEach(() => {
   view = new EditorView({
     state: EditorState.create({
       doc: DOC,
-      extensions: [markdown({ extensions: [wikilinkConfig] }), embedPopoverExtension({ resolved: { get: (text) => KINDS[text] as never }, open: vi.fn() })],
+      extensions: [markdown({ extensions: [wikilinkConfig] }), embedPopoverExtension({ resolved: { get: (text) => KINDS[text] as never }, open: vi.fn(), setWidth: vi.fn() })],
     }),
     parent: document.body,
   });
