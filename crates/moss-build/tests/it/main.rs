@@ -88,6 +88,7 @@ mod filename_date_test;
 mod first_build_media_test;
 mod folder_embed_indexless_test;
 mod folder_redirect_test;
+mod folder_rows_test;
 mod folder_url_embed_test;
 mod folder_when_test;
 mod folder_wikilink_parity_test;

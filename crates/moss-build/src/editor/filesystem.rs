@@ -194,8 +194,8 @@ fn tree_listing(
         root_name: root.name().to_string(),
         path_prefix: project_path.to_string(),
         directory: relative.clone(), show_internal,
-        page_settings_dirs: crate::build::scan::classify::page_settings_dirs(project_path),
-        passthrough: Vec::new(),
+        page_settings_dirs: Default::default(),
+        passthrough: crate::build::site_config::get_build_passthrough(project_path).unwrap_or_default(),
     };
     let mut listing = Vec::new();
     collect_tree_listing(path, project_path, &relative, show_internal, cache, &mut listing)?;
@@ -607,13 +607,14 @@ mod tests {
         for f in [
             "index.md", "index.html", "AGENTS.md", "footer.md", "404.md", "welcome-email.md", "about.md",
             "fr/index.md", "fr/index.html", "fr/footer.md", "docs/footer.md", "docs/index.md", "docs/index.html",
+            "lab/index.md", "lab/index.html",
             ".moss/footer.md",
         ] {
             let path = proj.join(f);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "# x").unwrap();
         }
-        std::fs::write(proj.join(".moss/config.toml"), "[build]\npassthrough = [\"index.html\", \"fr/index.html\"]\n").unwrap();
+        std::fs::write(proj.join(".moss/config.toml"), "[build]\npassthrough = [\"index.html\", \"fr/index.html\", \"!lab\"]\n").unwrap();
 
         let tree = list_named_project(&proj);
         fn collect(node: &TreeNode, root: &str, out: &mut Vec<(String, SpecialFileKind)>) {
@@ -633,6 +634,7 @@ mod tests {
             vec![
                 ("404.md".to_string(), NotFound),
                 ("AGENTS.md".to_string(), AgentInstructions),
+                ("docs/index.md".to_string(), PageSettings),
                 ("footer.md".to_string(), Footer),
                 ("fr/footer.md".to_string(), Footer),
                 ("fr/index.md".to_string(), PageSettings),

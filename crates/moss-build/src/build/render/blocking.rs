@@ -1163,6 +1163,16 @@ pub fn generate_blocking_content_for_build(
         documents.push(doc);
     }
 
+    let folder_rows = crate::build::folder_embed::folder_rows::add(
+        &mut documents,
+        source_path_buf,
+        &project_structure.html_files,
+        &crate::build::site_config::get_build_passthrough(source_path).unwrap_or_default(),
+        &dir_overrides,
+        &input_evidence,
+        |folder| synthetic_folder_lang(folder, &folder_languages, site_lang),
+    );
+
     // Resolve slugs, build translation links, layout config.
     // `site_lang` was computed eagerly before the markdown loop (above) so that
     // per-document language resolution and slug deduplication agree on the same
@@ -1195,6 +1205,7 @@ pub fn generate_blocking_content_for_build(
             doc.edition = editions.of(&doc.url_path);
         }
         crate::build::types::mark_hidden_folders(&mut documents);
+        crate::build::folder_embed::folder_rows::hide_noindex(&mut documents, &folder_rows);
         log::debug!(target: "timing", "[reduce] slug_dedup ({} docs): {:?}", documents.len(), reduce_start.elapsed());
 
         if documents.iter().any(|d| d.slot_only && d.html_content.contains("moss-hero-closing")) {

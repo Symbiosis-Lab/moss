@@ -21,6 +21,13 @@ pub fn prepare_markdown_source(body: &str, file_path: &str, frontmatter_line_cou
     source
 }
 
+/// A rewriter that only reads: its output is dropped. One sink type, so the
+/// parser is compiled once for every reader.
+pub(crate) fn html_reader<'h>(settings: lol_html::Settings<'h, '_>) -> lol_html::HtmlRewriter<'h, fn(&[u8])> {
+    fn discard(_: &[u8]) {}
+    lol_html::HtmlRewriter::new(settings, discard)
+}
+
 /// Decodes the common HTML entities (`&lt;`, `&gt;`, `&quot;`, `&#39;`,
 /// `&nbsp;` as U+00A0, `&amp;`) in one pass. `&amp;` goes last: decoding it
 /// first would turn `&amp;lt;` into `<` rather than the text `&lt;`. The one

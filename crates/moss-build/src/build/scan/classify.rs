@@ -248,25 +248,6 @@ pub fn is_moss_internal(relative: &Path) -> bool {
     })
 }
 
-/// Folders (project-relative, `""` for the root) whose `index.md` is the
-/// settings of a copied-as-is `index.html` that `[build].passthrough` names
-/// exactly. Read once per tree build.
-///
-/// Decided by the build's own passthrough functions over the config-named
-/// files that exist, so it cannot disagree with the build: the root and a
-/// language tree's root qualify (their `index.md` stays the home), a deeper
-/// folder does not (its `index.md` is evicted from the home election and is
-/// an ordinary page at its own address).
-pub fn page_settings_dirs(project_path: &str) -> HashSet<String> {
-    let config = crate::build::site_config::get_build_passthrough(project_path).unwrap_or_default();
-    let existing: Vec<&str> = config.iter()
-        .filter(|e| !e.starts_with('!'))
-        .map(|e| e.trim_matches('/'))
-        .filter(|p| Path::new(project_path).join(p).is_file())
-        .collect();
-    moss_core::source_edit::policy::page_settings_dirs(&config, &existing)
-}
-
 /// Which bucket of `ProjectStructure` a file extension belongs to — the pure,
 /// I/O-free half of `scan_folder`'s per-file classification (`scan.rs`).
 /// Frontmatter parsing, ffprobe dimensions, and cache lookups all happen
@@ -407,41 +388,5 @@ mod tests {
         for ext in ["css", "js", "woff2", "pdf", "mp3", "unknownext", ""] {
             assert_eq!(classify_extension(ext), ScanBucket::Other, "{ext}");
         }
-    }
-
-    fn site_with_passthrough(files: &[&str], passthrough: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for f in files {
-            let path = dir.path().join(f);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x").unwrap();
-        }
-        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
-        std::fs::write(dir.path().join(".moss/config.toml"), format!("[build]\npassthrough = {passthrough}\n")).unwrap();
-        dir
-    }
-
-    #[test]
-    fn page_settings_dirs_pair_exactly_named_index_html_with_the_root_and_language_roots() {
-        let site = site_with_passthrough(
-            &["index.html", "fr/index.html", "docs/index.html", "lab/index.html"],
-            r#"["index.html", "fr/index.html", "docs/index.html"]"#,
-        );
-        let dirs = page_settings_dirs(site.path().to_str().unwrap());
-        // `docs/index.md` is evicted from the home election by the build, so it
-        // is an ordinary page; `lab/` is auto-detected but never named.
-        assert_eq!(dirs, HashSet::from([String::new(), "fr".to_string()]));
-    }
-
-    #[test]
-    fn an_undeclared_index_html_pairs_nothing() {
-        let site = site_with_passthrough(&["index.html", "fr/index.html"], r#"["other"]"#);
-        assert!(page_settings_dirs(site.path().to_str().unwrap()).is_empty());
-    }
-
-    #[test]
-    fn a_negated_or_missing_entry_pairs_nothing() {
-        let site = site_with_passthrough(&["fr/index.html"], r#"["!fr/index.html", "index.html"]"#);
-        assert!(page_settings_dirs(site.path().to_str().unwrap()).is_empty());
     }
 }

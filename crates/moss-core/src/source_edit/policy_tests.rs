@@ -172,10 +172,19 @@ fn free_names_keep_the_extension_and_use_the_first_gap() {
 fn page_settings_use_existing_exact_files_and_ordered_config() {
     let files = ["index.html", "fr/index.html", "app/index.html"];
     let settings = |config: &[&str]| page_settings_dirs(&config.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &files);
-    assert_eq!(settings(&["/index.html/", "fr/index.html", "app/index.html"]), HashSet::from([String::new(), "fr".into()]));
-    assert!(settings(&["fr", "app", "missing/index.html"]).is_empty());
-    assert!(settings(&["index.html", "!index.html"]).is_empty());
-    assert_eq!(settings(&["index.html", "!index.html", "index.html"]), HashSet::from([String::new()]));
+    let set = |dirs: &[&str]| dirs.iter().map(|d| d.to_string()).collect::<HashSet<String>>();
+    assert_eq!(settings(&["/index.html/", "fr/index.html", "app/index.html"]), set(&["", "fr", "app"]));
+    assert_eq!(settings(&["fr", "app", "missing/index.html"]), set(&["app"]));
+    assert_eq!(settings(&["index.html", "!index.html"]), set(&["app"]));
+    assert_eq!(settings(&["index.html", "!index.html", "index.html"]), set(&["", "app"]));
+}
+
+#[test]
+fn every_folder_holding_its_own_index_html_takes_settings_unless_opted_out() {
+    let files = ["reports/2026-03-02/index.html", "reports/index.md", "de/index.html"];
+    let settings = |config: &[&str]| page_settings_dirs(&config.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &files);
+    assert_eq!(settings(&[]), HashSet::from(["reports/2026-03-02".to_string()]));
+    assert!(settings(&["!reports/2026-03-02"]).is_empty());
 }
 
 #[test]
@@ -229,4 +238,15 @@ fn a_markdown_file_named_on_its_own_is_no_page() {
     assert!(is_site_page("docs/notes.md", &roots), "markdown in a passthrough folder still renders");
     assert!(is_site_page("other.md", &roots));
     assert!(!is_site_page("app.js", &roots));
+}
+
+#[test]
+fn only_index_md_is_a_folders_settings() {
+    assert!(is_folder_settings("reports/a/index.md"));
+    for other in ["reports/a/README.md", "reports/a/_index.md", "index.md", "fr/index.md"] {
+        assert!(!is_folder_settings(other), "{other}");
+    }
+    let dirs = HashSet::from(["app".to_string()]);
+    assert_eq!(special_file_kind("app/README.md", &dirs), None);
+    assert_eq!(special_file_kind("app/index.md", &dirs), Some(SpecialFileKind::PageSettings));
 }

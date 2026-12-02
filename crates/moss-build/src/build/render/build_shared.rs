@@ -107,11 +107,29 @@ impl FolderIndexPlan {
         input_evidence: &crate::build::cloud_ledger::InputEvidence,
         make_document: impl Fn(&str) -> ParsedDocument,
     ) -> Self {
+        // A folder whose `index.html` is copied verbatim already has its page.
+        let verbatim: HashSet<String> =
+            verbatim_dirs
+                .iter()
+                .filter_map(|dir| {
+                    let mapped = crate::build::scan::page_map::resolve_path_with_overrides(
+                        &format!("{dir}/index.html"),
+                        dir_overrides,
+                    );
+                    mapped.strip_suffix("/index.html").map(str::to_string)
+                })
+                .collect();
+
         // A folder is a candidate when a page sits somewhere beneath it, or
         // when it is a term's page. A folder of files alone has nothing to
         // list. A listed partial counts: it is a row in its folder's listing.
+        // The row of a folder's own `index.html` does not: an app deep in a
+        // folder of files would publish a page for every folder above it.
+        let is_folder_row = |doc: &ParsedDocument| {
+            doc.slot_only && doc.url_path.strip_suffix("/index.html").is_some_and(|dir| verbatim.contains(dir))
+        };
         let mut candidates: BTreeSet<String> = BTreeSet::new();
-        for doc in documents.iter().filter(|d| (!d.slot_only || d.is_pageless_entry()) && d.url_path != "index.html") {
+        for doc in documents.iter().filter(|d| (!d.slot_only || (d.is_pageless_entry() && !is_folder_row(d))) && d.url_path != "index.html") {
             let parts: Vec<&str> = doc.url_path.split('/').collect();
             for depth in 1..parts.len().saturating_sub(1) {
                 candidates.insert(parts[..depth].join("/"));
@@ -152,19 +170,6 @@ impl FolderIndexPlan {
                 });
                 pending_only || authored_index_pending || nothing_to_show
             }).map(|(_, key)| key).collect();
-
-        // A folder whose `index.html` is copied verbatim already has its page.
-        let verbatim: HashSet<String> =
-            verbatim_dirs
-                .iter()
-                .filter_map(|dir| {
-                    let mapped = crate::build::scan::page_map::resolve_path_with_overrides(
-                        &format!("{dir}/index.html"),
-                        dir_overrides,
-                    );
-                    mapped.strip_suffix("/index.html").map(str::to_string)
-                })
-                .collect();
 
         // A passthrough folder is served as the author laid it out: pages
         // inside it render, but it and the folders within get no listing.
@@ -301,17 +306,25 @@ pub(super) fn withhold_shadowed_bodies(
         .map(|f| crate::build::scan::page_map::resolve_path_with_overrides(&f.path, dir_overrides))
         .collect();
     for doc in documents.iter_mut().filter(|d| !d.slot_only && owned.contains(&d.url_path)) {
-        let Some(source) = &doc.source_path else { continue };
-        if !doc.content.trim().is_empty() {
-            crate::build::cli_output::log_warn_problem!(
-                "`{source}` has text, but it is never published because the HTML document at {} owns the page",
-                crate::build::served_path::served_address(&doc.url_path)
-            );
-        }
-        doc.content.clear();
-        doc.html_content.clear();
+        let address = doc.url_path.clone();
+        withhold_body(doc, &address);
     }
     owned
+}
+
+/// Drop a document's body because the HTML document at `address` is what
+/// readers get, reporting one that was not empty.
+pub(crate) fn withhold_body(doc: &mut ParsedDocument, address: &str) {
+    let Some(source) = &doc.source_path else { return };
+    if !doc.content.trim().is_empty() {
+        crate::build::cli_output::log_warn_problem!(
+            "`{source}` has text, but it is never published because the HTML document at {} owns the page",
+            crate::build::served_path::served_address(address)
+        );
+    }
+    doc.content.clear();
+    doc.html_content.clear();
+    doc.hero_html = None;
 }
 
 /// The old addresses of language-tree homes whose `index.md` used to be
