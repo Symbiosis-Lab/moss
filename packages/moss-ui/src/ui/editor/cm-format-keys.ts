@@ -20,6 +20,7 @@ import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
 import { hangsOnLine, indicatorEndingAt, isFence, wholeOnLine, type Hang } from './cm-hangs';
 import { blockEmbedOnLine, blockEmbedsIn, embedAsLink } from './cm/embed/embed-lines';
+import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';
@@ -832,12 +833,14 @@ function selectRange(view: EditorView, from: number, to: number): void {
   view.focus();
 }
 
-/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence selects its whole block. */
+/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence selects its whole block, a tile opens its embed's popover. */
 function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
-  if (!h || view.state.readOnly) return;
+  if (!h) return;
+  if (h.kind === 'embed') { toggleEmbedPopover(view, pos); return; }
+  if (view.state.readOnly) return;
   if (isFence(h)) {
     const block = blockOfFence(view.state, pos);
     if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);

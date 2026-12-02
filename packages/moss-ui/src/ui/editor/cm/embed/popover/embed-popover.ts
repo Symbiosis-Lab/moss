@@ -1,6 +1,6 @@
 // The embed popover: what an embed brings in, in the popover shell (popover-shell.ts).
 // This file knows embeds: which body a resolved target gets, and how a body is opened.
-// The doors that open it (the margin grip, Cmd-hover, a key) call `openEmbedPopover`.
+// The doors that open it are the margin tile, Cmd-hover and a key.
 
 import { EditorView, keymap } from '@codemirror/view';
 import { Facet, Prec, type Extension } from '@codemirror/state';
@@ -53,9 +53,9 @@ export function openEmbedPopover(view: EditorView, at: number, mode: 'peek' | 'p
   });
 }
 
-/** The key's door: the popover of the embed at the caret, pinned; closed again when it is already open there. False when the caret is on no embed that has one. */
-export function toggleEmbedPopover(view: EditorView): boolean {
-  const embed = embedAt(view.state, view.state.selection.main.head);
+/** The popover of the embed at `at` (the caret), pinned; closed again when it is already open there. False when that is on no embed that has one. */
+export function toggleEmbedPopover(view: EditorView, at = view.state.selection.main.head): boolean {
+  const embed = embedAt(view.state, at);
   if (!embed) return false;
   const shown = popoverState(view);
   if (shown?.mode === 'pinned' && shown.from === embed.from) {
@@ -85,7 +85,7 @@ export function embedPopoverExtension(deps: EmbedPopoverDeps): Extension {
     embedPopoverDeps.of(deps),
     embedPeekExtension,
     // Placeholder binding until the Edit menu item exists; Cmd-Y is Quick Look and Ctrl-Y is redo.
-    Prec.high(keymap.of([{ key: 'Mod-Shift-y', run: toggleEmbedPopover }])),
+    Prec.high(keymap.of([{ key: 'Mod-Shift-y', run: (view) => toggleEmbedPopover(view) }])),
     popoverBodies.of({ kind: 'file', make: fileBody }),
   ];
 }

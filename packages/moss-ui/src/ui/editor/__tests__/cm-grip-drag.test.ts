@@ -7,6 +7,9 @@ import { forceParsing } from '@codemirror/language';
 import { MARKDOWN_EXTENSIONS, endsGesture } from '../cm-editor';
 import { formatKeysExtension, lineIndicatorExtension } from '../cm-format-keys';
 import { markdownStyleExtension } from '../cm-markdown-style';
+import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
+import { embedPopoverExtension } from '../cm/embed/popover/embed-popover';
+import { popoverState } from '../cm/embed/popover/popover-shell';
 import { gripDragExtension } from '../cm/grip-drag';
 
 // jsdom paints nothing: every line is given a 10px row so gaps have places.
@@ -162,4 +165,32 @@ test.each([['with no siblings', false], ['in a read-only editor', true]])('a gri
   pointer(view.dom, 'pointerup', 20);
   expect(press).toHaveBeenCalledTimes(1);
   expect(move).not.toHaveBeenCalled();
+});
+
+describe.each([['mouse', false], ['touch', false], ['mouse', true]])("a tile under a %s (read-only %s)", (pointerType, readOnly) => {
+  const EMBEDS = '![[a.png]]\n\n![[b.png]]';
+  const tile = (n: number) => view.dom.querySelectorAll('.cm-hang[data-grip]')[n];
+  const click = (n: number) => { pointer(tile(n), 'pointerdown', 0, pointerType); pointer(view.dom, 'pointerup', 0, pointerType); };
+  const opened = () => popoverState(view)?.title;
+
+  test('opens its own embed, pinned; another press moves it, the same press closes it', () => {
+    view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: EMBEDS,
+        extensions: [
+          markdown({ extensions: [...MARKDOWN_EXTENSIONS, wikilinkConfig] }), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), EditorState.readOnly.of(readOnly),
+          embedPopoverExtension({ resolved: { get: () => ({ kind: { kind: 'image' } }) as never }, open: () => {} }),
+        ],
+      }),
+    });
+    forceParsing(view, EMBEDS.length, 1e9);
+    click(1);
+    expect([opened(), popoverState(view)?.mode]).toEqual(['b.png', 'pinned']);
+    click(0);
+    expect(opened()).toBe('a.png');
+    click(0);
+    expect(opened()).toBeUndefined();
+    expect(view.state.doc.toString()).toBe(EMBEDS);
+  });
 });
