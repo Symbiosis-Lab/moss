@@ -5465,6 +5465,21 @@ country_map:
 | Japan | Open |
 | Chile | Closed |
 `,
+    "laender.md": `---
+title: Länder
+country_map:
+  by: Count
+  binned: [1, 5, 10, 20]
+  within: Germany
+---
+| Land | Count | Note |
+|---|---|---|
+| DE-BY | 12 | Most offices. |
+| Hessen | 3 | |
+| Baden-Württemberg | 25 | |
+| Bremen | 0 | |
+| Berlin | | |
+`,
     ".moss/config.toml": `schema_version = 6
 
 [site]

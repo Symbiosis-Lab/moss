@@ -78,3 +78,24 @@ test("as_of: today stamps the reader's own date; without script the page's date 
   await page.locator('.moss-country[data-slug="japan"]').click();
   await expect(page.locator(".moss-country-panel .moss-country-stamp")).toHaveText("As of May 20, 2030");
 });
+
+/**
+ * A map of one country's regions is pinned as built: the figure's markup is
+ * compared by digest, so a change to how a world map joins or draws cannot
+ * move a `within:` map unnoticed. Update the digest only for a change meant
+ * to alter this map, and say so in the commit.
+ */
+const WITHIN_FIGURE_SHA256 = "a843b5ac98d103369d13bd2295ddc456b9e686b4288296508076b6883d946841";
+
+test("within: Germany draws its regions by count bins, pinned as built", async ({ page }) => {
+  const html = await (await page.request.get("/laender/")).text();
+  const svg = html.match(/<div class="moss-country-stage"><svg[\s\S]*?<\/svg>/)?.[0] ?? "";
+  expect(svg, "the page has the map's figure").not.toBe("");
+  const { createHash } = await import("node:crypto");
+  expect(createHash("sha256").update(svg).digest("hex")).toBe(WITHIN_FIGURE_SHA256);
+  await page.goto("/laender/");
+  const levels = await page.locator(".moss-country[data-level]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-slug")}=${e.getAttribute("data-level")}`).sort());
+  expect(levels).toEqual(["baden-wurttemberg=4", "bayern=3", "hessen=1"]);
+  await page.locator('.moss-country[data-slug="bayern"]').click();
+  await expect(page.locator(".moss-country-panel")).toContainText("Most offices.");
+});
