@@ -14,6 +14,12 @@ for (const width of [1280, 820, 375]) {
   });
 }
 
+test("moving a footer block changes no block's look", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/blocks/');
+  expect(await reorderDiffs(page, 'footer.container')).toEqual([]);
+});
+
 test('the title above an opening band shows once the band moves', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/band/');
