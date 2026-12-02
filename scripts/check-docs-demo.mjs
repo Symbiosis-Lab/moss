@@ -303,7 +303,7 @@ async function checkRightClickHollowTiming(browser, engine) {
 // its own on-screen center to the harvested iframe's local coordinate space and assert
 // elementFromPoint there is #divider itself.
 async function checkCollapseTreePointerOnBorder(browser, engine) {
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
+  await withPage(browser, '/zh-hant/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
     await waitEditorReady(page);
     await page.evaluate(() => document.querySelector('moss-demo-marker[name="collapse-tree"] button').click());
 
