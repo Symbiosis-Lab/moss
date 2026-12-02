@@ -206,6 +206,7 @@ describe('the Create row in a real editor', () => {
   type Create = (title: string, kind?: 'page' | 'folder') => Promise<string | null>;
   function editorWith(createPageForLink: Create, typed = 'About/Teaching', open = '[[', dir = 'About') {
     vi.spyOn(engine, 'pageDestination').mockResolvedValue({ status: 'ok', data: { dir, becomes_folder: false } });
+    vi.spyOn(engine, 'editorResolveReferences').mockResolvedValue({ status: 'ok', data: [] });
     const container = document.createElement('div');
     document.body.appendChild(container);
     const opts = { complete: async () => [], getCurrentPath: () => 'About/About.md' } as never;
