@@ -182,9 +182,11 @@ const REACH_PAGE = '---\ntitle: Reach\n---\n## First heading\n\nPlain words.\n\n
 const REACH = 'the reach of a theme token';
 
 const PROVENANCE = 'content embedded from another file opens that file at its line, and leaves scroll sync on the page';
-// Sixty paragraphs, then one note embedded at the top level, one in a callout, one in a list item.
-const PROVENANCE_PAGE = '---\ntitle: Provenance\n---\n' + Array.from({ length: 60 }, (_, i) => `Own paragraph ${i + 1}.\n\n`).join('') +
-  '![[prov-top]]\n\n> [!note] Box\n> Box words.\n>\n> ![[prov-box]]\n\n- own item\n- ![[prov-item]]\n\nOwn closer.\n';
+// One note embedded at the top level, one in a callout, one in a list item, with the page's own paragraphs on both
+// sides: near either end of the page the preview reports that end, and the editor goes there whatever the line.
+const ownParagraphs = (from: number) => Array.from({ length: 60 }, (_, i) => `Own paragraph ${from + i}.\n\n`).join('');
+const PROVENANCE_PAGE = '---\ntitle: Provenance\n---\n' + ownParagraphs(1) +
+  '![[prov-top]]\n\n> [!note] Box\n> Box words.\n>\n> ![[prov-box]]\n\n- own item\n- ![[prov-item]]\n\n' + ownParagraphs(61);
 
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
@@ -2358,7 +2360,8 @@ test(PROVENANCE, async ({ page }) => {
   await expect(editor.locator('.cm-content')).toContainText('Own paragraph', { timeout: 15_000 });
   await page.waitForTimeout(700);
 
-  const openFile = () => editor.evaluate(() => decodeURIComponent(location.search));
+  // The footer asks before it opens; answered "don't ask again" here.
+  await editor.evaluate(() => localStorage.setItem('moss.specialFile.skipConfirm.footer', '1'));
   const scrolled = () => editor.evaluate(() => document.querySelector('.cm-scroller')!.scrollTop);
   const caretLine = () => editor.evaluate(() => {
     const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
@@ -2366,20 +2369,22 @@ test(PROVENANCE, async ({ page }) => {
   });
 
   // The page's own lines drive scroll sync: the embedded notes' lines (1 to 6) must not pull the editor to its top.
-  await preview.evaluate(() => document.querySelector('[data-source-file="prov-item.md"]')!.scrollIntoView({ block: 'center' }));
-  await expect.poll(scrolled, { timeout: 10_000, message: 'the editor follows the preview to the end of the page' }).toBeGreaterThan(400);
+  // A paragraph of the note, not its list item: centred, the taller item starts below the line scroll sync reads.
+  await preview.getByText('Item target.', { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect.poll(scrolled, { timeout: 10_000, message: 'the editor follows the preview to the embed' }).toBeGreaterThan(400);
   await page.waitForTimeout(1_000);
   expect(await scrolled(), 'the editor stays at the page line').toBeGreaterThan(400);
 
-  const cases: [string, string, string][] = [
-    ['at the top level', 'prov-top.md', 'Top target.'],
-    ['in a callout', 'prov-box.md', 'Box target.'],
-    ['in a list item', 'prov-item.md', 'Item target.'],
-    ['in the footer', 'footer.md', 'Tended by hand.'],
+  const cases: [string, string, string, string][] = [
+    ['at the top level', 'prov-top.md', 'Top target.', 'Opening of top.'],
+    ['in a callout', 'prov-box.md', 'Box target.', 'Opening of box.'],
+    ['in a list item', 'prov-item.md', 'Item target.', 'Opening of item.'],
+    ['in the footer', 'footer.md', 'Tended by hand.', 'Tended by hand.'],
   ];
-  for (const [where, file, line] of cases) {
-    await preview.locator(`[data-source-file="${file}"]:has-text("${line}"), [data-source-file="${file}"] :text("${line}")`).first().dblclick();
-    await expect.poll(openFile, { timeout: 15_000, message: `the file a double click opens ${where}` }).toContain(file);
+  for (const [where, file, line, opening] of cases) {
+    await preview.locator(`[data-source-file="${file}"]`).getByText(line, { exact: true }).first().dblclick();
+    // The editor's address names a file only when the preview follows to it, so the text is read: each file has its own opening line.
+    await expect(editor.locator('.cm-content'), `the file a double click opens ${where}`).toContainText(opening, { timeout: 15_000 });
     await expect.poll(caretLine, { timeout: 15_000, message: `the line a double click puts the caret on ${where}` }).toBe(line);
     await page.waitForTimeout(700);
   }
