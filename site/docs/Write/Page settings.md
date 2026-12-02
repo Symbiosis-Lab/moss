@@ -27,7 +27,7 @@ Press the **+** at the end of the row to add one. The list is grouped into **Thi
 - **Listed**: off keeps the page out of lists and feeds; its link still works.
 - **Search engines**: what search engines are asked to do with the page ([[AI and search engines]]).
 
-On a section's front page, **Sort** sets the order of the pages inside it and **Child Layout** how they're shown. The chips for menus, **Show in Nav**, **Nav label**, **Weight** and **Footer**, are in [[Folders and pages]].
+On a section's front page, **Sort** sets the order of the pages inside it and **Child Layout** how they're shown. The chips for menus, **Show in Nav**, **Nav label**, **Order** and **Footer**, are in [[Folders and pages]].
 
 Want a setting of your own, like a venue or a catalogue number, on every page of a kind? Ask your AI agent to add it, and it shows up in the **+** list.
 

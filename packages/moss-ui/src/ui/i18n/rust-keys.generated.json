@@ -130,6 +130,7 @@
     "fm_hint.nav",
     "fm_hint.nav_label",
     "fm_hint.online",
+    "fm_hint.order",
     "fm_hint.origin",
     "fm_hint.partial",
     "fm_hint.place_page",
@@ -156,7 +157,6 @@
     "fm_hint.title_block",
     "fm_hint.translationKey",
     "fm_hint.typesetting",
-    "fm_hint.url",
-    "fm_hint.weight"
+    "fm_hint.url"
   ]
 }
