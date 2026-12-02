@@ -104,7 +104,9 @@ function alignToColumn(asides: HTMLElement[]): void {
     const columnRight = column.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
     // The note's right edge is its paragraph's plus the reserve (its negative margin).
     const paraRight = aside.getBoundingClientRect().right + parseFloat(style.marginRight);
-    return Math.max(0, columnRight - paraRight);
+    // On a theme's wide frame the column ends far past the paragraph: stop at the window's edge.
+    const room = document.documentElement.clientWidth - aside.getBoundingClientRect().right;
+    return Math.max(0, Math.min(columnRight - paraRight, room));
   });
   asides.forEach((aside, i) => {
     if (shifts[i] >= 0.5) aside.style.translate = `${shifts[i]}px 0`;
