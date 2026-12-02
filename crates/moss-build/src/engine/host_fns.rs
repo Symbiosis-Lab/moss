@@ -2278,6 +2278,37 @@ mod tests {
         assert!(reach("https://chosen-by-plugin.example/").is_err());
     }
 
+    /// The article's pictures are at the address the build resolves, which is
+    /// not always the host the person typed.
+    #[tokio::test]
+    async fn a_plugin_declaring_its_site_reads_the_pictures_where_the_site_is_served() {
+        let folder = |config: &str, state: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+            // allow:raw_write a test fixture in a temporary folder
+            std::fs::write(dir.path().join(".moss/config.toml"), config).unwrap();
+            // allow:raw_write a test fixture in a temporary folder
+            std::fs::write(dir.path().join(".moss/state.toml"), state).unwrap();
+            dir
+        };
+        let state = HostState::standalone();
+        let _run = state.hooks.begin_person_run("x").await;
+        let declared = Declared { network: Some(crate::plugins::types::NetworkDecl { site: true, ..Default::default() }), ..Default::default() };
+        let reach = |dir: &tempfile::TempDir, u: &str| {
+            let host = EngineHost { app: None, state: &state, project_path: dir.path().to_str().unwrap(), plugin: Some("x"), asked_by: Some(AskedBy::Person), declared: Some(&declared) };
+            allowed_hosts(&host).check(&u.parse().unwrap()).is_ok()
+        };
+        let cdn = folder("[site]\ndomain = \"example.org\"\n", "[deployment.observed]\ncdn_status = \"active\"\n");
+        assert!(reach(&cdn, "https://www.example.org/assets/a.jpg"));
+        assert!(reach(&cdn, "https://example.org/assets/a.jpg"));
+        assert!(!reach(&cdn, "https://api.example.org/"));
+        let hosted = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.page\"\n");
+        assert!(reach(&hosted, "https://blog.mosspub.page/assets/a.jpg"));
+        assert!(!reach(&hosted, "https://other.mosspub.page/"));
+        let reported = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\nsite_url = \"https://chosen-by-plugin.example\"\n");
+        assert!(!reach(&reported, "https://chosen-by-plugin.example/"));
+    }
+
     #[tokio::test]
     async fn a_plugin_cannot_write_the_settings_that_grant_hosts() {
         let dir = tempfile::tempdir().unwrap();
