@@ -927,7 +927,7 @@ impl PluginManager {
                         // not keep running invisibly. Late Complete after this break
                         // is harmless: hook_state.clear below removed the completion
                         // sender; send_completion's map.remove finds nothing (commands.rs:249).
-                        self.engine.cancel_hook(&plugin.manifest.name, hook_name);
+                        self.engine.cancel_hook(&plugin.manifest.name, hook_name, std::time::Duration::ZERO);
                         // Wedge hint (D1 named failure mode): if these repeat across
                         // different plugins the engine may be wedged by a runaway
                         // timer/interval callback (cancel cannot reach drive()-pumped

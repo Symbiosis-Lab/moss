@@ -68,7 +68,8 @@ pub trait PluginEngine: Send + Sync {
     /// no-op: an engine without a per-hook kill lets its runaway JS die with
     /// webview destroy at folder close — parity). QuickJsEngineAdapter cancels the
     /// dispatch's CancellationToken, killing the hook parked OR wedged in sync JS.
-    fn cancel_hook(&self, _plugin_name: &str, _hook_name: &str) {}
+    /// A hook that finishes on its own within `grace` keeps its answer.
+    fn cancel_hook(&self, _plugin_name: &str, _hook_name: &str, _grace: std::time::Duration) {}
 }
 
 
@@ -658,20 +659,24 @@ impl PluginEngine for QuickJsEngineAdapter {
     /// same-key dispatches leave only the NEWEST entry's token reachable here —
     /// an older orphan stays unkillable. Same class exists on webview (no per-hook
     /// kill at all); not widened here.
-    fn cancel_hook(&self, plugin_name: &str, hook_name: &str) {
-        let token = self
-            .sinks
-            .lock()
-            .unwrap()
-            .get(&(plugin_name.to_string(), hook_name.to_string()))
-            .map(|e| e.cancel.clone());
-        if let Some(token) = token {
-            log::warn!(
-                target: "plugin",
-                "cancelling in-flight hook {plugin_name}::{hook_name}"
-            );
-            token.cancel();
+    fn cancel_hook(&self, plugin_name: &str, hook_name: &str, grace: std::time::Duration) {
+        let key = (plugin_name.to_string(), hook_name.to_string());
+        let Some((generation, token)) = self.sinks.lock().unwrap().get(&key).map(|e| (e.generation, e.cancel.clone())) else { return };
+        let sinks = self.sinks.clone();
+        let end = move || {
+            // The dispatch this call saw, not a later one of the same hook.
+            if sinks.lock().unwrap().get(&key).is_some_and(|e| e.generation == generation) {
+                log::warn!(target: "plugin", "cancelling in-flight hook {}::{}", key.0, key.1);
+                token.cancel();
+            }
+        };
+        if grace.is_zero() {
+            return end();
         }
+        drop(self.host.spawner.spawn(Box::pin(async move {
+            tokio::time::sleep(grace).await;
+            end();
+        })));
     }
 }
 
@@ -1221,7 +1226,7 @@ mod tests {
         // The parker bundle parks 60s — Progress isn't the point; ACCEPTANCE on a
         // live engine is. Cancel it to finish fast:
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        adapter.cancel_hook("p", "process");
+        adapter.cancel_hook("p", "process", std::time::Duration::ZERO);
         let (_s2, e2) = wait_complete(&mut rx2).await;
         assert!(e2.unwrap_or_default().contains("cancel"), "second dispatch ran on a LIVE engine");
         adapter.teardown().await;
@@ -1274,10 +1279,25 @@ mod tests {
             .await
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-        adapter.cancel_hook("p", "process");
+        adapter.cancel_hook("p", "process", std::time::Duration::ZERO);
         let (success, error) = wait_complete(&mut rx).await; // 5s guard inside
         assert!(!success, "cancelled hook must Complete with success:false");
         assert!(error.unwrap().contains("cancel"), "error text must say cancelled");
+        adapter.teardown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_hook_that_finishes_within_its_grace_keeps_its_answer() {
+        let bundle = r#""use strict"; var P = (() => ({
+            async process(ctx) { await new Promise(r => setTimeout(r, 500)); return { success: true }; }
+        }))();"#;
+        let adapter = QuickJsEngineAdapter::new_for_test(bundle, "P");
+        let (sink, mut rx) = channel_sink();
+        adapter.dispatch_hook(test_invocation("p", "process"), sink).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        adapter.cancel_hook("p", "process", std::time::Duration::from_secs(4));
+        let (success, error) = wait_complete(&mut rx).await;
+        assert!(success, "{error:?}");
         adapter.teardown().await;
     }
 
