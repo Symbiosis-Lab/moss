@@ -195,7 +195,7 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
   // override with their own spy.
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     docRange: (r: { from: number; to: number }) => r,
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
@@ -405,7 +405,7 @@ function resetMocks(): void {
     let text = json.doc;
     return {
       destroy: vi.fn(),
-      getContent: vi.fn(() => text),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn(() => text),
       docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn((t: string) => { text = t; }),
       // Default focus() stub — see the hoisted MockCmEditor comment.
@@ -947,7 +947,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     mockCommands.resolveExpectedUrlForFile.mockResolvedValue({ status: 'ok', data: '/' });
     const focus = vi.fn();
     MockCmEditor.mockImplementation(() => ({
-      destroy: vi.fn(), getContent: vi.fn().mockReturnValue(''), setContent: vi.fn(),
+      destroy: vi.fn(), cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''), setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus }),
     }));
     await bootEditorMain();
@@ -1073,7 +1073,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: focusSpy }),
     }));
@@ -1121,7 +1121,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: focusSpy }),
     }));
@@ -1154,7 +1154,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('existing body'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('existing body'),
       setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: focusSpy }),
     }));
@@ -1356,7 +1356,7 @@ describe('editor-main Editor → Preview sync', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         focus: focusSpy,
@@ -1402,7 +1402,7 @@ describe('editor-main Editor → Preview sync', () => {
     // a focus() (the default mock omits it).
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
       setContent: vi.fn(),
     }));
@@ -1477,7 +1477,7 @@ describe('editor-main Editor → Preview sync', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('# Hello'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello'),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         focus: focusSpy,
@@ -1603,7 +1603,7 @@ describe('editor-main Editor → Preview sync', () => {
     }));
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
       setContent: vi.fn(),
     }));
@@ -2048,7 +2048,7 @@ describe('scroll sync always-on', () => {
       onHistoryKey = opts.onHistoryKey ?? null;
       return {
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
         getView: vi.fn().mockReturnValue({
           scrollDOM: scroller,
           contentDOM: { offsetTop: 0 },
@@ -2392,7 +2392,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(() => { cmDestroyed++; }),
-        getContent: vi.fn().mockReturnValue('# Hello\n\nbody'),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nbody'),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn((body: string) => { setContentCalledWith = body; }),
       }),
@@ -2439,7 +2439,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue(''),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn(() => { setContentCalled = true; }),
       }),
@@ -2467,7 +2467,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue(''),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn(() => { setContentCalled = true; }),
       }),
@@ -2495,7 +2495,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue(''),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn(),
       }),
@@ -2724,7 +2724,7 @@ describe('editor-main FileChangeEvent registry routing', () => {
     }));
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
       setContent: vi.fn(),
     }));
@@ -2880,7 +2880,7 @@ describe('editor-main tree rename listeners', () => {
     }));
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
       setContent: vi.fn(),
     }));
@@ -3133,7 +3133,7 @@ describe('editor-main when another writer changes the open file', () => {
           inst.text = changes.apply(Text.of(inst.text.split('\n'))).toString();
           options.onChange();
         },
-        getContent: () => inst.text,
+        cancelPendingInsert: vi.fn(), getContent: () => inst.text,
         toJSON: () => ({ doc: inst.text }),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent,
@@ -4023,7 +4023,7 @@ describe('editor-main file-tree lock via editor:seal', () => {
     const setHeld = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       setContent: vi.fn(),
       setHeld,
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
@@ -5034,7 +5034,7 @@ describe('editor-main publish-preflight evidence lifecycle', () => {
   async function openPage(view: any | (() => any)): Promise<any> {
     MockCmEditor.mockImplementation((options: any) => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('body'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('body'),
       docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn(),
       getView: vi.fn().mockImplementation(() => typeof view === 'function' ? view() : view),

@@ -80,7 +80,7 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
   }));
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
     setHeld: vi.fn(),
@@ -169,7 +169,7 @@ function resetMocks(): void {
   }));
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
     setHeld: vi.fn(),
@@ -220,7 +220,7 @@ async function boot(view: object = {}): Promise<{ onChange: (gestureEnd?: boolea
 
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(initialBody),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(initialBody),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, ...view }),
     setHeld: vi.fn(),
     setContent: vi.fn(),
@@ -272,6 +272,27 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
 
     expect(mockCommands.saveEditorContent).toHaveBeenCalled();
     expect(ok).toBe(true);
+  });
+
+  test('words typed in a pending insert are saved by the flush', async () => {
+    const { onChange } = await boot();
+    const cm = MockCmEditor.mock.results.at(-1)!.value;
+    cm.cancelPendingInsert.mockImplementation(() => { cm.getContent.mockReturnValue('/ide'); onChange(); });
+
+    expect(await invokeFlush()).toBe(true);
+
+    expect(JSON.stringify(mockCommands.saveEditorContent.mock.calls)).toContain('/ide');
+  });
+
+  test('a window blur saves and leaves a pending insert pending', async () => {
+    const { onChange } = await boot();
+    const cm = MockCmEditor.mock.results.at(-1)!.value;
+    onChange();
+
+    window.dispatchEvent(new Event('blur'));
+
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalled());
+    expect(cm.cancelPendingInsert).not.toHaveBeenCalled();
   });
 
   test('dirty buffer whose save fails → ok:false', async () => {
