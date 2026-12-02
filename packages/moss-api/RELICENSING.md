@@ -7,6 +7,5 @@ This repository and its history are released under the [MIT License](LICENSE).
 Future external contributions will be accepted under the MIT license. By submitting code suggestions or patches via the upstream monorepo, contributors agree to the [Developer Certificate of Origin](https://developercertificate.org/) — i.e., they certify they have the right to contribute the code under MIT.
 
 Historical authors in the public history (counted at initial release):
-- liuguomailbox@gmail.com (~560 commits)
-- guoliu@users.noreply.github.com (~15 commits)
+- Guo Liu (~575 commits)
 - dependabot[bot] (mechanical dependency updates only)
