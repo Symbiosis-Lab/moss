@@ -27,7 +27,7 @@ Anything that changes a published page's CSS is also checked by the render gates
 
 ## Baseline acceptance metadata
 
-A deliberate size-budget increase requires the `Ratchet-Accept:` trailer printed by `node scripts/ratchet.mjs accept`. Audit a branch with `node scripts/ratchet.mjs verify-accepts --range <base>..HEAD`. The audit requires trailers once the tracked commit-message hook and verifier existed; removing them later does not undo that requirement.
+A deliberate size-budget increase requires the `Ratchet-Accept:` trailer printed by `node scripts/ratchet.mjs accept`. For structural rows (`prod_lines_per_file`, `direct_deps_per_crate`, `children_per_dir`, `seam_surface`), the reason must include `[offset: ...]` or `[consolidation: M-nnn]`. Audit a branch with `node scripts/ratchet.mjs verify-accepts --range <base>..HEAD`. The audit requires trailers once the tracked commit-message hook and verifier existed; removing them later does not undo that requirement.
 
 If an already-shared commit missed its acceptance metadata, review the original increase and record its reason in a new descendant commit, without rewriting history:
 
