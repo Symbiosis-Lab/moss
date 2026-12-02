@@ -585,7 +585,7 @@ async function checkDividerWidthsMatchArticle(browser, engine) {
     // the rule being missing even though moss's own --moss-site-max-width default (1200px) is
     // ALSO wider than a plain page's content width, which a mere "wider than X" bound would miss.
     const expectedWideWidth = Math.min(
-      pxOf('calc(var(--moss-content-width) + var(--moss-space-lg) + var(--moss-demo-width))'),
+      pxOf('calc(var(--docs-measure) + 2 * var(--moss-container-padding) + var(--moss-space-lg) + var(--moss-demo-width))'),
       window.innerWidth - 2 * pxOf('var(--moss-container-padding)'),
     );
     return {
