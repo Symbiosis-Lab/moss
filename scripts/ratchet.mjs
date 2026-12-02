@@ -201,6 +201,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -268,7 +269,8 @@ function isExcludedTs(fileAbs) {
   const base = path.basename(fileAbs);
   if (base.endsWith('.test.ts') || base.endsWith('.d.ts') || base.endsWith('.generated.ts')) return true;
   if (base === 'bindings.ts') return true;
-  if (fileAbs.split(path.sep).includes('__tests__')) return true;
+  const parts = fileAbs.split(path.sep);
+  if (parts.includes('__tests__') || parts.includes('__generated__')) return true;
   return false;
 }
 
@@ -623,6 +625,273 @@ function packagesSrcRoots(root) {
   return roots;
 }
 
+// The desktop app: its Rust crate and its UI. Rows that only concern the app
+// read these, and read zero in a tree without them.
+const DESKTOP_SRC = path.join('crates', 'moss-desktop', 'src');
+const APP_DIR = path.join('apps', 'desktop');
+
+/** `.ts` files under `dir` that rows count (tests, declarations and generated code left out). */
+function prodTsUnder(dir) {
+  return walkFiles(dir).filter((f) => f.endsWith('.ts') && !isExcludedTs(f));
+}
+
+/** Rust under `dirs`, with `_tests.rs` siblings and `tests/` dirs left out. */
+function prodRustUnder(dirs) {
+  return dirs.flatMap((d) => walkFiles(d)).filter(
+    (f) => f.endsWith('.rs') && !isRustTestSibling(f) && !f.split(path.sep).includes('tests'),
+  );
+}
+
+/** `text` with every `#[cfg(test)]` item blanked, line count kept. */
+function stripRustCfgTest(text) {
+  const lines = text.split('\n');
+  for (const [from, to] of rustCfgTestRanges(lines)) for (let k = from; k <= to; k++) lines[k] = '';
+  return lines.join('\n');
+}
+
+/** The app's stylesheets and scripts, plus the design-system showcase pages its CSS is judged against. */
+function appStyleFiles(root) {
+  const files = walkFiles(path.join(root, APP_DIR, 'app')).filter((f) => /\.(css|ts)$/.test(f) && !/\.(test|spec)\.ts$/.test(f));
+  const ds = path.join(root, APP_DIR, 'design-system');
+  if (isDir(ds)) {
+    for (const e of fs.readdirSync(ds, { withFileTypes: true })) {
+      if (e.isFile() && e.name.endsWith('.html')) files.push(path.join(ds, e.name));
+    }
+  }
+  return files;
+}
+
+// A surface floats by reading `var(--moss-elevation-N)`; a shadow literal is a
+// second light source. Not depth, so not counted: `none`, a layer with no blur
+// (a hairline or a ring, which is a border's job) and the shared focus ring. A
+// bare `var(--anything-else)` is counted: it can hide a literal.
+const SHADOW_MODEL_VARS = ['var(--moss-elevation-', 'var(--moss-chrome-elevation-', 'var(--moss-shadow-color)', 'var(--moss-focus-ring)'];
+function splitTopLevel(text, sep) {
+  const out = [];
+  let depth = 0, cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (depth === 0 && (sep === ',' ? ch === ',' : /\s/.test(ch))) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+function layerPaintsDepth(layer) {
+  const lengths = splitTopLevel(layer, ' ').filter((t) => /^(-?\.?\d|calc\()/.test(t));
+  if (lengths.length === 0) return true; // an opaque `var(--x)` cannot be seen into
+  const blur = lengths[2];
+  return blur !== undefined && !/^-?0(px)?$/.test(blur);
+}
+function rawBoxShadowCount(text) {
+  const stripped = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  let n = 0;
+  // `box-shadow:` in CSS or a CSS-in-JS string, `boxShadow:` in a JS style object.
+  for (const m of stripped.matchAll(/box-?[sS]hadow\s*:\s*["'`]?([^;}"'`]+)/g)) {
+    const value = m[1].trim();
+    if (/^(none|unset|initial|inherit|revert)$/.test(value)) continue;
+    // Judged per layer: a literal umbra behind a model var is still a literal.
+    const raw = (layer) => !SHADOW_MODEL_VARS.some((v) => layer.includes(v)) && layerPaintsDepth(layer);
+    if (splitTopLevel(value, ',').some(raw)) n++;
+  }
+  return n;
+}
+
+// A radius that reads a token is judged by that token; an all-zero value
+// paints no corner.
+function rawBorderRadiusCount(text) {
+  const stripped = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  let n = 0;
+  // `(?<![\w-])`: a custom property named `--x-border-radius` defines a token, it does not use one.
+  for (const m of stripped.matchAll(/(?<![\w-])border-?radius\s*:\s*["'`]?([^;,}"'`]+)/gi)) {
+    const value = m[1].trim();
+    if (/^(none|unset|initial|inherit|revert)$/i.test(value)) continue;
+    if (value.includes('var(')) continue;
+    if (value.split(/\s+/).every((p) => /^0(px|%|em|rem)?$/.test(p))) continue;
+    n++;
+  }
+  return n;
+}
+
+/** Top-level selectors of a stylesheet (comma lists split, at-rules skipped). */
+export function topLevelSelectors(cssText) {
+  const text = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = new Set();
+  let depth = 0;
+  let buf = '';
+  for (const ch of text) {
+    if (ch === '{') {
+      if (depth === 0) {
+        const sel = buf.replace(/\s+/g, ' ').trim();
+        if (sel && !sel.startsWith('@')) {
+          for (const part of sel.split(',')) if (part.trim()) selectors.add(part.trim());
+        }
+      }
+      depth++;
+      buf = '';
+    } else if (ch === '}') {
+      depth = Math.max(0, depth - 1);
+      buf = '';
+    } else if (ch === ';' && depth === 0) {
+      buf = ''; // a statement at-rule (@import, @charset)
+    } else if (depth === 0) {
+      buf += ch;
+    }
+  }
+  return selectors;
+}
+
+// The app's stylesheet aliases, as its Vite config resolves them.
+const CSS_ALIASES = {
+  '@moss-build-assets': path.join('crates', 'moss-build', 'src', 'assets'),
+  '@moss-syntax-src': path.join('packages', 'moss-syntax', 'src'),
+};
+
+/** The file an `@import` in `fromFile` names, or undefined when a package specifier does not resolve. */
+function resolveCssImport(root, fromFile, spec) {
+  const alias = Object.keys(CSS_ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
+  if (alias) return path.join(root, CSS_ALIASES[alias], spec.slice(alias.length + 1));
+  if (spec.startsWith('@')) {
+    try {
+      return createRequire(path.join(root, APP_DIR, 'package.json')).resolve(spec);
+    } catch {
+      return undefined;
+    }
+  }
+  return path.resolve(path.dirname(fromFile), spec);
+}
+
+/** A stylesheet's selectors, through its `@import`s; `styles/shared/` is the legitimate shared home and is not followed. */
+function bundleSelectorSet(root, bundleAbs, problems) {
+  const visited = new Set();
+  const selectors = new Set();
+  const queue = [bundleAbs];
+  while (queue.length) {
+    const fileAbs = queue.pop();
+    if (visited.has(fileAbs)) continue;
+    visited.add(fileAbs);
+    if (rel(root, fileAbs).includes('styles/shared/')) continue;
+    if (!isFile(fileAbs)) {
+      problems.push(`@import target missing: ${rel(root, fileAbs)}`);
+      continue;
+    }
+    const text = read(fileAbs);
+    for (const m of text.matchAll(/@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/g)) {
+      const resolved = resolveCssImport(root, fileAbs, m[1]);
+      if (resolved === undefined) {
+        problems.push(`@import target did not resolve: ${m[1]} (from ${rel(root, fileAbs)}); a fresh worktree needs \`pnpm install\``);
+        continue;
+      }
+      queue.push(resolved);
+    }
+    for (const s of topLevelSelectors(text)) selectors.add(s);
+  }
+  return selectors;
+}
+
+/**
+ * Lines that set a Playwright `retries` or a wdio `retry` to anything but a
+ * literal 0, or keep a trace or video only on a retry, which never comes.
+ */
+export function retrySettingCount(text) {
+  const setting = /\b(?:retr(?:y|ies)|specFileRetries)\s*:\s*(?!0\b)\S|['"]on-(?:first|all)-retr(?:y|ies)['"]/;
+  return text.split('\n').filter((l) => !/^\s*(?:\/\/|\*)/.test(l) && setting.test(l)).length;
+}
+
+/**
+ * Comment lines carrying an ISO date: a line that starts `//` or `/*`, or sits
+ * inside an open block comment. A date in code, a string or a trailing comment
+ * does not count; the row is after history narrated in its own comment line.
+ */
+export function datedCommentLineCount(text) {
+  let inBlock = false;
+  let n = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    let isComment = false;
+    if (inBlock) {
+      isComment = true;
+      if (line.includes('*/')) inBlock = false;
+    } else if (line.startsWith('/*')) {
+      isComment = true;
+      if (line.indexOf('*/', 2) === -1) inBlock = true;
+    } else if (line.startsWith('//')) {
+      isComment = true;
+    }
+    if (isComment && /\b20\d\d-\d\d-\d\d\b/.test(line)) n++;
+  }
+  return n;
+}
+
+/**
+ * Items the build's port seam declares: `fn`s of a trait and `pub` members of
+ * a struct, counted at depth 1 by brace tracking. An `impl` is one runner's
+ * answer to a port, not seam width. A closure port (`pub type X = dyn Fn…`) is
+ * listed with count 0, since a type alias has no members to count.
+ */
+function seamItemsIn(root, files) {
+  // These ask what kind of runner is on the other side rather than saying anything outbound.
+  const PREDICATES = new Set(['shell_listening', 'wants_tier1', 'is_terminal', 'needs_a_seal']);
+  const items = [];
+  for (const f of files) {
+    let text;
+    try { text = read(f); } catch { continue; }
+    const lines = stripRustCfgTest(text).split('\n');
+    let block = null; // 'trait' | 'struct'
+    let name = null;
+    let count = 0;
+    let depth = 0;
+    const close = () => {
+      if (block && count > 0) items.push({ file: rel(root, f), kind: block, name, count });
+      block = null; name = null; count = 0;
+    };
+    for (const line of lines) {
+      if (block) {
+        if (block === 'trait') {
+          const m = /^\s*(?:async\s+)?fn\s+(\w+)/.exec(line);
+          if (m && depth === 1 && !PREDICATES.has(m[1])) count++;
+        } else if (depth === 1 && /^\s*pub\s+\w+\s*:/.test(line)) {
+          count++;
+        }
+        depth += (line.match(/{/g) || []).length - (line.match(/}/g) || []).length;
+        if (depth <= 0) close();
+        continue;
+      }
+      const cl = /^\s*pub\s+type\s+(\w+)\s*=/.exec(line);
+      if (cl && /\bdyn\s+Fn/.test(line)) {
+        items.push({ file: rel(root, f), kind: 'closure', name: cl[1], count: 0 });
+        continue;
+      }
+      const t = /^\s*(?:pub(?:\([^)]*\))?\s+)?trait\s+(\w+)/.exec(line);
+      const st = /;\s*$/.test(line) ? null : /^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)/.exec(line);
+      if (t || st) {
+        block = t ? 'trait' : 'struct';
+        name = (t || st)[1];
+        depth = (line.match(/{/g) || []).length - (line.match(/}/g) || []).length;
+        if (depth <= 0) close();
+      }
+    }
+  }
+  return items;
+}
+
+/** The port files: `ports.rs` and `ports/**` beside each crate's `src/` or its `src/build/`. */
+function seamFiles(root) {
+  const files = [];
+  for (const r of rustProdRoots(root)) {
+    for (const base of [path.join(r, 'build'), r]) {
+      const f = path.join(base, 'ports.rs');
+      if (isFile(f)) files.push(f);
+      const d = path.join(base, 'ports');
+      if (isDir(d)) files.push(...walkFiles(d).filter((g) => g.endsWith('.rs') && !isRustTestSibling(g)));
+    }
+  }
+  return files;
+}
+
 // ---------------------------------------------------------------------------
 // row collectors
 // ---------------------------------------------------------------------------
@@ -682,8 +951,7 @@ const collectors = {
     return { kind: 'map', map, newBudget: 15, unit: 'direct children' };
   },
 
-  // (e) mirror-comment markers across crates/ (packages/ never carried this
-  // row on the desktop side either — see file header).
+  // (e) mirror-comment markers across crates/ and the desktop app's TS.
   mirror_markers(root) {
     const files = [];
     const cratesDir = path.join(root, 'crates');
@@ -697,6 +965,7 @@ const collectors = {
         }
       }
     }
+    files.push(...prodTsUnder(path.join(root, APP_DIR)));
     return { kind: 'scalar', ...countAcross(root, files, [/keep in sync|must match|mirror of/gi]) };
   },
 
@@ -755,6 +1024,361 @@ const collectors = {
     }
     return { kind: 'map', map, threshold: 0, unit: 'direct dependencies' };
   },
+
+  // --- the build's seams -----------------------------------------------------
+
+  // (d) raw `.emit(` / `.emit_to(` in production Rust; moss-core has no event surface.
+  raw_emit(root) {
+    const files = rustProdRoots(root)
+      .filter((d) => !d.includes(`crates${path.sep}moss-core`))
+      .flatMap((d) => walkFiles(d))
+      .filter((f) => f.endsWith('.rs'));
+    return { kind: 'scalar', ...countAcross(root, files, [/\.emit_to\(|\.emit\(/g]) };
+  },
+
+  // (m) every `invoke("…")` a plugin makes has an arm in moss-build's host
+  // function table. Keyed by command name: a new unbridged one is red.
+  host_fn_parity(root) {
+    const invokeRe = /invoke(?:<[^>]*>)?\(\s*['"]([a-z_0-9]+)['"]/g;
+    const sdkCmds = new Set();
+    for (const f of prodTsUnder(path.join(root, 'plugins'))) {
+      if (/mock/i.test(path.basename(f))) continue;
+      for (const m of read(f).matchAll(invokeRe)) sdkCmds.add(m[1]);
+    }
+    const hostFns = path.join(root, 'crates', 'moss-build', 'src', 'engine', 'host_fns.rs');
+    const map = {};
+    if (isFile(hostFns)) {
+      const arms = new Set([...read(hostFns).matchAll(/^\s*['"]([a-z_0-9]+)['"]\s*=>/gm)].map((m) => m[1]));
+      for (const c of [...sdkCmds].sort()) if (!arms.has(c)) map[c] = 1;
+    }
+    return { kind: 'map', map, setNames: true, unit: 'unbridged command', remedy: 'bridge it in host_fns.rs' };
+  },
+
+  // (s) a `#[tauri::command]` missing from `command_list!` in registry.rs.
+  // That list is what the bindings and every caller-resolving tool enumerate,
+  // so a command outside it is reachable at runtime and invisible to tooling.
+  // Not counted: the `generate_handler!` fallback in lib.rs (commands whose
+  // types are not `specta::Type`) and `#[cfg(test)]` declarations.
+  command_surface_parity(root) {
+    const src = path.join(root, DESKTOP_SRC);
+    const listed = new Set();
+    const reg = path.join(src, 'registry.rs');
+    if (isFile(reg)) {
+      for (const line of read(reg).split('\n')) {
+        const l = line.trim();
+        if (!l || l.startsWith('//')) continue;
+        // an entry on its own line, or the debug-build splice `command_list!(mod::name,)`
+        const m = /^((?:crate::)?[a-z_0-9]+(?:::[a-z_0-9]+)+)\s*,$/.exec(l)
+          || /command_list!\(\s*([a-z_0-9]+(?:::[a-z_0-9]+)+)\s*,?\s*\)/.exec(l);
+        if (m) listed.add(m[1].split('::').pop());
+      }
+    }
+    const lib = path.join(src, 'lib.rs');
+    if (isFile(lib)) {
+      const g = /generate_handler!\[([^\]]*)\]/.exec(read(lib));
+      if (g) for (const m of g[1].matchAll(/([a-z_0-9]+)\s*(?:,|$)/g)) listed.add(m[1]);
+    }
+    const declRe =
+      /#\[tauri::command[^\]]*\](?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([a-z_0-9]+)/g;
+    const map = {};
+    for (const f of walkFiles(src).filter((f) => f.endsWith('.rs'))) {
+      const text = read(f);
+      for (const m of text.matchAll(declRe)) {
+        if (listed.has(m[1])) continue;
+        if (/#\[cfg\(test\)\]/.test(text.slice(Math.max(0, m.index - 400), m.index))) continue;
+        map[m[1]] = 1;
+      }
+    }
+    return {
+      kind: 'map', map, setNames: true, unit: 'unregistered command',
+      remedy: `add it to command_list! in ${DESKTOP_SRC}/registry.rs (never reorder the list)`,
+    };
+  },
+
+  // (z) `pub use moss_build::…::*` (or moss_core) in the desktop crate. A glob
+  // re-export hides which crate a symbol really lives in.
+  engine_glob_reexports(root) {
+    const files = walkFiles(path.join(root, DESKTOP_SRC)).filter((f) => f.endsWith('.rs'));
+    return {
+      kind: 'scalar',
+      ...countAcross(root, files, [/pub(?:\([a-z:]+\))?\s+use\s+moss_(?:build|core)(?:::[A-Za-z0-9_]+)*::\*/g]),
+    };
+  },
+
+  // (o) how much the build says across its port seam: trait methods plus
+  // value-struct members. Counting width rather than traits means folding a
+  // new signal onto an existing trait moves the number as much as a new trait.
+  seam_surface(root) {
+    let total = 0;
+    const detail = {};
+    for (const it of seamItemsIn(root, seamFiles(root))) {
+      total += it.count;
+      if (it.count) detail[it.file] = (detail[it.file] || 0) + it.count;
+    }
+    return { kind: 'scalar', total, detail };
+  },
+
+  // (v) AppHost width: the app-side half of the engine seam, which row (o)
+  // cannot see. Same scanner, so width cannot hide by moving between the two.
+  app_host_surface(root) {
+    const f = path.join(root, 'crates', 'moss-build', 'src', 'engine', 'app_host.rs');
+    let total = 0;
+    const detail = {};
+    for (const it of isFile(f) ? seamItemsIn(root, [f]) : []) {
+      if (it.kind !== 'trait') continue;
+      total += it.count;
+      detail[it.name] = it.count;
+    }
+    return { kind: 'scalar', total, detail };
+  },
+
+  // --- the engine's single owners -------------------------------------------
+
+  // (p) tag-aware string or regex passes over already-emitted HTML. A
+  // structural change lands as a block transform before rendering; only
+  // additive attribute injection is a sanctioned pass. Counted: `Regex::new`,
+  // `.replace*` and locate-then-splice calls whose needle names a tag or an
+  // `href="`/`class="`/`src="` prefix. `.contains("<…")` is a read, not counted.
+  html_string_mutation(root) {
+    const STR_BODY = String.raw`(?:\\.|[^"\\])*`;
+    const OPEN = String.raw`\(\s*&?(?:r#*)?"`;
+    const NEEDLE = ['<', String.raw`href=\\?"`, String.raw`class=\\?"`, String.raw`src=\\?"`].join('|');
+    const TAG_ARG = OPEN + STR_BODY + `(?:${NEEDLE})`;
+    return {
+      kind: 'scalar',
+      ...countAcross(root, prodRustUnder(rustProdRoots(root)), [
+        new RegExp(String.raw`Regex::new` + TAG_ARG, 'g'),
+        new RegExp(String.raw`\.replace(?:n|_all)?` + TAG_ARG, 'g'),
+        new RegExp(String.raw`\.(?:find|rfind|split_once|rsplit_once|splitn|split|match_indices)` + TAG_ARG, 'g'),
+      ], stripRustCfgTest),
+    };
+  },
+
+  // (q) `pulldown_cmark::Parser::new` outside moss-core, whose ast/ is the one
+  // parse entry point. Keyed by site, so swapping a known site for a new one
+  // at the same total still goes red.
+  raw_pulldown_parser(root) {
+    const files = prodRustUnder(rustProdRoots(root).filter((d) => !d.includes(`crates${path.sep}moss-core`)));
+    const map = {};
+    for (const f of files) {
+      stripRustCfgTest(read(f)).split('\n').forEach((line, i) => {
+        if (/\bParser::new(?:_ext)?\(/.test(line)) map[`${rel(root, f)}:${i + 1}`] = 1;
+      });
+    }
+    return { kind: 'map', map, setNames: true, unit: 'raw parser call site' };
+  },
+
+  // (u) a `---` delimiter scan outside `moss_core::frontmatter`, the one
+  // answer to where a file's frontmatter ends, in both dialects. Each
+  // surviving site is a `---` that is not a frontmatter delimiter.
+  hand_rolled_frontmatter_split(root) {
+    const owner = 'crates/moss-core/src/frontmatter.rs';
+    const VERBS = [
+      'starts_with', 'ends_with', 'strip_prefix', 'strip_suffix',
+      'split_once', 'rsplit_once', 'splitn', 'rsplitn', 'split', 'rsplit',
+      'find', 'rfind', 'contains',
+      'trim_start_matches', 'trim_end_matches', 'trim_matches', 'eq',
+    ].join('|');
+    const re = new RegExp(
+      `(?:${VERBS})\\(\\s*(?:[0-9]+\\s*,\\s*)?"[^"\n]*---`
+      + `|[=!]=\\s*"[^"\n]*---"`
+      + `|"[^"\n]*---"\\s*[=!]=`
+      + `|matches!\\([^)]*"[^"\n]*---"`,
+    );
+    const map = {};
+    for (const f of prodRustUnder(rustProdRoots(root))) {
+      const lines = stripRustCfgTest(read(f)).split('\n');
+      // Only the splitter functions themselves are exempt, not the whole owner file.
+      const isOwner = rel(root, f) === owner;
+      let exempt = false;
+      for (let i = 0; i < lines.length; i++) {
+        if (isOwner) {
+          if (/^(?:pub )?fn (?:frontmatter|yaml|simplified)_span\(/.test(lines[i])) exempt = true;
+          else if (/^(?:pub )?(?:fn|struct|enum|impl|const) /.test(lines[i])) exempt = false;
+          if (exempt) continue;
+        }
+        if (lines[i].trimStart().startsWith('//')) continue;
+        if (re.test(lines[i])) map[`${rel(root, f)}:${i + 1}`] = 1;
+      }
+    }
+    return { kind: 'map', map, setNames: true, unit: 'hand-rolled frontmatter split' };
+  },
+
+  // (n) branching on a channel's source: nothing outside the install
+  // machinery may, so the baseline is the enum, its registry rows and the
+  // install routing.
+  channel_source_forks(root) {
+    const files = [
+      ...rustProdRoots(root).flatMap((d) => walkFiles(d)).filter((f) => f.endsWith('.rs')),
+      ...prodTsUnder(path.join(root, APP_DIR)),
+    ];
+    return { kind: 'scalar', ...countAcross(root, files, [/ChannelSource::/g, /source\s*===\s*['"]builtin['"]/g]) };
+  },
+
+  // (ag) tauri webview constructors outside window_controller's two builders.
+  raw_webview_constructor(root) {
+    const files = rustProdRoots(root).flatMap((d) => walkFiles(d)).filter((f) => f.endsWith('.rs'));
+    return { kind: 'scalar', ...countAcross(root, files, [/\bWebview(?:Window)?Builder::new\(/g]) };
+  },
+
+  // --- the desktop app's UI --------------------------------------------------
+
+  // (ah) native `confirm()` in the app.
+  window_confirm(root) {
+    return {
+      kind: 'scalar',
+      ...countAcross(root, prodTsUnder(path.join(root, APP_DIR, 'app')), [/window\.confirm\(/g, /(?<=^|[\s(!])confirm\(/gm]),
+    };
+  },
+
+  // (y) a `<select>` or `<input>` built by hand outside app/shared/ui, which
+  // owns the pill select, pill input and toggle.
+  raw_form_control(root) {
+    const files = prodTsUnder(path.join(root, APP_DIR, 'app'))
+      .filter((f) => !f.split(path.sep).includes('shared') || !f.includes(`${path.sep}ui${path.sep}`));
+    return {
+      kind: 'scalar',
+      ...countAcross(root, files, [/createElement\(\s*["']select["']\s*\)/g, /createElement\(\s*["']input["']\s*\)/g]),
+    };
+  },
+
+  // (ai) raw `invoke(` in the app and site bundles outside the platform seam.
+  raw_invoke(root) {
+    const files = [path.join(root, APP_DIR, 'app'), path.join(root, APP_DIR, 'site')]
+      .flatMap(prodTsUnder)
+      .filter((f) => !f.split(path.sep).includes('platform'));
+    return { kind: 'scalar', ...countAcross(root, files, [/\binvoke\(/g]) };
+  },
+
+  // (aj) top-level selectors defined in two or more of the three bundle stylesheets.
+  duplicated_selectors(root) {
+    const bundles = ['app/style.css', 'app/launcher/launcher.css', 'app/editor/editor.css'];
+    if (!isDir(path.join(root, APP_DIR, 'app'))) return { kind: 'scalar', total: 0, detail: {} };
+    const problems = [];
+    const seenIn = new Map();
+    for (const b of bundles) {
+      const abs = path.join(root, APP_DIR, ...b.split('/'));
+      if (!isFile(abs)) {
+        problems.push(`bundle stylesheet not found: ${rel(root, abs)}`);
+        continue;
+      }
+      for (const sel of bundleSelectorSet(root, abs, problems)) seenIn.set(sel, [...(seenIn.get(sel) ?? []), b]);
+    }
+    if (problems.length) return { kind: 'scalar', total: -1, detail: {}, problems };
+    const detail = {};
+    for (const [sel, where] of seenIn) if (where.length >= 2) detail[sel] = where.join(' + ');
+    return { kind: 'scalar', total: Object.keys(detail).length, detail };
+  },
+
+  // (r) z-index literals in the app that do not read the --z-* scale. Prose
+  // about layering in comments is not counted, nor `calc(var(--z-…) + 1)` or a
+  // `${…}` interpolation. A literal ordering siblings inside one stacking
+  // context is legitimate, so this shrinks by judgement, not to zero.
+  raw_z_index(root) {
+    const app = path.join(root, APP_DIR, 'app');
+    const files = [...walkFiles(app).filter((f) => f.endsWith('.css')), ...prodTsUnder(app)];
+    return {
+      kind: 'scalar',
+      ...countAcross(root, files, [/z-index:(?!\s*(?:var\(|calc\(\s*var\(|\$\{))/g], (t) => t.replace(/\/\*[\s\S]*?\*\//g, '')),
+    };
+  },
+
+  // (w) box-shadow literals in the app, outside the elevation model.
+  raw_box_shadow_app(root) {
+    return { kind: 'scalar', ...countAcross(root, appStyleFiles(root), rawBoxShadowCount) };
+  },
+
+  // (x) box-shadow literals in what ships to readers: the site stylesheets and the site bundle.
+  raw_box_shadow_site(root) {
+    const files = [
+      ...walkFiles(path.join(root, 'crates', 'moss-build', 'src', 'assets', 'css')).filter((f) => f.endsWith('.css')),
+      ...walkFiles(path.join(root, APP_DIR, 'site')).filter((f) => /\.(css|ts)$/.test(f) && !/\.(test|spec)\.ts$/.test(f)),
+    ];
+    return { kind: 'scalar', ...countAcross(root, files, rawBoxShadowCount) };
+  },
+
+  // (aa) literal border-radius in the app. Wider than button shapes on
+  // purpose (that needs a selector-aware parser), so it never reaches zero.
+  raw_border_radius_app(root) {
+    return { kind: 'scalar', ...countAcross(root, appStyleFiles(root), rawBorderRadiusCount) };
+  },
+
+  // (ac) an app file with a menu, listbox or anchored-popup class that imports
+  // neither `dismiss-outside` nor `ctx-menu`, so an outside click (a drag
+  // region, another webview, the preview frame) may not close it. The class
+  // list is the "Anchored popups" layer of design-system/layer-table.json,
+  // less `tooltip`, `autocomplete` and `.pop`. A file that closes another way
+  // says so with a `popup-dismiss: <reason>` comment.
+  popup_without_outside_dismiss(root) {
+    const files = prodTsUnder(path.join(root, APP_DIR, 'app')).filter((f) => !/^test-setup[^/]*\.ts$/.test(path.basename(f)));
+    const map = {};
+    const unit = 'popup file';
+    const remedy = 'use openCtxMenu or armOutsideDismiss (shared/ui), or say why not with a `popup-dismiss: <reason>` comment';
+    if (files.length === 0) return { kind: 'map', map, setNames: true, unit, remedy };
+    const table = JSON.parse(read(path.join(root, APP_DIR, 'design-system', 'layer-table.json')));
+    const layer = table.layers.find((l) => l.name === 'Anchored popups');
+    const skip = new Set(['tooltip', 'autocomplete', '\\.pop\\b']);
+    const tokens = layer.match.split('|').filter((t) => !skip.has(t));
+    const cls = new RegExp(`(?<![A-Za-z0-9_])(?:${tokens.join('|')})(?![A-Za-z0-9_-])`);
+    const role = /role=["'](?:menu|listbox)["']|aria-haspopup|["']role["']\s*,\s*["'](?:menu|listbox)["']/;
+    const imports = /from\s+['"][^'"]*(?:dismiss-outside|ctx-menu)['"]/;
+    for (const f of files) {
+      const text = read(f);
+      if (imports.test(text) || /popup-dismiss:/.test(text)) continue;
+      const code = text
+        .replace(/^\s*(?:\/\/|\/?\*).*$/gm, '')
+        .replace(/^\s*(?:import|export)\b[^;]*?from\s+['"][^'"]*['"];?/gm, '')
+        .replace(/\s\/\/ .*$/gm, '');
+      if (cls.test(code) || role.test(code)) map[rel(root, f)] = 1;
+    }
+    return { kind: 'map', map, setNames: true, unit, remedy };
+  },
+
+  // (ab) comment lines carrying a date in the desktop crate and app: history
+  // belongs in the commit message.
+  dated_comment_lines(root) {
+    const files = [...prodRustUnder([path.join(root, DESKTOP_SRC)]), ...prodTsUnder(path.join(root, APP_DIR))];
+    return { kind: 'scalar', ...countAcross(root, files, datedCommentLineCount) };
+  },
+
+  // --- tests ------------------------------------------------------------------
+
+  // (ae) test settings that re-run a failing test. A retry turns a race into a
+  // green run nobody reads; the test is fixed, or benched with test.fixme.
+  test_retries(root) {
+    const map = {};
+    const add = (f, n) => { if (n) map[rel(root, f)] = n; };
+    const config = /^(?:playwright|vitest|vite|wdio)[\w.-]*\.(?:config|conf|workspace)\.[cm]?[jt]s$/;
+    const flag = /(?:playwright|vitest|wdio)\b.*--retr(?:y|ies)[= ](?!0\b)\d/g;
+    for (const f of walkFiles(root)) {
+      const r = rel(root, f);
+      if (/\.[cm]?[jt]s$/.test(f) && (config.test(path.basename(f)) || /(?:^|\/)(?:playwright|tests)\//.test(r))) {
+        add(f, retrySettingCount(read(f)));
+      } else if (path.basename(f) === 'package.json' || (/(?:^|\/)scripts\//.test(r) && !r.includes('__tests__'))) {
+        add(f, countMatches(read(f), flag));
+      }
+    }
+    for (const f of walkFiles(path.join(root, '.github', 'workflows'))) add(f, countMatches(read(f), flag));
+    return {
+      kind: 'map', map, setNames: true, unit: 'retry setting',
+      remedy: 'fix the race, or bench the test with test.fixme and row (af)',
+    };
+  },
+
+  // (af) benched tests. Each is accepted with its holder and an end date as
+  // the reason, so the baseline is the bench list.
+  benched_tests(root) {
+    const map = {};
+    for (const f of walkFiles(root)) {
+      if (!/\.[cm]?[jt]s$/.test(f) || !/(?:^|\/)tests\//.test(rel(root, f))) continue;
+      const n = countMatches(read(f), /\b(?:test|it)(?:\.describe)?\.fixme\(/g);
+      if (n) map[rel(root, f)] = n;
+    }
+    return {
+      kind: 'map', map, setNames: true, unit: 'benched test',
+      remedy: 'fix it, or accept it with "<holder>, until YYYY-MM-DD: <cause>" as the reason, at most 14 days out',
+    };
+  },
 };
 
 /** Workspace manifests as cargo reads them: no build, no network, no lock
@@ -783,6 +1407,29 @@ const ROWS = {
   raw_env_reads: { letter: 'j', disposition: 'permanent' },
   artifact_bytes: { letter: 'k', disposition: 'permanent' },
   inline_separators: { letter: 'l', disposition: 'permanent' },
+  raw_emit: { letter: 'd', disposition: 'permanent-tripwire' },
+  host_fn_parity: { letter: 'm', disposition: 'permanent-tripwire' },
+  channel_source_forks: { letter: 'n', disposition: 'permanent-tripwire' },
+  seam_surface: { letter: 'o', disposition: 'permanent-tripwire' },
+  html_string_mutation: { letter: 'p', disposition: 'permanent-tripwire' },
+  raw_pulldown_parser: { letter: 'q', disposition: 'permanent-tripwire' },
+  raw_z_index: { letter: 'r', disposition: 'permanent' },
+  command_surface_parity: { letter: 's', disposition: 'permanent-tripwire' },
+  hand_rolled_frontmatter_split: { letter: 'u', disposition: 'permanent-tripwire' },
+  app_host_surface: { letter: 'v', disposition: 'permanent-tripwire' },
+  raw_box_shadow_app: { letter: 'w', disposition: 'permanent' },
+  raw_box_shadow_site: { letter: 'x', disposition: 'permanent' },
+  raw_form_control: { letter: 'y', disposition: 'permanent' },
+  engine_glob_reexports: { letter: 'z', disposition: 'permanent-tripwire' },
+  raw_border_radius_app: { letter: 'aa', disposition: 'permanent' },
+  dated_comment_lines: { letter: 'ab', disposition: 'permanent' },
+  popup_without_outside_dismiss: { letter: 'ac', disposition: 'permanent-tripwire' },
+  test_retries: { letter: 'ae', disposition: 'permanent-tripwire' },
+  benched_tests: { letter: 'af', disposition: 'permanent' },
+  raw_webview_constructor: { letter: 'ag', disposition: 'permanent-tripwire' },
+  window_confirm: { letter: 'ah', disposition: 'permanent' },
+  raw_invoke: { letter: 'ai', disposition: 'permanent' },
+  duplicated_selectors: { letter: 'aj', disposition: 'retires-at:css-import-rule' },
 };
 
 export function collectCurrent(root, baseline) {
@@ -1017,10 +1664,17 @@ function runSelfChecks(root, baseline, current, violations) {
     if (!ROWS[key]) violations.push(`self-check: baseline row '${key}' unknown to ratchet.mjs`);
   }
 
-  // 2. stale entries (path no longer on disk) — fail-on-stale.
+  // 2. stale entries — fail-on-stale. A set row's entry is stale once it is
+  // no longer in the current set; any other row's once its path is gone.
   for (const [key, row] of Object.entries(baseline.rows ?? {})) {
     if (!row.armed || !collectors[key] || typeof row.value !== 'object' || row.value === null) continue;
     for (const p of Object.keys(row.value)) {
+      if (current[key]?.setNames) {
+        if (current[key].map[p] === undefined) {
+          violations.push(`self-check(stale): ${key} baseline entry '${p}' is no longer a ${current[key].unit} — run tighten`);
+        }
+        continue;
+      }
       const abs = path.join(root, ...fileOf(p).split('/'));
       if (!fs.existsSync(abs)) {
         violations.push(`self-check(stale): ${key} baseline entry '${p}' no longer exists on disk — run tighten`);
@@ -1180,6 +1834,10 @@ function runSelfChecks(root, baseline, current, violations) {
 
 function checkRow(key, row, cur, violations) {
   if (cur.kind === 'scalar') {
+    if (cur.problems?.length) {
+      for (const p of cur.problems) violations.push(`(${row.letter}) ${key}: ${p}`);
+      return 'parse problem';
+    }
     if (typeof row.value !== 'number') {
       violations.push(`(${row.letter}) ${key}: baseline value is not a number`);
       return 'bad baseline';
@@ -1200,7 +1858,9 @@ function checkRow(key, row, cur, violations) {
     const b = base[p];
     let msg = null;
     if (b === undefined) {
-      if (cur.threshold === 0) {
+      if (cur.setNames) {
+        msg = `(${row.letter}) ${key}: NEW ${cur.unit} '${p}' — ${cur.remedy}, or run: ratchet.mjs accept ${key} "<reason>" --path ${p}`;
+      } else if (cur.threshold === 0) {
         msg = `(${row.letter}) ${key}: NEW '${p}' has ${n} ${cur.unit}, not in baseline — run: ratchet.mjs accept ${key} "<reason>" --path ${p}`;
       } else if (cur.threshold !== undefined) {
         msg = `(${row.letter}) ${key}: NEW '${p}' crossed ${cur.threshold} (${n} ${cur.unit}, not in baseline) — split it, or run: ratchet.mjs accept ${key} "<reason>" --path ${p}`;
@@ -1268,6 +1928,10 @@ function cmdTighten(root, only = []) {
     const cur = current[key];
     if (cur.kind === 'scalar') {
       if (wanted) continue; // a scalar row has no path to name
+      if (cur.problems?.length) {
+        refused.push(`${key}: ${cur.problems.join('; ')}`);
+        continue;
+      }
       if (cur.total < row.value) {
         lowered.push(`${key}: ${row.value} -> ${cur.total}`);
         row.value = cur.total;
@@ -1319,6 +1983,13 @@ function cmdTighten(root, only = []) {
       for (const [p, b] of Object.entries(base)) {
         if (wanted && !wanted.has(p)) continue;
         const n = cur.map[p];
+        if (cur.setNames) {
+          if (n === undefined) {
+            lowered.push(`${key}: dropped '${p}' (no longer a ${cur.unit})`);
+            delete base[p];
+          }
+          continue;
+        }
         const abs = path.join(root, ...p.split('/'));
         if (!fs.existsSync(abs)) {
           lowered.push(`${key}: dropped stale '${p}' (no longer on disk)`);
@@ -1362,7 +2033,7 @@ function raiseOf(cur, base, p) {
   const b = base[p];
   if (n === undefined) return null;
   if (b !== undefined) return n > b ? { from: b, to: n } : null;
-  const overNew = cur.threshold !== undefined || (cur.newBudget !== undefined && n > cur.newBudget);
+  const overNew = cur.setNames || cur.threshold !== undefined || (cur.newBudget !== undefined && n > cur.newBudget);
   return overNew ? { from: null, to: n } : null;
 }
 

@@ -78,6 +78,24 @@ function gitTree(files, rows) {
 
 const perPath = (value) => ({ [ROW]: { letter: 'a', disposition: 'permanent', armed: true, value } });
 
+/** The rows that read zero in a tree without the desktop app or the engine's seam files. */
+const APP_ROWS = Object.fromEntries(
+  [
+    ['raw_emit', 'd', 'permanent-tripwire', 0], ['host_fn_parity', 'm', 'permanent-tripwire', {}],
+    ['channel_source_forks', 'n', 'permanent-tripwire', 0], ['seam_surface', 'o', 'permanent-tripwire', 0],
+    ['html_string_mutation', 'p', 'permanent-tripwire', 0], ['raw_pulldown_parser', 'q', 'permanent-tripwire', {}],
+    ['raw_z_index', 'r', 'permanent', 0], ['command_surface_parity', 's', 'permanent-tripwire', {}],
+    ['hand_rolled_frontmatter_split', 'u', 'permanent-tripwire', {}], ['app_host_surface', 'v', 'permanent-tripwire', 0],
+    ['raw_box_shadow_app', 'w', 'permanent', 0], ['raw_box_shadow_site', 'x', 'permanent', 0],
+    ['raw_form_control', 'y', 'permanent', 0], ['engine_glob_reexports', 'z', 'permanent-tripwire', 0],
+    ['raw_border_radius_app', 'aa', 'permanent', 0], ['dated_comment_lines', 'ab', 'permanent', 0],
+    ['popup_without_outside_dismiss', 'ac', 'permanent-tripwire', {}], ['test_retries', 'ae', 'permanent-tripwire', {}],
+    ['benched_tests', 'af', 'permanent', {}], ['raw_webview_constructor', 'ag', 'permanent-tripwire', 0],
+    ['window_confirm', 'ah', 'permanent', 0], ['raw_invoke', 'ai', 'permanent', 0],
+    ['duplicated_selectors', 'aj', 'retires-at:css-import-rule', 0],
+  ].map(([key, letter, disposition, value]) => [key, { letter, disposition, armed: true, value }]),
+);
+
 /** A baseline with every row present — `check` self-check 1 requires it. */
 const fullBaseline = (value, deps = {}) => ({
   ...perPath(value),
@@ -90,6 +108,7 @@ const fullBaseline = (value, deps = {}) => ({
   raw_env_reads: { letter: 'j', disposition: 'permanent', armed: true, value: 0 },
   artifact_bytes: { letter: 'k', disposition: 'permanent', armed: true, value: {} },
   inline_separators: { letter: 'l', disposition: 'permanent', armed: true, value: 0 },
+  ...APP_ROWS,
 });
 
 /** a and b are over their baselines, c sits exactly at its own. */
@@ -1793,5 +1812,43 @@ describe('structural row offset marker', () => {
       const r = t.verifyAccepts('bump mirror_markers\n\nRatchet-Accept: mirror_markers (total) — justified without offset marker\n');
       assert.equal(r.status, 0, r.stdout + r.stderr);
     });
+  });
+});
+
+describe('set rows (keyed by name or site, not by file)', () => {
+  const PARSER = 'crates/c/src/p.rs';
+  const rows = (value) => ({ ...fullBaseline({}), raw_pulldown_parser: { ...APP_ROWS.raw_pulldown_parser, value } });
+
+  it('a new site is red, and accept takes it by its key', () => {
+    within(tree({ [PARSER]: 'fn f() { Parser::new(s); }\n' }, rows({})), (t) => {
+      const check = t.run('check');
+      assert.equal(check.status, 1);
+      assert.match(check.stdout, /NEW raw parser call site 'crates\/c\/src\/p\.rs:1'/);
+      const accept = t.run('accept', 'raw_pulldown_parser', 'the one sanctioned site for this test', '--path', `${PARSER}:1`);
+      assert.equal(accept.status, 0, accept.stderr);
+      assert.deepEqual(t.baseline().rows.raw_pulldown_parser.value, { [`${PARSER}:1`]: 1 });
+    });
+  });
+
+  it('a site that is gone is stale while its file remains, and tighten drops it', () => {
+    within(tree({ [PARSER]: 'fn f() {}\n' }, rows({ [`${PARSER}:1`]: 1 })), (t) => {
+      assert.match(t.run('check').stdout, /no longer a raw parser call site/);
+      assert.equal(t.run('tighten').status, 0);
+      assert.deepEqual(t.baseline().rows.raw_pulldown_parser.value, {});
+    });
+  });
+});
+
+describe('row counters', async () => {
+  const { retrySettingCount, datedCommentLineCount } = await import(SCRIPT);
+
+  it('retrySettingCount counts a retry above 0 and a trace kept only on a retry, not 0 or a comment', () => {
+    const src = ['  retries: process.env.CI ? 2 : 0,', '    retry: 1,', "    trace: 'on-first-retry',", '  retries: 0,', '  // retries: 2,'].join('\n');
+    assert.equal(retrySettingCount(src), 3);
+  });
+
+  it('datedCommentLineCount counts comment lines with a date, not code, strings or trailing comments', () => {
+    const src = ['// fixed 2026-09-21', '/*', ' * also 2026-01-02', ' */', 'const d = "2026-09-21";', 'go(); // 2026-09-21'].join('\n');
+    assert.equal(datedCommentLineCount(src), 2);
   });
 });

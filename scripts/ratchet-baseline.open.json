@@ -195,6 +195,170 @@
       "disposition": "permanent",
       "armed": true,
       "value": 0
+    },
+    "raw_emit": {
+      "letter": "d",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 65
+    },
+    "host_fn_parity": {
+      "letter": "m",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "channel_source_forks": {
+      "letter": "n",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 8
+    },
+    "seam_surface": {
+      "letter": "o",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 37
+    },
+    "html_string_mutation": {
+      "letter": "p",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 81
+    },
+    "raw_pulldown_parser": {
+      "letter": "q",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {
+        "crates/moss-build/src/build/components/color_extract.rs:586": 1,
+        "crates/moss-build/src/build/emit/math_png.rs:259": 1,
+        "crates/moss-build/src/build/site_meta/mount.rs:284": 1,
+        "crates/moss-build/src/cli/doctor/migrate/lift.rs:154": 1,
+        "crates/moss-build/src/cli/doctor/surface/own_classes.rs:201": 1,
+        "crates/moss-build/src/cli/doctor/surface/page_markup.rs:49": 1,
+        "crates/moss-build/src/cli/doctor.rs:85": 1,
+        "crates/moss-build/src/editor/ref_rewrite.rs:168": 1,
+        "crates/moss-build/src/syndication/shape.rs:276": 1,
+        "crates/moss-build/src/syndication/shape.rs:304": 1
+      }
+    },
+    "raw_z_index": {
+      "letter": "r",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "command_surface_parity": {
+      "letter": "s",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "hand_rolled_frontmatter_split": {
+      "letter": "u",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {
+        "crates/moss-build/src/build/markdown/diagram.rs:305": 1,
+        "crates/moss-build/src/build/markdown/diagram.rs:308": 1,
+        "crates/moss-build/src/syndication/shape.rs:282": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:858": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:859": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2168": 1,
+        "crates/moss-core/src/frontmatter/members.rs:60": 1,
+        "crates/moss-core/src/frontmatter/members.rs:66": 1,
+        "crates/moss-core/src/page/excerpt.rs:360": 1,
+        "crates/moss-core/src/page.rs:247": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:167": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:285": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:287": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:377": 1
+      }
+    },
+    "app_host_surface": {
+      "letter": "v",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 15
+    },
+    "raw_box_shadow_app": {
+      "letter": "w",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "raw_box_shadow_site": {
+      "letter": "x",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 3
+    },
+    "raw_form_control": {
+      "letter": "y",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "engine_glob_reexports": {
+      "letter": "z",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 0
+    },
+    "raw_border_radius_app": {
+      "letter": "aa",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "dated_comment_lines": {
+      "letter": "ab",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "popup_without_outside_dismiss": {
+      "letter": "ac",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "test_retries": {
+      "letter": "ae",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "benched_tests": {
+      "letter": "af",
+      "disposition": "permanent",
+      "armed": true,
+      "value": {}
+    },
+    "raw_webview_constructor": {
+      "letter": "ag",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 0
+    },
+    "window_confirm": {
+      "letter": "ah",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "raw_invoke": {
+      "letter": "ai",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "duplicated_selectors": {
+      "letter": "aj",
+      "disposition": "retires-at:css-import-rule",
+      "armed": true,
+      "value": 0
     }
   }
 }
