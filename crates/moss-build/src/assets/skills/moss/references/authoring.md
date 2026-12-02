@@ -51,7 +51,7 @@ When a design call needs a visual treatment, stop at the first rung that reaches
    at rest, set `--moss-link-color` (and `--moss-link-hover-color`).
 2. **Selector on semantic HTML.** Target the existing semantic structure (a
    heading, a blockquote, a list) with a plain CSS rule. No new markup. Select
-   by what an element holds or where it sits (`:has()`, `~`) before adding a
+   by what an element holds (`:has()`) before adding a
    class: "Style by what the content is", below, has checked
    selectors for bands, columns, cards and anchors.
 3. **A declared field with a `place`, or a shortcode option.** First ask
@@ -82,7 +82,7 @@ layout" stays a supported operation rather than a fight with the cascade.
 
 ### Style by what the content is, before adding a class
 
-Rung 2 reaches further than it looks. CSS `:has()` and the sibling combinators select an element by what it holds or where it sits, so a layout that seems to need `::: {.class}` fences needs none, and the page stays plain Markdown its owner can edit without a fence to break. Each selector below was checked on a built site against the same design written with classes:
+Rung 2 reaches further than it looks. CSS `:has()` selects an element by what it holds, so a layout that seems to need `::: {.class}` fences needs none, and the page stays plain Markdown its owner can edit without a fence to break. Each selector below was checked on a built site against the same design written with classes:
 
 - The band that holds the page's title, and every other band: `article.container > .moss-grid:has(> .moss-grid-card > h1)` and `article.container > .moss-grid:not(:has(> .moss-grid-card > h1))`.
 - A column by what it holds: `.moss-grid-card:has(> h1)` for the column with the title, `.moss-grid-card:has(> .moss-cards-container)` for the column with a listing embed.
@@ -98,17 +98,16 @@ Style a block by what it is, never by where it sits among the page's blocks, so 
 - A table of facts: a list whose items open with the label in bold, the value on the next line (`- **Capacity**` then `  about ten people`), styled by `ul:has(> li > strong:first-child)`. The label can sit in its own column with `position: absolute` on `li > strong:first-child` and a matching `padding-inline-start` on the item; the line break after the label is a `<br>`, hidden as above. Definition lists (`Term` then `: value`) are not CommonMark: GitHub and most editors show the colon lines as written.
 
 - A register of dated entries, one row each (a bibliography, a list of talks): a listing embed with `style:list` writes each entry as `.moss-prefix-link` holding `.moss-prefix-link-prefix` (the `time`, then each `card = true` field as `.moss-card-field`) and `.moss-prefix-link-title`. `display: grid` on `.moss-prefix-link` with `.moss-prefix-link-prefix { display: contents }` puts the year in its own column, the title beside it and the fields under the title; a field's `data-field` picks one out. A journal's name italic inside a venue line is written in the field's value (`venue: "*Example Journal,* 4(2): 1-7"`), not as a rule that italicises the whole field.
-- A title with a line of data above it, such as a date or a category the reader filters by: two headings, `#### 2026` then `### The book's title`, selected as `article > h4 + h3`. Each heading keeps its anchor, and the page reads as an outline in any editor. The upper line is content, never a name for the section.
-- A page whose job is one line (an address to write to): `article > h1:first-child + p:last-child`, which only a page made of a title and one paragraph matches.
+- A title with a line of data above it, such as a date or a category the reader filters by: two headings, `#### 2026` then `### The book's title`, styled by the level of the upper one, `article > h4`. Each heading keeps its anchor, and the page reads as an outline in any editor. The upper line is content, never a name for the section.
 - Detail on demand: a folded callout (`> [!note]- Background` with the paragraphs quoted under it) is a native `<details>` that starts closed. `.callout` and `summary.callout-title` restyle it as a quiet label, so the page shows its first lines and keeps the rest one click away with no HTML in the Markdown.
 - A folded callout drawn as a row the reader opens: `details.callout` for every folded one, `details.callout[data-type="quote"]` for one type, with `summary.callout-title` as the row and `.callout-content` as what opens.
 - Pages from several folders as picture cards: a `:::grid` cell holding only `[[Page]]` is that page's card, `.moss-grid > a.moss-card` (a cell holding only a text link is a card too, a link to another site included), with `.moss-card-cover`, `.moss-card-title`, `.moss-card-meta` and `.moss-card-description` inside it.
 - A wall of linked pictures: `.moss-grid:has(> a.moss-grid-card[data-kind="link"])`, a grid whose cells are each a picture inside a link and nothing else.
-- The footer's parts by where they sit, with no HTML wrapper in `footer.md`: `body > footer > p:has(+ .moss-subscribe)` is the line before the subscribe form, `body > footer > .moss-grid` the link columns and `body > footer > .moss-grid + p` the line after them.
+- The footer's parts, with no HTML wrapper in `footer.md`: `body > footer > .moss-subscribe` is the subscribe form, `body > footer > .moss-grid` the link columns and `body > footer > p` the lines around them.
 - A row of equal choices, none of them the main one: a paragraph of two or more links, `p.moss-links:has(> br)`, which leaves a lone link on its own line a plain link. A `:::buttons` row is for a main action and its alternatives, since moss draws its first button filled.
 - The home page's own hero and header: `body[data-page="home"] > .moss-hero` and `body[data-page="home"] > header`, with no class on the hero's fence.
 
-Some shapes have no hook of their own, and a selector for one keys on how the author happened to write it: credits under a work's heading as a list whose items open with the role in bold (`article h2 + ul:has(> li > strong:first-child)`), a portrait as a grid cell holding an uncaptioned picture and then one paragraph of name and role lines, an uncaptioned picture left uncropped because a heading follows it (a caption turns the picture into `figure.moss-image`, and a selector written for the bare picture then matches nothing). Such a selector also matches any other content written the same way, and stops matching when the author adds a line. Use one only with the count below, and bound it (a level of heading, a number of items).
+Some shapes have no hook of their own, and a selector for one keys on how the author happened to write it: credits under a work's heading as a list whose items open with the role in bold (`article ul:has(> li > strong:first-child)`), a portrait as a grid cell holding an uncaptioned picture and then one paragraph of name and role lines (a caption turns the picture into `figure.moss-image`, and a selector written for the bare picture then matches nothing). Such a selector also matches any other content written the same way, and stops matching when the author adds a line. Use one only with the count below, and bound it (a level of heading, a number of items).
 
 On a personal site built this way the theme named no class of its own: `moss doctor --surface` listed none, the pages held no braces and no HTML, and the only fence was the picture block for the opening and closing pictures. Write the selectors before reaching for a class, and run that check before calling a theme done.
 
