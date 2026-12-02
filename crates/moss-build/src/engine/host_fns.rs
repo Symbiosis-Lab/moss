@@ -2311,6 +2311,7 @@ mod tests {
             let host = EngineHost { app: None, state: &state, project_path: dir.path().to_str().unwrap(), plugin: Some("x"), asked_by: Some(AskedBy::Person), declared: Some(&declared) };
             allowed_hosts(&host).check(&u.parse().unwrap()).is_ok()
         };
+        let _env = crate::PinnedEnvironment::pin(crate::config::environment::HostingEnvironment::Production);
         let cdn = folder("[site]\ndomain = \"example.org\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");
         assert!(reach(&cdn, "https://www.example.org/assets/a.jpg"));
         assert!(reach(&cdn, "https://example.org/assets/a.jpg"));
