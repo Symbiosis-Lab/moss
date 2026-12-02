@@ -251,6 +251,14 @@ describe('menuRows', () => {
     expect(rows.slice(2)).toEqual(['media', 'page', 'h2', 'ul', 'callout']);
   });
 
+  test('where three places apply at once, two context rows show and typing finds the third', () => {
+    const state = menuState('::::grid 2\n:::buttons\n\n:::\n::::', 22, [folderPage]);
+    const within = (rows: ReturnType<typeof menuRows>) => names(rows.filter((s) => menuMeta(s).within));
+    expect(within(menuRows(state, ''))).toHaveLength(2);
+    expect(within(menuRows(state, 'button'))).toContain('button');
+    expect(within(menuRows(state, 'cell'))).toContain('cell');
+  });
+
   test('every row the first screen leaves out is found by typing', () => {
     const shown = new Set(names(menuRows(menuState('', 0, bar), '')));
     for (const spec of SLASH_CATALOG.filter((s) => !menuMeta(s).within && !shown.has(s.name))) {
