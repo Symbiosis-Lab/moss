@@ -641,7 +641,7 @@ async fn send_copies(root: &std::path::Path) -> Vec<String> {
 }
 
 /// The latest build's article map, holding post `a` edited after its landing.
-fn rebuild_with_an_edit(root: &std::path::Path) {
+pub(crate) fn rebuild_with_an_edit(root: &std::path::Path) {
     let mut rebuilt = crate::build::scan::article_map::ArticleMap::default();
     rebuilt.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "Edited", "Edited words."));
     let map = MossPaths::new(root).article_map();

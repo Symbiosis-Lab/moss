@@ -39,7 +39,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
 }
 
 fn chip(view: &PostView<'_>, info: &ChannelInfo) -> ChannelChoice {
-    view.choice("bluesky", plan::verdict("bluesky", Some(info), &view.facts, &view.records, false))
+    view.choice("bluesky", plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None))
 }
 
 fn record(records: &Records, state: Option<State>) {

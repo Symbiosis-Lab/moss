@@ -116,14 +116,17 @@ pub(super) struct PostFacts<'a> {
 
 /// One channel's verdict for a post. Only meaningful for a channel the post's
 /// resolved list names.
-pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFacts<'_>, records: &Records, edited: bool) -> Verdict {
+/// `edited`: this publish changed it. `live`: the page as it is live now, read
+/// for a waiting draft, which an earlier publish may have left behind it; `None`
+/// where that is not known.
+pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFacts<'_>, records: &Records, edited: bool, live: Option<&PublishedPost>) -> Verdict {
     let Some(info) = info else { return Verdict::NotSetUp };
     let adopt = || post.listed.iter().find(|u| on_host(u, &info.domains)).map(|url| Verdict::Adopt { url: url.clone() });
     if records.exists(post.uid, channel) {
         return match records.get(post.uid, channel) {
             Some(r) if r.state == State::Posted && edited => Verdict::Update,
             // The author's waiting draft is rewritten or said again, not sent as a second copy.
-            Some(r) if r.state == State::HandedOff && edited => adopt().unwrap_or(Verdict::Update),
+            Some(r) if r.state == State::HandedOff && (edited || live.is_some_and(|live| !r.post.as_deref().is_some_and(|sent| sent.makes_the_same_copy(live)))) => adopt().unwrap_or(Verdict::Update),
             Some(r) if r.definite_first() && edited => {
                 adopt().unwrap_or(Verdict::Due)
             }
@@ -178,6 +181,7 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
         let already_live = was_live.contains(uid.as_str()) || was_live.contains(post.url_path.as_str());
         let facts = PostFacts { uid: &uid, own: asked.own.ids(), listed: &listed, already_live };
 
+        let live = PublishedPost::new(post, inputs.articles);
         let mut entries = Vec::new();
         for channel in named.ids() {
             // The newsletter, which the app sends itself.
@@ -186,7 +190,7 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
             }
             let edited = inputs.edited_sources.contains(&post.source_path);
             let info = inputs.channels.get(channel);
-            let mut verdict = verdict(channel, info, &facts, records, edited);
+            let mut verdict = verdict(channel, info, &facts, records, edited, Some(&live));
             if let Some(info) = info {
                 let opts = super::shape::ShapeOptions::new(inputs.config, inputs.folder, inputs.articles, post, channel, None);
                 verdict = assess_verdict(verdict, post, info, records, channel, inputs.site_url, &opts);

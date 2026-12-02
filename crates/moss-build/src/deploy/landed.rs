@@ -104,6 +104,16 @@ pub async fn record_landed(
     summary
 }
 
+/// Plan the copies of a landing that changed no page: one a waiting draft was
+/// left behind by, or a channel chosen since.
+pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &str) {
+    let mp = MossPaths::new(folder);
+    let Some(before) = crate::syndication::landing::Before::capture(&mp, sealed, Some(target)) else { return };
+    let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) else { return };
+    let copies = before.decide(folder, &live);
+    before.apply(folder, copies, Some(&live), &Default::default());
+}
+
 /// Record a publish that landed: the folder's deployment state, which is
 /// what reads as "published" afterwards, and what went live. `site_url` is
 /// the address the next build bakes in, when the host minted it.

@@ -187,25 +187,23 @@ async fn settle_already_live(
     let PushContext { folder_path, identity, site_id, ports, .. } = *cx;
     let folder = folder_path.to_string_lossy().to_string();
     let target = crate::config::deployment::slot_for("moss", Some(site_id));
-    let summary = match target {
-        Some(target) if sources_moved(folder_path, sealed, &target) => {
+    let record = target.and_then(|target| Some((crate::build::manifest::published_record::load_for(&MossPaths::new(folder_path), Some(&target))?, target)));
+    let summary = match record {
+        Some((record, target)) if !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).pages.is_empty() => {
             let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
             landed::record_landed(folder_path, sealed, kept, &target, ports, &history).await
         }
-        _ => crate::deploy::change_record::PageChangeSummary::default(),
+        Some((_, target)) => {
+            landed::plan_unchanged(folder_path, sealed, &target);
+            Default::default()
+        }
+        // With no record a plan would read every post as new and post the back catalogue.
+        None => Default::default(),
     };
     ports
         .begin_moss_verification(identity, environment.clone(), site_id, &folder, server_says.unwrap_or(sealed.generation_id()), &summary)
         .await;
     PushResult::Success { url: view_site_url(&folder, site_id, environment), files_uploaded: 0, files_removed: 0 }
-}
-
-/// Whether publishing would change a page against what this target last recorded. With no
-/// record the answer is no: a landing there would read every post as new and
-/// post the back catalogue.
-fn sources_moved(folder: &Path, sealed: &SealedManifest, target: &str) -> bool {
-    crate::build::manifest::published_record::load_for(&MossPaths::new(folder), Some(target))
-        .is_some_and(|record| !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).pages.is_empty())
 }
 
 /// Implementation of the deploy work. **Do not call directly** — call
@@ -897,6 +895,29 @@ mod tests {
         let records = crate::syndication::record::Records::in_vault(&MossPaths::new(vault.path()));
         assert!(records.exists("aaaa0001", "notes"), "the copy the post now names is planned");
         assert_eq!(verified_generation(&events).as_deref(), Some(sealed.generation_id()));
+    }
+
+    /// A press that uploads nothing still brings a waiting draft up to the live
+    /// page, and never to an edit only the latest build has.
+    #[tokio::test]
+    async fn a_generation_already_live_refreshes_the_draft_it_left_behind() {
+        use crate::deploy::landed::tests::{land, rebuild_with_an_edit, seal_post_naming, syndicating_vault};
+        let vault = syndicating_vault();
+        let sealed = seal_post_naming(vault.path(), Some(&["notes"]));
+        land(vault.path(), &sealed).await;
+        let records = crate::syndication::record::Records::in_vault(&MossPaths::new(vault.path()));
+        let mut draft = records.get("aaaa0001", "notes").unwrap();
+        draft.state = crate::syndication::record::State::HandedOff;
+        draft.post.as_mut().unwrap().article.title = "Old".into();
+        records.save(&draft).unwrap();
+        rebuild_with_an_edit(vault.path());
+
+        let live = already_live(sealed.generation_id(), sealed.generation_id());
+        push_against(vault.path(), &sealed, vec![live]).await;
+
+        let draft = records.get("aaaa0001", "notes").unwrap();
+        assert!(draft.update_due);
+        assert_eq!(draft.post.unwrap().article.title, "A");
     }
 
     /// A fresh clone of a live site has no record to compare with. Planning
