@@ -1,19 +1,22 @@
-//! A country-map page's table, matched against the shapes: the rows to draw
-//! and the problems an author must see.
+//! A country-map page: its table, kept from the parse, then joined against
+//! the site's `shapes:` files once every page is read, giving the rows to
+//! draw and the problems an author must see.
 
-use super::matching::{same, Atlas, Matched};
 use super::spec::{self, Spec};
+use crate::build::place_map::shapes::{self, same, slug, Feature, Found, Shapes};
 use moss_core::ast::{self, plain_text::inlines_to_plain_text, Block};
 use moss_core::resolve::embed_renderer::folder_list::{classify_folder_segments, emit_marker, marker_encode};
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Row {
-    /// Index into the model's atlas.
-    pub country: usize,
-    /// The country as the author wrote it.
+    /// Index into the model's shapes.
+    pub feature: usize,
+    /// The place as the author wrote it.
     pub label: String,
     /// Index into the spec's levels; `None` for a blank cell.
     pub level: Option<usize>,
@@ -21,22 +24,46 @@ pub(crate) struct Row {
     pub columns: Vec<(String, String)>,
 }
 
-/// A country-map page. With no rows nothing is drawn; `problems` says why.
+type Cells = Vec<String>;
+
+/// A country-map page as parsed. [`join`] reads its `shapes:` files on every
+/// build, so a changed shapes file never needs the page parsed again.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Model {
+    pub page: String,
     pub spec: Spec,
+    /// The page's first table as plain-text cells: the header, then each row.
+    pub table: Option<(Cells, Vec<Cells>)>,
+    /// What the parse found wrong; such a page has no table to join.
+    pub setup: Vec<String>,
+    /// `None` until the build has joined the page.
+    #[serde(skip)]
+    pub joined: Option<Joined>,
+}
+
+/// A page's table joined against its shapes. With no rows nothing is drawn;
+/// `problems` says why.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Joined {
+    pub shapes: Arc<Shapes>,
+    /// The features the map draws: the top-level ones, or those `within` is the parent of.
+    pub drawn: Vec<usize>,
     pub rows: Vec<Row>,
-    /// Under `within`, the alpha-3 code of the country whose regions the rows name.
-    #[serde(default)]
-    pub regions_of: Option<String>,
     /// Build problems, each naming the page, row and value.
     pub problems: Vec<String>,
 }
 
 impl Model {
-    /// The shapes the rows index: the world's countries, or one country's regions.
-    pub(crate) fn atlas(&self) -> &'static Atlas {
-        self.regions_of.as_deref().and_then(Atlas::regions).unwrap_or_else(Atlas::get)
+    /// Whether the map draws the features under one parent rather than the world.
+    pub(crate) fn is_within(&self) -> bool {
+        self.spec.within.is_some()
+    }
+}
+
+impl Joined {
+    /// The feature's URL fragment, from its display name.
+    pub(crate) fn slug_of(&self, feature: usize) -> String {
+        slug(self.shapes.features[feature].name())
     }
 }
 
@@ -51,18 +78,19 @@ pub(crate) fn prepare(page: &str, body: String, settings: Option<&Value>) -> (Op
 }
 
 fn from_page(page: &str, markdown: &str, settings: &Value) -> Model {
-    let failed = |problem: String| Model { problems: vec![format!("[{page}] {problem}")], ..Model::default() };
-    let spec = match spec::parse(settings) {
-        Ok(spec) => spec,
-        Err(problem) => return failed(problem),
-    };
-    match first_table(markdown) {
-        Some((header, rows)) => resolve(page, spec, &header, &rows),
-        None => failed("country_map: the page has no table of countries".into()),
+    let mut model = Model { page: page.to_string(), ..Model::default() };
+    match spec::parse(settings) {
+        Ok(spec) => model.spec = spec,
+        Err(problem) => model.setup.push(format!("[{page}] {problem}")),
     }
+    if model.setup.is_empty() {
+        model.table = first_table(markdown);
+        if model.table.is_none() {
+            model.setup.push(format!("[{page}] country_map: the page has no table of places"));
+        }
+    }
+    model
 }
-
-type Cells = Vec<String>;
 
 /// The first table of the body, as plain-text cells.
 fn first_table(markdown: &str) -> Option<(Cells, Vec<Cells>)> {
@@ -73,135 +101,193 @@ fn first_table(markdown: &str) -> Option<(Cells, Vec<Cells>)> {
     })
 }
 
-/// The atlas `within` names, with its country's code and name; the problem when it names none moss has.
-fn regions_within(country: &str) -> Result<(&'static Atlas, String, String), String> {
-    let world = Atlas::get();
-    let Matched::Country(i) = world.find(country) else {
-        return Err(format!("country_map: `within: {country}` is not a country moss knows; use its English name or ISO 3166 alpha-3 code"));
-    };
-    let found = &world.shapes.countries[i];
-    match Atlas::regions(&found.code) {
-        Some(atlas) => Ok((atlas, found.code.clone(), found.name_long.clone())),
-        None => {
-            let known: Vec<String> = super::shapes::REGION_PACKS.iter().filter_map(|(code, _)| match world.find(code) {
-                Matched::Country(c) => Some(world.shapes.countries[c].name_long.clone()),
-                _ => None,
-            }).collect();
-            Err(format!("country_map: moss has no regions for {}; `within` can name {}", found.name_long, known.join(", ")))
+/// Join every country map's rows against its `shapes:` files, read from
+/// `site` once per list, and report each map's problems as build problems
+/// (a failure under `--strict`).
+pub(crate) fn join(documents: &mut [crate::build::types::ParsedDocument], site: &Path) {
+    let mut read: HashMap<Vec<String>, (Arc<Shapes>, Vec<String>)> = HashMap::new();
+    for model in documents.iter_mut().filter_map(|d| d.country_map.as_mut()) {
+        let (shapes, file_problems) = read.entry(model.spec.shapes.clone()).or_insert_with_key(|files| shapes::load(site, files));
+        let joined = model.join(Arc::clone(shapes), file_problems);
+        for problem in &joined.problems {
+            crate::build::cli_output::log_warn_problem!("{problem}");
         }
+        model.joined = Some(joined);
     }
 }
 
-fn resolve(page: &str, spec: Spec, header: &[String], table_rows: &[Cells]) -> Model {
-    let (atlas, regions_of, area) = match spec.within.as_deref().map(regions_within) {
-        None => (Atlas::get(), None, None),
-        Some(Ok((atlas, code, name))) => (atlas, Some(code), Some(name)),
-        Some(Err(problem)) => return Model { spec, problems: vec![format!("[{page}] {problem}")], ..Model::default() },
-    };
-    let mut problems = Vec::new();
-    let by_col = header.iter().position(|h| same(h, &spec.by));
-    if by_col.is_none() {
-        problems.push(format!("[{page}] country_map: no column named '{}' (the columns are {})", spec.by, header.join(", ")));
-    }
-    let mut seen = HashSet::new();
-    let mut rows = Vec::new();
-    for (i, cells) in table_rows.iter().enumerate() {
-        let number = i + 1;
-        let cell = cells.first().map(String::as_str).unwrap_or("");
-        let country = match atlas.find(cell) {
-            Matched::Country(c) => c,
-            Matched::Disputed(_) => {
-                problems.push(format!("[{page}] row {number}: '{cell}' is disputed or breakaway land, which moss does not colour"));
-                continue;
-            }
-            Matched::Antarctica => {
-                problems.push(format!("[{page}] row {number}: Antarctica is not drawn, so '{cell}' cannot be coloured"));
-                continue;
-            }
-            Matched::Unmatched => {
-                problems.push(match &area {
-                    None => format!("[{page}] row {number}: '{cell}' is not a country moss knows; use its English name or ISO 3166 alpha-3 code"),
-                    Some(area) => format!("[{page}] row {number}: '{cell}' is not a region of {area} moss knows; use its name or ISO 3166-2 code"),
-                });
-                continue;
-            }
-        };
-        if !seen.insert(country) {
-            problems.push(format!("[{page}] row {number}: '{cell}' is listed twice; the first row is used"));
-            continue;
+impl Model {
+    fn join(&self, shapes: Arc<Shapes>, file_problems: &[String]) -> Joined {
+        let page = &self.page;
+        let mut joined = Joined { shapes, problems: self.setup.clone(), ..Joined::default() };
+        joined.problems.extend(file_problems.iter().map(|p| format!("[{page}] country_map: shapes: {p}")));
+        if let Some((header, table_rows)) = &self.table {
+            self.join_rows(&mut joined, header, table_rows);
         }
-        let value = by_col.and_then(|c| cells.get(c)).map(String::as_str).unwrap_or("");
-        let level = if value.is_empty() {
-            None
-        } else if spec.binned.is_some() {
-            let count = value.parse::<u64>().ok();
-            if count.is_none() {
-                problems.push(format!("[{page}] row {number}: '{value}' for {cell} is not a whole number, which `binned` counts"));
-            }
-            count.and_then(|n| spec.bin_of(n))
-        } else {
-            let found = spec.levels.iter().position(|l| same(&l.name, value));
-            if found.is_none() {
-                let names: Vec<&str> = spec.levels.iter().map(|l| l.name.as_str()).collect();
-                problems.push(format!("[{page}] row {number}: '{value}' for {cell} is not one of the levels ({})", names.join(", ")));
-            }
-            found
-        };
-        let columns = header
-            .iter()
-            .enumerate()
-            .filter(|(c, _)| *c != 0 && Some(*c) != by_col)
-            .filter_map(|(c, h)| cells.get(c).filter(|v| !v.is_empty()).map(|v| (h.clone(), v.clone())))
-            .collect();
-        rows.push(Row { country, label: cell.to_string(), level, columns });
+        joined
     }
-    Model { spec, rows, regions_of, problems }
+
+    fn join_rows(&self, out: &mut Joined, header: &[String], table_rows: &[Cells]) {
+        let (page, spec) = (&self.page, &self.spec);
+        let Joined { shapes, drawn, rows, problems } = out;
+        let place_of = |cells: &Cells| cells.first().map(String::as_str).unwrap_or("").to_string();
+        if spec.shapes.is_empty() {
+            for (i, cells) in table_rows.iter().enumerate().filter(|(_, c)| !place_of(c).is_empty()) {
+                problems.push(format!("[{page}] row {}: '{}' is not drawn: the page names no `shapes:`, the GeoJSON or TopoJSON file of the borders the map colours", i + 1, place_of(cells)));
+            }
+            return;
+        }
+        // `within` names a parent by code or name, or a top-level feature that is one.
+        let parents: Option<Vec<String>> = spec.within.as_ref().map(|within| {
+            let mut keys = vec![within.clone()];
+            if let Found::One(i) = shapes.find(within, Feature::is_top_level) {
+                let top = &shapes.features[i];
+                keys.extend(top.code.iter().chain(&top.names).cloned());
+            }
+            keys
+        });
+        let admits = |f: &Feature| match &parents {
+            None => f.is_top_level(),
+            Some(keys) => keys.iter().any(|k| f.has_parent(k)),
+        };
+        *drawn = (0..shapes.features.len()).filter(|&i| admits(&shapes.features[i])).collect();
+        if let (Some(within), true) = (&spec.within, drawn.is_empty()) {
+            problems.push(format!("[{page}] country_map: `within: {within}` is the parent of no feature in the `shapes:` files"));
+            return;
+        }
+        let by_col = header.iter().position(|h| same(h, &spec.by));
+        if by_col.is_none() {
+            problems.push(format!("[{page}] country_map: no column named '{}' (the columns are {})", spec.by, header.join(", ")));
+        }
+        let mut seen = HashSet::new();
+        for (i, cells) in table_rows.iter().enumerate() {
+            let number = i + 1;
+            let cell = place_of(cells);
+            let feature = match shapes.find(&cell, admits) {
+                Found::One(f) => f,
+                Found::Many(found) => {
+                    let names: Vec<String> = found.iter().map(|&f| shapes.features[f].code.clone().unwrap_or_else(|| shapes.features[f].name().to_string())).collect();
+                    problems.push(format!("[{page}] row {number}: '{cell}' names more than one place in the `shapes:` files ({}); use its code", names.join(", ")));
+                    continue;
+                }
+                Found::None => {
+                    problems.push(match &spec.within {
+                        None => format!("[{page}] row {number}: '{cell}' is not a country in the `shapes:` files; use a name or code the file gives it"),
+                        Some(within) => format!("[{page}] row {number}: '{cell}' is not a place within {within} in the `shapes:` files; use a name or code the file gives it"),
+                    });
+                    continue;
+                }
+            };
+            if !seen.insert(feature) {
+                problems.push(format!("[{page}] row {number}: '{cell}' is listed twice; the first row is used"));
+                continue;
+            }
+            let value = by_col.and_then(|c| cells.get(c)).map(String::as_str).unwrap_or("");
+            let level = if value.is_empty() {
+                None
+            } else if spec.binned.is_some() {
+                let count = value.parse::<u64>().ok();
+                if count.is_none() {
+                    problems.push(format!("[{page}] row {number}: '{value}' for {cell} is not a whole number, which `binned` counts"));
+                }
+                count.and_then(|n| spec.bin_of(n))
+            } else {
+                let found = spec.levels.iter().position(|l| same(&l.name, value));
+                if found.is_none() {
+                    let names: Vec<&str> = spec.levels.iter().map(|l| l.name.as_str()).collect();
+                    problems.push(format!("[{page}] row {number}: '{value}' for {cell} is not one of the levels ({})", names.join(", ")));
+                }
+                found
+            };
+            let columns = header
+                .iter()
+                .enumerate()
+                .filter(|(c, _)| *c != 0 && Some(*c) != by_col)
+                .filter_map(|(c, h)| cells.get(c).filter(|v| !v.is_empty()).map(|v| (h.clone(), v.clone())))
+                .collect();
+            rows.push(Row { feature, label: cell, level, columns });
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use std::path::PathBuf;
 
-    fn model(rows: &str) -> Model {
-        let md = format!("| Country | Level | Note |\n|---|---|---|\n{rows}");
-        let settings: Value = serde_yaml::from_str("by: Level\nlevels: [Low, High]").unwrap();
-        from_page("risk.md", &md, &settings)
+    /// The site holding the test shapes: `world.geojson` and `germany-states.geojson`.
+    pub(crate) fn fixtures() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shapes")
+    }
+
+    /// A page's model, joined as the build joins it, against the fixture site.
+    pub(crate) fn joined(page: &str, markdown: &str, settings: &str) -> (Model, Joined) {
+        let model = from_page(page, markdown, &serde_yaml::from_str(settings).unwrap());
+        let (shapes, problems) = shapes::load(&fixtures(), &model.spec.shapes);
+        let joined = model.join(shapes, &problems);
+        (model, joined)
+    }
+
+    fn model(rows: &str) -> Joined {
+        joined("risk.md", &format!("| Country | Level | Note |\n|---|---|---|\n{rows}"), "by: Level\nlevels: [Low, High]\nshapes: world.geojson").1
+    }
+
+    fn code(m: &Joined, r: &Row) -> String {
+        m.shapes.features[r.feature].code.clone().unwrap_or_default()
     }
 
     #[test]
     fn matched_rows_carry_their_level_and_extra_columns() {
-        let m = model("| Mexico | **High** | Take `care`. |\n| Japan | low | |\n| Chile | | |\n");
+        let m = model("| Mexico | **High** | Take `care`. |\n| JPN | low | |\n| Côte d’Ivoire | | |\n");
         assert!(m.problems.is_empty(), "{:?}", m.problems);
+        assert_eq!(m.rows.iter().map(|r| code(&m, r)).collect::<Vec<_>>(), ["MEX", "JPN", "CIV"]);
         assert_eq!(m.rows[0].level, Some(1));
         assert_eq!(m.rows[0].columns, [("Note".to_string(), "Take care.".to_string())]);
         assert_eq!(m.rows[1].level, Some(0));
         assert_eq!(m.rows[2].level, None, "a blank cell is listed, not coloured");
+        assert_eq!(m.slug_of(m.rows[2].feature), "cote-d-ivoire");
+        assert!(m.drawn.iter().all(|&i| m.shapes.features[i].is_top_level()) && m.drawn.len() == m.shapes.features.len());
     }
 
     #[test]
     fn each_problem_names_page_row_and_value() {
-        let m = model("| Mexco | High | |\n| Japan | Severe | |\n| Chile | Low | |\n| chile | High | |\n| Somaliland | Low | |\n| Antarctica | Low | |\n");
+        let m = model("| Mexco | High | |\n| Japan | Severe | |\n| Chile | Low | |\n| chile | High | |\n");
         let all = m.problems.join("\n");
         for part in [
-            "[risk.md] row 1: 'Mexco' is not a country",
+            "[risk.md] row 1: 'Mexco' is not a country in the `shapes:` files",
             "row 2: 'Severe' for Japan is not one of the levels (Low, High)",
             "row 4: 'chile' is listed twice",
-            "row 5: 'Somaliland' is disputed or breakaway",
-            "row 6: Antarctica is not drawn",
         ] {
             assert!(all.contains(part), "{part} missing from:\n{all}");
         }
-        assert_eq!(m.problems.len(), 5);
+        assert_eq!(m.problems.len(), 3);
+    }
+
+    #[test]
+    fn a_page_without_shapes_draws_nothing_and_names_shapes_for_each_place() {
+        let (_, m) = joined("risk.md", "| Country | Level |\n|---|---|\n| Chile | Low |\n|  | Low |\n| Peru | |\n", "by: Level\nlevels: [Low]");
+        assert!(m.rows.is_empty() && m.drawn.is_empty());
+        assert_eq!(m.problems.len(), 2, "{:?}", m.problems);
+        assert!(m.problems[0].starts_with("[risk.md] row 1: 'Chile' is not drawn: the page names no `shapes:`"), "{:?}", m.problems);
+        assert!(m.problems[1].contains("row 3: 'Peru'"));
+    }
+
+    #[test]
+    fn a_shapes_file_that_is_missing_outside_the_site_or_not_shapes_is_a_problem() {
+        let (_, m) = joined("p.md", "| C | L |\n|---|---|\n| Chile | a |\n", "by: L\nlevels: [a]\nshapes: [nope.geojson, ../shapes/world.geojson, README.md]");
+        let all = m.problems.join("\n");
+        assert!(all.contains("[p.md] country_map: shapes: nope.geojson could not be read"), "{all}");
+        assert!(all.contains("../shapes/world.geojson is not a path inside the site"), "{all}");
+        assert!(all.contains("README.md is not GeoJSON or TopoJSON"), "{all}");
+        assert!(all.contains("row 1: 'Chile' is not a country"), "{all}");
     }
 
     #[test]
     fn a_bad_block_or_no_table_leaves_a_model_with_no_rows_and_the_problem() {
-        let bad: Value = serde_yaml::from_str("by: Level").unwrap();
-        let m = from_page("p.md", "| a |\n|---|\n| b |", &bad);
-        assert!(m.rows.is_empty() && m.problems[0].contains("[p.md]"));
-        let ok: Value = serde_yaml::from_str("by: Level\nlevels: [Low]").unwrap();
-        let m = from_page("p.md", "no table", &ok);
-        assert!(m.rows.is_empty() && m.problems[0].contains("no table"));
+        let (_, m) = joined("p.md", "| a |\n|---|\n| b |", "by: Level");
+        assert!(m.rows.is_empty() && m.problems.len() == 1 && m.problems[0].contains("[p.md]"));
+        let (_, m) = joined("p.md", "no table", "by: Level\nlevels: [Low]\nshapes: world.geojson");
+        assert!(m.rows.is_empty() && m.problems.len() == 1 && m.problems[0].contains("no table"));
     }
 
     #[test]
@@ -215,36 +301,42 @@ mod tests {
     fn a_country_map_gets_its_embed_above_its_own_table() {
         let settings: Value = serde_yaml::from_str("by: Level\nlevels: [Low]").unwrap();
         let (model, body) = prepare("p.md", "| Country | Level |\n|---|---|\n| Chile | Low |".into(), Some(&settings));
-        assert_eq!(model.unwrap().rows.len(), 1);
+        assert_eq!(model.unwrap().table.unwrap().1.len(), 1);
         assert!(body.starts_with("MOSS_MARKER") || body.contains("style=map"), "{body}");
         assert!(body.trim_end().ends_with("| Chile | Low |"));
     }
 
-    fn laender(settings: &str, rows: &str) -> Model {
-        let md = format!("| Land | Count |\n|---|---|\n{rows}");
-        from_page("laender.md", &md, &serde_yaml::from_str(settings).unwrap())
+    pub(crate) fn laender(settings: &str, rows: &str) -> (Model, Joined) {
+        joined("laender.md", &format!("| Land | Count |\n|---|---|\n{rows}"), settings)
     }
 
     #[test]
-    fn within_a_country_rows_name_its_regions_by_code_name_or_accented_name() {
-        let m = laender("by: Count\nbinned: [1, 5, 10, 20]\nwithin: Germany", "| DE-BY | 12 |\n| Hessen | 3 |\n| Baden-Württemberg | 25 |\n| Bremen | 0 |\n| Mexico | 4 |\n| Saarland | 2.5 |\n| Berlin | |\n");
-        let deu = m.atlas();
-        let code = |r: &Row| deu.shapes.countries[r.country].code.as_str();
-        let got: Vec<(&str, Option<usize>)> = m.rows.iter().map(|r| (code(r), r.level)).collect();
-        assert_eq!(got, [("DE-BY", Some(2)), ("DE-HE", Some(0)), ("DE-BW", Some(3)), ("DE-HB", None), ("DE-SL", None), ("DE-BE", None)]);
-        assert_eq!(m.regions_of.as_deref(), Some("DEU"));
+    fn within_a_parent_rows_name_its_features_by_code_short_code_or_any_name() {
+        let (_, m) = laender("by: Count\nbinned: [1, 5, 10, 20]\nwithin: Germany\nshapes: germany-states.geojson", "| DE-BY | 12 |\n| Hesse | 3 |\n| baden wurttemberg | 25 |\n| hb | 0 |\n| Mexico | 4 |\n| Saarland | 2.5 |\n| Thüringen | |\n");
+        let got: Vec<(String, Option<usize>)> = m.rows.iter().map(|r| (code(&m, r), r.level)).collect();
+        let want = [("DE-BY", Some(2)), ("DE-HE", Some(0)), ("DE-BW", Some(3)), ("DE-HB", None), ("DE-SL", None), ("DE-TH", None)];
+        assert_eq!(got, want.map(|(c, l)| (c.to_string(), l)));
+        assert_eq!(m.drawn.len(), 16, "a file of one country's states works with no feature for the country");
         let all = m.problems.join("\n");
-        assert!(all.contains("row 5: 'Mexico' is not a region of Germany moss knows"), "{all}");
+        assert!(all.contains("row 5: 'Mexico' is not a place within Germany in the `shapes:` files"), "{all}");
         assert!(all.contains("row 6: '2.5' for Saarland is not a whole number"), "{all}");
         assert_eq!(m.problems.len(), 2, "{all}");
     }
 
     #[test]
-    fn within_a_country_without_a_pack_or_not_a_country_is_a_problem_and_draws_nothing() {
-        let m = laender("by: Count\nbinned: [1]\nwithin: France", "| Bretagne | 3 |\n");
-        assert!(m.rows.is_empty());
-        assert_eq!(m.problems, ["[laender.md] country_map: moss has no regions for France; `within` can name Germany"]);
-        let m = laender("by: Count\nbinned: [1]\nwithin: Atlantis", "| X | 3 |\n");
-        assert!(m.problems[0].contains("`within: Atlantis` is not a country moss knows"), "{:?}", m.problems);
+    fn within_matches_the_parent_by_its_code_or_by_a_top_level_feature_of_another_file() {
+        let (_, by_code) = laender("by: Count\nbinned: [1]\nwithin: deu\nshapes: germany-states.geojson", "| Bayern | 3 |\n");
+        assert_eq!((by_code.drawn.len(), by_code.rows.len()), (16, 1), "{:?}", by_code.problems);
+        let (_, both) = laender("by: Count\nbinned: [1]\nwithin: Federal Republic of Germany\nshapes: [world.geojson, germany-states.geojson]", "| Bayern | 3 |\n| France | 2 |\n");
+        assert_eq!(both.drawn.len(), 16, "the world's top-level Germany names the states' parent");
+        assert_eq!(both.rows.len(), 1);
+        assert!(both.problems[0].contains("'France' is not a place within"), "{:?}", both.problems);
+    }
+
+    #[test]
+    fn within_a_name_that_parents_nothing_is_a_problem_and_draws_nothing() {
+        let (_, m) = laender("by: Count\nbinned: [1]\nwithin: France\nshapes: [world.geojson, germany-states.geojson]", "| Bretagne | 3 |\n");
+        assert!(m.rows.is_empty() && m.drawn.is_empty());
+        assert_eq!(m.problems, ["[laender.md] country_map: `within: France` is the parent of no feature in the `shapes:` files"]);
     }
 }

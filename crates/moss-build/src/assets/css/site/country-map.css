@@ -48,6 +48,8 @@
 .moss-country-graticule { fill: none; stroke: var(--moss-country-graticule-now); stroke-width: 0.5; }
 /* A hairline in each shape's own fill hides the seam antialiasing leaves between neighbours; it is not a border, and no two fills differ across it. */
 .moss-country-land path { fill: var(--moss-country-land-now); stroke: var(--moss-country-land-now); stroke-width: 0.4; stroke-linejoin: round; }
+/* Around one country's regions the land is context, faded so the country's own outline reads. */
+.moss-country-regions .moss-country-ground { opacity: 0.45; }
 .moss-country-land .moss-country { cursor: pointer; }
 .moss-country-land .moss-country[data-level] { fill: var(--level); stroke: var(--level); }
 .moss-country-land .moss-country.is-chosen { stroke: var(--moss-country-chosen-now); stroke-width: 1.5; stroke-linejoin: round; }

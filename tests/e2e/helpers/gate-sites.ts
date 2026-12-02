@@ -5408,7 +5408,9 @@ Thanks.
 };
 
 // A country map and a page that embeds it, for reading how the map paints and
-// opens its panel. Served by playwright/country-map.config.ts.
+// opens its panel. Its borders are the site's own, the test files moss's unit
+// tests read. Served by playwright/country-map.config.ts.
+const SHAPES = (name: string) => fs.readFileSync(path.join(WORKTREE, "crates/moss-build/tests/fixtures/shapes", name), "utf8");
 export const COUNTRY_MAP_GATE: ScratchSiteSpec = {
   name: "country-map-gate",
   files: {
@@ -5442,6 +5444,7 @@ country_map:
     - High
   unrated: "No assessment yet."
   action: { label: "Plan a trip", link: "/ask/?to={country}" }
+  shapes: maps/world.geojson
 ---
 | Country | Level | Note |
 |---|---|---|
@@ -5459,6 +5462,7 @@ country_map:
   by: Level
   levels: [Closed, Open]
   as_of: today
+  shapes: maps/world.geojson
 ---
 | Country | Level |
 |---|---|
@@ -5471,6 +5475,7 @@ country_map:
   by: Count
   binned: [1, 5, 10, 20]
   within: Germany
+  shapes: maps/germany-states.geojson
 ---
 | Land | Count | Note |
 |---|---|---|
@@ -5480,6 +5485,9 @@ country_map:
 | Bremen | 0 | |
 | Berlin | | |
 `,
+    "maps/world.geojson": SHAPES("world.geojson"),
+    "maps/germany-states.geojson": SHAPES("germany-states.geojson"),
+    "maps/NOTICE": SHAPES("NOTICE"),
     ".moss/config.toml": `schema_version = 6
 
 [site]

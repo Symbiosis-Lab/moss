@@ -10,7 +10,7 @@ use super::{AUTHOR_NS, TAGS_NS};
 pub const BUILTIN_DEFAULT_FIELDS: [(&str, &str); 2] = [(AUTHOR_NS, "author"), (TAGS_NS, "tags")];
 
 /// The keys of a `[terms.<key>]` table, for `moss describe`.
-pub const KIND_KEY_RULES: [&str; 10] = [
+pub const KIND_KEY_RULES: [&str; 11] = [
     "`fields`: the frontmatter name-list fields that feed the kind. `[terms.tags]` and `[terms.authors]` may leave it out and keep their built-in field.",
     "`title`: the kind's name, text or a table of text per language.",
     "`count`: a term card's count wording with `{n}`, text, a table per language, or false to hide it.",
@@ -21,6 +21,7 @@ pub const KIND_KEY_RULES: [&str; 10] = [
     "`nav`: true adds the kind's root page to the nav bar.",
     "`order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).",
     "`landscape`: `\"detail\"` makes a place-typed kind draw from the pack in `.moss/maps/`.",
+    "`shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.",
 ];
 
 /// One `[terms.<key>]` table, or a built-in kind no table declared, before
@@ -63,6 +64,8 @@ pub struct RawKind {
     /// `[terms.<key>] landscape`, unvalidated: the place map's loader reads
     /// it. `None` when the key is absent and for the two built-ins.
     pub landscape: Option<String>,
+    /// `[terms.<key>] shapes`: the site's files of region borders, one or a list.
+    pub shapes: Vec<String>,
 }
 
 impl RawKind {
@@ -99,6 +102,10 @@ impl RawKind {
             line: flag("line", warnings),
             cards: flag("cards", warnings),
             landscape: read(table.get("landscape"), |v| v.text().cloned(), &format!("{path} landscape"), "text", warnings),
+            shapes: read(table.get("shapes"), |v| match v.array() {
+                Some(list) => list.iter().map(|f| f.text().cloned()).collect(),
+                None => v.text().map(|f| vec![f.clone()]),
+            }, &format!("{path} shapes"), "a path or a list of paths", warnings).unwrap_or_default(),
         })
     }
 }
@@ -124,7 +131,7 @@ pub(crate) fn with_builtins(declared: &[RawKind], disabled: &[String]) -> Vec<Ra
             titles: Vec::new(),
             counts: Vec::new(),
             kind_type: None,
-            explorer: None, line: None, cards: None, landscape: None,
+            explorer: None, line: None, cards: None, landscape: None, shapes: Vec::new(),
         });
         let fields = if disabled.iter().any(|d| d == field) { Vec::new() } else { vec![field.to_string()] };
         kinds.push(RawKind { fields, ..base });

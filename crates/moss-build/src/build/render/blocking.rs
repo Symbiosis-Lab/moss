@@ -1289,7 +1289,7 @@ pub fn generate_blocking_content_for_build(
         if let Some(maps) = site_config.place_maps.as_ref() {
             crate::build::terms::places::warn_unknown_places(&documents, &site_config.term_kinds, maps.gazetteer());
         }
-        crate::build::place_map::country_map::warn_problems(&documents);
+        crate::build::place_map::country_map::resolve::join(&mut documents, std::path::Path::new(source_path));
         log::debug!(target: "timing", "[reduce] derive_terms: {:?}", reduce_start.elapsed());
 
         // Now, while `documents` carries this pass's finished output.

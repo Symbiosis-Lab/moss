@@ -1421,6 +1421,7 @@ fn build_inner(
                         .with_explorer(explorer)
                         .with_layers(map_layers)
                         .with_layer_plans(layer_plans)
+                        .with_region_shapes(cfg.as_ref().map(|c| crate::build::place_map::region_shapes(c, root.path())).unwrap_or_default())
                         .with_map_assets_hash(map_assets_hash),
                     )
                 }

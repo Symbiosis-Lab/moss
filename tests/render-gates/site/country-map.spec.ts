@@ -80,16 +80,17 @@ test("as_of: today stamps the reader's own date; without script the page's date 
 });
 
 /**
- * A map of one country's regions is pinned as built: the figure's markup is
+ * A map of one country's regions is pinned as built: its regions' paths are
  * compared by digest, so a change to how a world map joins or draws cannot
- * move a `within:` map unnoticed. Update the digest only for a change meant
- * to alter this map, and say so in the commit.
+ * move a `within:` map unnoticed. The land under them is left out, since it
+ * is the landscape's, not the site's. Update the digest only for a change
+ * meant to alter this map, and say so in the commit.
  */
-const WITHIN_FIGURE_SHA256 = "a843b5ac98d103369d13bd2295ddc456b9e686b4288296508076b6883d946841";
+const WITHIN_FIGURE_SHA256 = "6685b39412fec02cbb65ddc7bed0186cc0c55b46c810269749c8968e12b7915f";
 
 test("within: Germany draws its regions by count bins, pinned as built", async ({ page }) => {
   const html = await (await page.request.get("/laender/")).text();
-  const svg = html.match(/<div class="moss-country-stage"><svg[\s\S]*?<\/svg>/)?.[0] ?? "";
+  const svg = (html.match(/<path class="moss-country" [^>]*\/>/g) ?? []).join("");
   expect(svg, "the page has the map's figure").not.toBe("");
   const { createHash } = await import("node:crypto");
   expect(createHash("sha256").update(svg).digest("hex")).toBe(WITHIN_FIGURE_SHA256);

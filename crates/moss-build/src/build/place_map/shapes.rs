@@ -10,15 +10,21 @@
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::path::{Component, Path};
+use std::sync::Arc;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 /// A feature carrying either key is a province of its `adm0_a3`, whatever
 /// value they hold.
 const PROVINCE_KEYS: &[&str] = &["iso_3166_2", "adm1_code"];
+/// Natural Earth's `featurecla` for land a file marks as disputed.
+const DISPUTED: &[&str] = &["Admin-0 claim area", "Admin-0 breakaway and disputed", "Admin-0 indeterminant"];
 /// First present wins. A province's `adm0_a3` and `iso_a3` are its country's
 /// codes, never its own.
 const CODE_KEYS: &[&str] = &["iso_3166_2", "adm1_code", "adm0_a3", "iso_a3", "code", "id"];
 const PROVINCE_CODE_KEYS: &[&str] = &["iso_3166_2", "adm1_code", "code", "id"];
+/// Disputed land's `adm0_a3` is its claimant's, never its own.
+const DISPUTED_CODE_KEYS: &[&str] = &["brk_a3", "code", "id"];
 const PARENT_NAME_KEYS: &[&str] = &["admin", "country"];
 /// The first present is the feature's display name.
 const NAME_KEYS: &[&str] = &["name_long", "name", "name_en", "name_local", "formal_en", "gn_name", "woe_name", "name_alt", "names"];
@@ -30,6 +36,8 @@ pub(crate) struct Feature {
     pub names: Vec<String>,
     pub parent_code: Option<String>,
     pub parent_name: Option<String>,
+    /// The site's file marks this land as disputed.
+    pub disputed: bool,
     pub rings: Vec<Vec<(f64, f64)>>,
 }
 
@@ -58,6 +66,8 @@ pub(crate) struct Shapes {
     pub features: Vec<Feature>,
     /// The first 16 hex digits of the files' SHA-256, naming their asset directory.
     pub digest: String,
+    /// The files' credits, from a `NOTICE` beside each; the caller that reads files fills it.
+    pub notice: String,
 }
 
 /// What a name finds among some features.
@@ -87,6 +97,36 @@ impl Shapes {
     pub(crate) fn names_parent(&self, cell: &str) -> bool {
         self.features.iter().any(|f| f.has_parent(cell))
     }
+}
+
+/// The files, site-root relative, read in order into one set of features,
+/// with what was wrong with them.
+pub(crate) fn load(site: &Path, files: &[String]) -> (Arc<Shapes>, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut loaded = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
+    for file in files {
+        let relative = Path::new(file.trim_start_matches('/'));
+        if !relative.components().all(|c| matches!(c, Component::Normal(_))) {
+            problems.push(format!("{file} is not a path inside the site"));
+            continue;
+        }
+        match std::fs::read(site.join(relative)) {
+            Ok(bytes) => {
+                loaded.push((file.as_str(), bytes));
+                let notice = relative.parent().and_then(|dir| std::fs::read_to_string(site.join(dir).join("NOTICE")).ok());
+                if let Some(notice) = notice.filter(|n| !notices.contains(n)) {
+                    notices.push(notice);
+                }
+            }
+            Err(e) => problems.push(format!("{file} could not be read: {e}")),
+        }
+    }
+    let files: Vec<(&str, &[u8])> = loaded.iter().map(|(name, bytes)| (*name, bytes.as_slice())).collect();
+    let (mut shapes, more) = read(&files);
+    shapes.notice = notices.join("\n");
+    problems.extend(more);
+    (Arc::new(shapes), problems)
 }
 
 /// Read every file in order into one list. Each problem names its file.
@@ -141,7 +181,13 @@ fn text(props: &Map<String, Value>, key: &str) -> Option<String> {
 
 fn feature(props: &Map<String, Value>, rings: Vec<Vec<(f64, f64)>>) -> Option<Feature> {
     let province = PROVINCE_KEYS.iter().any(|k| props.contains_key(*k));
-    let code = if province { PROVINCE_CODE_KEYS } else { CODE_KEYS }.iter().find_map(|k| text(props, k));
+    let disputed = text(props, "featurecla").is_some_and(|c| DISPUTED.contains(&c.as_str()));
+    let code_keys = match (province, disputed) {
+        (true, _) => PROVINCE_CODE_KEYS,
+        (_, true) => DISPUTED_CODE_KEYS,
+        _ => CODE_KEYS,
+    };
+    let code = code_keys.iter().find_map(|k| text(props, k));
     let parent_code = if province { text(props, "adm0_a3") } else { text(props, "parent") };
     let parent_name = PARENT_NAME_KEYS.iter().find_map(|k| text(props, k)).filter(|_| province || props.contains_key("parent") || props.contains_key("country"));
     let mut names: Vec<String> = Vec::new();
@@ -160,7 +206,7 @@ fn feature(props: &Map<String, Value>, rings: Vec<Vec<(f64, f64)>>) -> Option<Fe
     if names.is_empty() {
         names.push(code.clone()?);
     }
-    Some(Feature { code, names, parent_code, parent_name, rings })
+    Some(Feature { code, names, parent_code, parent_name, disputed, rings })
 }
 
 type Raw = Vec<(Map<String, Value>, Vec<Vec<(f64, f64)>>)>;
@@ -174,10 +220,17 @@ fn decode(value: &Value) -> Result<Raw, String> {
     }
 }
 
-/// A feature's properties and rings; `geometry` is the GeoJSON feature's
+/// A feature's properties, their keys in lower case (a key already so wins),
+/// and its rings; `geometry` is the GeoJSON feature's
 /// `geometry`, or a TopoJSON geometry itself.
 fn geo_feature(f: &Value, geometry: Option<&Value>, rings: &dyn Fn(&Value) -> Vec<Vec<(f64, f64)>>) -> (Map<String, Value>, Vec<Vec<(f64, f64)>>) {
-    let mut props = f.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut props: Map<String, Value> = Map::new();
+    for (key, value) in f.get("properties").and_then(Value::as_object).into_iter().flatten() {
+        let lower = key.to_lowercase();
+        if *key == lower || !props.contains_key(&lower) {
+            props.insert(lower, value.clone());
+        }
+    }
     if let Some(id) = f.get("id").filter(|_| !props.contains_key("id")) {
         props.insert("id".into(), id.clone());
     }
@@ -335,6 +388,41 @@ mod tests {
         let (shapes, problems) = one(&collection(&[square(r#"{"iso_a3":"FRA","name":"France"}"#), square(r#"{"adm1_code":"","iso_a3":"FRA","name":"Corse"}"#)]));
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(shapes.features[1].code, None);
+    }
+
+    fn natural_earth() -> (Arc<Shapes>, Vec<String>) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shapes");
+        load(&dir, &["ne-countries.geojson".into(), "ne-disputed.geojson".into()])
+    }
+
+    #[test]
+    fn natural_earths_capital_keys_and_its_disputed_layer_read_whole() {
+        let (shapes, problems) = natural_earth();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(shapes.features.len(), 3 + 28);
+        let marked: Vec<&Feature> = shapes.features.iter().filter(|f| f.disputed).collect();
+        assert_eq!(marked.len(), 28);
+        assert!(marked.iter().all(|f| f.is_top_level() && f.code.as_deref().is_some_and(|c| c.starts_with(['B', 'C']))), "a marked feature's code is its own, never its claimant's: {marked:?}");
+        let any = |_: &Feature| true;
+        assert!(matches!(shapes.find("IND", any), Found::One(i) if !shapes.features[i].disputed && shapes.features[i].name() == "India"));
+        assert!(matches!(shapes.find("B45", any), Found::One(i) if shapes.features[i].disputed));
+        assert!(matches!(shapes.find("Pakistan", any), Found::Many(hits) if hits.len() == 2), "the claimant and the land it claims share a name");
+    }
+
+    #[test]
+    fn a_marked_feature_takes_no_code_from_its_claimant() {
+        let (shapes, problems) = one(&collection(&[square(r#"{"adm0_a3":"IND","name":"India"}"#), square(r#"{"featurecla":"Admin-0 claim area","adm0_a3":"IND","iso_a3":"IND","name":"Claimed"}"#)]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!((shapes.features[1].code.as_deref(), shapes.features[1].disputed), (None, true));
+        assert!(!shapes.features[0].disputed);
+    }
+
+    #[test]
+    fn of_two_keys_differing_in_case_the_lower_case_one_wins() {
+        for props in [r#"{"NAME":"Loud","name":"Quiet","CODE":"A"}"#, r#"{"name":"Quiet","NAME":"Loud","CODE":"A"}"#] {
+            let (shapes, _) = one(&collection(&[square(props)]));
+            assert_eq!((shapes.features[0].names.as_slice(), shapes.features[0].code.as_deref()), (["Quiet".to_string()].as_slice(), Some("A")));
+        }
     }
 
     #[test]

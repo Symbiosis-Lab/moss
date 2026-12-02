@@ -754,10 +754,10 @@ fn same_point(first: Option<(f64, f64)>, second: (f64, f64)) -> bool {
 /// Sutherland–Hodgman clipping for a closed screen-space ring.
 ///
 /// Unlike `clip_segment`, this keeps the entering and leaving intersections in
-/// one ordered ring and explicitly closes the result. It is deliberately
-/// private: emitters should receive already-clipped rings through
-/// [`Projection::project_ring`], not assemble their own topology.
-fn clip_closed_ring(
+/// one ordered ring and explicitly closes the result. Place maps receive
+/// already-clipped rings through [`Projection::project_ring`]; a country map,
+/// which projects on its own frame, clips its land with this.
+pub(in crate::build::place_map) fn clip_closed_ring(
     points: &[(f64, f64)],
     min_x: f64,
     max_x: f64,
@@ -1282,7 +1282,7 @@ mod tests {
         let frame = Frame::from_points(&[polar], [Precision::Exact].into_iter()).unwrap();
         let projection = Projection::new(&frame);
         let quantisation = pack.header.quantisation;
-        let land = pack.tiers[0].layers.iter().find(|layer| layer.id == 2).unwrap();
+        let land = pack.tiers[0].layers.iter().find(|layer| layer.id == super::super::LAND_LAYER).unwrap();
         let antarctica = land
             .features
             .iter()
