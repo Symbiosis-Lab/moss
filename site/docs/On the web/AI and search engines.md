@@ -20,6 +20,6 @@ These switches are about other people's tools; the search box on your own pages 
 
 A new site says yes to the first two and asks AI companies not to train on it. Change a switch and [[Hosting|publish]] again; the pages you [[Channels|post to other networks]] are separate copies and keep their own rules.
 
-Each switch is a request, not a lock. A program that ignores it can still read the page, and only a sign-in keeps a page private (see [[Members-only pages]]). Your own [[Search on your site|search box]] keeps working whatever you choose.
+Each switch is a request, not a lock ([[Who follows the switches|who follows it]]). A program that ignores it can still read the page, and only a sign-in keeps a page private (see [[Members-only pages]]). Your own [[Search on your site|search box]] keeps working whatever you choose.
 
 Details: [[Configuration]]
