@@ -94,14 +94,14 @@ pub fn declared_lang_in_file(
 /// only this crate's own tests can see across a file boundary.
 #[cfg(test)]
 pub(crate) mod fixtures {
-    /// A synthetic article body shaped like a real vault article, byte-for-byte
+    /// A synthetic article body shaped like a long article, byte-for-byte
     /// stable (frontmatter stripped). Chinese prose is a MINORITY of this
     /// text by raw byte count — `:::hero`/`:::grid` shortcode directives,
     /// `![[assets/…jpg]]` wikilink targets and `/reviews/…` link
     /// destinations outweigh it — which is exactly the shape that used to
     /// flip a page like this to English on a trivial edit and force a
     /// 223-page full rebuild for a 1-page change.
-    pub(crate) const SYNTHETIC_TRAD_CHINESE_ARTICLE_BODY: &str = "\n\n:::hero {image=letters-in-rain-cover.jpg}\n:::\n\n一座河灣小城的書信資料館收下了一位隱居作家的信件；一位方言譯者沿著河口走了三十幾天；渡口的往事在一個雨季裡靜靜歸來。老河道改道之後，河灣人如何重新找回自己的方言、故事與身份，而所謂「返鄉寫作」又在日常裡長成什麼模樣。\n\n## 全文\n\n:::grid 3 {.fs-parts}\n![[assets/7c14f2a03df8b562.jpg]]\n\n上篇\n\n### [在河灣，一座書信資料館的收藏](/reviews/fiction/edition-2/letters-in-rain/archive-riverbend/)\n+++\n![[assets/91ab6de204f7c318.jpg]]\n\n中篇\n\n### [在河口的兩端之間往返](/reviews/fiction/edition-2/letters-in-rain/between-the-banks/)\n+++\n![[assets/5f309c81b6e42a97.jpg]]\n\n下篇\n\n### [往事在雨季裡靜靜回來](/reviews/fiction/edition-2/letters-in-rain/the-old-crossing/)\n:::\n\n## 場外\n\n- [場外手記：走進雨季很容易，但走出來很難](/reviews/fiction/edition-2/letters-in-rain/memo/)\n- [編輯手記：周一 x 陳遠山](/reviews/fiction/edition-2/letters-in-rain/editor-memo/)\n- [發佈會記錄：陳遠山 x 吳夏 x 周一 | 雨季裡的文學選擇：老河道改道之後](/reviews/fiction/edition-2/letters-in-rain/launch/)\n";
+    pub(crate) const SYNTHETIC_TRAD_CHINESE_ARTICLE_BODY: &str = "\n\n:::hero {image=letters-in-rain-cover.jpg}\n:::\n\n一座河灣小城的書信資料館收下了一位隱居作家的信件；一位方言譯者沿著河口走了三十幾天；渡口的往事在一個雨季裡靜靜歸來。老河道改道之後，河灣人如何重新找回自己的方言、故事與身份，而所謂「返鄉寫作」又在日常裡長成什麼模樣。\n\n## 全文\n\n:::grid 3 {.fs-parts}\n![[assets/7c14f2a03df8b562.jpg]]\n\n上篇\n\n### [在河灣，一座書信資料館的收藏](/reviews/fiction/edition-2/letters-in-rain/archive-riverbend/)\n+++\n![[assets/91ab6de204f7c318.jpg]]\n\n中篇\n\n### [在河口的兩端之間往返](/reviews/fiction/edition-2/letters-in-rain/between-the-banks/)\n+++\n![[assets/5f309c81b6e42a97.jpg]]\n\n下篇\n\n### [往事在雨季裡靜靜回來](/reviews/fiction/edition-2/letters-in-rain/the-old-crossing/)\n:::\n\n## 場外\n\n- [渡口手記：走進雨季很容易，但走出來很難](/reviews/fiction/edition-2/letters-in-rain/memo/)\n- [編輯手記：周一 x 陳遠山](/reviews/fiction/edition-2/letters-in-rain/editor-memo/)\n- [發佈會記錄：陳遠山 x 吳夏 x 周一 | 雨季裡的文學選擇：老河道改道之後](/reviews/fiction/edition-2/letters-in-rain/launch/)\n";
 }
 
 #[cfg(test)]

@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn filename_with_dated_slug() {
-        let r = resolve_publish_date(&fm(&[]), &["2025-11-15-research-proposals.md"], None);
+        let r = resolve_publish_date(&fm(&[]), &["2025-11-15-harvest-proposals.md"], None);
         assert_eq!(r.0, Some("2025-11-15".to_string()));
     }
 
@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn filename_no_prefix() {
-        let r = resolve_publish_date(&fm(&[]), &["research-proposals.md"], None);
+        let r = resolve_publish_date(&fm(&[]), &["harvest-proposals.md"], None);
         assert_eq!(r, (None, DateSource::None));
     }
 
@@ -620,13 +620,13 @@ mod tests {
     fn filename_cjk_only_is_rejected_without_panic() {
         // The original report: opening this file in the editor crashed moss
         // because `&filename[..10]` cut inside the third byte of `法`.
-        let r = resolve_publish_date(&fm(&[]), &["纽约诸法门.md"], None);
+        let r = resolve_publish_date(&fm(&[]), &["海港诸风物.md"], None);
         assert_eq!(r, (None, DateSource::None));
     }
 
     #[test]
     fn filename_dated_then_cjk_slug_matches() {
-        let r = resolve_publish_date(&fm(&[]), &["2025-11-15-纽约诸法门.md"], None);
+        let r = resolve_publish_date(&fm(&[]), &["2025-11-15-海港诸风物.md"], None);
         assert_eq!(r.0, Some("2025-11-15".to_string()));
     }
 

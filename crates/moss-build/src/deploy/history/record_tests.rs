@@ -121,14 +121,14 @@ fn a_symlink_round_trips_through_its_target_string() {
     let dir = tempfile::tempdir().unwrap();
     let vault = dir.path().join("vault");
     fs::create_dir_all(&vault).unwrap();
-    let target = "resources/cities-heat-map-app";
-    std::os::unix::fs::symlink(target, vault.join("cities-heat-map")).unwrap();
+    let target = "resources/harbor-tide-map-app";
+    std::os::unix::fs::symlink(target, vault.join("harbor-tide-map")).unwrap();
     let store = ObjectStore::new(dir.path().join("objects"));
 
     let mut out = BTreeMap::new();
-    record_one(&vault, &store, "cities-heat-map", "irrelevant-manifest-hash", None, &never_evicted, &mut out);
+    record_one(&vault, &store, "harbor-tide-map", "irrelevant-manifest-hash", None, &never_evicted, &mut out);
 
-    let entry = &out["cities-heat-map"];
+    let entry = &out["harbor-tide-map"];
     let expected_entry = symlink_entry(target);
     let (expected_mode, expected_hash) = parse_entry(&expected_entry);
     assert_eq!(entry.mode, expected_mode, "should be the deploy manifest's own symlink mode tag");

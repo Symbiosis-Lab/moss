@@ -4,8 +4,8 @@
 //! (the card text can be the body's opening), and
 //! folder membership is a URL prefix rather than a link, so `DepGraph` has no
 //! edge for it. Lacking an edge type, `render/blocking.rs` used to substitute
-//! "render every page that could possibly be a member's parent" — 114 of 214
-//! pages on the reference vault, on every save, including saves that changed
+//! "render every page that could possibly be a member's parent" —
+//! about half the pages of a large site, on every save, including saves that changed
 //! no output byte.
 //!
 //! The replacement is *change pruning on a derived projection*: a **listing

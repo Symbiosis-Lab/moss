@@ -987,7 +987,7 @@ typesetting: vertical
 [![第二篇文章：占位標題](tile.svg)](/about/)
 :::
 
-![人形物體載浮載沉](tile.svg)
+![紙船燈籠載浮載沉](tile.svg)
 `,
     "About.md": `---
 title: About
@@ -3498,7 +3498,7 @@ export const PLACES_EXPLORER_REAL_GATE: ScratchSiteSpec = {
       "京都一座隱藏在竹林深處的古老庭園與其悠長的歷史故事",
       "Kyoto",
       "2024-04-15",
-      "  作者　[黃毛](/people/huang-mao/)\n  編輯　[蘇美智](/people/su-meizhi/)\n  首發媒體　[遠聲媒體](https://example.org/a)\n",
+      "  作者　[阿潮](/people/a-chao/)\n  編輯　[蘇映川](/people/su-yingchuan/)\n  首發媒體　[遠聲媒體](https://example.org/a)\n",
       "cover.png",
     ),
     "tokyo-crossing.md": placesExplorerRealWork(
@@ -5649,7 +5649,7 @@ After.
   },
 };
 
-// A masthead held to one 64px row by its theme, the way a client theme does it: one row, no wrap, with
+// A masthead held to one 64px row by its theme, the way a theme may do it: one row, no wrap, with
 // the theme's own menu button below 48rem. From 48rem until about 900px the links do not fit.
 export const NAV_NOWRAP_GATE: ScratchSiteSpec = {
   name: "nav-nowrap-gate",
@@ -5662,7 +5662,7 @@ uid: "nnw00101"
 # Harbour Watch
 `,
     ...Object.fromEntries(
-      ["Training", "Veterans", "Application", "Contact", "Request A Consultation"].map((title, i) => [
+      ["Lanterns", "Visitors", "Observatory", "Contact", "Request A Night Passage"].map((title, i) => [
         `${title.replace(/ /g, "")}.md`,
         `---\ntitle: ${title}\nuid: "nnw0020${i}"\nnav: true\nweight: ${i + 2}\n---\n\n# ${title}\n`,
       ]),
@@ -5756,8 +5756,8 @@ export const NAV_THEMED_COMPACT_GATE: ScratchSiteSpec = {
   files: {
     "index.md": `---\ntitle: Field Notes from the Northern Coast\nuid: "nth0c101"\nbreadcrumb: true\n---\n\n# Field Notes from the Northern Coast\n`,
     "Blog.md": `---\ntitle: Blog\nuid: "nth0c102"\nnav: true\n---\n\n# Blog\n`,
-    "Awards/index.md": `---\ntitle: Awards\nuid: "nth0c103"\n---\n\n# Awards\n`,
-    "Awards/Writing.md": `---\ntitle: Writing\nuid: "nth0c104"\n---\n\n# Writing\n`,
+    "Annals/index.md": `---\ntitle: Annals\nuid: "nth0c103"\n---\n\n# Annals\n`,
+    "Annals/Writing.md": `---\ntitle: Writing\nuid: "nth0c104"\n---\n\n# Writing\n`,
     ".moss/theme/style.css": `.site-name { font-weight: 500; }\n`,
   },
 };

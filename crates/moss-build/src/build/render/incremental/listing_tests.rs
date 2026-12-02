@@ -256,7 +256,7 @@ fn a_child_with_a_frontmatter_description_prunes_on_every_body_edit() {
         digest(&described, &key("writings")).contents,
         before.contents,
         "resolve_page_description short-circuits on frontmatter, so the body is \
-         invisible to the card — true of 136 of 223 files on the reference vault"
+         invisible to the card"
     );
 }
 
@@ -543,7 +543,7 @@ fn an_unmodelled_host_shape_yields_no_groups_and_therefore_renders() {
 
 #[test]
 fn a_term_claim_page_hosts_the_terms_group_and_its_membership_moves_with_authorship() {
-    let mut claim = article("about/ma/index.html", "bio");
+    let mut claim = article("about/jo/index.html", "bio");
     claim.term_listing = Some("authors/林小滿".to_string());
     assert!(hosts_listing(&claim));
 

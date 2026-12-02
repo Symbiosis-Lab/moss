@@ -123,14 +123,14 @@ pub struct ChildCounts {
 ///
 /// The editor renders this as a bare number and makes no claim beyond it.
 pub struct FolderFacts {
-    /// pretty-URL folder key (`"awards/"`, or `""` for the root homepage) → counts
+    /// pretty-URL folder key (`"annals/"`, or `""` for the root homepage) → counts
     counts: HashMap<String, ChildCounts>,
     /// folder key → project-relative source path of its index page
     index_source: HashMap<String, String>,
     /// on-disk source PARENT dir (project-relative, no trailing slash) → folder
     /// key, plus a lowercased twin. This is the slug-override bridge: a folder
-    /// whose index is `評選/評選.md` but which publishes at `awards/` can only
-    /// be found from the author-typed `評選` this way.
+    /// whose index is `年鑑/年鑑.md` but which publishes at `annals/` can only
+    /// be found from the author-typed `年鑑` this way.
     by_source_dir: HashMap<String, String>,
     by_source_dir_ci: HashMap<String, String>,
     /// folder key → the index page's title, as the scan recorded it.
@@ -144,7 +144,7 @@ fn fm_listable(fm: &HashMap<String, serde_json::Value>) -> bool {
         && fm.get("listed").and_then(|v| v.as_bool()) != Some(false)
 }
 
-/// `also_in: [awards]` / `also_in: awards` → the folder ids it claims.
+/// `also_in: [annals]` / `also_in: annals` → the folder ids it claims.
 fn fm_also_in(fm: &HashMap<String, serde_json::Value>) -> Vec<String> {
     match fm.get("also_in") {
         Some(serde_json::Value::String(s)) => vec![s.clone()],
@@ -156,7 +156,7 @@ fn fm_also_in(fm: &HashMap<String, serde_json::Value>) -> Vec<String> {
 }
 
 /// Project-relative parent directory of a source path, no trailing slash.
-/// `"評選/評選.md"` → `"評選"`; `"index.md"` → `""`.
+/// `"年鑑/年鑑.md"` → `"年鑑"`; `"index.md"` → `""`.
 fn parent_dir(source_path: &str) -> String {
     match source_path.rsplit_once('/') {
         Some((dir, _)) => dir.to_string(),
@@ -165,10 +165,10 @@ fn parent_dir(source_path: &str) -> String {
 }
 
 /// A folder key's strict ancestors, root first, INCLUDING `""` and EXCLUDING
-/// the doc's own key: `"awards/2024/x"` → `["", "awards/", "awards/2024/"]`.
+/// the doc's own key: `"annals/2024/x"` → `["", "annals/", "annals/2024/"]`.
 ///
 /// Built by `split('/')` + `push_str`, never by byte-slicing a URL: a folder
-/// key can be multibyte (`評選/`), and `&url[key.len()..]` panics when that
+/// key can be multibyte (`年鑑/`), and `&url[key.len()..]` panics when that
 /// byte offset lands mid-UTF-8-sequence in an unrelated URL.
 fn strict_ancestors(url: &str) -> Vec<String> {
     let body = url.trim_end_matches('/');
@@ -242,8 +242,8 @@ impl FolderFacts {
         if let Some(k) = known(format!("{}/", slugged)) {
             return Some(k);
         }
-        // 3. Reverse by on-disk source dir: `pages["awards/"] == "評選/評選.md"`
-        //    → parent `評選` → key `awards/`. The slug-override case.
+        // 3. Reverse by on-disk source dir: `pages["annals/"] == "年鑑/年鑑.md"`
+        //    → parent `年鑑` → key `annals/`. The slug-override case.
         if let Some(k) = self.by_source_dir.get(t) {
             return Some(k.clone());
         }
@@ -269,7 +269,7 @@ impl FolderFacts {
     /// This is what "following" a folder embed opens, and it is deliberately a
     /// FILE: the author-typed target is a URL, not a path, so joining it to the
     /// project root is wrong the moment a slug override is in play — a folder
-    /// whose index is `評選/評選.md` publishes at `awards/`, and `<root>/awards`
+    /// whose index is `年鑑/年鑑.md` publishes at `annals/`, and `<root>/annals`
     /// names nothing on disk. `key_for` already crosses that bridge for the
     /// counts; this reuses it so the card and the click agree by construction.
     ///

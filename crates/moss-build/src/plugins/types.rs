@@ -494,7 +494,7 @@ pub struct DeployContext {
 
 /// Context for configure_domain hook (custom domain setup on deploy platform)
 ///
-/// Called after DNS records are configured via moss-seta. Allows deploy plugins
+/// Called after DNS records are configured via seta. Allows deploy plugins
 /// to perform platform-specific domain setup (e.g., GitHub Pages CNAME configuration).
 ///
 /// This is NOT a separate capability - it's an optional hook on Deploy-capable plugins.

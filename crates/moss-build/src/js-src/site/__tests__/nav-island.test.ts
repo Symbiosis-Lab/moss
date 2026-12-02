@@ -18,7 +18,7 @@ import { describe, test, expect, beforeEach, vi } from "vitest";
 import { foldPlan, outerWidth } from "../nav/breadcrumb-fold";
 import { contentsEnd, initNavIsland, mainSectionCount, sectionHeadings } from "../nav/nav-island";
 
-// A five-level trail: 河灣週刊 / 評選 / 小說組 / 第一屆 / 末代女礦工…
+// A five-level trail: 河灣週刊 / 年鑑 / 小說組 / 第一屆 / 末代燈塔人…
 const TRAIL = [100, 60, 70, 60, 220];
 const SEP = 10;
 const MORE = 20;
@@ -39,7 +39,7 @@ describe("foldPlan", () => {
   });
 
   test("ancestors go from the middle outward, leftmost first", () => {
-    // Room for one fold (that row measures 510): 評選 (index 1) is the least
+    // Room for one fold (that row measures 510): 年鑑 (index 1) is the least
     // useful ancestor, so it is the first to go.
     expect(foldPlan(TRAIL, SEP, MORE, 520)).toEqual([1]);
     // Tighter: 小說組 follows. 第一屆 — nearest the reader — is still there.
@@ -86,7 +86,7 @@ describe("foldPlan", () => {
     expect(foldPlan(TRAIL, SEP, MORE, 430, FLOOR)).toEqual([]);
 
     // The give is finite, and once it is spent the folds resume — still
-    // leftmost first, so 第一屆 outlives 評選.
+    // leftmost first, so 第一屆 outlives 年鑑.
     expect(foldPlan(TRAIL, SEP, MORE, 360, FLOOR)).toEqual([1]);
     expect(foldPlan(TRAIL, SEP, MORE, 300, FLOOR)).toEqual([1, 2]);
     expect(foldPlan(TRAIL, SEP, MORE, 250, FLOOR)).toEqual([1, 2, 3]);

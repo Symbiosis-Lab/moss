@@ -2305,7 +2305,7 @@ fn normalized_previous(mut hashes: SiteHashes) -> SiteHashes {
 
 /// Normalize all path-typed entries in `hashes` so they match what
 /// post-PR builds emit. Existing sites built with older moss versions
-/// have capital-cased entries (e.g., `Resources/orbit-model.html`)
+/// have capital-cased entries (e.g., `Resources/tide-tables.html`)
 /// that diverge from what the new build pipeline produces.
 ///
 /// Migrated:

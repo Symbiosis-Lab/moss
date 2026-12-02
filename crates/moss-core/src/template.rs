@@ -48,9 +48,8 @@ pub enum TemplateKind {
 /// other field — layout, tags, cascade, and anything else the template
 /// carries — is copied verbatim, since that's the point of templating them.
 ///
-/// A template without a `date` produces an instance without one (2026-09-05,
-/// user report): the captured page's author chose not to date it, and a
-/// dateless page is how moss renders an undated section or note; inventing
+/// A template without a `date` produces an instance without one:
+/// the captured page's author chose not to date it, and a dateless page is how moss renders an undated section or note; inventing
 /// the field would put a date line on every page made from that template.
 ///
 /// `declared_claim_keys` are the site's own `<field>_page:` keys, one per
@@ -69,8 +68,7 @@ pub fn instantiate_template_frontmatter(
     frontmatter.remove("uid");
     // `url:` pins the captured page's slug. Copied, the instance publishes to
     // the SAME address, the build's slug dedup moves it to `<slug>-2/`, and
-    // the preview waits on the path-derived URL that never arrives (seen in
-    // the 2026-09-05 log: `測試獎.md` sent to /awards/writing-2/).
+    // the preview waits on the path-derived URL that never arrives.
     frontmatter.remove("url");
     for key in ["translationKey", "syndicated", "origin"] {
         frontmatter.remove(key);
@@ -502,9 +500,9 @@ mod tests {
         }
     }
 
-    const PAPER: &str = "---\ntitle: Paper Bridges\ndescription: An English note\nuid: abc123\ndate: 2026-05-01\nstart: \"2026-06-01 19:00\"\ntickets: https://example.test/tickets\ncover: cover.jpg\n---\n# Paper Bridges\n\nEnglish body.\n";
+    const PAPER: &str = "---\ntitle: Paper Lanterns\ndescription: An English note\nuid: abc123\ndate: 2026-05-01\nstart: \"2026-06-01 19:00\"\ntickets: https://example.test/tickets\ncover: cover.jpg\n---\n# Paper Lanterns\n\nEnglish body.\n";
 
-    const KEYED: &str = "---\ntranslationKey: paper-bridges\ntitle: Paper Bridges\n---\n# Paper Bridges\n";
+    const KEYED: &str = "---\ntranslationKey: paper-lanterns\ntitle: Paper Lanterns\n---\n# Paper Lanterns\n";
 
     #[allow(clippy::too_many_arguments)]
     fn translate(
@@ -573,7 +571,7 @@ mod tests {
     #[test]
     fn translation_copies_facts_not_words() {
         let zh = zh_file();
-        let out = translate("work/paper-bridges.md", PAPER, "zh-hans", &[], &[], &[], Some(&zh)).unwrap();
+        let out = translate("work/paper-lanterns.md", PAPER, "zh-hans", &[], &[], &[], Some(&zh)).unwrap();
         let read = frontmatter::parse(&out.content).frontmatter;
         for kept in ["date", "start", "tickets", "cover"] {
             assert!(read.contains_key(kept), "`{kept}` is the same fact in both languages");
@@ -588,7 +586,7 @@ mod tests {
     fn translation_keeps_the_original_date() {
         let mut zh = zh_file();
         zh.frontmatter.insert("date".to_string(), Value::String("2030-01-01".to_string()));
-        let out = translate("work/paper-bridges.md", PAPER, "zh-hans", &[], &[], &[], Some(&zh)).unwrap();
+        let out = translate("work/paper-lanterns.md", PAPER, "zh-hans", &[], &[], &[], Some(&zh)).unwrap();
         let original = frontmatter::parse(PAPER).frontmatter.get("date").cloned();
         assert!(original.is_some());
         assert_eq!(frontmatter::parse(&out.content).frontmatter.get("date").cloned(), original);
@@ -597,7 +595,7 @@ mod tests {
     #[test]
     fn translation_body_comes_from_the_language_template() {
         let zh = zh_file();
-        let out = translate("work/paper-bridges.md", PAPER, "zh-hans", &[], &[], &[], Some(&zh)).unwrap();
+        let out = translate("work/paper-lanterns.md", PAPER, "zh-hans", &[], &[], &[], Some(&zh)).unwrap();
         assert_eq!(frontmatter::parse(&out.content).body, "## 關於作品\n");
     }
 
@@ -655,34 +653,34 @@ mod tests {
 
     #[test]
     fn missing_key_is_minted_from_the_stem_and_written_to_both() {
-        let out = translate("work/paper-bridges.md", PAPER, "zh-hans", &[], &[], &[], None).unwrap();
+        let out = translate("work/paper-lanterns.md", PAPER, "zh-hans", &[], &[], &[], None).unwrap();
         assert_eq!(
             out.original_edits,
-            vec![frontmatter::FieldEdit::Set { key: "translationKey".to_string(), value: Value::String("paper-bridges".to_string()) }]
+            vec![frontmatter::FieldEdit::Set { key: "translationKey".to_string(), value: Value::String("paper-lanterns".to_string()) }]
         );
         let edited = frontmatter::edit_fields(PAPER, &out.original_edits).unwrap();
-        assert_eq!(edited.replacen("translationKey: paper-bridges\n", "", 1), PAPER, "only the key line changes");
-        assert_eq!(frontmatter::parse(&out.content).frontmatter.get("translationKey"), Some(&Value::String("paper-bridges".to_string())));
+        assert_eq!(edited.replacen("translationKey: paper-lanterns\n", "", 1), PAPER, "only the key line changes");
+        assert_eq!(frontmatter::parse(&out.content).frontmatter.get("translationKey"), Some(&Value::String("paper-lanterns".to_string())));
     }
 
     #[test]
     fn minted_key_is_suffixed_on_collision() {
-        let out = translate("work/paper-bridges.md", PAPER, "zh-hans", &[], &[], &["paper-bridges"], None).unwrap();
-        assert_eq!(frontmatter::parse(&out.content).frontmatter.get("translationKey"), Some(&Value::String("paper-bridges-2".to_string())));
+        let out = translate("work/paper-lanterns.md", PAPER, "zh-hans", &[], &[], &["paper-lanterns"], None).unwrap();
+        assert_eq!(frontmatter::parse(&out.content).frontmatter.get("translationKey"), Some(&Value::String("paper-lanterns-2".to_string())));
     }
 
     #[test]
     fn existing_key_is_reused_and_original_untouched() {
-        let out = translate("work/paper-bridges.md", KEYED, "zh-hans", &[], &[], &["paper-bridges"], None).unwrap();
+        let out = translate("work/paper-lanterns.md", KEYED, "zh-hans", &[], &[], &["paper-lanterns"], None).unwrap();
         assert!(out.original_edits.is_empty());
-        assert_eq!(frontmatter::parse(&out.content).frontmatter.get("translationKey"), Some(&Value::String("paper-bridges".to_string())));
+        assert_eq!(frontmatter::parse(&out.content).frontmatter.get("translationKey"), Some(&Value::String("paper-lanterns".to_string())));
     }
 
     #[test]
     fn already_translated_is_an_error() {
-        let by_path = translate("work/paper-bridges.md", KEYED, "zh-hans", &["zh-hans/work/paper-bridges.md"], &[], &["paper-bridges"], None);
-        assert_eq!(by_path.unwrap_err(), PlanError::AlreadyTranslated("zh-hans/work/paper-bridges.md".to_string()));
-        let by_key = translate("work/paper-bridges.md", KEYED, "zh-hans", &[], &[("paper-bridges", "zh-hans/work/纸桥.md")], &["paper-bridges"], None);
+        let by_path = translate("work/paper-lanterns.md", KEYED, "zh-hans", &["zh-hans/work/paper-lanterns.md"], &[], &["paper-lanterns"], None);
+        assert_eq!(by_path.unwrap_err(), PlanError::AlreadyTranslated("zh-hans/work/paper-lanterns.md".to_string()));
+        let by_key = translate("work/paper-lanterns.md", KEYED, "zh-hans", &[], &[("paper-lanterns", "zh-hans/work/纸桥.md")], &["paper-lanterns"], None);
         assert_eq!(by_key.unwrap_err(), PlanError::AlreadyTranslated("zh-hans/work/纸桥.md".to_string()), "the refusal names the page that holds the key");
     }
 }

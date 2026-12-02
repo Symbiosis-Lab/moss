@@ -976,11 +976,11 @@ fn test_project_with_html(paths: &[&str]) -> ProjectStructure {
 #[test]
 fn folder_with_source_index_html_renders_iframe() {
     let docs: Vec<ParsedDocument> = vec![];
-    let project = test_project_with_html(&["cities-heat-map-app/index.html"]);
+    let project = test_project_with_html(&["harbor-tide-map-app/index.html"]);
     let dir_overrides = std::collections::HashMap::new();
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/cities-heat-map-app/",
+        "/harbor-tide-map-app/",
         "index.md",
         &params,
     );
@@ -1006,7 +1006,7 @@ fn folder_with_source_index_html_renders_iframe() {
         out
     );
     assert!(
-        out.contains("src=\"cities-heat-map-app/index.html\""),
+        out.contains("src=\"harbor-tide-map-app/index.html\""),
         "wrong src: {}",
         out
     );
@@ -1235,9 +1235,9 @@ fn iframe_src_uses_relative_path_from_nested_page() {
 
 #[test]
 fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
-    // Regression (a real site): ![[/Resources/cities-heat-map-app/]] embedded
+    // Regression (a real site): ![[/Resources/harbor-tide-map-app/]] embedded
     // from a ROOT page. moss slugifies output directories to lowercase
-    // ("resources/cities-heat-map-app/"), but the iframe src was emitted
+    // ("resources/harbor-tide-map-app/"), but the iframe src was emitted
     // from the case-preserving folder_id ("Resources/..."), so it 404'd on
     // case-sensitive (Linux/Caddy) servers while resolving fine on
     // case-insensitive macOS APFS. Because the source page (Research.md) is
@@ -1247,11 +1247,11 @@ fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
     // "Resources/" prefix cancels and masks the bug. The emitted src must be
     // lowercase to match the slugified output directory.
     let docs: Vec<ParsedDocument> = vec![];
-    let project = test_project_with_html(&["Resources/cities-heat-map-app/index.html"]);
+    let project = test_project_with_html(&["Resources/harbor-tide-map-app/index.html"]);
     let dir_overrides = std::collections::HashMap::new();
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/Resources/cities-heat-map-app/",
+        "/Resources/harbor-tide-map-app/",
         "Research.md",
         &params,
     );
@@ -1269,12 +1269,12 @@ fn iframe_src_is_slugified_lowercase_when_source_lacks_shared_prefix() {
     // Research.md is a non-index root page → wraps to /research/, so the
     // pretty-URL pass adds one "../". The src must be slugified lowercase.
     assert!(
-        out.contains("src=\"../resources/cities-heat-map-app/index.html\""),
+        out.contains("src=\"../resources/harbor-tide-map-app/index.html\""),
         "iframe src must be slugified lowercase to match the output dir; got: {}",
         out
     );
     assert!(
-        !out.contains("Resources/cities-heat-map-app"),
+        !out.contains("Resources/harbor-tide-map-app"),
         "src must not retain the case-preserving 'Resources' segment; got: {}",
         out
     );
@@ -1356,9 +1356,9 @@ fn capitalized_folder_id_slugified_for_content_lookup() {
     // folder_id to find the content-folder doc when source folder names
     // are capitalized. Without this, the listing branch silently misses
     // and falls through to the iframe (or missing) branch.
-    let folder = make_folder_doc("resources/cities-heat-map-app/index.html", "App");
+    let folder = make_folder_doc("resources/harbor-tide-map-app/index.html", "App");
     let a = make_doc(
-        "resources/cities-heat-map-app/a.html",
+        "resources/harbor-tide-map-app/a.html",
         "A",
         Some("2025-01-01"),
     );
@@ -1368,7 +1368,7 @@ fn capitalized_folder_id_slugified_for_content_lookup() {
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     // The marker carries the capitalized form, as the wikilink would.
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/Resources/cities-heat-map-app/",
+        "/Resources/harbor-tide-map-app/",
         "Resources/Resources.md",
         &params,
     );
@@ -1400,20 +1400,20 @@ fn capitalized_folder_with_readme_flips_iframe_to_listing() {
     // markdown file (README.md, notes.md, etc.) is promoted to a content
     // folder and gets the listing form, not the iframe — even when the
     // source folder name is capitalized.
-    let folder = make_folder_doc("resources/cities-heat-map-app/index.html", "App");
+    let folder = make_folder_doc("resources/harbor-tide-map-app/index.html", "App");
     let readme = make_doc(
-        "resources/cities-heat-map-app/readme/index.html",
+        "resources/harbor-tide-map-app/readme/index.html",
         "Readme",
         Some("2025-01-01"),
     );
     let docs = vec![folder, readme];
     let project = test_project_with_html(&[
-        "Resources/cities-heat-map-app/index.html", // source webapp index
+        "Resources/harbor-tide-map-app/index.html", // source webapp index
     ]);
     let dir_overrides = std::collections::HashMap::new();
     let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams::default();
     let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker(
-        "/Resources/cities-heat-map-app/",
+        "/Resources/harbor-tide-map-app/",
         "Resources/Resources.md",
         &params,
     );
@@ -2519,13 +2519,13 @@ fn undated_grid_puts_folders_first_then_folds_case() {
     let zebra = make_folder_doc("zebra", "Zebra");
     let zebra_child = make_doc("zebra/one.html", "One", None);
     let alpha = make_doc("alpha.html", "Alpha", None);
-    let mao = make_doc("mao.html", "mao", None);
-    let scarly = make_doc("scarly.html", "Scarly", None);
+    let mio = make_doc("mio.html", "mio", None);
+    let sorrel = make_doc("sorrel.html", "Sorrel", None);
 
     // Ordered as the listing's caller orders them, by the folder's sort.
     let title = sorted_by(moss_core::sort::SortAxis::Title);
-    let items = moss_core::sort::sort_by_resolved(&[&scarly, &mao, &alpha, &zebra], &title);
-    let all: Vec<&ParsedDocument> = vec![&scarly, &mao, &alpha, &zebra, &zebra_child];
+    let items = moss_core::sort::sort_by_resolved(&[&sorrel, &mio, &alpha, &zebra], &title);
+    let all: Vec<&ParsedDocument> = vec![&sorrel, &mio, &alpha, &zebra, &zebra_child];
 
     let project = test_project();
     let out = generate_children(
@@ -2542,16 +2542,16 @@ fn undated_grid_puts_folders_first_then_folds_case() {
         Some(&title), &Default::default(), crate::build::inputs::now()
     );
 
-    let order: Vec<&str> = ["Zebra", "Alpha", "mao", "Scarly"]
+    let order: Vec<&str> = ["Zebra", "Alpha", "mio", "Sorrel"]
         .into_iter()
         .filter(|label| out.contains(label))
         .collect();
-    assert_eq!(order, vec!["Zebra", "Alpha", "mao", "Scarly"], "all four must render; got: {}", out);
+    assert_eq!(order, vec!["Zebra", "Alpha", "mio", "Sorrel"], "all four must render; got: {}", out);
 
     let at = |label: &str| out.find(label).unwrap_or_else(|| panic!("{label} missing from: {out}"));
     assert!(at("Zebra") < at("Alpha"), "folder must precede pages; got: {}", out);
     assert!(
-        at("Alpha") < at("mao") && at("mao") < at("Scarly"),
+        at("Alpha") < at("mio") && at("mio") < at("Sorrel"),
         "labels must sort case-insensitively, not by codepoint; got: {}",
         out
     );

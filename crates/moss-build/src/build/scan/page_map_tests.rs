@@ -987,20 +987,20 @@ mod video_path_mapping_tests {
         let mut dir_overrides = HashMap::new();
         dir_overrides.insert("视频".to_string(), "video".to_string());
 
-        let source_path = "视频/aimeili.mov";
+        let source_path = "视频/acrobat.mov";
 
         // The correct key derivation: map FIRST, then derive mp4 path
         let mapped = resolve_path_with_overrides(source_path, &dir_overrides);
         let mp4_key = asset_paths::to_mp4(&mapped);
 
         assert_eq!(
-            mp4_key, "video/aimeili.mp4",
-            "AssetRegistry key should be page-tree path 'video/aimeili.mp4'"
+            mp4_key, "video/acrobat.mp4",
+            "AssetRegistry key should be page-tree path 'video/acrobat.mp4'"
         );
 
         // The WRONG derivation (current bug): derive mp4 without mapping
         let wrong_key = asset_paths::to_mp4(source_path);
-        assert_eq!(wrong_key, "视频/aimeili.mp4");
+        assert_eq!(wrong_key, "视频/acrobat.mp4");
 
         // These should NOT match — the bug is that they currently do
         // (because the code doesn't map before deriving)

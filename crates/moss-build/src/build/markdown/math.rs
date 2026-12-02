@@ -725,7 +725,7 @@ mod tests {
         // path-only SVG (the same guard → 16 MiB thread → validate_svg path);
         // with none, it degrades to NoCjkFont (P1 source). Never blank, never
         // DisallowedCodepoint (that stays for emoji/RTL/control).
-        for src in [r"\text{线性注意力}", r"S_t = \text{状态}"] {
+        for src in [r"\text{环形灯塔群}", r"S_t = \text{状态}"] {
             match render_math(src, false) {
                 Ok(html) => assert!(
                     html.contains("<path"),

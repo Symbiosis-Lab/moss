@@ -413,8 +413,8 @@ pub struct DeploymentState {
     /// Legacy (read-only): the domain is authored intent and lives in
     /// config.toml (`[site].url`) — state.toml is a file
     /// moss rewrites wholesale, and an authored fact must not live there
-    /// (a large vault baked a mosspub canonical for months because this
-    /// copy was absent locally while the server had the real domain). Read
+    /// (a site whose copy is absent locally while the server has the real
+    /// domain bakes a mosspub canonical). Read
     /// so the project-open migration can adopt it into config.toml;
     /// `skip_serializing` retires it from disk on the next save.
     #[serde(default, skip_serializing)]
@@ -675,8 +675,8 @@ impl DeploymentState {
 ///
 /// Reconciliation is a VISIBLE event with exactly one silent case: no local
 /// intent and the server naming exactly one domain — then there is nothing
-/// to conflict with and the server's answer is adopted (the large-vault
-/// case: a domain configured on the server, absent locally, every page
+/// to conflict with and the server's answer is adopted (a
+/// domain configured on the server, absent locally, every page
 /// baking the mosspub canonical). Everything else either needs no action
 /// or needs a human.
 #[derive(Debug, Clone, PartialEq)]

@@ -2179,7 +2179,7 @@ async fn superseded_mid_encode_abandons_instead_of_shipping_a_fallback() {
 }
 
 /// The storm, end to end: a vault of eleven videos where ten are already in the
-/// object store and one (listed first, as aimeili was) needs a real encode that
+/// object store and one (listed first, as acrobat was) needs a real encode that
 /// takes longer than the rebuilds do. Eight rebuild rounds run while that encode
 /// is blocked inside the encoder, each round a staging sweep, a dispatch, a
 /// seal of what the dispatch registered and the seal tail's media-settle check;
@@ -2207,7 +2207,7 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
     use moss_core::asset_paths;
     use std::os::unix::fs::PermissionsExt;
 
-    let slow = "videos/aimeili.mov";
+    let slow = "videos/acrobat.mov";
     let cached: Vec<String> = (0..10).map(|i| format!("videos/cached-{i}.mov")).collect();
     let mut names = vec![slow];
     names.extend(cached.iter().map(String::as_str));
@@ -3279,7 +3279,7 @@ fn remove_stale_dirs_never_deletes_math_dir() {
 /// walk used to hold a snapshot clone of the whole manifest and re-emit it,
 /// so anything it failed to recognise was swept before persistence — the
 /// deploy manifest shipped to seta missed those paths and prod 404'd
-/// `/resources/orbit-model.html` and `/jupyter/**`.
+/// `/resources/tide-tables.html` and `/jupyter/**`.
 ///
 /// The walk now owns only the static-asset slice, seeded from the PREVIOUS
 /// build's manifest, so it has no way to sweep an entry belonging
@@ -3300,7 +3300,7 @@ async fn test_copy_deferred_assets_preserves_notebook_hash_entries_for_deploy() 
     std::fs::create_dir_all(&output).unwrap();
     std::fs::create_dir_all(moss.join("cache").join("objects")).unwrap();
 
-    let nb_path = "resources/orbit-model.html".to_string();
+    let nb_path = "resources/tide-tables.html".to_string();
     let nb_hash = "deadbeefdeadbeef".to_string();
 
     // What `run_notebook_processing` does in `build_inner`: register the
@@ -3345,7 +3345,7 @@ async fn test_copy_deferred_assets_preserves_notebook_hash_entries_for_deploy() 
 /// deleted on every rebuild because their source is .ipynb but the outputs
 /// have different extensions — matching the webp pattern exactly.
 ///
-/// Regression test for a 404 on /resources/orbit-model.html observed on
+/// Regression test for a 404 on /resources/tide-tables.html observed on
 /// a real site: rebuild → stale cleanup deletes the viewer HTML →
 /// iframe 404 until the next full notebook regeneration completes.
 #[test]
@@ -3358,11 +3358,11 @@ fn test_remove_stale_files_preserves_notebook_outputs() {
     fs::create_dir_all(&jupyter_lab).unwrap();
 
     // Viewer HTML wrapper (sibling of .ipynb at its natural path)
-    fs::write(resources.join("orbit-model.html"), "viewer").unwrap();
+    fs::write(resources.join("tide-tables.html"), "viewer").unwrap();
     // JupyterLite asset file
     fs::write(jupyter_lab.join("index.html"), "lab").unwrap();
     // .ipynb copy (for direct access / JupyterLite load)
-    fs::write(resources.join("orbit-model.ipynb"), "nb").unwrap();
+    fs::write(resources.join("tide-tables.ipynb"), "nb").unwrap();
     // Orphan: not in any preserve-set, must be deleted (proves the
     // function is actually scanning, not no-op'ing).
     fs::write(jupyter_lab.join("orphan.js"), "stale").unwrap();
@@ -3370,18 +3370,18 @@ fn test_remove_stale_files_preserves_notebook_outputs() {
     let mut hashes = SiteHashes::new();
     hashes
         .notebook_outputs
-        .insert("resources/orbit-model.html".to_string());
+        .insert("resources/tide-tables.html".to_string());
     hashes
         .notebook_outputs
         .insert("jupyter/lab/index.html".to_string());
     hashes
         .notebook_outputs
-        .insert("resources/orbit-model.ipynb".to_string());
+        .insert("resources/tide-tables.ipynb".to_string());
 
     remove_stale_files(&dir, &hashes, "test", &crate::build::lifecycle::permit_for_test());
 
     assert!(
-        resources.join("orbit-model.html").exists(),
+        resources.join("tide-tables.html").exists(),
         "notebook viewer HTML should be preserved"
     );
     assert!(
@@ -3389,7 +3389,7 @@ fn test_remove_stale_files_preserves_notebook_outputs() {
         "jupyter asset should be preserved"
     );
     assert!(
-        resources.join("orbit-model.ipynb").exists(),
+        resources.join("tide-tables.ipynb").exists(),
         ".ipynb copy should be preserved"
     );
     assert!(
@@ -4123,7 +4123,7 @@ async fn test_video_outputs_emitted_via_coordinator() {
     let (tx, rx) = test_utils::build_test_coordinator();
 
     // Mirror the runner: send mapped page-tree paths for both .mp4 and .thumb.jpg.
-    for path in &["video/aimeili.mp4", "video/aimeili.thumb.jpg"] {
+    for path in &["video/acrobat.mp4", "video/acrobat.thumb.jpg"] {
         tx.send(EmitMessage::File {
             rel_path: path.to_string(),
             hash: String::new(),
@@ -4138,13 +4138,13 @@ async fn test_video_outputs_emitted_via_coordinator() {
     let sealed = test_utils::drain_into_sealed(rx, SiteHashes::default()).await;
 
     assert!(
-        sealed.video_outputs().contains("video/aimeili.mp4"),
-        "sealed manifest should contain mapped 'video/aimeili.mp4', got: {:?}",
+        sealed.video_outputs().contains("video/acrobat.mp4"),
+        "sealed manifest should contain mapped 'video/acrobat.mp4', got: {:?}",
         sealed.video_outputs()
     );
     assert!(
-        sealed.video_outputs().contains("video/aimeili.thumb.jpg"),
-        "sealed manifest should contain mapped 'video/aimeili.thumb.jpg', got: {:?}",
+        sealed.video_outputs().contains("video/acrobat.thumb.jpg"),
+        "sealed manifest should contain mapped 'video/acrobat.thumb.jpg', got: {:?}",
         sealed.video_outputs()
     );
     // VideoOutputs appear in `files` (the deploy wire manifest — every bucket does)
@@ -4152,11 +4152,11 @@ async fn test_video_outputs_emitted_via_coordinator() {
     // (manifest.rs module table: `inner.files` is always yes; `blocking_keys` is no
     // for VideoOutputs).
     assert!(
-        sealed.files().contains_key("video/aimeili.mp4"),
+        sealed.files().contains_key("video/acrobat.mp4"),
         "VideoOutputs must reach files (deploy wire); got: {:?}",
         sealed.files().keys().collect::<Vec<_>>()
     );
-    assert!(!sealed.blocking_keys().contains("video/aimeili.mp4"));
+    assert!(!sealed.blocking_keys().contains("video/acrobat.mp4"));
 }
 
 /// Coordinator round-trip: a no-overrides path round-trips through the
@@ -4202,14 +4202,14 @@ fn test_video_served_path_derivation_with_overrides() {
     dir_overrides.insert("视频".to_string(), "video".to_string());
     dir_overrides.insert("交互".to_string(), "interactive".to_string());
 
-    let source_path = "视频/aimeili.mov";
+    let source_path = "视频/acrobat.mov";
     let mapped = resolve_path_with_overrides(source_path, &dir_overrides);
-    assert_eq!(mapped, "video/aimeili.mov");
+    assert_eq!(mapped, "video/acrobat.mov");
 
     let mp4 = asset_paths::to_mp4(&mapped);
     let thumb = asset_paths::to_thumb(&mapped);
-    assert_eq!(mp4, "video/aimeili.mp4");
-    assert_eq!(thumb, "video/aimeili.thumb.jpg");
+    assert_eq!(mp4, "video/acrobat.mp4");
+    assert_eq!(thumb, "video/acrobat.thumb.jpg");
 
     let nested_source = "交互/sketches/demo.mov";
     let nested_mapped = resolve_path_with_overrides(nested_source, &dir_overrides);
@@ -4422,11 +4422,11 @@ fn stage_write_creates_parents_normalizes_dirs_and_returns_its_hash() {
     let staging = temp.path().join("staging");
 
     let path =
-        crate::build::served_path::ServedPath::from_source("Resources/a/b/Habitable Zone.html")
+        crate::build::served_path::ServedPath::from_source("Resources/a/b/Harbour Light.html")
             .unwrap();
     let hash = stage_write("<html>nb</html>", &path, &staging).unwrap();
 
-    assert!(staging.join("resources/a/b/Habitable Zone.html").exists());
+    assert!(staging.join("resources/a/b/Harbour Light.html").exists());
     assert_eq!(
         hash,
         crate::build::assets::paths::compute_binary_hash(b"<html>nb</html>")
@@ -4474,8 +4474,7 @@ fn test_copy_dir_recursive_copies_all_files() {
 /// `staging/jupyter/` held Dropbox conflicted-copy twins. Registration walked
 /// that directory, so the twins entered the manifest as moss's own output; they
 /// were cloud-evicted, and reading one back to hash it returned EDEADLK, which
-/// classified as a fatal stop and killed every build of that vault
-/// (a large vault, 2026-08-30).
+/// classified as a fatal stop and killed every build of that vault.
 ///
 /// The receipt is what makes that unrepresentable: `copy_dir_recursive` reports
 /// what it copied, so whatever else is sitting in the destination — a twin, a
@@ -6137,7 +6136,7 @@ fn a_build_that_changes_nothing_does_nothing() {
 
     // The colocated case, stated rather than stumbled into. On
     // a real site that was `0ba912901f865c42.jpg` colocated in
-    // `awards/film/s1/assets/` and `awards/film/s2/assets/`: one referrer, two
+    // `annals/film/s1/assets/` and `annals/film/s2/assets/`: one referrer, two
     // staged copies. `make_big_jpeg_at` is deterministic, so this file is
     // byte-identical to `posts/assets/inline.jpg` and the two share ONE cache
     // object while only one of them is referenced — which is what `orphan.jpg`

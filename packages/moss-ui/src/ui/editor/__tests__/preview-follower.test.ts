@@ -505,8 +505,7 @@ describe('PreviewFollower', () => {
   });
 
   test('a CJK/full-width-punctuation draft path is passed through resolveUrlForFile unmangled and still retries+navigates', async () => {
-    // Bug report: opening a `draft: true` file at 文字/信息网络/DWeb
-    // Camp，下次见.md never moved the preview. The frontend emit path (this
+    // A `draft: true` file with a CJK/full-width path: the frontend emit path (this
     // file) has no notion of `draft` at all — that gate lives entirely in
     // the Rust resolver — so the only things this layer could get wrong are
     // (a) mangling the CJK/full-width-punctuation path before handing it to
@@ -515,14 +514,14 @@ describe('PreviewFollower', () => {
     // path travels byte-identical, and the existing retry-until-resolved
     // behavior (see 'keeps retrying on each FileChanged until URL resolves'
     // above) is exercised with this exact filename.
-    const relPath = '文字/信息网络/DWeb Camp，下次见.md';
+    const relPath = '文字/信息网络/Kite Camp，下次见.md';
     const registry = new EntryRegistry();
     const id = registry.upsert(relPath, false);
     mockResolveUrlForFile
       .mockResolvedValueOnce({ status: 'ok', data: null }) // pre-seal: not resolvable yet
       .mockResolvedValueOnce({
         status: 'ok',
-        data: '/文字/信息网络/DWeb Camp，下次见/',
+        data: '/文字/信息网络/Kite Camp，下次见/',
       });
 
     const follower = mkFollower(registry);
@@ -535,7 +534,7 @@ describe('PreviewFollower', () => {
     fireFileChanged();
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalled());
     expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', {
-      urlPath: '/文字/信息网络/DWeb Camp，下次见/',
+      urlPath: '/文字/信息网络/Kite Camp，下次见/',
     });
   });
 

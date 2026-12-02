@@ -455,10 +455,10 @@ pub trait SortableLabel {
 /// `year_group`. (The `SortAxis::Order` arm below does not — it breaks ties
 /// on `clean_stem`, a filename, which is not a label.)
 ///
-/// Case is a tiebreak, not a primary key. Comparing codepoints put `mao`
-/// after every capitalised name on the reference vault's roster, which is a
-/// machine's order, not a reader's; folding first sorts it between `Kayla`
-/// and `Scarly`. The unfolded comparison still runs second, so the order
+/// Case is a tiebreak, not a primary key. Comparing codepoints put `mio`
+/// after every capitalised name, which is a
+/// machine's order, not a reader's; folding first sorts it between `Karin`
+/// and `Sorrel`. The unfolded comparison still runs second, so the order
 /// stays total and stable for labels differing only in case.
 ///
 /// Two things a reader of Chinese expects are still missing, and both need
@@ -802,13 +802,13 @@ mod cmp_labels_tests {
     use super::cmp_labels;
     use std::cmp::Ordering;
 
-    /// The reference vault's roster: codepoint order exiled the one lowercase
+    /// Codepoint order exiled the one lowercase
     /// name past every capitalised one.
     #[test]
     fn a_lowercase_name_sorts_among_its_peers() {
-        let mut names = vec!["Scarly", "mao", "Kayla"];
+        let mut names = vec!["Sorrel", "mio", "Karin"];
         names.sort_by(|a, b| cmp_labels(a, b));
-        assert_eq!(names, vec!["Kayla", "mao", "Scarly"]);
+        assert_eq!(names, vec!["Karin", "mio", "Sorrel"]);
     }
 
     /// Case is a tiebreak, not a primary key — so the order stays total and

@@ -206,14 +206,14 @@ mod tests {
             fn lookup_normalized(&self, _u: &str) -> Option<String> { None }
             fn resolve_reference_to_url(&self, _r: &str, _f: &str) -> Option<String> { None }
             fn lookup_moved(&self, u: &str) -> Option<String> {
-                (u.trim_matches('/') == "authors/ma").then(|| "/about/ma/".to_string())
+                (u.trim_matches('/') == "authors/jo").then(|| "/about/jo/".to_string())
             }
         }
-        assert_eq!(classify_link("/authors/ma/", "a.md", &Moved),
-                   LinkClass::Moved { canonical: "/about/ma/".into() });
+        assert_eq!(classify_link("/authors/jo/", "a.md", &Moved),
+                   LinkClass::Moved { canonical: "/about/jo/".into() });
         assert_eq!(classify_link("/research/", "a.md", &Moved),
                    LinkClass::Resolved { url: "/research/".into() });
-        assert_eq!(classify_link("/authors/ma/", "a.md", &idx()), LinkClass::Broken,
+        assert_eq!(classify_link("/authors/jo/", "a.md", &idx()), LinkClass::Broken,
                    "an index without lookup_moved never reports Moved");
     }
     #[test] fn reference_resolved() {

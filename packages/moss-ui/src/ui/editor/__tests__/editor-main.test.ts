@@ -1042,14 +1042,14 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     await listenCallbacks.get('editor:load-source')!({
       sourcePath: null, isDir: false, isRoot: false,
       takeover: {
-        kind: 'term-page', display: '馬欣宜', field,
-        files: [{ dir: '/Users/test/blog/people', name: '馬欣宜.md', frontmatter: { [`${field}_page`]: '馬欣宜' } }],
+        kind: 'term-page', display: '江若汀', field,
+        files: [{ dir: '/Users/test/blog/people', name: '江若汀.md', frontmatter: { [`${field}_page`]: '江若汀' } }],
       },
     });
     const cm = document.getElementById('moss-editor-cm')!;
-    expect(cm.querySelector('.moss-pane-state__title')?.textContent).toBe('馬欣宜');
+    expect(cm.querySelector('.moss-pane-state__title')?.textContent).toBe('江若汀');
     expect(cm.querySelector('.moss-pane-state__desc')?.textContent).toContain(`${label} page`);
-    expect(cm.querySelector('.moss-pane-state__desc')?.textContent).toContain('馬欣宜');
+    expect(cm.querySelector('.moss-pane-state__desc')?.textContent).toContain('江若汀');
     expect(cm.querySelector('.moss-pane-state__cta')?.textContent).toBe(`Create the ${label} page`);
   });
 

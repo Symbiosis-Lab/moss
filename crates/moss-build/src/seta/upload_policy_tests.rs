@@ -263,8 +263,7 @@ fn the_escalation_floor_is_comfortably_sendable_on_the_slowest_link() {
 // ── Timeout ──────────────────────────────────────────────────────────────────
 
 /// Above CF's cut, so the 524 stays the authoritative signal. Below it, moss
-/// would abort requests CF was still happily proxying — including a large live
-/// site's deploy's own successful 121 s PUT.
+/// would abort requests CF was still happily proxying.
 #[test]
 fn the_request_timeout_sits_above_the_edge_budget() {
     assert!(

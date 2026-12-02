@@ -532,7 +532,7 @@ fn cjk_fallback_families(script: CardScript) -> impl Iterator<Item = &'static st
 /// earlier character in the same title already consumed. So the face varies
 /// between characters, between runs of text, and between cards: a
 /// Traditional-Chinese site got `Heiti TC` on one card and the KOREAN
-/// `Apple SD Gothic Neo` on the next within one session (v0.11.6 user report).
+/// `Apple SD Gothic Neo` on the next within one session.
 /// Korean and Japanese faces cover Han, so nothing errors and nothing shows
 /// tofu — the text is simply set in the wrong regional glyph forms.
 ///
@@ -754,7 +754,7 @@ mod tests {
         // 25 CJK characters and 50 letters: what two full-width 72px lines
         // held, now three 56px lines inside the square, whole.
         let mut cjk = sample_inputs();
-        cjk.title = "线性注意力背后的视角转换与量子力学的启示和未来之路";
+        cjk.title = "环形灯塔群背后的视角转换与量子力学的启示和未来之路";
         let mut latin = sample_inputs();
         latin.title = "The Long History of Automating the Things We Loved";
         for inputs in [sample_inputs(), cjk, latin] {
@@ -1143,7 +1143,7 @@ mod tests {
         // 12 full-width chars ≈ 12em — over one 9.8em line, under two;
         // width-aware layout must split without an ellipsis.
         let mut inputs = sample_inputs();
-        inputs.title = "线性注意力背后的视角转换";
+        inputs.title = "环形灯塔群背后的视角转换";
         let svg = build_svg(&inputs, None);
         let title_tspans = svg.matches(r#"<tspan x="600""#).count();
         assert_eq!(title_tspans, 2, "expected 2 title lines: {}", svg);
@@ -1444,9 +1444,9 @@ mod tests {
         // title regions. With system-font fallback (PingFang on macOS) the
         // glyphs differ. Assert the two renders diverge substantially.
         let mut a = sample_inputs();
-        a.title = "线性注意力背后的视角转换";
+        a.title = "环形灯塔群背后的视角转换";
         let mut b = sample_inputs();
-        b.title = "纽约禅堂坐禅笔记与随想录";
+        b.title = "海港茶堂观潮笔记与随想录";
 
         let pa = rasterize(&build_svg(&a, None), 1200, 630, card_script(a.lang, a.title), None).expect("render a");
         let pb = rasterize(&build_svg(&b, None), 1200, 630, card_script(b.lang, b.title), None).expect("render b");

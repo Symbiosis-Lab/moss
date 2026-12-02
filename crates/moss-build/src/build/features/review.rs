@@ -835,7 +835,7 @@ mod tests {
             "schemaVersion": "2.0.0",
             "updatedAt": "2026-03-27T18:25:10.855Z",
             "articles": {
-                "41109bd2": serde_json::to_value(sample_review()).unwrap(),
+                "4a404b4d": serde_json::to_value(sample_review()).unwrap(),
                 "a0a0a0a0": {"writer_rating": 4, "fetched_at": "2026-03-27T12:44:20.608Z", "source_url": other.source_url, "source": "neodb",
                     "category": null, "title": other.title, "subtitle": other.subtitle, "creator": other.creator, "year": other.year,
                     "publisher": other.publisher, "pages": other.pages, "isbn": other.isbn, "community_rating": null,

@@ -24,7 +24,7 @@ pub struct DescribePayload {
     pub components: Vec<ComponentJson>,
     /// Escape-hatch custom properties: the `var(--moss-*, fallback)` hooks
     /// moss's stylesheets read but never declare. Schema v6 added this — the
-    /// theming API both flagship sites actually used, previously undiscoverable.
+    /// theming API custom themes rely on.
     pub custom_properties: Vec<CustomPropJson>,
     /// Structural `data-*` attributes on elements that carry no `moss-*` class
     /// — `<body data-page>`, `<html data-theme>`. Schema v6.

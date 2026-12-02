@@ -12,7 +12,7 @@ pub use derive::{derive_index, Derived, PageTerms};
 pub struct TermSite {
     /// Display name — the first-seen original-case form of the term.
     pub display: String,
-    /// Pretty URL key of the claiming page (`about/ma/`; `` for the home
+    /// Pretty URL key of the claiming page (`about/jo/`; `` for the home
     /// page), when a real page claims this term. `None` ⇒ the term page is
     /// generated at the pseudo-folder key. Persisted as-is in the article
     /// map, so the editor reads the claim instead of re-deriving it.

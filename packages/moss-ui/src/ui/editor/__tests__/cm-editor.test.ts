@@ -343,7 +343,7 @@ describe('CmEditor', () => {
       ['![[folder/]]', '![[folder/]]', 0],
       ['![[x.png]]', '![[x.png]]', 0],
       // Inside a link the embed is what gets the width token — never the Link.
-      ['[![[x.png]]](/awards/)', '![[x.png]]', 2],
+      ['[![[x.png]]](/annals/)', '![[x.png]]', 2],
     ])('%s → setImageWidth receives exactly %s', async (doc, expected, pos) => {
       vi.mocked(engine.setImageWidth).mockClear();
       vi.mocked(engine.setImageWidth).mockResolvedValueOnce({ status: 'ok', data: `${expected.slice(0, -2)}|60%]]` } as any);

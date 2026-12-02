@@ -84,7 +84,7 @@ fn url_space_offers_deployed_urls_and_generated_pages_only_there() {
         root,
         r#"{"articles":{},"pages":{"about/":"about.md"},"generated":["tags/","tags/design/"],
             "terms":{"tags/design":{"display":"Design","claimed_by":null},
-                     "authors/ma":{"display":"Ma","claimed_by":"about/"}}}"#,
+                     "authors/jo":{"display":"Jo","claimed_by":"about/"}}}"#,
     );
 
     let urls = complete(root, LinkSyntax::Inline, "/", "index.md");
@@ -93,7 +93,7 @@ fn url_space_offers_deployed_urls_and_generated_pages_only_there() {
     assert!(got.contains(&"/hero.png"), "asset by rooted source path: {got:?}");
     assert!(got.contains(&"/tags/design/"), "unclaimed term page: {got:?}");
     assert!(got.contains(&"/tags/"), "namespace root: {got:?}");
-    assert!(!got.contains(&"/authors/ma/"), "a claimed term lives at its claim: {got:?}");
+    assert!(!got.contains(&"/authors/jo/"), "a claimed term lives at its claim: {got:?}");
     assert!(!got.iter().any(|i| i.ends_with("ideas") || i.ends_with("ideas/")), "unbuilt page has no URL: {got:?}");
     assert!(!got.contains(&"notes/"), "folders are a source-space offer: {got:?}");
     let design = find(&urls, "/tags/design/");

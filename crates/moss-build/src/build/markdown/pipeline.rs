@@ -1708,7 +1708,7 @@ fn split_path_suffix(url: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// Root-absolute pretty URL for a url_path — `"awards/index.html"` → `"/awards/"`,
+/// Root-absolute pretty URL for a url_path — `"annals/index.html"` → `"/annals/"`,
 /// `"index.html"` → `"/"`. Depth-independent by construction, which is what slot
 /// HTML needs: it is injected into pages at every depth.
 pub(crate) fn absolute_pretty_url(to_url_path: &str) -> String {

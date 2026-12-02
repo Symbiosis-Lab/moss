@@ -123,7 +123,7 @@ fn synthetic_folder_lang(
 ///
 /// Title: a term pseudo-folder takes the term's display name (the
 /// first-seen original-case form — never `filename_text`, which would
-/// mangle a hyphenated slug like "david-yang"); a term namespace root takes
+/// mangle a hyphenated slug like "dario-yarn"); a term namespace root takes
 /// its i18n heading; any other folder its ORIGINAL on-disk name (proper
 /// case, "Writings") over the lowercased URL-slug leaf ("writings"), routed
 /// through `filename_text` (no title-casing) so a folder named
@@ -1546,7 +1546,7 @@ pub fn generate_blocking_content_for_build(
 
     // Warn when user placed style.css / script.js at the project root instead
     // of the canonical `.moss/theme/` directory. Silently ignoring these files
-    // cost a dogfood user ~3 hours of debugging on a real site — surface it.
+    // leaves a theme that has no effect and no reason why.
     for warning in check_misplaced_theme_files(source_path_buf) {
         log_warn_problem!("{}", warning);
     }

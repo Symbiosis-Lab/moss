@@ -353,7 +353,7 @@ What a page writes for each type, and what plugins receive:
 | `url` | `https://…` or `/path/` | the address |
 | `choice` | one of the values in `of` | `{ value, label }`, the label in the page's language |
 | `period` | `1927/1933` or `1927–1933`, `1927/..` for an open end, or one date | `{ start, end, open, text }`, each date as `{ value, precision, qualifier }`; `open` is true only for an interval with no end |
-| `count` | `1,382 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
+| `count` | `1,250 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
 | `page`, `pages` | `"[[Page name]]"` or `"[[Page name\|text]]"`, or an `https://` address for a page elsewhere | `{ target, alias? }` per page of the site, `{ url }` per address |
 | `group` | no value of its own: it names other fields in `of` and is drawn as one element (see below) | nothing; a page that writes a value for it gets a warning |
 

@@ -187,8 +187,8 @@ describe('extractPathFromUrl', () => {
 
     ['percent CJK',    'http://localhost:3000/%E6%96%87%E7%AB%A0/post.html', '文章/post.html'],
     ['deep CJK',
-     'http://localhost:3000/%E6%96%87%E7%AB%A0/%E6%97%A0%E7%94%A8%E4%B9%8B%E6%97%85/1-%E4%BB%8E%E4%BC%98%E8%83%9C%E7%BE%8E%E5%9C%B0%E5%87%BA%E5%8F%91.html',
-     '文章/无用之旅/1-从优胜美地出发.html'],
+     'http://localhost:3000/%E6%96%87%E7%AB%A0/%E6%97%A0%E5%90%8D%E4%B9%8B%E6%97%85/1-%E4%BB%8E%E5%8C%97%E5%B2%B8%E7%81%AF%E5%A1%94%E5%87%BA%E5%8F%91.html',
+     '文章/无名之旅/1-从北岸灯塔出发.html'],
     ['%20 spaces',     'http://localhost:3000/my%20folder/post.html',     'my folder/post.html'],
     ['escaped &',      'http://localhost:3000/path%26with%26ampersands.html', 'path&with&ampersands.html'],
     // Literal (already-decoded) characters must pass through, not double-decode.

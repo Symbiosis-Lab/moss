@@ -135,7 +135,7 @@ describe('ChipBar', () => {
       tags: { type: 'array', widget: 'tag-input', items: { type: 'string' }, priority: 50 },
     });
 
-    const { store } = makeStore({ tags: ['历史', '瑜伽'] });
+    const { store } = makeStore({ tags: ['历史', '航灯'] });
     const renderer = new ChipBar(schema, store);
     renderer.render(container);
 
@@ -143,7 +143,7 @@ describe('ChipBar', () => {
     const accents = chip.querySelectorAll('.chip-accent');
     expect(accents.length).toBe(2);
     expect(accents[0].textContent).toBe('历史');
-    expect(accents[1].textContent).toBe('瑜伽');
+    expect(accents[1].textContent).toBe('航灯');
 
     renderer.destroy();
   });

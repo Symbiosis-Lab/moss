@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn is_remote_url_distinguishes_urls_from_local_paths() {
-        assert!(is_remote_url("https://book.douban.com/review/8218385/"));
+        assert!(is_remote_url("https://book.douban.com/review/1234567/"));
         assert!(is_remote_url("http://example.com"));
         assert!(is_remote_url("  HTTPS://Example.com  "));
         assert!(!is_remote_url("/Users/me/Downloads/note.mhtml"));

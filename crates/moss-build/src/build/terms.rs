@@ -461,15 +461,15 @@ mod tests {
 
     #[test]
     fn synthetic_folders_are_the_unclaimed_terms_plus_the_roots_in_use() {
-        let mut docs = vec![doc("about/ma/index.html", "林小滿"), doc("posts/a/index.html", "A")];
+        let mut docs = vec![doc("about/jo/index.html", "林小滿"), doc("posts/a/index.html", "A")];
         docs[0].author_page = Some(TermClaim::UseTitle);
-        docs[1].author = vec!["林小滿".into(), "Scarly".into()];
+        docs[1].author = vec!["林小滿".into(), "Sorrel".into()];
         docs[1].fm_tags = Some(vec!["城市".into()]);
         let index = derive_terms(&mut docs, both_kinds());
         // The claimed term is a real page; its root is still synthesized.
         assert_eq!(
             index.synthetic_folder_keys(),
-            vec!["authors/scarly", "tags/城市", "authors", "tags"]
+            vec!["authors/sorrel", "tags/城市", "authors", "tags"]
         );
         // A kind with no terms (author value present, but tags never used
         // here) has no root of its own — folded from the old
@@ -477,9 +477,9 @@ mod tests {
         // pair (A2's built_in_kind_off_by_config_derives_nothing now covers
         // the "config turns a built-in off" half).
         let mut docs = vec![doc("posts/a/index.html", "A")];
-        docs[0].author = vec!["Scarly".into()];
+        docs[0].author = vec!["Sorrel".into()];
         let index = derive_terms(&mut docs, both_kinds());
-        assert_eq!(index.synthetic_folder_keys(), vec!["authors/scarly", "authors"]);
+        assert_eq!(index.synthetic_folder_keys(), vec!["authors/sorrel", "authors"]);
     }
 
     /// One place kind, one non-place kind, both in use: only the place
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn claim_replaces_generated_page_and_hosts_the_listing() {
-        let mut docs = vec![doc("about/ma/index.html", "林小滿"), doc("posts/a/index.html", "A")];
+        let mut docs = vec![doc("about/jo/index.html", "林小滿"), doc("posts/a/index.html", "A")];
         docs[0].author_page = Some(TermClaim::UseTitle);
         docs[1].author = vec!["林小滿".into()];
         let index = derive_terms(&mut docs, both_kinds());
@@ -554,7 +554,7 @@ mod tests {
         // …the claim page takes its place in the /authors/ root listing…
         assert!(docs[0].also_in.as_ref().unwrap().contains(&"authors".to_string()));
         // …links point at the claiming page…
-        assert_eq!(index.term_url_in("", "authors", "林小滿").as_deref(), Some("/about/ma/"));
+        assert_eq!(index.term_url_in("", "authors", "林小滿").as_deref(), Some("/about/jo/"));
         // …and the member doc still claims membership for the selector.
         assert!(docs[1].also_in.as_ref().unwrap().contains(&"authors/林小滿".to_string()));
     }
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn a_term_page_never_lists_itself() {
         // The author page is itself authored by its subject.
-        let mut docs = vec![doc("about/ma/index.html", "林小滿")];
+        let mut docs = vec![doc("about/jo/index.html", "林小滿")];
         docs[0].author_page = Some(TermClaim::UseTitle);
         docs[0].author = vec!["林小滿".into()];
         derive_terms(&mut docs, both_kinds());
@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn explicit_children_routing_wins_over_claim_lowering() {
-        let mut docs = vec![doc("about/ma/index.html", "林小滿")];
+        let mut docs = vec![doc("about/jo/index.html", "林小滿")];
         docs[0].author_page = Some(TermClaim::UseTitle);
         docs[0].children_source = Some("[[News]]".into());
         let index = derive_terms(&mut docs, both_kinds());
@@ -593,7 +593,7 @@ mod tests {
         assert!(docs[0].term_listing.is_none());
         // The claim still resolves links and suppresses the generated page.
         assert_eq!(index.unclaimed_keys().count(), 0);
-        assert_eq!(index.term_url_in("", "authors", "林小滿").as_deref(), Some("/about/ma/"));
+        assert_eq!(index.term_url_in("", "authors", "林小滿").as_deref(), Some("/about/jo/"));
     }
 
     #[test]
@@ -610,7 +610,7 @@ mod tests {
 
     #[test]
     fn byline_link_points_at_a_claim_page_and_never_at_itself() {
-        let mut docs = vec![doc("about/ma/index.html", "林小滿"), doc("posts/a/index.html", "A")];
+        let mut docs = vec![doc("about/jo/index.html", "林小滿"), doc("posts/a/index.html", "A")];
         docs[0].author_page = Some(TermClaim::UseTitle);
         docs[0].author = vec!["林小滿".into()];
         docs[0].byline = vec!["林小滿".into()];
@@ -618,7 +618,7 @@ mod tests {
         docs[1].byline = vec!["文｜林小滿".into()];
         let index = derive_terms(&mut docs, both_kinds());
         link_terms_in_bylines(&mut docs, &index);
-        assert_eq!(docs[1].byline[0], "文｜[林小滿](/about/ma/)");
+        assert_eq!(docs[1].byline[0], "文｜[林小滿](/about/jo/)");
         // The claim page's own byline names its subject: no self-link.
         assert_eq!(docs[0].byline[0], "林小滿");
     }
@@ -651,11 +651,11 @@ mod tests {
     #[test]
     fn byline_rows_already_linked_by_the_author_are_left_alone() {
         let mut docs = vec![doc("posts/a/index.html", "A")];
-        docs[0].author = vec!["Scarly".into()];
-        docs[0].byline = vec!["by [Scarly](https://example.com)".into()];
+        docs[0].author = vec!["Sorrel".into()];
+        docs[0].byline = vec!["by [Sorrel](https://example.com)".into()];
         let index = derive_terms(&mut docs, both_kinds());
         link_terms_in_bylines(&mut docs, &index);
-        assert_eq!(docs[0].byline[0], "by [Scarly](https://example.com)");
+        assert_eq!(docs[0].byline[0], "by [Sorrel](https://example.com)");
     }
 
     // The three pure `term_kinds()` tests (built-in-off, declared-moves-a-field,

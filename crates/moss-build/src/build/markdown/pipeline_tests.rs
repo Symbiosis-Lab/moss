@@ -341,7 +341,7 @@ fn article_without_h1_or_title_injects_filename_as_h1() {
     let md = "短文章正文。\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
-        "文字/AI 带来写作的黄金时代.md",
+        "文字/AI 带来园艺的黄金时代.md",
         md,
         "site",
         &empty_map,
@@ -357,7 +357,7 @@ fn article_without_h1_or_title_injects_filename_as_h1() {
     .expect("should parse");
     assert!(
         doc.html_content
-            .contains("<h1 class=\"moss-article-title\">AI 带来写作的黄金时代</h1>"),
+            .contains("<h1 class=\"moss-article-title\">AI 带来园艺的黄金时代</h1>"),
         "expected injected article-title H1, got: {}",
         doc.html_content
     );

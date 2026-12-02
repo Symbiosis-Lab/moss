@@ -199,7 +199,7 @@ pub(crate) fn compute_home_file_winners(
 /// # Examples
 ///
 /// Given `dir_overrides = {"视频" → "video"}`:
-/// - `"视频/aimeili.mov"` → `"video/aimeili.mov"`
+/// - `"视频/acrobat.mov"` → `"video/acrobat.mov"`
 /// - `"视频/sub/clip.mp4"` → `"video/sub/clip.mp4"`
 /// - `"News/new-hub.png"` (no override) → `"news/new-hub.png"`
 /// - `"News/Winter-Song.mov"` (no override) → `"news/Winter-Song.mov"`

@@ -337,7 +337,7 @@ pub fn parse_value(decl: &FieldDecl, value: &Value, page: PageFormat) -> Result<
                 noun: None,
                 text: s.clone(),
             })),
-            _ => Err("expected text like \"1,382 flats\" or a number".to_string()),
+            _ => Err("expected text like \"1,250 flats\" or a number".to_string()),
         },
         FieldKind::Page => match value {
             Value::String(s) => page_target(s)
@@ -454,7 +454,7 @@ fn date_text(value: &Value) -> Option<String> {
     }
 }
 
-/// `1,382 flats` → `{number: 1382, noun: "flats", text}`. A leading number with
+/// `1,250 flats` → `{number: 1250, noun: "flats", text}`. A leading number with
 /// no noun, or prose such as `about 65 million`, is `None`: the caller keeps the text.
 /// With `Comma`, `.` and spaces group digits and `,` is the decimal; with `Point`, it is the reverse.
 fn parse_count(s: &str, decimal: DecimalMark) -> Option<TypedValue> {

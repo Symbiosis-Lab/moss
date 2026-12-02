@@ -61,9 +61,8 @@ fn rename_entry_accepts_absolute_in_project_path_and_moves_file() {
 //
 // The other REAL FS boundary this file guards: `rename_entry_with_refs_core`
 // is the shared core behind both the `rename_entry_with_refs` command and
-// `moss rename`. The fixture mirrors the riverbend/河灣 corpus shape — a
-// gallery of bare CJK directory-relative paths in a subfolder — because that
-// is where the reported data loss happened.
+// `moss rename`. The fixture is a gallery of bare CJK
+// directory-relative paths in a subfolder, the shape that can lose data.
 
 /// A temp project under the repo-local `target/test-tmp` base.
 fn ref_tmp_project(tag: &str) -> std::path::PathBuf {
@@ -103,7 +102,7 @@ Overlay copy\n\
 關於/頭像-顧海棠.png\n\
 ```\n";
 
-fn riverbend_fixture(tag: &str) -> std::path::PathBuf {
+fn gallery_fixture(tag: &str) -> std::path::PathBuf {
     let root = ref_tmp_project(tag);
     w(&root, "articles/河灣.md", RIVERBEND_DOC);
     for name in ["頭像-顧海棠.png", "頭像-顧海清.png", "頭像-顧海棠.jpg"] {
@@ -114,7 +113,7 @@ fn riverbend_fixture(tag: &str) -> std::path::PathBuf {
 
 #[test]
 fn rename_rewrites_every_shortcode_and_frontmatter_asset_path() {
-    let root = riverbend_fixture("rename");
+    let root = gallery_fixture("rename");
     let old = root.join("articles/關於/頭像-顧海棠.png");
     let new = root.join("articles/關於/avatar-gu.png");
 
@@ -188,7 +187,7 @@ fn rename_with_refs_follows_the_copy_a_bare_asset_name_resolves_to() {
         ("articles/關於/頭像-顧海棠.png", ":::gallery\navatar-gu.png\n:::\n"),
         ("elsewhere/頭像-顧海棠.png", ":::gallery\n頭像-顧海棠.png\n:::\n"),
     ] {
-        let root = riverbend_fixture("ambiguous");
+        let root = gallery_fixture("ambiguous");
         w(&root, "elsewhere/頭像-顧海棠.png", "fake-bytes");
         w(&root, "gallery.md", ":::gallery\n頭像-顧海棠.png\n:::\n");
 
@@ -210,7 +209,7 @@ fn rename_with_refs_follows_the_copy_a_bare_asset_name_resolves_to() {
 
 #[test]
 fn clean_references_removes_shortcode_and_frontmatter_asset_paths() {
-    let root = riverbend_fixture("clean");
+    let root = gallery_fixture("clean");
     let target = root.join("articles/關於/頭像-顧海棠.png");
 
     moss_build::editor::ref_scan::clean_references_to_paths(&root, &[target.to_string_lossy().to_string()])

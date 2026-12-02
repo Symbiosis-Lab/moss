@@ -485,7 +485,7 @@ pub struct UrlCollision {
     pub loser: String,
     /// Source path of the file keeping the contested address.
     pub keeper: String,
-    /// The address both wanted, in served form (`awards/comics/`).
+    /// The address both wanted, in served form (`annals/crafts/`).
     pub wanted: String,
     /// Where the loser is published instead, in served form.
     pub moved_to: String,
@@ -643,7 +643,7 @@ fn source_dir(source_path: &str) -> &str {
 /// so changing the parent's resolves them untouched.
 fn root_causes(found: Vec<(UrlCollision, Option<String>)>) -> Vec<UrlCollision> {
     // Paired with its own index: a folder note lives INSIDE the directory it
-    // cascades over (`awards/essays/essays.md`), so a collision compared against
+    // cascades over (`annals/essays/essays.md`), so a collision compared against
     // its own directory would suppress itself and report nothing at all.
     let cascading: Vec<(usize, String)> = found
         .iter()

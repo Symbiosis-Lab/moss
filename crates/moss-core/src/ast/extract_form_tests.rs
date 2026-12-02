@@ -97,10 +97,10 @@ fn name_sets_the_field_name_and_a_label_without_latin_letters_is_its_own_key() {
 
 #[test]
 fn task_list_choices_make_a_pick_several_group() {
-    let (form, problems) = parse_form("{#a next=/a/}", "- 從哪裡知道 *\n  - [ ] 朋友\n  - [ ] 活動\n");
+    let (form, problems) = parse_form("{#a next=/a/}", "- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 活動\n");
     assert!(problems.is_empty(), "{problems:?}");
     let f = &form.fields[0];
-    assert_eq!((f.kind, f.name.as_str(), f.required), (FieldKind::Checkbox, "從哪裡知道", true));
+    assert_eq!((f.kind, f.name.as_str(), f.required), (FieldKind::Checkbox, "從何處得知", true));
     assert_eq!(f.choices, ["朋友", "活動"]);
 }
 

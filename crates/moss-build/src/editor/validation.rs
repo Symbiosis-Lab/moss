@@ -137,12 +137,12 @@ mod url_collision_tests {
         std::fs::create_dir_all(MossPaths::from_moss_dir(moss.to_path_buf()).build_dir()).unwrap();
         let mut map = ArticleMap::new();
         map.url_collisions.insert(
-            "評選/散文組/散文組.md".to_string(),
+            "年鑑/散文組/散文組.md".to_string(),
             UrlCollision {
-                loser: "評選/散文組/散文組.md".to_string(),
-                keeper: "評選/繪本組/繪本組.md".to_string(),
-                wanted: "awards/comics/".to_string(),
-                moved_to: "awards/comics-2/".to_string(),
+                loser: "年鑑/散文組/散文組.md".to_string(),
+                keeper: "年鑑/繪本組/繪本組.md".to_string(),
+                wanted: "annals/crafts/".to_string(),
+                moved_to: "annals/crafts-2/".to_string(),
             },
         );
         map.save(&moss).unwrap();
@@ -156,7 +156,7 @@ mod url_collision_tests {
     #[test]
     fn an_absolute_editor_path_finds_the_relative_map_key() {
         let dir = vault_with_collision();
-        let file = dir.path().join("評選/散文組/散文組.md");
+        let file = dir.path().join("年鑑/散文組/散文組.md");
 
         let diags = super::url_collision_diagnostic(dir.path(), &file);
 
@@ -166,14 +166,14 @@ mod url_collision_tests {
         // Warning, not error: the page is published, just not where she asked.
         assert_eq!(diags[0].severity, 2);
         assert!(diags[0].message.contains("繪本組"), "{}", diags[0].message);
-        assert!(diags[0].message.contains("awards/comics-2/"), "{}", diags[0].message);
+        assert!(diags[0].message.contains("annals/crafts-2/"), "{}", diags[0].message);
     }
 
     #[test]
     fn a_page_the_disk_spells_decomposed_finds_its_composed_map_key() {
         let dir = vault_with_collision();
         let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
-        let collision = map.url_collisions.remove("評選/散文組/散文組.md").unwrap();
+        let collision = map.url_collisions.remove("年鑑/散文組/散文組.md").unwrap();
         map.url_collisions.insert("caf\u{e9}/menu.md".to_string(), collision);
         map.save(&dir.path().join(".moss")).unwrap();
         let file = dir.path().join("cafe\u{301}/menu.md");
@@ -183,7 +183,7 @@ mod url_collision_tests {
     #[test]
     fn a_file_with_no_recorded_collision_is_silent() {
         let dir = vault_with_collision();
-        let file = dir.path().join("評選/繪本組/繪本組.md");
+        let file = dir.path().join("年鑑/繪本組/繪本組.md");
         assert!(super::url_collision_diagnostic(dir.path(), &file).is_empty());
     }
 

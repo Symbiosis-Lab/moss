@@ -120,7 +120,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 # desktop command and the HTTP mutation arm. Same version as the desktop app's.
 trash = "5"
 ureq = { version = "2", features = ["json", "tls", "socks-proxy"] }
-# The async client the moss-seta half of this crate is written on.
+# The async client the seta half of this crate is written on.
 # "socks" mirrors ureq's "socks-proxy" so both clients honour the same system
 # proxy. reqwest 0.13 resolves to hyper 1.x, which the tree requires.
 # No default features: the default TLS links aws-lc-rs, a second crypto

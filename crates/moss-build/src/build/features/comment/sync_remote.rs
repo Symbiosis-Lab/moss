@@ -472,23 +472,23 @@ mod tests {
 
     #[test]
     fn test_translate_page_key_uid_passthrough() {
-        let uids: HashSet<String> = ["5f3a4714".to_string()].into();
+        let uids: HashSet<String> = ["5a5b5c14".to_string()].into();
         let paths: HashMap<String, String> = HashMap::new();
-        assert_eq!(translate_page_key("5f3a4714", &uids, &paths), Some("5f3a4714".to_string()));
+        assert_eq!(translate_page_key("5a5b5c14", &uids, &paths), Some("5a5b5c14".to_string()));
     }
 
     #[test]
     fn test_translate_page_key_url_path_to_uid() {
-        let uids: HashSet<String> = ["6a559bc6".to_string()].into();
+        let uids: HashSet<String> = ["6a060b6c".to_string()].into();
         let mut paths = HashMap::new();
-        paths.insert("writings/useless-journey/river-two-freedoms/".to_string(), "6a559bc6".to_string());
+        paths.insert("writings/distant-journey/river-two-crossings/".to_string(), "6a060b6c".to_string());
         assert_eq!(
-            translate_page_key("writings/useless-journey/river-two-freedoms/", &uids, &paths),
-            Some("6a559bc6".to_string())
+            translate_page_key("writings/distant-journey/river-two-crossings/", &uids, &paths),
+            Some("6a060b6c".to_string())
         );
         assert_eq!(
-            translate_page_key("/writings/useless-journey/river-two-freedoms/", &uids, &paths),
-            Some("6a559bc6".to_string())
+            translate_page_key("/writings/distant-journey/river-two-crossings/", &uids, &paths),
+            Some("6a060b6c".to_string())
         );
     }
 

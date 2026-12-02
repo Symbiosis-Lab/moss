@@ -182,7 +182,7 @@ title: Simple Page
     #[test]
     fn test_frontmatter_series_field_list() {
         let markdown = r#"---
-title: "无用之旅"
+title: "无名之旅"
 series:
   - "[[1-from-yosemite]]"
   - "[[2-cost-of-civilization]]"

@@ -1791,23 +1791,23 @@ fn test_navigation_lang_toggle_multiple_translations() {
 
 /// A page whose CONTENT is detected as a non-site language but which does NOT
 /// live under a language tree (e.g. an English-titled translator page at
-/// `awards/translation/s2/david-yang/` on a zh-hant site with no `en/` tree)
+/// `annals/transcripts/s2/dario-yarn/` on a zh-hant site with no `en/` tree)
 /// must keep `/` as the site-name home link — `/en/` does not exist and 404s —
 /// and must still show the SITE language's nav items rather than an empty nav.
 /// Regression: riverbend-review port, 2026-07-28.
 #[test]
 fn detected_lang_without_language_tree_keeps_root_home_and_site_nav() {
     use crate::i18n::Language;
-    let mut awards =
-        make_doc_with_root_level("awards/index.html", "評選", None, Some(true), false);
-    awards.lang = Language::ZhHant;
+    let mut annals =
+        make_doc_with_root_level("annals/index.html", "年鑑", None, Some(true), false);
+    annals.lang = Language::ZhHant;
 
-    let documents = vec![awards];
+    let documents = vec![annals];
     // Site language zh-hant; current page detected En, url NOT under a lang tree.
     let nav_html = NavigationBuilder::new(
         &documents,
         "河灣 · 週刊",
-        Some("awards/translation/s2/david-yang/index.html"),
+        Some("annals/transcripts/s2/dario-yarn/index.html"),
         Language::ZhHant,
         true,
     )
@@ -1825,7 +1825,7 @@ fn detected_lang_without_language_tree_keeps_root_home_and_site_nav() {
         nav_html
     );
     assert!(
-        nav_html.contains(">評選<"),
+        nav_html.contains(">年鑑<"),
         "site-language nav items must still show. Got: {}",
         nav_html
     );

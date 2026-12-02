@@ -361,8 +361,8 @@ mod tests {
             TermSite { display: "林小滿".into(), claimed_by: None, parent: None },
         );
         m.terms.insert(
-            "authors/scarly".into(),
-            TermSite { display: "Scarly".into(), claimed_by: Some("about/ma/".into()), parent: None },
+            "authors/sorrel".into(),
+            TermSite { display: "Sorrel".into(), claimed_by: Some("about/jo/".into()), parent: None },
         );
         m.terms.insert("tags/城市".into(), TermSite { display: "城市".into(), claimed_by: None, parent: None });
         m.generated = vec!["authors/".into(), "authors/林小滿/".into(), "tags/".into(), "zh-hans/".into()];
@@ -518,7 +518,7 @@ mod tests {
     #[test]
     fn claimed_term_and_unknown_url_have_no_takeover() {
         let dir = root();
-        assert!(takeover_for(&map(), dir.path(), "s", "authors/scarly/", Language::En).is_none());
+        assert!(takeover_for(&map(), dir.path(), "s", "authors/sorrel/", Language::En).is_none());
         assert!(takeover_for(&map(), dir.path(), "s", "rss.xml", Language::En).is_none());
     }
 

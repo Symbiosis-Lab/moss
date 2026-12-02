@@ -162,7 +162,7 @@ fn path_query_matches_across_an_omitted_directory() {
 #[test]
 fn path_query_rejects_a_different_directory() {
     let t = vec![asset("關於/assets/頭像-李知安.png")];
-    assert!(rank(&t, &ctx(Embed, "評選/頭像-李", "河灣.md")).is_empty());
+    assert!(rank(&t, &ctx(Embed, "年鑑/頭像-李", "河灣.md")).is_empty());
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn heading_candidates_ignore_slashes_in_the_query() {
 
 #[test]
 fn trailing_slash_lists_only_that_directory() {
-    let t = vec![asset("關於/assets/a.png"), asset("評選/b.png")];
+    let t = vec![asset("關於/assets/a.png"), asset("年鑑/b.png")];
     let ranked = rank(&t, &ctx(Embed, "關於/", "河灣.md"));
     assert_eq!(ranked.len(), 1);
     assert_eq!(ranked[0], &t[0]);
@@ -347,7 +347,7 @@ fn insert_for_always_round_trips_through_the_resolver() {
     // DIFFERENT, also-existing `關於/assets/首頁hero.png`.
     let paths = [
         "關於/assets/頭像-李知安.png",
-        "關於/歷季得獎者.md",
+        "關於/歷年得獎者.md",
         "關於/近照.png",
         "assets/首頁hero.png",
         "關於/assets/首頁hero.png",
@@ -355,7 +355,7 @@ fn insert_for_always_round_trips_through_the_resolver() {
     ];
     let idx = crate::content_graph::ContentGraph::from_paths(&paths);
 
-    for from_rel in ["河灣.md", "關於/歷季得獎者.md"] {
+    for from_rel in ["河灣.md", "關於/歷年得獎者.md"] {
         for rel in [
             "關於/assets/頭像-李知安.png",
             "關於/近照.png",
@@ -380,9 +380,9 @@ fn insert_for_always_round_trips_through_the_resolver() {
     // The page leg, through the resolver pages actually use.
     let mut b = crate::content_graph::ContentGraphBuilder::new();
     b.add_file("notes/ideas.md", "notes/ideas");
-    b.add_file("關於/歷季得獎者.md", "關於/歷季得獎者");
+    b.add_file("關於/歷年得獎者.md", "關於/歷年得獎者");
     let graph = b.build();
-    for from_rel in ["河灣.md", "關於/歷季得獎者.md"] {
+    for from_rel in ["河灣.md", "關於/歷年得獎者.md"] {
         for (c, want) in [
             (ctx(Wikilink, "notes/id", from_rel), "notes/ideas"),
             (ctx(Inline, "id", from_rel), if from_rel == "河灣.md" { "notes/ideas.md" } else { "../notes/ideas.md" }),

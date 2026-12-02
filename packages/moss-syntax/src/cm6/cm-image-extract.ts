@@ -301,7 +301,7 @@ function parseUsize(v: string): number | undefined {
  * The parsed folder pothole of an embed, or **null** when this is not a
  * wikilink embed.
  *
- * Null for a markdown image `![](/awards/)` on purpose: the build dispatches a
+ * Null for a markdown image `![](/annals/)` on purpose: the build dispatches a
  * folder-listing marker only from the `![[…]]` form, so that form lists
  * nothing and a card must not claim otherwise.
  */

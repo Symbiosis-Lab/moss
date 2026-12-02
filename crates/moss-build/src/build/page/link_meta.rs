@@ -1955,7 +1955,7 @@ mod tests {
         assert!(!is_unsafe_fetch_target("http://[::1]/"));
         assert!(!is_unsafe_fetch_target("http://localhost/"));
         assert!(!is_unsafe_fetch_target("https://example.com/post"));
-        assert!(!is_unsafe_fetch_target("https://slykiten.com/"));
+        assert!(!is_unsafe_fetch_target("https://lantern.example/"));
     }
 
     #[test]

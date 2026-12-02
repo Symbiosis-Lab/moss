@@ -865,7 +865,7 @@ where
 }
 
 /// Lenient deserializer for string fields YAML may have implicitly typed as a
-/// non-string scalar. `uid: 46160604` -> integer, `uid: 753659e7` -> float,
+/// non-string scalar. `uid: 20304050` -> integer, `uid: 753659e7` -> float,
 /// `title: 2024` -> integer. serde struct deserialize is atomic, so without this
 /// one such field fails the WHOLE `FrontMatter` (and the pipeline blanks every
 /// field). Stringify int/float/bool scalars so a numeric value can't poison its
@@ -1471,10 +1471,10 @@ mod project_typed_tests {
         // The canonical parse produced a YAML integer for uid (the real-world bug).
         let m = map_of(&[
             ("title", Value::String("Paper".into())),
-            ("uid", Value::Number(serde_yaml::Number::from(46160604u64))),
+            ("uid", Value::Number(serde_yaml::Number::from(20304050u64))),
         ]);
         let (fm, warnings) = project_typed(&m);
-        assert_eq!(fm.uid.as_deref(), Some("46160604"));
+        assert_eq!(fm.uid.as_deref(), Some("20304050"));
         assert_eq!(fm.title.as_deref(), Some("Paper"));
         assert!(warnings.is_empty());
     }
@@ -1534,12 +1534,12 @@ mod project_typed_tests {
         use serde_yaml::Value;
         let m = map_of(&[
             ("title", Value::String("Paper".into())),
-            ("uid", Value::Number(46160604u64.into())),
+            ("uid", Value::Number(20304050u64.into())),
             ("weight", Value::String("high".into())),
         ]);
         let (fm, warnings) = project_typed(&m);
         assert_eq!(fm.title.as_deref(), Some("Paper"));
-        assert_eq!(fm.uid.as_deref(), Some("46160604"), "numeric uid is coerced, NOT dropped");
+        assert_eq!(fm.uid.as_deref(), Some("20304050"), "numeric uid is coerced, NOT dropped");
         assert_eq!(fm.order, None);
         assert_eq!(warnings.len(), 1, "only weight warns; uid is coerced silently");
         assert_eq!(warnings[0].key, "weight");
@@ -1648,9 +1648,9 @@ mod tests {
 
     #[test]
     fn numeric_uid_coerces_and_preserves_siblings() {
-        let yaml = "title: Kept Title\nuid: 46160604\ndate: 2025-05-28\n";
+        let yaml = "title: Kept Title\nuid: 20304050\ndate: 2025-05-28\n";
         let fm: FrontMatter = serde_yaml::from_str(yaml).expect("must not fail to parse");
-        assert_eq!(fm.uid.as_deref(), Some("46160604"), "integer uid round-trips exactly");
+        assert_eq!(fm.uid.as_deref(), Some("20304050"), "integer uid round-trips exactly");
         assert_eq!(fm.title.as_deref(), Some("Kept Title"), "sibling title must survive");
         assert_eq!(fm.date.as_deref(), Some("2025-05-28"), "sibling date must survive");
     }
@@ -1663,8 +1663,8 @@ mod tests {
     }
     #[test]
     fn string_uid_unchanged() {
-        let fm: FrontMatter = serde_yaml::from_str("title: T\nuid: 54ddc5c0\n").expect("parse");
-        assert_eq!(fm.uid.as_deref(), Some("54ddc5c0"));
+        let fm: FrontMatter = serde_yaml::from_str("title: T\nuid: 3ab4c5d0\n").expect("parse");
+        assert_eq!(fm.uid.as_deref(), Some("3ab4c5d0"));
     }
     #[test]
     fn missing_uid_is_none() {
@@ -1685,9 +1685,9 @@ mod tests {
     // string") and the whole FrontMatter would blank.
     #[test]
     fn numeric_uid_via_json_path_coerces_and_preserves_siblings() {
-        let v = serde_json::json!({ "title": "Kept Title", "uid": 46160604u64, "date": "2025-05-28" });
+        let v = serde_json::json!({ "title": "Kept Title", "uid": 20304050u64, "date": "2025-05-28" });
         let fm: FrontMatter = serde_json::from_value(v).expect("build path must not fail on numeric uid");
-        assert_eq!(fm.uid.as_deref(), Some("46160604"));
+        assert_eq!(fm.uid.as_deref(), Some("20304050"));
         assert_eq!(fm.title.as_deref(), Some("Kept Title"));
         assert_eq!(fm.date.as_deref(), Some("2025-05-28"));
     }
@@ -1954,8 +1954,8 @@ mod url_path_tests {
             "news/2026-04-22-lovelace/index.html"
         );
         assert_eq!(
-            compute_url_path("Projects/giant-planets.md", false, None, "giant-planets"),
-            "projects/giant-planets/index.html"
+            compute_url_path("Projects/paper-lanterns.md", false, None, "paper-lanterns"),
+            "projects/paper-lanterns/index.html"
         );
     }
 

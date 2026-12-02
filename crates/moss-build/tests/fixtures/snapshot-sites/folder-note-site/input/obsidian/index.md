@@ -1,6 +1,6 @@
 ---
 title: My Obsidian Vault
-uid: a48746ca
+uid: 1a2b3c4d
 ---
 
 Welcome to my vault! Check out:

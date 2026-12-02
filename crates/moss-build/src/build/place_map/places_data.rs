@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn byline_and_description_markdown_links_are_reduced_to_plain_text() {
         let mut work = home("works/kyoto-walk/kyoto-walk.md", "works/kyoto-walk/", "Kyoto Walk", &["Kyoto"]);
-        work.byline = vec!["[黃毛](/people/黃毛/)".to_string(), "editor: [蘇美智](/people/蘇美智/)".to_string()];
+        work.byline = vec!["[阿潮](/people/阿潮/)".to_string(), "editor: [蘇映川](/people/蘇映川/)".to_string()];
         work.description = Some("See [this report](/posts/other/) for more.".to_string());
         let docs = vec![work];
 
@@ -702,7 +702,7 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let w = &parsed["works"][0];
         let byline: Vec<&str> = w["byline"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(byline, vec!["黃毛", "editor: 蘇美智"], "{json}");
+        assert_eq!(byline, vec!["阿潮", "editor: 蘇映川"], "{json}");
         assert_eq!(w["description"], "See this report for more.", "{json}");
     }
 

@@ -173,11 +173,11 @@ impl MediaDimensionLookup {
         //
         // These maps are keyed by raw source path, but `get_cover_color*`
         // probes with a resolved output URL. On a site whose folders carry `slug:` overrides the two never coincide
-        // (`評選/繪本組/第一屆/…/assets/editor-memo-cover.jpg` against
-        // `awards/comics/s1/kayla/assets/editor-memo-cover.jpg`), so the exact
+        // (`年鑑/繪本組/第一屆/…/assets/editor-note-cover.jpg` against
+        // `annals/crafts/s1/clove/assets/editor-note-cover.jpg`), so the exact
         // and normalized lookups missed on EVERY cover and the whole site fell
         // through to the stem fallback — which is what let 22 articles sharing
-        // an `editor-memo-cover` stem hand each other's colours around.
+        // an `editor-note-cover` stem hand each other's colours around.
         // `build_asset_snapshot` already carries this fix (BUG 6) for the
         // synthesizer's copy of the same three maps; the lookup's own accessors
         // never got it.
@@ -401,20 +401,18 @@ fn unique_suffix_match<'a, V>(
 /// any entry sharing a stem and return the first one the `HashMap` happened to
 /// yield.
 ///
-/// On a site where 22 articles each keep an `assets/editor-memo-cover.jpg`,
+/// On a site where 22 articles each keep an `assets/editor-note-cover.jpg`,
 /// that returns an arbitrary OTHER article's value — and reshuffles it every
 /// build, because `HashMap` iteration order is not stable across processes.
-/// Measured on the riverbend vault (2026-08-19): 46 built pages differed
-/// between two consecutive generations in `--item-cover-color` and nothing
-/// else, with two unrelated articles landing on the identical wrong colour.
-/// Every one of those covers is also re-uploaded on every publish.
+/// Two consecutive builds then differ in `--item-cover-color` and nothing
+/// else, and every page that differs is re-uploaded on publish.
 ///
 /// Scoping the match to the entry's own directory makes a cross-article match
 /// impossible, and demanding uniqueness makes the result independent of
 /// iteration order. Ambiguity (two extensions of one stem in one directory)
 /// yields `None`: no value is honest, a neighbour's value is not.
 fn resolve_entry<'a, V>(map: &'a HashMap<String, V>, path: &str) -> Option<&'a V> {
-    // A resolved href is percent-encoded (`%E8%A9%95%E9%81%B8/art.png`) and the
+    // A resolved href is percent-encoded (`%E5%B9%B4%E9%91%91/art.png`) and the
     // map keys are file paths, so a miss is retried once, decoded.
     entry_as_written(map, path)
         .or_else(|| entry_as_written(map, &moss_core::resolve::fuzzy_path::percent_decoded_fallback(path)?))
@@ -548,8 +546,8 @@ mod tests {
     #[test]
     fn cover_color_lookup_decodes_a_percent_encoded_url() {
         let mut lookup = MediaDimensionLookup::new(&[], &[], &HashMap::new(), None, &Default::default());
-        lookup.maps.colors.insert("評選/封面.jpg".to_string(), "#0088CC".to_string());
-        let encoded = "/%E8%A9%95%E9%81%B8/%E5%B0%81%E9%9D%A2.jpg";
+        lookup.maps.colors.insert("年鑑/封面.jpg".to_string(), "#0088CC".to_string());
+        let encoded = "/%E5%B9%B4%E9%91%91/%E5%B0%81%E9%9D%A2.jpg";
         assert!(lookup.get_cover_color(encoded).is_some(), "encoded URL must hit the cache");
         assert!(lookup.get_cover_color_muted(encoded).is_some());
     }
@@ -565,26 +563,24 @@ mod tests {
 
     /// One article must never be served another article's cover colour.
     ///
-    /// A convention-named cover (`editor-memo-cover.jpg`) repeats once per
-    /// article — 22 times on the riverbend vault. The old stem fallback scanned
-    /// the whole map for ANY entry sharing a stem and returned the first the
-    /// `HashMap` yielded, so covers borrowed each other's colours and the
-    /// borrowing reshuffled every build: 46 pages differed between two
-    /// consecutive generations in `--item-cover-color` and nothing else.
+    /// A convention-named cover (`editor-note-cover.jpg`) repeats once per
+    /// article. A stem fallback that scans the whole map for ANY entry sharing
+    /// a stem returns the first the `HashMap` yields, so covers borrow each
+    /// other's colours and the borrowing reshuffles every build.
     #[test]
     fn covers_sharing_a_stem_never_borrow_each_others_color() {
         let mut lookup = MediaDimensionLookup::new(&[], &[], &HashMap::new(), None, &Default::default());
-        for (dir, hex) in [("kayla", "#0088CC"), ("liweixi", "#CC4400"), ("gold", "#22AA22")] {
+        for (dir, hex) in [("clove", "#0088CC"), ("heather", "#CC4400"), ("gold", "#22AA22")] {
             lookup
                 .maps
                 .colors
-                .insert(format!("awards/{dir}/assets/editor-memo-cover.jpg"), hex.to_string());
+                .insert(format!("annals/{dir}/assets/editor-note-cover.jpg"), hex.to_string());
         }
 
         // Each article resolves to its own colour, not a neighbour's.
-        for (dir, hex) in [("kayla", "#0088CC"), ("liweixi", "#CC4400"), ("gold", "#22AA22")] {
+        for (dir, hex) in [("clove", "#0088CC"), ("heather", "#CC4400"), ("gold", "#22AA22")] {
             assert_eq!(
-                lookup.get_dominant_color(&format!("awards/{dir}/assets/editor-memo-cover.jpg")),
+                lookup.get_dominant_color(&format!("annals/{dir}/assets/editor-note-cover.jpg")),
                 Some(hex.to_string()),
                 "{dir} must keep its own cover colour"
             );
@@ -594,7 +590,7 @@ mod tests {
         // colour — the stem matches three times over, and guessing among them
         // is what made the output non-deterministic.
         assert_eq!(
-            lookup.get_dominant_color("awards/unknown/assets/editor-memo-cover.jpg"),
+            lookup.get_dominant_color("annals/unknown/assets/editor-note-cover.jpg"),
             None,
             "an ambiguous stem must not resolve to an arbitrary entry"
         );
@@ -627,9 +623,9 @@ mod tests {
     #[test]
     fn the_snapshot_indexes_a_cover_under_its_override_slug() {
         let mut overrides = HashMap::new();
-        overrides.insert("評選".to_string(), "awards".to_string());
+        overrides.insert("年鑑".to_string(), "annals".to_string());
         let meta = MediaMetadata {
-            path: "評選/assets/cover.png".to_string(),
+            path: "年鑑/assets/cover.png".to_string(),
             dimensions: Some((1200, 800)),
             dominant_color: Some("#336699".to_string()),
             lqip_data_uri: Some("data:image/webp;base64,AAAA".to_string()),
@@ -640,7 +636,7 @@ mod tests {
         assert!(lookup
             .asset_snapshot()
             .dimensions
-            .contains_key(std::path::Path::new("awards/assets/cover.png")));
+            .contains_key(std::path::Path::new("annals/assets/cover.png")));
     }
 
     /// A lookup built WITH a registry carries that registry's variants; one

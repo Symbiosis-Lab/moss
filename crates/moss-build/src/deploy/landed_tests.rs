@@ -443,13 +443,13 @@ fn read(vault: &std::path::Path, path: &str) -> String {
     std::fs::read_to_string(vault.join(path)).unwrap()
 }
 
-/// A minted uid can read as a YAML number (`753659e7` is a float, `46160604` an
+/// A minted uid can read as a YAML number (`753659e7` is a float, `20304050` an
 /// integer); stamped unquoted, the next build would read another uid and the
 /// page would lose its comment thread.
 #[test]
 fn a_stamped_uid_reads_back_as_written_whatever_its_digits() {
     let dir = tempfile::tempdir().unwrap();
-    for (i, uid) in ["753659e7", "46160604", "12e45678", "abcd1234"].iter().enumerate() {
+    for (i, uid) in ["753659e7", "20304050", "12e45678", "abcd1234"].iter().enumerate() {
         let source = format!("p{i}.md");
         let text = "---\ntitle: T\n---\nBody\n";
         std::fs::write(dir.path().join(&source), text).unwrap();

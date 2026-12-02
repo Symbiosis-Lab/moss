@@ -199,7 +199,7 @@ mod tests {
     // because `lang` is content-detected when frontmatter is silent. The site
     // publishes ONE edition, so the only thing the root fallback could offer is
     // that edition's own front door: the reader clicks "EN" and lands on the
-    // same site's homepage. Regression: 刘兆永的网站 (site.lang="en", all-Chinese
+    // same site's homepage. Regression: the Chinese-only site (site.lang="en", all-Chinese
     // content) put "简 / EN → /" on every article, and flipping site.lang to
     // zh-hans only moved the bogus toggle onto the site's one English essay.
     #[test]

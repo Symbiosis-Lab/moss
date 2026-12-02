@@ -812,18 +812,18 @@ mod tests {
           <li><a href="https://music.douban.com">音乐</a></li>
         </ul></div>
         <div id="content"><div class="article">
-          <div id="link-report-8218385"><div class="review-content clearfix">
+          <div id="link-report-1234567"><div class="review-content clearfix">
             <p>维克多·弗兰克认为驱动人前进的根源动力是意义意志。</p>
             <p>书中这句最令我印象深刻。</p>
           </div></div>
         </div></div>
         </body></html>"##;
 
-    const DOUBAN_NOTE: &str = r##"<html><head><title>长青的乌羽玉</title></head><body>
+    const DOUBAN_NOTE: &str = r##"<html><head><title>长歌的石莲花</title></head><body>
         <div id="db-global-nav"><ul class="nav"><li><a href="/">豆瓣</a></li>
           <li><a href="https://movie.douban.com">电影</a></li></ul></div>
         <div id="link-report"><div class="note">
-          <h2>通灵的仙人掌</h2><p>乌羽玉是一种原产美洲的仙人球。</p>
+          <h2>会笑的仙人球</h2><p>石莲花是一种原产美洲的仙人球。</p>
         </div></div>
         </body></html>"##;
 
@@ -838,7 +838,7 @@ mod tests {
     #[test]
     fn douban_review_adapter_selects_review_body_not_nav() {
         let content =
-            site_specific_content(DOUBAN_REVIEW, "https://book.douban.com/review/8218385/")
+            site_specific_content(DOUBAN_REVIEW, "https://book.douban.com/review/1234567/")
                 .expect("douban host should match the site adapter");
         let out = expect_html_body(content);
         assert!(out.contains("驱动人前进的根源动力"), "got: {out}");
@@ -847,10 +847,10 @@ mod tests {
 
     #[test]
     fn douban_note_adapter_selects_note_body() {
-        let content = site_specific_content(DOUBAN_NOTE, "https://www.douban.com/note/614422027/")
+        let content = site_specific_content(DOUBAN_NOTE, "https://www.douban.com/note/123456789/")
             .expect("douban host should match the site adapter");
         let out = expect_html_body(content);
-        assert!(out.contains("通灵的仙人掌"), "got: {out}");
+        assert!(out.contains("会笑的仙人球"), "got: {out}");
         assert!(out.contains("原产美洲的仙人球"), "got: {out}");
         assert!(!out.contains("电影"), "nav chrome leaked in: {out}");
     }
@@ -938,7 +938,7 @@ mod tests {
     fn extract_article_routes_douban_review_through_adapter() {
         // End to end: the generic scorer would let `#content` swallow the nav,
         // so this asserts the adapter path produces a clean review body.
-        let art = extract_article(DOUBAN_REVIEW, "https://book.douban.com/review/8218385/");
+        let art = extract_article(DOUBAN_REVIEW, "https://book.douban.com/review/1234567/");
         assert!(art.markdown.contains("书中这句最令我印象深刻"), "got: {}", art.markdown);
         assert!(!art.markdown.contains("电影"), "nav leaked into markdown: {}", art.markdown);
     }

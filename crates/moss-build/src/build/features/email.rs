@@ -479,7 +479,7 @@ pub const SUBSCRIBE_HINT_JS: &str = include_str!("../../assets/js/subscribe-hint
 
 /// The site-local URL path seta redirects readers to after a successful
 /// double-opt-in confirmation. Wire contract — must stay in sync with
-/// `moss-seta/src/routes/subscribers.ts::canonicalSiteUrl` (the
+/// `seta/src/routes/subscribers.ts::canonicalSiteUrl` (the
 /// redirect target is built as `{siteUrl}{CONFIRMED_REDIRECT_PATH}`).
 ///
 /// Grepping for this constant turns up both ends of the contract:
@@ -1128,7 +1128,7 @@ mod tests {
     }
 
     fn questions() -> moss_core::ast::SubscribeShortcode {
-        let md = ":::subscribe {button=\"訂閱\"}\n- 怎麼稱呼你 *\n- 電子郵件 * {type=email}\n- 從哪裡知道 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n- 想說的話 {type=textarea}\n:::\n";
+        let md = ":::subscribe {button=\"訂閱\"}\n- 如何稱呼您 *\n- 電子郵件 * {type=email}\n- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n- 想留的話 {type=textarea}\n:::\n";
         match moss_core::ast::shortcode_extract::extract_shortcodes(md).extracted.remove(0).shortcode {
             moss_core::ast::Shortcode::Subscribe(s) => s,
             other => panic!("{other:?}"),
@@ -1140,9 +1140,9 @@ mod tests {
         let html = render_subscribe_block(&questions(), "f", Some("s"), Language::ZhHant, "", "https://api.test");
         assert!(html.starts_with(r#"<div class="moss-subscribe moss-form""#), "{html}");
         assert!(html.contains(r#"action="https://api.test/sites/s/subscribe""#), "{html}");
-        let name = html.find("怎麼稱呼你").unwrap();
+        let name = html.find("如何稱呼您").unwrap();
         let email = html.find(r#"name="email""#).unwrap();
-        let group = html.find("從哪裡知道").unwrap();
+        let group = html.find("從何處得知").unwrap();
         assert!(name < email && email < group, "{html}");
         assert!(html.contains(">電子郵件</label>"), "{html}");
         assert!(html.contains(r#"data-required="true""#), "{html}");

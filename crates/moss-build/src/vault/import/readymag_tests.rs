@@ -4,21 +4,21 @@
 use super::*;
 
 const VIEWER: &str = r#"<html><head><script>
-window.ServerData = {"mags":{"m1":{"title":"Sam Placeholder","uri":"4612303","pages":[
- {"title":"Home","uri":"home","num":1,"htmlUrl":"https://c-p.rmcdn.net/acc/4612303/Snip-home.html"},
- {"title":"Music","uri":"music","num":3,"htmlUrl":"https://c-p.rmcdn.net/acc/4612303/Snip-music.html"}
+window.ServerData = {"mags":{"m1":{"title":"Sam Placeholder","uri":"2000002","pages":[
+ {"title":"Home","uri":"home","num":1,"htmlUrl":"https://c-p.rmcdn.net/acc/2000002/Snip-home.html"},
+ {"title":"Music","uri":"music","num":3,"htmlUrl":"https://c-p.rmcdn.net/acc/2000002/Snip-music.html"}
 ]}}};
 </script></head><body></body></html>"#;
 
 const SNAPSHOT: &str = r#"<html><body>
 <div class="rmwidget widget-text-v3" style="left: 50%; top: 50%; width: 434px;">
-  <div class="text-viewer"><p><a href="/4612303/music/">Music</a> <a href="/4612303/home/">Home</a></p></div>
+  <div class="text-viewer"><p><a href="/2000002/music/">Music</a> <a href="/2000002/home/">Home</a></p></div>
 </div>
 <div class="rmwidget widget-text-v3" style="left: 0px; top: 0px; width: 495px; height: 400px;">
   <div class="text-viewer"><p>First paragraph about the song.</p><p>Second paragraph with more text.</p></div>
 </div>
 <div class="rmwidget widget-picture" style="left: 0px; top: 150px; width: 300px; height: 100px;">
-  <img src="https://i-p.rmcdn.net/acc/4612303/pic.jpg?w=960" alt="cover art">
+  <img src="https://i-p.rmcdn.net/acc/2000002/pic.jpg?w=960" alt="cover art">
 </div>
 <div class="rmwidget widget-iframe simple-iframe" style="left: 0px; top: 390px; height: 43px;">
   <iframe src="https://drive.google.com/file/d/FILE1/preview"></iframe>
@@ -43,15 +43,15 @@ fn detects_readymag_by_content_markers() {
 fn manifest_lists_sibling_pages_excluding_the_current_one() {
     // The mag root IS the home page under another name — enqueuing
     // `/home/` from it would import the same page twice.
-    let urls = manifest_urls(VIEWER, "https://readymag.website/u3067627634/4612303/");
+    let urls = manifest_urls(VIEWER, "https://readymag.website/u1000000001/2000002/");
     assert_eq!(
         urls,
-        vec!["https://readymag.website/u3067627634/4612303/music/"]
+        vec!["https://readymag.website/u1000000001/2000002/music/"]
     );
     // From a non-home page, home is listed in its CANONICAL mag-root form
     // so the crawler's visited set can dedupe it against the start URL.
-    let urls = manifest_urls(VIEWER, "https://readymag.website/u3067627634/4612303/music/");
-    assert_eq!(urls, vec!["https://readymag.website/u3067627634/4612303/"]);
+    let urls = manifest_urls(VIEWER, "https://readymag.website/u1000000001/2000002/music/");
+    assert_eq!(urls, vec!["https://readymag.website/u1000000001/2000002/"]);
     // Not a Readymag page → no manifest.
     assert!(manifest_urls("<html></html>", "https://example.com/").is_empty());
 }
@@ -59,16 +59,16 @@ fn manifest_lists_sibling_pages_excluding_the_current_one() {
 #[test]
 fn snapshot_request_selects_current_page_within_account_scope() {
     assert_eq!(
-        snapshot_request(VIEWER, "https://readymag.website/u3067627634/4612303/music/").as_deref(),
-        Some("https://c-p.rmcdn.net/acc/4612303/Snip-music.html")
+        snapshot_request(VIEWER, "https://readymag.website/u1000000001/2000002/music/").as_deref(),
+        Some("https://c-p.rmcdn.net/acc/2000002/Snip-music.html")
     );
     // A URL ending at the mag segment is the home page (num == 1).
     assert_eq!(
-        snapshot_request(VIEWER, "https://readymag.website/u3067627634/4612303/").as_deref(),
-        Some("https://c-p.rmcdn.net/acc/4612303/Snip-home.html")
+        snapshot_request(VIEWER, "https://readymag.website/u1000000001/2000002/").as_deref(),
+        Some("https://c-p.rmcdn.net/acc/2000002/Snip-home.html")
     );
     // Unknown page → None (never guess).
-    assert!(snapshot_request(VIEWER, "https://readymag.website/u3067627634/4612303/nope/").is_none());
+    assert!(snapshot_request(VIEWER, "https://readymag.website/u1000000001/2000002/nope/").is_none());
 }
 
 #[test]
@@ -77,19 +77,19 @@ fn snapshot_outside_account_scope_is_refused() {
     // the JSON is attacker-controlled, so host scope is the real gate
     // (page host or the platform CDN only).
     let foreign = VIEWER.replace(
-        "https://c-p.rmcdn.net/acc/4612303/Snip-music.html",
-        "https://evil.example.com/4612303/steal.html",
+        "https://c-p.rmcdn.net/acc/2000002/Snip-music.html",
+        "https://evil.example.com/2000002/steal.html",
     );
     assert!(
-        snapshot_request(&foreign, "https://readymag.website/u3067627634/4612303/music/").is_none()
+        snapshot_request(&foreign, "https://readymag.website/u1000000001/2000002/music/").is_none()
     );
     // And the platform CDN without the mag segment is refused too.
     let unsegmented = VIEWER.replace(
-        "https://c-p.rmcdn.net/acc/4612303/Snip-music.html",
+        "https://c-p.rmcdn.net/acc/2000002/Snip-music.html",
         "https://c-p.rmcdn.net/other/Snip.html",
     );
     assert!(
-        snapshot_request(&unsegmented, "https://readymag.website/u3067627634/4612303/music/")
+        snapshot_request(&unsegmented, "https://readymag.website/u1000000001/2000002/music/")
             .is_none()
     );
 }
@@ -118,7 +118,7 @@ fn animation_container_offsets_compose_through_nesting() {
     let content = extract(
         VIEWER,
         Some(snap),
-        "https://readymag.website/u3067627634/4612303/music/",
+        "https://readymag.website/u1000000001/2000002/music/",
     )
     .expect("extracts");
     let md = match content.body {
@@ -138,7 +138,7 @@ fn extract_walks_snapshot_in_reading_order_with_interleaved_media() {
     let content = extract(
         VIEWER,
         Some(SNAPSHOT),
-        "https://readymag.website/u3067627634/4612303/music/",
+        "https://readymag.website/u1000000001/2000002/music/",
     )
     .expect("readymag page should extract");
     assert_eq!(content.overrides.title.as_deref(), Some("Music"));
@@ -151,7 +151,7 @@ fn extract_walks_snapshot_in_reading_order_with_interleaved_media() {
     // Image at 150/400 of the column interleaves after paragraph 1; the
     // transform query is stripped for the original.
     let expected = "First paragraph about the song.\n\n\
-                    ![cover art](https://i-p.rmcdn.net/acc/4612303/pic.jpg)\n\n\
+                    ![cover art](https://i-p.rmcdn.net/acc/2000002/pic.jpg)\n\n\
                     Second paragraph with more text.\n\n\
                     ![[https://drive.google.com/uc?export=download&id=FILE1]]\n\n\
                     ![[https://www.youtube.com/watch?v=abc123DEF-_]]";
@@ -163,7 +163,7 @@ fn home_page_takes_the_mag_title() {
     let content = extract(
         VIEWER,
         Some(SNAPSHOT),
-        "https://readymag.website/u3067627634/4612303/",
+        "https://readymag.website/u1000000001/2000002/",
     )
     .expect("home should extract");
     assert_eq!(content.overrides.title.as_deref(), Some("Sam Placeholder"));
@@ -171,60 +171,7 @@ fn home_page_takes_the_mag_title() {
 
 #[test]
 fn missing_snapshot_returns_none_for_generic_fallback() {
-    assert!(extract(VIEWER, None, "https://readymag.website/u3067627634/4612303/music/").is_none());
-}
-
-/// Corpus snapshot harness over a saved sample-site export (not a CI test).
-///
-/// `MOSS_READYMAG_CORPUS` holds `viewer.html` + `snapshot-{uri}.html` per
-/// page; outputs land in `MOSS_CORPUS_OUT`. The assertions check only what is
-/// structural (embeds, nav, sections), since the corpus is a real site and
-/// these tests hold no text from it; diff two runs' outputs for the rest.
-#[test]
-#[ignore = "corpus harness: set MOSS_READYMAG_CORPUS and MOSS_CORPUS_OUT"]
-fn readymag_corpus_snapshot() {
-    let corpus = std::env::var("MOSS_READYMAG_CORPUS").expect("MOSS_READYMAG_CORPUS");
-    let out = std::path::PathBuf::from(std::env::var("MOSS_CORPUS_OUT").expect("MOSS_CORPUS_OUT"));
-    std::fs::create_dir_all(&out).unwrap();
-    let corpus = std::path::Path::new(&corpus);
-    let viewer = std::fs::read_to_string(corpus.join("viewer.html")).unwrap();
-    let base = "https://readymag.website/u3067627634/4612303";
-    let mut rendered: std::collections::BTreeMap<String, String> = Default::default();
-    for uri in ["home", "videos", "music", "personalhistory", "finaldays"] {
-        let snapshot = std::fs::read_to_string(corpus.join(format!("snapshot-{uri}.html"))).unwrap();
-        let url = format!("{base}/{uri}/");
-        let content = extract(&viewer, Some(&snapshot), &url)
-            .unwrap_or_else(|| panic!("{uri} should extract"));
-        let md = match content.body {
-            AdapterBody::Markdown(md) => md,
-            AdapterBody::Html(_) => panic!("markdown expected"),
-        };
-        std::fs::write(
-            out.join(format!("{uri}.md")),
-            format!("title: {:?}\n---\n{md}\n", content.overrides.title),
-        )
-        .unwrap();
-        rendered.insert(uri.to_string(), md);
-    }
-    let count = |s: &str, needle: &str| s.matches(needle).count();
-
-    let home = &rendered["home"];
-    assert!(!home.contains("[Personal History]"), "nav leaked: {home}");
-
-    let videos = &rendered["videos"];
-    assert_eq!(
-        count(videos, "![[https://www.youtube.com/watch?v="),
-        3,
-        "videos page should carry 3 recovered YouTube embeds: {videos}"
-    );
-
-    let music = &rendered["music"];
-    assert_eq!(
-        count(music, "![[https://drive.google.com/uc?export=download"),
-        6,
-        "music page should carry 6 Drive audio embeds: {music}"
-    );
-    assert!(music.contains("ORIGINAL SONGS"), "music sections: {music}");
+    assert!(extract(VIEWER, None, "https://readymag.website/u1000000001/2000002/music/").is_none());
 }
 
 #[test]

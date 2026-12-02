@@ -6,17 +6,17 @@ use super::content::resolve_bootstrap_source;
         // A uid YAML parsed as a number must be re-quoted to a
         // string on write so the on-disk file self-heals.
         let mut m = std::collections::HashMap::new();
-        m.insert("uid".to_string(), serde_yaml::Value::Number(46160604u64.into()));
+        m.insert("uid".to_string(), serde_yaml::Value::Number(20304050u64.into()));
         coerce_union_fields(&mut m);
-        assert_eq!(m.get("uid"), Some(&serde_yaml::Value::String("46160604".to_string())));
+        assert_eq!(m.get("uid"), Some(&serde_yaml::Value::String("20304050".to_string())));
     }
 
     #[test]
     fn coerce_union_fields_leaves_string_uid_untouched() {
         let mut m = std::collections::HashMap::new();
-        m.insert("uid".to_string(), serde_yaml::Value::String("54ddc5c0".to_string()));
+        m.insert("uid".to_string(), serde_yaml::Value::String("3ab4c5d0".to_string()));
         coerce_union_fields(&mut m);
-        assert_eq!(m.get("uid"), Some(&serde_yaml::Value::String("54ddc5c0".to_string())));
+        assert_eq!(m.get("uid"), Some(&serde_yaml::Value::String("3ab4c5d0".to_string())));
     }
 
     use crate::heading::HeadingSource;

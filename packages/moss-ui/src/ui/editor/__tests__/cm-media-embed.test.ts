@@ -10,7 +10,7 @@ import { describe, test, expect } from 'vitest';
 import { folderCardDetail } from '../cm-media-embed';
 
 describe('folderCardDetail', () => {
-  const info = { title: 'Awards', direct_child_count: 12, descendant_count: 30 };
+  const info = { title: 'Annals', direct_child_count: 12, descendant_count: 30 };
 
   test.each([
     ['all', 30],

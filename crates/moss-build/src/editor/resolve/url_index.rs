@@ -23,12 +23,12 @@ mod tests {
     fn a_claimed_term_moves_and_an_unclaimed_one_does_not() {
         let mut map = super::ArticleMap::new();
         let term = |claimed_by: Option<&str>| TermSite { display: String::new(), claimed_by: claimed_by.map(str::to_string), parent: None };
-        map.terms.insert("authors/ma".into(), term(Some("about/ma/")));
+        map.terms.insert("authors/jo".into(), term(Some("about/jo/")));
         map.terms.insert("tags/home".into(), term(Some("")));
-        map.terms.insert("authors/scarly".into(), term(None));
+        map.terms.insert("authors/sorrel".into(), term(None));
         let moved = super::reference_map(&map).moved;
         assert_eq!(moved.len(), 2);
-        assert_eq!(moved["authors/ma"], "about/ma/");
+        assert_eq!(moved["authors/jo"], "about/jo/");
         assert_eq!(moved["tags/home"], "");
     }
 }

@@ -67,8 +67,7 @@ impl<'a> PageKey<'a> {
 ///
 /// The body text does not go through `Debug`. `Debug for str` escapes every
 /// character via `char::escape_debug`, which is a Unicode-table lookup per
-/// char; on the CJK reference vault that rendered 13.1 MB at ~17 MB/s — 777 ms
-/// of CPU per build across 226 pages, 97% of the whole incremental verdict.
+/// char; on a large CJK site that was most of the whole incremental verdict.
 /// Hashing the same bytes runs about two orders of magnitude faster. So the
 /// three fields that carry the body (`content`, `html_content`, and the
 /// `body_plan` segments that `html_content` is flattened from) are fed to the
@@ -203,8 +202,7 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     // background media phase fills those in AFTER the build that first sees
     // the image. So every hero-bearing page's surface moved as soon as its
     // cover was enriched, and one enriched cover full-renders the site.
-    // Measured on the 223-page riverbend vault: ~390ms per edit, on four of
-    // six page classes.
+    // That costs several hundred milliseconds per edit on a large site.
     //
     // `hero_image_url` — the genuinely cross-page half, read by the homepage
     // — deliberately stays.
@@ -429,8 +427,7 @@ pub struct PageFingerprints {
     /// [`surface_field_names`] order — the explanation of `surface`, never an
     /// input to any verdict.
     ///
-    /// It costs ~500 bytes per page in `dep-cache.json` (90 KB -> ~205 KB on
-    /// the 223-page riverbend vault) and buys a `SurfaceChanged` line that
+    /// It costs ~500 bytes per page in `dep-cache.json` on a large site and buys a `SurfaceChanged` line that
     /// names the field. That trade was made after a full render whose cause
     /// took three diagnoses to find, two of them wrong, because the only
     /// evidence a whole-struct hash leaves is "something moved".
@@ -519,8 +516,8 @@ pub struct FacadeCache {
     /// what goes in and why that list is exhaustive.
     ///
     /// The point of narrowing it: a home page's whole body used to invalidate
-    /// the site, so every save while editing the homepage re-rendered all 223
-    /// pages of the riverbend vault when the only thing other pages read from
+    /// the site, so every save while editing the homepage re-rendered every
+    /// page of a large site when the only thing other pages read from
     /// it is its extracted excerpt — which most edits do not touch at all.
     ///
     /// **Keyed by the page that contributes.** It was one digest over all of

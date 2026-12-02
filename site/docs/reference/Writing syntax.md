@@ -302,24 +302,24 @@ Contact info
 :::grid 2 {.sc-demo}
 ```markdown
 :::grid 2
-Urban Heat & Environmental Justice
+Harbor Lights & the Night Crossing
 
-How do we mitigate heat disparities in cities?
+How do we keep every landing lit in winter?
 +++
-Ecosystem Resilience
+Shoreline Walks
 
-How can ecosystems withstand droughts, fires, and floods?
+How can the dunes withstand storms, tides, and visitors?
 :::
 ```
 +++
 ::::grid 2
-Urban Heat & Environmental Justice
+Harbor Lights & the Night Crossing
 
-How do we mitigate heat disparities in cities?
+How do we keep every landing lit in winter?
 +++
-Ecosystem Resilience
+Shoreline Walks
 
-How can ecosystems withstand droughts, fires, and floods?
+How can the dunes withstand storms, tides, and visitors?
 ::::
 :::
 
@@ -332,24 +332,24 @@ A ratio after the count sets each column's share, with one number per column:
 :::grid 2 {.sc-demo}
 ```markdown
 :::grid 2 1:2
-**Yi Yin**, Principal Investigator
+**Mira Vale**, Head Keeper
 
-Yi combines satellite data and inverse modeling to quantify greenhouse gas emissions.
+Mira combines tide records and harbor soundings to chart where the channel is moving.
 +++
-**Xinlei Liu**, Postdoctoral Researcher
+**Tom Reyes**, Assistant Keeper
 
-Xinlei focuses on emissions from wildfires and combines field observations with statistical approaches.
+Tom looks after the lamps on the north shore and keeps the log of every ship that passes at night.
 :::
 ```
 +++
 ::::grid 2 1:2
-**Yi Yin**, Principal Investigator
+**Mira Vale**, Head Keeper
 
-Yi combines satellite data and inverse modeling to quantify greenhouse gas emissions.
+Mira combines tide records and harbor soundings to chart where the channel is moving.
 +++
-**Xinlei Liu**, Postdoctoral Researcher
+**Tom Reyes**, Assistant Keeper
 
-Xinlei focuses on emissions from wildfires and combines field observations with statistical approaches.
+Tom looks after the lamps on the north shore and keeps the log of every ship that passes at night.
 ::::
 :::
 
@@ -362,24 +362,24 @@ The count can also be written `{per-line=2}`, to sit beside other options. "Per 
 :::grid 2 {.sc-demo}
 ```markdown
 :::grid 3 {scroll label="Related articles"}
-Urban Heat & Environmental Justice
+Harbor Lights & the Night Crossing
 +++
-Ecosystem Resilience
+Shoreline Walks
 +++
-Emissions Modeling
+Tide Tables
 +++
-Wildfire Recovery
+Boat Repair
 :::
 ```
 +++
 ::::grid 3 {scroll label="Related articles"}
-Urban Heat & Environmental Justice
+Harbor Lights & the Night Crossing
 +++
-Ecosystem Resilience
+Shoreline Walks
 +++
-Emissions Modeling
+Tide Tables
 +++
-Wildfire Recovery
+Boat Repair
 ::::
 :::
 
@@ -609,14 +609,14 @@ The picture can be the first line instead, and takes the same crop words as any 
 :::hero
 ![[/assets/animations/first time publish.png]]
 # Our work
-Community theatre rooted in lived experience.
+A reading room open to the whole harbor.
 :::
 ```
 +++
 ::::hero
 ![[/assets/animations/first time publish.png]]
 # Our work
-Community theatre rooted in lived experience.
+A reading room open to the whole harbor.
 ::::
 :::
 
@@ -759,7 +759,7 @@ article.container > div[data-width="screen"]:not([class]) { background: #f3ead8;
 
 #### Anchors
 
-`::: {#veterans}` gives the block an id a link can reach, as `[[Page#veterans]]`.
+`::: {#members}` gives the block an id a link can reach, as `[[Page#members]]`.
 
 ### Form
 

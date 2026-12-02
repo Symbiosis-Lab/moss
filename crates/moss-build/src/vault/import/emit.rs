@@ -1,8 +1,4 @@
 //! Block IR → markdown emission, shared by every import producer.
-//!
-//! Byte-shape parity with the retired Strikingly `Renderer` is load-bearing:
-//! the corpus snapshot gate (`strikingly_tests.rs::corpus_snapshot`) diffs
-//! output across the refactor.
 
 use super::blocks::Block;
 

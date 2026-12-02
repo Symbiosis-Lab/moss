@@ -1,4 +1,4 @@
-//! Site registration, metadata, publish/push, and analytics endpoints for moss-seta.
+//! Site registration, metadata, publish/push, and analytics endpoints for seta.
 
 use super::client::NOT_OWNER;
 use bytes::Bytes;
@@ -52,7 +52,7 @@ pub enum Generation {
 
 /// One live chunked-upload session, from GET /api/sites/{id}/uploads.
 ///
-/// Wire contract (moss-seta `listUploadSessions`): `offset` is the byte count
+/// Wire contract (seta `listUploadSessions`): `offset` is the byte count
 /// the server actually holds in the `.partial`, and `size` is the length the
 /// session was created for — the client must check `size` against the local
 /// file before adopting a session, or it would resume a *different* file that

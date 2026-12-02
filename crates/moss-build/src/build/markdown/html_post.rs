@@ -1191,10 +1191,10 @@ mod tests {
     #[test]
     fn inject_article_title_h1_prepends_heading_with_class() {
         let body = "<p>Hello world.</p>";
-        let result = inject_article_title_h1(body, "AI 带来写作的黄金时代", false, false);
+        let result = inject_article_title_h1(body, "AI 带来园艺的黄金时代", false, false);
         assert_eq!(
             result,
-            "<h1 class=\"moss-article-title\">AI 带来写作的黄金时代</h1>\n<p>Hello world.</p>"
+            "<h1 class=\"moss-article-title\">AI 带来园艺的黄金时代</h1>\n<p>Hello world.</p>"
         );
     }
 

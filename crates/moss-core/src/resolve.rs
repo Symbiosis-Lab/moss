@@ -1027,9 +1027,9 @@ mod tests {
 
     #[test]
     fn test_split_simplified_preserves_body() {
-        let input = "children: false\nuid: a48746ca\n---\n\n# Page Title\n\nBody content here\n";
+        let input = "children: false\nuid: 1a2b3c4d\n---\n\n# Page Title\n\nBody content here\n";
         let (fm, body) = split_frontmatter(input);
-        assert_eq!(fm, Some("children: false\nuid: a48746ca\n---\n"));
+        assert_eq!(fm, Some("children: false\nuid: 1a2b3c4d\n---\n"));
         assert_eq!(body, "\n# Page Title\n\nBody content here\n");
     }
 
@@ -1301,19 +1301,19 @@ mod tests {
     fn test_deeply_nested_unicode_bare_filename() {
         let mut b = ContentGraphBuilder::new();
         b.add_file(
-            "assets/d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg",
-            "d9512f2d",
+            "assets/00000000-1111-4222-8333-444444444444.jpg",
+            "00000000",
         );
         b.add_file(
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}.md",
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}.md",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}",
         );
         let graph = b.build();
         let files = HashMap::new();
 
-        let input = "---\ndate: 2025-12-03\n---\n![](d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg)\n\nSome text.";
+        let input = "---\ndate: 2025-12-03\n---\n![](00000000-1111-4222-8333-444444444444.jpg)\n\nSome text.";
         let result = resolve_content(
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}.md",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}.md",
             input,
             &graph,
             &mock_reader(&files),
@@ -1326,7 +1326,7 @@ mod tests {
         assert!(
             result
                 .content_markdown
-                .contains("![](d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg)"),
+                .contains("![](00000000-1111-4222-8333-444444444444.jpg)"),
             "Expected bare filename to pass through verbatim, got: {}",
             result.content_markdown
         );
@@ -1603,14 +1603,14 @@ mod tests {
 
         // Simplified frontmatter (no leading ---) with a wikilink in sidebar value.
         // Frontmatter wikilinks ARE still resolved here (to a path).
-        let input = "children: false\nsidebar: \"[[news]]\"\nuid: a48746ca\n---\n\n# Welcome\n\nBody with [[news]] link.";
+        let input = "children: false\nsidebar: \"[[news]]\"\nuid: 1a2b3c4d\n---\n\n# Welcome\n\nBody with [[news]] link.";
         let result = resolve_content("index.md", input, &graph, &mock_reader(&files));
 
         // Frontmatter wikilink [[news]] resolved to path "news.md", quotes preserved.
         assert!(
             result
                 .content_markdown
-                .starts_with("children: false\nsidebar: \"news.md\"\nuid: a48746ca\n---\n"),
+                .starts_with("children: false\nsidebar: \"news.md\"\nuid: 1a2b3c4d\n---\n"),
             "Frontmatter wikilink not resolved to path: {}",
             result.content_markdown
         );

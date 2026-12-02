@@ -277,15 +277,15 @@ mod stale_cleanup_tests {
         let mut hashes = SiteHashes::new();
         hashes
             .video_outputs
-            .insert("videos/aimeili.mp4".to_string());
+            .insert("videos/acrobat.mp4".to_string());
 
-        let files_in_output = vec!["videos/aimeili.mp4", "videos/test.mp4"];
+        let files_in_output = vec!["videos/acrobat.mp4", "videos/test.mp4"];
 
         let to_delete = files_to_delete(&hashes, &files_in_output);
 
-        // aimeili.mp4 should NOT be deleted (it's in video_outputs)
+        // acrobat.mp4 should NOT be deleted (it's in video_outputs)
         assert!(
-            !to_delete.contains(&"videos/aimeili.mp4".to_string()),
+            !to_delete.contains(&"videos/acrobat.mp4".to_string()),
             "File in video_outputs should NOT be deleted"
         );
         // test.mp4 SHOULD be deleted (not in any tracking)
@@ -304,14 +304,14 @@ mod stale_cleanup_tests {
             .insert("index.html".to_string(), "abc123".to_string());
         hashes
             .video_outputs
-            .insert("videos/aimeili.mp4".to_string());
+            .insert("videos/acrobat.mp4".to_string());
 
-        let files_in_output = vec!["index.html", "videos/aimeili.mp4", "orphan.txt"];
+        let files_in_output = vec!["index.html", "videos/acrobat.mp4", "orphan.txt"];
 
         let to_delete = files_to_delete(&hashes, &files_in_output);
 
         assert!(!to_delete.contains(&"index.html".to_string()));
-        assert!(!to_delete.contains(&"videos/aimeili.mp4".to_string()));
+        assert!(!to_delete.contains(&"videos/acrobat.mp4".to_string()));
         assert!(to_delete.contains(&"orphan.txt".to_string()));
     }
 
@@ -319,10 +319,10 @@ mod stale_cleanup_tests {
     #[test]
     fn test_stale_cleanup_removes_tmp_files() {
         let hashes = SiteHashes::new();
-        let files_in_output = vec!["videos/aimeili.mp4.tmp"];
+        let files_in_output = vec!["videos/acrobat.mp4.tmp"];
 
         let to_delete = files_to_delete(&hashes, &files_in_output);
-        assert!(to_delete.contains(&"videos/aimeili.mp4.tmp".to_string()));
+        assert!(to_delete.contains(&"videos/acrobat.mp4.tmp".to_string()));
     }
 
     /// Test that generate_blocking_content() loads video_outputs from previous hashes.json
@@ -362,8 +362,8 @@ mod stale_cleanup_tests {
             "files": {},
             "sources": {},
             "video_outputs": [
-                "videos/aimeili.mp4",
-                "videos/aimeili.thumb.jpg"
+                "videos/acrobat.mp4",
+                "videos/acrobat.thumb.jpg"
             ]
         });
         fs::write(
@@ -377,8 +377,8 @@ mod stale_cleanup_tests {
         let output_dir = MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir().join("site");
         let videos_dir = output_dir.join("videos");
         fs::create_dir_all(&videos_dir).unwrap();
-        fs::write(videos_dir.join("aimeili.mp4"), "fake mp4").unwrap();
-        fs::write(videos_dir.join("aimeili.thumb.jpg"), "fake thumb").unwrap();
+        fs::write(videos_dir.join("acrobat.mp4"), "fake mp4").unwrap();
+        fs::write(videos_dir.join("acrobat.thumb.jpg"), "fake thumb").unwrap();
 
         // Run generate_blocking_content — this triggers stale cleanup
         let project_structure =
@@ -397,12 +397,12 @@ mod stale_cleanup_tests {
 
         // The critical assertion: video files must survive stale cleanup
         assert!(
-            videos_dir.join("aimeili.mp4").exists(),
-            "aimeili.mp4 should survive stale cleanup (registered in video_outputs)"
+            videos_dir.join("acrobat.mp4").exists(),
+            "acrobat.mp4 should survive stale cleanup (registered in video_outputs)"
         );
         assert!(
-            videos_dir.join("aimeili.thumb.jpg").exists(),
-            "aimeili.thumb.jpg should survive stale cleanup (registered in video_outputs)"
+            videos_dir.join("acrobat.thumb.jpg").exists(),
+            "acrobat.thumb.jpg should survive stale cleanup (registered in video_outputs)"
         );
     }
 }
@@ -949,7 +949,7 @@ mod auto_folder_index_tests {
     /// Test that a folder with child .md files but no index.md gets an
     /// auto-generated index.html.
     ///
-    /// Setup: videos/ folder with aimeili.md, morning-mist.md but NO index.md.
+    /// Setup: videos/ folder with acrobat.md, morning-mist.md but NO index.md.
     /// Expected: videos/index.html is generated in output.
     #[test]
     fn test_folder_without_index_md_gets_auto_generated_index() {
@@ -962,8 +962,8 @@ mod auto_folder_index_tests {
         let videos_dir = test_dir.join("videos");
         fs::create_dir_all(&videos_dir).unwrap();
         fs::write(
-            videos_dir.join("aimeili.md"),
-            "---\ntitle: Aimeili\ndate: 2024-06-01\n---\nA video about Aimeili.",
+            videos_dir.join("acrobat.md"),
+            "---\ntitle: Acrobat\ndate: 2024-06-01\n---\nA video about Acrobat.",
         )
         .unwrap();
         fs::write(
@@ -1066,8 +1066,8 @@ mod auto_folder_index_tests {
         let videos_dir = test_dir.join("videos");
         fs::create_dir_all(&videos_dir).unwrap();
         fs::write(
-            videos_dir.join("aimeili.md"),
-            "---\ntitle: Aimeili\ndate: 2024-06-01\n---\nContent.",
+            videos_dir.join("acrobat.md"),
+            "---\ntitle: Acrobat\ndate: 2024-06-01\n---\nContent.",
         )
         .unwrap();
         fs::write(
@@ -1103,8 +1103,8 @@ mod auto_folder_index_tests {
 
         // The auto-generated page should contain links to all 3 child pages
         assert!(
-            content.contains("Aimeili"),
-            "Auto-generated index should list 'Aimeili'"
+            content.contains("Acrobat"),
+            "Auto-generated index should list 'Acrobat'"
         );
         assert!(
             content.contains("Winter Song"),
@@ -1195,8 +1195,8 @@ mod auto_folder_index_tests {
         let videos_dir = test_dir.join("videos");
         fs::create_dir_all(&videos_dir).unwrap();
         fs::write(
-            videos_dir.join("aimeili.md"),
-            "---\ntitle: Aimeili\ndate: 2024-06-01\n---\nContent.",
+            videos_dir.join("acrobat.md"),
+            "---\ntitle: Acrobat\ndate: 2024-06-01\n---\nContent.",
         )
         .unwrap();
 
@@ -1764,15 +1764,15 @@ mod cover_resolution_tests {
     #[test]
     fn test_pipe_encoded_cover_preserves_attrs_after_resolve() {
         let mut builder = ContentGraphBuilder::new();
-        builder.add_file("视频/aimeili.MOV", &generate_slug("视频/aimeili.MOV"));
+        builder.add_file("视频/acrobat.MOV", &generate_slug("视频/acrobat.MOV"));
         builder.add_file("视频/视频.md", &generate_slug("视频/视频.md"));
         let graph = builder.build();
 
         // Pipe-encoded cover: path|attrs — attrs must survive ContentGraph re-resolution.
-        // Bug: resolve_path("aimeili.MOV|right") fuzzy-matched stem "aimeili" and
-        // returned "视频/aimeili.MOV" without the attrs.
-        let resolved = resolve_cover("aimeili.MOV|right", "视频/视频.md", &graph);
-        assert_eq!(resolved, "视频/aimeili.MOV|right");
+        // Bug: resolve_path("acrobat.MOV|right") fuzzy-matched stem "acrobat" and
+        // returned "视频/acrobat.MOV" without the attrs.
+        let resolved = resolve_cover("acrobat.MOV|right", "视频/视频.md", &graph);
+        assert_eq!(resolved, "视频/acrobat.MOV|right");
     }
 
     #[test]
@@ -2330,12 +2330,12 @@ mod folder_cover_lede_release {
     fn cjk_prose_before_a_grid_builds_instead_of_aborting_on_a_char_boundary() {
         let html = folder_html_for(
             "folder_cover_cjk_lede",
-            "河灣作為一個寫作計畫，關注的是普通人寫作的現場。\n\n\
+            "河灣作為一個觀鳥社團，關注的是尋常鳥遷徙的路線。\n\n\
              :::grid 2\nCard One\n+++\nCard Two\n:::\n",
         );
         let (cover_body, released) = split_cover_body(&html);
         assert!(
-            cover_body.contains("河灣作為一個寫作計畫"),
+            cover_body.contains("河灣作為一個觀鳥社團"),
             "the CJK lede belongs beside the cover: {cover_body}"
         );
         assert!(
@@ -9008,9 +9008,7 @@ mod homepage_translation_tests {
     /// home (`/index.html`) already skips this H1; home-marker pages must
     /// do the same so toggling languages doesn't reveal a stray heading.
     ///
-    /// Regression from a bilingual site (en/Mountain Home.md): user reported "extra
-    /// H1 rendered in the English home page, but home page should not
-    /// have this extra H1." Guards the re-keyed path: the marker drives
+    /// Guards the re-keyed path: the marker drives
     /// `doc.is_home_override`, NOT `translationKey == "home"`.
     #[test]
     fn test_home_marker_promoted_no_folder_title_h1() {
@@ -9130,8 +9128,7 @@ mod homepage_translation_tests {
 
     /// og:image on a translated page should resolve a cover wikilink
     /// (`cover: "[[Winter-Song.mov]]"`) into the assets directory, NOT to
-    /// the article's own markdown source path. Regression for a real vault's
-    /// bug where en/videos/ articles emitted
+    /// the article's own markdown source path. Otherwise en/videos/ articles emit
     /// `<meta property="og:image" content="/en/video/winter-song.md">`.
     ///
     /// A video cover resolves to its `.thumb.jpg`, not the video: the

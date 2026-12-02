@@ -322,20 +322,20 @@ mod tests {
     fn a_weighted_folder_of_article_subfolders_is_unlinked_and_of_plain_subfolders_is_not() {
         let folders = |layout: &str| {
             let sub = |stem: &str, order| ParsedDocument {
-                url_path: format!("Awards/{stem}/index.html"),
+                url_path: format!("Annals/{stem}/index.html"),
                 clean_stem: "index".into(),
                 kind: moss_core::PageKind::Folder,
                 layout: Some(layout.into()),
                 order: Some(order),
                 ..Default::default()
             };
-            let mut docs = ordered_folder("Awards/", "", None);
+            let mut docs = ordered_folder("Annals/", "", None);
             docs.truncate(1);
             docs[0].sort = Some(SortField::Axis(SortAxis::Order));
             docs.extend([sub("writing", 1), sub("film", 2)]);
             docs
         };
-        assert_eq!(unlinked(folders("article")), ["Awards"]);
+        assert_eq!(unlinked(folders("article")), ["Annals"]);
         assert!(unlinked(folders("page")).is_empty());
     }
 

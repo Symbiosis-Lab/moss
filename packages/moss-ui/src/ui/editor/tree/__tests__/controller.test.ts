@@ -1845,7 +1845,7 @@ describe('FileTree', () => {
     const tree = dir('/root', [
         dir('/root/交互', [
             file('/root/交互/交互.md', { is_home: true }),
-            file('/root/交互/林中星空.md'),
+            file('/root/交互/河上灯火.md'),
           ]),
         file('/root/index.md'),
       ]);
@@ -1904,10 +1904,10 @@ describe('FileTree', () => {
 
     // Other children should appear OUTSIDE the pair (separate rows in .nav-body)
     const otherEl = Array.from(ctn.querySelectorAll('.seg.leaf')).find(
-      el => (el as HTMLElement).dataset.fullName === '林中星空.md',
+      el => (el as HTMLElement).dataset.fullName === '河上灯火.md',
     ) as HTMLElement;
     expect(otherEl).not.toBeNull();
-    // 林中星空.md must NOT be inside the .seg-pair container
+    // 河上灯火.md must NOT be inside the .seg-pair container
     expect(otherEl.parentElement!.classList.contains('seg-pair')).toBe(false);
 
     ft.unmount();

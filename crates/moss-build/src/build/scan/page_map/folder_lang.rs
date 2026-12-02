@@ -205,17 +205,17 @@ mod tests {
     #[test]
     fn editing_a_realistic_article_does_not_move_its_folder_language() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("awards/writing/s2/rainy-season-letter");
+        let folder = dir.path().join("annals/walking/s2/rainy-season-letter");
         std::fs::create_dir_all(&folder).unwrap();
         let article_path = folder.join("雨季裡的一封信.md");
         std::fs::write(&article_path, SYNTHETIC_TRAD_CHINESE_ARTICLE_BODY).unwrap();
 
-        let files = vec![file("awards/writing/s2/rainy-season-letter/雨季裡的一封信.md")];
+        let files = vec![file("annals/walking/s2/rainy-season-letter/雨季裡的一封信.md")];
         let mut cache = FolderLangCache::default();
 
         let before = resolve(&files, dir.path(), &mut cache);
         assert_eq!(
-            before.get("awards/writing/s2/rainy-season-letter"),
+            before.get("annals/walking/s2/rainy-season-letter"),
             Some(&Language::ZhHant)
         );
 
@@ -227,7 +227,7 @@ mod tests {
 
         let after = resolve(&files, dir.path(), &mut cache);
         assert_eq!(
-            after.get("awards/writing/s2/rainy-season-letter"),
+            after.get("annals/walking/s2/rainy-season-letter"),
             Some(&Language::ZhHant),
             "a body edit with an unchanged file set must not move the folder's resolved language"
         );

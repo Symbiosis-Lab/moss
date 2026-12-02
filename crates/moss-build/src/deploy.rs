@@ -1120,7 +1120,7 @@ mod registration_gate_tests {
 }
 
 /// Reserved site IDs that conflict with existing subdomains/services.
-/// Must match the server's RESERVED_SITE_IDS in moss-seta/src/db/client.ts.
+/// Must match the server's RESERVED_SITE_IDS in seta/src/db/client.ts.
 const RESERVED_SITE_IDS: &[&str] = &[
     "api", "staging", "www", "moss", "mail", "ftp", "admin", "static",
 ];
@@ -1229,7 +1229,7 @@ mod validate_site_id_tests {
     fn refuses_what_the_server_would_refuse() {
         // Length, character set, hyphen placement, and the reserved list.
         // The client-side check exists to say no BEFORE a round trip, not
-        // instead of one — moss-seta refuses the same names in `db/client.ts`,
+        // instead of one — seta refuses the same names in `db/client.ts`,
         // and the constant this reads carries that pointer.
         for id in [
             "ab", "", "Her-Blog", "my site", "my_site", "my.site", "-my-site", "my-site-", "www",

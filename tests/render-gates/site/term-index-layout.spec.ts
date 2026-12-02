@@ -1,9 +1,8 @@
 // The INDEX state: `.moss-cards[data-layout="grid"]` with no cover on any card.
 //
 // A generated term root (`/authors/`, `/tags/`) is a listing of bare labels.
-// Before 2026-09-06 it rendered as `data-layout="list"` — one name per row,
-// 56 names and ~2,400px of scroll on the reference vault. It now selects the
-// existing grid, whose coverless state site.css styles as a roster.
+// It selects the existing grid, whose coverless state site.css styles as a
+// roster.
 //
 // Only a browser can see any of this. A Rust test proves which style string
 // was selected; it cannot see a track count, a name broken across two lines,
@@ -45,7 +44,7 @@ const TOKENS = `:root{
   --moss-reading-size: 18px;
 }`;
 
-// The real mixed-script shape of the reference vault: 2-4 character Han names,
+// A mixed-script roster: 2-4 character Han names,
 // a Han name containing a full-width enumeration comma, a mixed Han/Latin
 // name, a Latin name carrying a full-width parenthetical, and the longest
 // Latin name in the set. The last is the one the track floor is sized around.
@@ -196,7 +195,7 @@ test('a cover anywhere restores the cover-bearing chrome (the flag is the switch
 // at all, so without `overflow-wrap: anywhere` the card's `overflow: hidden`
 // cuts these mid-glyph, with no ellipsis and no indication.
 const LONG_TAGS = [
-  '原住民族轉型正義委員會', '長期照顧與社會安全網', '氣候變遷因應法',
+  '河口濕地復育觀察委員會', '港灣照明與航道安全網', '沿岸燈塔管理法',
   '移工', '看護',
 ];
 
