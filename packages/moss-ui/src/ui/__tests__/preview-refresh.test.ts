@@ -32,7 +32,6 @@ const { mockNavigationManager } = vi.hoisted(() => ({
     setNavigationResultListener: vi.fn(),
     setPreviewRequirementListener: vi.fn(),
     // PreviewManager wires the device-mode change listener (zoom re-apply).
-    setDeviceModeChangeListener: vi.fn(),
   },
 }));
 

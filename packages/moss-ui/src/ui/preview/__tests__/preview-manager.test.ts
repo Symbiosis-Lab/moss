@@ -84,7 +84,6 @@ const mockNavState = vi.hoisted(() => ({
   resetCalled: false,
   navResultListener: null as ((info: { url: string; notFound: boolean }) => void) | null,
   previewRequirementListener: null as ((urlPath: string) => void) | null,
-  deviceModeChangeListener: null as ((isMobile: boolean) => void) | null,
   bridgeCalls: [] as unknown[][],
   bridgeAnswer: null as ((...args: unknown[]) => unknown) | null,
 }));
@@ -117,10 +116,6 @@ vi.mock('../navigation-manager', () => ({
     }
     setPreviewRequirementListener(cb: ((urlPath: string) => void) | null) {
       mockNavState.previewRequirementListener = cb;
-    }
-    // Capture the device-mode change listener so tests can drive it directly.
-    setDeviceModeChangeListener(cb: ((isMobile: boolean) => void) | null) {
-      mockNavState.deviceModeChangeListener = cb;
     }
     // Both return false so refresh() exercises the cache-busting iframe.src
     // fallback (morph default-ON tries morph first, then reload, then iframe.src).
@@ -195,9 +190,9 @@ describe('PreviewManager', () => {
     // An EventTarget, so the preview manager's `load` listener can be fired.
     mockIframe = Object.assign(new EventTarget(), {
       src: '',
-      // The zoom controller resets these on destroy(), so a stub without them
-      // makes every teardown path throw before the rest of destroy() runs.
-      style: {},
+      // The zoom controller clears its property on destroy(), so a stub without
+      // one makes every teardown path throw before the rest of destroy() runs.
+      style: document.createElement('iframe').style,
       removeAttribute: vi.fn(),
       onerror: null,
     }) as any;

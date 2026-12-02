@@ -433,15 +433,6 @@ export class PreviewManager {
         warn(`[Preview] Could not prioritize requested page: ${err}`);
       });
     });
-
-    // Re-apply zoom whenever the device-toggle pill changes mode.
-    // adjustZoom reads isMobilePreview() fresh from the navigation manager so
-    // the correct transform branch (desktop: scale+origin:0 0; mobile: translate+scale)
-    // is always used. No step is applied (delta=0 would reset) — we call
-    // setMobileMode() on the zoom controller directly to re-apply current factor.
-    this.navigationManager.setDeviceModeChangeListener((isMobile) => {
-      this.zoom?.setMobileMode(isMobile);
-    });
   }
 
   /**
@@ -949,8 +940,6 @@ export class PreviewManager {
    * Persisted to localStorage['moss-preview-zoom'] across sessions.
    */
   adjustZoom(delta: number): void {
-    // Sync mobile mode before stepping so applyZoomToIframe picks the right transform.
-    this.zoom?.setMobileMode(this.isMobilePreview());
     this.zoom?.step(delta);
     // Show the level even when clamped at a boundary — "still 150%" is the
     // feedback that explains why the keystroke changed nothing.
@@ -2093,7 +2082,6 @@ export class PreviewManager {
     this.navigationManager.setNavigationResultListener(null);
     this.navigationManager.setPreviewRequirementListener(null);
     this.previewRequirementScope = {};
-    this.navigationManager.setDeviceModeChangeListener(null);
     this.navigationManager.destroy();
     this.zoom?.destroy();
     this.zoom = null;

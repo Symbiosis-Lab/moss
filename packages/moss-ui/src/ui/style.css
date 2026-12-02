@@ -381,8 +381,14 @@ body {
      which is 0 whenever a panel is open (the native origin provides the offset),
      so the iframe spans the full inset body. */
   left: var(--action-panel-width);
-  width: calc(100% - var(--action-panel-width));
-  height: calc(100% - var(--moss-titlebar-height));
+  /* Preview zoom (preview-zoom.ts sets --moss-preview-zoom inline): the box is
+     laid out 1/zoom as large in both axes and scaled back, so the page fills
+     the pane at every zoom. The property is unset at 100%, which makes the
+     transform compute to none rather than scale(1). */
+  width: calc((100% - var(--action-panel-width)) / var(--moss-preview-zoom, 1));
+  height: calc((100% - var(--moss-titlebar-height)) / var(--moss-preview-zoom, 1));
+  transform: scale(var(--moss-preview-zoom));
+  transform-origin: 0 0;
   border: none;
   background: var(--moss-page-color, var(--moss-color-bg));
 }
@@ -1527,7 +1533,9 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
   /* Center horizontally, and vertically within the region below the titlebar */
   left: 50%;
   top: var(--moss-safe-center-y);
-  transform: translate(-50%, -50%);
+  /* The phone keeps its layout size and zooms about its centre. */
+  transform: translate(-50%, -50%) scale(var(--moss-preview-zoom, 1));
+  transform-origin: 50% 50%;
   border-radius: var(--moss-window-radius);
   box-shadow: var(--moss-elevation-3);
   /* Match container background to prevent white line showing through gaps */
@@ -1566,7 +1574,7 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
   max-height: calc(100% - var(--moss-titlebar-height) - 16px);
   left: calc(50% + var(--action-panel-width) / 2);
   top: var(--moss-safe-center-y);
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--moss-preview-zoom, 1));
   background: var(--moss-color-surface);
 }
 

@@ -185,6 +185,7 @@ GATES_NOBUILD=(
   prose-spacing-ladder
   round-marks
   modal-alignment
+  preview-zoom
 )
 
 # Gates that assert timing which fails under load; --jobs runs them alone.

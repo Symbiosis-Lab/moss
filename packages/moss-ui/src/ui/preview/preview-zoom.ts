@@ -14,11 +14,9 @@
  *   site Aa preference is not visible here.
  *
  * Implementation notes:
- * - Uses CSS transform: scale() on the <iframe> element (cross-origin safe).
- * - Width is compensated to 100/factor% so layout still fills the pane.
- * - In mobile mode the iframe already uses translate(-50%, -50%); we preserve
- *   that by composing scale onto the existing transform string rather than
- *   replacing it. Mobile mode is detected via the container class.
+ * - The factor is one custom property on the <iframe>, `--moss-preview-zoom`;
+ *   style.css derives the scale and the compensated size from it for desktop
+ *   and mobile alike (cross-origin safe: nothing reaches into the page).
  * - Persisted in localStorage['moss-preview-zoom'] as a factor string.
  * - Discrete step table: 0.8, 0.9, 1.0, 1.1, 1.25, 1.5.
  */
@@ -77,62 +75,12 @@ export function stepZoom(current: number, delta: number): number {
   return PREVIEW_ZOOM_STEPS[newIdx];
 }
 
-/**
- * Apply a zoom factor to a preview iframe element.
- *
- * In desktop mode: sets transform=scale(factor) and width=100/factor%.
- * In mobile mode: the iframe already has transform=translate(-50%,-50%), so we
- * compose the scale as "translate(-50%,-50%) scale(factor)" to preserve centering.
- * The container's mobile-mode class is the signal.
- *
- * @param iframe - the preview iframe element
- * @param factor - zoom factor (e.g. 1.0 = 100%, 1.25 = 125%)
- * @param isMobile - true when the container has mobile-mode class
- */
-export function applyZoomToIframe(
-  iframe: HTMLIFrameElement,
-  factor: number,
-  isMobile: boolean,
-): void {
-  if (isMobile) {
-    // Mobile centering relies on the default 50% 50% transform-origin; clear any
-    // top-left origin left over from a prior desktop zoom so the
-    // translate(-50%, -50%) centering is not disrupted.
-    iframe.style.transformOrigin = '';
-    // Mobile mode: compose scale onto the existing centering translate.
-    // Width/height are fixed (390×844px) — no compensation needed.
-    if (factor === 1.0) {
-      iframe.style.transform = 'translate(-50%, -50%)';
-    } else {
-      iframe.style.transform = `translate(-50%, -50%) scale(${round(factor)})`;
-    }
-    // Width stays as set by mobile CSS — do not override.
-    iframe.style.width = '';
+/** Give the preview iframe a zoom factor; style.css lays it out from that. */
+export function applyZoomToIframe(iframe: HTMLIFrameElement, factor: number): void {
+  if (factor === PREVIEW_ZOOM_DEFAULT) {
+    iframe.style.removeProperty('--moss-preview-zoom');
   } else {
-    // Desktop mode: scale + compensate width so layout fills the pane.
-    // Without width compensation the iframe shrinks visually (scale shrinks
-    // the physical pixels) and leaves a gap on the right.
-    //
-    // transform-origin is set to "0 0" (top-left) so the scaled content
-    // anchors at the content origin. The iframe has left:var(--action-panel-width)
-    // in the shell CSS; without top-left origin the default 50% 50% pivot
-    // creates a left-edge gap at every non-default zoom level.
-    //
-    // Width math: iframe width = 100/factor%, scaled by factor → 100% of
-    // container. e.g. factor=0.8 → width=125%, 125%×0.8=100% perceived.
-    // e.g. factor=1.25 → width=80%, 80%×1.25=100% perceived. No gap, no overflow.
-    if (factor === 1.0) {
-      iframe.style.transform = '';
-      iframe.style.transformOrigin = '';
-      iframe.style.width = '';
-    } else {
-      iframe.style.transformOrigin = '0 0';
-      iframe.style.transform = `scale(${round(factor)})`;
-      // Expand the logical width so the scaled-down content still fills the pane.
-      // e.g. scale(0.8) → width:125% → 125%×0.8=100% perceived.
-      const compensated = round(100 / factor);
-      iframe.style.width = `${compensated}%`;
-    }
+    iframe.style.setProperty('--moss-preview-zoom', String(round(factor)));
   }
 }
 
@@ -144,7 +92,6 @@ export function applyZoomToIframe(
 export class PreviewZoomController {
   private factor: number;
   private iframe: HTMLIFrameElement | null;
-  private isMobileMode = false;
 
   constructor(iframe: HTMLIFrameElement | null) {
     this.iframe = iframe;
@@ -161,13 +108,6 @@ export class PreviewZoomController {
   /** Returns the current zoom factor. */
   getFactor(): number { return this.factor; }
 
-  /** Called by PreviewManager when mobile mode changes. */
-  setMobileMode(mobile: boolean): void {
-    this.isMobileMode = mobile;
-    // Re-apply current zoom with updated mode context.
-    this.applyNow();
-  }
-
   /**
    * Apply a step delta (+1 = zoom in, -1 = zoom out, 0 = reset).
    * Persists and applies immediately.
@@ -182,19 +122,13 @@ export class PreviewZoomController {
 
   /** Apply the current factor to the iframe (call after iframe navigation too). */
   applyNow(): void {
-    if (!this.iframe) return;
-    if (this.factor === PREVIEW_ZOOM_DEFAULT) {
-      // Reset to no-transform state.
-      applyZoomToIframe(this.iframe, PREVIEW_ZOOM_DEFAULT, this.isMobileMode);
-      return;
-    }
-    applyZoomToIframe(this.iframe, this.factor, this.isMobileMode);
+    if (this.iframe) applyZoomToIframe(this.iframe, this.factor);
   }
 
   /** Destroy and remove zoom transform (e.g. when PreviewManager is destroyed). */
   destroy(): void {
     if (this.iframe) {
-      applyZoomToIframe(this.iframe, PREVIEW_ZOOM_DEFAULT, false);
+      applyZoomToIframe(this.iframe, PREVIEW_ZOOM_DEFAULT);
     }
     this.iframe = null;
   }
