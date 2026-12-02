@@ -19,7 +19,7 @@ import { Extension, Facet, Prec, StateEffect, StateField, type EditorState } fro
 import { collectShortcodeBlocks, flattenBlocks, shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
 import {
   SLASH_CATALOG, applyShortcodeTemplate, menuMeta, specLabel,
-  type MenuGroup, type SlashCommandSpec,
+  type SlashCommandSpec,
 } from './cm-shortcode-catalog.js';
 import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingKept, pendingOf, pendingQuery } from './cm/pending-insert.js';
 import { isInCode } from './cm-wikilink-complete.js';
@@ -54,13 +54,11 @@ export const slashMenuField = StateField.define<SlashMenuState>({
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-const GROUP_ORDER: readonly MenuGroup[] = ['pages', 'text', 'media', 'layout', 'forms'];
-
-/** The innermost `:::grid` whose body holds `pos`, for the entries that only make sense there. */
-function insideGrid(state: EditorState, pos: number): boolean {
+/** The innermost block named `name` whose body holds `pos`, for the entries that only make sense there. */
+function insideBlock(state: EditorState, pos: number, name: string): boolean {
   if (!state.field(shortcodeBlockField, false)) return false;
   return flattenBlocks(collectShortcodeBlocks(state)).some(
-    (b) => b.name === 'grid' && pos > state.doc.lineAt(b.from).to && pos <= b.closeFrom,
+    (b) => b.name === name && pos > state.doc.lineAt(b.from).to && pos <= b.closeFrom,
   );
 }
 
@@ -77,20 +75,26 @@ export const ownFolderPage = Facet.define<() => boolean, () => boolean>({ combin
 /** Whether the page's front matter was read into its own store: a `---` that opens this document is then a rule of the body. */
 export const frontMatterApart = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
 
-export type MenuRow = { group: MenuGroup } | { spec: SlashCommandSpec };
+/** Whether the bottom bar, which carries Heading and Quote, is in this editor; where it is not, Heading stays on the first screen. */
+export const formatBarPresent = Facet.define<boolean, boolean>({ combine: (all) => all.some(Boolean) });
+
+/** Rows on the first screen, context rows included. */
+const FIRST_SCREEN = 7;
+/** Context rows at most. */
+const CONTEXT_ROWS = 2;
 
 /**
- * What the menu lists. An empty query shows the six-item first screen, then
- * the rest by group; a context entry (a grid's cell, a folder page's own
- * listing) leads where it applies.
- * A query lists matches on name, label and aliases, best first.
+ * What the menu lists. An empty query shows the first screen: the rows that
+ * belong where the caret is (a grid's cell, a button group's button, a folder page's
+ * own listing; a gallery's picture is already the first fixed row), then the fixed few, no more than seven in
+ * all. A query lists matches on name, label and aliases, best first, over every
+ * row the caret's place allows.
  */
-export function menuRows(state: EditorState, query: string, at = state.selection.main.head): MenuRow[] {
-  const grid = insideGrid(state, at);
+export function menuRows(state: EditorState, query: string, at = state.selection.main.head): SlashCommandSpec[] {
   const folder = state.facet(ownFolderPage)();
   const offered = SLASH_CATALOG.filter((s) => {
     const within = menuMeta(s).within;
-    return !within || (within === 'grid' ? grid : folder);
+    return !within || (within === 'folder' ? folder : insideBlock(state, at, within));
   });
   const q = query.toLowerCase();
   if (q) {
@@ -98,21 +102,16 @@ export function menuRows(state: EditorState, query: string, at = state.selection
       .map((spec) => ({ spec, rank: matchRank(spec, q) }))
       .filter((m): m is { spec: SlashCommandSpec; rank: number } => m.rank !== null)
       .sort((a, b) => a.rank - b.rank)
-      .map(({ spec }) => ({ spec }));
+      .map(({ spec }) => spec);
   }
-  const lead = offered.filter((s) => menuMeta(s).within);
-  const first = offered.filter((s) => menuMeta(s).first !== undefined).sort((a, b) => menuMeta(a).first! - menuMeta(b).first!);
-  const rows: MenuRow[] = [...lead, ...first].map((spec) => ({ spec }));
-  for (const group of GROUP_ORDER) {
-    const rest = offered.filter((s) => menuMeta(s).group === group && !lead.includes(s) && !first.includes(s));
-    if (rest.length) rows.push({ group }, ...rest.map((spec) => ({ spec })));
-  }
-  return rows;
+  const bar = state.facet(formatBarPresent);
+  const lead = offered.filter((s) => menuMeta(s).within).slice(0, CONTEXT_ROWS);
+  const first = offered
+    .filter((s) => !lead.includes(s) && menuMeta(s).first !== undefined && (bar || !menuMeta(s).barOnly))
+    .sort((a, b) => menuMeta(a).first! - menuMeta(b).first!);
+  return [...lead, ...first].slice(0, FIRST_SCREEN);
 }
 
-function filteredItems(state: EditorState, query: string): SlashCommandSpec[] {
-  return menuRows(state, query).flatMap((r) => ('spec' in r ? [r.spec] : []));
-}
 
 /**
  * Insert the selected command in place of the pending filter, through the
@@ -260,35 +259,30 @@ class SlashMenuPlugin {
     }
 
     this.dom.innerHTML = '';
-    let i = 0;
-    for (const row of rows) {
-      if ('group' in row) {
-        const grp = document.createElement('div');
-        grp.className = 'cm-slash-menu-group';
-        grp.textContent = t(`insert.group.${row.group}`);
-        this.dom.appendChild(grp);
-        continue;
-      }
-      const item = row.spec;
+    rows.forEach((item, i) => {
+      const active = i === state.selectedIndex;
       const el = document.createElement('div');
-      el.className = 'cm-slash-menu-item moss-menu-row' + (i++ === state.selectedIndex ? ' is-active' : '');
+      el.className = 'cm-slash-menu-item moss-menu-row' + (active ? ' is-active' : '');
       el.dataset.name = item.name;
 
       const label = document.createElement('span');
       label.className = 'cm-slash-menu-item-label';
       label.textContent = specLabel(item);
+      el.append(label);
 
-      const writes = document.createElement('span');
-      writes.className = 'cm-slash-menu-item-writes';
-      writes.textContent = menuMeta(item).writes;
-
-      el.append(label, writes);
+      // Only the highlighted row shows the syntax it writes.
+      if (active) {
+        const writes = document.createElement('span');
+        writes.className = 'cm-slash-menu-item-writes';
+        writes.textContent = menuMeta(item).writes;
+        el.append(writes);
+      }
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
         applyInsert(this.view, item);
       });
-      this.dom.appendChild(el);
-    }
+      this.dom!.appendChild(el);
+    });
   }
 
   private hideMenu() {
@@ -358,7 +352,7 @@ function slashKeyHandler(): Extension {
   // otherwise, so the binding falls through to the default keymap.
   const shownState = (view: EditorView): SlashMenuState | null => {
     const state = view.state.field(slashMenuField);
-    if (!state.active || filteredItems(view.state, pendingQuery(view.state)).length === 0) return null;
+    if (!state.active || menuRows(view.state, pendingQuery(view.state)).length === 0) return null;
     return state;
   };
   return keymap.of([
@@ -368,7 +362,7 @@ function slashKeyHandler(): Extension {
       run: (view) => {
         const state = shownState(view);
         if (!state) return false;
-        const items = filteredItems(view.state, pendingQuery(view.state));
+        const items = menuRows(view.state, pendingQuery(view.state));
         view.dispatch({ effects: setSlashMenu.of({
           ...state, selectedIndex: Math.min(state.selectedIndex + 1, items.length - 1),
         }) });
@@ -391,7 +385,7 @@ function slashKeyHandler(): Extension {
       run: (view) => {
         const state = shownState(view);
         if (!state) return false;
-        const selected = filteredItems(view.state, pendingQuery(view.state))[state.selectedIndex];
+        const selected = menuRows(view.state, pendingQuery(view.state))[state.selectedIndex];
         if (selected) applyInsert(view, selected);
         return true;
       },

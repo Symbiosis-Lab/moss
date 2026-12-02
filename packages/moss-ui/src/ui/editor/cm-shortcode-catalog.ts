@@ -79,7 +79,8 @@ export type SlashKey =
   | 'slash.part.label'
   | 'slash.folderpages.label'
   | 'slash.latest.label'
-  | 'slash.cell.label';
+  | 'slash.cell.label'
+  | 'slash.button.label';
 
 /** The ONE table for the shortcode names the menu and the fence completion show. Exported for the untranslated-
  * leakage guard (`i18n/no-untranslated-leakage.test.ts`), which used to see
@@ -143,6 +144,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.folderpages.label': "A folder's pages",
     'slash.latest.label': "Latest from a folder",
     'slash.cell.label': "Cell",
+    'slash.button.label': "Button",
   },
   de: {
     'slash.grid.label': 'Raster',
@@ -201,6 +203,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.folderpages.label': "Seiten eines Ordners",
     'slash.latest.label': "Neueste aus einem Ordner",
     'slash.cell.label': "Zelle",
+    'slash.button.label': "Schaltfläche",
   },
   'zh-hans': {
     'slash.grid.label': '网格',
@@ -259,6 +262,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.folderpages.label': "文件夹中的页面",
     'slash.latest.label': "文件夹的最新内容",
     'slash.cell.label': "单元格",
+    'slash.button.label': "按钮",
   },
   'zh-hant': {
     'slash.grid.label': '網格',
@@ -317,6 +321,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.folderpages.label': "資料夾中的頁面",
     'slash.latest.label': "資料夾的最新內容",
     'slash.cell.label': "儲存格",
+    'slash.button.label': "按鈕",
   },
 };
 
@@ -523,6 +528,8 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
   // Offered only on a folder's own page (MENU_META.ownpages.within): the page's own folder.
   snippetBlock('ownpages', 'slash.folderpages.label', '![[./]]'),
   snippetBlock('latest', 'slash.latest.label', '![[${1:News}/|limit:3]]'),
+  // Offered only inside `:::buttons` (MENU_META.button.within): a new button is a link line.
+  snippetBlock('button', 'slash.button.label', '[${1:Get started}](${2:/})'),
   {
     // Offered only inside a `:::grid` (MENU_META.cell.within): a new cell is a `+++` line.
     kind: 'block', name: 'cell', labelKey: 'slash.cell.label',
@@ -653,50 +660,50 @@ export const SHORTCODE_CATALOG: ShortcodeSpec[] = Object.entries(SHORTCODE_PRESE
   },
 );
 
-export type MenuGroup = 'pages' | 'text' | 'media' | 'layout' | 'forms';
-
 /** How the one insert menu presents a catalog entry. */
 export interface MenuMeta {
-  group: MenuGroup;
-  /** Place on the six-item first screen. */
+  /** Place on the first screen. */
   first?: number;
+  /** On the first screen only where the bottom bar (Heading, Quote) is absent. */
+  barOnly?: boolean;
   /** Extra words the filter matches besides the name and label. */
   aliases: readonly string[];
-  /** The text the row writes, shown beside its name. */
+  /** The text the row writes, shown beside the highlighted row's name. */
   writes: string;
   /** Opens the host's picker (cm/media-insert.ts) instead of writing a template. */
   picker?: MediaPickKind;
-  /** Offered only where the caret is, and then first. */
-  within?: 'grid' | 'folder';
+  /** Offered only where the caret is, and then first: a `:::` block's body, or a folder's own page. */
+  within?: 'grid' | 'buttons' | 'folder';
 }
 
 /** The menu's entries; an authorable shortcode absent here (`recent`) stays out of the menu. */
 const MENU_META: Record<string, MenuMeta> = {
-  page: { group: 'pages', first: 0, writes: '![[…]]', aliases: ['include', 'embed', 'transclude', 'link', 'folder'] },
-  part: { group: 'pages', writes: '![[Page#Heading]]', aliases: ['include', 'embed', 'transclude', 'section'] },
-  folderpages: { group: 'pages', writes: '![[Folder/]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list'] },
-  ownpages: { group: 'pages', writes: '![[./]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'folder'], within: 'folder' },
-  latest: { group: 'pages', writes: '![[News/|limit:3]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'recent', 'news', 'posts'] },
-  media: { group: 'media', first: 1, writes: '![](…)', aliases: ['image', 'photo', 'img', 'video', 'audio', 'pdf', 'upload'], picker: 'media' },
-  h2: { group: 'text', first: 2, writes: '## ', aliases: ['title', 'heading 2'] },
-  ul: { group: 'text', first: 3, writes: '- ', aliases: ['bullet', 'list', 'unordered'] },
-  grid: { group: 'layout', first: 4, writes: ':::grid', aliases: ['columns', 'spalten', '分栏', '分欄', 'cards', 'list'] },
-  callout: { group: 'text', first: 5, writes: '> [!note]', aliases: ['note', 'aside', 'warning', 'tip'] },
-  h1: { group: 'text', writes: '# ', aliases: ['title', 'heading 1'] },
-  h3: { group: 'text', writes: '### ', aliases: ['heading 3'] },
-  task: { group: 'text', writes: '- [ ] ', aliases: ['todo', 'checkbox', 'checklist'] },
-  ol: { group: 'text', writes: '1. ', aliases: ['ordered', 'list'] },
-  bq: { group: 'text', writes: '> ', aliases: ['blockquote', 'quotation'] },
-  code: { group: 'text', writes: '```', aliases: ['fence', 'snippet'] },
-  math: { group: 'text', writes: '$$', aliases: ['equation', 'formula', 'latex'] },
-  imath: { group: 'text', writes: '$…$', aliases: ['equation', 'formula', 'latex', 'inline'] },
-  hr: { group: 'text', writes: '---', aliases: ['rule', 'line', 'separator', 'horizontal'] },
-  gallery: { group: 'media', writes: ':::gallery', aliases: ['photos', 'images', 'grid'], picker: 'gallery' },
-  hero: { group: 'media', writes: ':::hero', aliases: ['banner', 'cover', 'header'], picker: 'hero' },
-  cell: { group: 'layout', writes: '+++', aliases: ['column', 'divider'], within: 'grid' },
-  buttons: { group: 'layout', writes: ':::buttons', aliases: ['button', 'link', 'call to action'] },
-  subscribe: { group: 'forms', writes: ':::subscribe', aliases: ['email', 'newsletter', 'signup'] },
-  form: { group: 'forms', writes: ':::form', aliases: ['request', 'contact', 'input'] },
+  media: { first: 0, writes: '![](…)', aliases: ['image', 'photo', 'img', 'video', 'audio', 'pdf', 'upload'], picker: 'media' },
+  page: { first: 1, writes: '![[…]]', aliases: ['include', 'embed', 'transclude', 'link', 'folder'] },
+  h2: { first: 2, barOnly: true, writes: '## ', aliases: ['title', 'heading 2', 'heading'] },
+  ul: { first: 3, writes: '- ', aliases: ['bullet', 'list', 'unordered'] },
+  callout: { first: 4, writes: '> [!note]', aliases: ['note', 'aside', 'warning', 'tip'] },
+  grid: { first: 5, writes: ':::grid', aliases: ['columns', 'spalten', '分栏', '分欄', 'cards', 'list'] },
+  buttons: { first: 6, writes: ':::buttons', aliases: ['button', 'link', 'call to action'] },
+  part: { writes: '![[Page#Heading]]', aliases: ['include', 'embed', 'transclude', 'section'] },
+  folderpages: { writes: '![[Folder/]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list'] },
+  ownpages: { writes: '![[./]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'folder'], within: 'folder' },
+  latest: { writes: '![[News/|limit:3]]', aliases: ['include', 'embed', 'transclude', 'cards', 'list', 'recent', 'news', 'posts'] },
+  h1: { writes: '# ', aliases: ['title', 'heading 1'] },
+  h3: { writes: '### ', aliases: ['heading 3'] },
+  task: { writes: '- [ ] ', aliases: ['todo', 'checkbox', 'checklist'] },
+  ol: { writes: '1. ', aliases: ['ordered', 'list'] },
+  bq: { writes: '> ', aliases: ['blockquote', 'quotation'] },
+  code: { writes: '```', aliases: ['fence', 'snippet'] },
+  math: { writes: '$$', aliases: ['equation', 'formula', 'latex'] },
+  imath: { writes: '$…$', aliases: ['equation', 'formula', 'latex', 'inline'] },
+  hr: { writes: '---', aliases: ['rule', 'line', 'separator', 'horizontal'] },
+  gallery: { writes: ':::gallery', aliases: ['photos', 'images', 'grid'], picker: 'gallery' },
+  hero: { writes: ':::hero', aliases: ['banner', 'cover', 'header'], picker: 'hero' },
+  cell: { writes: '+++', aliases: ['column', 'divider'], within: 'grid' },
+  button: { writes: '[…](…)', aliases: ['link', 'call to action'], within: 'buttons' },
+  subscribe: { writes: ':::subscribe', aliases: ['email', 'newsletter', 'signup'] },
+  form: { writes: ':::form', aliases: ['request', 'contact', 'input'] },
 };
 
 const ALL_SPECS: SlashCommandSpec[] = [...BLOCK_COMMAND_CATALOG, ...SHORTCODE_CATALOG];

@@ -42,12 +42,12 @@ describe('cm-editor wiring', () => {
       });
       const row = menuRows(editor.getView().state, '')[0];
       editor.destroy();
-      return 'spec' in row ? row.spec.name : row.group;
+      return row.name;
     };
     expect(first('Opera/Opera.md'), 'a self-named page').toBe('ownpages');
     expect(first('Stage/front.md'), 'a page marked home: true').toBe('ownpages');
-    expect(first('Opera/notes.md')).toBe('page');
-    expect(first('Stage/index.md'), 'an index the tree did not elect').toBe('page');
+    expect(first('Opera/notes.md')).toBe('media');
+    expect(first('Stage/index.md'), 'an index the tree did not elect').toBe('media');
   });
 
   test('a heading renders cm-lp-h1 and no writing-mode control exists', () => {

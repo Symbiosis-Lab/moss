@@ -185,7 +185,7 @@ describe('SLASH_CATALOG', () => {
 
 // ── The one menu: rows, grouping, filtering, picker ───────────────────────
 
-import { menuRows, ownFolderPage, setSlashMenu, slashMenuExtension, slashMenuField } from '../cm-slash-menu';
+import { formatBarPresent, menuRows, ownFolderPage, setSlashMenu, slashMenuExtension, slashMenuField } from '../cm-slash-menu';
 import { committedText, pendingOf } from '../cm/pending-insert';
 import { insertPlusExtension } from '../cm/insert-plus';
 import { menuMeta, specLabel } from '../cm-shortcode-catalog';
@@ -209,32 +209,53 @@ vi.mock('@codemirror/autocomplete', async (orig) => ({
   startCompletion: vi.fn(() => true),
 }));
 
-function menuState(doc: string, anchor = doc.length) {
+function menuState(doc: string, anchor = doc.length, extra: import('@codemirror/state').Extension[] = []) {
   // The first parse stops at 3000 characters or 20 ms: with the clock held, always at the characters.
   const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
   const state = SlashEditorState.create({
     doc, selection: { anchor },
-    extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension()],
+    extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension(), ...extra],
   });
   clock.mockRestore();
   return state;
 }
-const names = (rows: ReturnType<typeof menuRows>) => rows.flatMap((r) => ('spec' in r ? [r.spec.name] : []));
+const names = (rows: ReturnType<typeof menuRows>) => rows.map((s) => s.name);
 
 describe('menuRows', () => {
-  test('the first screen is six items, then the groups', () => {
-    const rows = menuRows(menuState(''), '');
-    expect(names(rows).slice(0, 6)).toEqual(['page', 'media', 'h2', 'ul', 'grid', 'callout']);
-    expect(rows.slice(6)[0]).toEqual({ group: 'pages' });
-    expect(rows.flatMap((r) => ('group' in r ? [r.group] : []))).toEqual(['pages', 'text', 'media', 'layout', 'forms']);
+  const bar = [formatBarPresent.of(true)];
+  const folderPage = [ownFolderPage.of(() => true)];
+
+  test('where the bottom bar is, the first screen is six rows and Heading is not one of them', () => {
+    expect(names(menuRows(menuState('', 0, bar), ''))).toEqual(['media', 'page', 'ul', 'callout', 'grid', 'buttons']);
   });
 
-  test('the Pages group offers the three embed forms after Page or folder', () => {
-    const rows = menuRows(menuState(''), '');
-    const pages = rows.slice(rows.findIndex((r) => 'group' in r && r.group === 'pages') + 1);
-    expect(names(pages).slice(0, 3)).toEqual(['part', 'folderpages', 'latest']);
-    expect(['part', 'folderpages', 'latest'].map((n) => menuMeta(SLASH_CATALOG.find((s) => s.name === n)!).writes))
-      .toEqual(['![[Page#Heading]]', '![[Folder/]]', '![[News/|limit:3]]']);
+  test('where there is no bottom bar, Heading keeps its place and the screen holds seven rows', () => {
+    expect(names(menuRows(menuState(''), ''))).toEqual(['media', 'page', 'h2', 'ul', 'callout', 'grid', 'buttons']);
+  });
+
+  test('typing finds Heading wherever the bar is', () => {
+    expect(names(menuRows(menuState('', 0, bar), 'head'))).toContain('h2');
+  });
+
+  test('inside :::buttons a button leads; elsewhere it is not offered', () => {
+    const doc = ':::buttons\n\n:::';
+    expect(names(menuRows(menuState(doc, 11, bar), ''))[0]).toBe('button');
+    expect(names(menuRows(menuState('', 0, bar), ''))).not.toContain('button');
+  });
+
+  test('context rows are two at most and the screen never passes seven', () => {
+    const doc = ':::grid 2\n\n:::';
+    const rows = names(menuRows(menuState(doc, 10, folderPage), ''));
+    expect(rows.slice(0, 2)).toEqual(['ownpages', 'cell']);
+    expect(rows).toHaveLength(7);
+    expect(rows.slice(2)).toEqual(['media', 'page', 'h2', 'ul', 'callout']);
+  });
+
+  test('every row the first screen leaves out is found by typing', () => {
+    const shown = new Set(names(menuRows(menuState('', 0, bar), '')));
+    for (const spec of SLASH_CATALOG.filter((s) => !menuMeta(s).within && !shown.has(s.name))) {
+      expect(names(menuRows(menuState('', 0, bar), spec.name)), spec.name).toContain(spec.name);
+    }
   });
 
   test('recent is not offered, and each row shows what it writes', () => {
@@ -330,7 +351,11 @@ describe('one menu behind + and the insert shortcut', () => {
     expect(view.state.doc.toString()).toBe('/');
     expect(view.state.field(slashMenuField).active).toBe(true);
     expect(rowNames().length).toBeGreaterThan(6);
-    expect(document.querySelector('.cm-slash-menu-head, .cm-slash-menu-key')).toBeNull();
+    expect(document.querySelector('.cm-slash-menu-head, .cm-slash-menu-key, .cm-slash-menu-group')).toBeNull();
+    expect(rowNames().length).toBeLessThanOrEqual(7);
+    const shown = [...document.querySelectorAll('.cm-slash-menu-item-writes')];
+    expect(shown).toHaveLength(1);
+    expect(shown[0].closest('.is-active')).not.toBeNull();
     expect(view.contentDOM.querySelector('.cm-plus--open')).not.toBeNull();
     cleanup();
   });
