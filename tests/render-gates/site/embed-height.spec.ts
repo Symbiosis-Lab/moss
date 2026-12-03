@@ -38,6 +38,14 @@ for (const width of [1280, 390]) {
       expect(Math.round((await pdf.boundingBox())!.height)).toBe(VIEWPORT_HEIGHT);
     });
 
+    test('a theme that sizes a frame by its width and height attributes reaches it', async ({ page }) => {
+      await page.route('https://slider.example/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Slider</title>' }));
+      await page.goto('/slider/');
+      const [slider] = await heights(page);
+      expect(slider.height, "the theme's height for a sized frame, not its 70vh for an unsized one").toBe(320);
+    });
+
     test.describe('before any script runs', () => {
       test.use({ javaScriptEnabled: false });
 
