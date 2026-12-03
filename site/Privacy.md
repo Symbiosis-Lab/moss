@@ -45,7 +45,7 @@ If you register a domain through moss, the registrar (OpenSRS / Tucows, in Canad
 
 ## Newsletters
 
-If you run a newsletter through moss, the email addresses your readers sign up with are stored for your site on our server, and newsletters are delivered through Resend (an email service in the US). We use confirmed opt‑in (double opt‑in) and don't store readers' IP addresses. As the site owner, your readers' data is your responsibility; we hold it on your behalf so you can email them.
+If you run a newsletter through moss, the email addresses your readers sign up with are stored for your site on our server, and newsletters are delivered through Resend (an email service in the US). We use confirmed opt‑in (double opt‑in). For 30 days after a sign-up, reader sign-in or bot check, we keep a record to tell bots from readers: the site, the time, what came of the request, the country, the browser version, which common headers it carried, what the bot check said, and a keyed code made from the IP address, not the address itself. During the 30 days we can match this record to the sign-up, to the email we sent, and to other requests from the same IP address. For 180 days, our mail log keeps when we sent each email, whether it was accepted, and a keyed code made from the address it went to. The codes can't be read back, but we could look up an address we already know. The bot check is Cloudflare's Turnstile: it runs in the reader's browser and shows Cloudflare their IP address and browser. As the site owner, your readers' data is your responsibility; we hold it on your behalf so you can email them.
 
 ## Comments
 
@@ -95,7 +95,7 @@ Our server is in the **United States**, and some of the services we rely on (Str
 
 ## How long we keep things
 
-Crash reports: 90 days. Support logs, streamed logs, and the activity logs of sites we look after: 30 days. Server access log: 14 days. Sign-in records: 180 days. Your account, payment, and subscriber records are kept while your account or site is active. You can contact us to remove your data sooner.
+Crash reports: 90 days. Support logs, streamed logs, and the activity logs of sites we look after: 30 days. Server access log: 14 days. Sign-in records: 180 days. Sign-up and bot check records: 30 days. Mail log: 180 days. Your account, payment, and subscriber records are kept while your account or site is active. You can contact us to remove your data sooner.
 
 ## Your choices and rights
 
@@ -109,4 +109,4 @@ Questions, or want your data deleted? Email us at **hi@symbiosis-lab.org**.
 
 moss is early, and this policy will grow with it. We'll update this page when our practices change.
 
-*Last updated: 2026‑11‑26.*
+*Last updated: 2026‑12‑03.*
