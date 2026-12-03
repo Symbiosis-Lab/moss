@@ -3,7 +3,7 @@ title: Media and files
 url: media
 uid: bac82b8f
 order: 10
-description: "Pictures, video, audio, notebooks and web apps, served from your own site."
+description: "Pictures, video, audio, notebooks and web apps on your pages."
 translationKey: docs-media
 builds_on: ["[[Links and embeds]]"]
 goes_on_to: ["[[Page blocks]]"]
@@ -19,7 +19,7 @@ In moss
 Or drag a file onto the page, or paste a picture: moss copies it into your folder.[^drag]
 
 - **Pictures** are published in a lighter format, and your originals stay as they are. Readers can open them full screen.[^full]
-- **Video** is published in several sizes, for fast and slow connections. For YouTube and Vimeo, see [[Links and embeds]].
+- **Video** is published in several sizes, for fast and slow connections.[^video] For YouTube and Vimeo, see [[Links and embeds]].
 - **Audio, PDFs and 3D models** get a player or a viewer.
 - **Notebooks** (Jupyter) run in the reader's browser.[^notebook]
 - **Web pages**, such as a small app, run in a frame on the page.
@@ -51,7 +51,8 @@ In moss
 The cover is the picture or video that stands for the page in lists. A folder's home page also shows it beside its title. With no cover, lists use the page's first picture.
 
 [^drag]: 3D models, notebooks and web pages aren't offered under **Picture or file**. Drag them in.
-[^notebook]: The first time, the reader's browser downloads about 20 MB.
+[^video]: moss makes them with FFmpeg, a free program. If your computer doesn't have it, moss offers **Download FFmpeg**; until then a video is published at full size.
+[^notebook]: The first time is slow: the reader's browser downloads Python, from jsDelivr's servers.
 [^full]: Only pictures with a caption or a description open.
 [^crop]: **Set focus point** is only in the menu there.
 [^hero]: For a hero, write `alt="…"` for the description or `caption="…"` inside the braces on its first line.
