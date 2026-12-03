@@ -68,11 +68,9 @@ pub fn cover_html(
     match cover_type {
         CoverType::Image => {
             if let Some(assets) = assets {
-                let style = attrs.to_inline_style();
                 let opts = crate::render::image::ImageRenderOptions {
                     loading,
-                    style: style.as_deref(),
-                    fit: attrs.fit,
+                    display: attrs.display(),
                     grid_cell_sizes,
                     ..Default::default()
                 };

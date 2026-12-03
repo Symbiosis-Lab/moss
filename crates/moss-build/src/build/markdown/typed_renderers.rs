@@ -86,12 +86,10 @@ fn hero_picture_html(
     assets: Option<&moss_core::asset_snapshot::AssetSnapshot>,
     plate: bool,
 ) -> String {
-    let style = display.to_inline_style();
     let opts = moss_core::render::image::ImageRenderOptions {
         loading,
         extra_attrs: (!extra.is_empty()).then_some(extra),
-        style: style.as_deref(),
-        fit: display.fit,
+        display: display.display(),
         ..Default::default()
     };
     let empty = moss_core::asset_snapshot::AssetSnapshot::new();
@@ -432,7 +430,6 @@ pub(crate) fn render_hero_html_typed(
         // applies to every IMAGE slide so the crossfade set renders
         // uniformly; the video synthesizer has no extra-attrs channel, so
         // video slides keep the CSS default (cover).
-        let display_style = attrs.to_inline_style();
         for (i, href) in extra_hrefs.iter().enumerate() {
             if hero_href_is_video(href) {
                 let empty_snapshot = moss_core::asset_snapshot::AssetSnapshot::new();
@@ -458,8 +455,7 @@ pub(crate) fn render_hero_html_typed(
                 continue;
             }
             let opts = moss_core::render::image::ImageRenderOptions {
-                style: display_style.as_deref(),
-                fit: attrs.fit,
+                display: attrs.display(),
                 ..Default::default()
             };
             let synth = match media_lookup {
@@ -962,7 +958,7 @@ mod tests {
                 width: None,
                 align: None,
                 class_names: Vec::new(),
-                img_style: Some("object-fit:cover;object-position:left".into()),
+                display: moss_core::media::parse_media_attrs("cover left").display(),
                 italic_caption: false,
                 link: None,
             }],
@@ -994,7 +990,7 @@ mod tests {
     /// (`ImageRenderOptions.extra_attrs`) and not just the bare-`<img>`
     /// fallback — the two are different code.
     #[test]
-    fn hero_overlay_embed_keeps_img_style_through_the_synth_path() {
+    fn hero_overlay_embed_keeps_display_words_through_the_synth_path() {
         let (lookup, args) = hero_with_a_photo_in_its_words("");
         let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En, None);
         assert!(

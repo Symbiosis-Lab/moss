@@ -129,27 +129,24 @@ fn picture(inline: &Inline) -> Option<&Inline> {
     }
 }
 
-/// The alt, inline style and pixel size of a picture that is not promoted to a
-/// figure: its size on both forms, and a standard image's `|display words|`.
-pub(crate) fn inline_image_attrs<'a>(alt: &'a str, is_wikilink: bool, size: &Option<crate::media::PictureSize>) -> (std::borrow::Cow<'a, str>, Option<String>, Option<crate::media::Pixels>) {
+/// The alt, display words, percent width and pixel size of a picture that is
+/// not promoted to a figure: its size on both forms, and a standard image's
+/// `|display words|`.
+pub(crate) fn inline_image_attrs<'a, 's>(alt: &'a str, is_wikilink: bool, size: &'s Option<crate::media::PictureSize>) -> (std::borrow::Cow<'a, str>, crate::media::ImageDisplay, Option<&'s str>, Option<crate::media::Pixels>) {
     use crate::media::PictureSize;
     // A percent this picture kept may be its whole bracket text (`![40%](a.png)`).
     let worded = alt.contains('|') || matches!(size, Some(PictureSize::Percent(_)));
     let words = (!is_wikilink && worded).then(|| super::parser::standard_image_words(alt));
     let (alt, display) = match &words {
-        Some(w) => (w.caption.trim_end_matches('|').to_owned().into(), w.img_style()),
-        None => (alt.into(), None),
+        Some(w) => (w.caption.trim_end_matches('|').to_owned().into(), w.image_display()),
+        None => (alt.into(), Default::default()),
     };
     let (pixels, percent) = match size {
         Some(PictureSize::Pixels(px)) => (Some(*px), None),
-        Some(PictureSize::Percent(p)) => (None, Some(format!("width:{p}"))),
+        Some(PictureSize::Percent(p)) => (None, Some(p.as_str())),
         None => (None, None),
     };
-    let style = match (display, percent) {
-        (Some(d), Some(p)) => Some(format!("{d};{p}")),
-        (d, p) => d.or(p),
-    };
-    (alt, style, pixels)
+    (alt, display, percent, pixels)
 }
 
 /// The inlines of a paragraph of sized pictures: a line break only separates

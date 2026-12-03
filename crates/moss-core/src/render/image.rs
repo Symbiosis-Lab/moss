@@ -244,12 +244,12 @@ pub struct ImageRenderOptions<'a> {
     /// attribute block (a `title`, a `data-*` annotation), never a `style`:
     /// that is [`Self::display`]'s. The caller HTML-escapes the values.
     pub extra_attrs: Option<&'a str>,
-    /// How the picture fills its frame: the `object-*` declarations of an
-    /// author's display words ([`crate::media::MediaAttrs::to_inline_style`]),
-    /// unescaped. They share the one `style` attribute with the placeholder.
-    pub style: Option<&'a str>,
-    /// The fit those words set, published as `data-fit` for a stylesheet to key on.
-    pub fit: Option<crate::media::Fit>,
+    /// How the picture fills its frame. Its declarations share the one `style`
+    /// attribute with the placeholder; its fit is also published as `data-fit`
+    /// for a stylesheet to key on.
+    pub display: crate::media::ImageDisplay,
+    /// A percent width (`40%`), declared after the display words.
+    pub percent: Option<&'a str>,
     /// Inputs to the `sizes=` table (`sizes_for`) for a body image: the
     /// enclosing grid cell's scope ([`crate::contract::sizes::sizes_for_grid_cell`]),
     /// the figure's raw `data-width` token (for `MarkdownInline`; a
@@ -379,7 +379,7 @@ pub fn synthesize_image_html(
             r#"<img src="{}" alt="{}"{}{} />"#,
             html_escape(src),
             html_escape(alt),
-            display_attrs(None, options),
+            display_attrs(None, options.display, options.percent),
             extra,
         );
     }
@@ -1034,14 +1034,14 @@ fn render_img_at(
         Some(lqip) if lqip.is_empty() => None,
         Some(lqip) => Some(format!("background-image:url({});background-size:cover", lqip)),
         // A picture shown whole sits on the stylesheet's ground, not on a band of its own colour.
-        None if options.fit == Some(crate::media::Fit::Contain) => None,
+        None if options.display.fit == Some(crate::media::Fit::Contain) => None,
         None => lookup_color(assets, src).map(|color| format!("background-color:{}", color)),
     };
     debug_assert!(
         !options.extra_attrs.is_some_and(|s| s.starts_with("style=\"") || s.contains(" style=\"")),
-        "a style rides in ImageRenderOptions::style, never in extra_attrs"
+        "a style rides in ImageRenderOptions::display, never in extra_attrs"
     );
-    let style_attr = display_attrs(placeholder, options);
+    let style_attr = display_attrs(placeholder, options.display, options.percent);
     let extra = options
         .extra_attrs
         .map(|s| format!(" {}", s))
@@ -1105,14 +1105,15 @@ pub(crate) fn pixel_attrs(px: crate::media::Pixels, intrinsic: Option<(u32, u32)
 }
 
 /// The one `style` attribute (a placeholder's declarations, then the display
-/// words') and the `data-fit` hook, each omitted when empty.
-fn display_attrs(placeholder: Option<String>, options: &ImageRenderOptions<'_>) -> String {
-    let decls: Vec<String> = placeholder.into_iter().chain(options.style.map(html_escape)).collect();
+/// words', then a percent width) and the `data-fit` hook, each omitted when empty.
+pub(crate) fn display_attrs(placeholder: Option<String>, display: crate::media::ImageDisplay, percent: Option<&str>) -> String {
+    let width = percent.map(|p| format!("width:{}", html_escape(p)));
+    let decls: Vec<String> = placeholder.into_iter().chain(display.to_inline_style()).chain(width).collect();
     let mut out = String::new();
     if !decls.is_empty() {
         out.push_str(&format!(r#" style="{}""#, decls.join(";")));
     }
-    if let Some(fit) = options.fit {
+    if let Some(fit) = display.fit {
         out.push_str(&format!(r#" data-fit="{}""#, fit.to_css_value()));
     }
     out

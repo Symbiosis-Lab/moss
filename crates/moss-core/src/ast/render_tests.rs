@@ -671,7 +671,7 @@ fn figure_renders_with_caption() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -714,7 +714,7 @@ fn figure_without_caption_keeps_alt_as_the_accessible_name() {
         width: Some("55%".to_string()),
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -764,7 +764,7 @@ fn figure_with_empty_alt_has_empty_alt_not_a_copy_of_the_caption() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -786,7 +786,7 @@ fn figure_alt_equal_to_the_caption_after_trimming_is_empty() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -808,7 +808,7 @@ fn figure_with_explicit_alt_keeps_it_apart_from_the_caption() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -876,7 +876,7 @@ fn figure_renders_without_caption_when_none() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -904,7 +904,7 @@ fn figure_renders_no_figcaption_for_empty_caption_vec() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -930,7 +930,7 @@ fn figure_percent_width_emits_inline_style() {
         width: Some("55%".to_string()),
         align: None,
         class_names: vec![],
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -959,7 +959,7 @@ fn figure_named_width_still_emits_data_width() {
         width: Some("wide".to_string()),
         align: None,
         class_names: vec![],
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -988,7 +988,7 @@ fn figure_caption_escapes_html_unsafe_chars() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }]);
@@ -1370,7 +1370,7 @@ fn figure_emits_data_source_line_on_outer_tag() {
         width: None,
         align: None,
         class_names: Vec::new(),
-        img_style: None,
+        display: Default::default(),
         italic_caption: false,
         link: None,
     }];

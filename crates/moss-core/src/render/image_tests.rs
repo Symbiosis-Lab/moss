@@ -372,8 +372,7 @@ fn the_placeholder_and_the_display_style_share_one_attribute() {
         ImageContext::Hero { plate: false },
         &ImageRenderOptions {
             loading: Loading::Priority,
-            style: Some("object-fit:cover;object-position:50% 50%"),
-            fit: Some(crate::media::Fit::Cover),
+            display: crate::media::parse_media_attrs("cover focus:50%,50%").display(),
             ..Default::default()
         },
     );
@@ -889,7 +888,7 @@ fn synthesize_gallery_thumb_threads_its_display_style() {
         false,
     );
     let opts = ImageRenderOptions {
-        style: Some("object-position:50% 50%"),
+        display: crate::media::parse_media_attrs("focus:50%,50%").display(),
         ..Default::default()
     };
     let out = synthesize_image_html("photo.jpg", "", &snap, ImageContext::GalleryThumb { columns: None }, &opts);
@@ -1472,8 +1471,7 @@ fn synthesize_hero_bare_with_its_display_style() {
         &AssetSnapshot::new(),
         ImageContext::HeroBare,
         &ImageRenderOptions {
-            style: Some("object-fit:cover;object-position:50% 50%"),
-            fit: Some(crate::media::Fit::Cover),
+            display: crate::media::parse_media_attrs("cover focus:50%,50%").display(),
             ..Default::default()
         },
     );
@@ -2037,14 +2035,13 @@ fn vertical_sizes_render_gate_golden_matches_the_synthesizer() {
 fn a_contained_picture_gets_data_fit_and_no_colour_band() {
     let s = snapshot_with("pic.jpg", Some((1200, 800)), Some("#123456"), None, false);
     let opts = ImageRenderOptions {
-        style: Some("object-fit:contain"),
-        fit: Some(crate::media::Fit::Contain),
+        display: crate::media::parse_media_attrs("contain").display(),
         ..Default::default()
     };
     let html = synthesize_image_html("pic.jpg", "", &s, ImageContext::MarkdownInline, &opts);
     assert!(html.contains(r#" style="object-fit:contain" data-fit="contain""#), "got: {html}");
     assert!(!html.contains("#123456"), "no dominant-colour band behind a whole picture: {html}");
-    let cover = ImageRenderOptions { style: Some("object-fit:cover"), fit: Some(crate::media::Fit::Cover), ..Default::default() };
+    let cover = ImageRenderOptions { display: crate::media::parse_media_attrs("cover").display(), ..Default::default() };
     let html = synthesize_image_html("pic.jpg", "", &s, ImageContext::MarkdownInline, &cover);
     assert!(html.contains(r#"style="background-color:#123456;object-fit:cover" data-fit="cover""#), "got: {html}");
 }

@@ -296,7 +296,7 @@ fn lede_ends_at_a_widened_figure_but_not_a_body_width_one() {
             width: Some("body".to_string()),
             align: None,
             class_names: vec![],
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         },

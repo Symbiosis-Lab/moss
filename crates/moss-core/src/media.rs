@@ -25,7 +25,7 @@ use placement::parse_placement_segment;
 // ---------------------------------------------------------------------------
 
 /// CSS `object-fit` values for media display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Fit {
     Cover,
     Contain,
@@ -64,11 +64,6 @@ impl Fit {
         let lower = s.to_lowercase();
         Self::KEYWORDS.iter().find(|(k, _)| *k == lower).map(|(_, f)| *f)
     }
-
-    /// The fit an inline style written by [`MediaAttrs::to_inline_style`] sets.
-    pub(crate) fn of_style(style: &str) -> Option<Self> {
-        style.split(';').find_map(|d| d.trim().strip_prefix("object-fit:")).and_then(Self::from_keyword)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -76,7 +71,7 @@ impl Fit {
 // ---------------------------------------------------------------------------
 
 /// CSS `object-position` values for media display.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Position {
     Center,
     Left,
@@ -225,6 +220,28 @@ impl AlignSide {
 // MediaAttrs
 // ---------------------------------------------------------------------------
 
+/// How a picture fills its frame, from its author's display words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ImageDisplay {
+    pub fit: Option<Fit>,
+    pub position: Option<Position>,
+}
+
+impl ImageDisplay {
+    pub fn is_empty(&self) -> bool {
+        self.fit.is_none() && self.position.is_none()
+    }
+
+    /// The `object-*` declarations, or `None` when no word asks for one.
+    ///
+    /// Example output: `"object-fit:contain;object-position:left"`.
+    pub fn to_inline_style(&self) -> Option<String> {
+        let fit = self.fit.map(|fit| format!("object-fit:{}", fit.to_css_value()));
+        let position = self.position.map(|position| format!("object-position:{}", position.to_css_value()));
+        (!self.is_empty()).then(|| fit.into_iter().chain(position).collect::<Vec<_>>().join(";"))
+    }
+}
+
 /// Parsed display attributes for a media reference.
 ///
 /// In addition to moss's recognized vocabulary (`fit` / `position` / `align`),
@@ -271,25 +288,15 @@ impl MediaAttrs {
             && self.extra_attrs.is_empty()
     }
 
-    /// Build an inline CSS style string, or `None` if empty.
-    ///
-    /// Example output: `"object-fit:contain;object-position:left"`.
-    /// `align` does NOT contribute — it emits as a class (see [`Self::css_class`]).
-    /// `class_names` and `extra_attrs` are also out of style: classes ride on
-    /// the `class` attribute, extras ride on their own attribute slots.
-    pub fn to_inline_style(&self) -> Option<String> {
-        if self.fit.is_none() && self.position.is_none() {
-            return None;
-        }
+    /// The display words a picture is drawn with.
+    pub fn display(&self) -> ImageDisplay {
+        ImageDisplay { fit: self.fit, position: self.position }
+    }
 
-        let mut parts = Vec::new();
-        if let Some(ref fit) = self.fit {
-            parts.push(format!("object-fit:{}", fit.to_css_value()));
-        }
-        if let Some(ref pos) = self.position {
-            parts.push(format!("object-position:{}", pos.to_css_value()));
-        }
-        Some(parts.join(";"))
+    /// [`ImageDisplay::to_inline_style`]. `align` and `class_names` emit as
+    /// classes (see [`Self::css_class`]), `extra_attrs` as their own attributes.
+    pub fn to_inline_style(&self) -> Option<String> {
+        self.display().to_inline_style()
     }
 
     /// CSS class name for the moss-recognized vocabulary, or `None` if no
@@ -707,9 +714,8 @@ pub struct ImageWords {
 }
 
 impl ImageWords {
-    /// The `object-fit` / `object-position` declarations the display words ask for.
-    pub fn img_style(&self) -> Option<String> {
-        parse_media_attrs(&self.display).to_inline_style()
+    pub fn image_display(&self) -> ImageDisplay {
+        parse_media_attrs(&self.display).display()
     }
 }
 

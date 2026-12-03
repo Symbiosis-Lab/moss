@@ -310,7 +310,7 @@ impl Restore<'_> {
                 width: _,
                 align: _,
                 class_names: _,
-                img_style: _,
+                display: _,
                 italic_caption: _,
                 link,
             } => {

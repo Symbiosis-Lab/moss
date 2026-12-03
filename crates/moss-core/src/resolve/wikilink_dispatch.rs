@@ -568,7 +568,7 @@ fn dispatch_embed_form(
             //   1. width  ← `embed.width` (canonical WidthToken) → figure `data-width=`
             //   2. caption + alt ← `read_image_words` (structural → none,
             //      caption-text → both, empty → none; never `Some("")`)
-            //   3. fit/position ← `build_image_media_attrs` → `to_inline_style()`
+            //   3. fit/position ← `build_image_media_attrs` → `display()`
             //      → inner `<img>` `style=` (NOT the figure)
             //   4. align + class_names ← `build_image_media_attrs` → figure class list
             //   5. pixel size ← `read_image_words` → the image's own `size`
@@ -602,7 +602,7 @@ fn dispatch_embed_form(
                 // `moss-align-left` / `moss-align-right` class verbatim —
                 // the same class the figure renderer appends.
                 let align = placement.align.map(|side| side.css_class().to_string());
-                let img_style = media.to_inline_style();
+                let display = media.display();
                 // `Block::Figure.width` carries both width vocabularies: a
                 // named token emits `data-width=`, a percent emits an inline
                 // `style="width:NN%"`. A percent wins over a named width when
@@ -634,7 +634,7 @@ fn dispatch_embed_form(
                     && figure_width.is_none()
                     && align.is_none()
                     && media.class_names.is_empty()
-                    && img_style.is_none()
+                    && display.is_empty()
                 {
                     crate::ast::node::Block::Paragraph(vec![image])
                 } else {
@@ -646,7 +646,7 @@ fn dispatch_embed_form(
                         width: figure_width,
                         align,
                         class_names: media.class_names,
-                        img_style,
+                        display,
                         italic_caption: false,
                         link: None,
                     }

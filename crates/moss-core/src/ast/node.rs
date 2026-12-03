@@ -390,7 +390,7 @@ pub enum Block {
     /// empty-alt case (omit caption when there is nothing to read).
     ///
     /// The figure-level display params (`width`, `align`, `class_names`,
-    /// `img_style`) are populated only when a figure originates from a
+    /// `display`) are populated only when a figure originates from a
     /// parameterized wikilink embed (`![[photo.jpg|wide cover]]`), which is
     /// routed through this typed node so width/fit/position/align survive.
     /// The CommonMark `![](url)` promotion path (`try_promote_to_figure`)
@@ -410,11 +410,10 @@ pub enum Block {
         /// Extra author-supplied class names appended to the `<figure>` class
         /// list (after `moss-image` and any align class). Empty = none.
         class_names: Vec<String>,
-        /// Inline `style=` fragment for the INNER `<img>` (e.g.
-        /// `object-fit:cover;object-position:left` from a `|cover left`
-        /// embed). `None` omits it. Distinct from any figure-level attribute:
-        /// fit/position style belongs on the image element, not the figure.
-        img_style: Option<String>,
+        /// How the INNER `<img>` fills its frame (from a `|cover left`
+        /// embed): fit and position belong on the image element, not the figure.
+        #[serde(default)]
+        display: crate::media::ImageDisplay,
         /// The caption is the author's italic line under the image
         /// (`![description](x)` then `*caption*`), not the image's own alt
         /// text. The opt-out from implicit figures puts the line back.
@@ -732,7 +731,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         };
@@ -766,7 +765,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         };
