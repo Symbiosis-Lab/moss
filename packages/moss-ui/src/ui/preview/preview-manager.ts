@@ -752,7 +752,7 @@ export class PreviewManager {
 
   /**
    * The preview-features setting. Turning it off clears what an instrument drew
-   * and ends pointing, the toggle's and a held Alt's in the frame.
+   * and ends a held Alt's pointing in the frame.
    */
   setEditsOnPreview(on: boolean): void {
     setPointAvailable(on);

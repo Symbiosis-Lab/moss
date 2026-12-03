@@ -7029,11 +7029,6 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   from { opacity: 0.9; }
   to { opacity: 0; }
 }
-/* The pointing toggle in any title bar, pressed while pointing stays on. */
-.moss-point-button[aria-pressed="true"] {
-  color: var(--moss-color-accent);
-  background: var(--moss-accent-light);
-}
 .moss-point-label {
   position: absolute;
   padding: 4px 8px;

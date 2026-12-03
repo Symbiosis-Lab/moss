@@ -143,12 +143,12 @@ test('a held Alt does not point while the shell says pointing is unavailable', a
     // This listener is registered after the bridge's, so once it hears the message the bridge has applied it.
     await frame.evaluate(() => {
       (window as any).__heard = new Promise<void>((ok) => window.addEventListener('message', function on(e) {
-        if (e.data?.type !== 'moss-point-sticky') return;
+        if (e.data?.type !== 'moss-point-available') return;
         window.removeEventListener('message', on);
         ok();
       }));
     });
-    await page.evaluate((available) => document.querySelector('iframe')!.contentWindow!.postMessage({ type: 'moss-point-sticky', on: false, available }, '*'), available);
+    await page.evaluate((available) => document.querySelector('iframe')!.contentWindow!.postMessage({ type: 'moss-point-available', on: available }, '*'), available);
     await frame.evaluate(() => (window as any).__heard);
   };
   const sweep = async (y: number) => {

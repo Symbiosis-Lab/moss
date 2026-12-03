@@ -1880,48 +1880,13 @@ test.describe(POINT, () => {
     await page.keyboard.up('Alt');
   });
 
-  test('at 420px the point button stays clear of the address pill', async ({ page }) => {
+  test('at 420px the edit button stays clear of the address pill', async ({ page }) => {
     const { shell } = await openShell(page, serve, 'Hello garden', { width: 420, height: 900 });
-    const button = (await shell.locator('#moss-point-button').boundingBox())!;
+    const button = (await shell.locator('#moss-edit-button').boundingBox())!;
     const pill = (await shell.locator('.moss-pill-cluster').boundingBox())!;
     const apart = button.x + button.width <= pill.x || pill.x + pill.width <= button.x
       || button.y + button.height <= pill.y || pill.y + pill.height <= button.y;
     expect(apart, `button ${JSON.stringify(button)}, pill ${JSON.stringify(pill)}`).toBe(true);
-  });
-
-  test('the title-bar toggle keeps pointing on without a key, across a page change', async ({ page }) => {
-    const { shell, editor, preview } = await onPoint(page, 1280);
-    await shell.click('#moss-point-button');
-    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'true');
-    await moveTo(page, preview, 'h2');
-    await expect(label(shell)).toHaveText('Heading · point.md:4');
-    await preview.click(BODY_LINK);
-    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
-    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
-
-    // A new document asks for the toggle again.
-    await preview.evaluate(() => { (window as { stale?: true }).stale = true; location.reload(); });
-    await preview.waitForFunction(() => !(window as { stale?: true }).stale && document.querySelector('.moss-grid'), null, { timeout: 30_000 });
-    await moveTo(page, preview, '.moss-grid-card p');
-    await expect(label(shell)).toHaveText(/point\.md:9$/);
-
-    await shell.click('#moss-point-button');
-    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
-    await preview.click(BODY_LINK);
-    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
-  });
-
-  test('turning the title-bar toggle off clears the outlines and ends a held Alt', async ({ page }) => {
-    const { shell, preview } = await onPoint(page, 1280);
-    await shell.click('#moss-point-button');
-    await page.keyboard.down('Alt');
-    await moveTo(page, preview, 'h2');
-    await expect(outline(shell)).toHaveCount(1);
-    await shell.click('#moss-point-button');
-    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
-    await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
-    await expect.poll(() => pageMarks(preview)).toBe('');
-    await page.keyboard.up('Alt');
   });
 
   test("the footer is outlined, named by the file that fills it, and a click goes to that file", async ({ page }) => {

@@ -9,9 +9,9 @@
 // - path-matcher.test.ts - Path utility tests
 //
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { bindPreviewPoint } from '../marks/preview-point';
 import { PreviewManager } from '../preview-manager';
 import { nearestSnap } from '../preview-instruments';
-import { isPointSticky, setPointSticky } from '../marks/preview-point';
 import { type RefreshDecisionContext } from '../preview-refresh-decision';
 import type { ProgressUpdate } from '@symbiosis-lab/moss-ui';
 import { engine } from '../../engine';
@@ -303,17 +303,18 @@ describe('PreviewManager', () => {
     vi.restoreAllMocks();
   });
 
-  test('the preview-features setting read as off ends pointing and refuses the toggle, even on a fresh preview', () => {
+  test('the preview-features setting read as off is what a frame hears when it asks whether it can point', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
+    const point = bindPreviewPoint(iframe, () => null, async () => 0);
     previewManager = new PreviewManager('moss-preview-iframe');
-    setPointSticky(true);
     previewManager.setEditsOnPreview(false);
-    expect(isPointSticky()).toBe(false);
-    setPointSticky(true);
-    expect(isPointSticky()).toBe(false);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: false }, '*');
     previewManager.setEditsOnPreview(true);
-    setPointSticky(true);
-    expect(isPointSticky()).toBe(true);
-    setPointSticky(false);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
+    point.destroy();
+    iframe.remove();
   });
 
   describe('Editing instruments', () => {

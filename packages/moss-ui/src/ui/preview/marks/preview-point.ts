@@ -7,9 +7,8 @@
  * pins the label on the picked element: a hover label cannot be reached, a
  * pinned one can, and its second part is the only part that takes the pointer.
  *
- * The toggle's sticky mode, and whether pointing is available at all, live
- * here, one per window like the preview: the frame forgets both with every
- * document and asks for them again.
+ * Whether pointing is available at all lives here, one per window like the
+ * preview: the frame forgets it with every document and asks again.
  */
 
 import { engine } from '../../engine';
@@ -18,28 +17,14 @@ import { t } from '../../i18n/index';
 import { THEME_STYLE_PATH, fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
 import { frameOverlay, type Box } from './frame-overlay';
 
-let sticky = false;
 let available = true;
-const stickyListeners = new Set<(on: boolean) => void>();
+const availableListeners = new Set<() => void>();
 
-function setPoint(nextSticky: boolean, nextAvailable: boolean): void {
-  if (nextSticky === sticky && nextAvailable === available) return;
-  sticky = nextSticky;
-  available = nextAvailable;
-  stickyListeners.forEach((listener) => listener(sticky));
-}
-
-/** Turn pointing on until it is turned off: what a toggle calls. Refused while pointing is unavailable. */
-export const setPointSticky = (on: boolean): void => setPoint(on && available, available);
-
-/** Whether the toggle or a held Alt can point at all; unavailable also turns the toggle off. */
-export const setPointAvailable = (on: boolean): void => setPoint(sticky && on, on);
-
-export const isPointSticky = (): boolean => sticky;
-
-export function onPointSticky(listener: (on: boolean) => void): () => void {
-  stickyListeners.add(listener);
-  return () => stickyListeners.delete(listener);
+/** Whether a held Alt can point at all. */
+export function setPointAvailable(on: boolean): void {
+  if (on === available) return;
+  available = on;
+  availableListeners.forEach((listener) => listener());
 }
 
 /** The frame's message for a pick: the source target of what was clicked or walked to. */
@@ -126,7 +111,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
 
   const fromFrame = (e: MessageEvent) => e.source !== null && e.source === iframe.contentWindow;
-  const sendSticky = () => iframe.contentWindow?.postMessage({ type: 'moss-point-sticky', on: sticky, available }, '*');
+  const sendAvailable = () => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available }, '*');
 
   function clear(): void {
     clearTimeout(dropTimer);
@@ -242,7 +227,7 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     const data = e.data as { type?: unknown; on?: unknown; flash?: unknown; at?: unknown; pin?: unknown } | null;
     if (!fromFrame(e) || typeof data?.type !== 'string') return;
     switch (data.type) {
-      case 'moss-point-request': above.clear(); sendSticky(); break;
+      case 'moss-point-request': above.clear(); sendAvailable(); break;
       case 'moss-point':
         if (data.on === true && Array.isArray(data.flash)) flash(data.flash as Box[]);
         else leave(clear);
@@ -253,13 +238,13 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
   window.addEventListener('message', onMessage);
   window.addEventListener('resize', clear);
-  const offSticky = onPointSticky(sendSticky);
+  availableListeners.add(sendAvailable);
 
   return {
     destroy: () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('resize', clear);
-      offSticky();
+      availableListeners.delete(sendAvailable);
       clear();
     },
   };

@@ -3,7 +3,7 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { host } from '../../../host';
-import { bindPreviewPoint, isPointPick, isPointSticky, onPointSticky, originLabel, originTarget, pointLabel, setPointAvailable, setPointSticky } from '../preview-point';
+import { bindPreviewPoint, isPointPick, originLabel, originTarget, pointLabel, setPointAvailable } from '../preview-point';
 
 describe('pointLabel', () => {
   test('names the thing, its file and its line', () => {
@@ -52,40 +52,18 @@ test('isPointPick takes only a pick with a target', () => {
   expect(isPointPick({ type: 'moss-source-target', target: { kind: 'body-line' } })).toBe(false);
 });
 
-test('the toggle command tells its listeners once per change', () => {
-  const heard = vi.fn();
-  const off = onPointSticky(heard);
-  setPointSticky(true);
-  setPointSticky(true);
-  expect(isPointSticky()).toBe(true);
-  setPointSticky(false);
-  off();
-  setPointSticky(true);
-  expect(heard.mock.calls).toEqual([[true], [false]]);
-  setPointSticky(false);
-});
-
-test('unavailable pointing turns the toggle off, refuses it, and is what the frame hears on each request', () => {
+test('whether pointing is available is what the frame hears on each request and change', () => {
   const iframe = document.createElement('iframe');
   document.body.append(iframe);
   const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
   const point = bindPreviewPoint(iframe, () => null, async () => 0);
-  const heard = vi.fn();
-  const off = onPointSticky(heard);
-  setPointSticky(true);
-
   setPointAvailable(false);
-  expect(isPointSticky()).toBe(false);
-  setPointSticky(true);
-  expect(isPointSticky()).toBe(false);
-  expect(heard.mock.calls).toEqual([[true], [false]]);
   sent.mockClear();
   window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data: { type: 'moss-point-request' } }));
-  expect(sent).toHaveBeenCalledWith({ type: 'moss-point-sticky', on: false, available: false }, '*');
+  expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false }, '*');
 
   setPointAvailable(true);
-  expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-sticky', on: false, available: true }, '*');
-  off();
+  expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
   point.destroy();
   iframe.remove();
 });

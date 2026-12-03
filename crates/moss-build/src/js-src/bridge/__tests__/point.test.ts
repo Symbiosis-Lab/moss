@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installPoint, nextMode, ownerNode, ownerTree, pointing, walk, type PointInput, type PointMode, type Tree } from "../point";
 
-const run = (inputs: PointInput[], from: PointMode = { sticky: false, held: false, available: true }) => inputs.reduce(nextMode, from);
+const run = (inputs: PointInput[], from: PointMode = { held: false, available: true }) => inputs.reduce(nextMode, from);
 
 describe("the pointing mode", () => {
   it("engages a held Alt only when the pointer moves, and releases it on any event without Alt", () => {
@@ -16,16 +16,10 @@ describe("the pointing mode", () => {
     expect(pointing(run([{ kind: "pointer", alt: true }, { kind: "leave" }]))).toBe(false);
   });
 
-  it("stays on through a release while the toggle is on", () => {
-    const on = run([{ kind: "shell", sticky: true, available: true }, { kind: "pointer", alt: true }, { kind: "key", alt: false }, { kind: "leave" }]);
-    expect(pointing(on)).toBe(true);
-    expect(pointing(nextMode(on, { kind: "shell", sticky: false, available: true }))).toBe(false);
-  });
-
   it("stays off, Alt held or not, while the shell says pointing is unavailable", () => {
-    const off = run([{ kind: "shell", sticky: false, available: false }, { kind: "pointer", alt: true }]);
+    const off = run([{ kind: "shell", available: false }, { kind: "pointer", alt: true }]);
     expect(pointing(off)).toBe(false);
-    expect(pointing(nextMode(off, { kind: "shell", sticky: false, available: true }))).toBe(true);
+    expect(pointing(nextMode(off, { kind: "shell", available: true }))).toBe(true);
   });
 });
 
@@ -154,7 +148,7 @@ describe("installPoint", () => {
     vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
     installPoint(window);
     expect(posted.at(-1)).toMatchObject({ type: "moss-point-request" });
-    window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: { type: "moss-point-sticky", on: false, available: false } }));
+    window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: { type: "moss-point-available", on: false } }));
 
     const a = document.getElementById("a")!;
     fire(a, "pointermove", { altKey: true });
