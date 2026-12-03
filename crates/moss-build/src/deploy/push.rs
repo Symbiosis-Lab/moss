@@ -80,8 +80,7 @@ fn deploy_status_label(result: &Result<Pushed, crate::deploy::PublishError>) -> 
 /// `rebuild` builds and seals the site again. It is called at most once, when
 /// hosting's answer to the open names an address the manifest was not built
 /// with: every page's canonical and share links name the address, so the
-/// publish stores the new one and ships a build that names it. Returns the
-/// manifest that was published.
+/// publish stores the new one and ships a build that names it.
 ///
 /// Brackets each push with `=== DEPLOY START/END … status=… ===` boundary
 /// markers so the failure span is grep-locatable by deploy id.
@@ -92,7 +91,7 @@ pub async fn push_site_inner<F, Fut>(
     sealed: SealedManifest,
     cx: &PushContext<'_>,
     rebuild: F,
-) -> Result<(PushResult, SealedManifest), crate::deploy::PublishError>
+) -> Result<PushResult, crate::deploy::PublishError>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<SealedManifest, crate::deploy::PublishError>>,
@@ -106,7 +105,7 @@ where
 #[cfg(test)]
 pub(crate) async fn push_without_rebuild(sealed: &SealedManifest, cx: &PushContext<'_>) -> Result<PushResult, crate::deploy::PublishError> {
     let rebuild = || async { Err(crate::deploy::PublishError::Other("this test does not rebuild".to_string())) };
-    push_site_inner(sealed.clone(), cx, rebuild).await.map(|(result, _)| result)
+    push_site_inner(sealed.clone(), cx, rebuild).await
 }
 
 /// [`push_site_inner`], publishing even a removal of most of the site when
@@ -118,13 +117,13 @@ async fn push_site_accepting<F, Fut>(
     accept_removals: bool,
     base: Option<&PublishedSnapshot>,
     rebuild: F,
-) -> Result<(PushResult, SealedManifest), crate::deploy::PublishError>
+) -> Result<PushResult, crate::deploy::PublishError>
 where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<SealedManifest, crate::deploy::PublishError>>,
 {
     let mut rebuild = Some(rebuild);
-    let result = super::profile::record(cx.folder_path, "seta", false, async {
+    super::profile::record(cx.folder_path, "seta", false, async {
         loop {
             match push_once(&sealed, cx, accept_removals, base).await? {
                 Pushed::Done(result) => return Ok(result),
@@ -137,8 +136,7 @@ where
             }
         }
     })
-    .await?;
-    Ok((result, sealed))
+    .await
 }
 
 async fn push_once(
@@ -200,10 +198,11 @@ async fn settle_already_live(
         // With no record a plan would read every post as new and post the back catalogue.
         _ => Default::default(),
     };
+    let generation_id = server_says.unwrap_or(sealed.generation_id()).to_string();
     ports
-        .begin_moss_verification(identity, environment.clone(), site_id, &folder, server_says.unwrap_or(sealed.generation_id()), &summary)
+        .begin_moss_verification(identity, environment.clone(), site_id, &folder, &generation_id, &summary)
         .await;
-    PushResult::Success { url: view_site_url(&folder, site_id, environment), files_uploaded: 0, files_removed: 0 }
+    PushResult::Success { url: view_site_url(&folder, site_id, environment), files_uploaded: 0, files_removed: 0, generation_id }
 }
 
 /// Implementation of the deploy work. **Do not call directly** — call
@@ -459,6 +458,7 @@ async fn push_site_inner_impl(
         url,
         files_uploaded: total,
         files_removed: commit_result.files_removed.unwrap_or(0),
+        generation_id: generation,
     }))
 }
 
@@ -595,7 +595,7 @@ pub async fn run_hosted_deploy(
         ports: &ports,
         events_lock: &events_lock,
     };
-    push_site_accepting(sealed, &cx, overrides.accept_removals, base.as_ref(), build).await.map(|(result, _)| result)
+    push_site_accepting(sealed, &cx, overrides.accept_removals, base.as_ref(), build).await
     }).await
 }
 
@@ -673,6 +673,7 @@ mod tests {
             url: "https://x.mosspub.com".to_string(),
             files_uploaded: 1,
             files_removed: 0,
+            generation_id: "g1".to_string(),
         }));
         assert_eq!(deploy_status_label(&ok), "success");
         assert_eq!(deploy_status_label(&Ok(Pushed::Done(PushResult::NeedsSetup))), "needs_setup");
@@ -852,24 +853,24 @@ mod tests {
 
     /// Push `sealed` against a server giving `responses`, what the ports saw.
     async fn push_against(vault: &std::path::Path, sealed: &SealedManifest, responses: Vec<&'static [u8]>) -> Vec<SpyEvent> {
-        let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-        let prev_url = std::env::var("MOSS_SETA_URL").ok();
-        let addr = mock_seta_sequence(responses).await;
-        std::env::set_var("MOSS_SETA_URL", format!("http://{addr}"));
-        let identity = Identity::generate().expect("generate identity");
         std::fs::create_dir_all(MossPaths::new(vault).generation_dir(sealed.generation_id())).unwrap();
+        let addr = mock_seta_sequence(responses).await;
+        push_to(addr, vault, sealed).await.1
+    }
+
+    /// Push `sealed` to the server at `addr`: the generation the caller is told
+    /// it published, and what the ports saw.
+    async fn push_to(addr: std::net::SocketAddr, vault: &std::path::Path, sealed: &SealedManifest) -> (String, Vec<SpyEvent>) {
+        let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let identity = Identity::generate().expect("generate identity");
         let sink = progress::silent();
         let spy = SpyPorts::default();
         let events_lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
         let cx = PushContext { folder_path: vault, identity: &identity, site_id: "site-1", sink: &sink, ports: &spy, events_lock: &events_lock };
-        let result = push_without_rebuild(sealed, &cx).await;
-        match prev_url {
-            Some(u) => std::env::set_var("MOSS_SETA_URL", u),
-            None => std::env::remove_var("MOSS_SETA_URL"),
-        }
-        assert!(result.is_ok(), "{result:?}");
+        let result = with_seta_url(addr, push_without_rebuild(sealed, &cx)).await;
+        let Ok(PushResult::Success { generation_id, .. }) = result else { panic!("got: {result:?}") };
         let events = std::mem::take(&mut *spy.events.lock().unwrap());
-        events
+        (generation_id, events)
     }
 
     fn verified_generation(events: &[SpyEvent]) -> Option<String> {
@@ -967,6 +968,31 @@ mod tests {
         let events = push_against(dir.path(), &sealed, vec![live]).await;
 
         assert_eq!(verified_generation(&events).as_deref(), Some("server-side-id"));
+    }
+
+    /// A draft is built and sealed but not sent, so the server's generation is
+    /// not the sealed one. The app matches the live verdict to its receipt by
+    /// this id.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_publish_beside_a_draft_answers_with_the_generation_it_verifies() {
+        for already_live in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut pending = pending_fixture(dir.path());
+            let draft = ServedPath::from_source("wip/index.html").unwrap();
+            pending.register(&draft, b"<html>Draft</html>", HashBucket::Files);
+            pending.register_source_mapping("wip.md".into(), &draft);
+            pending.register_page_meta("wip.md".into(), crate::types::content::PageMeta { draft: true, ..Default::default() });
+            let sealed = pending.seal();
+            let built = MossPaths::new(dir.path()).generation_dir(sealed.generation_id());
+            std::fs::create_dir_all(&built).unwrap();
+            std::fs::write(built.join("index.html"), b"<html>Home</html>").unwrap();
+            let seta = DeployStandIn::serve(Seta { already_live, ..Seta::default() }, Box::new(|_, _| None)).await;
+
+            let (answered, events) = push_to(seta.addr, dir.path(), &sealed).await;
+
+            assert_eq!(Some(&answered), verified_generation(&events).as_ref(), "already live: {already_live}");
+            assert_ne!(answered, sealed.generation_id(), "already live: {already_live}");
+        }
     }
 
     /// The row's own test: `push_site_inner` must call
