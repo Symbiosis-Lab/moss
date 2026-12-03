@@ -1,6 +1,6 @@
 ---
 title: 寫作
 order: 2
-description: "直接輸入，或按 / 插入標題、圖片和其他區塊。畫作、影片、歌曲、掃描檔、notebook：拖進資料夾就行。"
+description: "直接打字，點頁邊的 + 插入圖片、列表和區塊。圖畫、影片、歌曲、掃描檔和 Jupyter 筆記本，拖進來就行。"
 series: true
 ---

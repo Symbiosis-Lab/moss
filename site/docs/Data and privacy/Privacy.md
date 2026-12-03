@@ -40,7 +40,7 @@ moss doesn't record which features you use.
 This is kept if you publish with moss:
 
 - **You:** your email address, and a key moss makes for each folder.
-- **Your folders and computers:** the folder's name, the kind of each computer that uses it, a random key for that computer, and when it was first used and confirmed, and the last day it was used. Never the computer's name. For each site, when it was first and last published, and how many times.
+- **Your folders and computers:** the folder's name, the kind of each computer that uses it, a random key for that computer, when it was first used, when you confirmed it by email, and the last day it was used. Never the computer's name. For each site, when it was first and last published, and how many times.
 - **A security record:** each sign-in, publish, change of domain and payment, with the time, the country, and the app or browser used. It names the site, the domain and the payment. Your email and IP addresses are in it only as codes. The IP code is deleted after 30 days and the rest after 180.
 - **Mail we sent:** what kind, when, and a code for the address. Deleted after 180 days.
 - **Payments:** Stripe holds your card. We keep your Stripe customer and subscription numbers, your plan and its dates, and a record of each domain purchase and first payment.
@@ -63,12 +63,12 @@ When someone subscribes or signs in as a reader, or sends many forms or comments
 Every site published with moss counts its visits ([[Analytics]]). The counter sets no cookie. It sends:
 
 - the page, and the name of the site the reader came from
-- country, browser, operating system, and whether the screen is a phone's, a tablet's or a computer's
+- browser, operating system, and whether the screen is a phone's, a tablet's or a computer's
 - campaign tags in the link (`utm_source` and `utm_medium`)
 - clicks on buttons the site marks for counting, on links to other sites and on downloads
 - roughly how far the reader scrolled and how long the page was on screen
 
-Our server doesn't keep the clicks on links to other sites and downloads, the scrolling or the time.
+With each visit our server keeps the country the reader's IP address belongs to. It doesn't keep the clicks on links to other sites and downloads, the scrolling or the time.
 
 The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site. Browsers that send Global Privacy Control or Do Not Track aren't counted. Visits are deleted from our server after 400 days; the copy in your folder stays.
 
