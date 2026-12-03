@@ -2154,7 +2154,8 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
             .unwrap_or(4)
             .min(n_items.max(1));
         let mp_budget = MegapixelBudget::new(decode_budget_mp());
-        // Encodes keep running while the window is hidden, at background QoS.
+        // Encodes keep running while the window is hidden, at their own class:
+        // a publish waits for the ones under way.
         let gate = services.derived_work_gate();
         let work = crate::build::cache::LocalFirst::new(n_items);
         let encodes = AtomicUsize::new(0);
@@ -2164,7 +2165,6 @@ pub(crate) fn run_image_conversion(services: &BuildServices, ctx: &ImageRunConte
                 scope.spawn(|| loop {
                     let Some(ticket) = work.take() else { break };
                     let index = ticket.index;
-                    gate.pace_this_thread();
                     let item = &ctx.items[index];
                     // The whole of one image's decision. Every exit is a value,
                     // never a `return` with teardown attached — see `ItemStep`.

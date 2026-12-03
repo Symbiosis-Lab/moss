@@ -753,7 +753,7 @@ pub(crate) fn sweep_in_background(root: PathBuf) {
     let key = root.clone();
     let spawned = std::thread::Builder::new().name("moss-tree-sweep".into()).spawn(move || {
         #[cfg(target_os = "macos")]
-        crate::infra::qos::set_background(true);
+        crate::infra::qos::set_background();
         if let Err(e) = remove_tree_paced(&root) {
             log::info!("could not remove {}: {e}", root.display());
         }

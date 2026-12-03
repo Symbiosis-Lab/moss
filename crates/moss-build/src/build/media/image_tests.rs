@@ -8370,6 +8370,74 @@ async fn a_picture_waits_for_a_core_from_the_folder_budget() {
     assert!(!cancelled);
 }
 
+/// Publish pressed while a picture begun in a hidden window is being encoded.
+/// Nothing can raise that thread until the picture is done, so it must not have
+/// been lowered.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::await_holding_lock)] // One publish latch per process.
+async fn a_publish_does_not_wait_for_a_picture_begun_at_background_class() {
+    /// The class of the thread that finished the picture, read on it.
+    struct Finished(std::sync::Mutex<Option<u32>>);
+    impl crate::build::ports::reporter::BuildReporter for Finished {
+        fn report(&self, event: &PipelineEvent) {
+            if matches!(event, PipelineEvent::BackgroundProgress { current: 1, completed: false, .. }) {
+                let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+                // SAFETY: reads the calling thread's own class into a local.
+                unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, std::ptr::null_mut()) };
+                *self.0.lock().unwrap() = Some(class as u32);
+            }
+        }
+    }
+
+    let _latch = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_path_buf();
+    make_big_jpeg(&root.join("photo.jpg"), 3000, 2000);
+    let moss_dir = root.join(".moss");
+    let staging = MossPaths::from_moss_dir(moss_dir.clone()).staging_dir();
+    fs::create_dir_all(&staging).unwrap();
+    let run_ctx = ImageRunContext {
+        items: vec![ImageConversionItem {
+            source_path: PathBuf::from("photo.jpg"),
+            source_oid: String::new(),
+            ext: "jpg".to_string(),
+            dimensions: Some((3000, 2000)),
+            skip: None,
+            fingerprint: None,
+            scanned_without_colour: false,
+        }],
+        source_path: root.to_string_lossy().to_string(),
+        staging_dir: staging,
+        moss_dir,
+        config: ImageCompressionConfig { min_size_kb: 0, ..Default::default() },
+        dir_overrides: std::collections::HashMap::new(),
+        tx: None,
+        rung_plan: Default::default(),
+        carried_advisories: Vec::new(),
+        suppressed: Default::default(),
+        source_oids: Default::default(),
+    };
+    let session = crate::system::folder_session::FolderSession::new(root.clone());
+    let (_hidden, cadence) = tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Background);
+    session.follow_cadence(cadence);
+    let finished = std::sync::Arc::new(Finished(Default::default()));
+    let mut services = BuildServices::headless();
+    services.session = Some(session);
+    services.reporter = finished.clone();
+
+    let batch = tokio::task::spawn_blocking(move || run_image_conversion(&services, &run_ctx));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let progress = crate::deploy::progress::silent();
+    crate::deploy::freeze::with_publish_guard(&progress, async {
+        batch.await.map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let class = finished.0.lock().unwrap().expect("the picture was finished");
+    assert_ne!(class, libc::qos_class_t::QOS_CLASS_BACKGROUND as u32);
+}
+
 /// A picture another machine encoded, whose record and blobs are still in the
 /// cloud here, is downloaded and placed, not encoded again: an encode is not
 /// byte-identical, so encoding it again would change what is published. The
