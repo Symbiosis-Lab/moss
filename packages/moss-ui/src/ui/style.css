@@ -1907,15 +1907,6 @@ body.divider-dragging * {
   }
 }
 
-/* Main icon in syndication buttons - ensures proper sizing and color inheritance */
-.moss-syndication-icon {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  /* Explicit stroke color for SVG icons using stroke="currentColor" */
-  stroke: var(--moss-chrome-icon-color);
-}
-
 /* Publish button icon — sized smaller than the pill diameter (36px)
    so it reads as an action glyph, not a flood-fill.
 
@@ -1965,10 +1956,10 @@ body.divider-dragging * {
   justify-content: center;
 }
 
+/* No `stroke` here: it is inherited, and outlines a logo that is all fill. */
 .channel-icon-glyph svg.channel-icon-svg {
   width: 18px;
   height: 18px;
-  stroke: var(--moss-chrome-icon-color);
 }
 
 .channel-icon-fallback {
@@ -2119,7 +2110,7 @@ body.divider-dragging * {
 }
 
 .moss-syndication-button.syndicator-disabled:hover {
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-chrome-icon-color);
   background: transparent;
 }
 
