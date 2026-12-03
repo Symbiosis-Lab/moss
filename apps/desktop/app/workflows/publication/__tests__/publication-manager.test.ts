@@ -470,6 +470,7 @@ describe("PublicationManager", () => {
     describe("a gray or amber network", () => {
       const now = { publish: vi.fn(), sendOnly: vi.fn() };
       let account: unknown;
+      let closed: boolean;
       let state: { on: boolean; rest: Record<string, unknown>; edit_goes: boolean };
       let sent: Array<{ enabledPlatforms: string[]; copiesDue?: string[]; byName?: boolean }>;
       let off: () => void;
@@ -478,6 +479,7 @@ describe("PublicationManager", () => {
       beforeEach(async () => {
         now.publish.mockClear(); now.sendOnly.mockClear();
         account = { state: 'signed-in', name: null };
+        closed = false;
         state = { on: true, rest: OUT, edit_goes: false };
         const answer = () => Promise.resolve([{ channel: 'matters', origin: 'post', ...state }]);
         const base = invokeMock.getMockImplementation()!;
@@ -487,7 +489,7 @@ describe("PublicationManager", () => {
           if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return answer(); }
           if (cmd === 'post_again') { state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
           if (cmd === 'channel_account') return account ? Promise.resolve(account) : Promise.reject(new Error('offline'));
-          if (cmd === 'connect_account') { account = { state: 'signed-in', name: null }; return Promise.resolve(null); }
+          if (cmd === 'connect_account') { if (!closed) account = { state: 'signed-in', name: null }; return Promise.resolve(null); }
           return base(cmd, args);
         });
         await manager.reloadPlugins();
@@ -564,6 +566,53 @@ describe("PublicationManager", () => {
         button().click();
         await pick('Sign in');
         await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+      });
+
+      test.each([['signed-out'], ['no-account']])("a sign-in window closed without signing in sends nothing and leaves the mark amber: %s", async (left) => {
+        const opened = vi.fn();
+        manager.setSettingsClickHandler(opened);
+        account = { state: left, name: null };
+        closed = true;
+        state.rest = { ...FAILED, cause: 'auth' };
+        onPost();
+        await shows('bang');
+        const asked = callsOf('channel_account').length;
+        button().click();
+        await pick('Sign in');
+        await vi.waitFor(() => expect(callsOf('channel_account')).toHaveLength(asked + 1));
+        await new Promise((done) => setTimeout(done));
+        expect(now.sendOnly).not.toHaveBeenCalled();
+        expect(opened).not.toHaveBeenCalled();
+        expect(shape()).toBe('bang');
+      });
+
+      test("a sign-in whose account can't be read counts as one", async () => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { ...FAILED, cause: 'auth' };
+        onPost();
+        await shows('bang');
+        account = null;
+        closed = true;
+        button().click();
+        await pick('Sign in');
+        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+      });
+
+      test.each([['posts/hello', 1], ['posts/other', 0]])("Post again on a send cut off partway sends only the post it was asked on, with %s on screen after", async (path, times) => {
+        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+        const base = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+          if (cmd !== 'post_again') return base(cmd, args);
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: path, sourcePath: `/site/${path}.md`, isArticle: true, syndicated: [], takeover: null });
+          return new Promise((done) => setTimeout(() => done([{ channel: 'matters', origin: 'post', ...state }])));
+        });
+        onPost();
+        await shows('bang');
+        button().click();
+        await pick('Post again');
+        await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+        await new Promise((done) => setTimeout(done, 20));
+        expect(now.sendOnly).toHaveBeenCalledTimes(times);
       });
 
       test.each([[null], [{ state: 'unread', name: null, bound: true, why: null }]])("an account that could not be read is not amber: %j", async (answer) => {

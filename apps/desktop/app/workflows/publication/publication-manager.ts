@@ -604,7 +604,7 @@ export class PublicationManager {
     if (act === 'again') {
       await this.choices.again(platform, true);
       // A send cut off partway is not started over, only sent again.
-      if (this.markOf(platform).ask?.about !== 'unsure') return;
+      if (this.markOf(platform).ask?.about !== 'unsure' || source !== this.currentSourcePath) return;
     }
     this.now?.sendOnly(platform);
   }
@@ -631,8 +631,11 @@ export class PublicationManager {
     const res = await commands.connectAccount(platform, {}).catch(() => null);
     // Some networks ask for a server or a key first, which their settings hold.
     if (res?.status !== 'ok') return this.openChannelSettings(platform);
-    this.signedOut.set(platform, false);
+    // A window closed without signing in is `ok` too; only the account says which it was.
+    const out = (await this.accountOut(platform)) ?? false;
+    this.signedOut.set(platform, out);
     this.applyStates();
+    if (out) return;
     if (failed && source === this.currentSourcePath && this.markOf(platform).ask?.about === 'failed') this.now?.sendOnly(platform);
   }
 
@@ -642,14 +645,18 @@ export class PublicationManager {
     const { lamp, ask } = this.markOf(platform);
     if (lamp !== 'pending' && ask?.about !== 'signed-out') return;
     const asked = this.accountsAsked.add(platform);
-    const res = await commands.channelAccount(platform).catch(() => null);
-    if (asked !== this.accountsAsked || res?.status !== 'ok') return;
-    const { state } = res.data;
-    const out = state === 'signed-out' || state === 'no-account';
-    if (!out && state !== 'signed-in') return;
-    if (this.signedOut.get(platform) === out) return;
+    const out = await this.accountOut(platform);
+    if (asked !== this.accountsAsked || out === null || this.signedOut.get(platform) === out) return;
     this.signedOut.set(platform, out);
     this.applyStates();
+  }
+
+  /** Whether nobody is signed in to a network; null where its account can't be read. */
+  private async accountOut(platform: string): Promise<boolean | null> {
+    const res = await commands.channelAccount(platform).catch(() => null);
+    const state = res?.status === 'ok' ? res.data.state : null;
+    if (state === 'signed-out' || state === 'no-account') return true;
+    return state === 'signed-in' ? false : null;
   }
 
   /**
