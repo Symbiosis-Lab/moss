@@ -435,8 +435,7 @@ export class ServicesSection implements SettingsSection {
    * has no dialog, the text field serves both.
    *
    * The row is built from the app's own control vocabulary, not from clothes
-   * cut for this row alone: label and controls on one line
-   * (`.moss-field--inline`, as the Host and Domain rows do it), a glass-pill
+   * cut for this row alone: label and controls on one line, a glass-pill
    * `<select>` (`.moss-select--pill`) and a glass-pill text field
    * (`.moss-pill-input`).
    *
@@ -473,7 +472,7 @@ export class ServicesSection implements SettingsSection {
 
     // Label and controls on ONE line, the way the Host and Domain rows read.
     const controls = document.createElement('div');
-    controls.className = 'moss-field moss-field--inline moss-attachments__controls';
+    controls.className = 'moss-field moss-attachments__controls';
 
     const heading = document.createElement('span');
     heading.className = 'moss-label moss-attachments__label';

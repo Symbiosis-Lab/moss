@@ -83,7 +83,8 @@ const choose = async (page: Page, i: number): Promise<void> => {
 };
 
 test.beforeEach(async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 620 });
+  // Wide enough that the settings rail stands beside the page, as the harness draws it.
+  await page.setViewportSize({ width: 1200, height: 850 });
   await mount(page);
 });
 

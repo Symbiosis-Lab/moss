@@ -6401,7 +6401,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
    between 0 and 3.75rem at the same time; reading the options moved the modal
    twice per click. */
 .moss-attachments-row {
-  padding: var(--moss-space-sm) 0;
+  padding: var(--moss-space-sm) 0 0; /* the last row: the page's own padding follows */
 }
 
 .moss-attachments__controls {

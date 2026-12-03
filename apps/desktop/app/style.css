@@ -301,8 +301,8 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 .moss-newsletter-service__out { white-space: nowrap; }
 .moss-newsletter-service__muted { color: var(--moss-color-text-secondary); }
 .moss-newsletter-service__spacer { flex: 1; }
-/* A select is as wide as its longest option unless told otherwise. */
-.moss-newsletter-service__row > select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+/* A select is as wide as its longest option unless told otherwise, and WebKit counts the text it cuts as the row's width. */
+.moss-newsletter-service__row > select { min-width: 0; max-width: 100%; contain: paint; text-overflow: ellipsis; }
 /* Disconnect stays at the end of its line when a narrow row wraps it. */
 .moss-newsletter-service__spacer + .moss-btn { margin-inline-start: auto; }
 @container settings-page (max-width: 480px) {
