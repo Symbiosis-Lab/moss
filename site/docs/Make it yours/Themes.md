@@ -18,7 +18,7 @@ moss has a look of its own, and a theme changes only the parts you want differen
 In moss
 : In the preview, right-click what you want to change › Text colour, Background or Font
 
-The editor opens the theme at the line that sets it. The menu has these only for what your theme styles. Click the small square beside a colour to pick another.
+The editor opens the theme at the line that sets it. The menu has these only for a part your theme styles on its own. Click the small square beside a colour to pick another.
 
 ## What a theme can change
 

@@ -22,10 +22,10 @@ Each switch under **Search & AI** publishes a request with your site, and each c
 | [Amazon](https://developer.amazon.com/amazonbot) | Follows | | Follows |
 | [Meta](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers) | | | Follows |
 | [Common Crawl](https://commoncrawl.org/faq) | | | Follows |
-| [ByteDance](https://arxiv.org/abs/2505.21733) | | | Reported ignoring it |
+| ByteDance | | | [Reported ignoring it](https://arxiv.org/abs/2505.21733) |
 
 The links go to what each company says, or to the report. Read 2 and 3 December 2026. A blank means moss doesn't ask that company, or we found no answer from it.
 
-The AI answers inside [Google's](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) and [Bing's](https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a) own search follow the **Search engines** switch. Gemini takes one request for answers and training together, so turning off either switch covers both.
+The AI answers inside [Google's](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) and [Bing's](https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a) own search follow the **Search engines** switch. Google also lets you turn off its AI answers alone, [in Search Console](https://developers.google.com/crawling/docs/google-extended). Gemini takes one request for answers and training together, so turning off either switch covers both.
 
 Details: [[Configuration]]

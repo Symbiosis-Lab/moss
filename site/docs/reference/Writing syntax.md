@@ -630,6 +630,7 @@ Options go in the `{…}` on the opening line:
 |---|---|
 | `image=` | The picture or video behind the words |
 | `dark=` | The picture dark mode shows in place of `image=` |
+| `alt="…"` | The picture's description, for screen readers |
 | `caption="…"` | The picture's credit, set below the hero |
 | `align=top`, `end`, `center` | Where the words sit |
 | `panel=auto`, `none`, `always` | Whether the words sit on a tinted panel |
