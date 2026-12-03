@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 /// Colour arithmetic: contrast, OKLCH and a section accent's readable text.
 pub mod color;
 mod max_height;
+pub mod frame;
 mod placement;
+pub use frame::{Area, FrameKind, Framed};
 pub use max_height::{Length, MaxHeight};
 pub use placement::{extract_placement_from_alias, Placement};
 // `parse_placement_segment` has exactly one caller outside its own module:
@@ -53,6 +55,7 @@ impl Fit {
     pub const KEYWORDS: &[(&str, Fit)] = &[
         ("cover", Fit::Cover),
         ("contain", Fit::Contain),
+        ("whole", Fit::Contain),
         ("fill", Fit::Fill),
         ("none", Fit::None),
         ("scale-down", Fit::ScaleDown),
@@ -84,6 +87,8 @@ pub enum Position {
     BottomRight,
     /// A free focus point, each axis a percentage 0–100.
     Focus(u8, u8),
+    /// An area every frame keeps in view; see [`Position::in_frame`].
+    Area(Area),
 }
 
 impl Position {
@@ -100,6 +105,23 @@ impl Position {
             Position::BottomLeft => "bottom left".into(),
             Position::BottomRight => "bottom right".into(),
             Position::Focus(x, y) => format!("{x}% {y}%").into(),
+            Position::Area(area) => {
+                let (x, y) = area.centre();
+                format!("{x}% {y}%").into()
+            }
+        }
+    }
+
+    /// How a frame of `frame_ratio` shows a picture of `image_ratio` at this
+    /// position. A named position or a point is the author's own choice and
+    /// cuts nothing; an area is placed to keep as much of it as the frame allows.
+    pub fn in_frame(&self, image_ratio: f64, frame_ratio: f64) -> Framed {
+        match self {
+            Position::Area(area) => area.for_frame(image_ratio, frame_ratio),
+            other => {
+                let (x, y) = other.percentages();
+                Framed { x: f64::from(x), y: f64::from(y), cut: false }
+            }
         }
     }
 
@@ -116,22 +138,23 @@ impl Position {
             Position::BottomLeft => (0, 100),
             Position::BottomRight => (100, 100),
             Position::Focus(x, y) => (*x, *y),
+            Position::Area(area) => area.centre(),
         }
     }
 
-    /// A free focus point, `focus:X%,Y%` with integer percentages 0–100.
+    /// A free focus point `focus:X%,Y%`, or an area `focus:X%,Y%,W%,H%`, with
+    /// integer percentages 0–100 (an area inside the picture and not empty).
     /// Anything else, including a bare `X%`, is `None`.
     fn from_focus(lower: &str) -> Option<Self> {
-        let (x, y) = lower.strip_prefix("focus:")?.split_once(',')?;
-        let x = x.strip_suffix('%')?.parse::<u8>().ok().filter(|v| *v <= 100)?;
-        let y = y.strip_suffix('%')?.parse::<u8>().ok().filter(|v| *v <= 100)?;
-        Some(Position::Focus(x, y))
+        let mut parts = lower.strip_prefix("focus:")?.split(',').map(|part| part.strip_suffix('%')?.parse::<u8>().ok().filter(|v| *v <= 100));
+        let (x, y) = (parts.next()??, parts.next()??);
+        match (parts.next(), parts.next(), parts.next()) {
+            (None, ..) => Some(Position::Focus(x, y)),
+            (Some(w), Some(h), None) => Area::new(x, y, w?, h?).map(Position::Area),
+            _ => None,
+        }
     }
 
-    /// Parse from a keyword string (case-insensitive).
-    ///
-    /// Accepts hyphenated (`"top-left"`), concatenated (`"topleft"`), and
-    /// space-separated (`"top left"`) forms, and a `focus:X%,Y%` point.
     /// Every named spelling [`Position::from_keyword`] reads, with its position.
     pub const KEYWORDS: &[(&str, Position)] = &[
         ("center", Position::Center),
@@ -156,7 +179,7 @@ impl Position {
     /// Parse from a keyword string (case-insensitive).
     ///
     /// Accepts hyphenated (`"top-left"`), concatenated (`"topleft"`), and
-    /// space-separated (`"top left"`) forms, and a `focus:X%,Y%` point.
+    /// space-separated (`"top left"`) forms, and a `focus:` point or area.
     pub fn from_keyword(s: &str) -> Option<Self> {
         let lower = s.to_lowercase();
         match Self::KEYWORDS.iter().find(|(k, _)| *k == lower) {
@@ -232,12 +255,25 @@ impl ImageDisplay {
         self.fit.is_none() && self.position.is_none()
     }
 
-    /// The `object-*` declarations, or `None` when no word asks for one.
+    /// The area its author marked, where the picture fills its frame: a picture drawn
+    /// whole or by another fit is not cropped to it.
+    pub fn area(&self) -> Option<Area> {
+        match (self.fit, self.position) {
+            (None | Some(Fit::Cover), Some(Position::Area(area))) => Some(area),
+            _ => None,
+        }
+    }
+
+    /// The declarations, or `None` when no word asks for one. An area is written as its
+    /// centre, `--moss-at`: the stylesheet rule that sets a frame's shape positions it.
     ///
     /// Example output: `"object-fit:contain;object-position:left"`.
     pub fn to_inline_style(&self) -> Option<String> {
         let fit = self.fit.map(|fit| format!("object-fit:{}", fit.to_css_value()));
-        let position = self.position.map(|position| format!("object-position:{}", position.to_css_value()));
+        let position = match self.position {
+            Some(Position::Area(_)) => self.area().map(|area| format!("--moss-at:{}", Position::Area(area).to_css_value())),
+            other => other.map(|position| format!("object-position:{}", position.to_css_value())),
+        };
         (!self.is_empty()).then(|| fit.into_iter().chain(position).collect::<Vec<_>>().join(";"))
     }
 }
@@ -360,7 +396,8 @@ pub fn split_pipe(raw: &str) -> (&str, &str) {
 /// from the portion after `|`.
 ///
 /// Recognized keywords map to [`Fit`], [`Position`], and [`AlignSide`]
-/// variants, including a `focus:X%,Y%` [`Position::Focus`] point. Recognized
+/// variants, including a `focus:X%,Y%` [`Position::Focus`] point or a
+/// `focus:X%,Y%,W%,H%` [`Position::Area`]. Recognized
 /// `key=value` pairs: `color=<css-color>` (stored in
 /// [`MediaAttrs::color`]; consumed by the build's cover-color ladder).
 /// Empty-value tokens (`color=`) are silently ignored. Unknown tokens are
@@ -791,7 +828,7 @@ pub fn display_word_warning(caption: &str) -> Option<String> {
     let known = words.join(", ");
     if lower.starts_with("focus:") && Position::from_keyword(&lower).is_none() {
         return Some(format!(
-            "'{word}' is not a focus point; write focus:X%,Y% with whole percentages from 0 to 100 (display words: {known})"
+            "'{word}' is not a focus point; write focus:X%,Y% or focus:X%,Y%,W%,H% with whole percentages from 0 to 100, the area inside the picture (display words: {known})"
         ));
     }
     let near = words.iter().find(|known_word| swapped_from(&lower, known_word))?;

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `media::Position::Area` (`focus:X%,Y%,W%,H%`) marks an area of a picture; `Position::in_frame` gives the `object-position` that keeps as much of it as a frame's shape allows. `media::FrameKind` lists the frames moss draws with their shapes, `ImageRenderOptions::frames` names the ones a picture is drawn in, and each is written on it as a `--moss-at-*` property. `whole` is a fit word, the same as `contain`.
+
 ### Changed
 
 - **BREAKING:** an embedded film, sound, PDF, frame or 3D model is `ast::Block::Embed` (alone in its paragraph) or `ast::Inline::Embed` (beside other content), each holding an `ast::Embedded` with its `href`, `label` and `html`; it was a `Block::Other` or `Inline::Other` holding only the HTML, so a match over `Block` or `Inline` needs the new arm and one that read the HTML out of `Other` must read `Embedded::html`. `EmitKind::Html` and `EmitKind::HtmlFigure` carry an `Embedded`. A page's HTML does not change.

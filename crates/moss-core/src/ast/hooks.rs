@@ -1110,6 +1110,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
             extra_attrs: title_attr.as_deref(),
             display,
             percent,
+            frames: if cell_scope.is_empty() { &[] } else { &[(crate::media::FrameKind::GridCell, None)] },
             grid_cell_sizes: cell_scope.last().map(String::as_str),
             data_width: width,
             vertical: self.vertical,
@@ -1165,7 +1166,7 @@ fn push_bare_img(out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAtt
         out.push_str(&escape_attr(t));
         out.push('"');
     }
-    out.push_str(&crate::render::image::display_attrs(None, display, percent));
+    out.push_str(&crate::render::image::display_attrs(None, display, percent, Vec::new()));
     out.push_str(" />");
 }
 

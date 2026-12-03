@@ -1482,6 +1482,15 @@ footer.container > section > :is(h1, h2, h3, h4, h5, h6) {
   margin-block-end: var(--moss-space-xs);
 }
 
+/* A picture's position is the centre of the area its author marked, where no
+   rule below has a frame to place it for. A frame whose shape a rule sets reads
+   its own `--moss-at-*` property from the picture, written for that shape. A
+   theme that sets another shape beside `--moss-card-cover-ratio` or
+   `--item-hero-ratio` sets that frame's property to `var(--moss-at)`. */
+:where(img, video) {
+  object-position: var(--moss-at, 50% 50%);
+}
+
 /*
  * Closing picture: a footer.md whose last block is a hero (the build marks it
  * `moss-hero-closing` and makes it `mobile=overlay`, so the hero rules lay out
@@ -1541,7 +1550,21 @@ body > footer.container > .moss-hero-closing[data-mobile="overlay"][data-overlay
   }
 }
 body > footer.container > .moss-hero-closing[data-align="top"] :is(img, video) {
-  object-position: var(--moss-hero-object-position, bottom);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, bottom));
+}
+/* A hero's picture reads the area its author marked through `--moss-at-pick`,
+   the property for a phone's box, then a desktop's from 48rem. Every rule that
+   sets a hero's `object-position` reads it before the author's named position.
+   A bare `var()`: with no area the pick is unset and that rule's own fallback
+   stands. allow:runtime-token --moss-at written inline by the build on a picture
+   with a marked area. */
+.moss-hero :is(img, video) {
+  --moss-at-pick: var(--moss-at-hero-phone, var(--moss-at));
+}
+@media (width >= 48rem) {
+  .moss-hero :is(img, video) {
+    --moss-at-pick: var(--moss-at-hero, var(--moss-at));
+  }
 }
 /* With the words at the top of the picture they start `clamp(8px, 2vw, 24px)` below its
    edge, close to the page it rises from, and the display heading sets tight (1.08);
@@ -7286,6 +7309,9 @@ article a:where(:not(.moss-btn)):focus {
   .moss-cards[data-layout="grid"] .moss-card-cover {
     aspect-ratio: var(--moss-card-cover-ratio, 3 / 4);
   }
+  .moss-cards[data-layout="grid"] .moss-card-cover :is(img, video) {
+    object-position: var(--moss-at-card-narrow, var(--moss-at, 50% 50%));
+  }
 
   .moss-cards[data-layout="grid"] .moss-card-cover,
   .moss-cards[data-layout="grid"] .moss-card-body {
@@ -7324,6 +7350,9 @@ article a:where(:not(.moss-btn)):focus {
   aspect-ratio: var(--moss-card-cover-ratio, 4 / 3);
   overflow: hidden;
   background-color: var(--moss-picture-ground, var(--moss-color-surface));
+}
+.moss-card-cover :is(img, video) {
+  object-position: var(--moss-at-card, var(--moss-at, 50% 50%));
 }
 
 /* Cover media sit in the box's flow and fill it. A ratio set on the box crops
@@ -7961,6 +7990,7 @@ span.moss-embed-missing {
     margin-block-start: calc((1em - 1lh) / 2);
   }
   .moss-cards[data-lead] > .moss-card:first-child .moss-card-cover { aspect-ratio: 3 / 2; }
+  .moss-cards[data-lead] > .moss-card:first-child .moss-card-cover :is(img, video) { object-position: var(--moss-at-card-lead, var(--moss-at, 50% 50%)); }
   .moss-cards[data-lead] > .moss-card:first-child .moss-card-title { font-size: clamp(1.9rem, 3.2vw, 2.9rem); }
   .moss-cards[data-lead] > .moss-card:not(:first-child) { border: 0; padding-block: var(--moss-space-sm) 0; }
   .moss-cards[data-lead] > .moss-card:not(:first-child) .moss-card-description { -webkit-line-clamp: 3; }
@@ -8177,7 +8207,7 @@ body > footer.container:has(> .moss-hero-closing) {
      crops); --moss-hero-object-position lets portrait/face heroes opt to center. */
   max-block-size: var(--moss-hero-max-height, 70vb);
   object-fit: cover;
-  object-position: var(--moss-hero-object-position, top);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   display: block;
   margin: 0;
   z-index: 0;
@@ -8353,7 +8383,7 @@ body > footer.container:has(> .moss-hero-closing) {
      crops); --moss-hero-object-position lets portrait/face heroes opt to center. */
   max-block-size: var(--moss-hero-max-height, 70vb);
   object-fit: cover;
-  object-position: var(--moss-hero-object-position, top);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   display: block;
   margin: 0;
   z-index: 0;
@@ -8377,7 +8407,7 @@ body > footer.container:has(> .moss-hero-closing) {
   border-radius: 0;
   background: none;
   object-fit: cover;
-  object-position: var(--moss-hero-object-position, top);
+  object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   max-block-size: var(--moss-hero-max-height, 70vb);
 }
 
@@ -8757,7 +8787,7 @@ body > footer.container:has(> .moss-hero-closing) {
   .moss-hero[data-overlay] video,
   .moss-hero[data-overlay] .moss-ambient-video video[data-loop] {
     max-block-size: none;
-    object-position: var(--moss-hero-object-position, top);
+    object-position: var(--moss-at-pick, var(--moss-hero-object-position, top));
   }
 
   /* Every slide fills the slides box and its picture covers it. Without this
@@ -9407,6 +9437,7 @@ body > footer.container:has(> .moss-hero-closing) {
   aspect-ratio: var(--moss-grid-image-ratio, 1 / 1);
   border-radius: var(--moss-grid-image-radius, 8px);
   object-fit: var(--moss-grid-image-fit, cover);
+  object-position: var(--moss-at-cell, var(--moss-at, 50% 50%));
   /* Overrides `article img`'s `margin: var(--moss-space-xl) 0` (site.css
      ~2448) so the image sits flush with the top of its `.moss-grid-card`
      cell — a grid stays top-aligned (`.moss-grid`'s `align-items:

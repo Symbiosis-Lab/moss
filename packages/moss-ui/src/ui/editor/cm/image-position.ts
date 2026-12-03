@@ -30,14 +30,27 @@ const NAMED: Record<string, Point> = {
 /** A dot this close (in percentage points, on both axes) to a named position takes the name. */
 export const SNAP_POINTS = 4;
 
-const FIT = new Set(['cover', 'contain', 'fill', 'none', 'scale-down', 'scaledown']);
+const FIT = new Set(['cover', 'contain', 'whole', 'fill', 'none', 'scale-down', 'scaledown']);
 const ALIGN = new Set(['align-left', 'align-right', 'alignleft', 'alignright']);
 
-/** The point a position word names, or null when it is not one. */
+/** An area every frame keeps in view, in whole percentages of the picture. */
+export interface Area { x: number; y: number; w: number; h: number }
+
+/** The area a `focus:X%,Y%,W%,H%` word names, or null when it is not one (moss-core's `Area::new`). */
+export function areaOfPosition(word: string): Area | null {
+  const m = /^focus:(\d{1,3})%,(\d{1,3})%,(\d{1,3})%,(\d{1,3})%$/i.exec(word.trim());
+  if (!m) return null;
+  const [x, y, w, h] = m.slice(1).map(Number);
+  return w > 0 && h > 0 && x + w <= 100 && y + h <= 100 ? { x, y, w, h } : null;
+}
+
+/** The point a position word names (an area's centre, rounded up), or null when it is not one. */
 export function pointOfPosition(word: string): Point | null {
   const w = word.trim().toLowerCase().replace(/\s+/g, '-');
   const named = NAMED[w] ?? NAMED[w.replace(/^(top|bottom)(left|right)$/, '$1-$2')];
   if (named) return { ...named };
+  const area = areaOfPosition(w);
+  if (area) return { x: area.x + Math.ceil(area.w / 2), y: area.y + Math.ceil(area.h / 2) };
   const m = /^focus:(\d{1,3})%,(\d{1,3})%$/.exec(w);
   if (!m) return null;
   const x = Number(m[1]);
@@ -71,6 +84,41 @@ export function coverRect(imageAspect: number, frameAspect: number, x: number, y
   const width = wide ? 1 : frameAspect / imageAspect;
   const height = wide ? imageAspect / frameAspect : 1;
   return { left: (1 - width) * x, top: (1 - height) * y, width, height };
+}
+
+/** The frames the build draws a picture in (moss-core's `FrameKind`). */
+export type FrameKind = 'hero_desktop' | 'hero_phone' | 'listing_card' | 'grid_cell' | 'share_image';
+
+/** A frame's width over height for a picture of `imageRatio`, as the build draws it. */
+export function frameRatio(kind: FrameKind, imageRatio: number): number {
+  switch (kind) {
+    case 'hero_desktop': return 1 / 0.42;
+    case 'hero_phone': return Math.min(imageRatio, 390 / 288);
+    case 'listing_card': return 4 / 3;
+    case 'grid_cell': return 1;
+    case 'share_image': return 1200 / 630;
+  }
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Where a frame of `frameAspect` puts an `object-fit: cover` picture of `imageAspect` to keep
+ * `area` in view, as `object-position` percentages, and whether it still cuts the area
+ * (moss-core's `Area::for_frame`: the same vectors check both).
+ */
+export function areaForFrame(imageAspect: number, frameAspect: number, area: Area): { x: number; y: number; cut: boolean } {
+  const wide = frameAspect > imageAspect;
+  const windowW = wide ? 1 : frameAspect / imageAspect;
+  const windowH = wide ? imageAspect / frameAspect : 1;
+  const [x, y, w, h] = [area.x / 100, area.y / 100, area.w / 100, area.h / 100];
+  const start = (from: number, len: number, win: number) => Math.min(1 - win, Math.max(0, from + len / 2 - win / 2));
+  const left = start(x, w, windowW);
+  const top = start(y, h, windowH);
+  const E = 1e-3;
+  const cut = x < left - E || x + w > left + windowW + E || y < top - E || y + h > top + windowH + E;
+  const at = (v: number, win: number) => (win < 1 ? (v / (1 - win)) * 100 : 50);
+  return { x: round2(at(left, windowW)), y: round2(at(top, windowH)), cut };
 }
 
 // ── Pipe options ─────────────────────────────────────────────────────

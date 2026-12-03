@@ -243,7 +243,16 @@ fn css_selectors_match_components_table() {
 /// emits, e.g. a per-cover `--moss-cover-color`) to avoid flagging that
 /// entire ordinary category — out of scope for the fallback-hook table this
 /// test polices.
-const CUSTOM_PROP_ALLOWLIST: &[(&str, &str)] = &[];
+const CUSTOM_PROP_ALLOWLIST: &[(&str, &str)] = &[
+    ("--moss-at", "the picture's marked area, written onto the image by the build"),
+    ("--moss-at-card", "the picture's marked area, written onto the image by the build"),
+    ("--moss-at-card-lead", "the picture's marked area, written onto the image by the build"),
+    ("--moss-at-card-narrow", "the picture's marked area, written onto the image by the build"),
+    ("--moss-at-hero", "the picture's marked area, written onto the image by the build"),
+    ("--moss-at-hero-phone", "the picture's marked area, written onto the image by the build"),
+    ("--moss-at-pick", "the hero's phone or desktop area property, chosen by the stylesheet"),
+    ("--moss-at-cell", "the picture's marked area, written onto the image by the build"),
+];
 
 #[test]
 fn every_escape_hatch_is_declared() {

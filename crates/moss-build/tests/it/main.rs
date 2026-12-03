@@ -101,6 +101,8 @@ mod folder_wikilink_parity_test;
 mod form_inbox_test;
 mod footer_closing_picture_test;
 mod footer_touch_target_test;
+mod frame_area_build_test;
+mod frame_shapes_test;
 mod gallery_viewer_test;
 mod german_edition_test;
 mod guide_content_selectors_test;

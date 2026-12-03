@@ -2096,3 +2096,48 @@ fn a_sized_picture_takes_its_written_size_and_is_never_a_scroll() {
     let no_size = ImageRenderOptions { scroll_shape: true, ..Default::default() };
     assert!(synthesize_image_html("logo.svg", "Org", &s, ImageContext::MarkdownInline, &no_size).contains("data-aspect"));
 }
+
+/// An area is placed for each frame the picture fills, from its real dimensions, as
+/// the property the stylesheet rule of that frame reads.
+#[test]
+fn an_area_writes_the_position_each_frame_keeps_it_at() {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/position.vectors.json")).unwrap();
+    let mut checked = 0;
+    for r in vectors["frame_views"].as_array().unwrap() {
+        let kind: crate::media::FrameKind = serde_json::from_value(r["frame"].clone()).unwrap();
+        let (w, h) = (r["image"][0].as_u64().unwrap() as u32, r["image"][1].as_u64().unwrap() as u32);
+        let a: Vec<u64> = r["area"].as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect();
+        let display = crate::media::parse_media_attrs(&format!("focus:{}%,{}%,{}%,{}%", a[0], a[1], a[2], a[3]));
+        let frames = [(kind, None)];
+        let html = synthesize_image_html(
+            "photo.jpg",
+            "",
+            &snapshot_dims("photo.jpg", w, h),
+            ImageContext::Hero { plate: false },
+            &ImageRenderOptions { display: display.display(), frames: &frames, ..Default::default() },
+        );
+        let Some(property) = kind.property() else {
+            assert!(!html.contains("--moss-at-"), "{}: no stylesheet draws it: {html}", r["note"]);
+            continue;
+        };
+        let at = r["object_position"].as_array().unwrap();
+        let want = format!("{property}:{}% {}%", at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        assert!(html.contains(&want), "{}: wanted {want} in {html}", r["note"]);
+        assert!(!html.contains("object-position:"), "an area never writes the position inline: {html}");
+        checked += 1;
+    }
+    assert!(checked >= 10, "an empty or truncated fixture would pass vacuously");
+}
+
+#[test]
+fn an_area_on_a_picture_of_unknown_size_is_centred_and_a_point_is_left_alone() {
+    let frames = [(crate::media::FrameKind::HeroDesktop, None)];
+    fn html(words: &str, assets: &AssetSnapshot, frames: &[(crate::media::FrameKind, Option<f64>)]) -> String {
+        let display = crate::media::parse_media_attrs(words);
+        synthesize_image_html("photo.jpg", "", assets, ImageContext::Hero { plate: false }, &ImageRenderOptions { display: display.display(), frames, ..Default::default() })
+    }
+    let unknown = html("focus:10%,20%,30%,40%", &AssetSnapshot::new(), &frames);
+    assert!(unknown.contains("--moss-at:25% 40%") && !unknown.contains("--moss-at-hero"), "{unknown}");
+    let known = html("focus:20%,62%", &snapshot_dims("photo.jpg", 658, 900), &frames);
+    assert!(known.contains("object-position:20% 62%") && !known.contains("--moss-at"), "{known}");
+}

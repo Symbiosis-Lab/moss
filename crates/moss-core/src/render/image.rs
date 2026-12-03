@@ -250,6 +250,9 @@ pub struct ImageRenderOptions<'a> {
     pub display: crate::media::ImageDisplay,
     /// A percent width (`40%`), declared after the display words.
     pub percent: Option<&'a str>,
+    /// The frames that crop this picture, each with the shape the build itself wrote where
+    /// it is not the stylesheet's own: a marked area is placed for each one.
+    pub frames: &'a [(crate::media::FrameKind, Option<f64>)],
     /// Inputs to the `sizes=` table (`sizes_for`) for a body image: the
     /// enclosing grid cell's scope ([`crate::contract::sizes::sizes_for_grid_cell`]),
     /// the figure's raw `data-width` token (for `MarkdownInline`; a
@@ -379,7 +382,7 @@ pub fn synthesize_image_html(
             r#"<img src="{}" alt="{}"{}{} />"#,
             html_escape(src),
             html_escape(alt),
-            display_attrs(None, options.display, options.percent),
+            display_attrs(None, options.display, options.percent, Vec::new()),
             extra,
         );
     }
@@ -1041,7 +1044,11 @@ fn render_img_at(
         !options.extra_attrs.is_some_and(|s| s.starts_with("style=\"") || s.contains(" style=\"")),
         "a style rides in ImageRenderOptions::display, never in extra_attrs"
     );
-    let style_attr = display_attrs(placeholder, options.display, options.percent);
+    let frame_props = match (intrinsic, options.display.area()) {
+        (Some((w, h)), Some(area)) => crate::media::frame::declarations(options.frames, area, f64::from(w) / f64::from(h.max(1))),
+        _ => Vec::new(),
+    };
+    let style_attr = display_attrs(placeholder, options.display, options.percent, frame_props);
     let extra = options
         .extra_attrs
         .map(|s| format!(" {}", s))
@@ -1105,10 +1112,11 @@ pub(crate) fn pixel_attrs(px: crate::media::Pixels, intrinsic: Option<(u32, u32)
 }
 
 /// The one `style` attribute (a placeholder's declarations, then the display
-/// words', then a percent width) and the `data-fit` hook, each omitted when empty.
-pub(crate) fn display_attrs(placeholder: Option<String>, display: crate::media::ImageDisplay, percent: Option<&str>) -> String {
+/// words', a percent width, then the frames' properties) and the `data-fit`
+/// hook, each omitted when empty.
+pub(crate) fn display_attrs(placeholder: Option<String>, display: crate::media::ImageDisplay, percent: Option<&str>, frame_props: Vec<String>) -> String {
     let width = percent.map(|p| format!("width:{}", html_escape(p)));
-    let decls: Vec<String> = placeholder.into_iter().chain(display.to_inline_style()).chain(width).collect();
+    let decls: Vec<String> = placeholder.into_iter().chain(display.to_inline_style()).chain(width).chain(frame_props).collect();
     let mut out = String::new();
     if !decls.is_empty() {
         out.push_str(&format!(r#" style="{}""#, decls.join(";")));

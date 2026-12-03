@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import {
   ScratchSiteSpec,
   WORKTREE,
@@ -6755,5 +6756,99 @@ children_style: grid
     ...Object.fromEntries(
       ["First", "Second", "Third", "Fourth", "Fifth"].map((n) => [`season/${n.toLowerCase()}.md`, `---\ntitle: ${n} round\n---\n\nShortlist.\n`]),
     ),
+  },
+};
+
+// ── A marked area in every frame ──
+// A 1000x500 picture with an area marked low and to the right. Each frame crops it differently, so
+// each frame's `--moss-at-*` property differs from the area's centre; the gate reads the position
+// a browser computes and compares it with the property written for that frame.
+function solidPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.alloc(1 + width * 3, 0x66);
+  row[0] = 0;
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const FRAME_AREA = "focus:60%,60%,20%,40%";
+const frameAreaCard = (title: string, uid: string, date: string) => `---
+title: ${title}
+uid: "${uid}"
+date: ${date}
+cover: pics/wide.png|${FRAME_AREA}
+---
+
+${title}.
+`;
+
+export const FRAME_AREA_GATE: ScratchSiteSpec = {
+  name: "frame-area-gate",
+  files: {
+    "pics/wide.png": solidPng(1000, 500),
+    "index.md": `---
+title: Frame area
+uid: "far00001"
+---
+
+:::hero {image="pics/wide.png|${FRAME_AREA}"}
+# Over the picture
+:::
+
+:::grid 2
+![One](pics/wide.png)
++++
+![Two|${FRAME_AREA}](pics/wide.png)
+:::
+`,
+    "plain.md": `---
+title: Plain hero
+uid: "far00002"
+---
+
+:::hero {image="pics/wide.png|${FRAME_AREA}"}
+:::
+
+Body.
+`,
+    "footer.md": `:::hero {image="pics/wide.png|${FRAME_AREA}" align=top max-height=18rem}
+Write to us.
+:::
+`,
+    "cards/index.md": `---
+title: Cards
+uid: "far00010"
+children_style: grid
+---
+`,
+    "cards/one.md": frameAreaCard("One", "far00011", "2026-04-01"),
+    "cards/two.md": frameAreaCard("Two", "far00012", "2026-03-01"),
+    "cards/three.md": frameAreaCard("Three", "far00013", "2026-02-01"),
+    "lead/index.md": `---
+title: Lead
+uid: "far00020"
+children_style: lead
+children_group: none
+content_width: wide
+---
+`,
+    "lead/one.md": frameAreaCard("Lead one", "far00021", "2026-04-01"),
+    "lead/two.md": frameAreaCard("Lead two", "far00022", "2026-03-01"),
   },
 };

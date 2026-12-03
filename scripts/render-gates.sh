@@ -82,6 +82,7 @@ GATES_BUILD=(
   lead-listing
   poster-listing
   masonry-listing
+  frame-area
   listing-picture-strip
   listing-rows
   stream-listing
