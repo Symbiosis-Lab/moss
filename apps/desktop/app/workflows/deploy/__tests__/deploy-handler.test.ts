@@ -3363,6 +3363,25 @@ describe("DeployHandler", () => {
       expect(mockButton.getAttribute("data-tooltip")).toBe("Nothing to publish");
     });
 
+    test("with the site left out and the folder ahead of it, the button says that the published version goes", async () => {
+      (commands.getDeploymentStatus as any).mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://x.dev", deployed_at: null, dns_target: null, metadata: null },
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      const state = { enabledPlatforms: ["bluesky"], isOnArticle: true, articleSourcePath: "posts/a.md" };
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, copiesDue: ["bluesky"] });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      await new Promise((r) => setTimeout(r, 0));
+      const set = { classified: true, added: 0, edited: 1, deleted: 0, restyled: 0, assets: 0, removed_assets: 0, flat_upload: 0, flat_remove: 0, pages: [], removed: [] };
+      fireMossEvent("PublishChangeSet", set);
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Sends the published version to Bluesky");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, copiesDue: [] });
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Sends the published version to Bluesky");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, enabledPlatforms: ["website", "bluesky"], copiesDue: ["bluesky"] });
+      expect(mockButton.getAttribute("data-tooltip")).not.toContain("published version");
+    });
+
     test("a set arriving mid-ship is painted when the circle frees, not discarded", async () => {
       // The other half of the same contract: the ship ring owns the circle, so
       // a change set arriving mid-ship is stored but not drawn. When the ring

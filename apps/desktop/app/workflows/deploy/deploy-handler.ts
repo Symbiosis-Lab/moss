@@ -2214,10 +2214,13 @@ export class DeployHandler {
       // publishing their site for the twentieth time from a second laptop.
       // A site with nothing new can still have copies to send: say those, never "Nothing to publish".
       const copiesOnly = this.page.copiesDue.length > 0 && (!this.websiteEnabled || isNothingToPublish(this.changeSet));
+      // With the site left out while the folder is ahead of it, a copy still says what the live page says.
+      const behind = !this.websiteEnabled && this.changeSet.classified && !isNothingToPublish(this.changeSet);
+      const places = copiesOnly ? this.page.copiesDue : this.enabledSyndicators();
       this.button.setAttribute(
         'data-tooltip',
-        copiesOnly
-          ? t('changeset.copies_due', { places: andList(this.page.copiesDue.map(placeName)) })
+        copiesOnly || behind && places.length > 0
+          ? t(behind ? 'changeset.copies_published' : 'changeset.copies_due', { places: andList(places.map(placeName)) })
           : formatChangeSetTooltip(this.changeSet, this.cachedHasDeployment, this.cachedTargetName),
       );
     } else {
