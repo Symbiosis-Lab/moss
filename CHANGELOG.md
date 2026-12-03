@@ -86,6 +86,7 @@ All notable changes to moss will be documented here.
 - A margin note no longer makes the page scroll sideways under a theme whose page frame is wider than its text: it stops at the window's edge.
 - On a page with margin notes, a heading or rule no longer waits below a long note, leaving a gap under the paragraph before it. The note runs on beside the next section and the next note stacks below it. A heading still clears a picture the text wraps around, and from a right-aligned picture on it also waits for the notes.
 - A band marked `wide`, `page` or `screen` starts below a margin note or a wrapped picture that would reach it, and the last margin note on a page stays inside the article instead of running over the comments or the footer.
+- `moss domain link`, run again on a domain that already works, no longer takes the site offline when the hosting service cannot read the domain's DNS records at that moment. It asked for the domain to be set up from scratch; now it leaves the domain as it is and says to run the command again.
 
 ## [0.15.32] - 2026-12-02
 

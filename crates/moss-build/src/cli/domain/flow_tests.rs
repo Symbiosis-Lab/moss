@@ -195,6 +195,23 @@ async fn a_disabled_or_failed_hostname_is_started_again() {
 }
 
 #[tokio::test]
+async fn a_hostname_whose_records_cannot_be_read_is_never_replaced() {
+    for (current, status) in [(r#"{"cdn_status":"active","records":[]}"#, "active"), (r#"{"cdn_status":"pending_dcv","records":[]}"#, "pending_dcv")] {
+        let routes = vec![(LINK, 201, LINKED), (OWNED, 200, OWNED_EXTERNAL), (CDN_GET, 200, current), (CDN_POST, 200, PENDING)];
+        let (o, seen) = link(routes.clone(), "example.com", false).await;
+        assert_eq!(count(&seen, CDN_POST), 0, "{}", current);
+        assert_eq!(count(&seen, LINK), 2, "www is linked all the same");
+        assert_eq!(o.code, 0, "{}", o.err);
+        assert!(o.out.contains("Run `moss domain link ~/Sites/blog example.com` again"), "{}", o.out);
+        assert!(!o.out.contains(IP), "a partial table reads as all there is to add:\n{}", o.out);
+        let (o, _) = link(routes, "example.com", true).await;
+        let v: serde_json::Value = serde_json::from_str(&o.out).unwrap();
+        assert_eq!((v["cdn_status"].as_str(), v["records"].as_array().map(Vec::len)), (Some(status), Some(0)));
+        assert_eq!(v["next"], "moss domain link ~/Sites/blog example.com");
+    }
+}
+
+#[tokio::test]
 async fn link_json_is_one_stable_object() {
     let (o, _) = link(external_routes(), "example.com", true).await;
     let v: serde_json::Value = serde_json::from_str(&o.out).unwrap();
