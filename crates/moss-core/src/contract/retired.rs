@@ -143,7 +143,7 @@ const fn renamed(kind: RetiredKind, name: &'static str, retired_in: &'static str
 
 /// The rows `order` replaced `weight` by, announced on one day.
 const fn ordering(kind: RetiredKind, name: &'static str, now: &'static str, note: &'static str) -> Retired {
-    Retired { deprecated_on: Some("2026-11-30"), ..renamed(kind, name, "0.15.33", now, note) }
+    Retired { deprecated_on: Some("2026-11-30"), ..renamed(kind, name, "0.15.34", now, note) }
 }
 
 const fn removed_block(name: &'static str, retired_in: &'static str, note: &'static str) -> Retired {
@@ -245,7 +245,7 @@ pub const RETIRED: &[Retired] = &[
     ordering(RetiredKind::ConfigKey, "terms.<key>.weight", "terms.<key>.order", "a term kind's place in the nav is `order`"),
     ordering(RetiredKind::Value, "sort: weight", "sort: order", "the hand-ordered axis is `order`"),
     ordering(RetiredKind::Value, "order: [list]", "sort: [list]", "a folder's list of its pages is `sort:`; `order:` is a page's own place"),
-    Retired { deprecated_on: Some("2026-12-03"), ..renamed(RetiredKind::Command, "deploy", "0.15.33", "publish", "the command has the app's word") },
+    Retired { deprecated_on: Some("2026-12-03"), ..renamed(RetiredKind::Command, "deploy", "0.15.34", "publish", "the command has the app's word") },
     removed_block("apply", "0.15.13", APPLY),
     removed_block("toc", "0.6.5", "the :::toc block was removed"),
 ];

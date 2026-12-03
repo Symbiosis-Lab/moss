@@ -36,8 +36,8 @@ test('resolveAsset names the CLI asset of each platform from 0.15.28 on', () => 
 });
 
 test('resolveAsset names the Linux arm64 asset from the release that first ships it', () => {
-  assert.equal(resolveOnPlatform('linux', 'arm64', '0.15.33').asset, 'moss-cli-linux-aarch64');
-  assert.throws(() => resolveOnPlatform('linux', 'arm64', '0.15.32'), /no moss binary is published for linux-arm64/);
+  assert.equal(resolveOnPlatform('linux', 'arm64', '0.15.34').asset, 'moss-cli-linux-aarch64');
+  assert.throws(() => resolveOnPlatform('linux', 'arm64', '0.15.33'), /no moss binary is published for linux-arm64/);
 });
 
 test('resolveAsset keeps the old names for releases that published them', () => {

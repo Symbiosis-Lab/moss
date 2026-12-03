@@ -4,7 +4,7 @@ Read `moss guide` first: it holds the rules every task shares.
 
 moss publishes to mosspub.com, to other built-in targets, or anywhere a deploy plugin reaches.
 
-The command was `moss deploy` before moss 0.15.33. The old name keeps working until at least December 2027 and prints one line naming the new one; a script that also runs on an older moss keeps `moss deploy`.
+The command was `moss deploy` before moss 0.15.34. The old name keeps working until at least December 2027 and prints one line naming the new one; a script that also runs on an older moss keeps `moss deploy`.
 
 - **First publish (mosspub.com hosting, provided by Symbiosis Lab):** `moss env production <folder>` (or
   `staging`) **then** `moss publish <folder> --site-id=<name>` → publishes to

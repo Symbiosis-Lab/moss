@@ -10,7 +10,7 @@ resolver = "2"
 [workspace.package]
 # The app's version: moss-cli and moss-desktop release together. The library
 # crates keep their own semver.
-version = "0.15.33-dev"
+version = "0.15.34-dev"
 edition = "2021"
 license = "MIT"
 rust-version = "1.89"
