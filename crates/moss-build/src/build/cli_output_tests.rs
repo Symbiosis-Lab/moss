@@ -235,7 +235,6 @@ fn carrier_reporter_counts_a_plugin_needing_connection() {
     crate::ops::serve::events::CarrierReporter.report(
         &crate::build::progress::PipelineEvent::PluginNeedsConnection {
             plugin: "matters".into(),
-            project_path: "/tmp/vault".into(),
         },
     );
     assert_eq!(take_cli_problems(), 1, "a plugin that cannot run is a --strict problem");

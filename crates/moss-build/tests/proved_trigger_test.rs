@@ -1107,21 +1107,29 @@ fn a_publish_of_the_sealed_generation_leaves_the_last_seal_standing() {
     assert_publishes_a_full_render(&site);
 }
 
-/// The app opening a folder runs its plugins' import as the person's run; any
-/// other build's run is a build's, which reaches no network.
+/// Opening a folder lets its plugins reach their hosts as the person's run does,
+/// and tells them nobody pressed anything, so a channel signed out opens no sign-in. Any
+/// other build's run is a build's.
 #[test]
-fn the_folder_opening_runs_the_import_as_the_person_s_and_a_build_as_a_build_s() {
+fn opening_a_folder_gives_plugins_the_person_s_reach_and_no_person_to_sign_in() {
     let site = Site::new();
+    let mut server = mockito::Server::new();
+    server.mock("GET", "/comments").with_body("[]").create();
     site.write(
         ".moss/plugins/importer/manifest.json",
-        r#"{"name":"importer","version":"1.0.0","entry":"main.js","global_name":"Importer","capabilities":["process"]}"#,
+        &format!(r#"{{"name":"importer","version":"1.0.0","entry":"main.js","global_name":"Importer","capabilities":["process"],"network":{{"hosts":["{}"]}}}}"#, server.host_with_port()),
     );
     site.write(
         ".moss/plugins/importer/main.js",
-        r#"var Importer = (() => ({ async process(ctx) { await globalThis.__TAURI__.core.invoke("write_plugin_file", { relativePath: "trigger", content: ctx.trigger }); return { success: true }; } }))();"#,
+        &r#"var Importer = (() => ({ async process(ctx) {
+            const invoke = globalThis.__TAURI__.core.invoke;
+            const host = await invoke("http_get", { url: "URL" }).then(() => "reached", () => "refused");
+            await invoke("write_plugin_file", { relativePath: "run", content: ctx.trigger + " " + host });
+            return { success: true };
+        } }))();"#.replace("URL", &format!("{}/comments", server.url())),
     );
-    let heard = site.root().join(".moss/plugins/importer/trigger");
-    let trigger_of_the_run = || {
+    let heard = site.root().join(".moss/plugins/importer/run");
+    let the_run = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !heard.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1130,9 +1138,9 @@ fn the_folder_opening_runs_the_import_as_the_person_s_and_a_build_as_a_build_s()
     };
 
     serve_with(site.root(), &new_cell(), BuildTrigger::Full, moss_build::build::PluginMode::NonBlocking);
-    assert_eq!(trigger_of_the_run(), "settings_manual");
+    assert_eq!(the_run(), "background reached");
 
     fs::remove_file(&heard).unwrap();
     build_with(site.root(), BuildTrigger::Full, moss_build::build::PluginMode::Blocking, None);
-    assert_eq!(trigger_of_the_run(), "background");
+    assert_eq!(the_run(), "background refused");
 }

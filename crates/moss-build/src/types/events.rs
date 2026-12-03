@@ -407,12 +407,6 @@ pub enum MossEvent {
     /// Routed via `emit_to("main", …)` — NOT broadcast.
     SignInClosing { panel: u64 },
 
-    /// A plugin whose process hook needs its account has none bound for this
-    /// folder, and the person has not dismissed the prompt. Emitted before
-    /// the process hooks run; the app shell opens that plugin's login once
-    /// per folder and plugin.
-    PluginNeedsConnection { project_path: String, plugin: String },
-
     /// The app UI language changed at runtime (live switch, no restart).
     ///
     /// `locale` is the FRONTEND locale tag ("en" | "zh-hans" | "zh-hant") from
@@ -598,14 +592,12 @@ pub fn moss_event_for(
             open_in_another_app: *open_in_another_app,
         },
         PipelineEvent::PluginProgress(progress) => MossEvent::PluginProgress(progress.clone()),
-        PipelineEvent::PluginNeedsConnection { project_path, plugin } => MossEvent::PluginNeedsConnection {
-            project_path: project_path.clone(),
-            plugin: plugin.clone(),
-        },
         PipelineEvent::Error { message, .. } => MossEvent::BuildFailed { message: message.clone() },
         // Tier-1: rides the loading screen's own channel, which
         // `TauriReporter::report` handles before calling this.
         PipelineEvent::Progress { .. } => return None,
+        // The terminal's alone: the app's sign-in waits for a press.
+        PipelineEvent::PluginNeedsConnection { .. } => return None,
     })
 }
 

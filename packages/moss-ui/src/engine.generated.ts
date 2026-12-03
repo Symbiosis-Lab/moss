@@ -1535,13 +1535,6 @@ folder_path: string } } |
  */
 { kind: "SignInClosing"; payload: { panel: number } } | 
 /**
- * A plugin whose process hook needs its account has none bound for this
- * folder, and the person has not dismissed the prompt. Emitted before
- * the process hooks run; the app shell opens that plugin's login once
- * per folder and plugin.
- */
-{ kind: "PluginNeedsConnection"; payload: { project_path: string; plugin: string } } | 
-/**
  * The app UI language changed at runtime (live switch, no restart).
  * 
  * `locale` is the FRONTEND locale tag ("en" | "zh-hans" | "zh-hant") from

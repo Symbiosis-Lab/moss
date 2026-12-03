@@ -118,8 +118,6 @@ macro_rules! command_list {
             plugins::plugin_install::connect_account,
             plugins::plugin_install::channel_account,
             plugins::plugin_install::sign_out_account,
-            plugins::plugin_install::set_login_dismissed,
-            plugins::plugin_install::clear_login_dismissed,
             plugins::commands::publish_setup::check_publish_setup,
             plugins::commands::publish_setup::run_publish_setup_check,
             plugins::commands::secrets::set_plugin_secret,

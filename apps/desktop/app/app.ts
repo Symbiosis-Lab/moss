@@ -25,7 +25,6 @@ import type { SettingsSection } from "./settings/sections/base-section";
 import { ServicesSection } from "./settings/sections/services";
 import { SearchAiSection } from "./settings/sections/search-ai";
 import { commands } from "./bindings";
-import { LoginAutoOpen } from "./shared/login-auto-open";
 import type { PluginConfigInfo } from "./bindings";
 import { bindCadenceListener } from "./cadence-listener";
 import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport } from "./app-hooks";
@@ -197,11 +196,6 @@ export class MossApp {
     return getBuildConfig()?.folder_path ?? this.activeFolderPath;
   }
 
-  private readonly loginAutoOpen = new LoginAutoOpen(
-    isDividerOpen,
-    (plugin) => commands.connectAccount(plugin, {}),
-    (e) => warn(`[App] connect_account auto-open failed: ${String(e)}`),
-  );
   /** Cross-fade resolver, released once the browser panel opens. */
   private pendingBrowserPanelFadeResolve: (() => void) | null = null;
   /** A provenance reveal waits for the canonical editor load acknowledgment. */
@@ -707,7 +701,6 @@ export class MossApp {
           this.activeFolderPath = folder_path;
           this.onboardingAutoOpenedFolder = null;
           this.onboardingMounting = false;
-          this.loginAutoOpen.reset();
           // The editor panel survives a switch, so only this ends a pending
           // pane's arm; the old folder's absolute path has no containment check
           // to refuse it, and a save would write into a closed vault.
@@ -989,11 +982,6 @@ export class MossApp {
         this.onboardingAutoOpenedFolder = null;
         this.onboardingMounting = false;
         setTimeout(() => { this.openEditorForOnboarding(); }, 0);
-      });
-
-      onMossEvent('PluginNeedsConnection', (msg) => {
-        const { project_path, plugin } = msg.payload as { project_path: string; plugin: string };
-        this.loginAutoOpen.needsConnection(project_path, plugin);
       });
 
       // Listen for programmatic open requests (e.g. from deploy-handler)
@@ -1769,7 +1757,6 @@ export class MossApp {
     if (prev !== null && prev !== folderPath) {
       this.onboardingAutoOpenedFolder = null;
       this.onboardingMounting = false;
-      this.loginAutoOpen.reset();
     }
 
     // Constructs the deploy handler if boot raced the folder.

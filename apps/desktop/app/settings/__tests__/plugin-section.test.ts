@@ -22,7 +22,6 @@ const {
   mockGetPluginState,
   mockUninstallPlugin,
   mockConnectAccount,
-  mockClearLoginDismissed,
   mockGetAvailableChannels,
   mockUpdatePlugin,
   mockEmit,
@@ -40,7 +39,6 @@ const {
     }),
     mockUninstallPlugin: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     mockConnectAccount: vi.fn().mockResolvedValue({ status: "ok", data: null }),
-    mockClearLoginDismissed: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // Default: the catalog lists nothing, which is the honest answer for a
     // plugin this suite never put in it.
     mockGetAvailableChannels: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
@@ -64,7 +62,6 @@ vi.mock("../../bindings", () => ({
     uninstallPlugin: mockUninstallPlugin,
     connectAccount: mockConnectAccount,
     channelAccount: vi.fn().mockResolvedValue({ status: "ok", data: { state: "no-account" } }),
-    clearLoginDismissed: mockClearLoginDismissed,
     setPluginSecret: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     clearPluginSecret: vi.fn().mockResolvedValue({ status: "ok", data: null }),
   },
@@ -351,7 +348,6 @@ describe("PluginSection", () => {
         expect(button.textContent).not.toBe(idleLabel);
 
         await flush();
-        expect(mockClearLoginDismissed).toHaveBeenCalledWith("matters");
         expect(mockConnectAccount).toHaveBeenCalledWith("matters", {});
 
         release();

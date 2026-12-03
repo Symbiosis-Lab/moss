@@ -811,46 +811,6 @@ async signOutAccount(pluginId: string) : Promise<Result<null, string>> {
 }
 },
 /**
- * Write `login_dismissed: true` into the plugin's per-folder config.json.
- * 
- * Called when a person closes a sign-in page (a left drag or Enter on the
- * divider, `closeBrowserPanel`) so that the auto-open-once
- * latch suppresses future auto-opens for this folder, even after rebuild.
- * The flag is per-folder because `config.json` lives inside the project's
- * `.moss/plugins/<plugin_id>/` directory.
- * 
- * The dismiss flag is distinct from "never logged in" (absence of
- * `boundUserName`): it signals deliberate user choice to defer login,
- * not just unconnected state. Clearing it (via `clear_login_dismissed`)
- * re-enables auto-open on the next folder preview.
- * 
- * Errors are logged but not propagated — a failed write is non-fatal;
- * the TS latch still prevents immediate re-open within the session.
- */
-async setLoginDismissed(pluginId: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_login_dismissed", { pluginId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Clear `login_dismissed` from the plugin's per-folder config.json.
- * 
- * Called by the "Connect to Matters" button in the plugin settings section
- * so that the next folder preview can auto-open login again (if the user
- * still has no valid session).
- */
-async clearLoginDismissed(pluginId: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_login_dismissed", { pluginId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Is the active deploy target set up, and if not, what is missing?
  * 
  * The whole point of the manifest's `setup` block is that this costs nothing:
@@ -6709,13 +6669,6 @@ folder_path: string } } |
  * Routed via `emit_to("main", …)` — NOT broadcast.
  */
 { kind: "SignInClosing"; payload: { panel: number } } | 
-/**
- * A plugin whose process hook needs its account has none bound for this
- * folder, and the person has not dismissed the prompt. Emitted before
- * the process hooks run; the app shell opens that plugin's login once
- * per folder and plugin.
- */
-{ kind: "PluginNeedsConnection"; payload: { project_path: string; plugin: string } } | 
 /**
  * The app UI language changed at runtime (live switch, no restart).
  * 

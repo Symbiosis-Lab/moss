@@ -462,14 +462,14 @@ mod tests {
     /// How Matters and every channel from before `LoginResult` bind: `login`
     /// returns no status and writes the handle into its own config.
     #[tokio::test]
-    async fn an_older_login_that_writes_its_own_binding_binds_the_folder_and_a_dismiss_does_not() {
+    async fn an_older_login_that_writes_its_own_binding_binds_the_folder_and_an_empty_one_does_not() {
         let write_config = |config: &str| format!(
             r#"await globalThis.__TAURI__.core.invoke("write_plugin_file", {{ relativePath: "config.json", content: JSON.stringify({config}) }}); return {{ success: true }};"#
         );
         let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "@ada" }"#));
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: true });
         assert!(!sign_in(&project).await.newly_bound, "a re-login syncs on the next build");
-        let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "", login_dismissed: true }"#));
+        let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "" }"#));
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: false });
         let (_dir, project) = folder_with_channel(r#"return { success: false, message: "wrong password" };"#);
         assert_eq!(try_sign_in(&project).await, Err("Hook failed: wrong password".into()), "an older login's failure keeps its message");
@@ -553,8 +553,8 @@ mod tests {
         assert_eq!(account_binding(project, "social"), Some(BoundAccount { id: None, name: Some("@ada".into()) }), "a handle is never an id");
         write(project, ".moss/plugins/social/config.json", r#"{"boundUserId": 42, "boundUserName": ""}"#);
         assert_eq!(account_binding(project, "social"), Some(BoundAccount { id: Some("42".into()), name: None }));
-        write(project, ".moss/plugins/social/config.json", r#"{"boundUserName": "", "login_dismissed": true}"#);
-        assert_eq!(account_binding(project, "social"), None, "a dismissed sign-in is not an account");
+        write(project, ".moss/plugins/social/config.json", r#"{"boundUserName": ""}"#);
+        assert_eq!(account_binding(project, "social"), None, "an empty handle is not an account");
         write(project, ".moss/plugins/social/config.json", r#"{"boundUserName": "@old"}"#);
         bind_account(project, "social", &AccountBinding { id: "acct:2".into(), name: Some("@new".into()), host: None }).unwrap();
         assert_eq!(account_binding(project, "social").and_then(|b| b.name), Some("@new".into()));

@@ -69,19 +69,6 @@ function watchPanelChrome(view: ReturnType<typeof mountPanelChrome>) {
 
 export function refreshActionPanelChrome(): void { panelChrome?.refresh(); }
 
-export function dismissLoginPanel(): void {
-  // Set login_dismissed before closing so the auto-open-once latch in
-  // spawn_process_hooks won't re-fire on the next rebuild for this folder.
-  // Best-effort: a failed write is non-fatal (the in-session TS latch
-  // still prevents immediate re-open).
-  if (shownLogin === 'ghost') {
-    void cancelGhostImport();
-    return;
-  }
-  void invoke('set_login_dismissed', { pluginId: 'matters' }).catch(() => { /* non-fatal */ });
-  void invoke('browser_chrome_action', { action: 'close' });
-}
-
 export function isLoginChromeActive(): boolean {
   return shownLogin !== null;
 }
@@ -101,7 +88,7 @@ export function isBrowserChromeActive(): boolean {
 
 /** Close the page in the panel; the panel has no close button, so dragging it shut lands here. */
 export function closeBrowserPanel(): void {
-  if (shownLogin) dismissLoginPanel();
+  if (shownLogin === 'ghost') void cancelGhostImport();
   else void invoke('browser_chrome_action', { action: 'close' }).catch(console.warn);
 }
 

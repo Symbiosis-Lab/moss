@@ -521,12 +521,11 @@ describe('divider left snap with the login chrome', () => {
     document.body.innerHTML = '';
   });
 
-  test('left snap with the login chrome up dismisses the login page and leaves the editor alone', async () => {
+  test('left snap with the login chrome up closes the login page and leaves the editor alone', async () => {
     showActionPanelTitlebar('matters', 'matters');
 
     await simulateDrag(getDividerEl(), 500, 50);
 
-    expect(mockInvoke).toHaveBeenCalledWith('set_login_dismissed', { pluginId: 'matters' });
     expect(mockInvoke).toHaveBeenCalledWith('browser_chrome_action', { action: 'close' });
     expect(snapCloseFn).not.toHaveBeenCalled();
   });
@@ -537,7 +536,6 @@ describe('divider left snap with the login chrome', () => {
     await simulateDrag(getDividerEl(), 500, 50);
 
     expect(mockInvoke).toHaveBeenCalledWith('browser_chrome_action', { action: 'close' });
-    expect(mockInvoke).not.toHaveBeenCalledWith('set_login_dismissed', expect.anything());
     expect(snapCloseFn).not.toHaveBeenCalled();
   });
 

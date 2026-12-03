@@ -308,8 +308,6 @@ export class PluginSection implements SettingsSection {
       let reason = t("plugin.connection.connect_failed", { name: this.tabLabel });
       try {
         if (recheck) return await showAccount(true);
-        await commands.clearLoginDismissed(config.plugin_id).catch(() => { /* best effort */ });
-        if (!current()) return;
         const result = await commands.connectAccount(config.plugin_id, asked());
         if (!current()) return;
         if (result.status === "error") {

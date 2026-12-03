@@ -109,6 +109,7 @@ All notable changes to moss will be documented here.
 - The first open after an update no longer rewrites a cache record for every picture in the synced folder. moss keeps what it learns about each picture's format on this computer, so Google Drive or iCloud has nothing to upload.
 - A form sent with something missing says what. Every form moss draws, and a plugin's form that asks for it with `data-moss-check`, marks each empty field with its reason, lists them under the button as links, which screen readers announce, and brings the first one into view, above a phone's keyboard. Until now most forms left it to the browser's own bubble.
 - Publishing a post to one network with the website left out sends the page as it is on the site, with its description and cover. It used to send the post as an earlier publish had it, or the folder's unpublished edits.
+- Matters no longer opens its sign-in by itself when a folder opens; it waits for a press on Sign in. `moss build --strict` no longer fails because a plugin isn't signed in.
 
 ## [0.15.33] - 2026-12-06
 
