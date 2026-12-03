@@ -26,7 +26,6 @@ use crate::build::scan::classify::folder_index_keys;
 use crate::build::components::nav::NavigationBuilder;
 use crate::build::page::layout::LayoutConfig;
 use crate::build::markdown::{process_markdown_file, resolve_duplicate_slugs_with_lang, PageContext};
-use crate::build::folder_embed::{generate_children, resolve_children_config};
 use crate::build::assets::paths::{compute_binary_hash, compute_content_hash, PathResolver};
 use crate::build::context::BuildContext;
 use crate::build::manifest::{HashBucket, PendingManifest};
@@ -2284,55 +2283,16 @@ pub fn generate_blocking_content_for_build(
                     continue;
                 }
             }
-            let folder_lang = folder_doc.lang;
             let page_title = folder_doc.title.clone();
             let localized_site_name = render_context.chrome.site_title(Some(folder_doc));
 
-            // Generate the folder index content listing using generate_children
-            // (folder-aware: distinguishes subfolders from articles)
             generated_index_urls.push(format!("{}/", folder));
 
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
-
-            let (style_resolved, group_resolved) =
-                resolve_children_config(&folder_docs, None, None);
-            let children_style = style_resolved.value;
-            let children_group = group_resolved.value;
-            // group_was_explicit always false when passing None — no override gate
-            // needed; the synthetic index always lets Date-axis year grouping fire.
-
-            let render_group = |docs: &[&ParsedDocument]| generate_children(
-                docs,
-                &all_docs_refs,
-                project_structure,
-                &children_style,
-                &children_group,
-                folder_lang,
-                false,
-                &dir_overrides,
-                layout_config.typesetting.as_deref(),
-                Some(&event_level_image_lookup),
-                // A generated index has no sort: it lists by date and is never typed.
-                None,
-                &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(moss_core::page::site_page::SitePage::content_lang(folder_doc)), host_url_path: &folder_doc.url_path, ..Default::default() },
-                now,
+            let article_list = crate::build::folder_embed::generated_folder_listing(
+                folder_doc, &folder_docs, &all_docs_refs, project_structure, &dir_overrides,
+                layout_config.typesetting.as_deref(), &event_level_image_lookup, site_lang, now,
             );
-            // The generated half of the same split the claimed term page gets
-            // in `folder_embed`, through the same function: a term no page
-            // claims still lists its members under the field each was named
-            // through. `folder` is the term key here, and the sections come
-            // from the index that derived them — `None` for every ordinary
-            // folder, and for a term reached through one field only, which
-            // then renders exactly as it did before. `site_lang`, not
-            // `folder_lang`: a role heading is term chrome, and the term's
-            // two pages have to say the same word.
-            let article_list = crate::build::terms::render_term_sections(
-                folder_doc.term_sections.as_deref(),
-                &folder_docs,
-                site_lang,
-                render_group,
-            )
-            .unwrap_or_else(|| render_group(&folder_docs));
             let place_children_html = crate::build::components::place_hierarchy::render_children(
                 folder_doc.place_children.as_deref().unwrap_or(&[]),
             )

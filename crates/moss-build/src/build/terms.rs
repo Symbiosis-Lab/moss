@@ -390,7 +390,7 @@ pub fn term_member_groups<'a, 's>(
 /// which point the caller renders the member slice it already has.
 ///
 /// One function because there are two term pages for one term (the claiming
-/// page, in `folder_embed`, and the generated one, in `render::blocking`)
+/// page, in `folder_embed`, and the generated one, in `folder_embed::generated`)
 /// and they must not drift. They already had: the generated page was reading
 /// the FOLDER's language for chrome the site language owns.
 pub fn render_term_sections<'a>(
