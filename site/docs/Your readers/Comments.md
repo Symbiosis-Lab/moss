@@ -30,6 +30,6 @@ In moss
 
 Each publish copies the comments into your folder ([[Your records|your data]]).
 
-[^host]: On a site published with moss ([[Hosting]]). On another host, comments need a server of your own: [[Configuration]].
+[^host]: On a site published with moss ([[Hosting]]). A site that never was needs a comment server of its own: [[Configuration]].
 
 Details: [[Configuration]], [[Data files]]
