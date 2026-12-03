@@ -662,18 +662,19 @@ impl RefreshPlan {
 /// announce), plus the pages the repair rewrote under the preview. Diffing
 /// against the last seal rather than the show keeps the late bytes of a
 /// render whose own tail left to a newer one. Search shards are left out, as
-/// in the show's diff (see `compute_rebuild_event`). `previous` is `None` when
-/// only the repairs count: a first build, whose preview loads everything.
+/// in the show's diff (see `compute_rebuild_event`). A first build (`previous`
+/// empty) leaves out the image and video outputs too, which `AssetsSettled`
+/// swaps in place: naming them would reload the page just opened.
 pub(crate) fn changed_after_show(
     sealed: &SiteHashes,
-    previous: Option<&SiteHashes>,
+    previous: &SiteHashes,
     late: impl Fn(&str) -> bool,
     mut rewritten: Vec<String>,
 ) -> Vec<String> {
-    if let Some(previous) = previous {
-        let is_search = crate::build::served_path::ServedPath::is_search_asset;
-        rewritten.extend(sealed.files.iter().filter(|(key, entry)| previous.files.get(*key) != Some(entry) && !is_search(key) && late(key)).map(|(key, _)| key.clone()));
-    }
+    let is_search = crate::build::served_path::ServedPath::is_search_asset;
+    let first = previous.files.is_empty();
+    let swapped = |key: &String| first && (sealed.image_outputs.contains(key) || sealed.video_outputs.contains(key));
+    rewritten.extend(sealed.files.iter().filter(|(key, entry)| previous.files.get(*key) != Some(entry) && !is_search(key) && !swapped(key) && late(key)).map(|(key, _)| key.clone()));
     rewritten.sort();
     rewritten.dedup();
     rewritten

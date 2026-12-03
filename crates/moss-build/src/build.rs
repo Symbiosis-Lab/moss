@@ -2219,8 +2219,7 @@ async fn advertise_sealed(
     // Staging is what the preview serves, whatever the ship verdict. A render
     // the preview never serves sends none.
     if sealed.was_shown() || revealed {
-        let previous = previous_hashes.as_ref().filter(|p| !p.files.is_empty());
-        let changed = watch::changed_after_show(view, previous, |key| sealed.landed_after_show(key), rewritten);
+        let changed = watch::changed_after_show(view, &previous_hashes.unwrap_or_default(), |key| sealed.landed_after_show(key), rewritten);
         if !changed.is_empty() {
             let mut event = crate::types::events::FileChangeEvent::new();
             event.set_changed_output_files(changed);
