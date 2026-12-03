@@ -1,18 +1,21 @@
 //! What a site's theme decides about its generated link-preview card.
 //!
-//! Read once per build from `.moss/theme/`: the colours (`--moss-share-card-bg`,
+//! Found once per build in `.moss/theme/`: the colours (`--moss-share-card-bg`,
 //! `--moss-share-card-ink`, `--moss-share-card-muted`), the heading face the theme hosts,
 //! a picture for the card's inline end (`--moss-share-card-picture`) and a logo
 //! that signs the card in place of the site name (`--moss-share-card-logo`). Every part
 //! is optional; a theme that sets none of them gets the card moss always drew.
+//!
+//! The build reads the colours and each file's digest, which is what a card's address
+//! needs. The files themselves are loaded by the first card drawn.
 
 use crate::build::cli_output::log_note;
+use crate::build::cloud_ledger::{InputEvidence, InputRole};
 use crate::build::emit::theme_css_assets::{normalize, read_theme_source, urls};
 use crate::build::emit::theme_font_weights::{hosted_faces, unquoted};
 use crate::build::theme_lint::{strip_comments, Layered};
-use sha2::{Digest, Sha256};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// The widest the picture may be: 45% of the 1200px card.
 const MAX_PICTURE_WIDTH: u32 = 540;
@@ -26,19 +29,72 @@ pub struct CardTheme {
     pub bg: Option<String>,
     pub ink: Option<String>,
     pub muted: Option<String>,
-    pub heading: Option<HeadingFace>,
-    pub picture: Option<CardPicture>,
-    /// Held at its card size: [`LOGO_HEIGHT`] high, or shorter where the width cap binds.
-    pub logo: Option<CardPicture>,
-    /// The file tokens whose `url()` named nothing the card could draw.
-    pub unresolved: Vec<&'static str>,
+    heading: Option<Part<HeadingFace>>,
+    picture: Option<Part<image::DynamicImage>>,
+    logo: Option<Part<image::DynamicImage>>,
+    /// Where a draw records a file it could not read yet.
+    pub(super) evidence: InputEvidence,
+}
+
+/// A theme file a card draws: named by `digest` from the start, loaded on first use.
+struct Part<T> {
+    digest: [u8; 32],
+    loaded: LazyLock<Loaded<T>, Box<dyn FnOnce() -> Loaded<T> + Send>>,
+}
+
+enum Loaded<T> {
+    Drawable(T),
+    /// The file `digest` names, which no card can draw.
+    Undrawable,
+    /// Not the file `digest` names, so what is drawn without it is not the card the address names.
+    Unread,
+}
+
+impl<T> Part<T> {
+    fn get(&self) -> Option<&T> {
+        match &*self.loaded {
+            Loaded::Drawable(part) => Some(part),
+            Loaded::Undrawable | Loaded::Unread => None,
+        }
+    }
+
+    fn unread(&self) -> bool {
+        matches!(*self.loaded, Loaded::Unread)
+    }
+}
+
+/// A theme file as the theme finds it, its bytes not yet read.
+pub struct Found {
+    digest: [u8; 32],
+    read: Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>,
+}
+
+impl Found {
+    /// `note` is said when a card needs the file and it will not load.
+    fn part<T>(self, load: impl FnOnce(Vec<u8>) -> Option<T> + Send + 'static, note: String) -> Part<T> {
+        let Self { digest, read } = self;
+        Part {
+            digest,
+            loaded: LazyLock::new(Box::new(move || match read().map(load) {
+                Ok(Some(part)) => Loaded::Drawable(part),
+                Ok(None) => {
+                    log_note!("{note}");
+                    Loaded::Undrawable
+                }
+                Err(why) => {
+                    log_note!("{note}: {why}");
+                    Loaded::Unread
+                }
+            })),
+        }
+    }
 }
 
 impl std::fmt::Debug for CardTheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CardTheme")
             .field("bg", &self.bg)
-            .field("heading", &self.heading.as_ref().map(|h| &h.family))
+            .field("heading", &self.heading.is_some())
             .field("picture", &self.picture.is_some())
             .field("logo", &self.logo.is_some())
             .finish_non_exhaustive()
@@ -49,35 +105,32 @@ impl std::fmt::Debug for CardTheme {
 /// the host's fonts so the card can name it.
 pub struct HeadingFace {
     pub family: String,
-    pub digest: [u8; 32],
     pub(super) db: Arc<usvg::fontdb::Database>,
 }
 
-/// The theme's picture, cropped to the shape of the strip it fills.
-pub struct CardPicture {
-    pub image: image::DynamicImage,
-    pub digest: [u8; 32],
-}
-
-impl CardPicture {
-    /// The strip's width: the picture's aspect at card height, capped.
-    pub fn width(&self) -> u32 {
-        let (w, h) = (f64::from(self.image.width()), f64::from(self.image.height().max(1)));
-        ((f64::from(CARD_HEIGHT) * w / h).round() as u32).clamp(1, MAX_PICTURE_WIDTH)
-    }
+/// The width of the strip `picture` fills: its aspect at card height, capped.
+pub(super) fn strip_width(picture: &image::DynamicImage) -> u32 {
+    let (w, h) = (f64::from(picture.width()), f64::from(picture.height().max(1)));
+    ((f64::from(CARD_HEIGHT) * w / h).round() as u32).clamp(1, MAX_PICTURE_WIDTH)
 }
 
 impl CardTheme {
     /// [`CardTheme::of_theme`] over the site's `.moss/theme/` folder.
-    pub fn of_site(css: Option<&str>, source_root: &Path, evidence: &crate::build::cloud_ledger::InputEvidence) -> Arc<Self> {
+    pub fn of_site(css: Option<&str>, source_root: &Path, evidence: &InputEvidence) -> Arc<Self> {
         let theme_dir = crate::moss_paths::MossPaths::new(source_root).theme_dir();
         let real_theme = theme_dir.canonicalize().ok();
-        Arc::new(Self::of_theme(css, &mut |rel| read_theme_source(&theme_dir, real_theme.as_deref(), rel, evidence)))
+        let theme = Self::of_theme(css, &mut |rel| {
+            let path = theme_dir.join(rel);
+            let digest = read_theme_source(&theme_dir, real_theme.as_deref(), rel, evidence, super::source_digest)?;
+            let evidence = evidence.clone();
+            Some(Found { digest, read: Box::new(move || super::source_digest::named_bytes(&path, &digest, &evidence, InputRole::Theme)) })
+        });
+        Arc::new(Self { evidence: evidence.clone(), ..theme })
     }
 
-    /// Reads the theme's card tokens from `css`, and the files they name
-    /// through `read`, which takes a path inside the theme folder.
-    pub fn of_theme(css: Option<&str>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Self {
+    /// Reads the theme's card tokens from `css`, and finds the files they name
+    /// through `find`, which takes a path inside the theme folder.
+    pub fn of_theme(css: Option<&str>, find: &mut dyn FnMut(&str) -> Option<Found>) -> Self {
         let Some(css) = css else { return Self::default() };
         let layered = Layered::new(Some(css));
         let colour = |token: &str| {
@@ -92,32 +145,37 @@ impl CardTheme {
             heading: layered
                 .values("--moss-font-heading")
                 .0
-                .and_then(|stack| heading_face(&stripped, &stack, read)),
-            picture: None,
-            logo: None,
-            unresolved: Vec::new(),
+                .and_then(|stack| heading_face(&stripped, &stack, find)),
+            picture: file_part("--moss-share-card-picture", &layered, find, |_, bytes| picture(&bytes)),
+            logo: file_part("--moss-share-card-logo", &layered, find, logo),
+            evidence: InputEvidence::default(),
         }
-        .with_file("--moss-share-card-picture", |t| &mut t.picture, &layered, read, picture)
-        .with_file("--moss-share-card-logo", |t| &mut t.logo, &layered, read, logo)
     }
 
-    /// Loads the file a token names into its slot, noting a `url()` the card cannot draw.
-    fn with_file(
-        mut self,
-        token: &'static str,
-        slot: fn(&mut Self) -> &mut Option<CardPicture>,
-        layered: &Layered,
-        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-        load: fn(&str, &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<CardPicture>,
-    ) -> Self {
-        let Some(url) = layered.values(token).0.and_then(|value| first_url(&value)) else { return self };
-        let found = load(&url, read);
-        if found.is_none() {
-            log_note!("Link previews leave out {token}: {url} is not a picture in .moss/theme/ that moss can read");
-            self.unresolved.push(token);
-        }
-        *slot(&mut self) = found;
-        self
+    /// The heading face, or none where the card sets its words in Inter.
+    pub(super) fn heading(&self) -> Option<&HeadingFace> {
+        self.heading.as_ref()?.get()
+    }
+
+    /// The picture, cropped to the shape of the strip it fills.
+    pub(super) fn picture(&self) -> Option<&image::DynamicImage> {
+        self.picture.as_ref()?.get()
+    }
+
+    /// The logo at its card size: [`LOGO_HEIGHT`] high, or shorter where the width cap binds.
+    pub(super) fn logo(&self) -> Option<&image::DynamicImage> {
+        self.logo.as_ref()?.get()
+    }
+
+    /// Whether every file the theme names was read as its digest names it.
+    pub(super) fn settled(&self) -> bool {
+        let unread = |part: &Option<Part<image::DynamicImage>>| part.as_ref().is_some_and(Part::unread);
+        !self.heading.as_ref().is_some_and(Part::unread) && !unread(&self.picture) && !unread(&self.logo)
+    }
+
+    /// Whether the theme names a picture, loading nothing.
+    pub(super) fn names_a_picture(&self) -> bool {
+        self.picture.is_some()
     }
 
     /// What the theme changes in the card's pixels beyond its colours, for the
@@ -135,7 +193,25 @@ impl CardTheme {
     }
 }
 
-fn heading_face(stripped: &str, stack: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<HeadingFace> {
+/// The file a token names, noting a `url()` that names none.
+fn file_part(
+    token: &'static str,
+    layered: &Layered,
+    find: &mut dyn FnMut(&str) -> Option<Found>,
+    load: fn(&str, Vec<u8>) -> Option<image::DynamicImage>,
+) -> Option<Part<image::DynamicImage>> {
+    let url = layered.values(token).0.and_then(|value| first_url(&value))?;
+    let note = format!("Link previews leave out {token}: {url} is not a picture in .moss/theme/ that moss can read");
+    match theme_rel(&url).and_then(|rel| Some((find(&rel)?, rel))) {
+        Some((found, rel)) => Some(found.part(move |bytes| load(&rel, bytes), note)),
+        None => {
+            log_note!("{note}");
+            None
+        }
+    }
+}
+
+fn heading_face(stripped: &str, stack: &str, find: &mut dyn FnMut(&str) -> Option<Found>) -> Option<Part<HeadingFace>> {
     let lead = unquoted(stack.split(',').next()?);
     let mut faces: Vec<_> = hosted_faces(stripped).into_iter().filter(|f| f.family.eq_ignore_ascii_case(&lead)).collect();
     // The title is set bold, so the face nearest 700 leads.
@@ -143,9 +219,8 @@ fn heading_face(stripped: &str, stack: &str, read: &mut dyn FnMut(&str) -> Optio
     let wanted = faces.first().and_then(|f| font_files(&f.src).into_iter().next());
     for face in faces {
         for rel in font_files(&face.src) {
-            let Some(bytes) = theme_rel(&rel).and_then(|rel| read(&rel)) else { continue };
-            if let Some(face) = load_face(bytes) {
-                return Some(face);
+            if let Some(found) = theme_rel(&rel).and_then(|rel| find(&rel)) {
+                return Some(found.part(load_face, format!("Link previews use Inter, not \"{lead}\": .moss/theme/{rel} is not a font moss can read")));
             }
         }
     }
@@ -174,7 +249,6 @@ fn font_files(src: &str) -> Vec<String> {
 }
 
 fn load_face(bytes: Vec<u8>) -> Option<HeadingFace> {
-    let digest: [u8; 32] = Sha256::digest(&bytes).into();
     let mut db = (**super::shared_fontdb()).clone();
     let loaded = db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(bytes)));
     let family = db.face(*loaded.first()?)?.families.first()?.0.clone();
@@ -188,29 +262,21 @@ fn load_face(bytes: Vec<u8>) -> Option<HeadingFace> {
     for id in others {
         db.remove_face(id);
     }
-    Some(HeadingFace { family, digest, db: Arc::new(db) })
+    Some(HeadingFace { family, db: Arc::new(db) })
 }
 
-fn picture(url: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<CardPicture> {
-    let bytes = read(&theme_rel(url)?)?;
-    let digest: [u8; 32] = Sha256::digest(&bytes).into();
-    let image = image::load_from_memory(&bytes).ok()?;
-    Some(CardPicture { image: strip(image), digest })
+fn picture(bytes: &[u8]) -> Option<image::DynamicImage> {
+    image::load_from_memory(bytes).ok().map(strip)
 }
 
 /// An SVG logo is drawn at its card size, so it stays sharp; a raster one is scaled to it.
-fn logo(url: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<CardPicture> {
-    let rel = theme_rel(url)?;
-    let bytes = read(&rel)?;
-    let digest: [u8; 32] = Sha256::digest(&bytes).into();
-    let image = if rel.to_ascii_lowercase().ends_with(".svg") {
-        svg_logo(&bytes)?
-    } else {
-        let image = image::load_from_memory(&bytes).ok()?;
-        let (w, h) = logo_size(image.width() as f32, image.height() as f32);
-        crate::build::media::scale::scale_exact(&image, w, h)
-    };
-    Some(CardPicture { image, digest })
+fn logo(rel: &str, bytes: Vec<u8>) -> Option<image::DynamicImage> {
+    if rel.to_ascii_lowercase().ends_with(".svg") {
+        return svg_logo(&bytes);
+    }
+    let image = image::load_from_memory(&bytes).ok()?;
+    let (w, h) = logo_size(image.width() as f32, image.height() as f32);
+    Some(crate::build::media::scale::scale_exact(&image, w, h))
 }
 
 fn logo_size(w: f32, h: f32) -> (u32, u32) {
@@ -238,7 +304,7 @@ fn svg_logo(bytes: &[u8]) -> Option<image::DynamicImage> {
 
 /// The picture as the strip shows it, at the strip's own pixel size: whole when
 /// its aspect at card height fits the cap, else its middle. Scaled once here,
-/// so the build holds a card-sized picture and each card copies it.
+/// so the theme holds a card-sized picture and each card copies it.
 fn strip(image: image::DynamicImage) -> image::DynamicImage {
     let (w, h) = (image.width().max(1), image.height().max(1));
     let kept = if CARD_HEIGHT * w <= MAX_PICTURE_WIDTH * h {
@@ -267,6 +333,7 @@ fn first_url(value: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::build::page::og_card::CardInputs;
+    use sha2::{Digest, Sha256};
     use super::super::layout::theme_strip;
 
     fn svg_of(inputs: &CardInputs) -> String {
@@ -300,7 +367,11 @@ mod tests {
         :root { --moss-font-heading: \"Intro\", serif; }";
 
     fn theme_with(css: &str, files: &[(&str, Vec<u8>)]) -> CardTheme {
-        CardTheme::of_theme(Some(css), &mut |p| files.iter().find(|(rel, _)| *rel == p).map(|(_, b)| b.clone()))
+        CardTheme::of_theme(Some(css), &mut |p| {
+            let (_, bytes) = files.iter().find(|(rel, _)| *rel == p)?;
+            let bytes = bytes.clone();
+            Some(Found { digest: Sha256::digest(&bytes).into(), read: Box::new(move || Ok(bytes)) })
+        })
     }
 
     fn inputs(theme: CardTheme) -> CardInputs<'static> {
@@ -314,7 +385,7 @@ mod tests {
     #[test]
     fn the_heading_face_comes_from_a_ttf_beside_the_woff2() {
         let theme = theme_with(FACE_CSS, &[("fonts/intro.ttf", renamed_inter())]);
-        let face = theme.heading.as_ref().expect("the ttf beside the woff2 is loaded");
+        let face = theme.heading().expect("the ttf beside the woff2 is loaded");
         assert_eq!(face.family, "Intro");
         assert!(face.db.query(&usvg::fontdb::Query {
             families: &[usvg::fontdb::Family::Name("Intro")],
@@ -334,19 +405,19 @@ mod tests {
         std::fs::write(fonts.join("intro.ttf"), font).unwrap();
         let evidence = crate::build::cloud_ledger::InputEvidence::new(dir.path());
         let theme = CardTheme::of_site(Some(FACE_CSS), dir.path(), &evidence);
-        assert_eq!(theme.heading.as_ref().map(|h| h.family.as_str()), Some("Intro"));
+        assert_eq!(theme.heading().map(|h| h.family.as_str()), Some("Intro"));
     }
 
     #[test]
     fn without_a_ttf_or_otf_the_card_keeps_inter() {
         crate::build::cli_output::take_cli_problems();
         let theme = theme_with(FACE_CSS, &[("fonts/intro.woff2", vec![0; 64])]);
-        assert!(theme.heading.is_none());
+        assert!(theme.heading().is_none());
         // The card still draws, in Inter: advice, not a problem `--strict` fails on.
         assert_eq!(crate::build::cli_output::take_cli_problems(), 0);
         assert!(svg_of(&inputs(theme)).contains(r#"font-family="Inter""#));
         let garbage = theme_with(FACE_CSS, &[("fonts/intro.ttf", vec![1; 64])]);
-        assert!(garbage.heading.is_none(), "bytes that are not a font are not a face");
+        assert!(garbage.heading().is_none(), "bytes that are not a font are not a face");
     }
 
     #[test]
@@ -374,21 +445,21 @@ mod tests {
         let theme = theme_with(PICTURE_CSS, &[("card-strip.jpg", jpeg(300, 630, 20))]);
         let i = inputs(theme);
         let (picture, rect) = theme_strip(&i).expect("a strip");
-        assert_eq!((picture.width(), rect.x, rect.w, rect.h), (300, 900.0, 300.0, 630.0));
+        assert_eq!((strip_width(picture), rect.x, rect.w, rect.h), (300, 900.0, 300.0, 630.0));
         let svg = svg_of(&i);
         assert!(!svg.contains(r##"fill="#8a7a6f""##), "no spine beside a picture: {svg}");
         assert!(svg.contains(r#"<text x="80" y="280" font-family"#), "words stay left of a picture: {svg}");
         // Wider than the cap: 45% of the card, cropped about its middle.
         let wide = inputs(theme_with(PICTURE_CSS, &[("card-strip.jpg", jpeg(2000, 630, 20))]));
         let (picture, rect) = theme_strip(&wide).unwrap();
-        assert_eq!((picture.width(), rect.x, picture.image.width()), (540, 660.0, 540));
+        assert_eq!((strip_width(picture), rect.x, picture.width()), (540, 660.0, 540));
     }
 
     #[test]
     fn a_large_picture_is_held_at_the_strips_size() {
         for ((w, h), held) in [((1000, 2100), (300, 630)), ((4000, 1260), (540, 630))] {
             let theme = theme_with(PICTURE_CSS, &[("card-strip.jpg", jpeg(w, h, 20))]);
-            let image = &theme.picture.as_ref().expect("a picture").image;
+            let image = theme.picture().expect("a picture");
             assert_eq!((image.width(), image.height()), held, "{w}x{h}");
         }
     }
@@ -408,11 +479,10 @@ mod tests {
     #[test]
     fn one_file_as_heading_face_or_as_picture_keys_two_cards() {
         let digest = [7; 32];
-        let face = HeadingFace { family: "Intro".into(), digest, db: Arc::clone(super::super::shared_fontdb()) };
-        let picture = CardPicture { image: image::DynamicImage::new_rgb8(1, 1), digest };
-        let heading_only = inputs(CardTheme { heading: Some(face), ..CardTheme::default() });
-        let picture_only = inputs(CardTheme { picture: Some(picture), ..CardTheme::default() });
-        assert_ne!(key_of(&heading_only), key_of(&picture_only));
+        let found = || Found { digest, read: Box::new(|| Err(String::new())) };
+        let heading_only = inputs(CardTheme { heading: Some(found().part(load_face, String::new())), ..CardTheme::default() });
+        let logo_only = inputs(CardTheme { logo: Some(found().part(|bytes| logo("mark.svg", bytes), String::new())), ..CardTheme::default() });
+        assert_ne!(key_of(&heading_only), key_of(&logo_only));
     }
 
     #[test]
@@ -431,7 +501,7 @@ mod tests {
     fn the_logo_signs_a_horizontal_card_in_the_site_names_place_centred() {
         let i = inputs(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]));
         let (logo, rect) = super::super::layout::theme_logo(&i).expect("a logo");
-        assert_eq!((logo.image.width(), logo.image.height()), (448, 112));
+        assert_eq!((logo.width(), logo.height()), (448, 112));
         assert_eq!((rect.x, rect.y, rect.w, rect.h), (376.0, 454.0, 448.0, 112.0), "centred on x=600");
         assert!(!svg_of(&i).contains(">Garden<"), "the logo replaces the name: {}", svg_of(&i));
         const WIDE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="100"><rect width="2400" height="100" fill="#ff0000"/></svg>"##;
@@ -439,15 +509,16 @@ mod tests {
         let (_, held) = super::super::layout::theme_logo(&wide).unwrap();
         assert_eq!((held.x, held.w), (360.0, 480.0), "a wide logo stays inside the square");
         let mut plated = inputs(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]));
-        plated.plate = Some(super::super::CardPlate {
-            source: std::path::Path::new("unused"), relative_path: "unused", width: 800, height: 600, digest: [0; 32],
-        });
+        let plate = super::super::CardPlate {
+            source: "unused".into(), relative_path: "unused".into(), width: 800, height: 600, digest: [0; 32],
+        };
+        plated.plate = Some(&plate);
         let (_, on_plate) = super::super::layout::theme_logo(&plated).unwrap();
         assert_eq!((on_plate.y, on_plate.w, on_plate.h), (556.0, 192.0, 48.0));
 
         let dir = tempfile::tempdir().expect("tempdir");
-        let out = super::super::render_card(&i, dir.path(), &std::collections::HashMap::new()).expect("render");
-        let super::super::CardOutput::Rendered { bytes, .. } = &out else { panic!("expected a render") };
+        let out = super::super::render_card(&i, dir.path()).expect("render");
+        let bytes = &out.bytes;
         let card = image::load_from_memory(bytes).unwrap().to_rgba8();
         assert_eq!(card.get_pixel(600, 530).0, [255, 0, 0, 255], "the mark is drawn at the foot, in the centre square");
         assert_ne!(card.get_pixel(600, 420).0, [255, 0, 0, 255], "and only there");
@@ -460,13 +531,39 @@ mod tests {
     }
 
     #[test]
-    fn a_file_token_that_names_nothing_drawable_is_reported() {
+    fn a_file_token_that_names_nothing_drawable_draws_nothing() {
         let css = ":root { --moss-share-card-logo: url(\"gone.svg\"); --moss-share-card-picture: url(\"../outside.jpg\"); }";
         let theme = theme_with(css, &[("outside.jpg", jpeg(300, 630, 20))]);
-        assert_eq!(theme.unresolved, ["--moss-share-card-picture", "--moss-share-card-logo"]);
+        assert!(theme.picture().is_none() && theme.logo().is_none());
         let broken = theme_with(LOGO_CSS, &[("mark.svg", b"not svg".to_vec())]);
-        assert_eq!(broken.unresolved, ["--moss-share-card-logo"]);
-        assert!(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]).unresolved.is_empty());
+        assert!(broken.logo().is_none());
+        assert!(theme_with(LOGO_CSS, &[("mark.svg", MARK.as_bytes().to_vec())]).logo().is_some());
+    }
+
+    /// The page is shown once its card has an address, so nothing on the way to one may load a file.
+    #[test]
+    fn a_cards_address_loads_none_of_the_themes_files() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let css = format!("{FACE_CSS}\n{PICTURE_CSS}\n{LOGO_CSS}");
+        let files = [("fonts/intro.ttf", renamed_inter()), ("card-strip.jpg", jpeg(300, 630, 20)), ("mark.svg", MARK.as_bytes().to_vec())];
+        let reads = Arc::new(AtomicUsize::new(0));
+        let theme = CardTheme::of_theme(Some(&css), &mut |p| {
+            let (_, bytes) = files.iter().find(|(rel, _)| *rel == p)?;
+            let (bytes, reads) = (bytes.clone(), Arc::clone(&reads));
+            Some(Found {
+                digest: Sha256::digest(&bytes).into(),
+                read: Box::new(move || {
+                    reads.fetch_add(1, Ordering::Relaxed);
+                    Ok(bytes)
+                }),
+            })
+        });
+        let i = inputs(theme);
+        let key = key_of(&i);
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        assert_eq!(key, key_of(&i));
+        svg_of(&i);
+        assert!(reads.load(Ordering::Relaxed) > 0, "a drawn card loads what it needs");
     }
 
     #[test]
@@ -474,7 +571,7 @@ mod tests {
         let css = ":root { --moss-share-card-logo: url(\"mark.jpg\"); }";
         let held = |w, h| {
             let theme = theme_with(css, &[("mark.jpg", jpeg(w, h, 20))]);
-            let image = &theme.logo.as_ref().expect("a logo").image;
+            let image = theme.logo().expect("a logo");
             (image.width(), image.height())
         };
         assert_eq!(held(300, 300), (112, 112));

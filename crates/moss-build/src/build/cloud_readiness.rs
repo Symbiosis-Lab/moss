@@ -573,15 +573,20 @@ pub enum Found {
 /// [`retry_after_materialize`]; every other read helper here is one of those
 /// two plus a named policy.
 pub fn probe_input(path: &Path) -> std::io::Result<Found> {
+    Ok(probe_input_with(path, |path| std::fs::read(path))?.map_or(Found::InCloud, Found::Bytes))
+}
+
+/// [`probe_input`] for a caller with its own way of reading. `Ok(None)` is `InCloud`.
+pub(crate) fn probe_input_with<T>(path: &Path, read: impl FnOnce(&Path) -> std::io::Result<T>) -> std::io::Result<Option<T>> {
     if icloud::is_evicted(path) {
         request_download(path);
-        return Ok(Found::InCloud);
+        return Ok(None);
     }
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Found::Bytes(bytes)),
+    match read(path) {
+        Ok(found) => Ok(Some(found)),
         Err(e) if icloud::is_offline_not_absent(path, &e) => {
             request_download(path);
-            Ok(Found::InCloud)
+            Ok(None)
         }
         Err(e) => Err(e),
     }

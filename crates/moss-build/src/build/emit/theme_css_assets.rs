@@ -71,7 +71,7 @@ pub fn for_site(css: &str, source_root: &Path, site_lang: &str, evidence: &crate
     let theme_dir = crate::moss_paths::MossPaths::new(source_root).theme_dir();
     let real_theme = theme_dir.canonicalize().ok();
     let strategy = super::font_slices::strategy_for_language(site_lang);
-    let sliced = super::font_slices::slice_faces(css, strategy, |rel| read_theme_source(&theme_dir, real_theme.as_deref(), rel, evidence));
+    let sliced = super::font_slices::slice_faces(css, strategy, |rel| read_theme_source(&theme_dir, real_theme.as_deref(), rel, evidence, |path| std::fs::read(path)));
     let mut themed = rewrite(&sliced.css, |rel| read_theme_file(&theme_dir, real_theme.as_deref(), rel, evidence));
     themed.slices = sliced.jobs;
     themed.notes = sliced.notes;
@@ -97,29 +97,30 @@ pub(crate) fn read_theme_file(
     rel: &str,
     evidence: &crate::build::cloud_ledger::InputEvidence,
 ) -> Option<Vec<u8>> {
-    read_within(theme_dir, real_theme, rel, evidence, MAX_HASHED_FILE_BYTES)
+    read_within(theme_dir, real_theme, rel, evidence, MAX_HASHED_FILE_BYTES, |path| std::fs::read(path))
 }
 
 /// [`read_theme_file`] without the size cap, for a reader that publishes none
 /// of the bytes as they are (the font slicer, the link-preview card): a whole
-/// Han font is 8 to 17 MB.
-pub(crate) fn read_theme_source(
+/// Han font is 8 to 17 MB. `read` is how the file is read once it is in scope.
+pub(crate) fn read_theme_source<T>(
     theme_dir: &Path,
     real_theme: Option<&Path>,
     rel: &str,
     evidence: &crate::build::cloud_ledger::InputEvidence,
-) -> Option<Vec<u8>> {
-    read_within(theme_dir, real_theme, rel, evidence, u64::MAX)
+    read: impl FnOnce(&Path) -> std::io::Result<T>,
+) -> Option<T> {
+    read_within(theme_dir, real_theme, rel, evidence, u64::MAX, read)
 }
 
-fn read_within(
+fn read_within<T>(
     theme_dir: &Path,
     real_theme: Option<&Path>,
     rel: &str,
     evidence: &crate::build::cloud_ledger::InputEvidence,
     max_bytes: u64,
-) -> Option<Vec<u8>> {
-    use crate::build::cloud_readiness::{probe_input, Found};
+    read: impl FnOnce(&Path) -> std::io::Result<T>,
+) -> Option<T> {
     let path = theme_dir.join(rel);
     let meta = std::fs::symlink_metadata(&path).ok()?;
     if !meta.is_file() || meta.len() > max_bytes {
@@ -128,9 +129,9 @@ fn read_within(
     if path.canonicalize().ok()? != real_theme?.join(rel) {
         return None;
     }
-    match probe_input(&path) {
-        Ok(Found::Bytes(bytes)) => Some(bytes),
-        Ok(Found::InCloud) => {
+    match crate::build::cloud_readiness::probe_input_with(&path, read) {
+        Ok(Some(found)) => Some(found),
+        Ok(None) => {
             evidence.require(&path, crate::build::cloud_ledger::InputRole::Theme);
             evidence.pending(&path);
             None

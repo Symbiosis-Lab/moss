@@ -375,8 +375,9 @@ pub fn generate_blocking_content_for_build(
     // 1. Video conversion caching (sources) — needed by BackgroundContext
     // 2. Carry-forward is already in `pending.inner` (seeded by caller via PendingManifest::new)
     let hashes_path = paths.hashes();
-    let previous_hashes: SiteHashes =
+    let mut previous_hashes: SiteHashes =
         fs::read_to_string(&hashes_path).ok().and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
+    let unsettled_cards = previous_hashes.take_unsettled_cards();
     // Note: the carry-forward of files/video_outputs/image_outputs/notebook_outputs is now
     // implicit in `pending` (caller seeded it with PendingManifest::new(previous_hashes)).
     // We still need `previous_hashes` for BackgroundContext.previous_hashes.
@@ -1772,6 +1773,7 @@ pub fn generate_blocking_content_for_build(
             staged_render_id: staged_render.as_deref(),
             graph: Some(&content_graph),
             site_assets: &site_assets,
+            unsettled_cards: &unsettled_cards,
         },
     );
     // The carry machinery's own price, and on a real vault the largest single

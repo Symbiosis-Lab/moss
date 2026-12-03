@@ -31,6 +31,7 @@ All notable changes to moss will be documented here.
 - A site with a moss site id keeps its subscribe form, its visit counter and its request forms when it publishes to another host, such as through a deploy plugin. They used to be left off its pages.
 - Opening a folder that holds exactly one site opens that site, and a note in its window says which folder it is inside. A drive, the home folder, Desktop, Documents, Downloads, a whole disk, a folder with several sites, or one moss could not read to the end still asks, on one screen that lists the sites. A folder with a site inside it is no longer offered as a site of its own.
 - English dates abbreviate the month: an article's date, its cards and listings, event times and a map's "As of" stamp read "Nov 13, 2026" instead of "November 13, 2026". German and Chinese dates are unchanged.
+- A page whose tall or square cover cannot be decoded shares a sharing card with the page's title alone. It used to share the broken picture file.
 
 ### Fixed
 

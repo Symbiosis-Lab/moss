@@ -1017,6 +1017,10 @@ impl PendingManifest {
         // Bucket-specific tracking: stale-cleanup sets and blocking_keys only.
         match bucket {
             HashBucket::Files => {
+                // A card drawn again may have been an image output before.
+                if rel_path.starts_with(crate::build::served_path::OG_CARD_PREFIX) {
+                    self.inner.image_outputs.remove(&rel_path);
+                }
                 self.blocking_keys.insert(rel_path);
             }
             HashBucket::ImageOutputs => {

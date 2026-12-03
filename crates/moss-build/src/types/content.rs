@@ -625,6 +625,20 @@ impl PageMeta {
 }
 
 impl SiteHashes {
+    pub(crate) fn unsettled_cards(&self) -> impl Iterator<Item = &String> {
+        self.files.keys().filter(|path| crate::build::served_path::is_sharing_card(path) && !self.image_outputs.contains(*path))
+    }
+
+    /// Forget the sharing cards drawn without a file their address names, so each is drawn
+    /// again, and answer their addresses: they ship as plain files and are no image outputs.
+    pub(crate) fn take_unsettled_cards(&mut self) -> Vec<String> {
+        let unsettled: Vec<String> = self.unsettled_cards().cloned().collect();
+        for card in &unsettled {
+            self.files.remove(card);
+        }
+        unsettled
+    }
+
     /// Create a new empty hash map
     pub fn new() -> Self {
         Self::default()

@@ -4,13 +4,17 @@
 //! rasterizes to PNG via resvg, caches by content hash. Output is written
 //! to `<output>/_moss/og/<hash>.png` and served at `/_moss/og/<hash>.png`.
 
+use crate::build::cli_output::log_note;
+use crate::build::cloud_ledger::InputRole;
 use crate::build::io_utils::output_present;
+use crate::build::manifest::HashBucket;
 use crate::build::served_path::ServedPath;
 use crate::build::svg_util::is_valid_hex_color;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// Inputs that affect the rendered card. Any change here invalidates the cache.
+#[derive(Clone)]
 pub struct CardInputs<'a> {
     pub title: &'a str,
     pub site_name: &'a str,
@@ -35,7 +39,7 @@ pub struct CardInputs<'a> {
     /// The page's own picture, when moss has decided to compose the card
     /// around it rather than hand the platform the file itself. See
     /// [`CardPlate`] and `build::page::cover::plate_decision`.
-    pub plate: Option<CardPlate<'a>>,
+    pub plate: Option<&'a CardPlate>,
     /// The site theme's say over the card; `None` is moss's own look.
     pub theme: Option<std::sync::Arc<theme::CardTheme>>,
 }
@@ -52,9 +56,9 @@ pub struct CardInputs<'a> {
 /// not a probe: they size the layout. `digest` is the SHA-256 of the picture's
 /// bytes, so a moved or re-copied folder keeps its card, and an edited picture
 /// re-renders even when its dimensions do not change.
-#[derive(Debug, Clone, Copy)]
-pub struct CardPlate<'a> {
-    pub source: &'a Path,
+#[derive(Debug, Clone)]
+pub struct CardPlate {
+    pub source: std::path::PathBuf,
     /// `source`'s path relative to the vault root — what `content_hash`
     /// keys on. `source` itself stays absolute (it's what gets opened to
     /// decode the image); hashing it directly baked the absolute path into
@@ -62,7 +66,7 @@ pub struct CardPlate<'a> {
     /// checkouts, or build_parity_test's two temp-dir copies of one
     /// fixture, got two different hashes for byte-identical output
     /// (found 2026-09-13 chasing a parity-test flake).
-    pub relative_path: &'a str,
+    pub relative_path: String,
     pub width: u32,
     pub height: u32,
     pub digest: [u8; 32],
@@ -167,7 +171,7 @@ impl<'a> OgSink<'a> {
         Self { previous_files, filename_covers, cards: Vec::new(), requests: None, theme: None }
     }
 
-    /// The build's sink: cards follow `theme` (`None` where the site draws none), and with `defer` title cards
+    /// The build's sink: cards follow `theme` (`None` where the site draws none), and with `defer` cards
     /// are planned for the build to settle rather than drawn here.
     pub fn for_build(
         defer: bool,
@@ -188,27 +192,24 @@ impl<'a> OgSink<'a> {
     }
 
     /// Render, carry, or plan a card, returning its `og:image` path.
-    /// Build callers settle planned title cards before the manifest seals.
+    /// Build callers settle planned cards before the manifest seals.
     pub fn render(
         &mut self,
         inputs: &CardInputs,
         output_root: &Path,
     ) -> Result<&ServedPath, CardError> {
-        // Plates retain the synchronous decode/fallback contract in og_choice.
-        if inputs.plate.is_none() {
-            if let Some(requests) = self.requests.as_mut() {
-                let (served_path, _) = card_identity(inputs)?;
-                if let Some(entry) = self.previous_files.get(served_path.as_str())
-                    .filter(|_| output_present(&served_path.to_disk(output_root))) {
-                    self.cards.push(CardOutput::Carried { served_path, entry: entry.clone() });
-                    return Ok(self.cards.last().expect("just pushed").served_path());
-                }
+        let (served_path, _) = card_identity(inputs)?;
+        // Reused only when the previous manifest can still name the card's hash: without an entry
+        // there would be nothing to register but the bytes, and those are not read back.
+        let previous = self.previous_files.get(served_path.as_str()).filter(|_| output_present(&served_path.to_disk(output_root)));
+        match (previous, self.requests.as_mut()) {
+            (Some(entry), _) => self.cards.push(CardOutput::Carried { served_path, entry: entry.clone() }),
+            (None, Some(requests)) => {
                 requests.push(deferred::CardRequest::new(inputs, served_path));
                 return Ok(&requests.last().expect("just pushed").served_path);
             }
+            (None, None) => self.cards.push(CardOutput::Rendered(render_card(inputs, output_root)?)),
         }
-        let out = render_card(inputs, output_root, self.previous_files)?;
-        self.cards.push(out);
         Ok(self.cards.last().expect("just pushed").served_path())
     }
 
@@ -216,6 +217,22 @@ impl<'a> OgSink<'a> {
         (self.cards, self.requests.unwrap_or_default())
     }
 
+}
+
+/// A card just drawn and written, with the bytes to hash.
+pub struct DrawnCard {
+    pub served_path: ServedPath,
+    pub bytes: Vec<u8>,
+    /// False when a file the address names could not be read, or was another by then.
+    settled: bool,
+}
+
+impl DrawnCard {
+    /// Only a settled card is an image output: the next build draws any other again
+    /// ([`SiteHashes::take_unsettled_cards`](crate::types::content::SiteHashes::take_unsettled_cards)).
+    pub(crate) fn bucket(&self) -> HashBucket {
+        if self.settled { HashBucket::ImageOutputs } else { HashBucket::Files }
+    }
 }
 
 /// What a card call produced — a manifest receipt, never a promise the caller
@@ -227,9 +244,7 @@ impl<'a> OgSink<'a> {
 /// reuse test ANDs the disk and the manifest (see [`render_card`]) and that
 /// state is never constructed.
 pub enum CardOutput {
-    /// This call rasterized the card and wrote it. `bytes` are the PNG as
-    /// written, held in memory so the caller can hash them.
-    Rendered { served_path: ServedPath, bytes: Vec<u8> },
+    Rendered(DrawnCard),
     /// The content-addressed card was already on disk with bytes AND the
     /// previous build has a manifest entry for it. Nothing was read; `entry` is
     /// that previous entry, to be carried forward verbatim.
@@ -242,12 +257,8 @@ impl CardOutput {
     /// touches the disk.
     pub fn register(&self, pending: &mut crate::build::manifest::PendingManifest) {
         match self {
-            CardOutput::Rendered { served_path, bytes } => {
-                pending.register(served_path, bytes, crate::build::manifest::HashBucket::ImageOutputs)
-            }
-            CardOutput::Carried { served_path, entry } => {
-                pending.register_hashed(served_path, entry, crate::build::manifest::HashBucket::ImageOutputs)
-            }
+            CardOutput::Rendered(card) => pending.register(&card.served_path, &card.bytes, card.bucket()),
+            CardOutput::Carried { served_path, entry } => pending.register_hashed(served_path, entry, HashBucket::ImageOutputs),
         }
     }
 
@@ -256,43 +267,43 @@ impl CardOutput {
     /// `served_path().to_absolute_url(&site_url)` or `to_relative_url()`.
     pub fn served_path(&self) -> &ServedPath {
         match self {
-            CardOutput::Rendered { served_path, .. }
-            | CardOutput::Carried { served_path, .. } => served_path,
+            CardOutput::Rendered(DrawnCard { served_path, .. }) | CardOutput::Carried { served_path, .. } => served_path,
         }
     }
 }
 
-/// Render the OG card to PNG and return its manifest receipt.
-///
-/// `previous_files` is the previous build's `files` map. A card already on disk
-/// is reused only if that map has an entry for it: the on-disk copy carries no
-/// hash anyone still holds, so without an entry to carry there would be nothing
-/// to register but the bytes — and fetching those means reading `.moss/build.nosync/`,
-/// which is the read this change exists to delete. Rasterizing instead is
-/// deterministic and costs one render.
+/// Draw the OG card and write it.
 pub fn render_card(
     inputs: &CardInputs,
     output_root: &Path,
-    previous_files: &std::collections::HashMap<String, String>,
-) -> Result<CardOutput, CardError> {
+) -> Result<DrawnCard, CardError> {
     let (served_path, script) = card_identity(inputs)?;
     let disk_path = served_path.to_disk(output_root);
-
-    // Idempotency: reuse the on-disk card only when the previous manifest can
-    // still name its hash.
-    if output_present(&disk_path) {
-        if let Some(entry) = previous_files.get(served_path.as_str()) {
-            return Ok(CardOutput::Carried { served_path, entry: entry.clone() });
-        }
-    }
 
     // Decoded before the SVG is written, because the layout is computed from
     // the DECODED dimensions: scan's `(w, h)` keys the cache, but EXIF
     // orientation means the pixels can be the other way round, and the frame
-    // the SVG strokes has to be the frame the picture lands in. A decode
-    // failure is an error, not an empty frame — the caller falls back to
-    // handing the platform the file itself, which is what it did before.
-    let plate_img = inputs.plate.map(|p| decode_plate(p.source)).transpose()?;
+    // the SVG strokes has to be the frame the picture lands in. The page
+    // already names this address, so a picture that will not decode, or is
+    // not there to read, leaves the title-only card, never an empty frame.
+    let mut settled = true;
+    let no_evidence = Default::default();
+    let evidence = inputs.theme.as_ref().map_or(&no_evidence, |theme| &theme.evidence);
+    let decoded = inputs.plate.map(|plate| {
+        let bytes = source_digest::named_bytes(&plate.source, &plate.digest, evidence, InputRole::Media);
+        settled = bytes.is_ok();
+        (plate, bytes.and_then(|bytes| decode_plate(&bytes)))
+    });
+    let words_only;
+    let (inputs, plate_img) = match decoded {
+        None => (inputs, None),
+        Some((_, Ok(img))) => (inputs, Some(img)),
+        Some((plate, Err(error))) => {
+            log_note!("The sharing card for \"{}\" leaves out {}: {error}", inputs.title, plate.relative_path);
+            words_only = CardInputs { plate: None, ..inputs.clone() };
+            (&words_only, None)
+        }
+    };
     let rect = plate_img
         .as_ref()
         .map(|img| layout_plate(inputs, img.width(), img.height()));
@@ -302,12 +313,13 @@ pub fn render_card(
         draw_plate(&mut pixmap, img, rect)?;
     }
     if let Some((picture, rect)) = layout::theme_strip(inputs) {
-        draw_plate(&mut pixmap, &picture.image, rect)?;
+        draw_plate(&mut pixmap, picture, rect)?;
     }
     if let Some((logo, rect)) = layout::theme_logo(inputs) {
-        draw_plate(&mut pixmap, &logo.image, rect)?;
+        draw_plate(&mut pixmap, logo, rect)?;
     }
     let bytes = pixmap.encode_png().map_err(|e| CardError::Encode(e.to_string()))?;
+    settled &= inputs.theme.as_ref().is_none_or(|theme| theme.settled());
 
     // `write_output`, not a bare write: `output_root` is under `.moss/build.nosync/`,
     // and it lands the bytes in a uniquely-named temp sibling before renaming
@@ -328,7 +340,7 @@ pub fn render_card(
         }
     }
 
-    Ok(CardOutput::Rendered { served_path, bytes })
+    Ok(DrawnCard { served_path, bytes, settled })
 }
 
 fn card_identity(inputs: &CardInputs) -> Result<(ServedPath, Option<CardScript>), CardError> {
@@ -353,7 +365,9 @@ fn card_identity(inputs: &CardInputs) -> Result<(ServedPath, Option<CardScript>)
 }
 
 pub mod deferred;
+mod source_digest;
 pub mod theme;
+pub(crate) use source_digest::source_digest;
 
 fn content_hash(inputs: &CardInputs, script: Option<CardScript>) -> String {
     let mut h = Sha256::new();
@@ -593,8 +607,8 @@ fn rasterize(
     let mut opt = usvg::Options::default();
     // Arc-share, don't deep-clone: fontdb_mut() is Arc::make_mut and would
     // copy every FaceInfo (hundreds of system faces) per card. A theme that
-    // hosts a heading face brings its own database, built once per build.
-    opt.fontdb = match theme.and_then(|t| t.heading.as_ref()) {
+    // hosts a heading face brings its own database, built once per build by its first card.
+    opt.fontdb = match theme.and_then(|t| t.heading()) {
         Some(face) => std::sync::Arc::clone(&face.db),
         None => std::sync::Arc::clone(shared_fontdb()),
     };
@@ -620,10 +634,6 @@ fn rasterize(
 pub enum CardError {
     Io(std::io::Error),
     Svg(String),
-    /// The page's own picture would not decode. Its own arm because the caller
-    /// acts on it: it hands the platform the file instead of a card, which is
-    /// not what it does for a broken SVG.
-    Plate(String),
     Encode(String),
 }
 
@@ -632,7 +642,6 @@ impl std::fmt::Display for CardError {
         match self {
             CardError::Io(e) => write!(f, "io: {}", e),
             CardError::Svg(e) => write!(f, "svg: {}", e),
-            CardError::Plate(e) => write!(f, "plate: {}", e),
             CardError::Encode(e) => write!(f, "encode: {}", e),
         }
     }
@@ -685,7 +694,7 @@ pub(crate) fn carry_previous_cards(
         if !output_present(&sp.to_disk(output_dir)) {
             continue;
         }
-        pending.register_hashed(&sp, entry, crate::build::manifest::HashBucket::ImageOutputs);
+        pending.register_hashed(&sp, entry, HashBucket::ImageOutputs);
     }
 }
 
@@ -739,7 +748,8 @@ mod tests {
         assert!(!svg.contains("writing-mode"), "{svg}");
         assert!(svg.contains(r#"<text x="600" y="280" text-anchor="middle""#), "{svg}");
         assert_eq!(hash_of(&sample_inputs()), "50ca2822bd430a3e");
-        let plate = plate_inputs(std::path::Path::new("unused"), 800, 600, false);
+        let plate_plate = plate_of(std::path::Path::new("unused"), 800, 600);
+        let plate = plate_inputs(&plate_plate, false);
         assert_eq!(hash_of(&plate), "5a1ae909d84d4a79", "a plate card keeps the key it had");
         let mut v = sample_inputs();
         v.vertical = true;
@@ -806,18 +816,17 @@ mod tests {
         path
     }
 
-    fn plate_inputs<'a>(source: &'a std::path::Path, w: u32, h: u32, vertical: bool) -> CardInputs<'a> {
+    fn plate_of(source: &std::path::Path, width: u32, height: u32) -> CardPlate {
+        let digest = source_digest(source).unwrap_or_default();
+        CardPlate { source: source.into(), relative_path: "unused".into(), width, height, digest }
+    }
+
+    fn plate_inputs(plate: &CardPlate, vertical: bool) -> CardInputs<'_> {
         CardInputs {
             title: "\u{96d9}\u{9df9}\u{5716}",
             lang: crate::i18n::Language::ZhHant,
             vertical,
-            plate: Some(CardPlate {
-                source,
-                relative_path: source.to_str().unwrap_or("unused"),
-                width: w,
-                height: h,
-                digest: [0; 32],
-            }),
+            plate: Some(plate),
             ..sample_inputs()
         }
     }
@@ -830,7 +839,8 @@ mod tests {
     /// equals the picture's, and the rect is inside the card.
     #[test]
     fn a_plate_is_fitted_whole_never_cropped() {
-        let tall = plate_inputs(std::path::Path::new("unused"), 2290, 4000, true);
+        let tall_plate = plate_of(std::path::Path::new("unused"), 2290, 4000);
+        let tall = plate_inputs(&tall_plate, true);
         let r = layout_plate(&tall, 2290, 4000);
         assert!((r.w / r.h - 2290.0 / 4000.0).abs() < 0.01, "{r:?} is not the scroll's shape");
         assert!(r.x >= 80.0 && r.x + r.w <= 900.0 && r.y >= 50.0 && r.y + r.h <= 580.0, "{r:?}");
@@ -838,14 +848,16 @@ mod tests {
         let cx = r.x + r.w / 2.0;
         assert!((285.0..=915.0).contains(&cx), "plate centre {cx} outside the WeChat square");
 
-        let wide = plate_inputs(std::path::Path::new("unused"), 3400, 447, false);
+        let wide_plate = plate_of(std::path::Path::new("unused"), 3400, 447);
+        let wide = plate_inputs(&wide_plate, false);
         let r = layout_plate(&wide, 3400, 447);
         assert!((r.w / r.h - 3400.0 / 447.0).abs() < 0.05, "{r:?} is not the handscroll's shape");
         assert!(r.x >= 80.0 && r.x + r.w <= 1120.0, "{r:?}");
 
         // A picture smaller than its box is left small rather than blown up
         // past the point where it stops being the work.
-        let small = plate_inputs(std::path::Path::new("unused"), 120, 120, false);
+        let small_plate = plate_of(std::path::Path::new("unused"), 120, 120);
+        let small = plate_inputs(&small_plate, false);
         let r = layout_plate(&small, 120, 120);
         assert_eq!((r.w, r.h), (240.0, 240.0), "a small square was upscaled past 2x");
     }
@@ -871,9 +883,10 @@ mod tests {
     fn a_plate_card_draws_the_picture_beside_the_title() {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = plate_file(dir.path(), "scroll.jpg", 229, 400);
-        let inputs = plate_inputs(&file, 229, 400, true);
-        let out = render_card(&inputs, dir.path(), &no_previous()).expect("render");
-        let CardOutput::Rendered { bytes, .. } = &out else { panic!("expected a render") };
+        let plate = plate_of(&file, 229, 400);
+        let inputs = plate_inputs(&plate, true);
+        let out = render_card(&inputs, dir.path()).expect("render");
+        let bytes = &out.bytes;
         let card = image::load_from_memory(bytes).expect("decode card").to_rgb8();
 
         let rect = layout_plate(&inputs, 229, 400);
@@ -894,8 +907,8 @@ mod tests {
         // Same picture, no plate: a different card. Without this the whole
         // feature could be a no-op and every other assertion here would hold.
         let title_only = CardInputs { plate: None, ..inputs };
-        let plain = render_card(&title_only, dir.path(), &no_previous()).expect("render");
-        assert_ne!(plain.served_path().as_str(), out.served_path().as_str());
+        let plain = render_card(&title_only, dir.path()).expect("render");
+        assert_ne!(plain.served_path.as_str(), out.served_path.as_str());
     }
 
     /// The card sets a title, and the page sets its titles in a serif. The
@@ -959,21 +972,21 @@ mod tests {
     #[test]
     fn content_hash_ignores_the_plates_absolute_prefix() {
         let plate_a = CardPlate {
-            source: std::path::Path::new("/tmp/checkout-a/images/cover.jpg"),
-            relative_path: "images/cover.jpg",
+            source: "/tmp/checkout-a/images/cover.jpg".into(),
+            relative_path: "images/cover.jpg".into(),
             width: 2000,
             height: 800,
             digest: [7; 32],
         };
         let plate_b = CardPlate {
-            source: std::path::Path::new("/var/other/checkout-b/images/cover.jpg"),
-            relative_path: "images/cover.jpg",
-            ..plate_a
+            source: "/var/other/checkout-b/images/cover.jpg".into(),
+            ..plate_a.clone()
         };
+        let plate_other = CardPlate { relative_path: "images/other.jpg".into(), ..plate_a.clone() };
         let mut same_relative = sample_inputs();
-        same_relative.plate = Some(plate_a);
+        same_relative.plate = Some(&plate_a);
         let mut also_same_relative = sample_inputs();
-        also_same_relative.plate = Some(plate_b);
+        also_same_relative.plate = Some(&plate_b);
         assert_eq!(
             hash_of(&same_relative),
             hash_of(&also_same_relative),
@@ -981,8 +994,7 @@ mod tests {
         );
 
         let mut different_relative = sample_inputs();
-        different_relative.plate =
-            Some(CardPlate { relative_path: "images/other.jpg", ..plate_a });
+        different_relative.plate = Some(&plate_other);
         assert_ne!(
             hash_of(&same_relative),
             hash_of(&different_relative),
@@ -1025,7 +1037,7 @@ mod tests {
                     .expect("set mtime");
             }
             let source = plate_source(&scanned, &cover, &no_previous(), dir.path(), crate::build::page::cover::ShareCover::Auto).expect("plate");
-            let inputs = CardInputs { plate: Some(source.as_plate()), ..sample_inputs() };
+            let inputs = CardInputs { plate: Some(&source), ..sample_inputs() };
             card_identity(&inputs).expect("identity").0.as_str().to_string()
         };
 
@@ -1048,8 +1060,8 @@ mod tests {
     #[test]
     fn renders_png_with_correct_dimensions() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let out = render_card(&sample_inputs(), dir.path(), &no_previous()).expect("render");
-        let disk = out.served_path().to_disk(dir.path());
+        let out = render_card(&sample_inputs(), dir.path()).expect("render");
+        let disk = out.served_path.to_disk(dir.path());
         let bytes = std::fs::read(&disk).expect("read png");
         // PNG signature
         assert_eq!(&bytes[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
@@ -1063,8 +1075,8 @@ mod tests {
     #[test]
     fn url_path_uses_moss_framework_namespace() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let out = render_card(&sample_inputs(), dir.path(), &no_previous()).expect("render");
-        let url = out.served_path().to_relative_url();
+        let out = render_card(&sample_inputs(), dir.path()).expect("render");
+        let url = out.served_path.to_relative_url();
         assert!(
             url.starts_with("/_moss/og/"),
             "OG cards must live under /_moss/og/; got {}",
@@ -1080,37 +1092,27 @@ mod tests {
     #[test]
     fn reuse_needs_both_the_file_and_a_previous_entry() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let first = render_card(&sample_inputs(), dir.path(), &no_previous()).expect("first");
-        let CardOutput::Rendered { served_path, .. } = &first else {
-            panic!("first render into an empty dir must rasterize");
+        let covers = crate::build::page::cover::FilenameCovers::default();
+        let asked = |previous: &std::collections::HashMap<String, String>| {
+            let mut sink = OgSink::new(previous, &covers);
+            sink.render(&sample_inputs(), dir.path()).expect("render");
+            sink.into_parts().0.remove(0)
         };
-        let disk = served_path.to_disk(dir.path());
-        let mtime1 = std::fs::metadata(&disk).unwrap().modified().unwrap();
+        let first = asked(&no_previous());
+        assert!(matches!(first, CardOutput::Rendered(_)), "first render into an empty dir must rasterize");
+        let disk = first.served_path().to_disk(dir.path());
 
-        // Entry present: carried verbatim, nothing rewritten.
-        let previous = std::collections::HashMap::from([(
-            served_path.as_str().to_string(),
-            "100644:deadbeef".to_string(),
-        )]);
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        match render_card(&sample_inputs(), dir.path(), &previous).expect("second") {
-            CardOutput::Carried { served_path: sp, entry } => {
-                assert_eq!(sp.as_str(), served_path.as_str());
-                assert_eq!(entry, "100644:deadbeef");
-            }
-            CardOutput::Rendered { .. } => panic!("expected the card to be carried"),
-        }
-        assert_eq!(mtime1, std::fs::metadata(&disk).unwrap().modified().unwrap());
+        let entry = "100644:deadbeef".to_string();
+        let previous = std::collections::HashMap::from([(first.served_path().as_str().to_string(), entry.clone())]);
+        std::fs::write(&disk, b"as it was").unwrap();
+        let second = asked(&previous);
+        assert!(matches!(&second, CardOutput::Carried { entry: carried, .. } if *carried == entry));
+        assert_eq!(std::fs::read(&disk).unwrap(), b"as it was", "a carried card is not written");
 
         // Same file on disk, no entry: rasterized again, and the receipt
         // carries the bytes so the caller never has to read them back.
-        match render_card(&sample_inputs(), dir.path(), &no_previous()).expect("third") {
-            CardOutput::Rendered { bytes, .. } => {
-                assert_eq!(&bytes[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
-                assert_eq!(bytes, std::fs::read(&disk).expect("read png"));
-            }
-            CardOutput::Carried { .. } => panic!("no previous entry: must rasterize"),
-        }
+        let CardOutput::Rendered(third) = asked(&no_previous()) else { panic!("no previous entry: must rasterize") };
+        assert_eq!(third.bytes, std::fs::read(&disk).expect("read png"));
     }
 
     #[test]
@@ -1133,8 +1135,8 @@ mod tests {
 
         // End-to-end render must still produce a valid PNG without panicking.
         let dir = tempfile::tempdir().expect("tempdir");
-        let out = render_card(&inputs, dir.path(), &no_previous()).expect("render");
-        let bytes = std::fs::read(&out.served_path().to_disk(dir.path())).expect("read png");
+        let out = render_card(&inputs, dir.path()).expect("render");
+        let bytes = std::fs::read(&out.served_path.to_disk(dir.path())).expect("read png");
         assert_eq!(&bytes[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
     }
 
@@ -1473,7 +1475,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut inputs = sample_inputs();
         inputs.bg_color = "red";
-        let result = render_card(&inputs, dir.path(), &no_previous());
+        let result = render_card(&inputs, dir.path());
         match result {
             Err(CardError::Svg(_)) => {}
             Err(other) => panic!("expected CardError::Svg, got {:?}", other),
@@ -1567,8 +1569,8 @@ mod tests {
                         // hash → the SAME disk path (the colliding-title case).
                         let inputs = sample_inputs();
                         barrier.wait(); // release together to maximize write/read overlap
-                        let out = render_card(&inputs, &root, &no_previous()).expect("render");
-                        let disk = out.served_path().to_disk(&root);
+                        let out = render_card(&inputs, &root).expect("render");
+                        let disk = out.served_path.to_disk(&root);
                         std::fs::read(&disk).expect("read back")
                     })
                 })

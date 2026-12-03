@@ -6,7 +6,7 @@
 //! decoded picture. Caching, hashing, writing and manifest registration live
 //! in the parent module.
 
-use super::theme::CardPicture;
+use super::theme::strip_width;
 use super::{CardInputs, CardError};
 use moss_core::media::xml_escape;
 use std::path::Path;
@@ -234,12 +234,12 @@ fn card_svg(inputs: &CardInputs, body: &str) -> String {
 
 /// The theme's picture and where it sits: full height at the inline end of a
 /// horizontal title card. A plate card and a vertical card keep their own layouts.
-pub(super) fn theme_strip<'a>(inputs: &'a CardInputs) -> Option<(&'a CardPicture, PlateRect)> {
+pub(super) fn theme_strip<'a>(inputs: &'a CardInputs) -> Option<(&'a image::DynamicImage, PlateRect)> {
     if inputs.vertical || inputs.plate.is_some() {
         return None;
     }
-    let picture = inputs.theme.as_deref()?.picture.as_ref()?;
-    let w = picture.width() as f32;
+    let picture = inputs.theme.as_deref()?.picture()?;
+    let w = strip_width(picture) as f32;
     Some((picture, PlateRect { x: 1200.0 - w, y: 0.0, w, h: 630.0 }))
 }
 
@@ -247,7 +247,7 @@ pub(super) fn theme_strip<'a>(inputs: &'a CardInputs) -> Option<(&'a CardPicture
 /// centre 630px square WeChat crops a card to holds the title and the sign.
 /// A picture strip or a plate keeps the words left.
 pub(super) fn centred(inputs: &CardInputs) -> bool {
-    !inputs.vertical && inputs.plate.is_none() && theme_strip(inputs).is_none()
+    !inputs.vertical && inputs.plate.is_none() && !inputs.theme.as_deref().is_some_and(|t| t.names_a_picture())
 }
 
 /// The theme's logo and where it signs a horizontal card: in the site name's
@@ -255,12 +255,12 @@ pub(super) fn centred(inputs: &CardInputs) -> bool {
 /// card (the theme holds a logo to 480px, inside the square); on a plate
 /// card, whose title sits lower, at most 48px high and 26px above the edge.
 /// A vertical card keeps its site name.
-pub(super) fn theme_logo<'a>(inputs: &'a CardInputs) -> Option<(&'a CardPicture, PlateRect)> {
+pub(super) fn theme_logo<'a>(inputs: &'a CardInputs) -> Option<(&'a image::DynamicImage, PlateRect)> {
     if inputs.vertical {
         return None;
     }
-    let logo = inputs.theme.as_deref()?.logo.as_ref()?;
-    let (w, h) = (logo.image.width() as f32, logo.image.height() as f32);
+    let logo = inputs.theme.as_deref()?.logo()?;
+    let (w, h) = (logo.width() as f32, logo.height() as f32);
     let (scale, foot) = if inputs.plate.is_some() { ((48.0 / h).min(1.0), 604.0) } else { (1.0, 566.0) };
     let (w, h) = (w * scale, h * scale);
     let x = if centred(inputs) { 600.0 - w / 2.0 } else { 80.0 };
@@ -292,7 +292,7 @@ fn title_set(inputs: &CardInputs) -> TitleSet {
 /// face and muted colour, else Inter and the ink at 65%.
 fn paint(inputs: &CardInputs) -> (String, String) {
     let theme = inputs.theme.as_deref();
-    let face = theme.and_then(|t| t.heading.as_ref()).map_or_else(|| "Inter".to_string(), |f| xml_escape(&f.family));
+    let face = theme.and_then(|t| t.heading()).map_or_else(|| "Inter".to_string(), |f| xml_escape(&f.family));
     let name = match theme.and_then(|t| t.muted.as_deref()) {
         Some(muted) => format!(r#"fill="{muted}""#),
         None => format!(r#"fill="{}" opacity="0.65""#, inputs.fg_color),
@@ -471,12 +471,12 @@ fn build_horizontal_plate_svg(inputs: &CardInputs, rect: PlateRect) -> String {
 
 /// Decode the plate, apply its EXIF orientation, and scale it to `rect`.
 ///
-/// `decode_oriented` is the build's own decoder — the one the responsive
+/// `sniff_decode_oriented_bytes` is the build's own decoder — the one the responsive
 /// ladder and the fallback raster use — so a rotated phone photo lands on the
 /// card the way it lands on the page, and the 1 GiB allocation ceiling that
 /// guards those paths guards this one.
-pub(super) fn decode_plate(source: &Path) -> Result<image::DynamicImage, CardError> {
-    crate::build::media::rungs::decode_oriented(source).map_err(CardError::Plate)
+pub(super) fn decode_plate(bytes: &[u8]) -> Result<image::DynamicImage, String> {
+    crate::build::media::decode::sniff_decode_oriented_bytes(bytes).map_err(|error| error.to_string())
 }
 
 /// Draw the decoded picture into `rect` on an already-rasterized card.

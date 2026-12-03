@@ -932,37 +932,6 @@ pub fn needs_plate(width: u32, height: u32, share_cover: ShareCover) -> bool {
     !(PASSTHROUGH_MIN_AR..=PASSTHROUGH_MAX_AR).contains(&ar)
 }
 
-/// A cover moss will draw into the card rather than hand over, with the
-/// SHA-256 of its bytes that keys the rendered card. Owned, because [`CardPlate`] borrows
-/// the path and the caller needs somewhere for it to live.
-///
-/// [`CardPlate`]: crate::build::page::og_card::CardPlate
-pub struct PlateSource {
-    file: std::path::PathBuf,
-    /// `file`, relative to `source_root` — `meta.path` already IS this,
-    /// since `file` is where `meta.path` sits under `source_root`.
-    /// This is what `content_hash` keys on instead of `file` itself: the
-    /// same vault built from two different absolute locations (a
-    /// re-checkout, or build_parity_test's two temp-dir copies) must get
-    /// the same OG-card hash, and `file`'s absolute form does not.
-    relative_path: String,
-    width: u32,
-    height: u32,
-    digest: [u8; 32],
-}
-
-impl PlateSource {
-    pub fn as_plate(&self) -> crate::build::page::og_card::CardPlate<'_> {
-        crate::build::page::og_card::CardPlate {
-            source: &self.file,
-            relative_path: &self.relative_path,
-            width: self.width,
-            height: self.height,
-            digest: self.digest,
-        }
-    }
-}
-
 /// The dimensions moss scanned for this cover, if it scanned it at all.
 ///
 /// An `External` cover is somebody else's file on somebody else's host: moss
@@ -988,7 +957,7 @@ pub fn plate_source(
     dir_overrides: &std::collections::HashMap<String, String>,
     source_root: &Path,
     share_cover: ShareCover,
-) -> Option<PlateSource> {
+) -> Option<crate::build::page::og_card::CardPlate> {
     let CoverRef::Local(sp) = cover else {
         return None;
     };
@@ -996,19 +965,9 @@ pub fn plate_source(
     if !needs_plate(width, height, share_cover) {
         return None;
     }
-    use sha2::{Digest, Sha256};
-    let file = crate::build::scan::path_collision::on_disk(source_root, &meta.path);
-    // Streamed, not read whole: a plate is up to ~20 MB and this runs once per page that names it.
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut std::fs::File::open(&file).ok()?, &mut hasher).ok()?;
-    let digest: [u8; 32] = hasher.finalize().into();
-    Some(PlateSource {
-        file,
-        relative_path: meta.path.clone(),
-        width,
-        height,
-        digest,
-    })
+    let source = crate::build::scan::path_collision::on_disk(source_root, &meta.path);
+    let digest = crate::build::page::og_card::source_digest(&source).ok()?;
+    Some(crate::build::page::og_card::CardPlate { source, relative_path: meta.path.clone(), width, height, digest })
 }
 
 /// The scanned source file behind a resolved cover URL, with its dimensions.

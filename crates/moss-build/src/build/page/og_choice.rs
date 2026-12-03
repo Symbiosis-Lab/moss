@@ -146,7 +146,7 @@ pub fn resolve(
     // the card's own colour check; an unset one is moss's own.
     let paper = theme.as_ref().and_then(|t| t.bg.as_deref()).unwrap_or(DEFAULT_OG_BG);
     let ink = theme.as_ref().and_then(|t| t.ink.as_deref()).unwrap_or(DEFAULT_OG_FG);
-    let mut render_card = |plate: Option<CardPlate>| {
+    let mut render_card = |plate: Option<&CardPlate>| {
         let inputs = CardInputs {
             title: card_title,
             site_name: site_title,
@@ -177,9 +177,7 @@ pub fn resolve(
         // cover no platform crop can hold becomes a PLATE — drawn whole
         // into a card moss composes — and everything else is handed over
         // as-is with the served file's size; `cover::plate_source`
-        // holds both decisions and their reasons. Failing to render the
-        // plate lands in the same arm as never wanting one: the file
-        // itself is what moss sent before plates existed.
+        // holds both decisions and their reasons.
         let plate = can_render_card
             .then(|| {
                 crate::build::page::cover::plate_source(
@@ -187,7 +185,7 @@ pub fn resolve(
                 )
             })
             .flatten();
-        match plate.as_ref().and_then(|p| render_card(Some(p.as_plate()))) {
+        match plate.as_ref().and_then(|p| render_card(Some(p))) {
             Some(card) => Some(OgCover { cover: card, dims: Some((1200u32, 630u32)), alt: None }),
             None => {
                 let dims = crate::build::page::cover::served_cover_dims(
