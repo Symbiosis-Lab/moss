@@ -445,12 +445,11 @@ pub enum MossEvent {
 
     /// The nested-site guard is scanning the folder the user just opened —
     /// the threshold screen's checking narration. Emitted once before a scan
-    /// starts (the bounded walk is synchronous and reports no live count
-    /// yet), and only when a preview webview exists to render it. `token`
+    /// starts, and only when a preview webview exists to render it. `token`
     /// names the guard pass; the frontend ignores events older than the
     /// newest pass it has seen. Routed via `emit_to("preview", …)` — NOT
     /// broadcast.
-    ThresholdChecking { token: u32, dirs_visited: u32 },
+    ThresholdChecking { token: u32 },
     /// The guard's one question (nested-site threshold screen, cases
     /// (a)/(b)/(d)). The transport acks receipt
     /// (`acknowledge_threshold_prompt`) and the guard then awaits exactly

@@ -288,14 +288,9 @@ export class PreviewManager {
     getStage: () => this.state.getStage(),
     setStage: (stage) => this.state.setStage(stage),
     dropWaitingScreen: () => this.waitingScreen.drop(),
-    showChecking: (dirsVisited) => {
+    showChecking: () => {
       const overlay = this.raiseOverlay();
-      if (overlay) {
-        this.waitingScreen.show(overlay, {
-          kind: 'checking',
-          visited: dirsVisited,
-        });
-      }
+      if (overlay) this.waitingScreen.show(overlay, { kind: 'checking' });
     },
     onError: (message) => error(`❌ [PreviewManager] ${message}`),
     // Only a host with a nested-site guard sends the events that ask these.
@@ -455,10 +450,8 @@ export class PreviewManager {
   //    live in threshold/threshold-pass.ts; these delegates keep the public
   //    surface where callers and tests already look. ──
 
-  /** Detection narration: live folder count on the overlay, mirrored to the
-   *  hairline advisory. Safe to call on every progress tick. */
-  showThresholdChecking(dirsVisited: number, opts: { guard?: boolean } = {}): void {
-    this.threshold.showChecking(dirsVisited, opts);
+  showThresholdChecking(opts: { guard?: boolean } = {}): void {
+    this.threshold.showChecking(opts);
   }
 
   /** The threshold question — cases (a)/(b)/(d). */

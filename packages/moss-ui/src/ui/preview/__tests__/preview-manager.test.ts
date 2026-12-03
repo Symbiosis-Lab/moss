@@ -3759,12 +3759,11 @@ describe('PreviewManager', () => {
     });
 
     test('before the build, checking and prompt render and advance the stage', () => {
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       expect(previewManager.getState().getStage()).toBe('checking');
       // The walk is a WAIT, so it draws on the one surface that owns waiting;
       // only the question that follows is the threshold screen's own markup.
-      expect(overlayEl.querySelector('[data-meta]')).not.toBeNull();
-      expect(overlayEl.innerHTML).toContain('42');
+      expect(overlayEl.querySelector('[data-meta]')!.textContent).toBe('Checking this folder…');
 
       previewManager.showThresholdPrompt(prompt);
       expect(previewManager.getState().getStage()).toBe('threshold');
@@ -3773,7 +3772,7 @@ describe('PreviewManager', () => {
 
     test('a straggler detection tick after the build starts paints nothing', () => {
       previewManager.getState().setStage('compiling');
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       previewManager.showThresholdPrompt(prompt);
       expect(overlayEl.innerHTML).toBe('');
       // And the stage was not rewound.
@@ -3799,7 +3798,7 @@ describe('PreviewManager', () => {
 
     test('a committed pass leaves the screen up for the next open to paint over', () => {
       previewManager.getState().setStage('ready');
-      previewManager.showThresholdChecking(3, { guard: true });
+      previewManager.showThresholdChecking({ guard: true });
       expect(overlayEl.querySelector('[data-meta]')).not.toBeNull();
 
       // ThresholdResolved(cancelled: false): no interstitial flash — the new
@@ -3812,7 +3811,7 @@ describe('PreviewManager', () => {
     test('the walk of a new folder does not name the site that was open before it', () => {
       previewManager.getState().setStage('ready');
       Object.assign(previewManager, { folderPath: '/sites/input', folderName: 'input', parentDisplay: '~/sites' });
-      previewManager.showThresholdChecking(0, { guard: true });
+      previewManager.showThresholdChecking({ guard: true });
       expect(overlayEl.textContent).toContain('Preparing your site');
       expect(overlayEl.textContent).not.toContain('input');
       expect(overlayEl.textContent).not.toContain('~/sites');
@@ -3824,7 +3823,7 @@ describe('PreviewManager', () => {
       // cleanup handle — so the handoff either restarted the grid (the
       // background jumps) or leaked the old loop. It belongs to the overlay
       // now, so the handoff cannot touch it.
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       const canvas = overlayEl.querySelector('#blueprint-canvas');
       expect(canvas).not.toBeNull();
       vi.mocked(startBlueprintGrid).mockClear();

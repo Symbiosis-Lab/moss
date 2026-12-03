@@ -1802,7 +1802,7 @@ const EN = {
   'preview.build_overdue_hint': "A rebuild is taking longer than usual, or moss is briefly missing file changes. It should catch up on its own.",
 
   // Nested-site threshold screen. User-facing noun is "site", never "vault"/"project".
-  'threshold.checking': "Checking this folder… {count} folders looked at",            // {count}
+  'threshold.checking': "Checking this folder…",
   'threshold.still_checking': "Still looking…",
   'threshold.truncated_note': "moss stopped looking early. There may be more sites.",
   'threshold.open': "Open",
@@ -3675,7 +3675,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'preview.unavailable_hint': 'Er wurde vielleicht verschoben, umbenannt oder gelöscht, oder das Laufwerk ist getrennt. moss prüft weiter und meldet sich, sobald er wieder erreichbar ist.',
     'preview.build_overdue': 'Die Vorschau hinkt deinen neuesten Änderungen möglicherweise hinterher',
     'preview.build_overdue_hint': 'Ein Neuaufbau dauert länger als üblich, oder moss verpasst kurz Dateiänderungen. Das holt moss von selbst auf.',
-    'threshold.checking': 'Dieser Ordner wird geprüft … {count} Ordner durchsucht',
+    'threshold.checking': 'Dieser Ordner wird geprüft …',
     'threshold.still_checking': "Suche läuft noch …",
     'threshold.truncated_note': "moss hat die Suche vorzeitig beendet. Es gibt womöglich weitere Websites.",
     'threshold.open': "Öffnen",
@@ -5528,7 +5528,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'preview.build_overdue': "预览可能落后于你最近的编辑",
     'preview.build_overdue_hint': "这次构建耗时异常地长，或青苔暂时未能察觉到某些文件改动。它通常会自行恢复。",
 
-    'threshold.checking': "正在检查这个文件夹… 已查看 {count} 个文件夹",
+    'threshold.checking': "正在检查这个文件夹…",
     'threshold.still_checking': "仍在查找…",
     'threshold.truncated_note': "青苔提前停止了查找，可能还有更多网站。",
     'threshold.open': "打开",
@@ -7407,7 +7407,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'preview.build_overdue': "預覽可能落後於你最近的編輯",
     'preview.build_overdue_hint': "這次建置耗時異常地長，或青苔暫時未能察覺到某些檔案改動。它通常會自行恢復。",
 
-    'threshold.checking': "正在檢查這個資料夾… 已查看 {count} 個資料夾",
+    'threshold.checking': "正在檢查這個資料夾…",
     'threshold.still_checking': "仍在查找…",
     'threshold.truncated_note': "青苔提前停止了查找，可能還有更多網站。",
     'threshold.open': "開啟",

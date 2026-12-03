@@ -62,7 +62,7 @@ All notable changes to moss will be documented here.
 - A second copy of the shared cache that a sync client made (`cache 2`) stays in the folder after moss takes what only it holds, and the build output an older moss kept in the folder stays where it is. The first build after updating from before 0.15.29 makes the whole site again.
 - A save that changes only a page not on screen ends the preview's "Updating…" on "Updated" at once, as a save of the page shown does. The line used to stay a second and a half longer and then go blank.
 - Leaving for another page while the preview is still refreshing no longer leaves "Updating…" and the progress bar up until the next save.
-- Opening a second folder while a site is open: the wait screen no longer says “Opening” with the name and path of the site that was open before.
+- Opening a second folder while a site is open: the wait screen no longer says “Opening” with the name and path of the site that was open before, and no longer counts “0 folders looked at”.
 
 ## [0.15.32] - 2026-12-02
 
