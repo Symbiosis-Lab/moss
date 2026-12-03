@@ -61,7 +61,7 @@ Page views, the referring site (its name only, not the full address), country, b
 
 ### Server access log
 
-The page asked for (without anything after a `?`), the referring page, the browser, the time, and a shortened IP address (IPv4 cut to its first three numbers, IPv6 to its first two groups). Used to watch traffic and bandwidth.
+The page asked for (without anything after a `?`), the referring page, the browser, the time, and a shortened IP address (IPv4 cut to its first three numbers, IPv6 to its first two groups). Used to watch traffic and bandwidth. Deleted after 14 days.
 
 ### Crash reports, log streaming and support logs
 
