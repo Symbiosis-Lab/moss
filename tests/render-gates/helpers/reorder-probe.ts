@@ -12,10 +12,11 @@
  * the one the theme lint reads. Padding on a side whose border is 0 before and
  * after counts as seam too, as it does in the lint.
  *
- * Elements are keyed by tag, the first 60 characters of their text and their
- * occurrence, so a moved block is compared with itself. Geometry is the inline
- * size and offset, rounded to 1px, and skipped for positioned elements, which
- * a script may place.
+ * A moved element is compared with itself. A difference names it by tag and
+ * the first 60 characters of its text, and one without text, such as a Copy
+ * button, also by the nearest element around it that has some. Geometry is the
+ * inline size and offset, rounded to 1px, and skipped for positioned elements,
+ * which a script may place.
  */
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
@@ -64,14 +65,16 @@ export async function reorderDiffs(page: Page, container = 'article.container'):
       const chrome = (el: Element) => el.matches('.moss-article-title, .moss-folder-title, .moss-eyebrow');
       const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 
+      const name = (el: Element): string => {
+        const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
+        const own = `${el.tagName.toLowerCase()} "${text}"`;
+        return text || el === root ? own : `${own} in ${name(el.parentElement!)}`;
+      };
+
       const record = () => {
-        const out = new Map<string, Record<string, string>>();
-        const seen = new Map<string, number>();
+        const out = new Map<Element, Record<string, string>>();
         const left = root.getBoundingClientRect().left;
         for (const el of root.querySelectorAll('*')) {
-          const base = `${el.tagName.toLowerCase()} "${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)}"`;
-          const n = (seen.get(base) ?? 0) + 1;
-          seen.set(base, n);
           const style = getComputedStyle(el);
           const values: Record<string, string> = {};
           for (const p of recorded) values[p] = style.getPropertyValue(p);
@@ -81,7 +84,7 @@ export async function reorderDiffs(page: Page, container = 'article.container'):
             values['inline-size'] = String(Math.round(box.width));
             values['inline-offset'] = String(Math.round(box.left - left));
           }
-          out.set(`${base} #${n}`, values);
+          out.set(el, values);
         }
         return out;
       };
@@ -104,18 +107,18 @@ export async function reorderDiffs(page: Page, container = 'article.container'):
       const out: { moved: string; block: string; property: string; before: string; after: string }[] = [];
       const anchor = original.filter(chrome).at(-1) ?? null;
       for (const section of sections.length > 1 ? sections : []) {
-        const name = (section[0].textContent ?? '').trim().slice(0, 40);
+        const title = (section[0].textContent ?? '').trim().slice(0, 40);
         for (const where of ['first', 'last'] as const) {
           if (where === 'first') (anchor ? anchor.after(...section) : root.prepend(...section));
           else root.append(...section);
           await frames();
-          for (const [block, values] of record()) {
-            const was = before.get(block);
+          for (const [el, values] of record()) {
+            const was = before.get(el);
             if (!was) continue;
             for (const [property, value] of Object.entries(values)) {
               const side = /^padding-(top|bottom)$/.exec(property)?.[1];
               const borderless = side && was[`~border-${side}`] === '0px' && values[`~border-${side}`] === '0px';
-              if (!property.startsWith('~') && !borderless && was[property] !== value) out.push({ moved: `${name} ${where}`, block, property, before: was[property], after: value });
+              if (!property.startsWith('~') && !borderless && was[property] !== value) out.push({ moved: `${title} ${where}`, block: name(el), property, before: was[property], after: value });
             }
           }
           restore();
