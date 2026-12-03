@@ -3809,6 +3809,15 @@ describe('PreviewManager', () => {
       expect(previewManager.getState().getStage()).toBe('checking');
     });
 
+    test('the walk of a new folder does not name the site that was open before it', () => {
+      previewManager.getState().setStage('ready');
+      Object.assign(previewManager, { folderPath: '/sites/input', folderName: 'input', parentDisplay: '~/sites' });
+      previewManager.showThresholdChecking(0, { guard: true });
+      expect(overlayEl.textContent).toContain('Preparing your site');
+      expect(overlayEl.textContent).not.toContain('input');
+      expect(overlayEl.textContent).not.toContain('~/sites');
+    });
+
     test('the walk and the question it becomes share one grid', () => {
       // These are two surfaces writing into one overlay, and the grid used to
       // be started and stopped by whichever rendered last through a SHARED

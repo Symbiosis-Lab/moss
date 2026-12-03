@@ -294,7 +294,6 @@ export class PreviewManager {
         this.waitingScreen.show(overlay, {
           kind: 'checking',
           visited: dirsVisited,
-          ...this.vaultLocationFields(),
         });
       }
     },

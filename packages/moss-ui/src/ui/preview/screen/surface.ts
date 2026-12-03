@@ -92,8 +92,9 @@ export type ScreenContent =
   | ({ kind: "opening" } & VaultLocationFields)
   /** The nested-site walk, before any question can be asked. A live count with
    *  no denominator — text progress, never a spinner alone — and an escape
-   *  that joins it once the wait stops being brief. */
-  | ({ kind: "checking"; visited: number } & VaultLocationFields)
+   *  that joins it once the wait stops being brief. Unnamed: until the walk
+   *  settles, the folder the manager holds is the one open before. */
+  | { kind: "checking"; visited: number }
   /**
    * moss could not open the site: its build failed, or the open did not
    * finish. `detail` is the error as the program said it, shown folded.
@@ -303,7 +304,7 @@ function specFor(content: ScreenContent): ScreenSpec {
     case "checking":
       return {
         ...BASE,
-        ...nameTitle("preview.opening_title", content),
+        title: t("preview.waiting_title"),
         meter: "unknown",
         meta: t("threshold.checking", { count: String(content.visited) }),
         buttons: [chooseFolderButton()],
