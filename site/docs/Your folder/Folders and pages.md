@@ -9,26 +9,41 @@ goes_on_to: ["[[Page settings]]", "[[Sites in several languages]]", "[[Links and
 translationKey: docs-structure
 ---
 
-Your site is a folder on your computer: each page in it is a page on your website, and each folder inside it is a section. If you write in Obsidian, the folder can sit inside your vault. Arrange the folder and you've arranged the site, addresses included.
+Arrange the folder and you've arranged the site, addresses included.
 
-## In the sidebar
+## Pages and folders
 
-Press **＋** to start a page in the folder you're looking at, and type its title at the top: that names the page. Right-click a folder for **New Page** or **New Folder**.
+In moss
+: The site's name, at the top of the editor › right-click a folder › New Page or New Folder
 
-[picture: the sidebar with a folder's right-click menu open, showing New Page, New Folder, Rename and Move to…]
+Press **＋** to start a page in the folder you're looking at, and type its title: that names the page.
 
-To move a page, drag it onto another folder, or right-click it and choose **Move to…**. **Rename** is in the same menu. Either way, moss updates the links to it in your other pages and tells you how many it changed.
+To move a page, drag it onto another folder, or right-click it and choose **Move to…**. **Rename** is in the same menu. Links to the page are updated, and if it was already online, its old address forwards to the new one.
 
-A folder can have a front page of its own, the one people see when they open that section. Without one, moss makes a page listing what's inside; to write your own, right-click the folder and choose **Create home file**. The front page of the whole folder is your home page.
+## A folder's home page
 
-## Menus and hidden pages
+In moss
+: Right-click the folder › Create home page
 
-Pages at the top of your folder usually show up in the menu across the top of your site. To change that, use the chips above a page, pressing **+** to add one: **Show in Nav** puts a page in the menu or takes it out, **Nav label** gives it a shorter name there, **Order** sets its place (smaller comes first), and **Footer** lists it at the foot of the site.
+Open a folder on your site and you see a list of its pages. A home page puts your own words above the list. The top folder's home page is the front of your site.
 
-[picture: the chips above a page, with Show in Nav and Order set]
+## The menu
 
-**Draft** keeps a page in your preview and off the web. Turn **Listed** off and the page stays out of lists, while its link still works. [[Page settings]] has the rest of the chips.
+In moss
+: + after the chips above a page › Show in Nav
 
-Links between your pages keep working when you move things. For visitors who saved an old address, ask your AI agent, and see [[Address]]. Pages in other languages live in folders of their own: [[Sites in several languages]]. When the folder looks right, [[Hosting|press Publish]] and the new arrangement goes online.
+The pages at the top of your folder are the menu across the top of your site.[^flat] Use **Show in Nav** to leave one out, or to add a page from deeper in. To add a folder, set it on the folder's home page.
+
+**Nav label** gives a page a shorter name in the menu, and **Order** sets its place (a smaller number comes first). **Footer** lists it at the foot of every page.
+
+## Pages not everyone sees
+
+- **Draft** keeps a page in your preview and off the web.
+- **Listed**, turned off, keeps a page out of lists and feeds; its link still works.
+- **Readers** keeps a page for your subscribers ([[Members-only pages]]).
+
+These are chips too: [[Page settings]] has the rest.
+
+[^flat]: If none of your folders holds a page yet, only a page named About is in the menu until you turn on **Show in Nav** for others.
 
 Details: [[Folders and addresses]]
