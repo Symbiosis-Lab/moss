@@ -712,7 +712,8 @@ async fn send_one(
         return Step::Done(Some(super::signals::settle_found(folder, records, before, standing)));
     }
     let facts = copying.facts();
-    let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.is_some());
+    // A plugin refused its page may still name the editor as where its draft waits.
+    let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
     if !answered && facts.untouched(job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form))) {
         return Step::Done(Some(settle(records, before, Outcome::not_opened(copying.stopped()))));
     }

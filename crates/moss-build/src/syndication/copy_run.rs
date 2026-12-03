@@ -28,7 +28,12 @@ impl Facts {
     /// Nothing can have reached the network, so the copy is as it was before
     /// its send. `editor`: its channel declares that this form opens an editor.
     pub fn untouched(self, editor: bool) -> bool {
-        !self.wrote && !self.filled && (self.refused && !self.shown || editor && self.shut)
+        self.never_opened() || editor && self.shut && !self.wrote && !self.filled
+    }
+
+    /// Its page was refused, and it did nothing else either.
+    pub fn never_opened(self) -> bool {
+        self.refused && !self.shown && !self.wrote && !self.filled
     }
 }
 
