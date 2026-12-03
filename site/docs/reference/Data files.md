@@ -57,7 +57,7 @@ What didn't come across from an import is listed in `.moss/data/import/report.md
 
 ### What the analytics keeps
 
-Page views, the referring site (its name only, not the full address), country, browser and OS family, a screen-size bucket (phone, tablet, or desktop), campaign tags in the link (`utm_source` and `utm_medium`), and named clicks on buttons a site marks for counting, such as a download button. Also clicks on links to other sites and links to supported file downloads, and coarse ranges for how far readers scroll and how long the page is visible. To count unique visitors without cookies, the server turns each visitor's IP address and browser details into a short code, using a secret replaced every day and never written to disk. The same visitor gets the same code on one site for one day, and an unrelated code on another site or day. Kept 400 days, then deleted. Basis: legitimate interest. If you turn on the analytics dashboard, the stats sync from the server to your device and are kept locally.
+Page views, the referring site (its name only, not the full address), country, browser and OS family, a screen-size bucket (phone, tablet, or desktop), campaign tags in the link (`utm_source` and `utm_medium`), and named clicks on buttons a site marks for counting, such as a download button. Pages also send clicks on links to other sites and to file downloads, how far readers scroll and how long the page is visible; the server doesn't keep these. To count unique visitors without cookies, the server turns each visitor's IP address and browser details into a short code, using a secret replaced every day and never written to disk. The same visitor gets the same code on one site for one day, and an unrelated code on another site or day. Kept 400 days, then deleted. Basis: legitimate interest. If you turn on the analytics dashboard, the stats sync from the server to your device and are kept locally.
 
 ### Server access log
 
@@ -65,7 +65,7 @@ The page asked for (without anything after a `?`), the referring page, the brows
 
 ### Crash reports, log streaming and support logs
 
-Crash reports go to our own server; the IP address is masked before it reaches the error tracker and file paths are scrubbed. Log streaming (beta only) sends about once a minute how long it took to build, preview and publish and, for each warning or error, the place in moss's code it came from; email addresses, keys and the computer's user name are removed before leaving and again on the server; deleted after 30 days. Send logs uploads the recent app log, scrubbed, with a log number; deleted after 30 days.
+Crash reports go to our own server; the IP address is masked before it reaches the error tracker, and the computer's user name is taken out of file paths. The names of files, folders and pages can be left in. Log streaming (beta only) sends about once a minute how long it took to build, preview and publish and, for each warning or error, the place in moss's code it came from; email addresses, keys and the computer's user name are removed before leaving and again on the server; deleted after 30 days. Send logs uploads the recent app log with a log number. Email addresses, keys and the user name are taken out; the folder's name and place on the computer stay in. Deleted after 30 days.
 
 ### Sign-in and computer records
 
@@ -73,7 +73,7 @@ A sign-in link request tells the server which app asked (the moss app or the com
 
 ### Sites we look after
 
-If you ask us to maintain your site, we can agree that moss sends that site's activity log to us while the site is open in moss. It is set up in your site's folder; the app has no setting for it. Scrubbed like Send logs and deleted after 30 days; we stop and delete on request.
+If you ask us to maintain your site, we can agree that moss sends that site's activity log to us while the site is open in moss. It is set up in your site's folder; the app has no setting for it. The same details are taken out as for Send logs, and it's deleted after 30 days; we stop and delete on request.
 
 ### Threads
 
