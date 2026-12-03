@@ -9,22 +9,21 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Themes]]", "[[Plugins]]", "[[When moss changes]]"]
 ---
 
-Give your AI agent this one line:
+Open your folder in an AI agent that works on your computer, such as Claude Code or Cursor, and give it this line:
 
 `Design a website with moss: mosspub.com/start.md`
 
-That is the whole request: the address holds everything the agent needs, so there is nothing else to paste.
+The agent installs moss if it isn't there yet. Open the same folder in the moss app to watch the site change as it works, and press **Publish** when you like it ([[Hosting]]).[^chat]
 
-[Download moss](/#downloads) first if you haven't, and open your folder in the agent. It asks what the site is for, writes your pages as ordinary writing in the folder, and shows you a preview to look over. When you're ready, you press **Publish** yourself ([[Hosting]]).
+Everything the agent makes is a file in your folder, so you can change it yourself ([[Folders and pages]]). It also leaves a note there about moss, so new chats in the folder don't need the line.
 
-## What stays yours
+## Before a big change
 
-The agent works inside your folder, so everything it makes is a page, a picture or a setting you can open and edit without it ([[Folders and pages]]). Your words and the look are kept apart ([[Themes]]), so a redesign never touches your writing, and a change to a page never touches the look.
+In moss
+: The site's name, at the top of the editor › right-click › Versions… › +
 
-Before a big change, ask the agent to save a version of the site first. If you don't like the result, ask it to put the folder back as it was. The agent will ask you to approve some steps along the way, such as installing moss; read each one before you agree.
+Save a version first. If you don't like what the agent did, open **Versions…** again and restore it: your pages and the look go back to how they were.
 
-## Setting up for next time
-
-Ask the agent to set the folder up for agents, so it finds moss's manual in every new chat without being told. The agent keeps the notes about your site, such as its tone and what it covers, in the folder too, where you can read them.
+[^chat]: An agent in a browser or a chat app usually can't reach your folder.
 
 Details: [[Command line]]
