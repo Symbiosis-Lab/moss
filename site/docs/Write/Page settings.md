@@ -17,7 +17,7 @@ Click the **Date** chip and pick another day.
 
 Right-click a chip and choose **Remove setting**.
 
-Press **+** at the end of the row, choose **Show in Nav**, and click the new chip until it shows ✓.
+Press **+** at the end of the row, choose **Show in Nav**, and click the new chip.
 
 The page is now in your site's menu. To find a setting in the list, type part of its name.[^hidden]
 
