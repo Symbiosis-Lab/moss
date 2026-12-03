@@ -635,8 +635,7 @@ const EN = {
 
   // Settings tab labels
   'settings.tab.deployment': 'Publishing',
-  'settings.deploy.dot.current': 'site is live',
-  'settings.deploy.dot.pending': 'awaiting verification',
+  'settings.deploy.dot.live': 'site is live',
   'settings.deploy.dot.attention': 'last check failed',
   'settings.tab.site': 'Site',
   'settings.tab.analytics': 'Analytics',
@@ -2696,8 +2695,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'find.no_results': '0 Treffer',
     'find.count': '{current} von {total}',
     'settings.tab.deployment': 'Veröffentlichung',
-    'settings.deploy.dot.current': 'Website ist online',
-    'settings.deploy.dot.pending': 'wartet auf Überprüfung',
+    'settings.deploy.dot.live': 'Website ist online',
     'settings.deploy.dot.attention': 'letzte Prüfung fehlgeschlagen',
     'settings.tab.site': 'Website',
     'settings.tab.analytics': 'Statistiken',
@@ -4589,8 +4587,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'find.count': '{current} / {total}',
 
     'settings.tab.deployment': '发布',
-    'settings.deploy.dot.current': '网站已上线',
-    'settings.deploy.dot.pending': '等待验证',
+    'settings.deploy.dot.live': '网站已上线',
     'settings.deploy.dot.attention': '上次检查失败',
     'settings.tab.site': '站点',
     'settings.tab.analytics': '流量统计',
@@ -6534,8 +6531,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'find.count': '{current} / {total}',
 
     'settings.tab.deployment': '發佈',
-    'settings.deploy.dot.current': '網站已上線',
-    'settings.deploy.dot.pending': '等待驗證',
+    'settings.deploy.dot.live': '網站已上線',
     'settings.deploy.dot.attention': '上次檢查失敗',
     'settings.tab.site': '站點',
     'settings.tab.analytics': '流量統計',

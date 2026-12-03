@@ -17,13 +17,11 @@ const {
   mockListen,
   mockDeploymentSetupGetSnapshot,
   mockGetDeploymentStatus,
-  mockGetDomainStatus,
 } = vi.hoisted(() => ({
   mockRunProjectOpenHooks: vi.fn(),
   mockListen: vi.fn(),
   mockDeploymentSetupGetSnapshot: vi.fn(),
   mockGetDeploymentStatus: vi.fn(),
-  mockGetDomainStatus: vi.fn(),
 }));
 
 vi.mock('../bindings', () => ({
@@ -31,7 +29,6 @@ vi.mock('../bindings', () => ({
     runProjectOpenHooks: mockRunProjectOpenHooks,
     deploymentSetupGetSnapshot: mockDeploymentSetupGetSnapshot,
     getDeploymentStatus: mockGetDeploymentStatus,
-    getDomainStatus: mockGetDomainStatus,
     getDeployConfig: vi.fn().mockResolvedValue({ status: 'error', error: 'unused' }),
     getFeaturesTogle: vi.fn().mockResolvedValue({ status: 'error' }),
   },
@@ -132,7 +129,6 @@ describe('MossApp deployment-tab-dot wiring', () => {
       data: null,
     });
     mockGetDeploymentStatus.mockResolvedValue({ status: 'error' });
-    mockGetDomainStatus.mockResolvedValue({ status: 'error' });
     mockRunProjectOpenHooks.mockResolvedValue({
       status: 'ok',
       data: {

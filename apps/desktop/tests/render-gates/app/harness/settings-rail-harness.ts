@@ -25,7 +25,7 @@ for (const id of ['deployment', 'services', 'analytics', 'email', 'channels']) {
   tabs.setAvailable(id, true);
 }
 tabs.setActiveItem('deployment');
-tabs.updateDot('deployment', 'current');
+tabs.updateDot('deployment', 'live');
 
 // The gate flips this to photograph / measure the selected catalog.
 (window as unknown as { selectCatalog(): void }).selectCatalog = () =>

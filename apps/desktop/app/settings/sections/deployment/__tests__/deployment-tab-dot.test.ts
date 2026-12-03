@@ -8,7 +8,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type {
   DeploymentStatus,
-  DomainDeploymentConfig,
   Hostname,
   Probe,
   ProbeKind,
@@ -23,12 +22,10 @@ const {
   mockListen,
   mockDeploymentSetupGetSnapshot,
   mockGetDeploymentStatus,
-  mockGetDomainStatus,
 } = vi.hoisted(() => ({
   mockListen: vi.fn(),
   mockDeploymentSetupGetSnapshot: vi.fn(),
   mockGetDeploymentStatus: vi.fn(),
-  mockGetDomainStatus: vi.fn(),
 }));
 
 vi.mock('../../../../platform/listen', () => ({
@@ -40,7 +37,6 @@ vi.mock('../../../../bindings', () => ({
     deploymentSetupGetSnapshot: (...a: unknown[]) =>
       mockDeploymentSetupGetSnapshot(...a),
     getDeploymentStatus: (...a: unknown[]) => mockGetDeploymentStatus(...a),
-    getDomainStatus: (...a: unknown[]) => mockGetDomainStatus(...a),
   },
 }));
 
@@ -69,15 +65,6 @@ function snapshot(hosts: Hostname[], probes: Probe[]): SetupSnapshot {
   } as SetupSnapshot;
 }
 
-const emptyDomain: DomainDeploymentConfig = {
-  domain: null,
-  dns_configured_at: null,
-  deploy_method: null,
-  last_deployment_url: null,
-  last_deployment_at: null,
-  dns_target: null,
-};
-
 const noDeployment: DeploymentStatus = {
   has_deployment: false,
   url: null,
@@ -89,8 +76,8 @@ const noDeployment: DeploymentStatus = {
 // Pure derivation
 // ---------------------------------------------------------------------------
 describe('deriveDotState', () => {
-  // Site is live, all probes ok: the dot must be the filled green 'current'.
-  it('returns current when canonical hostname has reachable=ok', () => {
+  // Site is live, all probes ok: the mark is the check.
+  it('returns live when canonical hostname has reachable=ok', () => {
     const snap = snapshot(
       [host('www.harbor.example', true), host('harbor.example')],
       [
@@ -105,10 +92,9 @@ describe('deriveDotState', () => {
     expect(
       deriveDotState({
         snapshot: snap,
-        domainConfig: emptyDomain,
         deployment: noDeployment,
       }),
-    ).toBe('current');
+    ).toBe('live');
   });
 
   it('returns attention when any probe has failed (even with some oks)', () => {
@@ -124,13 +110,12 @@ describe('deriveDotState', () => {
     expect(
       deriveDotState({
         snapshot: snap,
-        domainConfig: emptyDomain,
         deployment: noDeployment,
       }),
     ).toBe('attention');
   });
 
-  it('returns pending while still checking (no ok-canonical, no failures)', () => {
+  it('has no mark while still checking (no ok-canonical, no failures)', () => {
     const snap = snapshot(
       [host('www.example.com', true)],
       [
@@ -142,10 +127,9 @@ describe('deriveDotState', () => {
     expect(
       deriveDotState({
         snapshot: snap,
-        domainConfig: emptyDomain,
         deployment: noDeployment,
       }),
-    ).toBe('pending');
+    ).toBe('none');
   });
 
   // Sentinel snapshot = panel dismissed or no setup ever started. The Rust
@@ -155,47 +139,24 @@ describe('deriveDotState', () => {
     expect(
       deriveDotState({
         snapshot: sentinel,
-        domainConfig: { ...emptyDomain, domain: 'example.com' },
         deployment: { ...noDeployment, has_deployment: true, url: 'https://example.com' },
       }),
-    ).toBe('current');
+    ).toBe('live');
   });
 
-  it('falls back to current when domain configured + deployment exists', () => {
+  it('falls back to live when a deployment is on record', () => {
     expect(
       deriveDotState({
         snapshot: null,
-        domainConfig: { ...emptyDomain, domain: 'example.com' },
-        deployment: { ...noDeployment, has_deployment: true, url: 'https://example.com' },
-      }),
-    ).toBe('current');
-  });
-
-  it('falls back to current for moss-hosted (no custom domain) with deployment', () => {
-    expect(
-      deriveDotState({
-        snapshot: null,
-        domainConfig: emptyDomain,
         deployment: { ...noDeployment, has_deployment: true, url: 'https://x.mosspub.com' },
       }),
-    ).toBe('current');
-  });
-
-  it('falls back to pending when domain set but no deployment yet', () => {
-    expect(
-      deriveDotState({
-        snapshot: null,
-        domainConfig: { ...emptyDomain, domain: 'example.com' },
-        deployment: noDeployment,
-      }),
-    ).toBe('pending');
+    ).toBe('live');
   });
 
   it('falls back to none when nothing configured', () => {
     expect(
       deriveDotState({
         snapshot: null,
-        domainConfig: emptyDomain,
         deployment: noDeployment,
       }),
     ).toBe('none');
@@ -203,14 +164,14 @@ describe('deriveDotState', () => {
 
   it('falls back to none when all inputs are null', () => {
     expect(
-      deriveDotState({ snapshot: null, domainConfig: null, deployment: null }),
+      deriveDotState({ snapshot: null, deployment: null }),
     ).toBe('none');
   });
 
   // Locks the priority documented in deriveDotState: canonical reachable
   // takes precedence over a non-canonical failure. A failed apex cert
   // alongside a live www must NOT downgrade the dot to attention.
-  it('returns current when canonical is reachable even if a non-canonical probe failed', () => {
+  it('returns live when canonical is reachable even if a non-canonical probe failed', () => {
     const snap = snapshot(
       [host('www.example.com', true), host('example.com')],
       [
@@ -221,31 +182,11 @@ describe('deriveDotState', () => {
     expect(
       deriveDotState({
         snapshot: snap,
-        domainConfig: emptyDomain,
         deployment: noDeployment,
       }),
-    ).toBe('current');
+    ).toBe('live');
   });
 
-  // Live snapshot wins over (potentially stale) static config.
-  it('prefers live snapshot over fallback config', () => {
-    const liveOk = snapshot(
-      [host('example.com', true)],
-      [probe('reachable', 'example.com', 'ok')],
-    );
-    expect(
-      deriveDotState({
-        snapshot: liveOk,
-        // Static config still says "in progress"
-        domainConfig: {
-          ...emptyDomain,
-          domain: 'example.com',
-          dns_configured_at: '2026-01-01T00:00:00Z',
-        },
-        deployment: noDeployment,
-      }),
-    ).toBe('current');
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -272,7 +213,6 @@ describe('DeploymentTabDot controller', () => {
       status: 'ok',
       data: noDeployment,
     });
-    mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: emptyDomain });
   });
 
   it('subscribes to deployment-setup-state on start()', async () => {
@@ -309,7 +249,7 @@ describe('DeploymentTabDot controller', () => {
     );
     eventHandler!({ payload: liveSnap });
 
-    expect(setState).toHaveBeenLastCalledWith('current');
+    expect(setState).toHaveBeenLastCalledWith('live');
   });
 
   it('respects the dismiss sentinel — empty snapshot reverts to fallback', async () => {
@@ -320,10 +260,6 @@ describe('DeploymentTabDot controller', () => {
         [host('www.example.com', true)],
         [probe('dns_public', 'www.example.com', 'failed')],
       ),
-    });
-    mockGetDomainStatus.mockResolvedValue({
-      status: 'ok',
-      data: { ...emptyDomain, domain: 'example.com' },
     });
     mockGetDeploymentStatus.mockResolvedValue({
       status: 'ok',
@@ -337,8 +273,8 @@ describe('DeploymentTabDot controller', () => {
     // User dismisses → Rust emits sentinel snapshot.
     eventHandler!({ payload: snapshot([], []) });
 
-    // Falls back to deploy/domain config: domain set + deployment present.
-    expect(setState).toHaveBeenLastCalledWith('current');
+    // Falls back to the deployment on record.
+    expect(setState).toHaveBeenLastCalledWith('live');
   });
 
   it('stop() unsubscribes the listener', async () => {
@@ -367,49 +303,18 @@ describe('DeploymentTabDot controller', () => {
     await dot.start();
 
     // Live event won → green, not gray (which the sentinel would give).
-    expect(setState).toHaveBeenLastCalledWith('current');
+    expect(setState).toHaveBeenLastCalledWith('live');
   });
 
   it('survives command failures (gracefully falls back)', async () => {
     mockDeploymentSetupGetSnapshot.mockRejectedValue(new Error('snapshot read failed'));
     mockGetDeploymentStatus.mockRejectedValue(new Error('deploy status failed'));
-    mockGetDomainStatus.mockRejectedValue(new Error('domain status failed'));
 
     const dot = new DeploymentTabDot('/tmp/site', setState);
     await dot.start();
 
     // Nothing configured → gray. No throws.
     expect(setState).toHaveBeenLastCalledWith('none');
-  });
-
-  // Asymmetric failures — only one fetch fails. The other should still
-  // populate the controller and drive the correct state.
-  it('uses domain config when getDeploymentStatus fails', async () => {
-    mockGetDeploymentStatus.mockRejectedValue(new Error('deploy down'));
-    mockGetDomainStatus.mockResolvedValue({
-      status: 'ok',
-      data: { ...emptyDomain, domain: 'example.com' },
-    });
-
-    const dot = new DeploymentTabDot('/tmp/site', setState);
-    await dot.start();
-
-    // Domain set, no deployment → yellow.
-    expect(setState).toHaveBeenLastCalledWith('pending');
-  });
-
-  it('uses deployment status when getDomainStatus fails', async () => {
-    mockGetDomainStatus.mockRejectedValue(new Error('domain down'));
-    mockGetDeploymentStatus.mockResolvedValue({
-      status: 'ok',
-      data: { ...noDeployment, has_deployment: true, url: 'https://x.mosspub.com' },
-    });
-
-    const dot = new DeploymentTabDot('/tmp/site', setState);
-    await dot.start();
-
-    // Has deployment → green even with no domain config.
-    expect(setState).toHaveBeenLastCalledWith('current');
   });
 
   // The empty-projectPath branch: getDeploymentStatus must not be called
@@ -499,23 +404,21 @@ describe('DeploymentTabDot controller', () => {
     expect(setState).toHaveBeenLastCalledWith('none');
     const initialCalls = setState.mock.calls.length;
 
-    // Two emits that derive to the same color (yellow each time).
+    // Two emits that derive to the same mark.
     eventHandler!({
       payload: snapshot(
         [host('x', true)],
-        [probe('reachable', 'x', 'checking')],
+        [probe('reachable', 'x', 'failed')],
       ),
     });
     eventHandler!({
       payload: snapshot(
         [host('x', true)],
-        [probe('reachable', 'x', 'warn')],
+        [probe('cert', 'x', 'failed')],
       ),
     });
 
-    // First emit: gray → yellow (one call). Second emit: yellow → yellow
-    // (zero calls). So exactly one extra call.
     expect(setState.mock.calls.length).toBe(initialCalls + 1);
-    expect(setState).toHaveBeenLastCalledWith('pending');
+    expect(setState).toHaveBeenLastCalledWith('attention');
   });
 });

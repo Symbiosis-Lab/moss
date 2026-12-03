@@ -19,12 +19,10 @@ const {
   mockListen,
   mockDeploymentSetupGetSnapshot,
   mockGetDeploymentStatus,
-  mockGetDomainStatus,
 } = vi.hoisted(() => ({
   mockListen: vi.fn(),
   mockDeploymentSetupGetSnapshot: vi.fn(),
   mockGetDeploymentStatus: vi.fn(),
-  mockGetDomainStatus: vi.fn(),
 }));
 
 vi.mock('../../../../platform/listen', () => ({
@@ -39,7 +37,6 @@ vi.mock('../../../../bindings', () => ({
     deploymentSetupGetSnapshot: (...a: unknown[]) =>
       mockDeploymentSetupGetSnapshot(...a),
     getDeploymentStatus: (...a: unknown[]) => mockGetDeploymentStatus(...a),
-    getDomainStatus: (...a: unknown[]) => mockGetDomainStatus(...a),
   },
 }));
 
@@ -82,17 +79,6 @@ describe('DeploymentTabDot → SettingsTabs DOM wire', () => {
       status: 'ok',
       data: { has_deployment: false, url: null, deployed_at: null, dns_target: null },
     });
-    mockGetDomainStatus.mockResolvedValue({
-      status: 'ok',
-      data: {
-        domain: null,
-        dns_configured_at: null,
-        deploy_method: null,
-        last_deployment_url: null,
-        last_deployment_at: null,
-        dns_target: null,
-      },
-    });
 
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -123,7 +109,7 @@ describe('DeploymentTabDot → SettingsTabs DOM wire', () => {
       ),
     });
 
-    expect(dotEl.classList.contains('moss-settings-tabs-dot--current')).toBe(true);
+    expect(dotEl.classList.contains('moss-settings-tabs-dot--live')).toBe(true);
     expect(dotEl.classList.contains('moss-settings-tabs-dot--none')).toBe(false);
     // The state reaches words and a screen reader, not just a hue.
     expect(item.getAttribute('data-tooltip')).toContain('—');

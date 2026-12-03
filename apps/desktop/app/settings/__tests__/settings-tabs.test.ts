@@ -323,10 +323,10 @@ describe("SettingsTabs", () => {
 
     it("paints the lamp state class and names it in words", () => {
       tabs.render(container);
-      tabs.updateDot("deployment", "current");
+      tabs.updateDot("deployment", "live");
 
       const dot = dotIn(container);
-      expect(dot?.classList.contains("moss-settings-tabs-dot--current")).toBe(true);
+      expect(dot?.classList.contains("moss-settings-tabs-dot--live")).toBe(true);
       // An 8px dot is not a hover target and says nothing to a screen
       // reader — the tab carries the tooltip, the dot the accessible name.
       const item = container.querySelector("[data-section-id='deployment']");
@@ -337,11 +337,11 @@ describe("SettingsTabs", () => {
 
     it("replaces the previous state when updating", () => {
       tabs.render(container);
-      tabs.updateDot("deployment", "current");
+      tabs.updateDot("deployment", "live");
       tabs.updateDot("deployment", "attention");
 
       const dot = dotIn(container);
-      expect(dot?.classList.contains("moss-settings-tabs-dot--current")).toBe(false);
+      expect(dot?.classList.contains("moss-settings-tabs-dot--live")).toBe(false);
       expect(dot?.classList.contains("moss-settings-tabs-dot--attention")).toBe(true);
     });
 
@@ -360,7 +360,7 @@ describe("SettingsTabs", () => {
     it("should no-op for unknown id (updateDot on non-dot tab)", () => {
       tabs.render(container);
 
-      expect(() => tabs.updateDot("services", "current")).not.toThrow();
+      expect(() => tabs.updateDot("services", "live")).not.toThrow();
     });
   });
 

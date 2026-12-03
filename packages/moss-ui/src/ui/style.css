@@ -6021,11 +6021,8 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   font-size: 12px;
 }
 
-/* The deployment tab dot speaks the channel-lamp grammar (channel-badge.ts
-   owns it; design-vocabulary "Status marks" binds it): hollow green = not
-   yet verified, filled green = live, filled amber = last check failed, and
-   "nothing configured" is NO mark — not a gray one. Red stays inside the
-   setup rows, which narrate probes as they happen; this dot is the residue. */
+/* A status mark in settings. The tabs wear two of them, the live check and
+   amber; the forms and newsletter rows use the discs and the ring. */
 .moss-settings-tabs-dot {
   width: 8px;
   height: 8px;
@@ -6034,6 +6031,15 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   box-sizing: border-box;
 }
 .moss-settings-tabs-dot--none { display: none; }
+.moss-settings-tabs-dot--live {
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: currentColor;
+  -webkit-mask: var(--check);
+  mask: var(--check);
+}
 .moss-settings-tabs-dot--current { background: var(--moss-success); }
 .moss-settings-tabs-dot--pending { border: 1.5px solid var(--moss-success); }
 .moss-settings-tabs-dot--attention { background: var(--moss-warning-amber); }
