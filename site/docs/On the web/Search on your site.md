@@ -8,10 +8,11 @@ builds_on:
   - "[[Hosting]]"
 ---
 
-A search box lets a visitor type a word and find the pages that hold it. Turn on **Search box** in the **Site** tab of your site's settings, publish, and every page has one. It's off until you turn it on. These docs use it, so you can try it here.
+In moss
+: Settings › Site › Search box
 
-The search runs in the visitor's browser, so there's no service to sign up for, and it works on any [[Hosting|host]].
+The search box is off until you turn it on. [[Hosting|Publish]], and every page has a magnifying glass at the top: a visitor presses it, types a word and finds the pages that hold it. It works on any host, and in Chinese too.
 
-Every published page is found, and Chinese text is split into words so a Chinese search finds it too. The members-only part of a page ([[Members-only pages]]) and the not-found page are left out. A site that asks search engines to stay away (see [[AI and search engines]]) still keeps its own search whole.
+It finds every page except those with **Search engines** turned off in their own settings ([[Page settings]]), and leaves out the members-only part of a page ([[Members-only pages]]). Asking search engines to stay away from the whole site ([[AI and search engines]]) doesn't change it.
 
 Details: [[Configuration]]

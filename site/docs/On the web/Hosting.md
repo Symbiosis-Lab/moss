@@ -14,20 +14,33 @@ goes_on_to:
   - "[[Subscribers]]"
 ---
 
-Hosting is the computer that keeps your site online so anyone can open it. Press **Publish**, the green button at the bottom right of the moss window, and your folder goes online. moss builds the site on your computer and sends only the finished pages, so your folder stays where it is.
+Press **Publish**, at the bottom right of the window. moss builds the site on your computer and sends only the finished pages.
 
 ![[first time publish.mp4|loop|100%|First publish: verify your email and pick a name]]
 
 ## Your first publish
 
-moss asks for your email and sends you a sign-in link. Open it, then pick a name, and your site is at name.mosspub.page, free during the beta. After that, **Publish** just publishes. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**. To use your own domain instead, see [[Address]].
+moss asks for your email and sends you a sign-in link. Open it and pick a name, and your site is at name.mosspub.page. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**.
+
+You can add [[Address|your own domain]]. What hosting costs is under [Pricing](/pricing/).
+
+## When a publish stops
+
+- A page links to a missing file, a draft or an empty page. moss lists each one, with a button that goes to the line.
+- A page you didn't delete would go offline, or a members-only page would open to everyone. moss lists it, with **Cancel** and **Publish anyway**.
 
 ## Another host
 
-moss is one place to publish; GitHub Pages, IPFS and OnionPress are others, and your own server is coming. Pick one under **Deployment** in your site's settings, and the next **Publish** goes there. Your folder keeps everything, and the old host keeps the last copy you sent it until you take it down there. To use any other host, ask your AI agent to build the site into plain files you can upload.
+In moss
+: Settings (the gear) › Publishing › Host
 
-Your [[Subscribers]] list, [[Members-only pages]] and visit counts ([[Analytics]]) need moss to host the site; [[Comments]] and [[Forms]] work elsewhere too.
+The host is **seta**, moss's own, until you pick another. Your next **Publish** goes to the new one, and the old one keeps the last copy you sent. Delete that copy there; for one on **seta**, write to hi@symbiosis-lab.org ([[Privacy]]).
 
-If a publish would take an address offline that other sites link to, moss stops and lists it, so nothing disappears by accident. To try a publish without sending anything, ask your AI agent.
+- **Add a host…** has GitHub Pages, IPFS and OnionPress, which puts a site on the Tor network.[^onion] It's there once **Preview features** is on, under **App Settings** at the side of Settings.
+- **Your own server** is one you sign in to over SSH. Type the sign-in, such as deploy@example.com, and moss checks it. Press **Trust** if it asks about a server it hasn't seen, and **Connect** to add moss's key to the server.
+
+On another host, the [[Subscribers|subscribe box]], [[Members-only pages]] and [[Analytics|visit counts]] don't work, and [[Forms]] need a service of their own.
+
+[^onion]: OnionPress runs on Macs with Apple silicon only.
 
 Details: [[Configuration]], [[Command line]]

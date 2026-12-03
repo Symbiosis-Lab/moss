@@ -12,9 +12,9 @@ Every `.md` file in the folder becomes a page. Every subfolder becomes a section
 
 ## Folders become addresses
 
-Your folder tree is your site's tree of addresses. A file at `work/farewell.md` publishes at `/work/farewell/`. Folders become site sections; navigation, breadcrumbs, and permalinks follow the filesystem. A new section is a new folder; nested pages are nested folders.
+A file at `work/farewell.md` publishes at `/work/farewell/`. Folders become site sections; navigation and breadcrumbs follow the folders.
 
-**Example site tree and resulting URLs:**
+**Example site tree and resulting addresses:**
 
 ```
 work/
@@ -27,7 +27,7 @@ about.md                →  /about/
 index.md                →  /
 ```
 
-Set `breadcrumb: true` on the homepage and every page gets an automatic trail (`Home / Work / Farewell`).
+Set `breadcrumb: true` on the home page and every page gets an automatic trail (`Home / Work / Farewell`).
 
 ### Skipped folders
 
@@ -50,7 +50,7 @@ recipes/
 
 When a folder has no `index.md`, moss generates a page that lists its children.
 
-The root `index.md` is your **homepage**.
+The root `index.md` is your **home page**.
 
 ## Choosing an address
 
@@ -92,7 +92,7 @@ moss orders a folder's pages by `order` (lower first), by date or by title, whic
 
 ## Navigation and footer
 
-moss generates the site's header navigation and footer from page settings (frontmatter). Mark pages with `nav:` or `footer:`; there is no menu file. Every setting is in [[Page settings reference]].
+moss generates the site's header navigation and footer from page settings. Mark pages with `nav:` or `footer:`; there is no menu file. Every setting is in [[Page settings reference]].
 
 ### Header nav
 
@@ -101,7 +101,7 @@ Which pages appear in the header bar depends on your site's shape:
 - **Organized sites** (at least one subfolder under the project root): every root-level non-index page auto-appears in the nav.
 - **Flat sites** (no subfolders): only pages whose filename is a recognized "nav keyword" (`about`, `关于`, or `關於`) auto-appear.
 
-In either mode, explicit frontmatter always wins:
+In either mode, an explicit `nav` setting always wins:
 
 | `nav` value | Effect |
 |-------------|--------|
@@ -137,7 +137,7 @@ When a page has no nav items around it (e.g., an article deep inside a section),
 
 Breadcrumbs are generated from the folder tree. Do not hand-author a breadcrumb block (no `::: {.breadcrumb}` div) in markdown.
 
-Force it on or off per page with `breadcrumb: true` / `breadcrumb: false` in frontmatter, or cascade it to a whole folder:
+Force it on or off per page with `breadcrumb: true` / `breadcrumb: false` in the page's settings, or cascade it to a whole folder:
 
 ```yaml
 # posts/index.md
@@ -150,7 +150,7 @@ cascade:
 
 ### Footer
 
-Pages with `footer: true` in frontmatter appear as links in the site footer.
+Pages with `footer: true` appear as links in the site footer.
 
 ```yaml
 # privacy.md
@@ -182,11 +182,11 @@ The footer drops its column width, padding, divider and fill for this. Anything 
 
 #### Footer slot
 
-Plugins can emit HTML into the `footer-end` slot, the trailing position after the link list — used today for the auto-injected email subscribe form. Authors compose the leading position instead, with `footer.md` or a page's own `slot: footer-left` frontmatter.
+Plugins can emit HTML into the `footer-end` slot, the trailing position after the link list — used today for the auto-injected email subscribe form. Authors compose the leading position instead, with `footer.md` or a page's own `slot: footer-left` setting.
 
 ### Language-scoped navigation
 
-Nav items are scoped to the current page's language tree. On a multilingual site, the header nav shows only pages in the current language. Visitors on the English homepage see the English nav; visitors on the Chinese homepage see the Chinese nav. The language toggle in the header lets them switch trees.
+Nav items are scoped to the current page's language tree. On a multilingual site, the header nav shows only pages in the current language. Visitors on the English home page see the English nav; visitors on the Chinese home page see the Chinese nav. The language toggle in the header lets them switch trees.
 
 If `nav: true` is set on a page in one language tree, the corresponding page in another tree needs its own `nav: true`. `nav` is per-page, not global.
 
@@ -200,12 +200,12 @@ Put each language in its own top-level folder, named by language code:
 
 ```
 my-site/
-├── index.md            ← English homepage (site default)
+├── index.md            ← English home page (site default)
 ├── about.md
 ├── posts/
 │   └── hello.md
 ├── zh-hans/
-│   ├── index.md        ← 中文简体 homepage
+│   ├── index.md        ← 中文简体 home page
 │   ├── about.md
 │   └── posts/
 │       └── hello.md
@@ -223,14 +223,14 @@ moss also accepts per-file language suffixes `.zh-hans.md`, `.zh-hant.md`, `.en.
 ```
 my-site/
 ├── index.md
-├── index.zh-hans.md    ← Simplified Chinese homepage
+├── index.zh-hans.md    ← Simplified Chinese home page
 ├── about.md
 └── about.zh-hans.md
 ```
 
 This works for small sites. Mixing it with folder-per-language in the same folder is ambiguous — stick to one style per site.
 
-Bare `.zh` is accepted as shorthand for `.zh-hans`: `about.zh.md` resolves exactly like `about.zh-hans.md` (URL `/zh-hans/about/`, `lang="zh-hans"`). Use whichever form you prefer; `.zh-hant` / `.zh-tw` remain distinct for Traditional Chinese.
+Bare `.zh` is accepted as shorthand for `.zh-hans`: `about.zh.md` resolves exactly like `about.zh-hans.md` (URL `/zh-hans/about/`, `lang="zh-hans"`). `.zh-hant` / `.zh-tw` remain distinct for Traditional Chinese.
 
 ### Using both
 
@@ -264,7 +264,7 @@ lang: zh-hans
 
 For each file, moss determines the language by checking (in order):
 
-1. The `lang` frontmatter field
+1. The `lang` setting
 2. The filename suffix (`.zh-hans.md`)
 3. Content auto-detection (script and character analysis)
 4. The site default language
@@ -297,7 +297,7 @@ Some about copy.
 ![[footer]]
 ```
 
-moss resolves `![[footer]]` by looking in the current page's language tree first (so `zh-hans/footer.md` wins from inside `zh-hans/`), then falling back to the root. Each language can keep its own partial where needed, falling back to a shared one.
+moss resolves `![[footer]]` by looking in the current page's language tree first (so `zh-hans/footer.md` wins from inside `zh-hans/`), then falling back to the root.
 
 ## Where an agent may write
 
@@ -310,6 +310,6 @@ Pages, pictures and folders outside `.moss/` are written by the author or an age
 - `.moss/assets/`;
 - `.moss/AGENTS.md`, this site's own conventions.
 
-The rest of `.moss/` is moss's, changed only by its commands, such as `moss build`, `moss deploy`, `moss history` and `moss plugin`. `moss describe --json` lists every path and who writes it under `paths`, so an agent can check before it writes.
+The rest of `.moss/` is moss's, changed only by its commands, such as `moss build`, `moss deploy`, `moss versions` and `moss plugin`. `moss describe --json` lists every path and who writes it under `paths`, so an agent can check before it writes.
 
 An agent: `moss guide authoring`.

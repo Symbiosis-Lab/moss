@@ -8,7 +8,7 @@ translationKey: docs-reference-syntax
 builds_on: ["[[Markdown]]", "[[Page blocks]]"]
 ---
 
-What a page's text may contain, in the order it is looked up: Markdown, links and embeds, media, blocks, the members-only marker, channel settings, and the rule for what a page may carry. Page settings (the frontmatter) are in [[Page settings reference]]. An agent: `moss guide authoring`.
+What a page's text may contain, in the order it is looked up: Markdown, links and embeds, media, blocks, the members-only marker, channel settings, and the rule for what a page may carry. Page settings are in [[Page settings reference]]. An agent: `moss guide authoring`.
 
 ## Markdown
 
@@ -22,8 +22,6 @@ moss reads standard Markdown (CommonMark, with GitHub's tables and strikethrough
 | `> words` | a quote |
 | `[words](https://example.org)` | a link |
 | `![A sunset](sunset.jpg)` | a picture |
-
-These guides also apply: the [Markdown Guide](https://www.markdownguide.org/basic-syntax/) and [Obsidian's formatting help](https://help.obsidian.md/syntax).
 
 ### Lines and paragraphs
 
@@ -49,7 +47,7 @@ On a wide screen moss sets each note in the margin beside its line. On a phone, 
 
 ### Writing in other apps
 
-The files are yours, so any editor works: Obsidian, iA Writer, Typora, VS Code. Save, and moss's preview updates straight away.
+Any editor works: Obsidian, iA Writer, Typora, VS Code. The preview updates on save.
 
 ### Keyboard shortcuts
 
@@ -61,7 +59,7 @@ The files are yours, so any editor works: Obsidian, iA Writer, Typora, VS Code. 
 | Inline code | ⌘⇧` | Ctrl+Shift+` |
 | Link | ⌘K | Ctrl+K |
 
-They do what the formatting bar's buttons do. Pressed on text that already has the format, a shortcut takes it off again.
+A shortcut on text that has the format takes it off. ⌘K on a link or a colour opens that item's card instead.
 
 ### Page settings in the file
 
@@ -71,7 +69,7 @@ moss keeps the chips above a page as a few lines at the top of the file ([[Page 
 
 Link a page by its name: `[[About]]`. Place a file by its name: `![[sunset.jpg]]`. moss finds it wherever it is in the folder, and keeps the link right when the file moves or the site is published somewhere new. In the editor, type `[[` and pick from the list.
 
-Plain Markdown works too, `[About](about.md)` and `![](photos/sunset.jpg)`, with the path written from the page. Use whichever you like; they give the same result.
+Plain Markdown works too, `[About](about.md)` and `![](photos/sunset.jpg)`, with the path written from the page.
 
 ### Link to a page
 
@@ -105,7 +103,7 @@ A `!` before a link places the thing itself in the page instead of a link to it:
 ![[sunset.jpg]]
 ```
 
-The two spellings give the same result. In the Markdown one, the path is written from the page and a space is `%20` (`![](my%20photo.jpg)`); if nothing is there, moss looks from the site's top, then for the nearest file with that name. The wikilink needs only the name.
+In the Markdown one, the path is written from the page and a space is `%20` (`![](my%20photo.jpg)`); if nothing is there, moss looks from the site's top, then for the nearest file with that name. The wikilink needs only the name.
 
 Both work for every kind of file: pictures, video, audio, PDFs, 3D models, web pages, notebooks and data files ([[Writing syntax#Media and files|Media and files]]), a YouTube, Vimeo or CodePen address, and pages and folders (below). The words in the Markdown brackets do what the words after the `|` do: `![400](sunset.jpg)` is `![[sunset.jpg|400]]`, and `![limit:2](journal/)` is `![[journal/|limit:2]]`.
 
@@ -159,6 +157,12 @@ The cards follow the folder's own order ([[Page settings reference#Sort]]): newe
 | `sort:date`, `sort:date-asc`, `sort:order`, `sort:title` | Another order, here only |
 | `style:list`, `summary`, `lead`, `grid`, `stream` | Another look, as `children_style` ([[Page settings reference#Children]]) |
 | `when:upcoming`, `when:past` | Only events still to come, or past |
+| `depth:all` | Pages in every folder beneath it, not only its own (`depth:direct` is its own only) |
+| `group:year`, `group:upcoming`, `group:none` | Headings between the cards |
+| `covers:only` | Only pages with a picture |
+| `pictures:3` | A strip of the page's own pictures, 2 to 12, in a `summary` row |
+| `motion:marquee` | With `pictures`, the strip slides sideways in a loop |
+| `repeat:none` | Leaves out pages a list earlier on the same page already shows |
 
 A path starting with `/` counts from the site's top, so `![[/journal/]]` reads the same from any page; any other path starts from the page's own folder. A misspelt option is skipped, and the build names it.
 
@@ -197,7 +201,7 @@ A map can show a historical atlas or today's streets under your places. Declare 
 
 ## Media and files
 
-Drawings, films, songs, scans, notebooks: drop them in the folder, anywhere, and place them on a page with `![](photo.jpg)` or `![[photo.jpg]]` ([[Writing syntax#Embed a file]]). moss gets each one ready for the web and leaves your originals alone.
+Drawings, films, songs, scans, notebooks: drop them in the folder, anywhere, and place them on a page with `![](photo.jpg)` or `![[photo.jpg]]` ([[Writing syntax#Embed a file]]). moss prepares each for the web; originals stay as they are.
 
 ### Pictures
 
@@ -244,7 +248,7 @@ A picture with no words at all is read as decoration, and the build notes it; th
 
 ### Video
 
-Drop in a `.mov`, `.mp4`, `.webm`, `.mkv`, `.avi` or `.m4v` and place it like a picture: `![](clip.mov)`. moss makes a web copy in the background, at several sizes so it streams at the speed of each reader's connection, with a still for before it plays. The preview opens at once and the video fills in when it's ready.
+Drop in a `.mov`, `.mp4`, `.webm` or `.m4v` and place it like a picture: `![](clip.mov)`. moss makes a web copy in the background, at several sizes so it streams at the speed of each reader's connection, with a still for before it plays. The preview opens at once and the video fills in when it's ready.
 
 - `![[clip.mp4|100%|The harbour at dusk]]`: a caption needs a width before it.
 - `![[clip.mp4|loop|100%|The harbour at dusk]]`: `loop` makes a silent, looping clip.
@@ -256,7 +260,7 @@ An `.mp3` or other sound file gets a player, a PDF gets a viewer, and a `.glb` o
 
 ### Notebooks
 
-A Jupyter notebook (`.ipynb`) runs in the reader's browser, with nothing to install and no server. Its runtime is about 20 MB for the reader to download.
+A Jupyter notebook (`.ipynb`) runs in the reader's browser, with nothing to install. The browser downloads Python from jsDelivr (`cdn.jsdelivr.net`).
 
 ### Web pages and apps
 
@@ -383,7 +387,7 @@ Boat Repair
 ::::
 :::
 
-It suits "more like this" rows. When every card must be seen at once, use a plain grid. A row that already fits stays an ordinary grid until the screen gets narrow.
+For "more like this" rows; use a plain grid when every card must show. A row that already fits stays an ordinary grid until the screen gets narrow.
 
 `label` names the row for screen readers; without it, the row takes the name of the heading above. On a vertical page the row scrolls downward.
 
@@ -408,7 +412,7 @@ It suits "more like this" rows. When every card must be seen at once, use a plai
 :::
 ```
 
-moss works out the rows and each tile's width from what the cells hold. On a phone the lead runs full width and the pictures sit three to a row. Pictures are cropped to their tile; `focus:` and `contain` work as they do anywhere ([[Writing syntax#Size and crop]]).
+On a phone the lead runs full width and the pictures sit three to a row. Pictures are cropped to their tile; `focus:` and `contain` work as they do anywhere ([[Writing syntax#Size and crop]]).
 
 - The italic line under a picture is its credit. Bold at its start is the work's title, set above the smaller facts. The credit slides up when the tile is hovered or focused, and tapping a picture opens it full screen with the whole credit.
 - A quote with one italic line under it is a quote tile, the line its source; it is never cut off. A quote in Chinese or Japanese is set in the site's Han face, with no markup needed.
@@ -532,8 +536,6 @@ A cell with two links, or words and a link, stays an ordinary cell, so cards and
 
 #### A wide column beside a narrow one
 
-Write the ratio in each page that has the layout, so a reader of the page sees it:
-
 ```markdown
 :::grid 2 2:1
 Main content area: headings, paragraphs, images, anything.
@@ -621,6 +623,23 @@ A reading room open to the whole harbor.
 :::
 
 A Markdown picture works on that line too: `![](assets/animations/first%20time%20publish.png)`, with `%20` for each space.
+
+Options go in the `{…}` on the opening line:
+
+| Option | What it does |
+|---|---|
+| `image=` | The picture or video behind the words |
+| `dark=` | The picture dark mode shows in place of `image=` |
+| `caption="…"` | The picture's credit, set below the hero |
+| `align=top`, `end`, `center` | Where the words sit |
+| `panel=auto`, `none`, `always` | Whether the words sit on a tinted panel |
+| `fade=top` | A closing picture rises out of the page colour |
+| `max-height=` | Caps the height, as `clamp(440px, 50vw, 680px)` |
+| `header=over` | On the hero that opens the page, lays the site header over it |
+| `mobile=overlay` | Keeps the words over a taller cropped picture on a phone |
+| `from="work/\|when:upcoming"` | Shows the first page of a folder listing, with this hero as the fallback when the list is empty |
+
+`wide`, `page` and `screen` widen the band as they do a picture.
 
 ### Gallery
 
@@ -789,7 +808,7 @@ A `*` makes a field required. `{type=…}` sets what it takes: `text` (the defau
 
 It takes three options and no others: `button=` for the submit label, `placeholder=` for the field's hint, and `members="subscribers"` or `members="paid"`, which puts a line saying who the post is for above the form in the site's language (a members page gets it automatically). The email field has no visible label and no option for one; put the words in the paragraph directly above the block. When that paragraph is at most 120 characters (not a heading), a screen reader names the field from it followed by "Email address"; with anything else above, or inside a grid cell, the name is "Email address" alone.
 
-The form appears on a site not yet published only when moss serves it (`moss build --serve` or the desktop preview); opened from disk it is hidden. It works only on a site published to mosspub.com: a site that publishes with a deploy plugin gets no form on its published pages, and the build says so. After a sign-up the form shows "Check your email." until the reader types again; the mailed link subscribes the address (or says it already is) and signs that browser in. The form then shows a check and "Subscribed", the page root carries `data-moss-subscribed`, and `document` receives a `moss:subscribed` event (`event.detail.subscribed`). There is no sign-out; unsubscribing from any newsletter email ends it. For a sign-up on another service, write a `:::buttons` block holding one link to it.
+The form appears on a site not yet published only when moss serves it (`moss build --serve` or the desktop preview); opened from disk it is hidden. It needs a site on moss's service: a site that publishes with a deploy plugin gets the form only when the folder has a site on moss's service, and the build says so when it has none. After a sign-up the form shows "Check your email." until the reader types again; the mailed link subscribes the address (or says it already is) and signs that browser in. The form then shows a check and "Subscribed", the page root carries `data-moss-subscribed`, and `document` receives a `moss:subscribed` event (`event.detail.subscribed`). There is no sign-out; unsubscribing from any newsletter email ends it. For a sign-up on another service, write a `:::buttons` block holding one link to it.
 
 ### Recent
 
@@ -851,7 +870,7 @@ On Bluesky, moss sends a short post whole, a longer one as a thread where it's s
 
 ## The authoring surface: no classes of your own
 
-moss still reads `::: {.tagline}` and writes `<div class="tagline">`, so pages brought in from elsewhere build. But a class only means something to one stylesheet: someone reading the page cannot tell what it does, and it breaks without a warning when the theme changes. Write the layout with what moss documents instead: `:::grid 3` for three in a row, `:::grid 2 1:2` for a narrow and a wide column, a width word for a band, a frontmatter field for a fact about the page. Many looks need no markup at all (`moss guide`, topic `styling`):
+moss still reads `::: {.tagline}` and writes `<div class="tagline">`, so pages brought in from elsewhere build. But a class only means something to one stylesheet: someone reading the page cannot tell what it does, and it breaks without a warning when the theme changes. Write the layout with what moss documents instead: `:::grid 3` for three in a row, `:::grid 2 1:2` for a narrow and a wide column, a width word for a band, a page setting for a fact about the page. Many looks need no markup at all (`moss guide`, topic `styling`):
 
 | For | Write |
 |---|---|

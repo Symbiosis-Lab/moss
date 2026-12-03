@@ -24,25 +24,25 @@ Or give your AI agent this line:
 :::grid 4
 ### 1 Open a folder
 
-Make a folder and [[How moss works|open it in moss]]. Writing in Obsidian? Make the folder inside your vault. Already have a site? [[Bringing a site in|Choose URL and paste its address]].
+Make a folder and [[How moss works|open it in moss]]. Already have a site? [[Bringing a site in|Bring it in]].
 
 +++
 
 ### 2 Write
 
-[[The editor|Type]], or press `/` for headings, pictures and [[Page blocks|other blocks]]. Drop [[Media and files|pictures, films, songs and notebooks]] into the folder.
+[[The editor|Type]], and press **+** in the margin for headings, pictures and [[Page blocks|other blocks]]. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
 
 +++
 
 ### 3 Publish
 
-[[Hosting|Press Publish]]. Verify your email and pick a name: name.mosspub.page is free during the beta, and [[Address|your own domain]] can follow.
+[[Hosting|Press Publish]], open the link in your email and pick a name. [[Address|Your own domain]] can follow.
 
 +++
 
 ### 4 Reach your readers
 
-Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send each post to that network.
+Turn on [[Subscribers]] for a subscribe box, and add [[Channels]] to send each post to the networks you're on.
 :::
 
 ## Publishing
@@ -79,4 +79,4 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 ![[Make it yours/]]
 :::
 
-Rather have it made? [symbiosis-lab.org →](https://symbiosis-lab.org)
+Sites made for you: [symbiosis-lab.org →](https://symbiosis-lab.org)

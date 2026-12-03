@@ -7,14 +7,8 @@ builds_on: ["[[Themes]]"]
 goes_on_to: ["[[Themes]]", "[[Plugins]]"]
 ---
 
-When you update moss, your site keeps building. If the new version renames or retires something your theme uses, the build tells you what changed, in which release, and what to use now, and keeps going in the meantime ([[Themes]]).
+Your site keeps building when you update moss. Now and then a new version renames something a theme uses, or a setting in your pages, and a site written for the older one needs bringing up to date.
 
-Fixing it is quick work for your AI agent: "Design a website with moss: mosspub.com/start.md" ([[Build with an AI agent]]), then ask it to bring the site up to date with the latest moss. It lists what an older moss left behind and, with your say-so, rewrites the folder. It saves a version of your site first and shows you the change before it writes, so you can undo it.
-
-The moss app has no button for this yet.
-
-## If you work in git
-
-Ask the agent to commit the update on its own, so the change is easy to read and easy to take back ([[How moss works]]).
+The app has no button for this yet. [[Command line|A command]] brings your pages up to date: it shows you the changes, and saves a version of your site before it makes them. For a theme, it lists the old names and what replaces them, and the renaming is done by hand. An AI agent can do both for you ([[Build with an AI agent]]).
 
 Details: [[Command line]]

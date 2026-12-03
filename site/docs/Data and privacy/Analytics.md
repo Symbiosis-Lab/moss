@@ -11,14 +11,23 @@ goes_on_to:
   - "[[Privacy]]"
 ---
 
-Analytics shows which pages people read and how they found them. When your site is published with [[Hosting|moss]], each page counts its visits, with no cookies and nothing stored in the visitor's browser. Each visitor gets a code that changes every day and differs from site to site. A browser that sends Global Privacy Control or Do Not Track isn't counted at all. [[Privacy]] lists everything that's kept, and for how long.
+Analytics shows which pages people read and how they found them.[^tab]
 
-## In the app
+In moss
+: Settings (the gear) › Analytics
 
-Open the **Analytics** tab in your site's settings: pages, where readers came from, countries. The **Analytics** switch in the **Site** tab turns counting on or off. moss also copies every visit into your folder (see [[Your records]]), so the counts are yours to keep.
+Choose a period to see its visits by page, country, the site readers came from, browser and screen size. Click a country to see only its visits.
+
+## What's counted
+
+Every site published with moss counts its visits ([[Hosting]]). Nothing is stored in the reader's browser, and a reader who comes back the next day counts as someone new. Browsers that send Global Privacy Control or Do Not Track aren't counted.
+
+The counts come into your folder when you open the folder in moss, publish, or open **Analytics** ([[Your records|your data]]). [[Privacy]] lists everything that's kept, and for how long.
 
 ## On another host
 
-moss counts visits on sites it hosts. On another host, use GoatCounter or another analytics service; ask your AI agent to connect it. Visits already in your folder stay there, and the new service counts from the day you switch.
+moss counts visits at your moss address and at a domain connected to it. Anywhere else, use another service, such as GoatCounter: [[Configuration]].
+
+[^tab]: The tab is there for a site published with moss. After your first publish, open the folder again to see it.
 
 Details: [[Configuration]], [[Data files]]
