@@ -321,6 +321,12 @@ impl QuickJsEngine {
         let _ = self.jobs.send(Job::PanicForTest);
     }
 
+    /// Resolves once the engine thread takes no more jobs.
+    #[cfg(test)]
+    pub(crate) async fn thread_gone_for_test(&self) {
+        tokio::time::timeout(std::time::Duration::from_secs(30), self.jobs.closed()).await.expect("the engine thread never died");
+    }
+
     /// Test-only: returns true if the OS thread has been spawned (D9 lazy-spawn
     /// regression gate). False = engine constructed but no job sent yet.
     /// Uses the take-once mutex: `pending_spawn` is `None` iff `ensure_thread`

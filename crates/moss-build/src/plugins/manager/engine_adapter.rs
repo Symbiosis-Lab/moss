@@ -1195,8 +1195,9 @@ mod tests {
             async process(ctx) { return { success: true, message: "alive" }; }
         }))();"#;
         let adapter = QuickJsEngineAdapter::new_for_test(healthy, "P");
-        adapter.engine_handle_for_test().panic_engine_thread_for_test();
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await; // thread dies
+        let engine = adapter.engine_handle_for_test();
+        engine.panic_engine_thread_for_test();
+        engine.thread_gone_for_test().await;
         let (sink, mut rx) = channel_sink();
         adapter.dispatch_hook(test_invocation("p", "process"), sink).await.unwrap();
         let (success, error) = wait_complete(&mut rx).await;
