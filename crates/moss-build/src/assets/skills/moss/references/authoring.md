@@ -551,7 +551,17 @@ The parish agrees[^1].
 [^1]: The note, with a [link](https://example.org/).
 ```
 
-The notes are numbered in the order they are cited and listed at the end of the page. With scripting, on a window at least 76rem wide, moss copies each note into the right margin beside the line that cites it, stacks notes cited close together, and hides the list at the end. If any note cannot be copied, none are hidden. Under 76rem the list at the end is the only place: tapping a marker lifts it as a sheet at the bottom of the window, showing that note (drag up to read all, press Esc, tap the article or drag down to close), and scrolling to the end puts it back in the page. Print and pages without scripting show the list. The home page, a page with `content_width: full` and a page with a sidebar have no margin and use the sheet at any width. To widen or narrow the margin column, set `--moss-sidenote-reserve` on `body` in `.moss/theme/style.css` (`body { --moss-sidenote-reserve: 24rem; }`; the default is at most `17.5rem`, and a declaration on `:root` has no effect because the sidenotes stylesheet sets the property on `body`).
+A note of several paragraphs indents each one after the first by four spaces, with a blank line between:
+
+```markdown
+[^1]: The first paragraph.
+
+    The second paragraph of the same note.
+```
+
+Citing one note several times (`[^1]` again) keeps one number and one entry in the list, with a return arrow for each citation, and puts a full copy of the note in the margin at every one. For a long note cited often, cite the full note once and write a short one for the rest (`[^1b]: See note 1.`).
+
+The notes are numbered in the order they are cited and listed at the end of the page. With scripting, on a window at least 76rem wide, moss copies each note into the right margin beside the line that cites it, stacks notes cited close together, and hides the list at the end. A long note runs on beside the headings that follow; a heading waits for notes only after a right-aligned picture earlier on the page. A band marked `wide`, `page` or `screen` always starts below them. If any note cannot be copied, none are hidden. Under 76rem the list at the end is the only place: tapping a marker lifts it as a sheet at the bottom of the window, showing that note (drag up to read all, press Esc, tap the article or drag down to close), and scrolling to the end puts it back in the page. Print and pages without scripting show the list. The home page, a page with `content_width: full` and a page with a sidebar have no margin and use the sheet at any width. To widen or narrow the margin column, set `--moss-sidenote-reserve` on `body` in `.moss/theme/style.css` (`body { --moss-sidenote-reserve: 24rem; }`; the default is at most `17.5rem`, and a declaration on `:root` has no effect because the sidenotes stylesheet sets the property on `body`).
 
 ### Threads and replies
 
