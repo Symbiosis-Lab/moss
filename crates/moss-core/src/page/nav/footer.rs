@@ -120,8 +120,9 @@ pub fn strip_empty_footer(html: String, footer_left_has_content: bool, footer_en
 
     // Keep the element, without its bookkeeping markers.
     let mut kept = inside.replacen(HAS_CONTENT, "", 1);
-    if let Some(path) = source {
-        kept = kept.replacen("<footer data-source-none", &format!("<footer{}", crate::page::card::source_file_attr(Some(path))), 1);
+    // The bounds open right at the element, so its tag is at the start.
+    if let (Some(path), Some(tail)) = (source, kept.strip_prefix("<footer data-source-none")) {
+        kept = format!("<footer{}{tail}", crate::page::card::source_file_attr(Some(path)));
     }
     let mut rest = rest.to_string();
     let colophon = rest.split_once(COLOPHON_OPEN).and_then(|(gap, after)| after.split_once(COLOPHON_CLOSE).map(|(mark, after)| (gap, mark, after)));
