@@ -168,9 +168,8 @@ fn emit_build_provenance() {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "unknown".into());
 
-    // No dirty-tree flag is emitted. `release.yml` rewrites tracked manifests
-    // (`sed` on package.json / tauri.conf.json / Cargo.toml for the version
-    // bump, then `jq` on tauri.conf.json for signing) BEFORE `tauri build`, so
+    // No dirty-tree flag is emitted. `release.yml` rewrites a tracked manifest
+    // (`jq` on tauri.conf.json, for signing) BEFORE `tauri build`, so
     // any `git status` run here reports dirty on every official build. See the
     // note on MOSS_RELEASE_BUILD above.
 

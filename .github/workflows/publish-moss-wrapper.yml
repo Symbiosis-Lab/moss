@@ -39,9 +39,8 @@ on:
       version:
         description: "moss version without the leading v (default: newest published release)"
         required: false
-  # A backstop, not a schedule — the dispatch above is the real trigger. maint.yml
-  # argues that a cron is a standing bill that has to justify itself per run; this
-  # one converts "the wrapper silently sat two releases behind" into "at most a
+  # A backstop, not a schedule — the dispatch above is the real trigger. It
+  # converts "the wrapper silently sat two releases behind" into "at most a
   # week behind, and it fixes itself." It cannot publish anything but a version
   # that already exists as a published release, and it exits in seconds when npm
   # is already current, which is every week but one.
@@ -56,12 +55,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: true
           ref: ${{ github.ref_name }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org

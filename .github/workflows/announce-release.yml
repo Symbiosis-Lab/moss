@@ -43,8 +43,9 @@ jobs:
 
   announce:
     needs: notes-guard
-    # Only an app release (vX.Y.Z) is a moss version; any other release (the video tool moss downloads, a plugin) announces nothing.
-    if: ${{ startsWith(github.event.release.tag_name || inputs.tag, 'v') }}
+    # Only an app release (vX.Y.Z) is a moss version; any other release (the video tool moss downloads, a plugin) announces nothing,
+    # and a release candidate is never offered to npm or Homebrew users.
+    if: ${{ startsWith(github.event.release.tag_name || inputs.tag, 'v') && !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - name: Dispatch to npm and the Homebrew tap

@@ -2,8 +2,11 @@
 # branch and the one a contribution targets, and on a pull request to `main`.
 # A push to `develop` runs none of it.
 #
-# There is no change-detection job: every job below runs on every pull
-# request.
+# `changes` decides one thing: whether the pull request touches anything but
+# docs. If it does, every engine and app job runs, because an engine change is
+# exactly what breaks the app. `required` is the one required check: it always
+# runs and fails when any job failed or was cancelled. A path filter on a
+# required check would leave a skipped check pending and block the merge.
 
 name: PR
 
@@ -19,7 +22,39 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  APP_PKG: moss-desktop
+
 jobs:
+  changes:
+    name: Code or docs only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      # Docs are the docs/ tree, top-level markdown, changelogs and release
+      # notes; any other file, markdown fixtures and the embedded guide
+      # included, is code.
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          CODE=$(git diff --name-only "$BASE...HEAD" \
+            | grep -vE '^docs/|^[^/]+\.md$|(^|/)CHANGELOG\.md$|^\.github/release-notes/' | head -5 || true)
+          if [ -n "$CODE" ]; then
+            printf 'code changed, for example:\n%s\n' "$CODE"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs only: the engine and app jobs are skipped"
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # ==========================================================================
   # Gate: a moss-api or moss-core code change must land with a CHANGELOG
   # entry describing the change, including finalized release entries.
@@ -35,7 +70,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
 
@@ -131,18 +166,11 @@ jobs:
 
           exit $FAIL
 
-  # ==========================================================================
-  # Rust tests for the three crates. Authored fresh, not lifted: the desktop's
-  # own `rust-tests` (pr.yml:862-1055) runs `cargo test --tests --all-features`
-  # from the app's own working directory, without `--workspace`, so it is not a
-  # template for a workspace-wide pass. Modeled instead on maint.yml's
-  # `rust-tests-windows` "Run Rust tests (workspace)" step (maint.yml:750-752,
-  # `cargo test --workspace --all-features --no-fail-fast`), scoped to the
-  # three open crates. Surrounding scaffolding (checkout, toolchain, cache,
-  # apt install, pnpm install) is lifted from `rust-tests` (pr.yml:862-981);
-  # the "Build frontend", "Check for duplicate dependencies", and "Verify
-  # generated artifacts" steps are dropped — none apply without the desktop app.
+  # The engine crates. `--workspace` ignores `-p` and `default-members`, so
+  # the app crates are excluded by name; app-rust-tests covers them.
   rust-tests:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Rust Tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -151,24 +179,23 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '20'
           cache: 'pnpm'
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: '. -> target'
           shared-key: linux
 
-      # moss-build's own build scripts still probe for libwebkit2gtk even
-      # headless (pr.yml:962-975).
+      # moss-build's build scripts probe for libwebkit2gtk even headless.
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -180,27 +207,28 @@ jobs:
           SKIP_RUST_INSTALL: 1
 
       - name: Run Rust tests (workspace, scoped to the open crates)
-        run: xvfb-run --auto-servernum cargo test --workspace --all-features -p moss-core -p moss-build -p moss-cli --no-fail-fast
+        run: xvfb-run --auto-servernum cargo test --workspace --exclude "$APP_PKG" --exclude moss-server --all-features --no-fail-fast
 
   # ==========================================================================
-  # Same invocation as .githooks/pre-push:111 and maint.yml's
-  # rust-tests-macos "Clippy" step (maint.yml:676-678) — the two places this
-  # already exists — scoped to the three crates the same way as rust-tests.
+  # The same clippy invocation as .githooks/pre-push, scoped to the engine
+  # crates the same way as rust-tests.
   # ==========================================================================
   clippy:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Clippy
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: '. -> target'
           shared-key: linux-clippy
@@ -211,7 +239,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
 
       - name: Clippy (workspace, all targets, all features, open crates)
-        run: cargo clippy --workspace --all-targets --all-features -p moss-core -p moss-build -p moss-cli
+        run: cargo clippy --workspace --exclude "$APP_PKG" --exclude moss-server --all-targets --all-features
 
       # Counts byte-index `&str` slices in moss-build and moss-cli against the
       # ratchet (it runs its own clippy pass; node ships on the runner image).
@@ -219,33 +247,31 @@ jobs:
         run: node scripts/ratchet.mjs slices
 
   # ==========================================================================
-  # Lifted verbatim from pr.yml:475-487 ("Rust advisories") — it already runs
-  # from repo root with no path assumptions. .cargo/audit.toml here carries
-  # the desktop file's advisory-acceptance list trimmed to what applies to
-  # these three crates' dependency tree (see that file's own header).
+  # Accepted advisories are listed, with reasons, in .cargo/audit.toml.
   # ==========================================================================
   cargo-audit:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Rust advisories
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-audit
       - name: Audit Cargo.lock against the RustSec database
         run: cargo audit
 
-  # ==========================================================================
-  # Lifted verbatim from pr.yml:627-646 ("moss-core packages cleanly").
-  # ==========================================================================
   moss-core-package:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: moss-core packages cleanly
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: wasm32-unknown-unknown,aarch64-apple-ios
       # The phone and Obsidian-mobile hosts link moss-core for these targets;
@@ -256,10 +282,10 @@ jobs:
           cargo check -p moss-core --target aarch64-apple-ios
           cargo check -p moss-bindings --features wasm --target wasm32-unknown-unknown
           cargo check -p moss-bindings --features ffi --target aarch64-apple-ios
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '20'
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-pack
       - name: Smoke test WebAssembly exports
@@ -275,39 +301,38 @@ jobs:
           cargo build --release
 
   # ==========================================================================
-  # Builds moss-cli for the CLI end-to-end job below. Lifted from pr.yml's
-  # "Build the open CLI binary" step (pr.yml:1174-1177); the artifact upload
-  # replaces build-app's shared-download shape since this repo has no app
-  # binary to ride alongside.
+  # Builds moss-cli once and hands it to the CLI end-to-end job as an artifact.
   # ==========================================================================
   build-cli:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Build moss-cli
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-unknown-linux-musl
 
       # The Linux asset is static musl, cross-linked by zig.
-      - uses: mlugg/setup-zig@v2
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: 0.17.1
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-zigbuild
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '20'
           cache: 'pnpm'
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: '. -> target'
           shared-key: linux-cli-release-optimized
@@ -325,7 +350,7 @@ jobs:
       - name: Reference pages match `moss describe`
         run: MOSS_BIN=./moss-linux-x86_64 node scripts/sync-reference.mjs --check
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: moss-linux-x86_64
           path: moss-linux-x86_64
@@ -340,9 +365,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: moss-linux-x86_64
 
@@ -350,16 +375,8 @@ jobs:
         run: node scripts/ratchet.mjs size moss-linux-x86_64 moss-linux-x86_64
 
   # ==========================================================================
-  # NEW, not lifted — no existing desktop job runs an end-to-end check against
-  # moss-cli alone. The app's own CLI-parity test's non-parity
-  # assertions cannot run here (there is no app binary in this repo to compare
-  # against), so that half of CLI coverage stays desktop-only. The shape below
-  # follows pr.yml's `render-gates` job, which already drives `moss-cli`
-  # directly via `MOSS_CLI_BIN` (pr.yml:1271-1332) alongside the app: a guide
-  # listing, a headless build, and an output-file assertion, matching
-  # release.yml's `build-linux-cli` "Verify it runs with no display" step
-  # (164-174) in spirit even though that step targets the app binary, not this
-  # one.
+  # moss-cli alone, the way a person runs it with no display: a guide
+  # listing, a headless build, and an output file that must exist.
   # ==========================================================================
   cli-e2e:
     name: CLI end-to-end (headless)
@@ -367,9 +384,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: moss-linux-x86_64
 
@@ -397,18 +414,16 @@ jobs:
           output=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["output"])' /tmp/moss-cli-e2e-build.json)
           test -f "$output/index.html" || { echo "::error::moss-cli build produced no index.html in $output"; exit 1; }
 
-  # ==========================================================================
-  # Lifted wholesale from pr.yml:709-776 ("Packages Tests"), dropping the
-  # open/ prefix on every `cd`.
-  # ==========================================================================
   test-packages:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Packages Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           # verify-accepts --range below walks the PR's own commit range
           # (base.sha..head.sha) one commit at a time; a shallow (default)
@@ -416,9 +431,9 @@ jobs:
           # neither SHA is reachable from it as a real commit.
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '20'
           cache: 'pnpm'
@@ -433,13 +448,18 @@ jobs:
 
       # cargo metadata only reads the manifests: no build, no network. The
       # ratchet's dependency row and the diagram check below both use it.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: wasm32-unknown-unknown
 
       # Size, marker and dependency budgets; see the header of scripts/ratchet.mjs.
       - name: Ratchet (architecture size/marker/dependency budget)
         run: node scripts/ratchet.mjs check
+
+      - name: Workflows use no fork-trusting trigger and pin every action
+        run: |
+          node --test scripts/__tests__/check-workflows.test.mjs
+          node scripts/check-workflows.mjs
 
       - name: Ratchet tool tests (accept/tighten --path)
         run: node --test scripts/__tests__/ratchet.test.mjs
@@ -544,7 +564,7 @@ jobs:
       - name: Test moss-build site/bridge JS (js-src)
         run: cd crates/moss-build && npx vitest run
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-pack
 
@@ -574,10 +594,415 @@ jobs:
             exit 1
           fi
 
-      - uses: codecov/codecov-action@v6
+      - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6
         if: always()
         with:
           files: "packages/moss-api/coverage/lcov.info"
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: packages
           fail_ci_if_error: false
+
+  # ==========================================================================
+  # The desktop app. Its JS package, tests and scripts live in apps/desktop.
+  # ==========================================================================
+
+  # A release version must arrive with its notes, which create-release
+  # publishes; a development version owes none.
+  release-notes:
+    name: Release notes committed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Check the notes
+        run: |
+          set -euo pipefail
+          v=$(awk '/^\[workspace\.package\]/{s=1;next} /^\[/{s=0} s && /^version *=/{gsub(/.*= *"|".*/,""); print; exit}' Cargo.toml)
+          case "$v" in
+            *-*) echo "$v is a development version: no release notes owed" ;;
+            *) node scripts/release-notes-check.mjs check ".github/release-notes/v$v.md" "v$v" ;;
+          esac
+
+  test-plugins:
+    name: Plugin tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+      - name: Typecheck, build and test every plugin
+        run: |
+          set -euo pipefail
+          for dir in plugins/*/; do
+            [ -f "$dir/package.json" ] || continue
+            jq -e '.scripts["test:coverage"]' "$dir/package.json" >/dev/null || continue
+            echo "::group::$dir"
+            (cd "$dir" && npx tsc --noEmit && pnpm run build && pnpm run test:coverage)
+            echo "::endgroup::"
+          done
+      - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6
+        if: always()
+        with:
+          files: "plugins/*/coverage/lcov.info"
+          flags: plugins
+          fail_ci_if_error: false
+
+  app-frontend-tests:
+    name: App frontend tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+      - name: Typecheck
+        working-directory: apps/desktop
+        run: pnpm run typecheck
+      - uses: ./.github/actions/playwright-chromium
+      - name: Tests with coverage
+        working-directory: apps/desktop
+        run: pnpm run coverage:ts
+      - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6
+        if: always()
+        with:
+          files: apps/desktop/coverage/frontend/lcov.info
+          flags: app
+          fail_ci_if_error: false
+
+  app-rust-tests:
+    name: App Rust tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium \
+            /usr/local/lib/node_modules /opt/az /usr/share/swift || true
+          docker system prune -a -f
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Tauri plugin npm and crate versions agree
+        run: node apps/desktop/scripts/check-tauri-plugin-parity.mjs
+      - name: No tauri or wry in the engine crates
+        run: node apps/desktop/scripts/check-crate-dag.mjs
+      # The CLI must never depend on the server; the desktop app and tests do.
+      - name: moss-server stays a leaf
+        run: |
+          if cargo tree -p moss-cli -e normal,build --prefix none | grep -q '^moss-server '; then
+            echo "::error::moss-cli depends on moss-server"; exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-app
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev xvfb fonts-noto-cjk
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+      # Tauri's context embeds the built frontend.
+      - run: pnpm run frontend:build
+      - name: No second copy of hyper, tokio or reqwest
+        run: |
+          cargo tree -p "$APP_PKG" -d > "$RUNNER_TEMP/duplicates.txt"
+          cat "$RUNNER_TEMP/duplicates.txt"
+          if grep -E "^(hyper|tokio|reqwest) " "$RUNNER_TEMP/duplicates.txt" | grep -v "(\*)"; then
+            echo "::error::a second copy of a core networking crate"; exit 1
+          fi
+      - name: Tests
+        run: xvfb-run --auto-servernum cargo test -p "$APP_PKG" -p moss-server --tests --all-features --no-fail-fast
+      - name: Generated artifacts are up to date
+        run: |
+          cargo run --quiet -p "$APP_PKG" --bin generate-artifacts --features dev-tools -- --all
+          # shellcheck disable=SC2046 # one path per word
+          if ! git diff --exit-code -- $(node -p "require('./apps/desktop/scripts/generated-artifacts.json').join(' ')"); then
+            echo "::error::generated artifacts are stale: run cargo run -p $APP_PKG --bin generate-artifacts --features dev-tools -- --all and commit"
+            exit 1
+          fi
+
+  # Debug builds of the app, the browser editor's server and the CLI, shared
+  # by the end-to-end and render-gate jobs.
+  build-app:
+    name: Build app test binaries (Linux)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -a -f
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-app
+          save-if: 'false'
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+      - name: Build the app
+        env:
+          MOSS_SETA_URL: https://staging.mosspub.com
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
+        run: cargo build --locked -p "$APP_PKG" --bin moss
+      # The server and the CLI embed the browser editor's bundle.
+      - run: pnpm run build:browser
+      - name: Build moss-server and moss-cli
+        run: cargo build --locked -p moss-server -p moss-cli
+      - name: Gather the binaries
+        run: |
+          mkdir -p bin
+          cp target/debug/moss target/debug/moss-server target/debug/moss-cli bin/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-linux-debug
+          path: bin/
+          retention-days: 1
+          if-no-files-found: error
+
+  app-e2e-cli:
+    name: App end-to-end CLI tests
+    needs: build-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev xvfb
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: moss-linux-debug
+          path: target/release/
+      - run: chmod +x target/release/*
+      - name: Tests with coverage
+        working-directory: apps/desktop
+        env:
+          MOSS_SETA_URL: https://staging.mosspub.com
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
+          STRIPE_CONFIGURED: ${{ secrets.STRIPE_PUBLISHABLE_KEY != '' }}
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
+            npx vitest run --config tests/e2e/vitest.config.ts --coverage
+      - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6
+        if: always()
+        with:
+          files: apps/desktop/coverage/cli/lcov.info
+          flags: e2e
+          fail_ci_if_error: false
+
+  app-render-gates:
+    name: App render gates (${{ matrix.group }})
+    needs: build-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [build, nobuild]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev xvfb fonts-noto-cjk
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: moss-linux-debug
+          path: target/release/
+      - run: chmod +x target/release/*
+      - uses: ./.github/actions/playwright-chromium
+      - name: Classification is complete
+        working-directory: apps/desktop
+        run: bash scripts/render-gates.sh --check
+      - name: Render gates
+        working-directory: apps/desktop
+        env:
+          MOSS_BIN: ${{ github.workspace }}/target/release/moss
+          MOSS_CLI_BIN: ${{ github.workspace }}/target/release/moss-cli
+          MOSS_SERVER_BIN: ${{ github.workspace }}/target/release/moss-server
+          RENDER_GATES_APP_UI_PROJECT: chromium
+        run: bash scripts/render-gates.sh --group ${{ matrix.group }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-render-gates-${{ matrix.group }}-${{ github.run_attempt }}
+          path: target/test-tmp/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Real sites built by the CLI, checked for layout and paint in Chromium.
+  # WebKit runs in the full local run before each release: a hosted macOS
+  # runner never finished it inside 75 minutes.
+  render-gates-chromium:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: Render gates (Chromium, ${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # One runner took the whole 45 minutes for the gates alone. Two split them
+    # by turns down the list, which balances them to within a few percent.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: '. -> target'
+          shared-key: render-gates-chromium
+
+      # The gates lay out CJK text (e.g. term-index-layout's label-wrap
+      # assertions depend on CJK glyph advance); the ubuntu-latest image
+      # ships no CJK-capable font, so without this package a CJK heading
+      # falls back to a font with different metrics and the width-band
+      # assertions land on the wrong side of a wrap. Gate fixture imports
+      # also synthesize a small busy image with ffmpeg.
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+
+      # Compiled here rather than downloaded from another workflow's release
+      # artifact: with a warm Rust cache this costs about two minutes, well
+      # under what merging workflows (or a cross-workflow run-id lookup) to
+      # share a build would be worth.
+      - name: Build moss-cli
+        run: bash scripts/build-moss-cli.sh
+
+      # Playwright browser cache. A cache hit means the browsers are present
+      # but system packages may not be, so install-deps runs without a full
+      # download; a miss downloads the browser and its dependencies together.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright browsers
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" == "true" ]; then
+            pnpm exec playwright install-deps
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Check render-gates classification
+        run: bash scripts/render-gates.sh --check
+
+      - name: Run render gates (Chromium)
+        run: |
+          mapfile -t gates < <(bash scripts/render-gates.sh --project chromium --list | awk -v s=${{ matrix.shard }} 'NR % 2 == s % 2')
+          bash scripts/render-gates.sh --project chromium "${gates[@]}"
+
+  # The only required check. It always runs, so it is never left pending, and
+  # it fails when any job failed or was cancelled; a job skipped because the
+  # change is docs only passes.
+  required:
+    name: Required
+    if: always()
+    needs:
+      - changes
+      - changelogs
+      - rust-tests
+      - clippy
+      - cargo-audit
+      - moss-core-package
+      - build-cli
+      - size
+      - cli-e2e
+      - test-packages
+      - render-gates-chromium
+      - release-notes
+      - test-plugins
+      - app-frontend-tests
+      - app-rust-tests
+      - build-app
+      - app-e2e-cli
+      - app-render-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$RESULTS" | sort
+          if jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' <<<"$RESULTS" >/dev/null; then
+            echo "::error::a job above failed or was cancelled"; exit 1
+          fi
