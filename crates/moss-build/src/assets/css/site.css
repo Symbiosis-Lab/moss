@@ -6054,6 +6054,12 @@ article.container > [data-width] {
   margin-inline: calc((100% - min(var(--moss-escape, 100%), 100cqi)) / 2);
 }
 
+/* A band wider than the column reaches into the margin where notes hang, and
+ * nothing can sit beside it, so it starts below every float above it. */
+article.container > :is([data-width="wide"], [data-width="page"], [data-width="screen"]):not(.moss-align-left, .moss-align-right) {
+  clear: both;
+}
+
 /* A full-width band reaches the window's edge, not `main`'s: body's
  * padding-right (--moss-sidenote-inset, the sidenote gutter's reserve) makes
  * `main` that much narrower than the window, so the band adds the inset back
