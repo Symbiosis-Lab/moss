@@ -271,11 +271,16 @@ pub(crate) async fn open_ghost_login(app: tauri::AppHandle, url: String) -> Resu
     open_browser_panel_as(app, url, None, Some(LoginKind::Ghost), None, LoadStart::Navigation).await
 }
 
+/// One page opens in the panel at a time: a second one waits, and then finds the
+/// webview there to navigate instead of creating it again.
+static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn open_browser_panel_as(
     app: tauri::AppHandle, url: String, title: Option<String>, login: Option<LoginKind>, plugin: Option<String>,
     start: LoadStart,
 ) -> Result<(), String> {
     let parsed_url = super::window::parse_browser_url(&url)?;
+    let _opening = OPENING.lock().await;
     load::end_look();
     if login != Some(LoginKind::Ghost) {
         crate::vault::ghost_browser::cancel_ghost_import(false);
@@ -565,6 +570,7 @@ pub(crate) async fn open_loading_browser_panel(
     title: Option<String>,
     plugin: Option<String>,
 ) -> Result<(), String> {
+    let _opening = OPENING.lock().await;
     load::end_look();
     crate::vault::ghost_browser::cancel_ghost_import(false);
     if !panel_open(&app) {
