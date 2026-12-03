@@ -58,6 +58,7 @@ All notable changes to moss will be documented here.
 - The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. An older moss on another computer goes on removing them until it is updated.
 - A switch in a site's settings is read out by its label; a screen reader said only "switch".
 - A page with no `description:` that opens with a list shows the items in its link preview and on cards without the dashes typed before them: "400g spaghetti · 2 cloves garlic". A numbered list keeps its numbers.
+- A folder that holds its own `index.html`, or that `[build] passthrough` names, publishes its JPEG and PNG pictures byte for byte, as it already did its videos. They were re-encoded, and scaled down to 1200 pixels when larger. Their metadata, such as the place a camera recorded, is now published too; re-encoding dropped it.
 
 ## [0.15.30] - 2026-11-27
 

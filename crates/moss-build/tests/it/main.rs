@@ -143,6 +143,7 @@ mod point_chrome_test;
 mod page_owned_assets_test;
 mod page_subtitle_test;
 mod passthrough_listing_alias_test;
+mod passthrough_pictures_test;
 mod place_dot_links_test;
 mod place_without_coordinates_test;
 mod places_explorer_synthetic_root_test;
