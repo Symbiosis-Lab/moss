@@ -335,7 +335,7 @@ async function checkCollapseTreePointerOnBorder(browser, engine) {
 
     // Let the scene actually finish, and confirm the double-click it dispatched really collapsed
     // the tree — the pointer landing correctly is not itself proof the gesture worked.
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="collapse-tree"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: await paceBoundMs('collapse-tree') });
+    await page.waitForFunction(() => { const d = document.querySelector('moss-editor-demo'); return d.load?.name === 'collapse-tree' && d.phase === 'done'; }, null, { timeout: await paceBoundMs('collapse-tree') });
   });
 }
 
