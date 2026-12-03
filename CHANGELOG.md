@@ -84,6 +84,11 @@ All notable changes to moss will be documented here.
 - On a phone, a tap on a row of a listing in the footer (`![[folder/|style:list]]` in `footer.md`) opens that row. Each row's link reached 16px past its box into the next row, and Safari gave the tap to the next row's link; the link is now its own 44px-tall box, so rows never overlap, also when a theme sets the card to `display: contents`.
 - `moss doctor --surface` no longer lists a theme's open-menu rule as matching nothing: a class moss's own site script adds (`.nav-links.mobile-open`) and an ARIA state a script flips (`[aria-expanded="true"]`, also `aria-pressed`, `aria-checked`, `aria-selected`) are read as states, like `:hover`. The rest of the selector must still match a built page.
 - In the app's preview, a listing's cards show a declared field a folder gives its pages through `cascade:`, as the published cards do; before, only a field a page wrote itself showed.
+- Pressing a link to a section of the same page (`#hours`) in the phone menu closes the menu. It used to stay open over the section.
+- In a site with a nav bar, the nav entry of the folder a page is in is marked on every page inside it (`class="active"`, `aria-current="true"`), also when the header shows the site's name. A theme that styles `.nav-links .active` sees it on more pages.
+- The search, language and theme buttons stay on one line with the nav links when one of the links is the current page; they stood about two pixels low. A theme that replaces the current link's underline also sets `margin-block-end: 0`.
+- A nav link that a theme gives `position: static` no longer catches the presses meant for its neighbours on a touch screen.
+- The footer's subscribe form answers to `#subscribe`, so a button or a nav entry can link to it.
 
 ## [0.15.34] - 2026-12-08
 
