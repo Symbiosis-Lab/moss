@@ -146,6 +146,7 @@ When a newer moss renames or retires a class or token a theme uses, the build na
 `moss migrate` rewrites the folder. On its own it prints the change as a diff and writes nothing; with `--apply` it first saves a version of the site, then writes. It can:
 
 - remove a `translationKey` a page's address already implies;
+- give a country map without `shapes:` the borders moss used to draw, downloaded once into `.moss/maps/`;
 - move a fact written as a classed block on many pages into a page setting (`--lift <class> --as <field> --place <place>`);
 - move an imported page's original address from `syndicated:` to `origin:` (`--import-sources <list.json>`).
 

@@ -117,13 +117,13 @@ fn a_value_outside_levels_a_duplicate_and_a_place_the_shapes_lack_each_name_thei
 }
 
 #[test]
-fn a_page_without_shapes_draws_no_map_and_each_place_names_shapes() {
+fn a_page_without_shapes_draws_no_map_and_names_the_one_step() {
     let site = LoggedSite::new(&[("index.md", "---\ntitle: Home\n---\n\nHi.\n"), ("risk.md", &page("| Mexico | High | |\n| Japan | Low | |\n").replace("  shapes: maps/world.geojson\n", ""))]);
     let found = problems(&site);
-    assert_eq!(found.len(), 2, "{:?}", site.logged);
-    assert!(found[0].contains("row 1: 'Mexico' is not drawn: the page names no `shapes:`"), "{}", found[0]);
+    assert_eq!(found.len(), 1, "{:?}", site.logged);
+    assert!(found[0].contains("names no `shapes:`") && found[0].contains("moss migrate --apply"), "{}", found[0]);
     assert!(!site.html("risk/index.html").contains("moss-country-map"));
-    assert!(site.cli_problems >= 2, "counts toward --strict");
+    assert!(site.cli_problems >= 1, "counts toward --strict");
 }
 
 #[test]

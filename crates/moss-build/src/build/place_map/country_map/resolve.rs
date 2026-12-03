@@ -132,9 +132,7 @@ impl Model {
         let Joined { shapes, drawn, rows, problems } = out;
         let place_of = |cells: &Cells| cells.first().map(String::as_str).unwrap_or("").to_string();
         if spec.shapes.is_empty() {
-            for (i, cells) in table_rows.iter().enumerate().filter(|(_, c)| !place_of(c).is_empty()) {
-                problems.push(format!("[{page}] row {}: '{}' is not drawn: the page names no `shapes:`, the GeoJSON or TopoJSON file of the borders the map colours", i + 1, place_of(cells)));
-            }
+            problems.push(format!("[{page}] the map is not drawn: `country_map:` names no `shapes:`, the file of the borders it colours. Run `moss migrate --apply` to add the borders moss used to draw, or name your own GeoJSON or TopoJSON file"));
             return;
         }
         // `within` names a parent by code or name, or a top-level feature that is one.
@@ -228,6 +226,14 @@ pub(crate) mod tests {
         (model, joined)
     }
 
+    /// A page file of `site`, joined as the build joins it, against the files it names there.
+    pub(crate) fn joined_in(site: &Path, page: &str) -> Joined {
+        let (fields, body) = moss_core::frontmatter::read_page(&std::fs::read_to_string(site.join(page)).unwrap());
+        let model = from_page(page, &body, &fields.country_map.unwrap());
+        let (shapes, problems) = shapes::load(site, &model.spec.shapes);
+        model.join(shapes, &problems)
+    }
+
     fn model(rows: &str) -> Joined {
         joined("risk.md", &format!("| Country | Level | Note |\n|---|---|---|\n{rows}"), "by: Level\nlevels: [Low, High]\nshapes: world.geojson").1
     }
@@ -264,12 +270,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_page_without_shapes_draws_nothing_and_names_shapes_for_each_place() {
+    fn a_page_without_shapes_draws_nothing_and_says_so_once() {
         let (_, m) = joined("risk.md", "| Country | Level |\n|---|---|\n| Chile | Low |\n|  | Low |\n| Peru | |\n", "by: Level\nlevels: [Low]");
         assert!(m.rows.is_empty() && m.drawn.is_empty());
-        assert_eq!(m.problems.len(), 2, "{:?}", m.problems);
-        assert!(m.problems[0].starts_with("[risk.md] row 1: 'Chile' is not drawn: the page names no `shapes:`"), "{:?}", m.problems);
-        assert!(m.problems[1].contains("row 3: 'Peru'"));
+        assert_eq!(m.problems.len(), 1, "{:?}", m.problems);
+        assert!(m.problems[0].starts_with("[risk.md] the map is not drawn: `country_map:` names no `shapes:`") && m.problems[0].contains("moss migrate --apply"), "{:?}", m.problems);
     }
 
     #[test]
