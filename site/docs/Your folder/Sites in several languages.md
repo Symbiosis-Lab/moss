@@ -3,13 +3,13 @@ title: Sites in several languages
 url: languages
 uid: 4f1b2e9d
 order: 4
-description: "One folder for each language."
+description: "One folder for each added language."
 builds_on: ["[[Folders and pages]]"]
 goes_on_to: ["[[Links and embeds]]", "[[Page settings]]"]
 translationKey: docs-multilingual
 ---
 
-Each language has a folder of its own, with its own menu and addresses. moss adds a language switch to every page once the site has a second language.
+Your first language is at the top of your folder. Each other one has a folder of its own, with its own menu and addresses. moss adds a language switch to every page once the site has a second language.
 
 ## Add a language
 
@@ -27,6 +27,6 @@ Open the page first. The menu has a row for each language the page doesn't have 
 
 ## What readers see
 
-A page with no translation sends readers to that language's home page. A footer can be written once, or once per language. The words moss itself adds come in English, German, Simplified Chinese and Traditional Chinese.
+On a page with no translation, the switch goes to the other language's home page. A page named `footer` at the top of your folder is the footer everywhere; one at the top of a language's folder replaces it there. The words moss itself adds come in English, German, Simplified Chinese and Traditional Chinese.
 
 Details: [[Folders and addresses]], [[Page settings reference]]
