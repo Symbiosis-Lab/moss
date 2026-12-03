@@ -5499,6 +5499,37 @@ describe("DeployHandler", () => {
       expect(mockButton.querySelector(".moss-ship-ring__segment--skipped")).not.toBeNull();
     });
 
+    describe("a send by name", () => {
+      const asked = () => (commands.sendCopies as any).mock.calls.map((c: any[]) => c[3]);
+      beforeEach(() => {
+        armMattersMoss();
+        (commands.getDeploymentStatus as any).mockResolvedValue({ status: "ok", data: { has_deployment: true, url: "https://user.mosspub.com", deployed_at: null, dns_target: null, metadata: null } });
+        (commands.sendCopies as any).mockImplementation(async (_f: string, _u: string, _c: boolean, request: any) =>
+          ({ status: "ok", data: sent([{ ...POSTED[0], source_path: request.only_source, channel: request.only_channel }]) }));
+        deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      });
+      const show = async (page: object) => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { isOnArticle: true, articleSourcePath: "posts/test.md", ...page });
+        await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      };
+
+      test("sendOnly sends the post to that network, a refused copy too, and pushes no site", async () => {
+        await show({ enabledPlatforms: ["website", "matters", "bluesky"] });
+        deployHandler.sendOnly("bluesky");
+        await vi.waitFor(() => { expect(asked()).toEqual([{ only_source: "posts/test.md", only_channel: "bluesky", retry: ["bluesky"] }]); });
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+        expect(commands.pushSite).not.toHaveBeenCalled();
+        expect(asked()).toHaveLength(1);
+      });
+
+      test("with a signed-out network on the post, a publish names each network it sends to", async () => {
+        await show({ enabledPlatforms: ["website", "matters", "bluesky"], byName: true });
+        mockButton.click();
+        await vi.waitFor(() => { expect(asked()).toEqual(["matters", "bluesky"].map((only_channel) => ({ only_source: "posts/test.md", only_channel, retry: [] }))); });
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+      });
+    });
+
     test("a refused Matters copy paints its segment 'failed'", async () => {
       armMattersMoss();
       (commands as any).sendCopies.mockResolvedValue({
