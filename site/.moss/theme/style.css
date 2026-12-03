@@ -115,14 +115,15 @@ footer.container .footer-github::after { content: ""; position: absolute; inset:
 .moss-contents-ruler-label { background: var(--moss-color-bg); }
 
 /* Docs pages: the apparatus around the prose is set in sans, quieter than the text. */
-:is(.moss-facts, article table, .moss-sidenote, .moss-card-description, .moss-field-end-label, .moss-series-nav, .moss-btn) { font-family: var(--moss-font-body); }
+:is(.moss-facts, article > dl, article table, .moss-sidenote, .moss-card-description, .moss-field-end-label, .moss-series-nav, .moss-btn) { font-family: var(--moss-font-body); }
 
-/* Builds on: one line under the title, as in the book, rather than moss's box in the margin. */
-article > .moss-facts[data-beside] {
+/* Builds on: one line under the title, as in the book, rather than moss's box in the margin. In moss, the way to a thing in the app, is a definition list written in the text, on a line above the paragraph it belongs to. */
+article > :is(.moss-facts[data-beside], dl:not([class])) {
   float: none; inline-size: auto; margin: 0 0 1.6em; padding: 0; border: 0; font-size: var(--docs-note-size); color: var(--moss-color-muted);
-  & > div { display: flex; flex-wrap: wrap; gap: 0 .5em; padding: 0; border: 0; }
+  &:not([class]), & > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5em; padding: 0; border: 0; }
+  &:not([class]) { margin-block-end: .25em; & dd { color: var(--moss-color-text); text-wrap: balance; } & + p { margin-block-start: 0; } }
   & :is(dt, dd) { margin: 0; font-weight: 400; }
-  & dt { font-size: var(--docs-label-size); font-weight: 600; }
+  & dt { font-size: var(--docs-label-size); font-weight: 600; color: inherit; }
   & dd + dd::before { content: "· "; }
 }
 
@@ -138,7 +139,7 @@ article {
 .moss-sidenote { font-size: var(--docs-small-size); line-height: 1.45; color: var(--moss-color-muted); }
 
 /* Goes on to opens the end of the page, under the heavy rule. */
-.moss-field-end { margin-block-start: var(--docs-gutter); padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
+.moss-field-end { clear: both; margin-block-start: var(--docs-gutter); padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
 .moss-field-end-label { margin: 0 0 .5rem; font-size: var(--docs-label-size); font-weight: 600; letter-spacing: 0; color: var(--moss-color-muted); }
 
 /* Goes on to, the docs contents and a group's page list pages, not cards: no boxes, no covers, no gaps between them. A cited page's popover is the same entry. */
@@ -190,11 +191,11 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
     & > .moss-table-scroll { inline-size: fit-content; min-inline-size: min(100%, var(--docs-measure)); max-inline-size: calc(100% - var(--docs-side, 0px)); }
 
     @media (min-width: 900px) {
-      & > :not(.moss-article-title, .moss-folder-title, .moss-facts, .moss-field-end, .moss-footnotes-lifted, moss-editor-demo, [data-width]),
+      & > :not(.moss-article-title, .moss-folder-title, .moss-facts, dl:not([class]), .moss-field-end, .moss-footnotes-lifted, moss-editor-demo, [data-width]),
       & > .moss-field-end > .moss-cards-container { margin-inline-start: var(--docs-side); }
       /* Each label on the first line of what it stands beside. */
-      & > .moss-facts[data-beside] { float: var(--docs-hang); inline-size: var(--docs-label); padding-block-start: .5rem; }
-      & > .moss-facts[data-beside] > div { display: block; }
+      & > :is(.moss-facts[data-beside], dl:not([class])) { float: var(--docs-hang); clear: inline-start; inline-size: var(--docs-label); padding-block-start: .5rem; }
+      & > dl:not([class]), & > .moss-facts[data-beside] > div { display: block; }
       & > .moss-field-end > .moss-field-end-label { float: var(--docs-hang); inline-size: var(--docs-label); padding-block-start: .75rem; }
       & > .moss-footnotes:not(.moss-footnotes-lifted) > .moss-footnote-scroller { padding-inline: 0; }
       /* A note ends where the rules end. moss's script moves each one right by the room between its paragraph and the article's edge; taking no room of its own, the note lands on that edge. */
