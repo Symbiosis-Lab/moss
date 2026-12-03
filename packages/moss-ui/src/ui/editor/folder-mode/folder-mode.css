@@ -472,8 +472,8 @@
    `--moss-border-light`, previewed (`--previewed`, hovered/arrow-key-
    focused) `--moss-border-medium`, selected (`[aria-selected]`, once
    clicked, persistent) `--moss-border-strong` — no accent on any border
-   here; accent stays reserved for the enabled "Use this template" button and
-   the keyboard focus ring. "Use this template" and "Back to options" reuse
+   here; accent stays reserved for the enabled "Use this starter folder" button and
+   the keyboard focus ring. "Use this starter folder" and "Back to options" reuse
    `.moss-btn`/`.moss-btn-primary` (styles/shared/modal.css) and
    `.moss-link--subtle` (primitives.css) rather than bespoke button chrome —
    both are already imported into this webview (editor.css). */
