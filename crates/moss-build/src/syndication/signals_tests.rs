@@ -110,3 +110,43 @@ fn the_editor_is_known_by_its_host_and_the_drafts_id() {
         assert!(!signals.is_at(url, "77"), "{url}");
     }
 }
+
+/// A network whose answer is a list of records, each naming itself by a longer
+/// id, with only the last part of an article's address.
+#[test]
+fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
+    let record = |id: &str, state: &str, url: &str| serde_json::json!({ "method": "GET", "path": "/api/records", "status": 200, "id": id, "state": state, "url": url });
+    let read = |id_as: &str, url_as: &str, seen: &[serde_json::Value]| {
+        let plugin = tempfile::tempdir().unwrap();
+        std::fs::write(plugin.path().join(RECORDINGS), serde_json::json!({
+            "id": "77", "draft_load": [record("urn:article:77", "DRAFT", "")], "published_load": [record("urn:article:77", "LIVE", "a-title-x1")],
+        }).to_string()).unwrap();
+        let signals: Signals = serde_json::from_value(serde_json::json!({
+            "address": "https://social.example/edit/{id}",
+            "answers": [{ "on": "load", "method": "GET", "path": "/api/records", "id": "included.*.urn", "id_as": id_as, "state": "included.*.state", "url": "included.*.slug", "url_as": url_as }],
+            "states": { "draft": ["DRAFT"], "published": ["LIVE"] }
+        })).unwrap();
+        let seen: Vec<Seen> = seen.iter().map(|s| serde_json::from_value(s.clone()).unwrap()).collect();
+        signals.in_force(plugin.path(), None, &["social.example".into()]).map(|s| s.standing(On::Load, &seen, "77", &["social.example".into()]))
+    };
+    const ID: &str = "urn:article:{id}";
+    const URL: &str = "https://social.example/p/{url}/";
+    let said = |seen: &[serde_json::Value]| read(ID, URL, seen).unwrap();
+    let other = record("urn:article:78", "LIVE", "another-x2");
+    assert_eq!(said(&[other.clone(), record("urn:article:77", "DRAFT", "")]), Standing::Draft);
+    assert_eq!(said(&[record("urn:article:77", "LIVE", "a-title-x1"), other.clone()]), Standing::Published { url: "https://social.example/p/a-title-x1/".into() });
+    for seen in [
+        vec![other],
+        vec![record("77", "DRAFT", "")],
+        vec![record("urn:author:77", "DRAFT", "")],
+        vec![record("urn:article:77", "DRAFT", ""), record("urn:article:77", "LIVE", "a-title-x1")],
+        vec![record("urn:article:77", "LIVE", "")],
+        vec![record("urn:article:77", "LIVE", "../../elsewhere")],
+        vec![record("urn:article:77", "LIVE", "a?b")],
+    ] {
+        assert!(matches!(said(&seen), Standing::NotSeen { .. }), "{seen:?}");
+    }
+    for (id_as, url_as) in [("urn:article:", URL), ("urn:article:{id}:{id}", URL), (ID, "https://social.example/p/"), (ID, "https://elsewhere.example/{url}"), (ID, "https://{url}/")] {
+        assert_eq!(read(id_as, url_as, &[]), None, "{id_as} {url_as}");
+    }
+}

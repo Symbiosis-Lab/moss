@@ -59,6 +59,10 @@ pub struct Handoff {
     /// The author set the network to publish it later, so no send opens it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scheduled: bool,
+    /// moss could not tell whether it is still a draft, so it was left as it
+    /// was. moss's word: a plugin's is dropped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -74,6 +78,11 @@ pub struct CopyOutcome {
     pub parts: Vec<RemoteRef>,
     #[serde(default)]
     pub handoff: Option<Handoff>,
+    /// `find_copy` only: the network was asked for the draft by its id, and
+    /// said that it is one, neither published nor scheduled. The answer that
+    /// lets moss write into it, from a channel that declares `finds_drafts`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// `find_copy` or `update_copy`: the network says there is no such copy.
     /// The one answer that lets moss post it again; any other answer without
     /// the copy leaves whether it exists unknown.
@@ -330,6 +339,15 @@ impl CopyRecord {
     pub fn draft(&self) -> Option<RemoteRef> {
         let h = self.handoff.as_ref()?;
         Some(RemoteRef { id: h.id.clone()?, url: h.open_url.clone().unwrap_or_default() })
+    }
+
+    /// Leave the draft as it waits: moss could not tell where it stands.
+    pub(super) fn leave_unread(&mut self) -> Handoff {
+        self.state = State::HandedOff;
+        self.update_due = false;
+        let draft = self.handoff.get_or_insert_default();
+        draft.unread = !draft.scheduled;
+        draft.clone()
     }
 
     /// The site address the copy links to: the one planned, else `reported`.
@@ -720,7 +738,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

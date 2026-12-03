@@ -161,6 +161,9 @@ impl CopyRuns {
             if c.facts.shut {
                 return Err("its page was closed, so nothing more is sent".to_string());
             }
+            if c.found.is_some() {
+                return Err("its draft was left as it is, so nothing more is sent".to_string());
+            }
             mark(&mut c.facts);
             Ok(())
         }).unwrap_or(Ok(()))

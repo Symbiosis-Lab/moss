@@ -22,10 +22,7 @@ fn channel_asked(root: &Path, name: &str, editor: bool, account: &str, steps: &s
         return {{ success: true, copy: {{ id: '1', url: 'https://{name}.example.net/1' }} }}; }} }})");
     super::super::test_channel(root, name, &js);
     if editor {
-        let path = root.join(".moss/plugins").join(name).join("manifest.json");
-        let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        manifest["contributes"]["channel"]["syndication"]["editor"] = serde_json::json!(["short", "teaser"]);
-        std::fs::write(path, manifest.to_string()).unwrap();
+        super::retry_tests::declare(root, name, "editor", serde_json::json!(["short", "teaser"]));
     }
 }
 
@@ -168,7 +165,9 @@ async fn a_waiting_draft_refused_its_page_keeps_its_record() {
     channel(root, "alpha", true, &format!("{} {WAITS}", page("alpha")));
     names_a_draft(root, "zeta", &after_ms(200), &page("zeta"));
     let bundle = root.join(".moss/plugins/zeta/main.bundle.js");
-    std::fs::write(&bundle, std::fs::read_to_string(&bundle).unwrap().replace("publish_copy:", "update_copy:")).unwrap();
+    std::fs::write(&bundle, std::fs::read_to_string(&bundle).unwrap().replace("publish_copy:",
+        "find_copy: async function () { return { success: true, copy: { draft: true, handoff: { text: '', open_url: 'https://zeta.example.net/9', id: '9' } } }; }, update_copy:")).unwrap();
+    super::retry_tests::declare(root, "zeta", "finds_drafts", true.into());
     let paths = crate::moss_paths::MossPaths::new(root);
     let articles = site(root, &["alpha", "zeta"]);
     std::fs::create_dir_all(paths.article_map().parent().unwrap()).unwrap();

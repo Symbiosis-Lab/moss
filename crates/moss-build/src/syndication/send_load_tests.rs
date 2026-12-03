@@ -53,11 +53,15 @@ impl Site {
         Self { desk: Default::default(), articles, before: records.get(UID, "social").unwrap(), dir }
     }
 
-    async fn publish(&self) -> Vec<Sent> {
+    async fn send(&self, retry: &[String]) -> Vec<Sent> {
         let (manager, emit) = (manager_at(self.dir.path(), &self.desk), |_: &Sent| {});
-        let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
+        let opts = SendOptions { only_source: Some("a.md"), retry, ..SendOptions::test("https://example.org", &emit) };
         let send = send_due(self.dir.path(), &manager, &self.articles, &opts);
-        let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends");
+        tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends")
+    }
+
+    async fn publish(&self) -> Vec<Sent> {
+        let sent = self.send(&[]).await;
         assert!(posted(&sent).contains(&("quiet", "https://quiet.example.net/1")), "the send goes on: {sent:?}");
         sent
     }
@@ -65,11 +69,17 @@ impl Site {
     /// Publish once more: `social` says the same, and no page opens.
     async fn publish_again(&self) -> Vec<Sent> {
         let pages = self.desk.log.lock().unwrap().len();
-        let (manager, emit) = (manager_at(self.dir.path(), &self.desk), |_: &Sent| {});
-        let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
-        let sent = send_due(self.dir.path(), &manager, &self.articles, &opts).await;
+        let sent = self.send(&[]).await;
         assert_eq!(self.desk.log.lock().unwrap().len(), pages, "no page opens");
         sent
+    }
+
+    /// The editor gets `now` from here on where it got `was`.
+    fn answers(&self, was: &serde_json::Value, now: &serde_json::Value) {
+        let bundle = self.dir.path().join(".moss/plugins/social/main.bundle.js");
+        let js = std::fs::read_to_string(&bundle).unwrap();
+        assert!(js.contains(&was.to_string()));
+        std::fs::write(bundle, js.replace(&was.to_string(), &now.to_string())).unwrap();
     }
 
     /// The page goes live with `body`, its `syndicated:` naming `listed`.
@@ -153,7 +163,8 @@ async fn a_draft_that_is_still_one_is_filled_again() {
     assert_eq!(site.record().handoff.unwrap().open_url.as_deref(), Some("refilled"));
 }
 
-/// The page is left open on the draft as it was, and its record with it.
+/// The page is left open on the draft as it was, and so is its record but for the mark.
+/// A publish does not open it again; the author's press does, and reads it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_draft_moss_cannot_place_is_left_as_it_was() {
     for loaded in [serde_json::json!([]), loads("in_review")] {
@@ -161,8 +172,24 @@ async fn a_draft_moss_cannot_place_is_left_as_it_was() {
         site.publish().await;
         assert!(!site.filled() && !site.closed(), "{loaded}");
         let record = site.record();
-        assert_eq!((record.state, record.handoff, record.hash, record.update_due), (State::HandedOff, site.before.handoff.clone(), site.before.hash.clone(), true), "{loaded}");
+        let marked = site.before.handoff.clone().map(|h| super::super::record::Handoff { unread: true, ..h });
+        assert_eq!((record.state, record.handoff, record.hash, record.update_due), (State::HandedOff, marked, site.before.hash.clone(), false), "{loaded}");
+        let sent = site.publish_again().await;
+        assert!(matches!(&sent[0].outcome, Outcome::HandedOff { unread: true, .. }), "{sent:?}");
+
+        site.answers(&loaded, &loads("draft"));
+        assert!(matches!(&site.send(&["social".into()]).await[0].outcome, Outcome::HandedOff { unread: false, .. }), "{loaded}");
+        assert!(site.filled(), "{loaded}");
     }
+}
+
+/// What the page answers once its wait has ended starts no fill in that send.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_moss_could_not_place_is_not_filled_by_a_later_answer() {
+    let late = format!("await invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled' }}, loaded: {} }} }}).catch(() => {{}});", loads("draft"));
+    let site = Site::that(loads("in_review"), Some(recorded()), &late);
+    site.publish().await;
+    assert!(!site.filled() && site.record().handoff.unwrap().unread);
 }
 
 /// The author is at work in that page, so one the plugin shows next does not end its hook.
@@ -175,10 +202,11 @@ async fn a_draft_moss_cannot_place_keeps_its_hook_past_a_second_page() {
     assert_eq!(site.desk.log.lock().unwrap().iter().filter(|l| *l == "page social").count(), 3);
 }
 
-/// A network that cannot say where a draft stands has it filled, as before there were signals.
+/// The author may have published it, and nothing here can tell.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_draft_is_filled_where_no_recording_proves_the_signals() {
-    let site = Site::new(loads("live"), None);
+async fn a_draft_is_left_where_no_recording_proves_the_signals() {
+    let site = Site::new(loads("draft"), None);
     site.publish().await;
-    assert!(site.filled());
+    assert!(site.desk.log.lock().unwrap().is_empty(), "its page is not opened");
+    assert!(site.record().handoff.unwrap().unread);
 }

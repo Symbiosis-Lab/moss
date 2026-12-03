@@ -10,7 +10,7 @@ use crate::plugins::types::{HookResult, Plugin, PluginManifest};
 use crate::syndication::channel::{ChannelSpec, Form};
 use crate::syndication::copy_run::{CopyHeld, RunHeld};
 use crate::syndication::job::{AccountQuery, CopyJob, Op};
-use crate::syndication::record::Cause;
+use crate::syndication::record::{Cause, CopyOutcome};
 use crate::syndication::signals::DraftCheck;
 
 /// What a channel that takes copies declares.
@@ -124,7 +124,11 @@ impl PluginManager {
 
     /// Call `job.channel`'s hook for `job.op`, with the channel's own config.
     pub async fn send_copy(&self, job: &CopyJob) -> CopyCall {
-        self.call_channel(&job.channel, job.op.hook(), job).await
+        let mut call = self.call_channel(&job.channel, job.op.hook(), job).await;
+        if let CopyCall::Answered(HookResult { copy: Some(CopyOutcome { handoff: Some(draft), .. }), .. }) = &mut call {
+            draft.unread = false;
+        }
+        call
     }
 
     /// End `channel`'s running copy hook, as when the person closes the panel

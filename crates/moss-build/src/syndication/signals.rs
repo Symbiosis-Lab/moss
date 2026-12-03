@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::channel::ChannelSpec;
 use super::plan::on_host;
 use super::record::{CopyOutcome, CopyRecord, Records};
 use super::send::{adopt, settle, Outcome, Sent};
@@ -36,7 +37,8 @@ pub enum On {
 }
 
 /// One of the page's answers, and where in it the facts are: dotted JSON paths
-/// (`data.article.id`, an array's place as a number).
+/// (`data.article.id`, an array's place as a number). A `*` is every entry of
+/// a list, and the page then reports one [`Seen`] for each entry that has an id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Answer {
@@ -50,9 +52,33 @@ pub struct Answer {
     /// The draft's own id, where publishing gives the article another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<String>,
+    /// How the answer writes the draft's id, where it is more than the id in
+    /// the editor's address: `urn:article:{id}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id_as: Option<String>,
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The article's address, where the answer has only its last part, as
+    /// `{url}`: `https://social.example/p/{url}/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_as: Option<String>,
+}
+
+impl Answer {
+    /// Whether `named` is how this answer writes the draft `id`.
+    fn names(&self, named: Option<&str>, id: &str) -> bool {
+        match &self.id_as {
+            Some(written) => written.split_once("{id}").is_some_and(|(before, after)| named.and_then(|n| n.strip_prefix(before)?.strip_suffix(after)) == Some(id)),
+            None => named == Some(id),
+        }
+    }
+
+    fn address(&self, url: &str) -> Option<String> {
+        let Some(written) = &self.url_as else { return Some(url.to_string()) };
+        let one_part = !url.is_empty() && url.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'%'));
+        (one_part && written.contains("{url}")).then(|| written.replacen("{url}", url, 1))
+    }
 }
 
 /// The network's words for each state; a yes or no reads as `true` or `false`.
@@ -190,12 +216,12 @@ impl Signals {
                 (None, Some(_)) => s.id.as_deref(),
                 (None, None) => Some(in_path),
             };
-            if names != Some(id) {
+            if !answer.names(names, id) {
                 lacks = lacks.max(1);
                 continue;
             }
             named += 1;
-            match self.one(s, domains) {
+            match self.one(answer, s, domains) {
                 Err(lack) => lacks = lacks.max(lack),
                 Ok(standing) if said.as_ref().is_some_and(|was| *was != standing) => return Standing::NotSeen { read, named, missing: "agreement" },
                 Ok(standing) => said = Some(standing),
@@ -205,15 +231,15 @@ impl Signals {
     }
 
     /// What one answer that names the draft says, or which of [`LACKS`] it lacks.
-    fn one(&self, s: &Seen, domains: &[String]) -> Result<Standing, usize> {
+    fn one(&self, answer: &Answer, s: &Seen, domains: &[String]) -> Result<Standing, usize> {
         if !(200..300).contains(&s.status) {
             return Err(2);
         }
         let word = s.state.as_deref().ok_or(3usize)?;
         let is = |words: &[String]| words.iter().any(|w| w == word);
         if is(&self.states.published) {
-            let url = s.url.as_deref().filter(|u| u.starts_with("https://") && on_host(u, domains)).ok_or(4usize)?;
-            return Ok(Standing::Published { url: url.to_string() });
+            let url = s.url.as_deref().and_then(|u| answer.address(u)).filter(|u| u.starts_with("https://") && on_host(u, domains)).ok_or(4usize)?;
+            return Ok(Standing::Published { url });
         }
         if is(&self.states.scheduled) {
             return Ok(Standing::Scheduled);
@@ -275,21 +301,31 @@ impl DraftCheck {
     }
 }
 
-/// Record a waiting draft that was opened and not filled, as the network said it stands.
-pub(super) fn settle_found(folder: &Path, records: &Records, mut record: CopyRecord, standing: Standing) -> Sent {
-    let mut draft = record.handoff.clone().unwrap_or_default();
-    match standing {
-        Standing::Published { url } => {
-            record.update_due = false;
-            return adopt(folder, records, record, CopyOutcome::listed(&url));
-        }
-        Standing::Scheduled => {
-            draft.scheduled = true;
-            record.handoff = Some(draft.clone());
-            record.update_due = false;
-        }
-        Standing::Draft | Standing::NotSeen { .. } => {}
+/// That the network, asked in this run, called the recorded draft one. Only
+/// [`StillDraft::said`] makes it.
+pub(super) struct StillDraft(());
+
+impl StillDraft {
+    /// What `find_copy`'s answer `found` says of the draft `record` waits in.
+    pub(super) fn said(found: &CopyOutcome, record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
+        let draft = found.handoff.as_ref().filter(|_| found.draft && channel.spec.finds_drafts)?;
+        (draft.id == Some(record.draft()?.id)).then_some(Self(()))
     }
+}
+
+/// Record a waiting draft that was opened and not filled, as the network said it stands.
+pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing) -> Sent {
+    match standing {
+        Standing::Published { url } => return adopt(folder, records, channel, record, CopyOutcome::listed(&url)),
+        Standing::Scheduled => {
+            let draft = record.handoff.get_or_insert_default();
+            (draft.scheduled, draft.unread) = (true, false);
+            record.update_due = false;
+        }
+        Standing::Draft => record.handoff.get_or_insert_default().unread = false,
+        Standing::NotSeen { .. } => drop(record.leave_unread()),
+    }
+    let draft = record.handoff.clone().unwrap_or_default();
     settle(records, record, Outcome::handed_off(draft))
 }
 

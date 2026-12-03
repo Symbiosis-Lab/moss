@@ -88,6 +88,10 @@ pub struct ChannelSpec {
     /// opens such editors one after another, and a person may stop it.
     #[serde(default)]
     pub editor: Vec<Form>,
+    /// `find_copy` asks the network for a waiting draft by its id and answers
+    /// `draft: true` where it still is one.
+    #[serde(default)]
+    pub finds_drafts: bool,
     /// How the network's editor says where an article stands; read here, only
     /// what the plugin's recordings prove.
     #[serde(default)]
@@ -97,6 +101,17 @@ pub struct ChannelSpec {
 impl ChannelSpec {
     pub fn takes(&self, form: Form) -> bool {
         self.forms.contains(&form)
+    }
+
+    /// Whether a copy in `form` waits in the network's editor, where the author
+    /// may publish it without moss hearing. One of unknown form may.
+    pub fn waits_in_editor(&self, form: Option<Form>) -> bool {
+        form.map_or(!self.editor.is_empty(), |f| self.editor.contains(&f))
+    }
+
+    /// Whether moss can read that a draft waiting there still is one.
+    pub fn reads_drafts(&self) -> bool {
+        self.finds_drafts || self.signals.as_ref().is_some_and(|s| s.reads(super::signals::On::Load))
     }
 
     pub fn max_images(&self) -> usize {

@@ -77,7 +77,7 @@ async fn an_unconfirmed_copy_found_waiting_as_a_draft_is_handed_off_and_not_publ
     let draft = "{ success: true, copy: { handoff: { text: 'Body', open_url: 'https://social.example.net/draft', id: 'd-1' } } }";
     channel(root, &format!("{}, {}", publishes("p"), finds(draft)));
     let out = run(root, &articles, false, None).await;
-    assert_eq!(out, [Outcome::HandedOff { text: "Body".into(), open_url: Some("https://social.example.net/draft".into()), missing: vec![], scheduled: false }]);
+    assert_eq!(out, [Outcome::HandedOff { text: "Body".into(), open_url: Some("https://social.example.net/draft".into()), missing: vec![], scheduled: false, unread: false }]);
     let r = records.get(UID, "social").unwrap();
     assert_eq!((r.state, r.remote, r.handoff.unwrap().id), (State::HandedOff, None, Some("d-1".into())));
 }

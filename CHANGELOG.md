@@ -53,6 +53,7 @@ All notable changes to moss will be documented here.
 - On a Chinese page, a paragraph, list item or quotation holding inline code is set ragged instead of justified, which opened wide gaps around code that cannot break.
 - In a `:::grid 1` (or a bare `:::grid`), a cell that opens with an uncaptioned picture and has words after it draws the picture beside the words at every width, small on a phone, where it used to draw a full-width square above them. Add a caption to keep the picture above, or set `--moss-grid-beside` in the theme for another width. Grids of two or more columns are unchanged.
 - A site's channels stand in one order, by their ids, in the app's rail and when Publish opens the networks' editors one after another. The rail's order could change when moss was started again, and the editors opened in the order a post's `syndicate:` listed them.
+- A publish writes into a draft that waits in a network's editor only where the network says that it is still a draft. One that was published is recorded as posted, and one moss can't read is left as it is and said to be, where it used to be rewritten. A copy handed off without a draft id is no longer handed off a second time by a publish; retrying its channel for that one post does (`moss deploy <folder> --retry-copies=<channel> --copies-of=<file>`).
 
 ### Fixed
 

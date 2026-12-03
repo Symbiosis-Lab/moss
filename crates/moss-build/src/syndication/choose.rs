@@ -378,7 +378,7 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
         State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::HandedOff => {
             record.source_path = post.source_path.clone();
             record.url_path = post.url_path.clone();
-            let sent = super::send::adopt(folder, &records, record, super::record::CopyOutcome::listed(url));
+            let sent = super::send::adopt(folder, &records, &info.spec, record, super::record::CopyOutcome::listed(url));
             Ok(Adopted { write_back: sent.write_back })
         }
     }

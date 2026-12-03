@@ -101,7 +101,7 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
         },
         PluginHookInfo {
             name: "find_copy",
-            description: "Look a copy up after a send whose outcome is unknown, or one handed off to the author; optional. Answers the copy, a `handoff` still waiting, or `absent: true`; anything else leaves it unknown, and only `absent` lets moss send again.",
+            description: "Look a copy up after a send whose outcome is unknown, or one handed off to the author; optional. Answers the copy, a `handoff` still waiting (with `draft: true` where the network called it a draft), or `absent: true`; anything else leaves it unknown, and only `absent` lets moss send again.",
             arity: "multiple",
             context: "CopyJob",
             capability: "contributes.channel.syndication",
@@ -341,6 +341,12 @@ fn syndication_fields() -> Vec<ManifestFieldInfo> {
             r#type: "string[]",
             required: false,
             description: "The forms whose copy opens the network's editor in the panel for the author to finish. moss opens these one after another, in the order of their ids. A copy of such a form whose page is shut before the plugin filled it or sent any request but GET and HEAD is sent again by the next publish. An older moss refuses the key: set `min_moss_version`.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.finds_drafts",
+            r#type: "boolean",
+            required: false,
+            description: "`find_copy` asks the network for a waiting draft by its id, and answers `draft: true` beside its `handoff` where it is still one, neither published nor scheduled. moss writes into a draft in an `editor` only after this answer, or where `signals` can tell; with neither, it leaves the draft as it is. An older moss refuses the key: set `min_moss_version`.",
         },
         ManifestFieldInfo {
             name: "contributes.channel.syndication.signals",
