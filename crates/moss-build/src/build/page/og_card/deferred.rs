@@ -126,7 +126,8 @@ impl CardJob {
             }
             Claim::Drawn(hash) => (hash, HashBucket::ImageOutputs),
             Claim::Mine(drawing) => {
-                self.gate.pace_this_thread();
+                // Not paced while the window is hidden: a publish waits for the cards
+                // under way, and one begun at a lower class keeps it to its end.
                 let _core = self.gate.take_cores(Encoder::Card, cancelled).ok_or_else(stopped)?;
                 let card = super::render_card(&request.inputs(), &self.output)
                     .map_err(|error| BuildError::Worker(format!("sharing card failed: {error}")))?;
@@ -347,6 +348,29 @@ mod tests {
         let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(drawn_while_held(dir.path()), (false, true));
+    }
+
+    /// The worker asks whether to stop as it takes its core, so it is seen at the class it draws at.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_hidden_window_does_not_lower_the_class_a_card_is_drawn_at() {
+        let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = tempfile::tempdir().unwrap();
+        let (path, requests) = planned(dir.path());
+        let (_hidden, cadence) = tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Background);
+        let gate = DerivedWorkGate::following(cadence).drawing_from(crate::system::folder_session::CorePool::own());
+        assert!(gate.is_closed(), "premise: nobody is looking");
+        let lowered = std::sync::atomic::AtomicBool::new(false);
+        let (tx, _rx) = tokio::sync::mpsc::channel(4);
+        CardJob { gate, ..job(requests, dir.path()) }
+            .run(tx, || {
+                let class = crate::infra::qos::current().0 as u32;
+                lowered.fetch_or(class == libc::qos_class_t::QOS_CLASS_BACKGROUND as u32, std::sync::atomic::Ordering::SeqCst);
+                false
+            })
+            .unwrap();
+        assert!(path.to_disk(dir.path()).exists());
+        assert!(!lowered.into_inner());
     }
 
     #[tokio::test]
