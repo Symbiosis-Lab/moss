@@ -55,6 +55,7 @@ All notable changes to moss will be documented here.
 - The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
 - A kept file in `.moss/history` that does not hold its version's bytes, because it is damaged or a sync service has not finished writing it, is no longer deleted when moss reads it. The Versions panel and `moss history` say it cannot be read instead of "not kept", and the next publish of the same content writes it again.
 - The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. An older moss on another computer goes on removing them until it is updated.
+- A switch in a site's settings is read out by its label; a screen reader said only "switch".
 
 ## [0.15.30] - 2026-11-27
 
