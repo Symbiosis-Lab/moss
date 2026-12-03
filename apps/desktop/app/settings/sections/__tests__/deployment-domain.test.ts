@@ -617,32 +617,26 @@ describe('DeploymentSection domain polling', () => {
     expect(mockGetDomainStatusForHost.mock.calls.length).toBeGreaterThan(callsAfterMount);
   });
 
-  it('the first failure schedules a backoff, not the next 30s interval tick', async () => {
-    // Simpler assertion than chasing exponential cadence with fake-timers:
-    // show that after a failure the normal 30s interval is NOT in play
-    // (backoff replaces it). Specifically: after one tick fails at +30s,
-    // no second call should fire at +35s (the interval would have fired at
-    // +60s regardless, but the timer is cleared so any call earlier than
-    // that is backoff-driven, not interval-driven).
+  it('waits 30s after one failed poll, 60s after two, and 30s again once one succeeds', async () => {
     const s = new DeploymentSection('/some/path');
     await s.mount(root);
     await vi.advanceTimersByTimeAsync(0);
-    const baselineCalls = mockGetDomainStatusForHost.mock.calls.length;
+    const baseline = mockGetDomainStatusForHost.mock.calls.length;
+    const calls = () => mockGetDomainStatusForHost.mock.calls.length - baseline;
 
-    mockGetDomainStatusForHost.mockResolvedValueOnce({ status: 'error', error: 'seta 502' });
-    await vi.advanceTimersByTimeAsync(30_100);   // tick at +30s fires and fails
-    // Flush the promise chain so scheduleStatusPollBackoff runs.
-    await vi.advanceTimersByTimeAsync(0);
-
-    // At this point exactly one new call has happened (the failed tick).
-    // The regular 30s interval has been cleared by scheduleStatusPollBackoff —
-    // any additional call before the backoff delay is a bug.
-    expect(mockGetDomainStatusForHost.mock.calls.length - baselineCalls).toBe(1);
-
-    // The backoff (delay = 30s for attempt 1) fires at +60s.
+    mockGetDomainStatusForHost
+      .mockResolvedValueOnce({ status: 'error', error: 'seta 502' })
+      .mockResolvedValueOnce({ status: 'error', error: 'seta 502' });
     await vi.advanceTimersByTimeAsync(30_000);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mockGetDomainStatusForHost.mock.calls.length - baselineCalls).toBe(2);
+    expect(calls()).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls()).toBe(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls()).toBe(4);
   });
 
   it('polling pauses when the tab is hidden and resumes on visibilitychange', async () => {

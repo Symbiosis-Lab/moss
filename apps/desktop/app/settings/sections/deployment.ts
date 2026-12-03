@@ -226,16 +226,14 @@ export class DeploymentSection implements SettingsSection {
   // verify wait so re-entry keeps the real currency (it travels as a loose
   // arg, not in flow state).
   private pendingPurchase: { host: string; price: number; currency: string } | null = null;
-  private statusPollTimer: ReturnType<typeof setInterval> | null = null;
+  private statusPollTimer: ReturnType<typeof setTimeout> | null = null;
   private statusPollHost: string | null = null;
-  private statusTickSeq = 0;
+  /** Failed polls in a row; they lengthen the wait. */
+  private statusPollFailures = 0;
   // Mount-time retry when initial fetch fails. Separate from the 30s
   // propagation poll so we don't wait 30s to recover from a cold 502.
   private mountRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private mountRetryAttempt = 0;
-  // Exponential backoff after seta polling errors.
-  private statusPollBackoffTimer: ReturnType<typeof setTimeout> | null = null;
-  private statusPollBackoffAttempt = 0;
   // Pause polling when the tab is hidden. We remember whether polling
   // was active so we can resume the same cadence on visibilitychange.
   private visibilityHandler: (() => void) | null = null;
@@ -1647,72 +1645,37 @@ export class DeploymentSection implements SettingsSection {
   private startStatusPolling(host: string): void {
     this.stopStatusPolling();
     this.statusPollHost = host;
-    this.statusPollBackoffAttempt = 0;
-    this.installRegularInterval(host);
+    this.scheduleStatusTick(host);
   }
 
   private stopStatusPolling(): void {
-    if (this.statusPollTimer !== null) {
-      clearInterval(this.statusPollTimer);
-      this.statusPollTimer = null;
-    }
-    if (this.statusPollBackoffTimer !== null) {
-      clearTimeout(this.statusPollBackoffTimer);
-      this.statusPollBackoffTimer = null;
-    }
-    this.statusPollBackoffAttempt = 0;
-    this.statusTickSeq = 0;
+    this.clearStatusTimer();
+    this.statusPollFailures = 0;
     this.statusPollHost = null;
   }
 
-  private installRegularInterval(host: string): void {
-    if (this.statusPollTimer !== null) return;
-    if (!this.container || this.statusPollHost !== host) return;
-    if (document.hidden) return;
-    this.statusPollTimer = setInterval(() => {
-      void this.tickDomainStatus(host);
-    }, DOMAIN_STATUS_POLL_INTERVAL_MS);
+  private clearStatusTimer(): void {
+    if (this.statusPollTimer !== null) clearTimeout(this.statusPollTimer);
+    this.statusPollTimer = null;
   }
 
-  private scheduleStatusPollBackoff(host: string): void {
-    if (this.statusPollTimer !== null) {
-      clearInterval(this.statusPollTimer);
-      this.statusPollTimer = null;
-    }
-    if (this.statusPollBackoffTimer !== null) {
-      clearTimeout(this.statusPollBackoffTimer);
-    }
-    this.statusPollBackoffAttempt += 1;
+  /** The next look: every 30 s, doubling from the second failure in a row. A hidden window waits. */
+  private scheduleStatusTick(host: string): void {
+    this.clearStatusTimer();
+    if (document.hidden) return;
     const delayMs = Math.min(
-      DOMAIN_STATUS_POLL_INTERVAL_MS * 2 ** (this.statusPollBackoffAttempt - 1),
+      DOMAIN_STATUS_POLL_INTERVAL_MS * 2 ** Math.max(this.statusPollFailures - 1, 0),
       MAX_STATUS_POLL_BACKOFF_MS,
     );
-    this.statusPollBackoffTimer = setTimeout(() => {
-      this.statusPollBackoffTimer = null;
-      if (!this.container || this.statusPollHost !== host) return;
-      if (document.hidden) {
-        this.statusPollBackoffAttempt = 0;
-        return;
-      }
-      void this.tickDomainStatus(host).then(() => {
-        if (this.statusPollBackoffAttempt === 0) {
-          this.installRegularInterval(host);
-        }
-      });
+    this.statusPollTimer = setTimeout(() => {
+      this.statusPollTimer = null;
+      void this.tickDomainStatus(host);
     }, delayMs);
   }
 
   private handleVisibilityChange(): void {
-    if (document.hidden) {
-      if (this.statusPollTimer !== null) {
-        clearInterval(this.statusPollTimer);
-        this.statusPollTimer = null;
-      }
-      return;
-    }
-    if (!this.statusPollHost) return;
-    if (this.statusPollBackoffTimer !== null) return;
-    this.installRegularInterval(this.statusPollHost);
+    if (document.hidden) this.clearStatusTimer();
+    else if (this.statusPollHost) this.scheduleStatusTick(this.statusPollHost);
   }
 
   private scheduleMountRetry(host: string): void {
@@ -1763,42 +1726,21 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private async tickDomainStatus(host: string): Promise<void> {
-    if (this.statusPollHost !== host || !this.container) {
-      this.stopStatusPolling();
+    const r = await commands.getDomainStatusForHost(host).catch(() => null);
+    if (!this.container || this.statusPollHost !== host) return;
+
+    if (r?.status !== 'ok') {
+      this.statusPollFailures += 1;
+      this.scheduleStatusTick(host);
       return;
     }
 
-    const seq = ++this.statusTickSeq;
-
-    let next: DomainStatus | null = null;
-    let caughtError = false;
-    try {
-      const r = await commands.getDomainStatusForHost(host);
-      if (r.status === 'ok') next = r.data;
-      else caughtError = true;
-    } catch {
-      caughtError = true;
-    }
-
-    if (seq !== this.statusTickSeq) return;
-
-    if (!this.container) return;
-    if (this.statusPollHost !== host) return;
-
-    if (caughtError) {
-      this.scheduleStatusPollBackoff(host);
-      return;
-    }
-
-    this.statusPollBackoffAttempt = 0;
-
-    if (next) {
-      this.domainStatus = next;
+    this.statusPollFailures = 0;
+    if (r.data) {
+      this.domainStatus = r.data;
       this.renderDomain();
     }
-
-    if (!this.shouldPollDomainStatus(next)) {
-      this.stopStatusPolling();
-    }
+    if (this.shouldPollDomainStatus(r.data)) this.scheduleStatusTick(host);
+    else this.stopStatusPolling();
   }
 }

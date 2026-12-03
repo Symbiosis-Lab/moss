@@ -33,7 +33,7 @@
         "crates/moss-desktop/src/system/stack_install.rs": 1100,
         "apps/desktop/app/app.ts": 1200,
         "apps/desktop/app/divider.ts": 900,
-        "apps/desktop/app/settings/sections/deployment.ts": 1300,
+        "apps/desktop/app/settings/sections/deployment.ts": 1200,
         "apps/desktop/app/settings/sections/geo-paths.ts": 1200,
         "apps/desktop/app/workflows/deploy/deploy-handler.ts": 1400,
         "apps/desktop/app/editor/email-composer-surface.ts": 900
