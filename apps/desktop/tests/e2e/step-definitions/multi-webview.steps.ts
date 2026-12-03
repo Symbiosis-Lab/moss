@@ -226,8 +226,7 @@ Then('the preview should not be in mobile mode', async function () {
   expect(isMobile).toBe(false);
 });
 
-// The window manager's resize, as a person drags it. On Linux the children are
-// placed again only from the content area's new allocation.
+// The window manager's resize, as a person drags it.
 function previewWindow(): string {
   const id = xdotool('search', '--onlyvisible', '--name', 'Website preview').split('\n').filter(Boolean)[0];
   if (!id) throw new Error('no visible "Website preview" window');
@@ -251,7 +250,11 @@ async function childBounds() {
 When('the window manager resizes the window', async function () {
   const opened = snapshot(previewWindow());
   const before = contentHeight(opened.id);
-  this.resizedWindow = { opened, before };
+  // With no window manager GTK draws a thin frame inside the surface and publishes no extents for it.
+  const frame = before - ((await childBounds()).preview ?? 0);
+  expect(frame).toBeGreaterThanOrEqual(0);
+  expect(frame).toBeLessThanOrEqual(10);
+  this.resizedWindow = { opened, before, frame };
   resizeThroughWindowManager(opened.id, opened.width - 200, opened.height - 120);
   await browser.waitUntil(async () => contentHeight(opened.id) !== before, {
     timeout: 5000,
@@ -276,7 +279,7 @@ Then('the preview fills the content height and the panel spans it below the titl
   await browser.waitUntil(
     async () => {
       const bounds = await childBounds();
-      const content = contentHeight(this.resizedWindow.opened.id);
+      const content = contentHeight(this.resizedWindow.opened.id) - this.resizedWindow.frame;
       seen = { ...bounds, content };
       return bounds.preview === content && bounds.panel !== null && bounds.panel + bounds.titlebar === content;
     },

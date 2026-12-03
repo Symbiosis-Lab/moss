@@ -232,8 +232,18 @@ mod gtk_child {
                 Err(_) => return,
             },
         };
-        // Queues the allocation in which the Fixed gives the child its frame.
-        fixed.move_(widget, frame.x, frame.y);
+        // Directly: GTK drops a resize queued during an allocation, which is
+        // when a window resize places the children.
+        allocate(widget, &fixed.allocation(), frame);
+    }
+
+    /// Give `widget` its frame inside `area`. Allocations are in the window's
+    /// surface coordinates, which include the client-side shadow, so the frame
+    /// is offset by the Fixed's own origin.
+    fn allocate(widget: &gtk::Widget, area: &gtk::Allocation, frame: Frame) {
+        if widget.is_visible() {
+            widget.size_allocate(&gtk::Allocation::new(area.x() + frame.x, area.y() + frame.y, frame.w, frame.h));
+        }
     }
 
     /// Move `widget` out of the window's `GtkBox` into the window's one
@@ -291,18 +301,16 @@ mod gtk_child {
         impl FixedImpl for ChildFixed {}
 
         impl WidgetImpl for ChildFixed {
-            /// Never chains up: the stock handler is what allocates at the
-            /// request. A child's allocation is in the window's surface
-            /// coordinates, which include the client-side shadow, so each frame
-            /// is offset by this Fixed's own origin.
+            /// Never chains up: the stock handler gives each child its 1x1 request.
             fn size_allocate(&self, alloc: &gtk::Allocation) {
                 let fixed = self.obj();
                 fixed.set_allocation(alloc);
-                for child in fixed.children().into_iter().filter(|c| c.is_visible()) {
+                for child in fixed.children() {
                     let frame = super::frame_of(&child.widget_name());
                     debug_assert!(frame.is_some(), "child webview {} has no frame", child.widget_name());
-                    let Some(f) = frame else { continue };
-                    child.size_allocate(&gtk::Allocation::new(alloc.x() + f.x, alloc.y() + f.y, f.w, f.h));
+                    if let Some(frame) = frame {
+                        super::allocate(&child, alloc, frame);
+                    }
                 }
             }
         }
