@@ -2011,6 +2011,8 @@ test.describe(REACH, () => {
       await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Text colour' }).first().click({ timeout: 5_000 });
       await expect(frames.editor.locator('.cm-content')).toContainText('--fixture-gap', { timeout: 5_000 });
     }).toPass({ timeout: 45_000 });
+    // The closing menu gives the pointer back to the page: the heading it left fades its link mark out.
+    await frames.preview.waitForFunction(() => !document.querySelector('h2:hover') && document.getAnimations().length === 0);
     return frames;
   }
   const caretOn = (editor: Frame, text: string) => editor.locator('.cm-line', { hasText: text }).first().click();
