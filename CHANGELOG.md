@@ -122,6 +122,8 @@ All notable changes to moss will be documented here.
 - Matters no longer opens its sign-in by itself when a folder opens; it waits for a press on Sign in. `moss build --strict` no longer fails because a plugin isn't signed in.
 - A domain you already own, connected in the app, is set up the whole way, as `moss domain link` does it: `example.com` and `www.example.com` are both connected, the records to add show right after Connect, and "Finish setting up acceleration" starts it, or says that it could not. The app connected only the bare name, and that link did nothing. A connection that fails leaves the site's address as it was.
 - Stopping the `moss` command installed from npm with a signal (`kill <pid>`) now stops moss too. A server started with `moss build --serve` or `moss edit --serve` used to keep running on its port after the command ended.
+- When a network's editor is closed after moss filled it, the app looks once, out of sight, whether the draft was published or scheduled there, and records it. This works on the networks that can say so.
+- Opening a site while it is signed out of Matters no longer fails with "a webview with label `browser-panel` already exists".
 
 ## [0.15.33] - 2026-12-06
 
