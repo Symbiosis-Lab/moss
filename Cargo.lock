@@ -3406,7 +3406,7 @@ dependencies = [
 
 [[package]]
 name = "moss-cli"
-version = "0.15.32-dev"
+version = "0.15.33-dev"
 dependencies = [
  "base64 0.21.7",
  "dotenvy",
