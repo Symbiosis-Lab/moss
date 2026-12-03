@@ -69,3 +69,53 @@ fn builds_with_no_edit_add_no_names_and_take_none_away() {
     }
     println!("names: {} at first, {} after a text edit", first.len(), names(&site).len());
 }
+
+/// Puts `count` blobs nothing names into `objects`, each in its own shard.
+fn put_unnamed(objects: &Path, count: usize) -> BTreeSet<PathBuf> {
+    (0..count)
+        .map(|n| {
+            let shard = objects.join(format!("{:02x}", n / 256)).join(format!("{:02x}", n % 256));
+            std::fs::create_dir_all(&shard).unwrap();
+            let path = shard.join(format!("{:02x}{:02x}{n:060x}", n / 256, n % 256));
+            std::fs::write(&path, b"another computer's").unwrap();
+            path
+        })
+        .collect()
+}
+
+fn find_dir(root: &Path, name: &str) -> Option<PathBuf> {
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        if dir.file_name().is_some_and(|n| n == name) {
+            return Some(dir);
+        }
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        dirs.extend(entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()));
+    }
+    None
+}
+
+/// Both stores are past the size that starts a sweep, as a folder shared for
+/// months is when one computer opens it.
+#[test]
+fn a_sweep_empties_this_computers_store_and_leaves_the_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = std::fs::canonicalize(dir.path()).unwrap().join("site");
+    let a = dir.path().join("a");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(site.join("photo.jpg"), PHOTO).unwrap();
+    std::fs::write(site.join("index.md"), "---\ntitle: Home\n---\n\n![Harbour](photo.jpg)\n").unwrap();
+    build(&site, &a);
+    let facts = find_dir(&a, "facts").expect("this computer's facts about the folder");
+    let own = put_unnamed(&facts.join("local-objects"), 2_100);
+    put_unnamed(&site.join(".moss/cache/objects"), 2_100);
+    let shared = names(&site);
+
+    std::fs::write(site.join("index.md"), "---\ntitle: Home\n---\n\n![Harbour](photo.jpg)\n\nOther words.\n").unwrap();
+    build(&site, &a);
+
+    let left = own.iter().filter(|p| p.exists()).count();
+    assert_eq!(left, 0, "the sweep did not run over this computer's store");
+    let gone = shared.difference(&names(&site)).count();
+    assert_eq!(gone, 0, "the sweep removed names from the folder's store");
+}
