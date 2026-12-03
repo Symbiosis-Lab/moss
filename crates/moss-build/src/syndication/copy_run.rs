@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::signals::{DraftCheck, Standing};
+use super::signals::{DraftCheck, PressCheck, Seen, Standing};
 use crate::engine::app_host::Holder;
 
 /// What a copy under way has done so far.
@@ -42,6 +42,7 @@ struct Copy {
     shown: Arc<Notify>,
     facts: Facts,
     draft: Option<Arc<DraftCheck>>,
+    press: Option<PressCheck>,
     found: Option<Standing>,
 }
 
@@ -82,11 +83,12 @@ impl CopyRuns {
     }
 
     /// `draft`: the waiting draft it goes to, where the network can say how it stands.
-    pub fn begin_copy(&self, holder: Holder, draft: Option<DraftCheck>) -> CopyHeld {
+    /// `press`: where the network can say that the author published it.
+    pub fn begin_copy(&self, holder: Holder, draft: Option<DraftCheck>, press: Option<PressCheck>) -> CopyHeld {
         let mut inner = self.inner();
         let stop = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(_, _, stop)| stop.clone()).unwrap_or_default();
         let shown = Arc::new(Notify::new());
-        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), found: None }));
+        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None }));
         CopyHeld { runs: self.clone(), holder, shown }
     }
 
@@ -144,8 +146,8 @@ impl CopyRuns {
         self.with_copy(holder, |c| c.draft.clone()).flatten()
     }
 
-    /// `holder`'s draft stands as `found`, so nothing was put in it. One that is
-    /// published or scheduled ends its copy: it shows and sends nothing more.
+    /// `holder`'s draft stands as `found`. One that is published or scheduled
+    /// ends its copy: it shows and sends nothing more.
     pub fn found_standing(&self, holder: &Holder, found: Standing) {
         self.with_copy(holder, |c| {
             if found.is_out() {
@@ -154,6 +156,20 @@ impl CopyRuns {
             }
             c.found = Some(found);
         });
+    }
+
+    /// A fill of `holder`'s draft ended with its page at `url`.
+    pub fn filled_at(&self, holder: &Holder, url: &str) {
+        self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.filled_at(url) });
+    }
+
+    /// An answer `holder`'s page got after a fill. Whether it says the author
+    /// published or scheduled the draft, which ends the copy, its page shut or not.
+    pub fn pressed(&self, holder: &Holder, seen: &Seen) -> bool {
+        let out = self.with_copy(holder, |c| c.press.as_ref()?.pressed(seen)).flatten();
+        let Some(out) = out else { return false };
+        self.found_standing(holder, out);
+        true
     }
 
     fn begin(&self, holder: &Holder, mark: impl FnOnce(&mut Facts)) -> Result<(), String> {
@@ -196,9 +212,15 @@ impl CopyHeld {
         self.shown.notified().await;
     }
 
-    /// How the network said the copy's draft stands, where that kept moss from filling it.
+    /// How the network said the copy's draft stands, where that kept moss from
+    /// filling it or the author then published it.
     pub fn found(&self) -> Option<Standing> {
         self.runs.with_copy(&self.holder, |c| c.found.clone()).flatten()
+    }
+
+    /// The draft its page was filled on, id and address, where a press there is read.
+    pub fn filled_draft(&self) -> Option<(String, String)> {
+        self.runs.with_copy(&self.holder, |c| c.press.as_ref().and_then(|p| p.draft().cloned())).flatten()
     }
 
     /// The send this copy belongs to was stopped.

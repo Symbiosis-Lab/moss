@@ -15,7 +15,7 @@ pub use super::send_lines::render;
 use super::send_lines::{job_summary, outcome_summary};
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
-use super::signals::{DraftCheck, StillDraft};
+use super::signals::{DraftCheck, PressCheck, StillDraft};
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::plugins::manager::copies::{Account, CopyCall, CopyChannel};
@@ -624,7 +624,7 @@ async fn send_one(
         record.part_count = (record.remote.is_none() && copy.form == super::channel::Form::Thread).then_some(copy.parts.len());
     }
     (opts.emit)(&sent(&record, Outcome::Sending));
-    let copying = manager.begin_copy(&record.channel, check);
+    let copying = manager.begin_copy(&record.channel, check, PressCheck::of(&record, channel));
     if op == Op::Publish {
         record.state = State::Sending;
         record.touch();
@@ -662,10 +662,15 @@ async fn send_one(
             }
         }
     };
-    if let Some(standing) = copying.found() {
-        return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, before, standing)));
-    }
     let facts = copying.facts();
+    if let Some(standing) = copying.found() {
+        let mut found = if facts.filled { record } else { before };
+        if let Some((id, url)) = copying.filled_draft() {
+            let draft = found.handoff.get_or_insert_default();
+            (draft.id, draft.open_url) = (Some(id), Some(url));
+        }
+        return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, found, standing)));
+    }
     // A plugin refused its page may still name the editor as where its draft waits.
     let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
     if !answered && facts.untouched(job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form))) {
@@ -914,6 +919,9 @@ mod turn_tests;
 #[cfg(test)]
 #[path = "send_load_tests.rs"]
 mod load_tests;
+#[cfg(test)]
+#[path = "send_press_tests.rs"]
+mod press_tests;
 #[cfg(test)]
 #[path = "send_stop_tests.rs"]
 mod stop_tests;

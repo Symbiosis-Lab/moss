@@ -18,7 +18,7 @@ fn load(state: &str, url: Option<&str>) -> serde_json::Value {
     serde_json::json!({ "method": "GET", "path": "/api/v1/articles/77", "status": 200, "state": state, "url": url })
 }
 
-fn press(status: u16, state: &str) -> serde_json::Value {
+pub(crate) fn press(status: u16, state: &str) -> serde_json::Value {
     serde_json::json!({ "method": "POST", "path": "/api/publish", "status": status, "id": "900", "draft": "77", "state": state, "url": "https://ada.social.example/p/900" })
 }
 
@@ -29,8 +29,7 @@ pub(crate) fn recorded() -> serde_json::Value {
         "published_load": [load("live", Some("https://ada.social.example/p/77"))],
         "publish": [press(200, "live")],
         "schedule": [press(200, "timed")],
-        "refused": [press(422, "live")],
-        "edit": [{ "method": "PUT", "path": "/api/articles/900", "status": 200, "state": "live" }]
+        "refused": [press(422, "live")]
     })
 }
 
@@ -49,18 +48,17 @@ fn kept(recordings: &serde_json::Value) -> Vec<On> {
 fn only_what_the_recordings_prove_is_in_force() {
     assert_eq!(kept(&recorded()), [On::Load, On::Publish]);
     for (key, seen, left) in [
-        ("draft_load", serde_json::Value::Null, On::Publish),
-        ("published_load", serde_json::Value::Null, On::Publish),
-        ("published_load", serde_json::json!([load("live", None)]), On::Publish),
-        ("published_load", recorded()["draft_load"].clone(), On::Publish),
-        ("schedule", serde_json::json!([press(200, "live")]), On::Load),
-        ("refused", serde_json::json!([press(200, "live")]), On::Load),
-        ("edit", serde_json::json!([press(200, "live")]), On::Load),
-        ("publish", serde_json::Value::Null, On::Load),
+        ("draft_load", serde_json::Value::Null, None),
+        ("published_load", serde_json::Value::Null, None),
+        ("published_load", serde_json::json!([load("live", None)]), None),
+        ("published_load", recorded()["draft_load"].clone(), None),
+        ("schedule", serde_json::json!([press(200, "live")]), Some(On::Load)),
+        ("refused", serde_json::json!([press(200, "live")]), Some(On::Load)),
+        ("publish", serde_json::Value::Null, Some(On::Load)),
     ] {
         let mut recordings = recorded();
         recordings[key] = seen;
-        assert_eq!(kept(&recordings), [left], "{key}");
+        assert_eq!(kept(&recordings), Vec::from_iter(left), "{key}");
     }
     let signals: Signals = serde_json::from_value(declared()).unwrap();
     assert_eq!(signals.in_force(Path::new("/no/plugin"), Some(HOST), &["social.example".into()]), None, "no recordings");
@@ -105,9 +103,9 @@ fn a_load_is_read_from_one_answer_whole() {
 #[test]
 fn the_editor_is_known_by_its_host_and_the_drafts_id() {
     let signals = in_force(&recorded(), Some(HOST)).unwrap();
-    assert!(signals.is_at("https://ada.social.example/edit/77?from=list", "77"));
+    assert_eq!(signals.draft_at("https://ada.social.example/edit/77?from=list").as_deref(), Some("77"));
     for url in ["https://ada.social.example/edit/770", "https://ada.social.example/edit/77/more", "https://x.ada.social.example/edit/77", "http://ada.social.example/edit/77", "https://ada.social.example:8443/edit/77", "not a url"] {
-        assert!(!signals.is_at(url, "77"), "{url}");
+        assert_ne!(signals.draft_at(url).as_deref(), Some("77"), "{url}");
     }
 }
 

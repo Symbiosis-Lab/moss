@@ -5,19 +5,19 @@ use super::turn_tests::*;
 use super::*;
 use crate::syndication::signals::tests::{declared, recorded};
 
-const DRAFT: &str = "https://ada.social.example/edit/77";
+pub(super) const DRAFT: &str = "https://ada.social.example/edit/77";
 
 /// One waiting draft on `social`, then a due copy on `quiet`. `update_copy`
 /// fills the draft while the editor gets `loaded`, runs `then`, and answers.
-struct Site {
-    dir: tempfile::TempDir,
-    desk: std::sync::Arc<PanelDesk>,
-    articles: ArticleMap,
+pub(super) struct Site {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) desk: std::sync::Arc<PanelDesk>,
+    pub(super) articles: ArticleMap,
     before: CopyRecord,
 }
 
 impl Site {
-    fn new(loaded: serde_json::Value, recordings: Option<serde_json::Value>) -> Self {
+    pub(super) fn new(loaded: serde_json::Value, recordings: Option<serde_json::Value>) -> Self {
         Self::that(loaded, recordings, "")
     }
 
@@ -67,7 +67,7 @@ impl Site {
     }
 
     /// Publish once more: `social` says the same, and no page opens.
-    async fn publish_again(&self) -> Vec<Sent> {
+    pub(super) async fn publish_again(&self) -> Vec<Sent> {
         let pages = self.desk.log.lock().unwrap().len();
         let sent = self.send(&[]).await;
         assert_eq!(self.desk.log.lock().unwrap().len(), pages, "no page opens");
@@ -97,7 +97,7 @@ impl Site {
         plan::apply(plans, &records, Some("https://example.org"), Some(&self.articles), &Default::default());
     }
 
-    fn record(&self) -> CopyRecord {
+    pub(super) fn record(&self) -> CopyRecord {
         Records::in_vault(&crate::moss_paths::MossPaths::new(self.dir.path())).get(UID, "social").unwrap()
     }
 

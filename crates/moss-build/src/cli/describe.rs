@@ -352,7 +352,7 @@ fn syndication_fields() -> Vec<ManifestFieldInfo> {
             name: "contributes.channel.syndication.signals",
             r#type: "object",
             required: false,
-            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), `answers` (which of the page's own answers to read as a draft loads, each with `on` as \"load\", its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). moss reads a waiting draft before it fills it again, and leaves a published one alone. Nothing is in force until the plugin's `recordings.json` proves it can tell the cases apart.",
+            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), `answers` (which of the page's own answers to read, each with `on` as \"load\" for a draft's opening or \"publish\" for the author's press, its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). moss reads a waiting draft before it fills it again, and leaves a published one alone; after the author's press it records the copy and goes on with the next channel. Nothing is in force until the plugin's `recordings.json` proves it can tell the cases apart.",
         },
     ]
 }

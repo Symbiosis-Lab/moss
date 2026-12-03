@@ -11,7 +11,7 @@ use crate::syndication::channel::{ChannelSpec, Form};
 use crate::syndication::copy_run::{CopyHeld, RunHeld};
 use crate::syndication::job::{AccountQuery, CopyJob, Op};
 use crate::syndication::record::{Cause, CopyOutcome};
-use crate::syndication::signals::DraftCheck;
+use crate::syndication::signals::{DraftCheck, PressCheck, Seen};
 
 /// What a channel that takes copies declares.
 #[derive(Debug, Clone, Default)]
@@ -164,14 +164,21 @@ impl PluginManager {
         self.host.state.hooks.copies.stopping(&self.project_path)
     }
 
-    pub(crate) fn begin_copy(&self, channel: &str, draft: Option<DraftCheck>) -> CopyHeld {
-        self.host.state.hooks.copies.begin_copy(self.holder(channel), draft)
+    pub(crate) fn begin_copy(&self, channel: &str, draft: Option<DraftCheck>, press: Option<PressCheck>) -> CopyHeld {
+        self.host.state.hooks.copies.begin_copy(self.holder(channel), draft, press)
     }
 
     /// The waiting draft `channel`'s running copy is about to fill again, where
     /// its network can say how that draft stands.
     pub fn waiting_draft(&self, channel: &str) -> Option<Arc<DraftCheck>> {
         self.host.state.hooks.copies.waiting_draft(&self.holder(channel))
+    }
+
+    /// An answer `channel`'s page got after it was filled. True when it says that
+    /// the author published or scheduled the draft: the copy is recorded and its
+    /// page is done with.
+    pub fn pressed(&self, channel: &str, seen: &Seen) -> bool {
+        self.host.state.hooks.copies.pressed(&self.holder(channel), seen)
     }
 
     /// End `channel`'s running copy hook, with the grace to answer.
