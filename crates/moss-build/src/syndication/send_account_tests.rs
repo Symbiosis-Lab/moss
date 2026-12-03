@@ -31,8 +31,7 @@ fn site(root: &Path, state: State, account: Option<&str>) -> (Records, ArticleMa
     let mut r = CopyRecord::due(UID, "acct", SOURCE, "a/");
     r.state = state;
     r.account = account.map(str::to_string);
-    // A refused copy keeps no attempt, as `discard_attempt` leaves it.
-    if !matches!(state, State::Due | State::Refused) {
+    if state != State::Due {
         r.form = Some(super::super::channel::Form::Short);
     }
     if state == State::Posted {
@@ -120,7 +119,7 @@ async fn pending_work_on_another_accounts_copy_waits() {
     }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let (records, articles) = site(root, State::Refused, Some("did:a"));
+    let (records, articles) = site(root, State::Due, Some("did:a"));
     channel(root, Some("did:b"), "publish_copy: async function () { return { success: true, copy: { id: '3', url: 'https://social.example.net/3' } }; }");
     assert_eq!(run(root, &articles).await, [Outcome::Posted { url: "https://social.example.net/3".into() }]);
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));

@@ -48,7 +48,10 @@ pub fn render(sent: &[Sent]) -> String {
                 open_url.as_deref().map(|u| format!(" ({u})")).unwrap_or_default(),
                 text
             ),
-            Outcome::Refused { cause, reason } => format!("not posted to {} ({}): {reason}", s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()),
+            Outcome::Refused { cause, reason } => format!(
+                "not posted to {} ({}): {reason}. To try again, run moss publish --retry-copies={}",
+                s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), s.channel
+            ),
             Outcome::Unconfirmed { reason } => format!(
                 "unconfirmed on {}: {reason}. If the copy is there, add its address to syndicated: (for a thread, the first post's: moss tracks only that one). If it is not, run moss publish --retry-copies={}; any part of a thread that did get through is posted a second time",
                 s.channel, s.channel

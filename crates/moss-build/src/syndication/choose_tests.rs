@@ -39,7 +39,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
 }
 
 fn chip(view: &PostView<'_>, info: &ChannelInfo) -> ChannelChoice {
-    view.choice("bluesky", plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None))
+    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None))
 }
 
 fn record(records: &Records, state: Option<State>) {
@@ -101,6 +101,9 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
                             };
                             let named = list.iter().any(|c| c == "bluesky");
                             let got = chip(&view, info);
+                            if state.is_none() && !listed.is_empty() {
+                                assert!(matches!(&got.rest, Rest::Out { url: Some(u), .. } if *u == address[0]), "a copy the page lists is out: {got:?}");
+                            }
                             assert_eq!(got.on, acts || (named && state.is_some()), "own {own:?} folders {folders:?} live {live} state {state:?} listed {listed:?} edited {edited} choice {choice:?} -> {got:?}");
                           }
                         }
@@ -125,7 +128,8 @@ fn a_copy_of_a_channel_the_list_no_longer_names_reads_off() {
         live: Live::Yes,
         records,
     };
-    assert_eq!(chip(&view, &channels()["bluesky"]), ChannelChoice { channel: "bluesky".into(), on: false, origin: ChoiceOrigin::LeftOut, reason: None });
+    let chip = chip(&view, &channels()["bluesky"]);
+    assert!(matches!(chip, ChannelChoice { on: false, origin: ChoiceOrigin::LeftOut, reason: None, rest: Rest::Out { .. }, edit_goes: true, .. }), "{chip:?}");
 }
 
 #[test]
@@ -345,6 +349,33 @@ fn adopt_posted_different_address_preserves_both_files() {
     assert_eq!(adopt(dir.path(), SOURCE, "bluesky", "https://bsky.app/other"), Err(AdoptRefusal::AlreadyPosted { url: COPY_URL.into() }));
     assert_eq!(page_of(&dir, SOURCE), POST);
     assert_eq!(std::fs::read(record_path(&dir)).unwrap(), before);
+}
+
+#[test]
+fn post_again_makes_a_copy_go_and_can_be_taken_back() {
+    let dir = adoption_site();
+    seed_copy(&dir, State::Posted);
+    let first = copies(&dir).get(UID, "bluesky").unwrap();
+    let rest = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap().rest;
+    for _ in 0..2 {
+        assert_eq!(rest(post_again(dir.path(), SOURCE, "bluesky", true).unwrap()), Rest::Goes { second: true });
+        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().again, 1, "a second press asks for no third post");
+    }
+    assert!(matches!(rest(post_again(dir.path(), SOURCE, "bluesky", false).unwrap()), Rest::Out { url: Some(u), .. } if u == COPY_URL));
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), first);
+}
+
+#[test]
+fn post_again_leaves_a_copy_being_sent_alone() {
+    let dir = adoption_site();
+    let sending = seed_copy(&dir, State::Sending);
+    for again in [true, false] {
+        post_again(dir.path(), SOURCE, "bluesky", again).unwrap();
+        assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, sending.state);
+    }
+    let records = copies(&dir);
+    let _turn = records.turn().unwrap();
+    assert!(post_again(dir.path(), SOURCE, "bluesky", true).is_err());
 }
 
 #[test]

@@ -321,6 +321,26 @@ fn unavailable_first_work_cancels_and_resumes_on_a_fitting_edit() {
     }
 }
 
+/// The page lists the first post's address, which is not the second one's.
+#[test]
+fn an_edit_before_a_second_post_went_out_keeps_it_a_second_post() {
+    const FIRST: &str = "https://bsky.app/profile/a/post/1";
+    let dir = tempfile::tempdir().unwrap();
+    let records = Records::at(dir.path().into());
+    let mut r = CopyRecord::due("u", "bluesky", "a.md", "a/");
+    r.state = State::Posted;
+    r.remote = Some(super::super::record::RemoteRef { id: "1".into(), url: FIRST.into() });
+    r.start_over();
+    records.save(&r).unwrap();
+    let mut edited = post("a.md", "a/", "u", &["bluesky"], serde_json::json!({ "syndicated": [FIRST] }));
+    edited.content = "Edited.".into();
+    let (plan, _) = replan_edit(&records, edited);
+    assert_eq!(plan[0].action, Action::Due);
+    let saved = records.get("u", "bluesky").unwrap();
+    assert_eq!((saved.again, &saved.before), (1, &r.before));
+    assert!(saved.before.is_some() && saved.post.unwrap().article.content == "Edited.");
+}
+
 #[test]
 fn unavailable_posted_edits_cancel_queued_updates_and_resume_later() {
     let dir = tempfile::tempdir().unwrap();

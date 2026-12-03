@@ -274,10 +274,10 @@
         "crates/moss-build/src/cli/doctor/surface/own_classes.rs:201": 1,
         "crates/moss-build/src/cli/doctor/surface/page_markup.rs:49": 1,
         "crates/moss-build/src/editor/ref_rewrite.rs:168": 1,
-        "crates/moss-build/src/syndication/shape.rs:276": 1,
-        "crates/moss-build/src/syndication/shape.rs:304": 1,
         "crates/moss-build/src/cli/doctor.rs:89": 1,
-        "crates/moss-build/src/cli/agents/skill_package.rs:229": 1
+        "crates/moss-build/src/cli/agents/skill_package.rs:229": 1,
+        "crates/moss-build/src/syndication/shape.rs:278": 1,
+        "crates/moss-build/src/syndication/shape.rs:306": 1
       }
     },
     "raw_z_index": {
@@ -297,7 +297,6 @@
       "disposition": "permanent-tripwire",
       "armed": true,
       "value": {
-        "crates/moss-build/src/syndication/shape.rs:282": 1,
         "crates/moss-core/src/frontmatter/members.rs:60": 1,
         "crates/moss-core/src/frontmatter/members.rs:66": 1,
         "crates/moss-core/src/resolve/embeds/derived/tests.rs:167": 1,
@@ -310,7 +309,8 @@
         "crates/moss-core/src/ast/shortcode_extract.rs:856": 1,
         "crates/moss-core/src/ast/shortcode_extract.rs:2135": 1,
         "crates/moss-core/src/resolve/embeds/derived/tests.rs:386": 1,
-        "crates/moss-core/src/page.rs:259": 1
+        "crates/moss-core/src/page.rs:259": 1,
+        "crates/moss-build/src/syndication/shape.rs:284": 1
       }
     },
     "app_host_surface": {

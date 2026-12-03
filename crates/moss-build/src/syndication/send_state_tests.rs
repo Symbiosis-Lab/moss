@@ -1,7 +1,8 @@
 //! What a send does with a copy in each state, whatever its channel answers.
 
-use super::retry_tests::{channel, posted, publishes, run, site, NEVER, SOURCE, UID, URL};
+use super::retry_tests::{channel, declare, drafted, ops, posted, publishes, run, site, DRAFT, NEVER, SOURCE, THROWS, UID, URL};
 use super::*;
+use crate::syndication::record::{Rest, Stays};
 
 const FOUND: &str = "https://social.example.net/found";
 
@@ -114,18 +115,125 @@ async fn an_update_the_network_never_answers_is_refused_and_tried_again_next_run
 }
 
 #[tokio::test]
-async fn a_credential_that_expired_at_publish_is_refused_for_auth_and_publishes_next_run() {
+async fn a_refused_copy_is_sent_again_only_by_a_retry_of_its_channel() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::Due, |r| r.form = None);
+    let mut due = records.get(UID, "social").unwrap();
+    due.post = Some(Box::new(crate::syndication::record::PublishedPost::new(&articles.articles["a/"], &articles)));
+    records.save(&due).unwrap();
     let denied = "publish_copy: async function () { return { success: false, copy: { refused: { cause: 'auth', message: 'token expired' } } }; }";
     channel(root, denied);
     assert_eq!(run(root, &articles, false, None).await, [Outcome::Refused { cause: Cause::Auth, reason: "token expired".into() }]);
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::Refused && r.remote.is_none(), "{r:?}");
+    assert!(r.post.is_some(), "a retry sends the page as it was published");
+    assert!(matches!(r.rest(&Default::default(), true), Rest::Goes { second: false }), "an edit sends it");
     channel(root, &publishes("p"));
-    assert_eq!(run(root, &articles, false, None).await, [Outcome::Posted { url: "https://social.example.net/p".into() }]);
+    for only in [None, Some(SOURCE)] {
+        assert_eq!(run(root, &articles, false, only).await, [], "{only:?}");
+    }
+    assert_eq!(run(root, &articles, true, None).await, [Outcome::Posted { url: "https://social.example.net/p".into() }]);
     assert_eq!(records.get(UID, "social").unwrap().state, State::Posted);
+}
+
+/// A channel's mark and a plain Publish agree: what reads as going is sent, and
+/// nothing else is.
+#[tokio::test]
+async fn what_reads_as_going_is_what_a_publish_sends() {
+    const DRAFTS: &str = "return { success: true, copy: { draft: true, handoff: { text: '', open_url: 'https://social.example.net/draft', id: 'd-1' } } };";
+    const REWRITES: &str = "return { success: true, copy: { handoff: { text: 'sent', open_url: 'https://social.example.net/draft', id: 'd-1' } } };";
+    const EDITS: &str = "return { success: true, copy: { id: '1', url: 'https://social.example.net/sent' } };";
+    type Tweak = fn(&mut CopyRecord);
+    #[derive(Debug, PartialEq)]
+    enum Reads { Goes, Out, Failed, Unsure }
+    use Reads::*;
+    let current: Tweak = |r| { posted(r); r.update_due = false; };
+    let cases: &[(&str, State, Tweak, &str, &str, &[&str], Reads)] = &[
+        ("due", State::Due, |r| r.form = None, THROWS, THROWS, &[], Goes),
+        ("cut off, safe to send again", State::Sending, |_| {}, THROWS, THROWS, &["idempotent"], Goes),
+        ("cut off", State::Sending, |_| {}, THROWS, THROWS, &[], Unsure),
+        ("unconfirmed", State::Unconfirmed, |_| {}, THROWS, THROWS, &[], Unsure),
+        ("refused", State::Refused, |r| r.form = None, THROWS, THROWS, &[], Failed),
+        ("unavailable", State::Unavailable, |r| r.form = None, THROWS, THROWS, &[], Failed),
+        ("posted", State::Posted, current, EDITS, THROWS, &[], Out),
+        ("posted, its page edited", State::Posted, posted, EDITS, THROWS, &[], Goes),
+        ("posted and locked, its page edited", State::Posted, |r| { posted(r); r.stays = Some(Stays::Locked); }, EDITS, THROWS, &[], Out),
+        ("a draft", State::HandedOff, drafted, REWRITES, DRAFTS, &[], Goes),
+        ("a draft in an editor moss reads", State::HandedOff, drafted, REWRITES, DRAFTS, &["editor", "finds_drafts"], Goes),
+        ("a draft in an editor moss can't read", State::HandedOff, drafted, REWRITES, DRAFTS, &["editor"], Unsure),
+        ("a draft moss could not read", State::HandedOff, |r| { drafted(r); r.handoff.as_mut().unwrap().unread = true; }, REWRITES, THROWS, &["editor", "finds_drafts"], Unsure),
+        ("a scheduled draft", State::HandedOff, |r| { drafted(r); r.handoff.as_mut().unwrap().scheduled = true; }, REWRITES, THROWS, &["editor", "finds_drafts"], Out),
+        ("handed off with no draft", State::HandedOff, |r| { drafted(r); r.handoff.as_mut().unwrap().id = None; }, REWRITES, THROWS, &[], Unsure),
+    ];
+    for (case, state, tweak, update, find, declares, reads) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = site(root, *state, tweak);
+        channel(root, &ops("return { success: true, copy: { id: 's', url: 'https://social.example.net/sent' } };", update, find));
+        for key in *declares {
+            declare(root, "social", key, if *key == "editor" { serde_json::json!(["short"]) } else { true.into() });
+        }
+        let spec = &crate::syndication::landing::channels(root)["social"].spec;
+        let rest = match records.get(UID, "social").unwrap().rest(spec, false) {
+            Rest::Goes { .. } => Goes,
+            Rest::Out { .. } => Out,
+            Rest::Needs { failed: true, .. } => Failed,
+            Rest::Needs { failed: false, .. } => Unsure,
+        };
+        assert_eq!(rest, *reads, "{case}");
+        let out = run(root, &articles, false, Some(SOURCE)).await;
+        let r = records.get(UID, "social").unwrap();
+        let sent = r.remote.is_some_and(|c| c.url.ends_with("/sent")) || r.handoff.is_some_and(|h| h.text == "sent");
+        assert_eq!(sent, *reads == Goes, "{case}: {out:?}");
+    }
+}
+
+/// A network that keeps keys would answer a second post's first key with the first post.
+#[tokio::test]
+async fn a_second_post_has_its_own_key_and_a_retry_of_it_the_same_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Posted, |r| { posted(r); r.update_due = false; });
+    let first = records.get(UID, "social").unwrap();
+    let mut second = first.clone();
+    second.start_over();
+    assert!(matches!(second.rest(&Default::default(), false), Rest::Goes { second: true }));
+    assert_eq!(second.clone().take_back(), first);
+    let mut third = second.clone();
+    third.start_over();
+    assert_eq!(third.take_back(), first, "the first post, not the second that never went out");
+    records.save(&second).unwrap();
+
+    let key = |job: &str| format!("publish_copy: async function (job) {{ return {{ success: false, copy: {{ refused: {{ cause: 'network', message: {job} }} }} }}; }}");
+    channel(root, &key("job.idempotency_key"));
+    let said = |out: Vec<Outcome>| match &out[..] { [Outcome::Refused { reason, .. }] => reason.clone(), _ => panic!("{out:?}") };
+    let sent = said(run(root, &articles, false, None).await);
+    assert_ne!(sent, super::super::shape::idempotency_key(UID, "social", first.again));
+    assert_eq!(said(run(root, &articles, true, None).await), sent);
+    assert_eq!(records.get(UID, "social").unwrap().take_back(), first, "refused, it can still be taken back");
+    channel(root, &publishes("2"));
+    run(root, &articles, true, None).await;
+    let r = records.get(UID, "social").unwrap();
+    assert!(r.remote.as_ref().unwrap().id == "2" && r.before.is_none(), "{r:?}");
+    assert_eq!(r.clone().take_back(), r, "out, it cannot");
+}
+
+/// The lookup goes by the post's link, which the first post carries too.
+#[tokio::test]
+async fn a_second_posts_lost_answer_is_not_settled_by_the_first_post() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Posted, |r| { posted(r); r.update_due = false; });
+    let mut second = records.get(UID, "social").unwrap();
+    second.start_over();
+    records.save(&second).unwrap();
+    channel(root, &ops(THROWS, THROWS, &format!("return {{ success: true, copy: {{ id: '1', url: '{URL}' }} }};")));
+    run(root, &articles, false, None).await;
+    assert!(matches!(&run(root, &articles, false, None).await[..], [Outcome::Unconfirmed { .. }]));
+    let r = records.get(UID, "social").unwrap();
+    assert!(r.state == State::Unconfirmed && r.remote.is_none(), "{r:?}");
+    assert_eq!(r.clone().take_back(), r, "it may be out");
 }
 
 #[tokio::test]

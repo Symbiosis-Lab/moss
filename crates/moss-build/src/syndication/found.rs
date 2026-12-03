@@ -37,6 +37,9 @@ pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, chan
     };
     match manager.send_copy(&job).await {
         CopyCall::Answered(r) if r.success => match r.copy {
+            Some(c) if [&c.id, &c.url, &c.handoff.as_ref().and_then(|h| h.id.clone())].into_iter().flatten().any(|named| record.was(named)) => {
+                Found::Unknown("the lookup found the copy before this one".into())
+            }
             Some(c @ CopyOutcome { id: Some(_), url: Some(_), .. }) => Found::Copy(c),
             Some(c @ CopyOutcome { handoff: Some(_), .. }) => {
                 let said = StillDraft::said(&c, record, channel);

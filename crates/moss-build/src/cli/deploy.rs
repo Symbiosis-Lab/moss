@@ -121,8 +121,8 @@ pub struct DeployFlags {
     /// `--json`, with `--dry-run`: print the dry run as JSON, every list in
     /// full, for a script or an agent.
     pub json: bool,
-    /// `--retry-copies=<channel>`: send again the copies on that channel whose
-    /// last send stopped before the network answered.
+    /// `--retry-copies=<channel>`: send again the copies on that channel that
+    /// the network refused or whose last send stopped before it answered.
     pub retry_copies: Vec<String>,
     /// `--copies-of=<file>`: send only this page's copies this run; with
     /// `--retry-copies`, a copy handed to the author is handed over again.

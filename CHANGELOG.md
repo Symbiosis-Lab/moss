@@ -75,6 +75,7 @@ All notable changes to moss will be documented here.
 - A grid-shaped card lifts on hover wherever it is drawn, a link card in prose included, instead of only in a grid listing or a `:::grid`.
 - A theme that styles `.moss-card` draws the whole card: moss's fill behind a tile's text, the cover band over it, the band's ink and the hover lift are left out, as the three dots are for a theme that styles `hr`. Any rule whose selector ends at `.moss-card` counts, a variant such as `.moss-card[data-when=past]` included. To keep any of them, copy its rule from `moss describe --css .moss-card-body`.
 - `npm install -g @symbiosis-lab/moss` on a Mac downloads about 35 MB instead of 130 MB. The binary now comes from npm as a compressed package for your platform and chip (`@symbiosis-lab/moss-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`, `-win32-x64`), so it also arrives through an npm mirror; Linux and Windows installs are about half the size. An install without optional dependencies still downloads the binary from the release.
+- A copy the network refused is sent again when you retry it (`moss publish --retry-copies=<channel>`, which the line about it names) or change its page. Every later publish used to send it again.
 
 ### Fixed
 

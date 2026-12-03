@@ -71,9 +71,11 @@ impl Shaped {
 }
 
 /// The same for every send of one post to one channel, on every computer, so a
-/// network that honours it can never make two copies.
-pub fn idempotency_key(uid: &str, channel: &str) -> String {
-    hex(&Sha256::digest(format!("moss-copy:{uid}:{channel}").as_bytes())[..16])
+/// network that honours it can never make two copies. `again` counts the times
+/// the author asked for another.
+pub fn idempotency_key(uid: &str, channel: &str, again: u32) -> String {
+    let again = if again == 0 { String::new() } else { format!(":{again}") };
+    hex(&Sha256::digest(format!("moss-copy:{uid}:{channel}{again}").as_bytes())[..16])
 }
 
 fn hex(bytes: &[u8]) -> String {

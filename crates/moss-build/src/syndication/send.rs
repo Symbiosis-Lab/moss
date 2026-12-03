@@ -34,7 +34,7 @@ pub(super) const INTERRUPTED: &str = "the last send stopped before the network a
 
 /// What a copy with no `update_copy` carries as its reason: set when the
 /// page change is said, cleared by the next one.
-const CANNOT_EDIT: &str = "the channel cannot edit the copy";
+pub(super) const CANNOT_EDIT: &str = "the channel cannot edit the copy";
 
 /// What the author is told when a page changed under a copy that stays as posted.
 fn stays_posted(record: &CopyRecord, why: Stays) -> Outcome {
@@ -158,7 +158,7 @@ pub enum Outcome {
     /// A waiting draft moss could not tell was still one, so this run put
     /// nothing in it.
     LeftAsItWas { open_url: Option<String> },
-    /// Nothing was posted; tried again next run.
+    /// Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
     Refused { cause: Cause, reason: String },
     /// Whether a copy exists is unknown; not retried until the author says so.
     Unconfirmed { reason: String },
@@ -210,7 +210,7 @@ pub struct Sent {
 pub struct SendOptions<'a> {
     /// The site's public address, for each copy's link to its original.
     pub site_url: &'a str,
-    /// Channels whose unconfirmed copies the author asked to try again.
+    /// Channels whose refused and unconfirmed copies the author asked to try again.
     pub retry: &'a [String],
     /// Told about each copy as it starts and as it ends, each channel's in order.
     pub emit: &'a (dyn Fn(&Sent) + Sync),
@@ -246,6 +246,7 @@ impl SendOptions<'_> {
         match (self.presses(record), record.stays()) {
             (true, Some(_)) => Some(Op::Publish),
             (true, None) => Some(Op::Update),
+            (false, _) if record.state == State::Refused && self.retry.contains(&record.channel) => Some(Op::Publish),
             (false, _) => record.next_op(idempotent, can_update),
         }
     }
@@ -808,17 +809,11 @@ async fn send_one(
             }
             _ => unknown(record, format!("{} answered without the copy's id and address", op.hook())),
         },
-        // The record keeps the change: the export is read again next run.
         CopyCall::NoExport if op == Op::Update && record.state == State::HandedOff => {
-            let again_said = (opts.only_source.is_some() || record.update_due).then(|| record.handoff.clone()).flatten();
-            if record.update_due {
-                record.update_due = false;
-                if let Err(e) = records.save(&record) {
-                    let reason = format!("its record was not saved ({e})");
-                    return Step::Done(Some(sent(&record, Outcome::Held { why: HeldWhy::Failed, reason })));
-                }
-            }
-            return Step::NoUpdate(again_said.map(|h| sent(&record, Outcome::handed_off(h))));
+            let said = opts.only_source.is_some() || record.update_due;
+            let draft = record.leave_unread();
+            let s = settle(records, record, Outcome::handed_off(draft));
+            return Step::NoUpdate(said.then_some(s));
         }
         CopyCall::NoExport if op == Op::Update => {
             if press { return again(record); }
@@ -899,7 +894,7 @@ pub(super) fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &Artic
     let job = CopyJob {
         op,
         channel: record.channel.clone(),
-        idempotency_key: idempotency_key(&record.uid, &record.channel),
+        idempotency_key: idempotency_key(&record.uid, &record.channel, record.again),
         site: SiteRef {
             url: site_url.trim_end_matches('/').to_string(),
             name: super::shape::site_name(options, site_url).unwrap_or_else(|| site_url.to_string()),
@@ -1145,7 +1140,7 @@ mod tests {
         let channel = CopyChannel { spec: super::super::channel::ChannelSpec { forms: vec![super::super::channel::Form::Short], max_chars: Some(1), ..Default::default() }, ..Default::default() };
         let post: ArticleInfo = serde_json::from_value(serde_json::json!({ "source_path": "page.md", "title": "", "content": "Longer than allowed", "url_path": "page/", "date": null })).unwrap();
         let (job, _) = build_job(&record, &channel, &post, &ShapeOptions::default(), Op::Find, "https://example.org", None).unwrap();
-        assert_eq!(job.idempotency_key, idempotency_key("u", "one"));
+        assert_eq!(job.idempotency_key, idempotency_key("u", "one", 0));
         assert!(job.copy.is_none());
         assert!(build_job(&record, &channel, &post, &ShapeOptions::default(), Op::Publish, "https://example.org", None).is_err());
     }
@@ -1575,7 +1570,7 @@ mod tests {
         }
         assert!(run_lookups(root, &articles, &[], None, PER_RUN).await.is_empty(), "the same draft is not said again");
         let asked = run_lookups(root, &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&asked[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "unless its post is asked about: {asked:?}");
+        assert!(matches!(&asked[..], [Sent { outcome: Outcome::LeftAsItWas { .. }, .. }]), "unless its post is asked about: {asked:?}");
         lookup_channel(root, "found");
         let out = run_lookups(root, &articles, &[], None, PER_RUN).await;
         assert_eq!(out[0].outcome, Outcome::Posted { url: "https://social.example.net/f-a0.md".into() });
@@ -1726,15 +1721,16 @@ mod tests {
     }
 
     /// A channel installed before `update_copy` existed says the stored draft
-    /// again, once, whether its lookup answers or fails; it makes no new one.
+    /// again, once and as left, whether its lookup answers or fails; it makes no new one.
     #[tokio::test]
     async fn a_channel_without_update_copy_says_its_draft_again() {
         for find in [WAITING, "null"] {
             let dir = tempfile::tempdir().unwrap();
             let (records, articles) = waiting_drafts(dir.path(), find, false, true);
             let out = run_lookups(dir.path(), &articles, &[], None, PER_RUN).await;
-            assert!(only_a0_said(&out, "Body"), "{find}: {out:?}");
-            assert!(!records.get("aaaa0000", "social").unwrap().update_due);
+            assert!(matches!(&out[..], [Sent { source_path, outcome: Outcome::LeftAsItWas { open_url: Some(_) }, .. }] if source_path == "a0.md"), "{find}: {out:?}");
+            let r = records.get("aaaa0000", "social").unwrap();
+            assert!(!r.update_due && r.handoff.unwrap().unread, "{find}");
             assert!(run_lookups(dir.path(), &articles, &[], None, PER_RUN).await.is_empty(), "{find}");
         }
     }
