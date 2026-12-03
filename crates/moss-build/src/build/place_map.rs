@@ -565,9 +565,9 @@ pub enum Landscape {
 }
 
 /// Pick and check the pack. Only a name of exactly `landscape-<64 hex>.bin.br`
-/// counts (a sync client's conflict copy or a temp file never does), and with
-/// two the first by name wins: the choice reads the folder alone, so two
-/// machines on different moss versions draw the same map from it.
+/// counts (a sync client's conflict copy or a temp file never does), and of
+/// several the first by name that is whole wins. A damaged pack stays in the
+/// folder, and an older moss that takes the first by name may fail on it.
 pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Landscape {
     match wanted {
         None => return Landscape::Embedded,
@@ -585,13 +585,25 @@ pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Lands
         .filter(|(name, _)| landscape_digest(name).is_some())
         .collect();
     names.sort();
-    let Some((name, stub)) = names.first().cloned() else {
-        return Landscape::Missing(format!(
-            "the place map asks for the {DETAIL_LANDSCAPE} landscape and {} holds no pack: run `moss migrate --apply`", maps_dir.display()
-        ));
-    };
-    let passed_over = names.into_iter().skip(1).map(|(name, _)| name).collect();
-    let path = maps_dir.join(&name);
+    let mut first_problem = None;
+    for (name, stub) in &names {
+        match check_pack(maps_dir, name, *stub) {
+            Landscape::Missing(problem) => _ = first_problem.get_or_insert(problem),
+            mut found => {
+                if let Landscape::Installed { passed_over, .. } = &mut found {
+                    passed_over.extend(names.iter().map(|(other, _)| other.clone()).filter(|other| other != name));
+                }
+                return found;
+            }
+        }
+    }
+    Landscape::Missing(first_problem.unwrap_or_else(|| format!(
+        "the place map asks for the {DETAIL_LANDSCAPE} landscape and {} holds no pack: run `moss migrate --apply`", maps_dir.display()
+    )))
+}
+
+fn check_pack(maps_dir: &std::path::Path, name: &str, stub: bool) -> Landscape {
+    let path = maps_dir.join(name);
     if stub || crate::build::icloud::is_evicted(&path) {
         return Landscape::InCloud(path);
     }
@@ -601,7 +613,7 @@ pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Lands
         Err(e) => return Landscape::Missing(format!("{} could not be read: {e}", path.display())),
     };
     let digest = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&stored));
-    if landscape_digest(&name) != Some(digest.as_str()) {
+    if landscape_digest(name) != Some(digest.as_str()) {
         return Landscape::Missing(format!("{} does not match the digest in its name: it is damaged or only partly synced", path.display()));
     }
     let mut raw = Vec::new();
@@ -613,7 +625,7 @@ pub fn find_landscape(maps_dir: &std::path::Path, wanted: Option<&str>) -> Lands
         return Landscape::Missing(format!("{} is larger than any place-map pack", path.display()));
     }
     match decode(&raw) {
-        Ok(pack) => Landscape::Installed { path, stored, pack, passed_over },
+        Ok(pack) => Landscape::Installed { path, stored, pack, passed_over: Vec::new() },
         Err(e) => Landscape::Missing(format!("{} is a place-map pack this moss cannot read ({e:?})", path.display())),
     }
 }
@@ -625,10 +637,10 @@ pub fn embedded_stored() -> &'static [u8] {
 
 /// Install `stored` as the folder's pack, unless a valid one is there (or one
 /// still in the cloud, which may be valid), so two machines on different
-/// moss versions never take turns replacing each other's. The bytes go to an
-/// unwatched temp file under `.moss/` and are renamed into `maps/` before
-/// the older packs are removed, so a watcher sees one batch. `Ok(false)`:
-/// nothing was written.
+/// moss versions never take turns replacing each other's. A pack that is not valid
+/// stays beside it. The bytes go to an unwatched temp file under `.moss/` and
+/// are renamed into `maps/`, so a watcher sees one batch. `Ok(false)`: nothing
+/// was written.
 pub fn install_landscape(paths: &crate::moss_paths::MossPaths, stored: &[u8]) -> std::io::Result<bool> {
     let maps = paths.maps_dir();
     if matches!(find_landscape(&maps, Some(DETAIL_LANDSCAPE)), Landscape::Installed { .. } | Landscape::InCloud(_)) {
@@ -641,13 +653,6 @@ pub fn install_landscape(paths: &crate::moss_paths::MossPaths, stored: &[u8]) ->
     std::fs::create_dir_all(&maps)?;
     // allow:unlink the pack's temp under .moss/ moves into the folder's .moss/maps/, not staging
     std::fs::rename(&temp, maps.join(&name))?;
-    for entry in std::fs::read_dir(&maps)?.flatten() {
-        let old = entry.file_name();
-        if old.to_str().is_some_and(|old| old != name && landscape_digest(old).is_some()) {
-            // allow:unlink an older pack in the folder's .moss/maps/, not staging
-            std::fs::remove_file(entry.path())?;
-        }
-    }
     Ok(true)
 }
 
@@ -699,12 +704,13 @@ mod tests {
     }
 
     #[test]
-    fn installing_replaces_only_a_pack_that_is_not_usable() {
+    fn a_pack_that_is_not_usable_stays_and_the_installed_one_is_drawn() {
         let dir = tempfile::tempdir().unwrap();
         let paths = crate::moss_paths::MossPaths::new(dir.path());
         let maps = paths.maps_dir();
         std::fs::create_dir_all(&maps).unwrap();
-        std::fs::write(maps.join(format!("{LANDSCAPE_PREFIX}{}{LANDSCAPE_SUFFIX}", "0".repeat(64))), b"damaged").unwrap();
+        let damaged = format!("{LANDSCAPE_PREFIX}{}{LANDSCAPE_SUFFIX}", "0".repeat(64));
+        std::fs::write(maps.join(&damaged), b"damaged").unwrap();
         let stray = "landscape (conflicted copy).bin.br";
         std::fs::write(maps.join(stray), b"not ours").unwrap();
         let listing = |dir: &std::path::Path| {
@@ -713,12 +719,21 @@ mod tests {
             names
         };
 
+        assert!(matches!(find_landscape(&maps, Some(DETAIL_LANDSCAPE)), Landscape::Missing(text) if text.contains(&damaged)));
         assert!(install_landscape(&paths, PACK_BROTLI).unwrap());
-        assert_eq!(listing(&maps), [stray.to_string(), landscape_file_name(PACK_BROTLI)]);
+        let all = [stray.to_string(), damaged.clone(), landscape_file_name(PACK_BROTLI)];
+        assert_eq!(listing(&maps), all);
+        match find_landscape(&maps, Some(DETAIL_LANDSCAPE)) {
+            Landscape::Installed { path, passed_over, .. } => {
+                assert_eq!(path, maps.join(landscape_file_name(PACK_BROTLI)));
+                assert_eq!(passed_over, [damaged]);
+            }
+            other => panic!("{other:?}"),
+        }
         assert_eq!(listing(paths.root()), ["maps"], "no temp file is left behind");
         assert!(!install_landscape(&paths, PACK_BROTLI).unwrap(), "a second run writes nothing");
         assert!(!install_landscape(&paths, b"other bytes").unwrap(), "a valid pack is never replaced");
-        assert_eq!(listing(&maps), [stray.to_string(), landscape_file_name(PACK_BROTLI)]);
+        assert_eq!(listing(&maps), all);
     }
 
     #[test]

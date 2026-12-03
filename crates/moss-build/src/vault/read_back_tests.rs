@@ -126,14 +126,15 @@ async fn an_analytics_event_reaches_the_folder_once() {
     page(&mut server, path, 0, json!({"events": [view], "cursor": 9, "more": false})).await;
     page(&mut server, path, 9, json!({"events": [view], "cursor": 9, "more": false})).await;
     let (dir, seta) = (TempDir::new().unwrap(), client(&server));
-    let old_cursor = dir.path().join(OLD_ANALYTICS_CURSOR);
+    // Where an older moss kept its place in the stream.
+    let old_cursor = dir.path().join(".moss/data/events-cursor.json");
     fs::create_dir_all(old_cursor.parent().unwrap()).unwrap();
     fs::write(&old_cursor, r#"{"cursor":3}"#).unwrap();
 
     assert_eq!(pull_parts(&seta, dir.path(), &[Part::Analytics]).await, [1]);
     assert_eq!(pull_parts(&seta, dir.path(), &[Part::Analytics]).await, [0]);
     assert_eq!(lines(dir.path(), ANALYTICS.file), [view]);
-    assert!(!old_cursor.exists());
+    assert!(old_cursor.exists());
 }
 
 /// A crash cut the last line short: the pull asks again from the last whole

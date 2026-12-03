@@ -20,7 +20,7 @@ use crate::build::scan::article_map::ArticleMap;
 #[cfg(test)]
 use crate::types::content::file_entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Detect URL renames by comparing page UIDs between what is live and what
 /// this build produced.
@@ -431,31 +431,30 @@ fn site_has_been_published(paths: &crate::moss_paths::MossPaths) -> bool {
         .unwrap_or(false)
 }
 
-/// Load the redirect history from `.moss/redirects.json`, folding in a copy
-/// left at the old `.moss/data/redirects.json`. The tracked file wins a
-/// conflicting key.
+/// Load the redirect history from `.moss/redirects.json`, or, while there is
+/// none, from where an older moss kept it, `.moss/data/redirects.json`. Once the
+/// new file exists the old one is ignored: it stays in the folder, and read on,
+/// it would bring back a redirect deleted since.
 ///
 /// `None` means a file is present but could not be read — see
 /// `emit_redirect_table`, where that is the difference between merging and
 /// erasing. `Some(empty)` means both are genuinely absent (or empty), which is
 /// the ordinary state of a site that has never renamed a page.
 pub fn load_redirects(paths: &crate::moss_paths::MossPaths) -> Option<BTreeMap<String, String>> {
-    let read = |path: PathBuf| match crate::build::cloud_readiness::read_input_if_present(&path) {
-        Ok(Some(contents)) => Some(serde_json::from_str(&contents).unwrap_or_default()),
-        Ok(None) => Some(BTreeMap::new()),
-        Err(e) => {
-            log::info!("could not read {} ({e})", path.display());
-            None
+    for path in [paths.redirects(), paths.data_dir().join("redirects.json")] {
+        match crate::build::cloud_readiness::read_input_if_present(&path) {
+            Ok(Some(contents)) => return Some(serde_json::from_str(&contents).unwrap_or_default()),
+            Ok(None) => {}
+            Err(e) => {
+                log::info!("could not read {} ({e})", path.display());
+                return None;
+            }
         }
-    };
-    // The pre-move location: read once to migrate, never written.
-    let mut history: BTreeMap<String, String> = read(paths.data_dir().join("redirects.json"))?;
-    history.extend(read(paths.redirects())?);
-    Some(history)
+    }
+    Some(BTreeMap::new())
 }
 
-/// Save the redirect history to `.moss/redirects.json`, then remove the old
-/// `.moss/data/redirects.json` it supersedes.
+/// Save the redirect history to `.moss/redirects.json`.
 ///
 /// Deliberately NOT an `io_utils` output write. This file is user state — a
 /// site's rename history, it syncs on purpose, and it is not regenerable — so
@@ -468,7 +467,6 @@ pub fn save_redirects(
     evidence: Option<&crate::build::cloud_ledger::InputEvidence>,
 ) -> Result<(), String> {
     let path = paths.redirects();
-    let old_path = paths.data_dir().join("redirects.json");
     let json = serde_json::to_string_pretty(redirects)
         .map_err(|e| format!("Failed to serialize redirects: {}", e))?;
     if !std::fs::read(&path).is_ok_and(|existing| existing == json.as_bytes()) {
@@ -480,16 +478,8 @@ pub fn save_redirects(
         std::fs::write(&path, json.as_bytes())  // allow:raw_write user state under .moss, not regenerable output
             .map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
     }
-    // allow:unlink .moss/data user state, never under staging
-    match std::fs::remove_file(&old_path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("Failed to remove the old redirects file: {e}"));
-        }
-        _ => {}
-    }
     if let Some(evidence) = evidence {
         evidence.moss_left(&path);
-        evidence.moss_left(&old_path);
     }
     Ok(())
 }
@@ -1353,8 +1343,8 @@ mod tests {
     }
 
     // ---------------------------------------------------------------
-    // where the history lives: `.moss/redirects.json`, with a one-way
-    // migration from `.moss/data/redirects.json`
+    // where the history lives: `.moss/redirects.json`, and until there is one
+    // `.moss/data/redirects.json`
     // ---------------------------------------------------------------
 
     fn read_map(path: &Path) -> BTreeMap<String, String> {
@@ -1382,7 +1372,7 @@ mod tests {
     }
 
     #[test]
-    fn history_in_the_old_place_moves_to_the_tracked_file_in_one_build() {
+    fn history_in_the_old_place_answers_until_there_is_a_tracked_file() {
         let (paths, output_dir, _tmp) = gate_test_fixture();
         let old = paths.root().join("data/redirects.json");
         std::fs::write(&old, r#"{"hand/old/": "new/page/"}"#).unwrap();
@@ -1392,23 +1382,11 @@ mod tests {
         assert!(emitted.contains("hand/old/index.html"), "stubs come from the same build: {emitted:?}");
         let moved = read_map(&paths.root().join("redirects.json"));
         assert_eq!(moved.get("hand/old/").map(String::as_str), Some("new/page/"));
-        assert!(!old.exists(), "the old file is removed once the new one is written");
-    }
+        assert!(old.exists());
 
-    #[test]
-    fn a_restored_old_copy_is_merged_into_the_tracked_file_and_loses_conflicts() {
-        let (paths, output_dir, _tmp) = gate_test_fixture();
-        let old = paths.root().join("data/redirects.json");
-        std::fs::write(&old, r#"{"only/old/": "new/page/", "both/": "stale/"}"#).unwrap();
-        std::fs::write(paths.root().join("redirects.json"), r#"{"only/new/": "new/page/", "both/": "new/page/"}"#).unwrap();
-
-        build_once(&paths, &output_dir);
-
-        let merged = read_map(&paths.root().join("redirects.json"));
-        assert_eq!(merged.get("only/old/").map(String::as_str), Some("new/page/"));
-        assert_eq!(merged.get("only/new/").map(String::as_str), Some("new/page/"));
-        assert_eq!(merged.get("both/").map(String::as_str), Some("new/page/"), "the tracked file wins a conflict");
-        assert!(!old.exists());
+        std::fs::write(paths.root().join("redirects.json"), "{}").unwrap();
+        let emitted = build_once(&paths, &output_dir);
+        assert!(!emitted.contains("hand/old/index.html"), "a redirect deleted since does not return: {emitted:?}");
     }
 
     /// A tracked file that cannot be read (a directory stands in for an

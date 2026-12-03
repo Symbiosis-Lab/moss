@@ -29,7 +29,7 @@ fn snap() -> PublishedSnapshot {
 fn write_legacy(paths: &MossPaths, value: serde_json::Value) {
     std::fs::create_dir_all(paths.deploy_dir()).unwrap();
     // allow:raw_write test fixture writing a legacy-layout record on purpose
-    std::fs::write(legacy_path(paths), serde_json::to_vec(&value).unwrap()).unwrap();
+    std::fs::write(paths.deploy_dir().join("last-published.json"), serde_json::to_vec(&value).unwrap()).unwrap();
 }
 
 #[test]
@@ -155,17 +155,19 @@ fn a_pre_rename_legacy_record_still_loads() {
     assert!(load_for(&paths, Some(ONION)).is_none(), "it can only answer for moss hosting");
 }
 
-/// The legacy slot is read once and then retired. Leaving it on disk would let
-/// a stale baseline outlive the keyed record that replaced it.
+/// The legacy slot stays in the folder and answers for nothing once a keyed
+/// record exists, whichever target the record is for.
 #[test]
-fn saving_retires_the_legacy_slot() {
+fn the_legacy_slot_is_ignored_once_a_record_is_saved() {
     let dir = tempfile::tempdir().unwrap();
     let paths = MossPaths::new(dir.path());
     write_legacy(&paths, serde_json::to_value(snap_for(MOSS)).unwrap());
 
+    assert_eq!(load_for(&paths, Some(MOSS)), Some(snap_for(MOSS)));
+
     save(&paths, &snap_for(ONION)).unwrap();
 
-    assert!(!legacy_path(&paths).exists(), "the single slot is retired on first save");
+    assert!(paths.deploy_dir().join("last-published.json").exists());
     assert_eq!(load_for(&paths, Some(ONION)), Some(snap_for(ONION)));
     assert!(load_for(&paths, Some(MOSS)).is_none(), "and its record does not survive as a lie");
 }
@@ -319,4 +321,27 @@ fn a_record_is_never_named_like_a_sync_copy() {
         let name = path_for(&paths, target).file_name().unwrap().to_str().unwrap().to_string();
         assert!(!name.contains(' '), "{target}: {name}");
     }
+}
+
+/// Older macOS lists an evicted record only as `.<name>.json.icloud`. It is
+/// still the record, so the kept legacy slot does not answer in its place.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_legacy_slot_stays_ignored_while_the_record_is_in_the_cloud() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = MossPaths::new(dir.path());
+    write_legacy(&paths, serde_json::to_value(snap_for(MOSS)).unwrap());
+    save(&paths, &snap_for(MOSS)).unwrap();
+    let record = path_for(&paths, MOSS);
+    let stub = record.with_file_name(format!(".{}.icloud", record.file_name().unwrap().to_str().unwrap()));
+    std::fs::rename(&record, stub).unwrap();
+
+    for target in [Some(MOSS), None] {
+        assert_eq!(load_for(&paths, target), None, "{target:?}");
+        assert!(load_for_no_wait(&paths, target).is_err(), "{target:?}: in the cloud is not absent");
+    }
+    assert_eq!(load_address_baseline(&paths, Some(ONION)), None);
+    use crate::build::manifest::live_baseline::{load, Baseline, Unreadable};
+    crate::build::cloud_readiness::TEST_DEADLINE.set(Some(std::time::Duration::from_millis(20)));
+    assert_eq!(load(&paths), Baseline::Unreadable(Unreadable::Withheld));
 }

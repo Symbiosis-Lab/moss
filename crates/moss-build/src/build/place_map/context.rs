@@ -732,7 +732,7 @@ impl PlaceMapContext {
                 evidence.require(&path, InputRole::SharedConfig);
                 evidence.read_bytes(&path, &stored);
                 for name in passed_over {
-                    crate::build::cli_output::log_note!("{name} is not drawn: {} sorts first", path.display());
+                    crate::build::cli_output::log_note!("{name} is not drawn: the place map uses {}", path.display());
                 }
                 Ok(Self::new(pack))
             }

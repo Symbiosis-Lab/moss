@@ -89,8 +89,6 @@ const BOOKINGS: Stream = Stream { file: ".moss/data/booking/bookings.jsonl", key
 const FORM_ENTRIES: Stream = Stream { file: ".moss/data/forms/entries.jsonl", key: "seq", newest_key: Some("forms") };
 const COMMENT_ANSWERS: &str = ".moss/data/comments/approved.jsonl";
 const FORMS_DIR: &str = ".moss/data/forms";
-/// Where analytics kept its cursor before the stream's tail became it.
-const OLD_ANALYTICS_CURSOR: &str = ".moss/data/events-cursor.json";
 
 /// What the folder holds of `part`, counted by the stream's own key: analytics
 /// by page view (an `engage` record is not a visit), bookings by distinct id
@@ -216,8 +214,6 @@ pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Out
                 None => Ok(0),
             },
             Part::Analytics => {
-                let old = root.join(OLD_ANALYTICS_CURSOR);
-                let _ = blocking(move || fs::remove_file(&old)).await;
                 pull_stream(sources, root, &ANALYTICS, 0, |since, _| sources.seta.pull_events(sources.site_id, since, PAGE_LIMIT), |_| {})
                     .await
                     .map(|(n, _)| n)
