@@ -83,7 +83,7 @@ pub trait CommandHost: Send + Sync {
     fn editor_schema(&self) -> moss_core::schema::ContentSchema {
         match self.scope() {
             EditorScope::Site => crate::editor::validation::schema_on_disk(self.root()),
-            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &[]),
+            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &Default::default()),
         }
     }
 

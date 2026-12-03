@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** `schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `FieldDecl::definition` gives a declaration's `FieldDefinition`.
+- **BREAKING:** `FieldDefinition` gains `enum_labels` (value → language tag → label), filled from a declared choice's `of`, and `labels` (language tag → label), filled from a declared field's `label`; a struct literal must set both.
+- **BREAKING:** `schema::AppliesWhen` gains `In(folder)`, filled from a declared field's `in`. `fields::folders_of` lists the folders a page is in, as `In` spells them.
+
 ## [0.30.0] - 2026-11-27
 
 ### Added

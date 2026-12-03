@@ -6,24 +6,41 @@
 
 pub use moss_core::validation::EditorDiagnostic;
 
-/// The schema for `root` from what is on disk: the built-in fields, the
-/// installed plugins' fields and the name-list fields the site config declares.
-pub fn schema_on_disk(root: &std::path::Path) -> moss_core::schema::ContentSchema {
-    let root = root.to_string_lossy();
-    let declared = match crate::build::site_config::read_project_config(&root) {
-        Ok(cfg) => crate::build::terms::declared_name_list_fields(&cfg),
-        Err(_) => Vec::new(),
-    };
-    let plugins = crate::plugins::discovery::discover_installed_plugins(&root).unwrap_or_default();
-    compose_schema(&plugins, &declared)
+/// What a site's config declares that the editor's schema carries: its
+/// name-list fields and its `[fields.<name>]` tables. An unreadable config
+/// declares nothing, since the schema is an editor hint and the build reports
+/// the broken config itself. The editor reads it when it opens, so a hand edit
+/// to the config shows after a reload.
+#[derive(Debug, Default)]
+pub struct SiteDeclarations {
+    pub name_lists: Vec<String>,
+    pub fields: Vec<(String, moss_core::schema::FieldDefinition)>,
 }
 
-/// The effective schema from the installed plugins and the site's declared
-/// name-list fields ([`crate::build::terms::declared_name_list_fields`]); the
-/// merge rules are [`moss_core::schema::compose_schema`]'s.
+impl SiteDeclarations {
+    pub fn read(root: &std::path::Path) -> Self {
+        match crate::build::site_config::read_project_config(&root.to_string_lossy()) {
+            Ok(cfg) => Self {
+                name_lists: crate::build::terms::declared_name_list_fields(&cfg),
+                fields: cfg.field_decls().0.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect(),
+            },
+            Err(_) => Self::default(),
+        }
+    }
+}
+
+/// The schema for `root` from what is on disk: the built-in fields, the
+/// installed plugins' fields and what the site config declares.
+pub fn schema_on_disk(root: &std::path::Path) -> moss_core::schema::ContentSchema {
+    let plugins = crate::plugins::discovery::discover_installed_plugins(&root.to_string_lossy()).unwrap_or_default();
+    compose_schema(&plugins, &SiteDeclarations::read(root))
+}
+
+/// The effective schema from the installed plugins and the site's
+/// declarations; the merge rules are [`moss_core::schema::compose_schema`]'s.
 pub fn compose_schema(
     plugins: &[crate::plugins::types::Plugin],
-    declared_name_lists: &[String],
+    declared: &SiteDeclarations,
 ) -> moss_core::schema::ContentSchema {
     let contributions: Vec<_> = plugins
         .iter()
@@ -34,7 +51,7 @@ pub fn compose_schema(
         .collect();
     let plan = crate::plugins::contributions::listing_style::listing_style_plan(plugins);
     let styles: Vec<String> = plan.ids().map(str::to_string).collect();
-    let (schema, ignored) = moss_core::schema::compose_schema(declared_name_lists, &contributions, &styles);
+    let (schema, ignored) = moss_core::schema::compose_schema(&declared.name_lists, &declared.fields, &contributions, &styles);
     for message in ignored {
         log::warn!("{message}");
     }
@@ -194,11 +211,11 @@ mod url_collision_tests {
             "conductor: Ada Example\nsoloist:\n  - Ben Sample\n",
         )
         .unwrap();
-        let undeclared = super::compose_schema(&[], &[]);
+        let undeclared = super::compose_schema(&[], &super::SiteDeclarations::default());
         let cfg = crate::config::ConfigFile::parse("[terms.performers]\nfields = [\"conductor\", \"soloist\"]\n")
             .unwrap();
-        let names = crate::build::terms::declared_name_list_fields(&cfg);
-        let declared = super::compose_schema(&[], &names);
+        let name_lists = crate::build::terms::declared_name_list_fields(&cfg);
+        let declared = super::compose_schema(&[], &super::SiteDeclarations { name_lists, ..Default::default() });
         let unknown = |schema| {
             moss_core::validation::validate_frontmatter(&frontmatter, &schema)
                 .into_iter()
@@ -207,6 +224,18 @@ mod url_collision_tests {
         };
         assert_eq!(unknown(undeclared), 2, "undeclared, both are unknown-field hints");
         assert_eq!(unknown(declared), 0, "declared, neither is reported");
+    }
+
+    #[test]
+    fn a_site_declared_field_is_offered_and_not_an_unknown_field() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), "[fields.venue]\ntype = \"page\"\nplace = \"facts\"\n").unwrap();
+        let schema = super::schema_on_disk(dir.path());
+        let frontmatter: std::collections::HashMap<String, serde_yaml::Value> = serde_yaml::from_str("venue: \"[[Hall]]\"\n").unwrap();
+        let hints = moss_core::validation::validate_frontmatter(&frontmatter, &schema);
+        assert!(hints.iter().all(|d| d.path.as_deref() != Some("venue")), "{hints:?}");
+        assert_eq!(schema.frontmatter.fields["venue"].widget, Some(moss_core::schema::Widget::WikilinkPicker));
     }
 
     #[test]
@@ -228,7 +257,7 @@ mod url_collision_tests {
                 .filter(|d| d.path.as_deref() == Some("children_style"))
                 .count()
         };
-        assert_eq!(flagged(super::compose_schema(&[], &[])), 1, "no plugin: the value is unknown");
-        assert_eq!(flagged(super::compose_schema(&installed, &[])), 0, "the plugin's style is valid");
+        assert_eq!(flagged(super::compose_schema(&[], &super::SiteDeclarations::default())), 1, "no plugin: the value is unknown");
+        assert_eq!(flagged(super::compose_schema(&installed, &super::SiteDeclarations::default())), 0, "the plugin's style is valid");
     }
 }

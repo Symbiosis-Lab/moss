@@ -187,7 +187,7 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
     let schemas: Vec<_> = bundle.plugins.iter().map(|p| crate::schema::PluginSchema {
         name: &p.name, fields: Some(&p.fields),
     }).collect();
-    let (_, mut conflicts) = crate::schema::compose_schema(&bundle.declared_name_lists, &schemas, &bundle.listing_styles);
+    let (_, mut conflicts) = crate::schema::compose_schema(&bundle.declared_name_lists, &[], &schemas, &bundle.listing_styles);
     conflicts.sort();
     warnings.extend(conflicts);
     (bundle, warnings)
