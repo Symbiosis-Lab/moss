@@ -223,7 +223,7 @@ body {
 
 .moss-control-panel .moss-icon-button:hover,
 .moss-control-panel button:hover {
-  color: var(--moss-color-accent);
+  color: var(--moss-chrome-panel-accent);
   background: none; /* no square hover background */
 }
 
@@ -232,13 +232,11 @@ body {
   outline: none;
 }
 
-/* Channel pill internal divider — in-pane subdivision, so 1px
-   --moss-border-light (a border token; --moss-hover-overlay is an
-   interaction tint, not a hairline color). */
+/* Channel pill internal divider. */
 .moss-channel-divider {
   width: 24px;
   height: 1px;
-  background: var(--moss-border-light);
+  background: var(--moss-chrome-panel-border);
   margin: 0 auto;
   flex-shrink: 0;
 }
@@ -1864,7 +1862,6 @@ body.divider-dragging * {
   border-radius: var(--moss-radius-capsule);
   aspect-ratio: 1 / 1;
   cursor: pointer;
-  color: var(--moss-color-text-secondary);
   /* Explicit property list: `all` captures implicit composite-layer changes
      that visibly shift absolutely-positioned children (the channel-icon badge)
      at transition-start. height/transform/opacity carry the pill morph: a new
@@ -1922,16 +1919,6 @@ body.divider-dragging * {
   width: 16px;
   height: 16px;
   transform: translate(-0.5px, 0.5px);
-}
-
-.moss-syndication-button:hover {
-  color: var(--moss-color-accent);
-  background: var(--moss-color-surface);
-}
-
-.moss-syndication-button:focus {
-  outline: 2px solid var(--moss-color-accent);
-  outline-offset: 2px;
 }
 
 /* ============================================
@@ -1993,6 +1980,15 @@ body.divider-dragging * {
 .channel-icon-badge svg {
   width: 100%;
   height: 100%;
+}
+
+/* In the rail a badge stands on a plate of the rail's colour, wider than its
+   ring, so the logo under it does not run through it. */
+.moss-control-panel .channel-icon-badge {
+  border-radius: 50%;
+  background: var(--moss-chrome-pill-bg);
+  box-shadow: 0 0 0 1.75px var(--moss-chrome-pill-bg);
+  filter: none;
 }
 
 /* Spinner SVG uses currentColor; the other variants set fill/stroke inline. */
@@ -3910,23 +3906,10 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
      The capsule radius on a square footprint produces a circle. */
   border-radius: var(--moss-radius-capsule);
   cursor: pointer;
-  color: var(--moss-color-muted);
   transition: all 0.2s ease;
   border: none;
   background: none;
   position: relative;
-}
-
-.moss-settings-button:hover,
-.moss-add-plugin-button:hover {
-  color: var(--moss-color-accent);
-  background: var(--moss-color-surface);
-}
-
-.moss-settings-button:focus,
-.moss-add-plugin-button:focus {
-  outline: 2px solid var(--moss-color-accent);
-  outline-offset: 2px;
 }
 
 /* Inactive state when settings panel is open (dimmed) */
