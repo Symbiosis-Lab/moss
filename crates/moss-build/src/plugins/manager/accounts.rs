@@ -1058,33 +1058,19 @@ mod tests {
                         if let Some(url) = desk.browsed.lock().unwrap().get(n - 1) {
                             return url::Url::parse(url).unwrap().query_pairs().find(|(k, _)| k == "redirect_uri").map(|(_, v)| v.into_owned()).unwrap();
                         }
+                        // The page is open before the sign-in listens for the click on it.
+                        if picks && desk.pages.lock().unwrap().len() >= n {
+                            desk.fire("picker:continue", r#"{"server":"social.example.net"}"#);
+                        }
                         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     }
                     panic!("{shape}: sign-in {n} never opened the browser");
                 }
             };
-            let pick = |n: usize| {
-                let desk = desk.clone();
-                async move {
-                    if !picks {
-                        return;
-                    }
-                    for _ in 0..500 {
-                        if desk.pages.lock().unwrap().len() >= n {
-                            desk.fire("picker:continue", r#"{"server":"social.example.net"}"#);
-                            return;
-                        }
-                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                    }
-                    panic!("{shape}: sign-in {n} never opened its picker");
-                }
-            };
             let presses = async {
                 let (first, (abandoned, second)) = tokio::join!(manager.sign_in(&plugin, &ctx), async {
-                    pick(1).await;
                     let abandoned = browsed(1).await;
                     let (second, ()) = tokio::join!(manager.sign_in(&plugin, &ctx), async {
-                        pick(2).await;
                         let redirect = browsed(2).await;
                         let client = crate::system::proxy_reqwest::client_builder().no_proxy().build().unwrap();
                         client.get(format!("{redirect}?code=again")).send().await.unwrap_or_else(|e| panic!("{shape}: the second sign-in's redirect: {e:?}"));
