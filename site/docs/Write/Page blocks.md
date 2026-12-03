@@ -37,6 +37,6 @@ A block is text in the editor. To change it, change its first line.
 - **Grid**: the number is how many columns. To add a cell, press **+** on an empty line inside it and choose **Cell**.
 - **Gallery**: the number is how many pictures in a row.
 - **Callout**: write `tip`, `warning` or `question` in place of `note` for another kind, and a title after the bracket.
-- **Hero**: click its first line in the editor, then drag its words in the preview to the start, middle or end.
+- **Hero**: write `align=center` or `align=end` inside the braces to move its words to the middle or the other side.
 
 Details: [[Writing syntax]]
