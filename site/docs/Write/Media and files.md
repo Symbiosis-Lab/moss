@@ -52,7 +52,7 @@ The cover is the picture or video that stands for the page in lists. A folder's 
 
 [^drag]: 3D models, notebooks and web pages aren't offered under **Picture or file**. Drag them in.
 [^video]: moss makes them with FFmpeg, a free program. If your computer doesn't have it, moss offers **Download FFmpeg**; until then a video is published at full size.
-[^notebook]: The first time is slow: the reader's browser downloads Python, from jsDelivr's servers.
+[^notebook]: The reader's browser downloads Python from jsDelivr's servers.
 [^full]: Only pictures with a caption or a description open.
 [^crop]: **Set focus point** is only in the menu there.
 [^hero]: For a hero, write `alt="…"` for the description or `caption="…"` inside the braces on its first line.
