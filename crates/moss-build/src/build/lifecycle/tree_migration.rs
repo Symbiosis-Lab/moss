@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::build::icloud::{is_dataless_dir, is_still_in_the_cloud};
-use crate::build::io_utils::copy_output;
+use crate::build::io_utils::copy_output_new;
 use crate::moss_paths::MossPaths;
 
 /// Copy into the shared store the entries only a sync client's copy of it
@@ -55,7 +55,7 @@ fn take(from: &Path, to: &Path) {
                 if dest.exists() || is_still_in_the_cloud(&dest) || is_still_in_the_cloud(&file.path()) {
                     continue;
                 }
-                taken += usize::from(copy_output(&file.path(), &dest).is_ok());
+                taken += usize::from(copy_output_new(&file.path(), &dest).is_ok());
             }
         }
     }
@@ -149,6 +149,26 @@ mod tests {
         fold_store_copies(&mp);
 
         assert!(ObjectStore::new(mp.cache_objects()).blob_path(&late).exists());
+    }
+
+    /// A name `exists` does not see stands in for a record that syncs in after
+    /// the look and before the copy is in place.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_the_look_missed_is_not_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mp = MossPaths::new(tmp.path());
+        let oid = "ab".repeat(32);
+        put_record(&mp.root().join("cache 2").join("transforms"), &oid, "theirs");
+        let shard = mp.store_dir().join("transforms").join("ab").join("ab");
+        std::fs::create_dir_all(&shard).unwrap();
+        let dest = shard.join(format!("{oid}.json"));
+        std::os::unix::fs::symlink("arriving", &dest).unwrap();
+
+        fold_store_copies(&mp);
+
+        assert_eq!(std::fs::read_link(&dest).unwrap(), Path::new("arriving"));
+        assert_eq!(std::fs::read_dir(&shard).unwrap().count(), 1, "no temp is left");
     }
 
     #[cfg(target_os = "macos")]
