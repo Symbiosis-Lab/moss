@@ -23,7 +23,7 @@ To link to another site, select some words and paste the address over them.[^tab
 ## Show it in the page
 
 In moss
-: + in the margin of an empty line
+: \+ in the margin of an empty line
 
 A `!` in front shows the thing itself: `![[harbour.jpg]]`. The menu writes it for you:
 

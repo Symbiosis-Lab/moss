@@ -30,7 +30,7 @@ Open a folder on your site and you see a list of its pages. A home page puts you
 ## The menu
 
 In moss
-: + after the chips above a page › Show in Nav
+: \+ after the chips above a page › Show in Nav
 
 The pages at the top of your folder are the menu across the top of your site.[^flat] Click **Show in Nav** until it shows ✓ to add a page from deeper in, or — to leave a page out. To add a folder, set it on the folder's home page.
 

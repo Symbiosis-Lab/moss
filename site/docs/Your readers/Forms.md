@@ -16,7 +16,7 @@ A form asks readers questions on one of your pages: a registration, an enquiry, 
 ## Add a form
 
 In moss
-: + on an empty line › Form
+: \+ on an empty line › Form
 
 The form has one question per line, for you to reword. A question can ask for text, an email address, a date or a choice, and can be required: [[Writing syntax]] shows how each is written.
 

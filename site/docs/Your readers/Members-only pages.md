@@ -14,14 +14,14 @@ A members-only page is for your [[Subscribers|subscribers]]. Everyone else sees 
 ## Make a page members-only
 
 In moss
-: + after the chips above a page › Readers › Subscribers
+: \+ after the chips above a page › Readers › Subscribers
 
 **Everyone** opens it again. If a publish would open a members-only page to everyone, moss asks you first.
 
 ## Leave the opening public
 
 In moss
-: + on an empty line › Members only from here
+: \+ on an empty line › Members only from here
 
 Everyone can read what's above the line. Without it, none of the text is public.
 

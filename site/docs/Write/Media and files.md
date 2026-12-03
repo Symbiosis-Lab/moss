@@ -14,7 +14,7 @@ Keep pictures, films, songs and scans anywhere in your folder, and place them on
 ## Place a file
 
 In moss
-: + in the margin of an empty line › Picture or file
+: \+ in the margin of an empty line › Picture or file
 
 Or drag a file onto the page, or paste a picture: moss copies it into your folder.[^drag]
 
@@ -46,7 +46,7 @@ The cursor goes to the picture's words in the editor. What you write shows under
 ## Cover
 
 In moss
-: + after the chips above a page › Cover
+: \+ after the chips above a page › Cover
 
 The cover is the picture or video that stands for the page in lists. A folder's home page also shows it beside its title. With no cover, lists use the page's first picture.
 

@@ -37,7 +37,7 @@ On a folder's home page, **Sort** sets the order of its pages and **Child Layout
 ## A setting of your own
 
 In moss
-: + after the chips › type a name, such as Venue › New setting › Text, Number, Date, Link or Page › Add
+: \+ after the chips › type a name, such as Venue › New setting › Text, Number, Date, Link or Page › Add
 
 What you fill in shows on the page, and every page's **+** list now has the setting.
 
