@@ -12,7 +12,7 @@ On a site published with moss, your readers leave visits, sign-ups, answers to f
 
 ## When they arrive
 
-Each publish brings in what's new. Opening **Analytics** or **Subscribers** in settings brings in that list.
+moss brings in what's new when you open the folder and each time you publish. Opening **Analytics** or **Subscribers** in settings brings in that list.
 
 ## Open them
 
