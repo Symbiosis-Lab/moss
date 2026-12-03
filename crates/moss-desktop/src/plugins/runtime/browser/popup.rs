@@ -58,6 +58,11 @@ pub(super) fn attach(builder: tauri::webview::WebviewBuilder<tauri::Wry>, app: &
     with_sign_in_profile!(builder.on_new_window(move |url, features| open(&app, url, features)))
 }
 
+/// The same profile, and no pop-up.
+pub(super) fn refuse(builder: tauri::webview::WebviewBuilder<tauri::Wry>) -> tauri::webview::WebviewBuilder<tauri::Wry> {
+    with_sign_in_profile!(builder.on_new_window(|_, _| NewWindowResponse::Deny))
+}
+
 fn open(app: &tauri::AppHandle, url: url::Url, features: NewWindowFeatures) -> NewWindowResponse<tauri::Wry> {
     if !crate::vault::ghost_browser::allow_navigation(&url) {
         return NewWindowResponse::Deny;

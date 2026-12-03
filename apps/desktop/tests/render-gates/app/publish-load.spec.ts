@@ -107,6 +107,16 @@ test('an editor ready only after 12 s is still read, and a page moss never asks 
   expect(await native(page)).toBe(true);
 });
 
+test('a page opened only to be read needs no editor, and answers as soon as its draft is named', async ({ page }) => {
+  await open(page, { html: ASKS, delay: 1500 });
+  await step(page, { step: 'load-hold' });
+  const before = Date.now();
+  expect((await step(page, { step: 'load-read', id: ID, ms: 20_000 })).seen).toEqual(RECORDED.cases.draft.seen);
+  expect(Date.now() - before).toBeLessThan(5_000);
+  await open(page, { html: EDITOR });
+  expect((await step(page, { step: 'load-read', id: ID, ms: 300 })).seen).toEqual([]);
+});
+
 test('a draft that is not the one moss holds is let go at once', async ({ page }) => {
   await open(page);
   // Said of the document before this one.

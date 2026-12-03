@@ -4528,6 +4528,28 @@ describe("DeployHandler", () => {
       vi.useRealTimers();
     });
 
+    test("a draft found published after the run has its row and its chip say so, and starts nothing", async () => {
+      const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
+      const refreshChannels = vi.fn();
+      const { tell, end } = await walkNetworks();
+      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError: vi.fn(), clearChannelError: vi.fn(), setSyndicatorLamp: vi.fn(), getPluginDisplayName: (id: string) => id });
+      const draft = { outcome: "handed_off", text: "", open_url: "https://matters.town/d/1" };
+      const held = { source_path: "posts/test.md", channel: "substack", outcome: "held", why: "stopped", reason: "" };
+      tell("matters", { outcome: "open" });
+      tell("matters", draft);
+      tell("substack", held);
+      end([{ source_path: "posts/test.md", channel: "matters", ...draft }, held]);
+      await vi.advanceTimersByTimeAsync(0);
+      const before = refreshChannels.mock.calls.length;
+      tell("matters", { outcome: "posted", url: "https://matters.town/a/1" });
+      expect(noteCopies.mock.lastCall![0].copies.map((c) => [c.channel, c.state])).toEqual([["matters", "posted"], ["substack", "held"]]);
+      expect(refreshChannels).toHaveBeenCalledTimes(before + 1);
+      expect((deployHandler as any).shipInProgress).toBe(false);
+      expect((deployHandler as any).shipSealTimer ?? null).toBeNull();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
     test("the button opens the sheet while a page waits for the author, and is busy again after", async () => {
       const { tell } = await walkNetworks();
       await vi.advanceTimersByTimeAsync(2500);

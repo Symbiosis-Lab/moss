@@ -35,7 +35,7 @@ pub use fill::pictures;
 pub mod chrome;
 pub mod divider;
 mod hold;
-mod load;
+pub(crate) mod load;
 mod popup;
 pub mod transition;
 mod watch;
@@ -276,6 +276,7 @@ async fn open_browser_panel_as(
     start: LoadStart,
 ) -> Result<(), String> {
     let parsed_url = super::window::parse_browser_url(&url)?;
+    load::end_look();
     if login != Some(LoginKind::Ghost) {
         crate::vault::ghost_browser::cancel_ghost_import(false);
     }
@@ -564,6 +565,7 @@ pub(crate) async fn open_loading_browser_panel(
     title: Option<String>,
     plugin: Option<String>,
 ) -> Result<(), String> {
+    load::end_look();
     crate::vault::ghost_browser::cancel_ghost_import(false);
     if !panel_open(&app) {
         hide_visible_editor_for_browser(&app).await;
@@ -664,6 +666,10 @@ pub(crate) fn panel_open(app: &tauri::AppHandle) -> bool {
 /// never a broadcast: the quickjs engine bridge listens there, and moss-api's
 /// browser.ts awaits it.
 pub(crate) fn destroy_browser_panel(app: &tauri::AppHandle, reason: BrowserCloseReason, closer: Option<&str>) -> bool {
+    // The folder is being changed, or the app quit.
+    if matches!(reason, BrowserCloseReason::User) {
+        load::end_look();
+    }
     // Ended after the webview closes, so the next channel's page never
     // navigates the closing one in place.
     destroy_left(app, reason, change_page(None, closer, PanelRecord::close))

@@ -31,6 +31,11 @@ impl Facts {
         self.never_opened() || editor && self.shut && !self.wrote && !self.filled
     }
 
+    /// Its page showed with the article in it, filled there or by a request.
+    pub fn holds_article(self) -> bool {
+        self.shown && (self.filled || self.wrote)
+    }
+
     /// Its page was refused, and it did nothing else either.
     pub fn never_opened(self) -> bool {
         self.refused && !self.shown && !self.wrote && !self.filled

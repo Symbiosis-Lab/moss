@@ -939,7 +939,9 @@ fn a_planted_title_reaches_neither_a_crash_report_nor_the_stream() {
         log_at(&*logger, Info, DEPLOY, format_args!("push_site ok: url=https://mira.example/{}", std::hint::black_box(TITLE)));
         log_at(&*logger, Info, BUILD, format_args!("build.summary outcome=ok trigger=full total=12ms"));
         log_at(&*logger, Info, "plugin", format_args!("[plugin console] {}", std::hint::black_box(TITLE)));
-        log_at(&*logger, Info, "copy", format_args!("substack write POST"));
+        for line in ["write POST", "read GET", "not-read", "closed published"] {
+            log_at(&*logger, Info, "copy", format_args!("substack {line}"));
+        }
         log_at(&*logger, Error, "plugin", format_args!("[plugin console] {}", std::hint::black_box(TITLE)));
         log_at(&*logger, Error, "webview:x@http://localhost:4321/Leaving the harbour/:1:1", format_args!("{}", std::hint::black_box(TITLE)));
         crate::sentry_integration::capture_constant("the test's report");

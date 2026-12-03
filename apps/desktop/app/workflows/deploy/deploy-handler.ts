@@ -1634,8 +1634,10 @@ export class DeployHandler {
     void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [] }, (s) => {
       told.push(s);
       note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
+      if (seq !== this.deploySeq) return;
+      // Found published by the look after the run, so its chip is read again.
+      if (!this.shipInProgress) return window.mossPublicationManager?.refreshChannels();
       // A page in the panel is the author's turn, so the watchdog waits with them.
-      if (seq !== this.deploySeq || !this.shipInProgress) return;
       const latest = new Map(told.map((x) => [x.channel, x.outcome]));
       const open = platforms.find((p) => latest.get(p) === 'open');
       this.turnOf(open, source);

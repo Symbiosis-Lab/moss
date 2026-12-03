@@ -366,6 +366,26 @@ async fn only_a_page_with_something_put_in_is_a_waiting_draft() {
     }
 }
 
+/// A draft is looked at again only if its page showed with the article in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_look_is_left_only_at_a_known_draft_that_showed_the_article() {
+    let (page, fill) = (page("alpha"), fills("{ title: 'A', parts: [], answer: { result: 'filled' } }"));
+    for (what, steps, id, looked) in [
+        ("filled", format!("{page} {fill}"), "id: '9'", true),
+        ("made by a request", format!("{POSTS} {page}"), "id: '9'", true),
+        ("nothing put in", page.clone(), "id: '9'", false),
+        ("never shown", POSTS.to_string(), "id: '9'", false),
+        ("scheduled", format!("{page} {fill}"), "id: '9', scheduled: true", false),
+        ("no id", format!("{page} {fill}"), "", false),
+    ] {
+        let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+        channel(dir.path(), "alpha", true, &format!("{steps} return {{ success: true, copy: {{ handoff: {{ text: '', open_url: 'https://alpha.example.net/9', {id} }} }} }};"));
+        let (_manager, send) = publish(dir.path(), &desk, &["alpha"], nobody());
+        let sent = ended(send).await;
+        assert_eq!((state(dir.path(), "alpha"), sent[0].left.is_some()), (State::HandedOff, looked), "{what}: {sent:?}");
+    }
+}
+
 /// Quit while an editor is open: that copy is uncertain, the rest is due, and
 /// the next Publish goes on with the rest.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -148,10 +148,15 @@ pub(crate) fn deadline(fill: &EditorFill) -> std::time::Duration {
 
 /// Run one script in moss's world of the panel.
 pub(super) async fn run(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    run_in(app, BROWSER_PANEL_LABEL, job, timeout_ms).await
+}
+
+/// [`run`] in the webview `label`.
+pub(super) async fn run_in(app: &tauri::AppHandle, label: &str, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
     let job = job.to_string();
-    let worker = app.clone();
+    let (worker, label) = (app.clone(), label.to_string());
     let answer = tauri::async_runtime::spawn_blocking(move || {
-        crate::platform::call_async_script(&worker, BROWSER_PANEL_LABEL, FILL_SCRIPT, &job, Duration::from_millis(timeout_ms))
+        crate::platform::call_async_script(&worker, &label, FILL_SCRIPT, &job, Duration::from_millis(timeout_ms))
     })
     .await
     .map_err(|e| e.to_string())?;

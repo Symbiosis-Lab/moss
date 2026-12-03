@@ -201,6 +201,10 @@ pub struct Sent {
     /// The address is in moss's record but could not be written into the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub write_back: Option<String>,
+    /// The draft is in its network's editor and no press was seen: worth one
+    /// look now that its page is shut.
+    #[serde(skip)]
+    pub left: Option<super::found::Left>,
 }
 
 pub struct SendOptions<'a> {
@@ -720,6 +724,7 @@ async fn send_one(
         }
         return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled)));
     }
+    let left = |record: &CopyRecord, s: Sent| Sent { left: facts.holds_article().then(|| super::found::Left::of(record)).flatten(), ..s };
     // A plugin refused its page may still name the editor as where its draft waits.
     let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
     if !answered && facts.untouched(job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form))) {
@@ -734,7 +739,7 @@ async fn send_one(
         record.hash = Some(hash);
         record.handoff = Some(draft.clone());
         record.reason = None;
-        return Step::Done(Some(settle(records, record, Outcome::handed_off(draft))));
+        return Step::Done(Some(left(&record.clone(), settle(records, record, Outcome::handed_off(draft)))));
     }
 
     Step::Done(Some(match call {
@@ -782,7 +787,7 @@ async fn send_one(
                 record.hash = Some(hash);
                 record.handoff = Some(handoff.clone());
                 record.reason = None;
-                settle(records, record, Outcome::handed_off(handoff))
+                left(&record.clone(), settle(records, record, Outcome::handed_off(handoff)))
             }
             Some(CopyOutcome { id: Some(id), url: Some(url), parts, verify, .. }) => {
                 record.state = State::Posted;
@@ -928,7 +933,7 @@ pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome
 }
 
 fn sent(record: &CopyRecord, outcome: Outcome) -> Sent {
-    Sent { source_path: record.source_path.clone(), channel: record.channel.clone(), outcome, write_back: None }
+    Sent { source_path: record.source_path.clone(), channel: record.channel.clone(), outcome, write_back: None, left: None }
 }
 
 /// Add `url` to the page's `syndicated:` list, changing only that field.
@@ -1168,6 +1173,7 @@ mod tests {
             channel: "bluesky".into(),
             outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into() },
             write_back: None,
+            left: None,
         }]);
         assert!(line.contains("syndicated: (for a thread, the first post's"), "{line}");
         assert!(line.contains("--retry-copies=bluesky; any part of a thread that did get through is posted a second time"), "{line}");
@@ -1846,6 +1852,7 @@ mod tests {
             channel: "substack".into(),
             outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![], scheduled: false },
             write_back: None,
+            left: None,
         };
         let text = render(&[s]);
         assert!(text.contains("ready to paste into substack (https://example.substack.com/publish)"));
@@ -1859,6 +1866,7 @@ mod tests {
             channel: "matters".into(),
             outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![], scheduled: false },
             write_back: None,
+            left: None,
         };
         assert_eq!(render(std::slice::from_ref(&s)), "essays/a.md — waiting for you to publish it on matters: https://articles.example.net/draft/d-1\n");
         let Outcome::HandedOff { open_url, .. } = s.outcome.clone() else { unreachable!() };

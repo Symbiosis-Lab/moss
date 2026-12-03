@@ -542,13 +542,14 @@ function loadLines(panel) {
   return Array.isArray(lines) ? lines : null;
 }
 
-// What the page was answered as it loaded the draft `id`, once its editor is
-// there: an answer still under way then gets `LOADED_MS` more.
+// What the page was answered as it loaded the draft `id`, once its editor
+// `target` is there: an answer still under way then gets `LOADED_MS` more. With
+// no `target`, the answers alone are waited for.
 var LOADED_MS = 3000;
 async function loadRead(job) {
-  var editor = !!(await waitFor(job.target, job.ms)), lines = [];
+  var editor = !job.target || !!(await waitFor(job.target, job.ms)), lines = [];
   var named = function (l) { return l.id === job.id || l.draft === job.id || String(l.path).split("/").indexOf(job.id) >= 0; };
-  for (var until = Date.now() + LOADED_MS; ; await sleep(200)) {
+  for (var until = Date.now() + (job.target ? LOADED_MS : job.ms); ; await sleep(200)) {
     lines = loadLines(job.panel) || [];
     if (!editor || lines.some(named) || Date.now() > until) return { editor: editor, seen: lines, url: location.href };
   }

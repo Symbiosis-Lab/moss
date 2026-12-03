@@ -184,6 +184,9 @@ pub async fn send_copies(
     let emit = |s: &Sent| {
         let _ = on_copy.send(s.clone());
     };
+    if let Some(look) = super::runtime::browser::load::end_look() {
+        let _ = look.await;
+    }
     let stopping = super::tauri_app_host::managers(&app).get_existing(&folder_path).is_some_and(|m| m.send_stopping());
     let answer = send_due(&folder_path, &site_url, check_pages, &request, &emit, &crate::log_report::stream::record, stopping, || super::tauri_app_host::managers(&app).get_or_create(&folder_path)).await;
     // A row reads a plain kind; the detail behind it is kept here. Only the
@@ -193,6 +196,9 @@ pub async fn send_copies(
         if !stuck.is_empty() {
             log::info!(target: "syndication", "{}", send::render(&stuck));
         }
+        let left = copies.iter().filter_map(|s| s.left.clone()).collect();
+        let site_url = copy_site_url(&folder_path, &site_url);
+        super::runtime::browser::load::look_after_send(&app, folder_path, site_url, left, on_copy);
     }
     answer
 }
