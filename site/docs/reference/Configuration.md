@@ -238,7 +238,7 @@ deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
 
 Your own server is set with `moss deploy <folder> --to deploy@example.com:/var/www/html`, which writes `[deploy.server]` and `deploy = "server"`.
 
-The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the gear button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, members-only pages need moss to host the site. The subscribe box, forms and visit counts stay when the folder has a site on moss's service; comments work on any host.
+The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the gear button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, the subscribe box, visit counts and members-only pages don't work, and forms need a service of their own.
 
 ### Analytics
 
