@@ -153,7 +153,7 @@ pub(crate) async fn build_for_publish(
 }
 
 /// One headless build and what it sealed. The hosted deploy, the plugin
-/// deploy and `moss history` all build before they act; this is the build.
+/// deploy and `moss versions` all build before they act; this is the build.
 /// Each caller keeps its own session guard (the session must outlive the
 /// action, not just the build) and decides when to `require_sealed`.
 pub(crate) async fn build_and_seal(

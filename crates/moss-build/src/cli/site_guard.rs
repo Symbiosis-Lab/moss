@@ -178,8 +178,8 @@ fn guard_cli_open_with(folder_path: &str, subcommand: &str, home: Option<&Path>,
     let (report, plan) = scan_and_plan_with(&cli_limits(), path, home, |report| plan_unowned_open(report, listing), request);
     match plan {
         UnownedPlan::Proceed => Ok(()),
-        // `history` only reads, so it leaves the folder as it found it.
-        UnownedPlan::HealCopy { copy } if subcommand != "history" => {
+        // `versions` never puts a copy back, so it leaves the folder as it found it.
+        UnownedPlan::HealCopy { copy } if subcommand != "versions" => {
             restore_moss_copy(path, &copy)?;
             crate::cli_eprintln!("Put '{copy}' back as .moss: it was this folder's site data.");
             Ok(())

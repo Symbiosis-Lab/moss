@@ -76,7 +76,7 @@ The folder's name is the plugin's `name`. moss reads a plugin's settings from `c
 | `name` | `string` | yes | Plugin identifier (e.g. "matters"). Must match the plugin directory name. |
 | `version` | `string` | yes | Plugin version in semver format (e.g. "1.0.0"). |
 | `entry` | `string` | no | Entry point JavaScript file path, relative to the plugin directory. Required unless the plugin declares only contributes.derivations (a pinned binary) or contributes.blocks (custom elements moss places) or contributes.public_data or contributes.site_settings, which need no script. |
-| `capabilities` | `string[]` | no | Hook names this plugin implements (e.g. ["process", "syndicate"]). Each must be a valid hook name. An empty or omitted capabilities field is valid (plugin implements no hooks). |
+| `capabilities` | `string[]` | no | Capability names: `process`, `deploy`, `syndicate`, `login`. |
 | `description` | `string` | no | Human-readable description of what the plugin does. |
 | `author` | `string` | no | Plugin author name or contact. |
 | `global_name` | `string` | no | Global JavaScript variable name the plugin exports. Defaults to PascalCase(name) + "Plugin". |
@@ -85,11 +85,6 @@ The folder's name is the plugin's `name`. moss reads a plugin's settings from `c
 | `domain` | `string` | no | Primary domain for cookie access (e.g. "matters.town"). Required for plugins using cookie-based authentication. |
 | `domains` | `string[]` | no | Full set of domains the plugin operates on (e.g. prod + staging). Used for scope-wide cookie clearing on force-fresh login. |
 | `config` | `object` | no | Plugin-specific configuration key-value pairs (e.g. login_url, api_endpoint). Merged with .moss/config.toml at runtime. |
-| `config_schema` | `object` | no | Legacy alias: field name -> type string, folded at parse into the contribution's setup.settings[]. New manifests declare settings[] directly. |
-| `config_labels` | `object` | no | Legacy alias: field name -> label, folded into settings[].label. A dotted "`<field>`.`<value>`" key labels one enum option. |
-| `config_descriptions` | `object` | no | Legacy alias: field name -> help text, folded into settings[].description. |
-| `config_options` | `object` | no | Legacy alias: field name -> allowed values, folded into settings[].options on a string field. |
-| `config_placeholders` | `object` | no | Legacy alias: field name -> placeholder text, folded into settings[].placeholder. |
 | `contributes` | `object` | no | Contributions (deploy targets, frontmatter fields, embed renderers, job descriptors, stack declarations, derivations, blocks, public data, site settings, identity proofs, listing styles), VS Code style. Each contribution may carry a setup block — needs (host-checked preconditions like "stack"), settings (fields moss draws, the Field vocabulary), credentials, and check (the plugin implements the check_setup hook). A stack contribution carries its own artifact pin (id, version, sources) instead of a setup block. A derivation (contributes.derivations[id]) names the file extensions it accepts, the fragments it produces, and a pinned one-shot binary that turns a file into markdown fragments an author embeds as `![[file.ext#fragment]]`. A listing style (contributes.listing_styles[id] = {label, description, content_width}) is a way of listing a folder that the plugin's `listing` export draws; authors choose it with `children_style: <id>` on the folder's home page. |
 | `contributes.channel.syndication.forms` | `string[]` | no | The shapes of copy the network takes: "short" (the whole text), "thread" (parts, each a reply to the one before), "long" (the whole article) and "teaser" (title, description and link). moss takes the first that fits in that order, whatever order the list is in. |
 | `contributes.channel.syndication.max_chars` | `integer` | no | The longest short post or thread part, counted as `counting` says. A post that does not fit goes in the next form that does. |
@@ -103,7 +98,6 @@ The folder's name is the plugin's `name`. moss reads a plugin's settings from `c
 | `min_moss_version` | `string` | no | Minimum moss version this plugin supports (semver). The registry client checks it at install and load; older moss ignores the field. |
 | `repository` | `string` | no | Source repository URL. Display and provenance only. |
 | `homepage` | `string` | no | Homepage URL. Display only. |
-| `requires_stack` | `boolean` | no | Legacy alias: parses as needs: ["stack"] on every contribution. New manifests declare the need inside the contribution's setup block. |
 | `requires` | `array` | no | Declared host-capability requirements, named per binary: "execute_binary:`<basename>`" grants exactly one executable (e.g. "execute_binary:git"). The bare "execute_binary" blanket is a deprecated alias that still grants every binary, with a warning per run. |
 | `network.hosts` | `array` | no | Hosts the plugin's code may reach: exact, or "*.domain", each optionally ":`<port>`"; a loopback host needs its port. Without network, every request is refused. |
 | `network.setting_hosts` | `array` | no | Settings whose value is an address the person typed; its host may be reached. |

@@ -32,6 +32,8 @@ All notable changes to moss will be documented here.
 - Opening a folder that holds exactly one site opens that site, and a note in its window says which folder it is inside. A drive, the home folder, Desktop, Documents, Downloads, a whole disk, a folder with several sites, or one moss could not read to the end still asks, on one screen that lists the sites. A folder with a site inside it is no longer offered as a site of its own.
 - English dates abbreviate the month: an article's date, its cards and listings, event times and a map's "As of" stamp read "Nov 13, 2026" instead of "November 13, 2026". German and Chinese dates are unchanged.
 - A page whose tall or square cover cannot be decoded shares a sharing card with the page's title alone. It used to share the broken picture file.
+- `moss history` is now `moss versions`, the app's word. `moss history` keeps working and prints the same; versions stay in `.moss/history/`. `moss describe --json` lists moss's own blocks under `blocks`, beside `shortcodes`, which stays.
+- `moss describe` and `moss --help` list `moss data pull`, which brings a hosted site's records into its folder.
 
 ### Fixed
 

@@ -1005,7 +1005,7 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // rebuild. Not materialized: an evicted blob already reads as "not kept" —
     // the store's existing honest-about-missing-bytes posture — so nothing here
     // needs to be force-downloaded.
-    r(".moss/history/", by("moss history"), true, CloudPolicy::Synced, false, false),
+    r(".moss/history/", by("moss versions"), true, CloudPolicy::Synced, false, false),
     // Not gitignored: a new folder gets no line for a directory this moss never
     // makes, and an existing folder's line is left alone.
     r(".moss/build.nosync/", REGENERATED, false, CloudPolicy::ExcludedRegenerable, false, false),

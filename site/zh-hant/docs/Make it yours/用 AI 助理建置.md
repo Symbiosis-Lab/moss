@@ -39,7 +39,7 @@ goes_on_to: ["[[主題]]", "[[When moss changes]]", "[[Command line]]"]
 - `.moss/assets/`；
 - `.moss/AGENTS.md`，這個網站自己的慣例。
 
-`.moss/` 的其餘部分屬於青苔，只透過它的指令來改，例如 `moss build`、`moss deploy`、`moss history` 和 `moss plugin`。`moss describe --json` 在 `paths` 下列出每個路徑以及誰來寫它，助理寫之前可以查一查。
+`.moss/` 的其餘部分屬於青苔，只透過它的指令來改，例如 `moss build`、`moss deploy`、`moss versions` 和 `moss plugin`。`moss describe --json` 在 `paths` 下列出每個路徑以及誰來寫它，助理寫之前可以查一查。
 
 ## `moss guide`：助理的手冊
 
@@ -69,7 +69,7 @@ moss agents init
 助理改過的一切，都是你資料夾裡的檔案：看預覽，資料夾在 git 裡的話，再看 `git diff`。大改之前，先存一個版本：
 
 ```sh
-moss history --save "重新設計之前"
+moss versions --save "重新設計之前"
 ```
 
-`moss history` 列出已存的版本，`moss history --restore --at <版本> --yes` 把資料夾還原成那時的樣子。
+`moss versions` 列出已存的版本，`moss versions --restore --at <版本> --yes` 把資料夾還原成那時的樣子。

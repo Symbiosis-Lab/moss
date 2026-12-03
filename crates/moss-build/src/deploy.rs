@@ -24,7 +24,7 @@ pub mod mass_remove;
 pub mod landed;
 // The bytes and one record behind every landed publish, read from
 // the same sealed-manifest pass `landed::record_landed` already makes. No CLI
-// verb yet — `moss history` and restore are later slices.
+// verb yet — `moss versions` and restore are later slices.
 pub mod history;
 // The Added/Moved/Removed page rows a publish receipt shows, merged from a
 // completion's change set, its detected renames, and the article maps.

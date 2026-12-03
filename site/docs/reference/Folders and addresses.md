@@ -310,6 +310,6 @@ Pages, pictures and folders outside `.moss/` are written by the author or an age
 - `.moss/assets/`;
 - `.moss/AGENTS.md`, this site's own conventions.
 
-The rest of `.moss/` is moss's, changed only by its commands, such as `moss build`, `moss deploy`, `moss history` and `moss plugin`. `moss describe --json` lists every path and who writes it under `paths`, so an agent can check before it writes.
+The rest of `.moss/` is moss's, changed only by its commands, such as `moss build`, `moss deploy`, `moss versions` and `moss plugin`. `moss describe --json` lists every path and who writes it under `paths`, so an agent can check before it writes.
 
 An agent: `moss guide authoring`.

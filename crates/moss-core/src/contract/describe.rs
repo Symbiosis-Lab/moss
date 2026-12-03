@@ -37,6 +37,8 @@ pub struct DescribePayload {
     /// moss's own shortcodes, for an editor's completion list. A plugin's
     /// `:::` blocks are its `contributes.blocks`. Additive.
     pub shortcodes: Vec<ShortcodeJson>,
+    /// The same list under the name the docs use. Additive.
+    pub blocks: Vec<ShortcodeJson>,
     /// Every language code that makes a directory or filename suffix a
     /// language edition (`zh-hant/about.md`, `about.zh-hans.md`).
     ///
@@ -363,6 +365,7 @@ impl DescribePayload {
             frontmatter: frontmatter_fields(),
             retired: retired_rows(),
             shortcodes: shortcodes(),
+            blocks: shortcodes(),
             languages: crate::home::known_language_codes(),
             // Populated by moss-build's CLI layer (`cli::describe`), which
             // has access to moss-build's own plugin types. Callers using

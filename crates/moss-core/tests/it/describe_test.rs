@@ -297,6 +297,7 @@ fn describe_lists_every_shortcode_an_author_can_write_with_its_attributes() {
     let names: Vec<&str> = shortcodes.iter().filter_map(|b| b["name"].as_str()).collect();
     let kinds: Vec<&str> = moss_core::ast::shortcode::ShortcodeKind::all().map(|k| k.name()).collect();
     assert_eq!(names, kinds);
+    assert_eq!(json["blocks"], json["shortcodes"], "the same list under both names");
     for shortcode in shortcodes {
         assert!(!shortcode["summary"].as_str().unwrap().is_empty(), "{shortcode}");
         assert!(shortcode["template"].as_str().unwrap().starts_with(shortcode["name"].as_str().unwrap()), "{shortcode}");
@@ -305,4 +306,34 @@ fn describe_lists_every_shortcode_an_author_can_write_with_its_attributes() {
     let image = attrs("hero").into_iter().find(|a| a["name"] == "image").expect("hero takes an image");
     assert_eq!(image, serde_json::json!({"name": "image", "asset_kinds": ["Image", "Video"], "flag": false}));
     assert!(attrs("gallery").contains(&serde_json::json!({"name": "wide", "asset_kinds": [], "flag": true})), "a bare keyword says it is one");
+}
+
+/// These descriptions are a published reference: none may send its reader to
+/// moss's source files or tell its history.
+#[test]
+fn descriptions_are_written_for_a_reader() {
+    let note = regex::Regex::new(r"\.(css|ts|rs)\b|crates/|\bBEM\b|\(v1\)|@font-face|used to").unwrap();
+    let payload = DescribePayload::new(&load_tokens().expect("tokens"));
+    let json = serde_json::to_value(&payload).expect("serialize");
+
+    fn collect(value: &serde_json::Value, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(text) = map.get("description").and_then(|d| d.as_str()) {
+                    out.push(text.to_string());
+                }
+                map.values().for_each(|v| collect(v, out));
+            }
+            serde_json::Value::Array(list) => list.iter().for_each(|v| collect(v, out)),
+            _ => {}
+        }
+    }
+    for section in ["tokens", "components", "custom_properties", "scope_attributes"] {
+        let mut descriptions = Vec::new();
+        collect(&json[section], &mut descriptions);
+        assert!(!descriptions.is_empty(), "{section} has no descriptions");
+        let notes: Vec<&String> =
+            descriptions.iter().filter(|d| note.is_match(&d.replace(".moss/theme/style.css", ""))).collect();
+        assert!(notes.is_empty(), "{section}: {notes:#?}");
+    }
 }

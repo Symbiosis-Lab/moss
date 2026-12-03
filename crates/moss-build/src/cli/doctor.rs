@@ -26,9 +26,8 @@
 //! prose is untouched — the recommended fix), add a space after the `$`
 //! (changes what readers see), or set `math = false` for the whole site.
 //!
-//! Note the report says "parsed as math", not "typeset": there is no
-//! typesetting engine, so a reported span renders as its LaTeX source with
-//! the `$` delimiters consumed.
+//! Note the report says "parsed as math", not "typeset": a span the engine
+//! refuses renders as its LaTeX source.
 //!
 //! ## Why it runs the real parser
 //!
@@ -208,7 +207,6 @@ fn report_summary(total_spans: usize, files_with_math: usize) {
         "{} math span(s) in {} file(s) would be parsed as math.",
         total_spans, files_with_math
     );
-    println!("(moss does not typeset math yet — these render as their LaTeX source.)");
     println!();
     println!("If any of these is ordinary prose (prices, currency, shell variables),");
     println!("escape the dollar signs — this is the only fix that leaves your");
@@ -264,10 +262,9 @@ fn print_usage() {
     eprintln!("closes a span at any non-whitespace byte, so `一个$5，两个$10` and");
     eprintln!("`(cost: $5) and ($10)` both become equations.");
     eprintln!();
-    eprintln!("moss does not typeset math yet — a span reported here renders as its");
-    eprintln!("LaTeX source, and its `$` delimiters are consumed. Fix false positives");
-    eprintln!("by escaping (`\\$`, which renders as a plain `$` and leaves your prose");
-    eprintln!("unchanged), by adding a space after the `$`, or with `math = false`.");
+    eprintln!("Fix false positives by escaping (`\\$`, which renders as a plain `$` and");
+    eprintln!("leaves your prose unchanged), by adding a space after the `$`, or with");
+    eprintln!("`math = false`.");
     eprintln!();
     eprintln!("<folder> defaults to the current directory. Findings exit 0 — this is a");
     eprintln!("report, not a gate.");

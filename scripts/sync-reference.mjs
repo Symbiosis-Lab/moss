@@ -36,6 +36,11 @@ const table = (headers, rows) =>
     ...rows.map((r) => "| " + r.map(cell).join(" | ") + " |"),
   ].join("\n");
 
+// Names moss still reads but nobody should write: `moss describe` lists them, the pages don't.
+const forReaders = (list) => (list ?? []).filter((x) => !/^(Internal:|Deprecated\.|Legacy alias)/.test(x.description ?? ""));
+// describe names a moss class bare and any other owner as a selector.
+const selector = (owner) => (owner.startsWith("moss-") ? `.${owner}` : owner);
+
 const REF = "docs/reference/";
 
 // describe → { region-name: { page, md } }. One region per page.
@@ -87,7 +92,7 @@ function regionsFor(d) {
     page: REF + "Plugin reference.md",
     md: table(
       ["Field", "Type", "Required", "Description"],
-      (d.manifest_fields ?? []).map((f) => [code(f.name), code(f.type), f.required ? "yes" : "no", f.description || ""]),
+      forReaders(d.manifest_fields).map((f) => [code(f.name), code(f.type), f.required ? "yes" : "no", f.description || ""]),
     ),
   };
 
@@ -114,7 +119,7 @@ function regionsFor(d) {
     page: REF + "Theme reference.md",
     md: table(
       ["Property", "Set on", "Default", "Description"],
-      (d.custom_properties ?? []).map((c) => [code(c.name), c.owner ? code(`.${c.owner}`) : "", c.default == null ? "" : code(c.default), c.description || ""]),
+      (d.custom_properties ?? []).map((c) => [code(c.name), c.owner ? code(selector(c.owner)) : "", c.default == null ? "" : code(c.default), c.description || ""]),
     ),
   };
 
@@ -123,7 +128,7 @@ function regionsFor(d) {
     page: REF + "Page settings reference.md",
     md: table(
       ["Field", "Type", "Group", "Description"],
-      (d.frontmatter ?? []).map((f) => [code(f.name), f.type || "", f.group || "", f.description || ""]),
+      forReaders(d.frontmatter).map((f) => [code(f.name), f.type || "", f.group || "", f.description || ""]),
     ),
   };
 

@@ -156,7 +156,7 @@ impl BuildArgs {
 
     /// [`BuildArgs::parse`] with the working directory passed in. With no
     /// folder, the site is the one containing `cwd`, found by the same walk
-    /// `moss history` uses.
+    /// `moss versions` uses.
     pub fn parse_in(args: &[String], cwd: &std::path::Path) -> Result<BuildArgs, String> {
         let mut folder: Option<&str> = None;
         let mut flags = BuildFlags::default();

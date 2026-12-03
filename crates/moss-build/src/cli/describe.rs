@@ -156,7 +156,7 @@ fn manifest_fields() -> Vec<ManifestFieldInfo> {
             name: "capabilities",
             r#type: "string[]",
             required: false,
-            description: "Hook names this plugin implements (e.g. [\"process\", \"syndicate\"]). Each must be a valid hook name. An empty or omitted capabilities field is valid (plugin implements no hooks).",
+            description: "Capability names: `process`, `deploy`, `syndicate`, `login`.",
         },
         ManifestFieldInfo {
             name: "description",
@@ -478,7 +478,7 @@ fn print_human(payload: &DescribePayload) {
     for c in &payload.components {
         let mut suffix = String::new();
         if c.authorable {
-            suffix.push_str(" [shortcode]");
+            suffix.push_str(" [block]");
         }
         println!("  .{} ({}){}", c.class, c.kind, suffix);
     }
@@ -623,7 +623,7 @@ mod tests {
             paths["rules"].as_array().unwrap().iter().find(|r| r["path"] == path).unwrap_or_else(|| panic!("no {path}: {paths}")).clone()
         };
         assert_eq!(rule(".moss/theme/"), serde_json::json!({ "path": ".moss/theme/", "writer": "author", "changed_by": null }));
-        assert_eq!(rule(".moss/history/")["changed_by"], "moss history");
+        assert_eq!(rule(".moss/history/")["changed_by"], "moss versions");
         assert_eq!(rule(".moss/build.nosync/"), serde_json::json!({ "path": ".moss/build.nosync/", "writer": "moss", "changed_by": null }));
         assert_eq!(rule(".claude/skills/moss/")["writer"], "moss");
     }
