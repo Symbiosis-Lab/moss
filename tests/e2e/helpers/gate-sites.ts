@@ -1528,6 +1528,14 @@ ${EIGHTY_WORDS}
 
 ${EIGHTY_WORDS}
 
+## Crash reports, log streaming and support logs
+
+${EIGHTY_WORDS}
+
+## What leaves your computer
+
+${EIGHTY_WORDS}
+
 ## 港口停泊费用与过路税的历史记录以及相关的各种争议和裁决
 
 ${EIGHTY_WORDS}

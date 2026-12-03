@@ -702,12 +702,31 @@ article h6 {
 /* A 24px target centred on the glyph, or ending with the gutter where that is
    narrower. */
 .moss-heading-anchor::before {
+  --_start: min(0.35em - 8px, var(--moss-container-padding) - 24px);
   content: "";
   position: absolute;
   inset-block-start: calc(50% - 12px);
-  inset-inline-start: calc(100% + min(0.35em - 8px, var(--moss-container-padding) - 24px));
+  inset-inline-start: calc(100% + var(--_start));
   inline-size: 24px;
   block-size: 24px;
+}
+/* Chromium breaks before an empty inline link where balanced text fills its
+   line to the pixel, so the link is a box: without width, and on the text's
+   baseline by the target's own line. After a year range wider than the column
+   a box would take a line of its own; there the link stays inline. */
+.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  contain: inline-size;
+}
+.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor)::before {
+  content: "\200b";
+  position: static;
+  flex: none;
+  margin-block: -12px;
+  margin-inline: var(--_start) calc(-24px - var(--_start));
+  line-height: 24px;
 }
 :is(h1, h2, h3, h4, h5, h6):hover .moss-heading-anchor,
 .moss-heading-anchor:hover,

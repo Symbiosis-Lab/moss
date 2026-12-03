@@ -259,7 +259,8 @@ test.describe("heading anchor", () => {
   test("the mark trails the heading text on the same baseline, wrapped or not", async ({ page }) => {
     // A zero-size inline-block's bottom edge is its line's baseline, so a
     // probe after the heading's last word and one inside the permalink give
-    // the two baselines without reading glyph metrics.
+    // the two baselines without reading glyph metrics. The text's probe is gone
+    // before the mark is read: the link is styled by the element before it.
     const baselines = (selector: string) =>
       page.locator(selector).evaluateAll((headings) =>
         headings.map((h) => {
@@ -277,14 +278,15 @@ test.describe("heading anchor", () => {
           twin.style.cssText = `position:absolute;top:${drawn.top};line-height:${drawn.lineHeight};white-space:nowrap`;
           twin.append("#", mark);
           h.insertBefore(text, a);
+          const { bottom, right } = text.getBoundingClientRect();
+          text.remove();
           a.append(twin);
           const out = {
-            text: text.getBoundingClientRect().bottom,
+            text: bottom,
             mark: mark.getBoundingClientRect().bottom,
             markLeft: a.getBoundingClientRect().left,
-            textRight: text.getBoundingClientRect().right,
+            textRight: right,
           };
-          text.remove();
           twin.remove();
           return out;
         }),
@@ -309,6 +311,30 @@ test.describe("heading anchor", () => {
     for (const b of wrapped) {
       expect(Math.abs(b.mark - b.text), "wrapped h2").toBeLessThanOrEqual(1);
     }
+  });
+
+  test("the mark stays beside the last letter at every phone width, where a theme balances its headings", async ({ page }) => {
+    await page.goto("/edge/");
+    await page.addStyleTag({ content: "h2 { text-wrap: balance; }" });
+    const astray: string[] = [];
+    for (let width = 320; width <= 430; width++) {
+      await page.setViewportSize({ width, height: 800 });
+      const found = await page.locator("article h2").evaluateAll((hs) =>
+        hs.flatMap((h) => {
+          const a = h.querySelector(".moss-heading-anchor")!;
+          const range = document.createRange();
+          range.setStart(h, 0);
+          range.setEndBefore(a);
+          const last = [...range.getClientRects()].pop()!;
+          const mark = a.getBoundingClientRect();
+          const middle = (mark.top + mark.bottom) / 2;
+          const beside = Math.abs(mark.left - last.right) <= 1 && middle > last.top && middle < last.bottom;
+          return beside ? [] : [h.textContent!];
+        }),
+      );
+      astray.push(...found.map((heading) => `${width}px ${heading}`));
+    }
+    expect(astray).toEqual([]);
   });
 
   test("a CJK heading keeps its mark on the last line, beside the last character", async ({ page }) => {
@@ -440,7 +466,7 @@ test.describe("heading anchor", () => {
       await page.goto("/short/");
       const mark = page.locator("h2#background .moss-heading-anchor");
       await page.locator("h2#background").hover();
-      const at = await mark.evaluate((a) => window.drawn(a, "::before"));
+      const at = await mark.evaluate((a) => window.drawn(a, "::after"));
       await page.mouse.click(at.x, at.y);
       expect(await mark.evaluate(glyph)).toBe('"✓"');
       const address = new URL("/short/#background", page.url()).href;
