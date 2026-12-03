@@ -2238,6 +2238,40 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   expect(file()).not.toContain('[[');
 });
 
+test('an open link menu stays on screen when a folder card above the caret draws late', async ({ page }) => {
+  let draw!: () => void;
+  const drawn = new Promise<void>((resolve) => (draw = resolve));
+  await page.route((url) => url.pathname === '/__moss/invoke/editor_resolve_references', async (route) => {
+    await drawn;
+    await route.continue();
+  });
+  // Text below the caret: scrolled to its very end, the editor would keep its bottom lines in place by itself.
+  writeFileSync(join(serve.site, 'late.md'), `---\ntitle: Late\n---\n![[meetings/|style:summary]]\n\nGone:\n\n${'More.\n\n'.repeat(20)}`);
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="late.md"]');
+  await editor.locator('.cm-line', { hasText: 'Gone:' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' See [[First');
+  const menu = editor.locator('.cm-tooltip-autocomplete');
+  await expect(menu).toBeInViewport();
+  // A second update in the frame the card is drawn in, as the link's own answer makes: CodeMirror then does not scroll by the card's height.
+  await editor.evaluate(() => {
+    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile: { view: { dispatch(spec: object): void } } };
+    new MutationObserver((_, seen) => {
+      if (!content.textContent!.includes('1 page')) return;
+      seen.disconnect();
+      content.cmTile.view.dispatch({});
+    }).observe(content, { childList: true, subtree: true, characterData: true });
+  });
+  draw();
+  await expect(editor.locator('.cm-content')).toContainText('1 page', { timeout: 15_000 });
+  // The menu is placed again in the frames after the card's.
+  await editor.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+  await expect(menu).toBeInViewport();
+});
+
 test('the Create row of a pending [[ makes the page in the tree and writes the link', async ({ page }) => {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });

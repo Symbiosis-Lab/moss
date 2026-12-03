@@ -7,6 +7,7 @@
 // based sync. The anchor ID algorithm must match Rust's
 // obsidian_heading_anchor() in crates/moss-core/src/heading/anchor.rs.
 
+import { completionStatus } from '@codemirror/autocomplete';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 // ── Pure functions (tested directly) ────────────────────────────────────
@@ -266,6 +267,45 @@ export const roomBelowLastLine = ViewPlugin.fromClass(class {
     });
   }
 });
+
+/**
+ * Keep an open completion menu on screen when the page grows above the caret,
+ * as a folder card does when its facts arrive. CM6 hides a menu whose caret
+ * line has left the visible part, and scrolls back to the caret only on a key:
+ * its own scroll anchor is lost when a second update lands in the frame that
+ * draws the card. A caret the person scrolled away from is left alone.
+ */
+export const menuStaysInView = ViewPlugin.fromClass(class {
+  /** The caret's height in the document when it was last visible; null with no menu, or scrolled away from. */
+  caretTop: number | null = null;
+  private gone = false;
+  constructor(readonly view: EditorView) {}
+  update(u: ViewUpdate): void {
+    if (completionStatus(u.state) === null) this.caretTop = null;
+    else this.measure();
+  }
+  measure(): void {
+    this.view.requestMeasure({
+      key: this,
+      read: (v) => {
+        const caret = v.coordsAtPos(v.state.selection.main.head);
+        const pane = v.scrollDOM.getBoundingClientRect();
+        const margins = v.state.facet(EditorView.scrollMargins).map((m) => m(v));
+        const top = pane.top + Math.max(0, ...margins.map((m) => m?.top ?? 0));
+        const bottom = pane.bottom - Math.max(0, ...margins.map((m) => m?.bottom ?? 0));
+        return caret && { top: caret.top - pane.top + v.scrollDOM.scrollTop, shown: caret.bottom > top && caret.top < bottom };
+      },
+      write: (caret) => {
+        const was = this.caretTop;
+        this.caretTop = caret?.shown ? caret.top : null;
+        if (!caret || caret.shown || was === null || Math.abs(caret.top - was) < 1) return;
+        // CM6 refuses a dispatch inside its measure.
+        queueMicrotask(() => { if (!this.gone) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); });
+      },
+    });
+  }
+  destroy(): void { this.gone = true; }
+}, { eventObservers: { scroll() { if (this.caretTop !== null) this.measure(); } } });
 
 type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch' | 'lineBlockAt' | 'documentTop' | 'focus'>;
 
