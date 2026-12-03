@@ -34,7 +34,8 @@
 // Authors write a plain link at the end of a paragraph or list item — `[▶](#scene=tree)`, or
 // `[▶](#scene=)` for "just open the surface" with no scripted scene (docs/reference/docs-demo.md,
 // "Markdown markers"). This upgrades every such link into a <moss-demo-marker> and, if the
-// article has any, inserts the one demo frame it drives after the article's first paragraph.
+// article has any, inserts the one demo frame it drives: after the title where the stylesheet sets
+// it beside the text, after the first paragraph where the window is narrower.
 // `demo.css` hides an unupgraded `a[href^="#scene="]` outright, so a reader without JavaScript
 // never sees a dead ▶ that does nothing (verified: the rule is removed only by the anchor itself
 // being replaced below, never by a second toggle that could fall out of sync with it).
@@ -65,9 +66,8 @@ if (sceneLinks.length > 0) {
       // linked scene's own JSON just to ask which surface it wants.
       if (article && !article.querySelector('moss-editor-demo')) {
         const frame = document.createElement('moss-editor-demo');
-        const firstParagraph = article.querySelector('p');
-        if (firstParagraph) firstParagraph.after(frame);
-        else article.prepend(frame);
+        const beside = matchMedia('(min-width: 1100px)').matches;
+        article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
       }
     })
     .catch((error) => {

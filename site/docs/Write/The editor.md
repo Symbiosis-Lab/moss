@@ -13,8 +13,6 @@ Open a page and type. The preview beside it follows as you write, and when the p
 
 <noscript><img width="760" height="420" loading="lazy" src="../../assets/guides/editor-ui-source.png" alt="Open the moss editor demo"></noscript>
 
-![[editing.mp4|loop|100%|Add and edit pages]]
-
 ## Write
 
 Select words for the formatting bar, or use the bar at the bottom for a **Heading**, **Media**, **List** or **Quote**. Type **/** on an empty line for more ([[Page blocks]]). What you write is saved as a [[Markdown]] file in your folder.

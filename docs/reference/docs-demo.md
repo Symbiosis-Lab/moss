@@ -21,7 +21,7 @@ Authors write a plain Markdown link, never HTML:
 Click the site root in the breadcrumb to expand the file tree. Click a page to open it. [▶](#scene=tree)
 ```
 
-A page may have scene links and never mention the demo frame at all: the theme loader inserts it automatically, once, after the article's first paragraph, the moment it finds any `#scene=` link anywhere on the page. A page with no `#scene=` link anywhere gets no demo frame — a page about, say, publishing that never demonstrates the editor doesn't pay for one. A page that wants a working sandbox but no scripted gesture at all still needs one link to earn its frame: `[▶](#scene=)`, "just open the interface" (see "Who controls the demo" below).
+A page may have scene links and never mention the demo frame at all: the theme loader inserts it automatically, once (where: "Fitting the page"), the moment it finds any `#scene=` link anywhere on the page. A page with no `#scene=` link anywhere gets no demo frame — a page about, say, publishing that never demonstrates the editor doesn't pay for one. A page that wants a working sandbox but no scripted gesture at all still needs one link to earn its frame: `[▶](#scene=)`, "just open the interface" (see "Who controls the demo" below).
 
 A marker always sits inline at the END of the paragraph or list item whose gestures it performs, one per paragraph or item, and the prose is written for it: the paragraph names the gestures in the order the scene performs them, in the words the UI uses. There is no other form of marker. Once upgraded it is a filled round button the height of the text, centred on the line's middle, carrying ▶ (■ while playing) — prominent enough to be found when skimming, since it is the only control the demonstration has. Its accessible name is the verb plus its heading by reference, and it is described by its own paragraph (`aria-describedby`), so several markers under one heading stay distinguishable. Where a guide used a screenshot or a recording to show a gesture, the sentence and its marker replace it; a static image stays only as the `<noscript>` fallback, written as an ordinary sibling of the link (not nested inside it — a plain Markdown link has no room for a block child).
 
@@ -65,7 +65,7 @@ Each module has one reason to change. Nothing imports upward.
 | `strings.js` | The few UI strings per locale: Play, Stop, the frame's accessible title, the load-failure line | Everything else |
 | `scenes/<name>.json` | One scene as data | Code |
 | `../../.moss/theme/script.js` | Upgrading `a[href^="#scene="]` links into markers, and inserting the one surface element a page's scenes need | How a scene runs, layout |
-| `../../.moss/theme/style.css` | Page layout on pages with a demo frame: the two-column sticky layout and the page width | Component internals |
+| `../../.moss/theme/style.css` | Page layout on pages with a demo frame: where the frame stands, and the text's width beside it | Component internals |
 
 `player.js` takes its driver as an argument and touches no globals, so the same scene files can later drive Playwright checks and recordings against the real app — one scenario format, several consumers (`scripts/check-docs-demo.mjs` and `scripts/record-scene.mjs` both do). Keep it importable from Node.
 
@@ -75,7 +75,7 @@ Each module has one reason to change. Nothing imports upward.
 
 A plain link at the end of the paragraph or list item it performs: `[▶](#scene=tree)`; `[▶](#scene=)` opens the frame with no scripted scene. moss's own build leaves a bare `#scene=…` fragment href completely alone — verified by building a scratch page carrying one: the emitted `href` is byte-identical, no broken-link or anchor warning is printed (`crates/moss-build/src/build/manifest/link_audit.rs`'s `candidate_keys` only ever looks at root-relative `/…` hrefs; a fragment-only href returns `None` and is never checked), and the link stays exactly where it was written, inline in its `<p>`/`<li>`. No moss change was needed, so none was made — this is standing behavior, not a convention moss had to be taught.
 
-The theme loader (`../../.moss/theme/script.js`) upgrades every `a[href^="#scene="]` under `article` into a `<moss-demo-marker name="...">` (the part after `#scene=`, percent-decoded, empty for "just open the surface"), and — if the page carries at least one such link — inserts one `<moss-editor-demo>` after the article's first paragraph, once, regardless of which paragraph actually held the link that triggered it. `demo.css` hides an unupgraded link outright (`a[href^="#scene="] { display: none }`), so a no-JS reader never sees a dead ▶; the upgrade removes the hiding simply by replacing the hidden anchor with the marker element, which that CSS rule does not match — there is no second flag to keep in sync with it.
+The theme loader (`../../.moss/theme/script.js`) upgrades every `a[href^="#scene="]` under `article` into a `<moss-demo-marker name="...">` (the part after `#scene=`, percent-decoded, empty for "just open the surface"), and — if the page carries at least one such link — inserts one `<moss-editor-demo>`, once, regardless of which paragraph actually held the link that triggered it. `demo.css` hides an unupgraded link outright (`a[href^="#scene="] { display: none }`), so a no-JS reader never sees a dead ▶; the upgrade removes the hiding simply by replacing the hidden anchor with the marker element, which that CSS rule does not match — there is no second flag to keep in sync with it.
 
 ## Scene format
 
@@ -158,7 +158,7 @@ The editor follows the page's theme: when the page's `data-theme` changes, the h
 
 The demo frame's box must show the whole interface the prose describes. The app's bottom toolbar appears only once the editor has focus; when it does it must fit inside the frame.
 
-In the page source the demo frame is inserted after the opening paragraph. Source order is what a narrow screen shows, so a phone reader meets a sentence of text before the editor; on a wide screen the theme's grid places the frame in its own column regardless of source order.
+In a window under 1100 px the demo frame is inserted after the opening paragraph and takes the text's width, so a phone reader meets a sentence of text before the editor. From 1100 px it is inserted right after the title and floats in the right half of the page's frame, sticky under the returning bar, while everything in the article keeps to the left half. The stylesheet knows such a page by its scene links, so the text stands in its place before the frame arrives. With scripts off a page with scene links is laid out like any other.
 
 ## The harvested document
 
