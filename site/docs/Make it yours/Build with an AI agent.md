@@ -9,11 +9,11 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Themes]]", "[[Plugins]]", "[[When moss changes]]"]
 ---
 
-Open your folder in an AI agent that works on your computer, such as Claude Code or Cursor, and give it this line:
+Open your folder in an AI agent that works on your computer, such as Claude Code or Cursor,[^chat] and give it this line:
 
 `Design a website with moss: mosspub.com/start.md`
 
-The agent installs moss if it isn't there yet. Open the same folder in the moss app to watch the site change as it works, and press **Publish** when you like it ([[Hosting]]).[^chat]
+The agent installs moss if it isn't there yet. Open the same folder in the moss app to watch the site change as it works, and press **Publish** when you like it ([[Hosting]]).
 
 Everything the agent makes is a file in your folder, so you can change it yourself ([[Folders and pages]]). It also leaves a note there about moss, so new chats in the folder don't need the line.
 
