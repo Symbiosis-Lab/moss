@@ -87,7 +87,7 @@ body[data-path*="/docs/"] footer.container {
    The ::after makes the target 24px without making the line taller. */
 footer.container .footer-github { position: relative; display: inline-flex; align-items: center; vertical-align: -2.4px; }
 footer.container .footer-github::before { content: ""; width: 1em; height: 1em; opacity: .72; background: currentColor; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
-footer.container .footer-github::after { content: ""; position: absolute; inset: -4px; }
+footer.container .footer-github::after { content: ""; position: absolute; inset: -6px; }
 
 /* The bar that returns on a scroll up is a running head: the trail in small sans on the paper, standing on the rule, which fills with ink as far as the page is read. */
 .moss-nav-island { --moss-nav-island-edge: 0px; padding-block-start: 0; }
