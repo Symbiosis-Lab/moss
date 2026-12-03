@@ -27,6 +27,7 @@ import {
   TOUCH_TARGETS_FOOTER_MD_GATE,
   TOUCH_TARGETS_FOOTER_FALLBACK_GATE,
   TOUCH_TARGETS_FOOTER_LISTING_GATE,
+  TOUCH_TARGETS_NAV_THEME_GATE,
 } from '../tests/e2e/helpers/gate-sites';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
@@ -34,6 +35,7 @@ import { gatePort } from './gate-ports';
 const footerMdServeDir = buildScratchSite(TOUCH_TARGETS_FOOTER_MD_GATE);
 const footerFallbackServeDir = buildScratchSite(TOUCH_TARGETS_FOOTER_FALLBACK_GATE);
 const footerListingServeDir = buildScratchSite(TOUCH_TARGETS_FOOTER_LISTING_GATE);
+const navThemeServeDir = buildScratchSite(TOUCH_TARGETS_NAV_THEME_GATE);
 
 export default defineGateConfig({
   gate: 'touch-targets',
@@ -42,5 +44,6 @@ export default defineGateConfig({
     { serveDir: footerMdServeDir, port: gatePort('touch-targets:footer-md') },
     { serveDir: footerFallbackServeDir, port: gatePort('touch-targets:footer-fallback') },
     { serveDir: footerListingServeDir, port: gatePort('touch-targets:footer-listing') },
+    { serveDir: navThemeServeDir, port: gatePort('touch-targets:nav-theme') },
   ],
 });

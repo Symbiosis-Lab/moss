@@ -6778,8 +6778,13 @@ article a:where(:not(.moss-btn)):focus {
     --_nav-link-gap: 19px;
   }
 
+  /* The link stays its area's containing block under any `position` a theme
+     gives it. A filter makes it one without a transform, which Chromium
+     counts as a layout shift each time the nav script re-lays the row, and
+     without `contain: layout`, which lifts the link off the row's baseline. */
   .nav-links a {
     position: relative;
+    filter: opacity(1);
   }
 
   .nav-links a::after {
