@@ -380,6 +380,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Face of a quote cell's words (`figure.moss-quote`). Unset, the body face, whose stack already carries the CJK faces, so a quote in Chinese needs no markup.",
     },
     CustomProp {
+        name: "--moss-grid-beside",
+        owner: "moss-grid-card",
+        default: "9rem",
+        description: "Width of the picture beside the words in a `:::grid 1` cell that opens with an uncaptioned picture; at most 5.5rem in a cell of 34rem or narrower. A theme that sets `display` on such a cell turns the picture's float off and also resets `margin-inline-start` on the cell's other parts.",
+    },
+    CustomProp {
         name: "--moss-grid-image-ratio",
         owner: "moss-grid-card",
         default: "1 / 1",

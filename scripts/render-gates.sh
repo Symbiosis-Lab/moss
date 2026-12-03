@@ -72,6 +72,7 @@ GATES_BUILD=(
   header-hit-areas
   lightbox-github-shapes
   grid-card-no-cover
+  grid-one-beside
   link-card-cover-slot
   grid-tile-scope
   nav-mobile

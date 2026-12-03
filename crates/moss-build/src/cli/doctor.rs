@@ -302,8 +302,8 @@ fn print_usage() {
     eprintln!("so doctor builds the site first. It exits 1 when --surface or --simplify");
     eprintln!("finds anything, and 0 otherwise: --math only reports.");
     eprintln!();
-    eprintln!("--surface reports classed divs repeated across pages (a fact a frontmatter");
-    eprintln!("field could hold), theme rules that match nothing in the build, theme");
+    eprintln!("--surface reports every classed div in a page (a fact a frontmatter field");
+    eprintln!("could hold), theme rules that match nothing in the build, theme");
     eprintln!("selectors keyed on a page address, and the class names the theme invents");
     eprintln!("(not ones moss writes), each marked as used in pages or nowhere, and the");
     eprintln!("`{{.class}}` text and raw HTML blocks pages write. A class moss's stylesheets");
