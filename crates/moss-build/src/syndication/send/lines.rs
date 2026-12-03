@@ -1,8 +1,8 @@
 //! What the log says about a send, in fixed words and counts, and what a
 //! terminal says.
 
-use super::job::CopyJob;
-use super::send::{Outcome, Sent};
+use super::{Outcome, Sent};
+use crate::syndication::job::CopyJob;
 
 /// What the log says about a job: its shape in counts, never its text.
 pub(super) fn job_summary(job: &CopyJob) -> String {

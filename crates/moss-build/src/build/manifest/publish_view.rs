@@ -161,6 +161,8 @@ pub struct PublishedPages {
     map: crate::build::scan::article_map::ArticleMap,
     /// Pretty addresses of the pages built for preview only.
     held_back: BTreeSet<String>,
+    /// The publish's built files, kept while it is the last one.
+    files: PathBuf,
 }
 
 /// The last publish's pages; `None` before the site's first publish, or when
@@ -170,7 +172,7 @@ pub fn published_pages(folder: &Path) -> Option<PublishedPages> {
     let generations = crate::moss_paths::MossPaths::new(folder).generations_dir();
     let map = read_articles(&generations, &generation)?;
     let held_back = read_withheld(&generations, &generation).iter().map(|out| crate::build::scan::article_map::to_pretty_url(out)).collect();
-    Some(PublishedPages { map, held_back })
+    Some(PublishedPages { map, held_back, files: generations.join(&generation) })
 }
 
 impl PublishedPages {
@@ -190,6 +192,15 @@ impl PublishedPages {
     pub fn article(&self, source_path: &str) -> Option<&crate::build::scan::article_map::ArticleInfo> {
         let source = crate::build::scan::path_collision::logical_path(source_path);
         self.articles().find(|a| a.source_path == source)
+    }
+
+    /// What the publish's render says of its pages: their language, the site's name.
+    pub(crate) fn map(&self) -> &crate::build::scan::article_map::ArticleMap {
+        &self.map
+    }
+
+    pub(crate) fn files(&self) -> &Path {
+        &self.files
     }
 
     /// The articles the site serves.

@@ -11,8 +11,9 @@ use super::job::{site_icon, CopyJob, Op, PostRef, Previous, SiteRef};
 use super::channel::ChannelSpec;
 use super::record::{handoffs_to_look_up, Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
 use super::found::{reconcile, Ask, Next};
-pub use super::send_lines::render;
-use super::send_lines::{job_summary, outcome_summary};
+pub use lines::render;
+use lines::{job_summary, outcome_summary};
+use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
 use super::signals::{DraftCheck, PressCheck, StillDraft};
@@ -21,6 +22,9 @@ use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::plugins::manager::copies::{Account, CopyCall, CopyChannel};
 use crate::plugins::manager::PluginManager;
 use crate::plugins::registry::listed_name;
+
+mod lines;
+mod page;
 
 /// At most this many new copies per channel per run; the rest stay due. A
 /// burst of old posts on someone's timeline cannot be taken back.
@@ -337,8 +341,9 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
     if icon.is_none() && !queues.is_empty() {
         log::warn!(target: "syndication", "this site has no icon of its own at 256 px or more (assets/favicon.svg, or a PNG of at least 256 px), so channels that show one get none");
     }
+    let pages = Pages::read(folder, articles, &by_uid);
     let send = manager.begin_send();
-    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, articles, config: &config, handoffs: &handoffs, opts, icon };
+    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, pages: &pages, config: &config, handoffs: &handoffs, opts, icon };
     let out = std::sync::Mutex::new(Vec::new());
     let push = |place: usize, s: Sent| {
         (opts.emit)(&s);
@@ -367,7 +372,7 @@ struct Run<'a> {
     choices: &'a super::choose::Choices,
     channels: &'a BTreeMap<String, CopyChannel>,
     by_uid: &'a HashMap<String, &'a ArticleInfo>,
-    articles: &'a ArticleMap,
+    pages: &'a Pages<'a>,
     config: &'a crate::config::ConfigFile,
     handoffs: &'a HashSet<(String, String)>,
     opts: &'a SendOptions<'a>,
@@ -380,7 +385,7 @@ impl Run<'_> {
     /// place in the whole send. Under the channel's turn, each record is
     /// read again: another send may have settled it meanwhile.
     async fn channel(&self, channel_id: String, queue: Vec<(usize, CopyRecord)>, push: &(dyn Fn(usize, Sent) + Sync)) {
-        let Run { folder, manager, records, choices, channels, by_uid, articles, config, handoffs, opts, .. } = *self;
+        let Run { folder, manager, records, choices, channels, by_uid, pages, config, handoffs, opts, .. } = *self;
         let _turn = match records.channel_turn(&channel_id).await {
             Ok(turn) => turn,
             Err(e) => {
@@ -423,6 +428,18 @@ impl Run<'_> {
                 }
                 continue;
             };
+            // The press would send the words already there: what changed waits for a publish.
+            // A copy the network no longer has says nothing, so it is posted again.
+            if opts.presses(&record) && record.stays() != Some(Stays::Deleted) {
+                let site = record.site(opts.site_url);
+                let behind = pages.of(&record, site, true).filter(|page| pages.ahead_of(page, &record.uid));
+                let same = behind.is_some_and(|page| build_job(&record, channel, &page.published.article, &page.shape(config, folder, &record.channel), Op::Update, site, None)
+                    .is_ok_and(|(_, hash)| record.hash.as_ref() == Some(&hash)));
+                if same {
+                    push(sent(&record, Outcome::Held { why: HeldWhy::NotPublished, reason: "the site does not have the page's changes yet".into() }));
+                    continue;
+                }
+            }
             if op == Op::Publish && record.state == State::Posted {
                 record.start_over();
             }
@@ -464,28 +481,36 @@ impl Run<'_> {
                 }
                 Ok(()) => {}
             }
-            // A record from before copies kept their post reads the latest build.
-            let published = record.post.as_deref().cloned().or_else(|| by_uid.get(&record.uid).map(|a| PublishedPost::new(a, articles)));
-            let Some(published) = published else {
+            let page_of = |record: &CopyRecord, op: Op| pages.of(record, record.site(opts.site_url), op == Op::Update || record.definite_first());
+            let not_published = |record: &CopyRecord| sent(record, Outcome::Held { why: HeldWhy::NotPublished, reason: "its page is not in this publish".into() });
+            let Some(mut page) = page_of(&record, op) else {
                 if record.state == State::Sending {
                     record.state = State::Unconfirmed;
                     record.reason = Some(INTERRUPTED.into());
                     push(settle(&records, record, Outcome::Unconfirmed { reason: INTERRUPTED.into() }));
                     continue;
                 }
-                if op == Op::Publish {
-                    push(sent(&record, Outcome::Held { why: HeldWhy::NotPublished, reason: "its page is not in this publish".into() }));
+                if op == Op::Publish || opts.only_source.is_some() {
+                    push(not_published(&record));
                 }
                 continue;
             };
-            let post = &published.article;
-            let shape = ShapeOptions::new(&config, folder, articles, post, &record.channel, published.lang.as_deref());
+            let mut shape = page.shape(config, folder, &record.channel);
             // An uncertain copy is looked up before anything is sent again.
             let (op, still_draft) = if op == Op::Find {
-                let found = reconcile(manager, &record, channel, post, &shape, opts).await;
+                let found = reconcile(manager, &record, channel, &page.published.article, &shape, opts).await;
                 let ask = Ask { retry, asked, rests, pressed: opts.pressed(&record) };
                 match ask.next(&mut record, found, &channel.spec) {
-                    Next::Send(op, still_draft) => (op, still_draft),
+                    Next::Send(op, still_draft) => {
+                        // The lookup asks about the copy as it was sent; what goes now is the page's own say.
+                        let Some(now) = page_of(&record, op) else {
+                            push(not_published(&record));
+                            continue;
+                        };
+                        page = now;
+                        shape = page.shape(config, folder, &record.channel);
+                        (op, still_draft)
+                    }
                     Next::Adopt(outcome) => {
                         push(adopt(folder, &records, &channel.spec, record, outcome));
                         continue;
@@ -519,21 +544,23 @@ impl Run<'_> {
                 }
                 sent_here += 1;
                 if opts.check_pages {
-                    let page = page_url(record.site(opts.site_url), &post.url_path);
-                    if !answers(&page).await {
+                    let address = page_url(record.site(opts.site_url), &page.published.article.url_path);
+                    if !answers(&address).await {
                         sent_here -= 1;
-                        push(sent(&record, Outcome::Held { why: HeldWhy::PageNotAnswering, reason: format!("its page does not answer yet at {page}") }));
+                        push(sent(&record, Outcome::Held { why: HeldWhy::PageNotAnswering, reason: format!("its page does not answer yet at {address}") }));
                         continue;
                     }
                 }
             }
             let icon = self.icon.as_deref();
-            let mut step = send_one(folder, manager, &records, record, channel, post, &shape, op, still_draft, opts, icon).await;
+            log::info!(target: "copy", "{} page from {}", listed_name(&record.channel), page.from);
+            let published = &page.published;
+            let mut step = send_one(folder, manager, &records, record, channel, published, &shape, op, still_draft, opts, icon).await;
             // Again comes only from an Update, and a HandedOff Update only under the
             // per-post retry: one copy the author pressed for, on a page that already
             // answered, so the new-copy cap and the page check do not apply.
             if let Step::Again(fresh) = step {
-                step = send_one(folder, manager, &records, fresh, channel, post, &shape, Op::Publish, None, opts, icon).await;
+                step = send_one(folder, manager, &records, fresh, channel, published, &shape, Op::Publish, None, opts, icon).await;
             }
             if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = &step {
                 log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), outcome_summary(&s.outcome));
@@ -579,13 +606,14 @@ async fn send_one(
     records: &Records,
     mut record: CopyRecord,
     channel: &CopyChannel,
-    post: &ArticleInfo,
+    published: &PublishedPost,
     shape: &ShapeOptions,
     op: Op,
     still_draft: Option<StillDraft>,
     opts: &SendOptions<'_>,
     icon: Option<&str>,
 ) -> Step {
+    let post = &published.article;
     record.source_path.clone_from(&post.source_path);
     record.url_path.clone_from(&post.url_path);
     let check = if op == Op::Update { DraftCheck::of(&record, channel) } else { None };
@@ -624,8 +652,11 @@ async fn send_one(
         record.part_count = (record.remote.is_none() && copy.form == super::channel::Form::Thread).then_some(copy.parts.len());
     }
     (opts.emit)(&sent(&record, Outcome::Sending));
+    // The record keeps the post the network was last given, not one that never reached it.
+    let kept = || Some(Box::new(published.clone()));
     let copying = manager.begin_copy(&record.channel, check, PressCheck::of(&record, channel));
     if op == Op::Publish {
+        record.post = kept();
         record.state = State::Sending;
         record.touch();
         if let Err(e) = records.save(&record) {
@@ -664,7 +695,7 @@ async fn send_one(
     };
     let facts = copying.facts();
     if let Some(standing) = copying.found() {
-        let mut found = if facts.filled { record } else { before };
+        let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
         if let Some((id, url)) = copying.filled_draft() {
             let draft = found.handoff.get_or_insert_default();
             (draft.id, draft.open_url) = (Some(id), Some(url));
@@ -681,6 +712,7 @@ async fn send_one(
         let draft = super::record::Handoff { unread: false, ..record.handoff.clone().unwrap_or_default() };
         record.update_due = false;
         record.state = State::HandedOff;
+        record.post = kept();
         record.hash = Some(hash);
         record.handoff = Some(draft.clone());
         record.reason = None;
@@ -727,6 +759,7 @@ async fn send_one(
             Some(CopyOutcome { handoff: Some(handoff), .. }) => {
                 record.update_due = false;
                 record.state = State::HandedOff;
+                record.post = kept();
                 record.hash = Some(hash);
                 record.handoff = Some(handoff.clone());
                 record.reason = None;
@@ -1049,7 +1082,7 @@ mod tests {
             let post: ArticleInfo = serde_json::from_value(serde_json::json!({"source_path": "page.md", "title": "", "content": "Hello.", "url_path": "page/"})).unwrap();
             let emit = |_: &Sent| {};
             let opts = SendOptions::test("https://example.org", &emit);
-            send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), op, None, &opts, None).await.sent().unwrap();
+            send_one(root, &manager, &records, record, &channel, &super::super::record::PublishedPost { article: post, lang: None }, &ShapeOptions::default(), op, None, &opts, None).await.sent().unwrap();
             let saved = records.get("u", "one").unwrap();
             assert_eq!(saved.state, expected_state, "{name}");
             assert_eq!(saved.form, expected_form, "{name}");
@@ -1074,7 +1107,7 @@ mod tests {
         let channel = CopyChannel { spec: super::super::channel::ChannelSpec { forms: vec![super::super::channel::Form::Long], ..Default::default() }, ..Default::default() };
         let emit = |_: &Sent| panic!("a frozen copy cannot send");
         let opts = SendOptions::test("https://example.org", &emit);
-        let result = send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), Op::Update, None, &opts, None).await.sent().unwrap();
+        let result = send_one(root, &manager, &records, record, &channel, &super::super::record::PublishedPost { article: post, lang: None }, &ShapeOptions::default(), Op::Update, None, &opts, None).await.sent().unwrap();
         assert!(matches!(result.outcome, Outcome::Refused { reason, .. } if reason.contains("retaining the prior version")));
         assert_eq!(records.get("u", "one").unwrap(), before);
     }

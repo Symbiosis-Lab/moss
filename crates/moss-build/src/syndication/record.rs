@@ -191,11 +191,11 @@ pub struct CopyRecord {
     /// links to; absent, the address the publish reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_url: Option<String>,
-    /// The post as the publish that made this copy due (or due for an
-    /// update) published it, which is what the copy sends: a later build, a
-    /// landing on another target or a send from another computer cannot change
-    /// its text. Kept while the copy has work left. A record from before these
-    /// were kept has none and sends the latest build's post.
+    /// The post as a publish published it: the one that made this copy due, then
+    /// the one the network was last given. An attempt that may have reached the
+    /// network is finished with it, and a computer without that publish sends
+    /// it; everywhere else a copy carries the live page (`page.rs`). Kept while
+    /// the copy has work left.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post: Option<Box<PublishedPost>>,
     /// The copy on the network (a thread's first part).
