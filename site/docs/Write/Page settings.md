@@ -13,11 +13,11 @@ Page settings are the chips above a page: its date, its cover, where it shows.
 
 ## Change, add and remove
 
-Click the **Date** chip and pick another day.
+Click the **Date** chip and set another day. [▶](#scene=change-date)
 
-Right-click a chip and choose **Remove setting**.
+Right-click a chip and choose **Remove setting**. [▶](#scene=remove-field)
 
-Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓.
+Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓. [▶](#scene=show-in-nav)
 
 The page is now in your site's menu. To find a setting in the list, type part of its name.[^hidden]
 

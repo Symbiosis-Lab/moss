@@ -1,6 +1,7 @@
 ---
 title: Forms
 url: forms
+translationKey: docs-forms
 uid: "e3ecbb2f"
 order: 18
 description: "Sign-ups, enquiries, entries."

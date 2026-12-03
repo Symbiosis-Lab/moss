@@ -14,7 +14,7 @@ Blocks lay out what plain writing can't: columns, a wide opening picture, a row 
 
 ## Add a block
 
-On an empty line, press **+** in the margin and choose **Callout**.
+On an empty line, press **+** in the margin and choose **Callout**. [▶](#scene=insert-block)
 
 The menu has the others too. Type a few letters to narrow it.
 

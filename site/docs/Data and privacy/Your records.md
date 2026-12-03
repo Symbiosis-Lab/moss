@@ -1,6 +1,7 @@
 ---
 title: Your data
 url: records
+translationKey: docs-records
 uid: "ead7128b"
 order: 21
 description: "What moss keeps in your folder, and how to open it."

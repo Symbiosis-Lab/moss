@@ -1,6 +1,7 @@
 ---
 title: Who follows these requests
 url: who-follows
+translationKey: docs-who-follows
 uid: "b7c40e92"
 order: 15
 description: "Which search engines and AI companies say they follow your choice."

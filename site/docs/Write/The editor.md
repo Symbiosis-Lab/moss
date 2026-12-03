@@ -15,9 +15,9 @@ Open a page and type. The preview follows, and what you write is saved as a [[Ma
 
 ## Write
 
-Select some words and press **Bold** in the bar at the bottom.
+Double-click a word and press **Bold** in the bar at the bottom. [▶](#scene=format-text)
 
-The other buttons work the same way.[^keys] **Comment** leaves a note that isn't published.
+The other buttons work the same way, on any words you select.[^keys] **Comment** leaves a note that isn't published.
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
@@ -25,9 +25,9 @@ Press **+** in the margin of an empty line for lists, pictures and [[Page blocks
 
 Click the site's name at the top to open your folder's file tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
 
-Click **＋** at the top right to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
+Click the page with a plus, at the top right, to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
 
-Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) In that page's section, **＋** now starts from it. Anywhere else it's in the arrow's menu, under **From template**. **Manage Templates…** there renames or deletes it.
+Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) Beside that page, the button at the top right now starts from it. Anywhere else, the template is in the arrow's menu, under **From template**. [▶](#scene=from-template) **Manage Templates…** there renames or deletes it.
 
 ## Title and settings
 

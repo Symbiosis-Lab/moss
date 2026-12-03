@@ -1,6 +1,7 @@
 ---
 title: Search on your site
 url: search
+translationKey: docs-search
 uid: "18aa8936"
 order: 14
 description: "A search box on every page."

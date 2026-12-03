@@ -1,6 +1,7 @@
 ---
 title: Comments
 url: comments
+translationKey: docs-comments
 uid: "ccb7542d"
 order: 17
 description: "Readers reply on the page."

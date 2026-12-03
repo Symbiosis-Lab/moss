@@ -1,6 +1,8 @@
 ---
 title: When moss changes
 url: when-moss-changes
+uid: "e4f4b10a"
+translationKey: docs-when-moss-changes
 order: 26
 description: "Your site keeps building after an update."
 builds_on: ["[[Themes]]"]

@@ -21,7 +21,7 @@ Name the folder with the language's code, such as `fr`, `ja` or `zh-hans`, and c
 ## Translate a page
 
 In moss
-: The arrow beside ＋ › 简体中文 version of this page
+: The arrow beside the new-page button › 简体中文 version of this page
 
 Open the page first. The menu has a row for each language the page doesn't have yet, and makes the new page in the right place, linked to the first. If both pages exist already, give them the same **Translation Key** chip.
 

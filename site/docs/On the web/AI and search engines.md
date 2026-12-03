@@ -1,6 +1,7 @@
 ---
 title: AI and search engines
 url: ai
+translationKey: docs-ai
 uid: "e9941d1a"
 order: 13
 description: "Whether search engines and AI may read your site."

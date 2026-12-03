@@ -1,6 +1,7 @@
 ---
 title: Analytics
 url: analytics
+translationKey: docs-analytics
 uid: "4ed359aa"
 order: 20
 description: "Which pages people read."
