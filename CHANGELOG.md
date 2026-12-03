@@ -53,13 +53,18 @@ All notable changes to moss will be documented here.
 - A single checkbox in a form is sent as `yes` when ticked, so its column in the form's CSV and in the Forms list reads as an answer; it used to be `on`. Entries already received keep `on`.
 - The picture viewer carries no empty `src` or `href`: an empty address is invalid HTML and resolves to the page itself.
 - Publishing a post again opens the channel's editor and fills it when the last send failed or left no draft to rewrite. It used to say the draft was saved and open nothing.
-- The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
-- A kept file in `.moss/history` that does not hold its version's bytes, because it is damaged or a sync service has not finished writing it, is no longer deleted when moss reads it. The Versions panel and `moss history` say it cannot be read instead of "not kept", and the next publish of the same content writes it again.
-- The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. An older moss on another computer goes on removing them until it is updated.
 - A switch in a site's settings is read out by its label; a screen reader said only "switch".
 - A page with no `description:` that opens with a list shows the items in its link preview and on cards without the dashes typed before them: "400g spaghetti · 2 cloves garlic". A numbered list keeps its numbers.
 - A folder that holds its own `index.html`, or that `[build] passthrough` names, publishes its JPEG and PNG pictures byte for byte, as it already did its videos. They were re-encoded, and scaled down to 1200 pixels when larger. Their metadata, such as the place a camera recorded, is now published too; re-encoding dropped it.
 - A second copy of the shared cache that a sync client made (`cache 2`) stays in the folder after moss takes what only it holds, and the build output an older moss kept in the folder stays where it is. The first build after updating from before 0.15.29 makes the whole site again.
+
+## [0.15.32] - 2026-12-02
+
+### Fixed
+
+- The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
+- The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. Every computer that opens the folder needs this version: any moss without this fix still removes these files.
+- A kept file in `.moss/history` that does not hold its version's bytes, because it is damaged or a sync service has not finished writing it, is no longer deleted when moss reads it. The Versions panel and `moss history` say it cannot be read instead of "not kept", and the next publish of the same content writes it again.
 
 ## [0.15.30] - 2026-11-27
 
