@@ -50,6 +50,6 @@ In moss
 
 People can follow your site in a feed reader without signing up. **RSS feed** puts the link at the foot of your pages.
 
-[^host]: The list and the letters need a site published with moss ([[Hosting]]). On a site that's only on another host, link to a sign-up page at another newsletter service.
+[^host]: The list and the letters need a site published with moss ([[Hosting]]). On another host, link to a sign-up page at another newsletter service.
 
 Details: [[Data files]], [[Configuration]]
