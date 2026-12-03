@@ -102,6 +102,13 @@ pub struct CopyOutcome {
     pub verify: Option<Verification>,
 }
 
+impl CopyOutcome {
+    /// A copy known only by its address: see [`CopyRecord::stays`].
+    pub(super) fn listed(url: &str) -> Self {
+        Self { id: Some(url.into()), url: Some(url.into()), ..Default::default() }
+    }
+}
+
 /// A channel's ask of the site: a link in the head of the copied page and a
 /// file under `.well-known/`. Both pass the identity allowlists at build time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -239,11 +246,19 @@ pub enum Edit {
 }
 
 impl CopyRecord {
+    /// Why a posted copy is left as it is: the network's own answer, or that
+    /// moss knows it only by its address, which is then its id too and gives a
+    /// plugin nothing to edit it by.
+    pub fn stays(&self) -> Option<Stays> {
+        let by_address = self.state == State::Posted && self.remote.as_ref().is_some_and(|r| r.id == r.url);
+        self.stays.or(by_address.then_some(Stays::Locked))
+    }
+
     /// The one reader of a copy's standing. `can_update` is whether the
     /// channel exports `update_copy` now; it is read each run and never
     /// stored, so a channel that gains it updates copies it could not edit.
     pub fn edit(&self, can_update: bool) -> Edit {
-        match (self.state, self.stays) {
+        match (self.state, self.stays()) {
             (State::Posted, Some(why)) => Edit::Stays(why),
             (State::Posted, None) if !can_update => Edit::Stays(Stays::Locked),
             (State::Posted, None) if self.update_due => Edit::Due,
@@ -689,6 +704,9 @@ mod tests {
         assert_eq!(posted(true, Some(Stays::Locked)).next_op(false, true), None, "refused before: left as posted");
         assert_eq!(posted(true, Some(Stays::Locked)).edit(true), Edit::Stays(Stays::Locked));
         assert_eq!(posted(false, None).edit(true), Edit::Current);
+        let mut listed = posted(true, None);
+        listed.remote = Some(RemoteRef { id: "https://x.example/1".into(), url: "https://x.example/1".into() });
+        assert_eq!((listed.edit(true), listed.next_op(false, true)), (Edit::Stays(Stays::Locked), None), "known only by its address");
     }
 
     #[test]

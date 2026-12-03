@@ -281,7 +281,7 @@ pub(super) fn settle_found(folder: &Path, records: &Records, mut record: CopyRec
     match standing {
         Standing::Published { url } => {
             record.update_due = false;
-            return adopt(folder, records, record, CopyOutcome { id: draft.id, url: Some(url), ..Default::default() });
+            return adopt(folder, records, record, CopyOutcome::listed(&url));
         }
         Standing::Scheduled => {
             draft.scheduled = true;

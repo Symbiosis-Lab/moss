@@ -214,7 +214,7 @@ impl SendOptions<'_> {
     /// What a send does with `record` now. The press rewrites a posted copy
     /// in place, or posts it again where it stays as it is.
     fn op_for(&self, record: &CopyRecord, idempotent: bool, can_update: bool) -> Option<Op> {
-        match (self.presses(record), record.stays) {
+        match (self.presses(record), record.stays()) {
             (true, Some(_)) => Some(Op::Publish),
             (true, None) => Some(Op::Update),
             (false, _) => record.next_op(idempotent, can_update),
@@ -411,8 +411,8 @@ impl Run<'_> {
                 // The page changed under a copy that stays as posted: said on
                 // the run that meets the change, and again only after the next.
                 if let (Edit::Stays(why), true) = (record.edit(can_update), record.update_due) {
-                    let news = record.stays.is_some() || record.reason.is_none();
-                    if record.stays.is_some() { record.update_due = false; } else { record.reason = Some(CANNOT_EDIT.into()); }
+                    let news = record.stays().is_some() || record.reason.is_none();
+                    if record.stays().is_some() { record.update_due = false; } else { record.reason = Some(CANNOT_EDIT.into()); }
                     let outcome = stays_posted(&record, why);
                     let s = settle(&records, record, outcome);
                     if news { push(s); }

@@ -107,6 +107,21 @@ async fn a_retry_rewrites_the_draft_in_place_and_makes_no_second_one() {
     assert_eq!(records.get(UID, "social").unwrap().handoff.unwrap().id.as_deref(), Some("d-1"));
 }
 
+/// A copy the author listed by hand: its id is its address. X's plugin answers a
+/// waiting draft for one, which would lose the posted copy.
+#[tokio::test]
+async fn a_copy_known_only_by_its_address_is_said_to_stay_and_posted_again_only_by_a_press() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::Posted, |r| { posted(r); r.remote.as_mut().unwrap().id = URL.into(); });
+    channel(root, &format!("update_copy: async function () {{ return {DRAFT}; }}, {}", publishes("2")));
+    assert_eq!(run(root, &articles, false, Some(SOURCE)).await, [Outcome::AlreadyPosted { url: URL.into() }]);
+    let r = records.get(UID, "social").unwrap();
+    assert_eq!((r.state, r.remote.as_ref().unwrap().url.as_str(), r.handoff.is_none(), r.update_due), (State::Posted, URL, true, false));
+    assert_eq!(run(root, &articles, false, Some(SOURCE)).await, []);
+    assert_eq!(run(root, &articles, true, Some(SOURCE)).await, [Outcome::Posted { url: "https://social.example.net/2".into() }]);
+}
+
 #[tokio::test]
 async fn a_bulk_retry_leaves_a_draft_and_a_locked_copy_alone() {
     let dir = tempfile::tempdir().unwrap();

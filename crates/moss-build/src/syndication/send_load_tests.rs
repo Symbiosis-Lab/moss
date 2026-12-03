@@ -72,6 +72,21 @@ impl Site {
         sent
     }
 
+    /// The page goes live with `body`, its `syndicated:` naming `listed`.
+    fn lands(&mut self, body: &str, listed: &str) {
+        use crate::syndication::{landing, plan};
+        let root = self.dir.path();
+        let post = self.articles.articles.values_mut().next().unwrap();
+        post.content = body.into();
+        post.frontmatter.insert("syndicated".into(), serde_json::json!([listed]));
+        let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
+        let plans = plan::decide(&plan::PlanInputs {
+            folder: root, articles: &self.articles, previously_live: None, edited_sources: &HashSet::from(["a.md".to_string()]),
+            channels: &landing::channels(root), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), choices: &Default::default(),
+        }, &records);
+        plan::apply(plans, &records, Some("https://example.org"), Some(&self.articles), &Default::default());
+    }
+
     fn record(&self) -> CopyRecord {
         Records::in_vault(&crate::moss_paths::MossPaths::new(self.dir.path())).get(UID, "social").unwrap()
     }
@@ -96,9 +111,26 @@ async fn a_published_draft_is_recorded_with_its_address_and_not_opened_again() {
     assert_eq!(posted(&sent)[0], ("social", "https://ada.social.example/p/77"));
     assert!(!site.filled() && site.closed());
     let record = site.record();
-    assert_eq!((record.state, record.remote.unwrap().id, record.handoff, record.update_due), (State::Posted, "77".to_string(), None, false));
+    assert_eq!((record.state, record.remote.unwrap().id, record.handoff, record.update_due), (State::Posted, "https://ada.social.example/p/77".to_string(), None, false));
     assert!(std::fs::read_to_string(site.dir.path().join("a.md")).unwrap().contains("https://ada.social.example/p/77"), "written to syndicated:");
     assert_eq!(site.publish_again().await.len(), 0, "nothing more to say of it");
+}
+
+/// The article is public, so a page that opened there would take the text into any
+/// field like its editor's: a comment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_found_published_is_not_opened_when_its_page_changes() {
+    let mut site = Site::new(loads("live"), Some(recorded()));
+    site.publish().await;
+    // Writing the address to `syndicated:` changes the page too.
+    for body in ["Body.\n", "The author's next edit.\n"] {
+        site.lands(body, "https://ada.social.example/p/77");
+        assert!(site.record().update_due, "the publish saw the change: {body}");
+        let sent = site.publish_again().await;
+        assert!(sent.iter().any(|s| s.channel == "social" && matches!(&s.outcome, Outcome::AlreadyPosted { url } if url == "https://ada.social.example/p/77")), "{sent:?}");
+        let record = site.record();
+        assert_eq!((record.state, record.update_due, record.handoff), (State::Posted, false, None), "{body}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
