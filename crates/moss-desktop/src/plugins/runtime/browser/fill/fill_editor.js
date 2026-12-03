@@ -444,28 +444,21 @@ function covered(target) {
     || Array.from(document.querySelectorAll("dialog[open], [aria-modal=true]")).some(function (d) { return d.getClientRects().length > 0; });
 }
 
-// The watch over a filled draft's page. The page's world reports on DOM events
+// The watch over the panel's page. The page's world reports on DOM events
 // (`watch_page.js`), which the page can see and fake: this only decides when
 // they may be taken, and holds them for the host's next call.
-var DRAFT_MS = 10000;
 function watch(job) {
   var w = window.__mossWatch;
   if (w && job.channel === w.channel) return w;
   if (w) w.stop();
   if (job.step !== "watch-start") return null;
-  var taken = 0, second = 0, inSecond = 0, seen = Date.now() - DRAFT_MS + (job.grace || 0);
+  var taken = 0, reads = 0, second = 0, inSecond = 0;
   w = window.__mossWatch = { channel: job.channel, on: true, held: [], signIn: false, counted: 0, timed: 0, wake: null };
   var host = function () {
     return location.protocol === "https:" && job.domains.some(function (d) {
       return location.hostname === d || location.hostname.slice(-d.length - 1) === "." + d;
     });
   };
-  // The address holds the draft's id, or did a moment ago: a publish often moves the page.
-  w.onDraft = function () {
-    if (location.href.split(/\D+/).indexOf(job.id) >= 0) seen = Date.now();
-    return Date.now() - seen <= DRAFT_MS;
-  };
-  w.seen = function () { return Date.now() - seen; };
   w.open = function () {
     if (!w.on) return false;
     if (signIn()) { w.signIn = true; w.held = []; w.stop(); return false; }
@@ -473,10 +466,12 @@ function watch(job) {
   };
   var heard = {
     "-start": function () { return w.open(); },
-    "-ask": function () { return w.open() && w.onDraft(); },
-    "-count": function () { if (w.on) w.counted++; return false; },
+    "-ask": function () { return w.open(); },
+    "-count": function (detail) { if (w.on) w.counted += +detail || 0; return false; },
     "-write": function (detail) {
-      if (typeof detail !== "string" || detail.length > 16384 || !w.open() || !w.onDraft()) return false;
+      if (typeof detail !== "string" || detail.length > 16384 || !w.open()) return false;
+      // Reads have a budget of their own, so that they never take a write's place.
+      if (/"m":"GET"/.test(detail)) return ++reads <= 100 && !!w.held.push(detail);
       var now = Math.floor(Date.now() / 1000);
       if (now !== second) { second = now; inSecond = 0; }
       if (++inSecond > 10 || ++taken > 200) return false;
@@ -493,7 +488,7 @@ function watch(job) {
   var timing = new PerformanceObserver(function (list) {
     w.timed += list.getEntries().filter(function (e) { return /^(fetch|xmlhttprequest|beacon)$/.test(e.initiatorType); }).length;
   });
-  timing.observe({ type: "resource" });
+  timing.observe({ type: "resource", buffered: true });
   w.stop = function () {
     if (!w.on) return;
     w.on = false;
@@ -502,17 +497,25 @@ function watch(job) {
     document.dispatchEvent(new CustomEvent(job.channel + "-stop"));
     if (w.wake) w.wake();
   };
-  w.onDraft();
   return w;
 }
 
+// Take the page's script over once the document is there and asks for no
+// password; what it held of one that does is thrown away.
 async function watchStart(job) {
-  var until = Date.now() + job.ms;
+  var until = Date.now() + job.ms, say = function (what, detail) {
+    return !document.dispatchEvent(new CustomEvent(job.panel + what, { detail: detail, cancelable: true }));
+  };
   while (document.readyState !== "complete") {
     if (Date.now() > until) return { open: false };
     await sleep(200);
   }
-  return { open: watch(job).open() };
+  for (var settled = Date.now() + job.settle; !signIn() && Date.now() < settled;) await sleep(100);
+  var w = watch(job);
+  if (!w.open()) { say("-drop"); return { open: false }; }
+  if (say("-take", job.channel)) return { open: true };
+  w.stop();
+  return { open: false };
 }
 
 // Answers as soon as something is held, or empty when the time is up.
@@ -520,12 +523,11 @@ async function watchTake(job) {
   var w = watch(job);
   if (!w) return { gone: true };
   for (var until = Date.now() + job.ms; w.on && !w.held.length && Date.now() < until;) {
-    w.onDraft();
     await new Promise(function (r) { w.wake = r; setTimeout(r, Math.min(1000, job.ms)); });
   }
   w.wake = null;
   w.open();
-  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, seen: w.seen(), missed: Math.max(0, w.timed - w.counted) };
+  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, missed: Math.max(0, w.timed - w.counted) };
 }
 
 // The lines `watch_page.js` kept of this page's load; null where it is not in.

@@ -146,9 +146,8 @@ pub(crate) fn deadline(fill: &EditorFill) -> std::time::Duration {
     std::time::Duration::from_millis(ms).min(std::time::Duration::from_secs(15 * 60))
 }
 
-/// Run one script in moss's world of the panel; a parked panel gives the
-/// person's focus back after it, since a script's `focus()` takes it.
-pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+/// Run one script in moss's world of the panel.
+pub(super) async fn run(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
     let job = job.to_string();
     let worker = app.clone();
     let answer = tauri::async_runtime::spawn_blocking(move || {
@@ -156,12 +155,19 @@ pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout
     })
     .await
     .map_err(|e| e.to_string())?;
+    serde_json::from_str(&answer?).map_err(|e| format!("the editor's answer is not JSON: {e}"))
+}
+
+/// [`run`], and a parked panel gives the person's focus back after it, since a
+/// script's `focus()` takes it.
+pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    let answer = run(app, job, timeout_ms).await;
     if with_panel_load(|s| s.is_parked()) {
         if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
             park::park(&webview, true);
         }
     }
-    serde_json::from_str(&answer?).map_err(|e| format!("the editor's answer is not JSON: {e}"))
+    answer
 }
 
 /// Click `target` as the person would, once it appears within `ms`.

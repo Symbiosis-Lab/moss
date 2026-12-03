@@ -4,6 +4,7 @@
 //! from document start; the plugin declares which they are, and the engine's
 //! [`DraftCheck`] reads them. The page can fake one.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use tauri::Manager;
 
 use super::fill::{again_if_cut_off, step, EditorFill, LOAD_SETTLE};
 use super::park::{self, Line};
+use super::write::{STATE_KEYS, STATE_VALUES};
 use super::{opener, watch};
 
 const SAY_MS: u64 = 2_000;
@@ -23,20 +25,31 @@ const SAY_MS: u64 = 2_000;
 const READ_MARGIN_MS: u64 = 8_000;
 
 /// The event name the panel's load reader hears, new with each panel; `None`
-/// where no channel of the folder declares a load.
+/// where the folder has no channel.
 static READER: Mutex<Option<String>> = Mutex::new(None);
 
 pub(super) fn reader() -> Option<String> {
     READER.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The script a new panel runs at document start, if a channel declares a load.
-pub(super) fn script(app: &tauri::AppHandle) -> Option<String> {
+/// The channels whose pages are read in the panel. One with no editor to fill
+/// is among them: its page goes on to the network's, where the author publishes.
+pub(super) fn channels(app: &tauri::AppHandle) -> BTreeMap<String, ChannelInfo> {
     let folder = app.try_state::<crate::state::AppState>().and_then(|s| s.require_project_path().ok());
-    let editors = folder.filter(|_| crate::platform::FILLS_EDITORS).map(|f| editors(landing::channels(&f).values())).unwrap_or_default();
-    let name = (!editors.is_empty()).then(|| format!("moss-{}", uuid::Uuid::new_v4().simple()));
+    folder.filter(|_| crate::platform::FILLS_EDITORS).map(|f| landing::channels(&f)).unwrap_or_default()
+}
+
+/// The script a new panel runs at document start, if the folder has a channel.
+pub(super) fn script(app: &tauri::AppHandle) -> Option<String> {
+    let channels: Vec<_> = channels(app).into_values().collect();
+    let name = (!channels.is_empty()).then(|| format!("moss-{}", uuid::Uuid::new_v4().simple()));
     READER.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&name);
-    name.map(|panel| watch::page_script(&json!({ "panel": panel, "editors": editors })))
+    name.map(|panel| watch::page_script(&page_job(&panel, &channels)))
+}
+
+fn page_job(panel: &str, channels: &[ChannelInfo]) -> Value {
+    let domains: BTreeSet<_> = channels.iter().flat_map(|c| &c.domains).collect();
+    json!({ "panel": panel, "domains": domains, "editors": editors(channels.iter()), "keys": STATE_KEYS, "values": STATE_VALUES })
 }
 
 /// Each declared editor: its address, and its load's answers.

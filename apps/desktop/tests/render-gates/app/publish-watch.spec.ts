@@ -4,8 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Render gate for the watch over a filled draft's page: `watch_page.js` in the
- * page's world and the `watch` steps of `fill_editor.js`. One world here, two
+ * Render gate for the watch over a channel's page in the panel: `watch_page.js` put
+ * in at document start in the page's world and the `watch` steps of `fill_editor.js`. One world here, two
  * in the app: the scripts speak only by DOM events. No server: every request
  * is answered by the test.
  *
@@ -22,8 +22,13 @@ const ID = '123456789';
 const DRAFT = `https://www.news.example/publish/post/${ID}`;
 const PLANTED = ['My private title', 'A sentence of the body.', 'mira@mail.example', 'miravale', 'session=abcd', 'ajax:5555500000', 'https://mira.news.example/p/my-post'];
 const BIG = 30 * 1024 * 1024;
+const PANEL = 'moss-panel-1';
+const SCRIPT = `${PAGE}(${JSON.stringify({ panel: PANEL, domains: ['news.example'], editors: [], keys: ['is_published', 'status'], values: ['published', 'draft'] })})`;
+const scripted = new WeakSet<object>();
 
-async function open(page: Page, url = DRAFT, html = '<p>editor</p>'): Promise<void> {
+async function open(page: Page, url = DRAFT, html = '<p>editor</p>', wrapped = true): Promise<void> {
+  // A second copy would wrap the first, which could then not be put back.
+  if (wrapped && !scripted.has(page)) { await page.addInitScript(SCRIPT); scripted.add(page); }
   await page.route('**/*', async (route) => {
     const request = route.request(), to = new URL(request.url());
     if (request.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: html });
@@ -45,17 +50,13 @@ async function open(page: Page, url = DRAFT, html = '<p>editor</p>'): Promise<vo
 
 let channels = 0;
 const job = (over: object = {}) => ({
-  channel: `moss-test-${++channels}`, domains: ['news.example'], id: ID, grace: 0, ms: 300,
-  keys: ['is_published', 'status'], values: ['published', 'draft'], ...over,
+  channel: `moss-test-${++channels}`, domains: ['news.example'], panel: PANEL, ms: 300, settle: 0, ...over,
 });
 type Job = ReturnType<typeof job>;
 const step = (page: Page, name: string, j: Job): Promise<any> =>
   page.evaluate(async (j) => JSON.parse(await (window as any).step(j)), { ...j, step: name } as any);
-/** moss's script in the page's own world, as the host evaluates it. */
-const inject = (page: Page, j: Job) => page.evaluate(`${PAGE}(${JSON.stringify(j)})`);
 async function start(page: Page, j = job()): Promise<Job> {
   expect(await step(page, 'watch-start', j)).toEqual({ open: true });
-  await inject(page, j);
   return j;
 }
 async function writes(page: Page, j: Job): Promise<any[]> {
@@ -68,6 +69,7 @@ async function writes(page: Page, j: Job): Promise<any[]> {
   }
   return out;
 }
+const native = (page: Page) => page.evaluate(() => /native code/.test(Function.prototype.toString.call(window.fetch)));
 const post = (page: Page, url: string, body?: string) =>
   page.evaluate(async ([url, body]) => { const r = await fetch(url!, { method: 'POST', body }); return r.text(); }, [url, body]);
 
@@ -128,7 +130,6 @@ test('a page outside the declared domains is not watched', async ({ page }) => {
   await open(page, `https://evilnews.example/publish/post/${ID}`);
   const j = job();
   expect(await step(page, 'watch-start', j)).toEqual({ open: false });
-  await inject(page, j);
   await post(page, `/api/v1/drafts/${ID}/publish`);
   expect(await writes(page, j)).toEqual([]);
 });
@@ -136,13 +137,8 @@ test('a page outside the declared domains is not watched', async ({ page }) => {
 // Each script checks the domain itself: here moss's world is told to allow the page's.
 test('the page script checks its own host', async ({ page }) => {
   await open(page, `https://evilnews.example/publish/post/${ID}`);
-  const j = await start(page, job({ domains: ['evilnews.example'] })).catch(() => null);
-  expect(j).not.toBeNull();
-  await step(page, 'watch-stop', j!);
-  const other = job({ domains: ['evilnews.example'] });
-  expect(await step(page, 'watch-start', other)).toEqual({ open: true });
-  await inject(page, { ...other, domains: ['news.example'] });
-  expect(await page.evaluate(() => /native code/.test(Function.prototype.toString.call(window.fetch)))).toBe(true);
+  expect(await step(page, 'watch-start', job({ domains: ['evilnews.example'] }))).toEqual({ open: false });
+  expect(await native(page)).toBe(true);
 });
 
 test('a request to another site is not reported', async ({ page }) => {
@@ -152,25 +148,23 @@ test('a request to another site is not reported', async ({ page }) => {
   expect(await writes(page, j)).toEqual([]);
 });
 
-test('the script does nothing in a document nobody listens in, nor after the stop', async ({ page }) => {
+test('the wrapper goes with the stop', async ({ page }) => {
   await open(page);
-  await inject(page, job());
-  const native = () => page.evaluate(() => /native code/.test(Function.prototype.toString.call(window.fetch)));
-  expect(await native()).toBe(true);
-
-  // The document moved between the check and the script's arrival.
-  const moved = job();
-  expect(await step(page, 'watch-start', moved)).toEqual({ open: true });
-  await open(page);
-  await inject(page, moved);
-  expect(await native()).toBe(true);
-
   const j = await start(page);
-  expect(await native()).toBe(false);
+  expect(await native(page)).toBe(false);
   await step(page, 'watch-stop', j);
-  expect(await native()).toBe(true);
+  expect(await native(page)).toBe(true);
   await post(page, `/api/v1/drafts/${ID}/publish`);
   expect(await writes(page, j)).toEqual([]);
+  expect(await step(page, 'watch-start', job()), 'a document is taken once').toEqual({ open: false });
+});
+
+test('a page that moss never takes over is put back', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  expect(await native(page)).toBe(false);
+  await page.clock.fastForward(41_000);
+  expect(await native(page)).toBe(true);
 });
 
 test('a fetch the page kept reports nothing once the watch is over', async ({ page }) => {
@@ -187,19 +181,45 @@ test('a fetch the page kept reports nothing once the watch is over', async ({ pa
   expect(heard).toBe(0);
 });
 
-test('a page away from the draft is not reported, and one that just left it is', async ({ page }) => {
-  await open(page, 'https://www.news.example/home');
-  const j = await start(page);
-  await post(page, '/api/v1/settings');
-  expect(await writes(page, j)).toEqual([]);
-  // Neither read nor taken: the page can send a report without asking.
-  const heard = (kind: string) => page.evaluate((type) => !document.dispatchEvent(new CustomEvent(type, { detail: '{}', cancelable: true })), j.channel + kind);
-  expect([await heard('-ask'), await heard('-write')]).toEqual([false, false]);
+const LOADS = (path: string) => `<script>fetch('${path}').then((r) => r.json()).then(() => { window.loaded = true; });</script>`;
 
-  await open(page, 'https://www.news.example/home');
-  const after = await start(page, job({ grace: 8000 }));
-  await post(page, '/api/v1/settings');
-  expect(await writes(page, after)).toHaveLength(1);
+test('what a page asks before moss listens is held, and reported with its fields', async ({ page }) => {
+  await open(page, DRAFT, LOADS(`/api/v1/drafts/${ID}`));
+  await expect.poll(() => page.evaluate(() => (window as any).loaded)).toBe(true);
+  const j = await start(page), seen = await writes(page, j);
+  expect(seen).toEqual([expect.objectContaining({ m: 'GET', p: `/api/v1/drafts/${ID}`, s: 200, j: true, f: [['id', 'digits', true], ['status', 'state', false]] })]);
+  for (const planted of PLANTED) expect(JSON.stringify(seen)).not.toContain(planted);
+});
+
+test('what a page that asks for a password was answered is thrown away', async ({ page }) => {
+  await open(page, DRAFT, LOADS(`/api/v1/drafts/${ID}`) + '<input type="password">');
+  await expect.poll(() => page.evaluate(() => (window as any).loaded)).toBe(true);
+  expect(await step(page, 'watch-start', job())).toEqual({ open: false });
+  expect(await native(page)).toBe(true);
+  await page.evaluate(() => { document.body.innerHTML = ''; });
+  expect(await step(page, 'watch-start', job()), 'also once the password field is gone').toEqual({ open: false });
+});
+
+test('a page with no id in its address is watched, and no request body is read', async ({ page }) => {
+  await open(page, 'https://www.news.example/write?token=1234567');
+  const j = await start(page);
+  await post(page, '/cgi-bin/operate_appmsg', ID);
+  const [seen] = await writes(page, j);
+  expect([seen.p, seen.i]).toEqual(['/cgi-bin/operate_appmsg', [false, false, false, false]]);
+  expect(seen.f).toContainEqual(['id', 'digits', false]);
+});
+
+test('three hundred reads leave one publish its report', async ({ page }) => {
+  await open(page);
+  const j = await start(page);
+  await page.evaluate(() => Promise.all(Array.from({ length: 300 }, (_, i) => {
+    const name = Array.from(String(i), (d) => 'abcdefghij'[+d]).join('');
+    return fetch(`/api/${name}`).then((r) => r.text());
+  })));
+  await post(page, `/api/v1/drafts/${ID}/publish`);
+  const seen = await writes(page, j);
+  expect(seen.filter((w) => w.m === 'GET').length).toBeLessThanOrEqual(100);
+  expect(seen.filter((w) => w.m === 'POST').map((w) => w.p)).toEqual([`/api/v1/drafts/${ID}/publish`]);
 });
 
 test('what the page gets is its own: the answer, the refusal and the request', async ({ page }) => {
@@ -243,11 +263,11 @@ test('a 30 MB answer arrives whole and reports no names', async ({ page }) => {
 });
 
 test('ten reports a second, and requests the script did not see are counted', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).kept = window.fetch.bind(window); });
   await open(page);
-  await page.evaluate(() => { (window as any).kept = window.fetch.bind(window); });
   const j = await start(page);
   const burst = await page.evaluate(([channel, id]) => {
-    const write = JSON.stringify({ m: 'POST', h: 'www.news.example', p: `/${id}`, s: 200, i: [true, false, false, false], n: [], v: [] });
+    const write = JSON.stringify({ m: 'POST', h: 'www.news.example', p: `/${id}`, s: 200, j: true, i: [true, false, false, false], n: [], v: [], f: [] });
     return Array.from({ length: 50 }, () => document.dispatchEvent(new CustomEvent(`${channel}-write`, { detail: write, cancelable: true }))).filter((x) => !x).length;
   }, [j.channel, ID]);
   expect(burst).toBeLessThanOrEqual(20);

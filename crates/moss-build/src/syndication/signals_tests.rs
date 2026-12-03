@@ -148,3 +148,26 @@ fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
         assert_eq!(read(id_as, url_as, &[]), None, "{id_as} {url_as}");
     }
 }
+
+#[test]
+fn a_press_is_read_for_the_one_draft_the_filled_document_showed() {
+    let at = |path: &str| format!("https://{HOST}/{path}");
+    let published: Seen = serde_json::from_value(press(200, "live")).unwrap();
+    for (filled, then, draft) in [
+        ("new", &[][..], None),
+        ("new", &["new", "edit/77"], Some("77")),
+        ("new", &["edit/77", "p/77"], Some("77")),
+        ("edit/77", &["edit/77"], Some("77")),
+        ("edit/77", &["edit/78"], None),
+        ("edit/77", &["edit/78", "edit/77"], None),
+        ("new", &["edit/78", "edit/77", "edit/77"], None),
+    ] {
+        let mut check = PressCheck { draft: None, two: false, signals: in_force(&recorded(), Some(HOST)).unwrap(), domains: vec!["social.example".into()] };
+        check.filled_at(&at(filled));
+        then.iter().for_each(|path| check.seen_at(&at(path)));
+        assert_eq!(check.draft().map(|(id, _)| id.as_str()), draft, "{filled} {then:?}");
+        assert_eq!(check.pressed(&published).is_some(), draft.is_some(), "{filled} {then:?}");
+        check.filled_at(&at("edit/77"));
+        assert!(check.pressed(&published).is_some(), "filled again after {then:?}");
+    }
+}

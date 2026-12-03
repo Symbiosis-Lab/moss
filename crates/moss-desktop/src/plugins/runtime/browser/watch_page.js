@@ -1,17 +1,20 @@
-// moss's one script in the page's own world. It reads what the page is answered
-// in two moments, with one wrapper: while a draft moss knows loads in its
-// declared editor (`loading`, put in at document start, see `load.rs`), and
-// while a filled draft is open (`watching`: the shape of the page's writes,
-// never their content, see `write.rs`). Nothing it does may change a request:
-// the page's own call runs first and its own answer is what the page gets.
+// moss's one script in the page's own world, put in at document start on the
+// domains of the folder's channels (`load.rs`). With one wrapper it reads what
+// the page is answered for two readers: `loading`, how a draft moss knows stands
+// as it opens in its declared editor, and `watching`, the shapes of the answers
+// that could say so, never their content (`write.rs`). Nothing it does may change
+// a request: the page's own call runs first and its own answer is what the page gets.
 (function (job) {
   "use strict";
   var MAX_NAMES = 64, MAX_NAME = 40, MAX_STATE = 8, MAX_NODES = 5000, MAX_DEPTH = 8;
+  var MAX_FIELDS = 8, MAX_CANDIDATES = 200, MAX_PATH = 200;
   var MAX_LINES = 20, MAX_WORD = 60, MAX_ADDRESS = 512;
   // How long a loading page is read when moss never says whether it holds the draft.
   var HOLD_MS = 10000;
-  var WRITES = ["POST", "PUT", "PATCH", "DELETE"];
-  var W = window, reader = null;
+  // How long shapes are held when moss never says that it watches the page.
+  var WATCH_HOLD_MS = 40000, MAX_HELD = 80, MAX_LOOKS = 3;
+  var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+  var W = window, readers = [];
 
   var onDomain = function (domains, host) {
     return domains.some(function (d) { return host === d || host.slice(-d.length - 1) === "." + d; });
@@ -22,11 +25,14 @@
   };
   var quiet = function (f) { try { return f(); } catch (e) { return undefined; } };
 
-  // A wrapper put in as the page loaded goes on as the watch: the page may have
-  // kept that `fetch`, and a document never has two.
-  if (!job.editors && job.panel && tell(job.panel + "-take", job)) return;
-  reader = job.editors ? loading() : watching(job);
-  if (!reader) return;
+  if (W.top !== W || W.opener || location.protocol !== "https:" || location.port || !onDomain(job.domains, location.hostname)) return;
+  readers = [loading(), watching()].filter(Boolean);
+
+  // The wrapper goes with its last reader.
+  function drop(reader) {
+    readers = readers.filter(function (r) { return r !== reader; });
+    if (!readers.length) unwrap();
+  }
 
   // Whether `path` is `template`: `{id}` is a run of digits, `*` any one segment.
   function matches(template, path) {
@@ -39,26 +45,24 @@
 
   // The declared answers of a draft's load, as the engine's `Seen`.
   function loading() {
-    if (W.top !== W || W.opener || location.protocol !== "https:" || location.port) return null;
     var editor = job.editors.find(function (e) { return e.host === location.hostname && matches(e.path, location.pathname); });
     if (!editor) return null;
-    var lines = [], timer = setTimeout(stop, HOLD_MS);
+    var lines = [], me, timer = setTimeout(stop, HOLD_MS);
     var heard = {
       "-hold": function () { clearTimeout(timer); },
       "-read": function () { tell(job.panel + "-lines", JSON.stringify(lines)); },
       "-stop": stop,
-      "-take": function (next) { leave(); reader = watching(next); if (!reader) unwrap(); },
     };
     var listen = function (e) {
       e.preventDefault();
       heard[e.type.slice(job.panel.length)](e.detail);
     };
     Object.keys(heard).forEach(function (kind) { document.addEventListener(job.panel + kind, listen); });
-    function leave() {
+    function stop() {
       clearTimeout(timer);
       Object.keys(heard).forEach(function (kind) { document.removeEventListener(job.panel + kind, listen); });
+      drop(me);
     }
-    function stop() { leave(); unwrap(); }
 
     // A value the engine may compare; never cut short, so nothing matches by its start.
     var word = function (value, path, max) {
@@ -68,7 +72,7 @@
       var plain = typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value);
       return plain && String(value).length <= max ? String(value) : null;
     };
-    return {
+    return me = {
       max: 4 * 1024 * 1024,
       call: function () {},
       begin: function (method, to) {
@@ -88,72 +92,140 @@
     };
   }
 
-  // The page's writes while a filled draft is open. `job` has the channel to
-  // speak on, the declared domains, the draft's id and the state words moss knows.
-  function watching(job) {
-    // moss's world cancels the event when it wants what follows. It answers in
-    // the document it watches, so this script landing in a later one does nothing.
-    var ask = function (what, detail) { return tell(job.channel + what, detail); };
-    if (location.protocol !== "https:" || !onDomain(job.domains, location.hostname) || !ask("-start")) return null;
-    document.addEventListener(job.channel + "-stop", unwrap, { once: true });
+  // The shapes of the page's requests. They are held here until moss's world,
+  // which sees whether the document asks for a password, takes or drops them.
+  function watching() {
+    var channel = null, held = [], calls = 0, looks = {}, me, timer = setTimeout(stop, WATCH_HOLD_MS);
+    // moss's world cancels the event when it wants what follows.
+    var ask = function (what, detail) { return tell(channel + what, detail); };
+    document.addEventListener(job.panel + "-take", take);
+    document.addEventListener(job.panel + "-drop", stop);
+    function take(e) {
+      if (channel || typeof e.detail !== "string") return;
+      channel = e.detail;
+      clearTimeout(timer);
+      if (!ask("-start")) { stop(); return; }
+      e.preventDefault();
+      document.addEventListener(channel + "-stop", stop, { once: true });
+      ask("-count", String(calls));
+      held.splice(0).forEach(function (line) { ask("-write", line); });
+    }
+    function stop() {
+      clearTimeout(timer);
+      held = [];
+      document.removeEventListener(job.panel + "-take", take);
+      document.removeEventListener(job.panel + "-drop", stop);
+      drop(me);
+    }
 
+    // The draft's id in the page's address; `draft_id` in `write.rs` picks the same one.
+    var draftId = function () {
+      return (location.pathname.match(/\d{5,}/g) || []).reduce(function (a, b) { return b.length >= a.length ? b : a; }, "");
+    };
     // The id as a whole run of digits, not inside a longer one.
-    var hasId = function (text) {
-      for (var at = text.indexOf(job.id); at >= 0; at = text.indexOf(job.id, at + 1)) {
-        if (!/\d/.test(text.charAt(at - 1)) && !/\d/.test(text.charAt(at + job.id.length))) return true;
+    var hasId = function (text, id) {
+      for (var at = id ? text.indexOf(id) : -1; at >= 0; at = text.indexOf(id, at + 1)) {
+        if (!/\d/.test(text.charAt(at - 1)) && !/\d/.test(text.charAt(at + id.length))) return true;
       }
       return false;
     };
 
-    // The names in an answer, and the few state words moss knows.
+    // What a field's value looks like, where it could be the draft's id, state or address.
+    var kind = function (key, value) {
+      if (job.keys.indexOf(key.toLowerCase()) >= 0 && (typeof value === "boolean" || typeof value === "string" || Number.isSafeInteger(value))) return "state";
+      if (typeof value === "string" && /^https:\/\//i.test(value)) {
+        return quiet(function () { return onDomain(job.domains, new URL(value).hostname) ? "address" : null; }) || null;
+      }
+      if (!/(id|ids|urn|uuid)$/i.test(key) || typeof value === "boolean") return null;
+      if (/^\d{5,}$/.test(String(value))) return "digits";
+      return typeof value === "string" && /^[\w:(),.%-]{6,120}$/.test(value) ? "other" : null;
+    };
+    var RANK = ["state", "address", "digits", "other"];
+
+    // The names in an answer, the few state words moss knows, and the fields by which
+    // a declaration could read it: the address's own id first, one entry for each.
     function shape(write, value) {
-      var nodes = 0;
-      (function walk(v, depth) {
+      var nodes = 0, fields = {}, count = 0, ids = location.href.match(/\d{5,}/g) || [];
+      (function walk(v, path, depth) {
         if (!v || typeof v !== "object" || depth > MAX_DEPTH || ++nodes > MAX_NODES) return;
-        if (Array.isArray(v)) { v.slice(0, 20).forEach(function (x) { walk(x, depth + 1); }); return; }
+        if (Array.isArray(v)) { v.slice(0, 20).forEach(function (x) { walk(x, path + "[]", depth + 1); }); return; }
         Object.keys(v).slice(0, 200).forEach(function (key) {
-          var word = v[key];
+          var word = v[key], at = path ? path + "." + key : key;
           if (key.length <= MAX_NAME && write.n.length < MAX_NAMES && write.n.indexOf(key) < 0) write.n.push(key);
           if (job.keys.indexOf(key.toLowerCase()) >= 0 && write.v.length < MAX_STATE) {
             if (typeof word === "boolean") write.v.push([key, word]);
             else if (typeof word === "string" && job.values.indexOf(word.toLowerCase()) >= 0) write.v.push([key, word]);
           }
-          walk(word, depth + 1);
+          var is = at.length <= MAX_PATH && count < MAX_CANDIDATES ? kind(key, word) : null;
+          if (is) {
+            var same = is === "digits" && ids.indexOf(String(word)) >= 0, name = is + " " + at;
+            if (!fields[name]) { fields[name] = [at, is, same]; count++; }
+            else if (same) fields[name][2] = true;
+          }
+          walk(word, at, depth + 1);
         });
-      })(value, 0);
+      })(value, "", 0);
+      var rank = function (f) { return f[2] ? -1 : RANK.indexOf(f[1]); };
+      write.f = Object.keys(fields).map(function (k) { return fields[k]; }).sort(function (a, b) { return rank(a) - rank(b); }).slice(0, MAX_FIELDS);
     }
 
-    return {
+    return me = {
       max: 512 * 1024,
-      call: function () { ask("-count"); },
+      call: function () { calls++; if (channel) ask("-count", "1"); },
       begin: function (method, to, body) {
-        if (WRITES.indexOf(method) < 0 || !onDomain(job.domains, to.hostname) || !ask("-ask")) return null;
+        var read = method === "GET", key = to.hostname + to.pathname.replace(/\d+/g, "#");
+        if (METHODS.indexOf(method) < 0 || !onDomain(job.domains, to.hostname)) return null;
+        // A read is looked at until it has given a line, and a few times at most.
+        if (read && (looks[key] || 0) >= MAX_LOOKS) return null;
+        if (channel && !ask("-ask")) return null;
+        if (read) looks[key] = (looks[key] || 0) + 1;
+        var id = draftId();
         return {
-          m: method, h: to.hostname, p: to.pathname.slice(0, 512),
-          i: [hasId(to.pathname), hasId(to.search), typeof body === "string" && hasId(body), false], n: [], v: [],
+          key: key, id: id,
+          line: {
+            m: method, h: to.hostname, p: to.pathname.slice(0, 512),
+            i: [hasId(to.pathname, id), hasId(to.search, id), !read && !!id && typeof body === "string" && hasId(body, id), false], n: [], v: [], f: [],
+          },
         };
       },
-      end: function (write, status, text) {
-        write.s = status;
-        if (text !== null) quiet(function () {
-          write.i[3] = hasId(text);
-          shape(write, JSON.parse(text));
+      end: function (call, status, text) {
+        var line = call.line, value;
+        line.s = status;
+        line.j = text !== null && quiet(function () { value = JSON.parse(text); return true; }) === true;
+        if (line.j) quiet(function () {
+          line.i[3] = hasId(text, call.id);
+          shape(line, value);
         });
-        ask("-write", JSON.stringify(write));
+        if (line.m === "GET") {
+          if (!line.f.length) return;
+          looks[call.key] = MAX_LOOKS;
+        }
+        var said = JSON.stringify(line);
+        if (channel) ask("-write", said);
+        // A page makes many more reads than writes, and they leave the writes their room.
+        else if (held.length < (line.m === "GET" ? MAX_HELD - 20 : MAX_HELD)) held.push(said);
       },
     };
   }
 
-  // A call the reader that is there now wants: how to give it the answer, and
-  // the most it reads of one. Null for any other.
+  // A call that a reader wants: how to give it the answer, and the most that is
+  // read of one. Null for any other.
   function begin(method, url, body) {
-    var mine = reader, to = new URL(url, document.baseURI);
-    var call = to.protocol === "https:" ? mine.begin(String(method).toUpperCase(), to, body) : null;
-    return call && {
-      max: mine.max,
-      end: function (status, text) { if (reader === mine) mine.end(call, status, text); },
-    };
+    var to = new URL(url, document.baseURI);
+    if (to.protocol !== "https:") return null;
+    var wanted = readers.map(function (reader) {
+      return { reader: reader, call: quiet(function () { return reader.begin(String(method).toUpperCase(), to, body); }) };
+    }).filter(function (w) { return w.call; });
+    return wanted.length ? {
+      max: Math.max.apply(null, wanted.map(function (w) { return w.reader.max; })),
+      end: function (status, text) {
+        wanted.forEach(function (w) {
+          if (readers.indexOf(w.reader) >= 0) quiet(function () { w.reader.end(w.call, status, text !== null && text.length > w.reader.max ? null : text); });
+        });
+      },
+    } : null;
   }
+  function counted() { readers.forEach(function (reader) { reader.call(); }); }
 
   var isJson = function (type) { return /\bjson\b/i.test(type || ""); };
 
@@ -172,8 +244,8 @@
   var pageFetch = W.fetch;
   function fetch(input, init) {
     var answer = pageFetch.apply(this, arguments);
-    if (reader) quiet(function () {
-      reader.call();
+    if (readers.length) quiet(function () {
+      counted();
       var request = typeof Request === "function" && input instanceof Request ? input : null;
       var call = begin((init && init.method) || (request && request.method) || "GET", request ? request.url : input, init && init.body);
       if (!call) return;
@@ -194,14 +266,14 @@
   function open(method, url) {
     var answer = pageOpen.apply(this, arguments);
     var xhr = this;
-    if (reader) quiet(function () { calls.set(xhr, { method: method, url: url }); });
+    if (readers.length) quiet(function () { calls.set(xhr, { method: method, url: url }); });
     return answer;
   }
   function send(body) {
     var answer = pageSend.apply(this, arguments);
     var xhr = this;
-    if (reader) quiet(function () {
-      reader.call();
+    if (readers.length) quiet(function () {
+      counted();
       var opened = calls.get(xhr);
       var call = opened && begin(opened.method, opened.url, body);
       if (!call) return;
@@ -223,7 +295,7 @@
 
   // Put back what is still ours; what the page wrapped since just passes through.
   function unwrap() {
-    reader = null;
+    readers = [];
     if (W.fetch === fetch) W.fetch = pageFetch;
     if (proto.open === open) proto.open = pageOpen;
     if (proto.send === send) proto.send = pageSend;

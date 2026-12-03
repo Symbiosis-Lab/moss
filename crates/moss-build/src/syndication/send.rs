@@ -715,9 +715,8 @@ async fn send_one(
     copying.missing_into(&mut record);
     if let Some(standing) = copying.found() {
         let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
-        if let Some((id, url)) = copying.filled_draft() {
-            let draft = found.handoff.get_or_insert_default();
-            (draft.id, draft.open_url) = (Some(id), Some(url));
+        if copying.filled_draft().is_some() {
+            found.handoff = Some(copying.name_draft(found.handoff.take().unwrap_or_default()));
         }
         return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled)));
     }
@@ -728,7 +727,7 @@ async fn send_one(
     }
     // Whatever the author left in the editor is a draft, named or not.
     if !answered && facts.shut && facts.filled && record.state != State::Posted {
-        let draft = super::record::Handoff { unread: false, ..record.handoff.clone().unwrap_or_default() };
+        let draft = copying.name_draft(super::record::Handoff { unread: false, ..record.handoff.clone().unwrap_or_default() });
         record.update_due = false;
         record.state = State::HandedOff;
         record.post = kept();
@@ -776,6 +775,7 @@ async fn send_one(
                 settle(records, record, outcome)
             }
             Some(CopyOutcome { handoff: Some(handoff), .. }) => {
+                let handoff = if handoff.id.is_none() { copying.name_draft(handoff) } else { handoff };
                 record.update_due = false;
                 record.state = State::HandedOff;
                 record.post = kept();

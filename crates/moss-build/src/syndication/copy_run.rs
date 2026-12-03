@@ -169,6 +169,11 @@ impl CopyRuns {
         });
     }
 
+    /// The document `holder`'s copy was filled in is at `url` now.
+    pub fn seen_at(&self, holder: &Holder, url: &str) {
+        self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.seen_at(url) });
+    }
+
     /// An answer `holder`'s page got after a fill. Whether it says the author
     /// published or scheduled the draft, which ends the copy, its page shut or not.
     pub fn pressed(&self, holder: &Holder, seen: &Seen) -> bool {
@@ -224,9 +229,17 @@ impl CopyHeld {
         self.runs.with_copy(&self.holder, |c| c.found.clone()).flatten()
     }
 
-    /// The draft its page was filled on, id and address, where a press there is read.
+    /// The draft its page was filled on, id and address, where the channel declares its editor.
     pub fn filled_draft(&self) -> Option<(String, String)> {
         self.runs.with_copy(&self.holder, |c| c.press.as_ref().and_then(|p| p.draft().cloned())).flatten()
+    }
+
+    /// `draft` carrying the id and address of the draft the page was filled on, where there is one.
+    pub fn name_draft(&self, mut draft: super::record::Handoff) -> super::record::Handoff {
+        if let Some((id, url)) = self.filled_draft() {
+            (draft.id, draft.open_url) = (Some(id), Some(url));
+        }
+        draft
     }
 
     /// The send this copy belongs to was stopped.

@@ -23,7 +23,7 @@ const HOST = 'www.news.example';
 const DRAFT = `https://${HOST}/publish/post/${ID}`;
 const PANEL = 'moss-panel-1';
 const SCRIPT = `${PAGE}(${JSON.stringify({
-  panel: PANEL,
+  panel: PANEL, domains: ['news.example'], keys: ['is_published'], values: [],
   editors: [{ host: HOST, path: '/publish/post/{id}', domains: ['news.example'], answers: RECORDED.signals.answers }],
 })})`;
 /** The page's own first script, before anything else of it: what it does at load. */
@@ -63,18 +63,18 @@ for (const [name, site] of Object.entries<any>(RECORDED.cases)) {
   });
 }
 
-test('a network that declares nothing has its page untouched', async ({ page }) => {
+test('a site that is no channel has its page untouched', async ({ page }) => {
   await open(page, {}, `https://other.example/publish/post/${ID}`);
   expect(await native(page)).toBe(true);
   expect((await read(page)).seen).toEqual([]);
 });
 
-test('nothing is wrapped at another address, in a frame or in a pop-up', async ({ page }) => {
-  for (const url of [`https://${HOST}/home`, `https://${HOST}/publish/post/new`, `https://${HOST}/publish/post/${ID}/stats`, `https://${HOST}:8443/publish/post/${ID}`, `https://evil${HOST}/publish/post/${ID}`]) {
+test('nothing is wrapped at another host, in a frame or in a pop-up', async ({ page }) => {
+  for (const url of [`https://${HOST}:8443/publish/post/${ID}`, `https://evilnews.example/publish/post/${ID}`]) {
     await open(page, {}, url);
     expect(await native(page), url).toBe(true);
   }
-  await open(page, { html: `<iframe src="${DRAFT}"></iframe>` }, `https://${HOST}/home`);
+  await open(page, { html: `<iframe src="${DRAFT}"></iframe>` }, 'https://other.example/home');
   await expect.poll(() => page.frames()[1]?.url()).toBe(DRAFT);
   expect(await page.frames()[1]!.evaluate(() => /native code/.test(Function.prototype.toString.call(window.fetch)))).toBe(true);
   const popup = page.waitForEvent('popup');
@@ -102,6 +102,8 @@ test('an editor ready only after 12 s is still read, and a page moss never asks 
   await open(page, { html: ASKS });
   expect(await native(page)).toBe(false);
   await page.clock.fastForward(11_000);
+  expect((await read(page)).seen, 'the load is let go first').toEqual([]);
+  await page.clock.fastForward(30_000);
   expect(await native(page)).toBe(true);
 });
 
@@ -111,7 +113,7 @@ test('a draft that is not the one moss holds is let go at once', async ({ page }
   expect(await step(page, { step: 'load-stop', url: `https://${HOST}/home` })).toEqual({ heard: false });
   expect(await native(page)).toBe(false);
   expect(await step(page, { step: 'load-stop' })).toEqual({ heard: true });
-  expect(await native(page)).toBe(true);
+  expect(await native(page), 'the watch goes on').toBe(false);
   expect((await read(page)).seen).toEqual([]);
 });
 
@@ -122,20 +124,4 @@ test('a page with no editor answers with what was read, and a sign-in does not w
   const before = Date.now();
   expect(await read(page, 20_000)).toMatchObject({ editor: false, seen: [] });
   expect(Date.now() - before).toBeLessThan(5_000);
-});
-
-test('the watch after the fill takes over the wrapper the page already kept', async ({ page }) => {
-  await open(page);
-  await read(page);
-  const first = await page.evaluateHandle(() => window.fetch);
-  const j = { channel: 'moss-watch-1', domains: ['news.example'], id: ID, keys: ['is_published'], values: [], grace: 0, ms: 300 };
-  expect(await step(page, { ...j, step: 'watch-start' })).toEqual({ open: true });
-  await page.evaluate(`${PAGE}(${JSON.stringify({ ...j, panel: PANEL })})`);
-  expect(await page.evaluate((f) => f === window.fetch, first)).toBe(true);
-  // The page publishes with the `fetch` it kept as it loaded.
-  await page.evaluate(async (id) => { await (await (window as any).kept(`/api/v1/drafts/${id}/publish`, { method: 'POST' })).text(); }, ID);
-  const held = await step(page, { ...j, step: 'watch' });
-  expect(held.writes.map((w: string) => JSON.parse(w).p)).toEqual([`/api/v1/drafts/${ID}/publish`]);
-  await step(page, { ...j, step: 'watch-stop' });
-  expect(await native(page)).toBe(true);
 });

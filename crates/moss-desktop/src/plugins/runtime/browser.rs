@@ -61,6 +61,8 @@ struct PanelRecord {
     identity: chrome::Identity,
     /// The watch that may run over the page; see `watch::Token`.
     watch: u64,
+    /// The article is in the page, with no fill to follow.
+    filled: bool,
 }
 impl PanelRecord {
     fn open(&mut self, url: Option<String>, title: Option<String>, login: Option<LoginKind>) {
@@ -92,6 +94,7 @@ static PANEL: Mutex<PanelRecord> = Mutex::new(PanelRecord {
     title: None,
     identity: chrome::Identity::new(),
     watch: 0,
+    filled: false,
 });
 /// Source of navigation ids. A deadline or Finished for an older id is ignored.
 static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -257,7 +260,11 @@ pub(crate) async fn open_browser_panel(
     let login = super::window::is_matters_login_url(&parsed).then_some(LoginKind::Matters);
     let reveal = park::opened(plugin.as_deref(), reveal);
     let start = if reveal == PanelReveal::AfterFill { LoadStart::Parked } else { LoadStart::Navigation };
-    open_browser_panel_as(app, url, title, login, plugin, start).await
+    open_browser_panel_as(app.clone(), url, title, login, plugin.clone(), start).await?;
+    if let Some(plugin) = plugin {
+        watch::opened(&app, &plugin);
+    }
+    Ok(())
 }
 
 pub(crate) async fn open_ghost_login(app: tauri::AppHandle, url: String) -> Result<(), String> {
@@ -760,9 +767,8 @@ pub(crate) async fn fill_panel_for_plugin(
         return Ok(answer);
     }
     let timeout = deadline(&fill);
-    let watch = watch::before(&fill);
     let answer = fill::fill(&app, &fill, timeout).await?;
-    watch::after(&app, watch, plugin_name, domains, &fill, &answer);
+    watch::filled(&fill, &answer);
     Ok(answer)
 }
 

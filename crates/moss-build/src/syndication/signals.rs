@@ -312,12 +312,14 @@ impl StillDraft {
     }
 }
 
-/// What the page's answers are read for once a draft is filled: whether the
-/// author published or scheduled it there.
+/// What a filled draft's page is read for: the draft's id, from the editor's
+/// address, and whether the author published or scheduled it there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PressCheck {
     /// The draft the last fill ended at: its id and address.
     draft: Option<(String, String)>,
+    /// The page showed a second draft since, so neither is known to be the filled one.
+    two: bool,
     signals: Signals,
     domains: Vec<String>,
 }
@@ -326,13 +328,23 @@ impl PressCheck {
     /// `None` for a copy that is published already, whose own edits answer alike,
     /// and for a network that cannot tell.
     pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
-        let signals = channel.spec.signals.clone().filter(|s| s.reads(On::Publish) && record.state != State::Posted)?;
-        Some(Self { draft: None, signals, domains: channel.domains.clone() })
+        let signals = channel.spec.signals.clone().filter(|_| record.state != State::Posted)?;
+        Some(Self { draft: None, two: false, signals, domains: channel.domains.clone() })
     }
 
     /// A fill ended with the page at `url`.
     pub fn filled_at(&mut self, url: &str) {
-        self.draft = self.signals.draft_at(url).map(|id| (id, url.to_string()));
+        (self.draft, self.two) = (self.signals.draft_at(url).map(|id| (id, url.to_string())), false);
+    }
+
+    /// The filled document is at `url` now: a new draft gets its id when the page first saves it.
+    pub fn seen_at(&mut self, url: &str) {
+        let Some(id) = self.signals.draft_at(url) else { return };
+        match &self.draft {
+            Some((first, _)) if *first != id => (self.draft, self.two) = (None, true),
+            None if !self.two => self.draft = Some((id, url.to_string())),
+            _ => {}
+        }
     }
 
     pub fn draft(&self) -> Option<&(String, String)> {

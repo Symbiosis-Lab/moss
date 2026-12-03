@@ -5,7 +5,7 @@ use super::*;
 const DRAFT_PAGE: &str = "https://www.news.example/publish/post/123456789";
 
 fn record() -> PanelRecord {
-    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0 };
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: false };
     record.identity.instance = 1;
     record.hand_to(Some("substack".into()), None, |r| r.identity.reset(true));
     assert!(record.identity.commit(1, DRAFT_PAGE));
@@ -23,57 +23,56 @@ fn filled() -> Value {
 }
 
 #[test]
-fn a_watch_ends_when_the_panel_changes_hands_closes_or_fills_again() {
-    let ends: [fn(&mut PanelRecord); 4] = [
+fn a_watch_ends_when_the_panel_changes_hands_or_closes() {
+    let ends: [fn(&mut PanelRecord); 3] = [
         |r| { r.hand_to(Some("linkedin".into()), None, |_| ()); },
         |r| { r.hand_to(Some("substack".into()), Some("substack"), |_| ()); },
         |r| { r.hand_to(None, None, PanelRecord::close); },
-        |r| { r.begin_watch(); },
     ];
     for end in ends {
         let mut record = record();
-        let token = record.begin_watch();
-        assert_eq!(record.watched(token).as_deref(), Some(DRAFT_PAGE));
+        record.filled = true;
+        let token = record.watch_token();
+        assert_eq!(record.watched(token), Some((DRAFT_PAGE.to_string(), true)));
         end(&mut record);
-        assert_eq!(record.watched(token), None);
+        assert!(record.watched(token).is_none() && !record.filled);
     }
 }
 
 #[test]
 fn a_page_that_commits_in_the_panel_keeps_the_watch() {
     let mut record = record();
-    let token = record.begin_watch();
+    let token = record.watch_token();
     assert!(record.identity.commit(1, "https://www.news.example/p/123456789"));
     assert!(record.watched(token).is_some());
 }
 
 #[test]
-fn only_a_fill_that_put_something_into_a_named_draft_starts_a_watch() {
+fn only_a_last_fill_that_put_something_in_leaves_a_filled_page() {
     let article = fill(json!({ "parts": [{ "html": "<p>a</p>" }] }));
-    assert_eq!(draft_after(&article, &filled()).as_deref(), Some("123456789"));
+    assert!(put_in(&article, &filled()));
     let titled = fill(json!({ "title": "A title" }));
     let mut answer = filled();
     answer["placed"] = json!(0);
-    assert!(draft_after(&titled, &answer).is_some());
+    assert!(put_in(&titled, &answer));
     answer["missing"] = json!(["title"]);
-    assert_eq!(draft_after(&titled, &answer), None);
+    assert!(!put_in(&titled, &answer));
 
-    for (key, value) in [("result", json!("refused")), ("placed", json!(0)), ("url", json!("https://www.news.example/write"))] {
+    for (key, value) in [("result", json!("refused")), ("placed", json!(0))] {
         let mut answer = filled();
         answer[key] = value;
-        assert_eq!(draft_after(&article, &answer), None, "{key}");
+        assert!(!put_in(&article, &answer), "{key}");
     }
-    assert_eq!(draft_after(&fill(json!({ "more": true, "parts": [{ "html": "<p>a</p>" }] })), &filled()), None);
+    assert!(!put_in(&fill(json!({ "more": true, "parts": [{ "html": "<p>a</p>" }] })), &filled()));
 }
 
 /// A plugin asks the panel's address with an empty fill, which answers "filled".
 #[test]
-fn an_empty_fill_starts_no_watch_and_ends_none() {
+fn an_empty_fill_leaves_no_filled_page() {
     let asks = fill(json!({}));
     let mut answer = filled();
     answer["placed"] = json!(0);
-    assert_eq!(draft_after(&asks, &answer), None);
-    assert_eq!(before(&asks), None);
+    assert!(!put_in(&asks, &answer));
 }
 
 #[test]
@@ -86,11 +85,14 @@ fn a_fills_end_is_a_word_and_two_counts() {
 }
 
 #[test]
-fn linkedin_is_not_watched() {
-    assert!(may_watch(&["news.example".into(), "notlinkedin.com".into()]));
-    for domain in ["linkedin.com", "www.linkedin.com"] {
-        assert!(!may_watch(&["news.example".into(), domain.into()]), "{domain}");
-    }
+fn the_address_is_followed_in_the_document_that_was_filled_only() {
+    let mut draft = Draft::default();
+    draft.new_document(false);
+    assert!(!draft.follows(false, DRAFT_PAGE) && !draft.id, "before the fill it may be another draft");
+    assert!(draft.follows(true, "https://www.news.example/write") && !draft.id);
+    assert!(draft.follows(true, DRAFT_PAGE) && draft.id, "a new draft gets its id when it is first saved");
+    draft.new_document(true);
+    assert!(!draft.follows(true, "https://www.news.example/publish/post/987654321"));
 }
 
 #[test]
@@ -105,10 +107,10 @@ fn the_page_script_is_given_its_job_as_data() {
 fn a_recorded_publish_gives_only_fixed_words() {
     let recorded: Value = serde_json::from_str(include_str!("recorded/watch.json")).unwrap();
     let answer = json!({ "writes": recorded.as_array().unwrap().iter().map(Value::to_string).collect::<Vec<_>>() });
-    let said: Vec<String> = lines(&answer, &["news.example".into()], &mut Caps::default(), Instant::now()).iter().map(Write::to_string).collect();
+    let said: Vec<String> = lines(&answer, &["news.example".into()], &mut Caps::default(), &mut Tally::default(), Instant::now()).iter().map(Write::to_string).collect();
     assert_eq!(said, [
-        "PUT www.news.example/api/v1/drafts/* 200 draft=path,request,response names=*,audience,draft_title,id,status",
-        "POST www.news.example/api/v1/drafts/*/publish 200 draft=path,query,request,response names=*,body,id,is_published,post,slug,status,title is_published=true status=published",
-        "POST www.news.example/api/v1/*/activity 204",
+        "PUT www.news.example/api/v1/drafts/* 200 json draft=path,request,response names=*,audience,draft_title,id,status fields=id:digits=address-id,status:state",
+        "POST www.news.example/api/v1/drafts/*/publish 200 json draft=path,query,request,response names=*,body,id,is_published,post,slug,status,title is_published=true status=published fields=id:digits=address-id,is_published:state,status:state",
+        "POST www.news.example/api/v1/*/activity 204 no-json",
     ]);
 }

@@ -33,7 +33,9 @@ fn channel(host: &str, proven: bool) -> (Vec<Value>, Option<DraftCheck>) {
     record.state = State::HandedOff;
     record.handoff = Some(Handoff { id: Some("123456789".into()), open_url: Some(DRAFT.into()), ..Default::default() });
     let draft = DraftCheck::of(&record, channels.get("news").expect("the channel is set up"));
-    (editors(channels.values()), draft)
+    let job = page_job("moss-1", &channels.into_values().collect::<Vec<_>>());
+    assert!(job["domains"].as_array().unwrap().contains(&json!("news.example")), "its pages are watched, declared or not");
+    (job["editors"].as_array().unwrap().clone(), draft)
 }
 
 #[test]

@@ -174,6 +174,11 @@ impl PluginManager {
         self.host.state.hooks.copies.waiting_draft(&self.holder(channel))
     }
 
+    /// The document `channel`'s running copy was filled in is at `url` now.
+    pub fn draft_at(&self, channel: &str, url: &str) {
+        self.host.state.hooks.copies.seen_at(&self.holder(channel), url);
+    }
+
     /// An answer `channel`'s page got after it was filled. True when it says that
     /// the author published or scheduled the draft: the copy is recorded and its
     /// page is done with.
