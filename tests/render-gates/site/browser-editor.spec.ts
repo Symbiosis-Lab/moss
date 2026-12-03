@@ -2258,11 +2258,13 @@ test('an open link menu stays on screen when a folder card above the caret draws
   await expect(menu).toBeInViewport();
   // A second update in the frame the card is drawn in, as the link's own answer makes: CodeMirror then does not scroll by the card's height.
   await editor.evaluate(() => {
-    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile: { view: { dispatch(spec: object): void } } };
+    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { dispatch(spec: object): void } } };
+    const view = content.cmTile?.view;
+    if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
     new MutationObserver((_, seen) => {
       if (!content.textContent!.includes('1 page')) return;
       seen.disconnect();
-      content.cmTile.view.dispatch({});
+      view.dispatch({});
     }).observe(content, { childList: true, subtree: true, characterData: true });
   });
   draw();
