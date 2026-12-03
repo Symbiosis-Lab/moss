@@ -43,8 +43,10 @@ use super::runtime::{
 /// 4. Background task converts videos and emits `asset_ready` events
 #[derive(Debug, Clone)]
 pub struct BackgroundContext {
-    /// Title-only sharing cards planned during HTML rendering.
+    /// Sharing cards planned during HTML rendering.
     pub og_requests: Vec<crate::build::page::og_card::deferred::CardRequest>,
+    /// Pages left on the stage as an unsealed render wrote them.
+    pub(crate) carried_unsealed: std::collections::HashSet<String>,
     /// The feeds, llms.txt and sitemap.xml, written after the preview paints.
     pub(crate) site_files: Option<crate::build::feeds::site_files::SiteFiles>,
     /// Videos that need MOV→MP4 conversion
@@ -123,6 +125,7 @@ impl BackgroundContext {
     pub(crate) fn for_test() -> Self {
         Self {
             og_requests: Vec::new(),
+            carried_unsealed: Default::default(),
             site_files: None,
             video_items: Vec::new(),
             image_items: Vec::new(),

@@ -217,6 +217,17 @@ impl<'a> OgSink<'a> {
         (self.cards, self.requests.unwrap_or_default())
     }
 
+    /// Put `page`'s cards in the manifest, and those still to draw in `owed`.
+    pub(crate) fn register(
+        self,
+        page: &ServedPath,
+        pending: &mut crate::build::manifest::PendingManifest,
+        owed: &mut Vec<deferred::CardRequest>,
+    ) {
+        let (cards, requests) = self.into_parts();
+        cards.iter().for_each(|card| card.register(pending));
+        owed.extend(requests.into_iter().map(|request| request.on_page(page)));
+    }
 }
 
 /// A card just drawn and written, with the bytes to hash.
@@ -365,6 +376,7 @@ fn card_identity(inputs: &CardInputs) -> Result<(ServedPath, Option<CardScript>)
 }
 
 pub mod deferred;
+pub(crate) mod queue;
 mod source_digest;
 pub mod theme;
 pub(crate) use source_digest::source_digest;

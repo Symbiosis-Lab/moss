@@ -743,3 +743,40 @@ async fn pages_carried_from_an_unsealed_switch_off_bring_no_sharing_card_back() 
     assert!(vault.pages_rendered_by_last_build() < pages, "B carries A's pages");
     assert!(!names_card(&b.release(&vault.mp).await), "B names a card of the last seal's");
 }
+
+/// A renames a page, so its card takes a new address; B carries that page and is the one that seals.
+async fn a_carried_pages_card_ships(before_b: fn(&Overlap)) {
+    let vault = Overlap::new();
+    vault.warm_up().await;
+    vault.write("notes.md", &notes("", "").replace("title: Notes", "title: Notes retitled"));
+    let a = vault.build_holding_its_tail(md_only("notes.md")).await;
+    until_background_work_is_done().await;
+    drop(a);
+
+    before_b(&vault);
+    edit_post_b("body. B-MARK")(&vault);
+    let b = vault.build_holding_its_tail(md_only("posts/b.md")).await;
+    until_background_work_is_done().await;
+    let b = b.release(&vault.mp).await;
+
+    let page = vault.generated(&b, "notes/index.html");
+    let card = page.split("_moss/og/").nth(1).and_then(|rest| rest.split('"').next()).map(|name| format!("_moss/og/{name}"));
+    let card = card.unwrap_or_else(|| panic!("the page names a card: {page}"));
+    assert!(page.contains("Notes retitled"), "B ships A's page");
+    assert!(b.files().contains_key(&card), "B ships a page whose card {card} it leaves out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_carried_from_an_unsealed_render_ships_its_card() {
+    a_carried_pages_card_ships(|_| {}).await;
+}
+
+/// The next process finds that render on the stage, and nothing of what it planned.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_carried_from_another_processes_unsealed_render_ships_its_card() {
+    a_carried_pages_card_ships(|vault| {
+        let session = FolderSession::new(vault.folder.clone());
+        crate::system::folder_session::registry().insert(vault.folder.to_string_lossy().to_string(), session);
+    })
+    .await;
+}

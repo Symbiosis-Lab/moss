@@ -1754,7 +1754,11 @@ pub fn generate_blocking_content_for_build(
     // The computation itself lives in `render/incremental/verdict.rs`: it was
     // produced here, logged here, and consumed by exactly one `partition`
     // fifty lines below, so nothing else in the build could learn it.
-    let staged_render = crate::build::emit::slots::staged_render(&paths);
+    // Without what that render planned, a page it left on the stage is rendered
+    // again: its card is in no manifest.
+    let staged_render = crate::build::emit::slots::staged_render(&paths).filter(|render| {
+        !site_config.share_cover.draws_cards() || crate::build::page::og_card::queue::CardQueue::of(source_path).describes(render)
+    });
     let verdict = crate::build::render::incremental::verdict::compute(
         &documents,
         &crate::build::render::incremental::verdict::VerdictInputs {
@@ -1886,11 +1890,10 @@ pub fn generate_blocking_content_for_build(
         // `hashes.json` is byte-identical. HTML generation (the ~8s cost on a
         // large image site) is embarrassingly parallel: each page writes its
         // own HTML + OG PNGs to distinct paths and reads only immutable inputs.
-        struct RenderedPage {
+        struct RenderedPage<'a> {
             url_sp: ServedPath,
             html: String,
-            og_cards: Vec<crate::build::page::og_card::CardOutput>,
-            og_requests: Vec<crate::build::page::og_card::deferred::CardRequest>,
+            og_outputs: crate::build::page::og_card::OgSink<'a>,
             source_mapping: Option<(String, ServedPath)>,
             /// This page's title/date, registered into `SiteHashes::page_meta`
             /// alongside `source_mapping` (same `Some` condition — both come
@@ -2076,12 +2079,10 @@ pub fn generate_blocking_content_for_build(
                     });
                 }
 
-                let (og_cards, og_requests) = og_outputs.into_parts();
                 Ok(RenderedPage {
                     url_sp,
                     html: html_page,
-                    og_cards,
-                    og_requests,
+                    og_outputs,
                     source_mapping,
                     page_meta,
                     carried_previous,
@@ -2113,14 +2114,7 @@ pub fn generate_blocking_content_for_build(
                 if let (Some(verify), Some((url_path, previous))) = (verify.as_mut(), page.carried_previous) {
                     verify.record(url_path, previous);
                 }
-                // Site 4: register OG cards from the receipts the render
-                // returned — the bytes it wrote, or the previous entry it chose
-                // to carry. The ImageOutputs bucket routes them to
-                // image_outputs + blocking_keys.
-                for card in &page.og_cards {
-                    card.register(pending);
-                }
-                og_requests.extend(page.og_requests);
+                page.og_outputs.register(&page.url_sp, pending, &mut og_requests);
                 // A static host shows the root `404.html` for an unknown
                 // address, so the not-found page is also written there; an
                 // author's own `404.html` file wins.
@@ -2547,13 +2541,7 @@ pub fn generate_blocking_content_for_build(
             let index_html = render_page(&render_context,
                 homepage_doc, homepage_doc.is_some(), Some(&mut homepage_og_outputs),
             )?;
-            // Site 14b: register the homepage's OG cards from their receipts.
-            let (cards, requests) = homepage_og_outputs.into_parts();
-            og_requests.extend(requests);
-            for card in cards {
-                card.register(pending);
-            }
-
+            homepage_og_outputs.register(&homepage_index_sp, pending, &mut og_requests);
             pending.register_unwritten_page(&homepage_index_sp, index_html);
         }
         // Register source→output for the homepage's source markdown (e.g.
@@ -3369,6 +3357,7 @@ pub fn generate_blocking_content_for_build(
     // Thread ffmpeg_bin_path from scan so build.rs doesn't re-download
     let background_ctx = BackgroundContext {
         og_requests,
+        carried_unsealed: pending.rereads_left().cloned().collect(),
         site_files: Some(site_files),
         video_items,
         image_items,
