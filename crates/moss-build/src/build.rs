@@ -880,7 +880,9 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // allow:raw_write `.moss` itself
     std::fs::create_dir_all(&moss_dir_path).map_err(|e| format!("Failed to create .moss directory: {}", e))?;
     let paths_at_start = crate::moss_paths::MossPaths::from_moss_dir(moss_dir_path.to_path_buf());
-    crate::build::lifecycle::tree_migration::fold_store_copies(&paths_at_start);
+    // An edit's rebuild skips it; the next full build takes what synced since.
+    let full_build = !config.trigger.is_watch_batch();
+    if full_build { crate::build::lifecycle::tree_migration::fold_store_copies(&paths_at_start) }
     crate::infra::moss_paths::move_local_facts_out(&paths_at_start);
     crate::vault::synced_siblings::reconcile_synced_state(&paths_at_start);
 
@@ -899,7 +901,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     crate::infra::moss_paths::retire_legacy_roots(&lifecycle_paths);
 
     // Keep this project's coding-agent guidance current — see `SYNC_TRIGGERS`.
-    let full_build = !config.trigger.is_watch_batch();
     if !pass.repeat {
         crate::cli::agents::sync::sync_after_build(config.source(), full_build);
         if full_build { crate::platform::folder_icon::mark_moss_folder(config.source()) }

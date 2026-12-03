@@ -1,8 +1,9 @@
 //! Copies of the shared store, `.moss/cache`, that a sync client makes when two
-//! machines create it at once. Each build start takes into the store what only
+//! machines create it at once. Each full build takes into the store what only
 //! a copy holds, and leaves the copy as it is: its files may be another
-//! account's, and one that arrives later is taken at the next start. A
-//! placeholder is not downloaded, and blobs are checked when first read.
+//! account's, and one that arrives later is taken at the next full build; an
+//! edit's rebuild does not list the copy. A placeholder is not downloaded, and
+//! blobs are checked when first read.
 
 use std::path::{Path, PathBuf};
 
