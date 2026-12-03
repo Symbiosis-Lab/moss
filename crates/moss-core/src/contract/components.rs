@@ -3200,7 +3200,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The nav link list. The link for the page currently being viewed carries the bare class `active` — style `.nav-links .active`, not a `moss-` class — and `aria-current=\"page\"`. Below 20rem (320px) the list becomes a full-screen sheet under the header, opened by `.mobile-menu-button`; set `--moss-menu-bg`, `--moss-menu-ink` and `--moss-menu-link-size` to restyle it rather than its selectors. Under `[site] header = \"nav\"` the list always opens with an unstyled Home link ahead of the site's own nav items. That mode drops the breadcrumb trail, so a nav item whose section contains the page being viewed — without being that exact page — carries `active` and `aria-current=\"true\"` instead of `\"page\"`, the one remaining cue for which section a deep page is under.",
+        description: "The nav link list. The link for the page currently being viewed carries the bare class `active` — style `.nav-links .active`, not a `moss-` class — and `aria-current=\"page\"`; the entry of the folder that page is in, at any depth, carries `active` and `aria-current=\"true\"`. Below 20rem (320px) the list becomes a full-screen sheet under the header, opened by `.mobile-menu-button`; set `--moss-menu-bg`, `--moss-menu-ink` and `--moss-menu-link-size` to restyle it rather than its selectors. Under `[site] header = \"nav\"` the list always opens with an unstyled Home link ahead of the site's own nav items.",
     },
     ComponentEntry {
         class: "moss-nav-group",

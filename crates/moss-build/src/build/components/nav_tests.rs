@@ -3076,7 +3076,7 @@ fn brand_mode_is_the_default_and_renders_no_home_link() {
 }
 
 // =========================================================================
-// nav mode's current-section cue (stands in for the dropped breadcrumb)
+// the current-section cue
 // =========================================================================
 
 fn make_folder_doc(url_path: &str, title: &str, order: Option<i32>) -> ParsedDocument {
@@ -3144,10 +3144,7 @@ fn nav_mode_unrelated_section_is_not_marked_current() {
 }
 
 #[test]
-fn brand_mode_never_marks_a_containing_section_current() {
-    // Brand mode keeps its breadcrumb trail for the "somewhere under this
-    // section" cue, so a deep page marks nothing; only the exact page is
-    // current, and says so to assistive tech.
+fn brand_mode_marks_the_containing_section_current_too() {
     let documents = vec![
         make_doc("index.html", "Home", None, None),
         make_folder_doc("essays/index.html", "Essays", Some(1)),
@@ -3160,8 +3157,7 @@ fn brand_mode_never_marks_a_containing_section_current() {
         true,
     )
     .generate_navigation();
-    assert!(!deep_page.contains("aria-current"), "got: {deep_page}");
-    assert!(!deep_page.contains(r#"class="active""#), "got: {deep_page}");
+    assert!(deep_page.contains(r#"<a href="/essays/" class="active" aria-current="true">Essays</a>"#), "got: {deep_page}");
 
     let exact_page = NavigationBuilder::new(&documents, "My Site", Some("essays/index.html"), crate::i18n::Language::En, true)
         .generate_navigation();

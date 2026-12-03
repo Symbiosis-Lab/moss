@@ -77,7 +77,7 @@ fn a_top_level_page_is_a_nav_item_and_turns_the_trail_off() {
     assert!(has_nav_items(&site, "", true));
     assert!(breadcrumb_segments(page(&site, "guide/one/index.html"), &site, "Site", true, false).is_none());
     let bar = nav_bar_pages(&site, Language::En, "", true);
-    let html: Vec<String> = nav_items(&bar, Some("about/index.html"), false, Language::En).into_iter().map(|i| i.html).collect();
+    let html: Vec<String> = nav_items(&bar, Some("about/index.html"), Language::En).into_iter().map(|i| i.html).collect();
     assert_eq!(html, [r#"<a href="/about/" class="active" aria-current="page" data-source-file="about.md" data-source-fm="nav">Who</a>"#]);
 }
 
@@ -107,7 +107,7 @@ fn a_trail_of_three_crumbs_folds_its_middle() {
 
 fn bar_labels(site: &[PageFacts]) -> Vec<String> {
     let bar = nav_bar_pages(site, Language::En, "", true);
-    sort_root_nav_items(nav_items(&bar, None, false, Language::En), site, "").into_iter().map(|i| i.label.to_string()).collect()
+    sort_root_nav_items(nav_items(&bar, None, Language::En), site, "").into_iter().map(|i| i.label.to_string()).collect()
 }
 
 #[test]
@@ -161,14 +161,14 @@ fn a_header_folders_entries_follow_that_folders_sort() {
         ("guide/a.md", "---\nnav: true\ndate: 2025-01-01\n---\n# Aye\n"),
     ]);
     let bar = nav_bar_pages(&site, Language::En, "", true);
-    let html = nav_items(&bar, None, false, Language::En).remove(0).html;
+    let html = nav_items(&bar, None, Language::En).remove(0).html;
     assert!(html.find("/guide/b/").unwrap() < html.find("/guide/a/").unwrap(), "{html}");
 }
 
 /// The root's bar with a term kind's entry per `(key, order)`, as the build adds them.
 fn bar_labels_with_kinds(site: &[PageFacts], kinds: &[(&'static str, Option<i32>)]) -> Vec<String> {
     let bar = nav_bar_pages(site, Language::En, "", true);
-    let mut items = nav_items(&bar, None, false, Language::En);
+    let mut items = nav_items(&bar, None, Language::En);
     items.extend(kinds.iter().filter(|(_, order)| order.is_some()).map(|&(key, order)| NavItem::term(key, key, order, String::new())));
     sort_root_nav_items(items, site, "").into_iter().map(|i| i.label.to_string()).collect()
 }
@@ -241,7 +241,7 @@ fn each_language_edition_orders_its_bar_by_its_own_home() {
     let labels = |home_url: &str| -> Vec<String> {
         let home = page(&site, home_url);
         let bar = nav_bar_pages(&site, home.lang, &home.edition, true);
-        sort_root_nav_items(nav_items(&bar, None, false, home.lang), &site, &home.edition).into_iter().map(|i| i.label.to_string()).collect()
+        sort_root_nav_items(nav_items(&bar, None, home.lang), &site, &home.edition).into_iter().map(|i| i.label.to_string()).collect()
     };
     assert_eq!(labels("index.html"), ["zulu", "alpha"]);
     assert_eq!(labels("de/index.html"), ["zebra", "apfel"]);
@@ -256,7 +256,7 @@ fn a_nav_cta_page_marks_only_its_own_link() {
         ("Get involved.md", "---\nnav: true\nnav_cta: true\nweight: 2\n---\nBody\n"),
     ]);
     let bar = nav_bar_pages(&site, Language::En, "", true);
-    let html: Vec<String> = nav_items(&bar, None, false, Language::En).into_iter().map(|i| i.html).collect();
+    let html: Vec<String> = nav_items(&bar, None, Language::En).into_iter().map(|i| i.html).collect();
     assert_eq!(html.iter().filter(|h| h.contains("data-nav-cta")).count(), 1, "{html:?}");
     assert!(html.iter().any(|h| h.contains("/get-involved/") && h.contains("data-nav-cta")), "{html:?}");
 }

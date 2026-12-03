@@ -306,7 +306,7 @@ impl<'a> NavigationBuilder<'a> {
         // - Flat mode (no content folders): only keyword filenames (about, etc.) auto-appear
         // - nav: true/false always wins (explicit opt-in/out)
         let nav_documents = nav_bar_pages(self.documents, self.effective_lang(), self.page_edition, self.has_content_folders);
-        let mut entries = nav_items(&nav_documents, self.current_page_url, nav_mode, self.current_lang);
+        let mut entries = nav_items(&nav_documents, self.current_page_url, self.current_lang);
 
         // Term kinds that asked for a place in the nav, the page's own
         // edition's. One with a `order` is ordered among the entries by the

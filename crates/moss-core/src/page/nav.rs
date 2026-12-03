@@ -228,20 +228,19 @@ pub fn sort_nav_items<'a>(items: Vec<NavItem<'a>>, resolved: Option<&ResolvedSor
 /// The nav bar's page entries for the page at `current_url`, a header page
 /// inside a header folder grouped under that folder's entry, unsorted at the
 /// top level so a caller can add entries of its own before
-/// [`sort_nav_items`]. `pages` is [`nav_bar_pages`]. `nav_mode` is
-/// `[site].header = "nav"`, which has no trail, so the entry of the section
-/// the page is in is marked current too.
-pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, nav_mode: bool, lang: Language) -> Vec<NavItem<'a>> {
+/// [`sort_nav_items`]. `pages` is [`nav_bar_pages`]. The entry of the section
+/// the page is in is marked current too: a site with a nav bar shows no trail
+/// by default.
+pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, lang: Language) -> Vec<NavItem<'a>> {
     let parents = parent_indices(pages);
-    let items = pages.iter().enumerate().map(|(i, &page)| {
+    let items = pages.iter().map(|&page| {
         let href = match page.nav_link() {
             Some(url) => html_escape(url),
             None => format!("/{}", crate::resolve::output_url::to_pretty_url(page.url_path()).trim_start_matches('/')), // allow:served-path-url-construct (nav href to user content page, not a framework asset)
         };
-        let is_parent = parents.contains(&Some(i));
         let attrs = if current_url == Some(page.url_path()) {
             r#" class="active" aria-current="page""#
-        } else if (nav_mode || is_parent) && is_current_section(page, current_url) {
+        } else if is_current_section(page, current_url) {
             r#" class="active" aria-current="true""#
         } else {
             ""

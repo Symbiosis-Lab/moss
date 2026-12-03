@@ -605,7 +605,7 @@ impl SitePages {
             _ => format!(r#"<div class="nav-left"><a href="{home_path}" class="site-name">{title}</a></div>"#),
         };
         let bar = nav::nav_bar_pages(&self.pages, lang, &page.edition, self.has_content_folders);
-        let items = nav::sort_root_nav_items(nav::nav_items(&bar, Some(&page.url_path), false, page.lang), &self.pages, &page.edition);
+        let items = nav::sort_root_nav_items(nav::nav_items(&bar, Some(&page.url_path), page.lang), &self.pages, &page.edition);
         let links: String = items.into_iter().map(|item| item.html).collect();
         let links = if links.is_empty() { links } else { format!(r#"<div class="nav-links" id="nav-links">{links}</div>"#) };
         Some(format!(r#"<header><nav class="main-nav container"><div class="nav-content">{left}<div class="nav-right">{links}</div></div></nav></header>"#))
