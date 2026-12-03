@@ -24,7 +24,6 @@ const ISLAND = `
                 aria-expanded="false" aria-label="Sections on this page"><svg></svg></button>
       </span>
     </div>
-    <div class="moss-nav-island-menu" data-island-menu="levels" hidden></div>
     <div class="moss-nav-island-menu" data-island-menu="sections" hidden></div>
   </div>`;
 
@@ -215,8 +214,8 @@ describe("the island's sections button while the ruler is up", () => {
     expect([island().dataset.shown, island().inert]).toEqual(["true", false]);
 
     const panel = document.querySelector<HTMLElement>('[data-island-menu="sections"]')!;
-    panel.hidden = false;
-    button().setAttribute("aria-expanded", "true");
+    button().click();
+    expect(panel.hidden).toBe(false);
     await scrollToY(1700);
     expect([panel.hidden, button().getAttribute("aria-expanded")]).toEqual([true, "false"]);
     await scrollToY(0);

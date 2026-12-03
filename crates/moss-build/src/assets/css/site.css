@@ -2666,7 +2666,7 @@ body > header .site-name {
   white-space: nowrap;
 }
 
-.breadcrumb-segment:hover {
+.breadcrumb-segment:is(:hover, [aria-expanded="true"], [aria-busy="true"]) {
   color: var(--moss-color-text);
 }
 
@@ -2876,6 +2876,11 @@ body > header .site-name {
    specificity as the `:hover` rule, declared after it, so it wins. Keyboard
    focus is unaffected — `:focus-visible` never follows a pointer press. */
 [data-tooltip][data-hint-suppressed]::after {
+  opacity: 0;
+}
+
+/* Its panel opens where the pill stands. */
+[data-tooltip][aria-expanded="true"]::after {
   opacity: 0;
 }
 
@@ -4148,6 +4153,10 @@ body {
 }
 
 .moss-nav-island {
+  --moss-nav-island-measure: calc(
+    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
+    - 2 * var(--moss-container-padding)
+  );
   display: none;
   position: fixed;
   inset-inline: 0;
@@ -4155,6 +4164,8 @@ body {
   z-index: 100;
   padding-top: var(--moss-space-sm);
   padding-inline: var(--moss-container-padding);
+  /* Fixed, so outside the body's own inset, which moves the column. */
+  padding-right: calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
   pointer-events: none;
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
@@ -4209,10 +4220,7 @@ body {
   /* Containing block for the progress rule and the two menus. Without it they
      resolve against the fixed wrapper and span the whole viewport. */
   position: relative;
-  max-inline-size: calc(
-    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
-    - 2 * var(--moss-container-padding)
-  );
+  max-inline-size: var(--moss-nav-island-measure);
   margin-inline: auto;
   display: flex;
   align-items: center;
@@ -4440,9 +4448,9 @@ body {
   --_end: calc(
     max(
       var(--moss-container-padding),
-      (100% - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
+      (100% - var(--moss-sidenote-inset, 0px) - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
     )
-    + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
+    + var(--moss-sidenote-inset, 0px) + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
   );
   inset-block-start: var(--_top);
   inset-inline-end: var(--_end);
@@ -4564,6 +4572,7 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
   max-width: min(22rem, 78vw);
   max-height: 60vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--moss-border-light);
   border-radius: 10px;
@@ -4612,6 +4621,60 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-breadcrumb-more:focus-visible {
   outline: 2px solid var(--moss-color-ui-accent);
   outline-offset: -2px;
+}
+
+/* A folder's pages (path-menu.ts): its own page, then its listing, and under
+   each folder among them that folder's listing. The columns are on the list,
+   not the panel, because a scrolling box with columns scrolls sideways.
+   allow:runtime-token --moss-path-columns set on the panel by path-menu.ts,
+   the number of folders with rows, up to four. */
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) > ul {
+  columns: var(--moss-path-columns, 1) 11rem;
+  column-gap: 5px;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li {
+  margin: 0;
+  break-inside: avoid;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a {
+  padding-inline-start: 30px;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current] {
+  color: var(--moss-color-text);
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  inline-size: 8px;
+  block-size: 2px;
+  margin-block-start: -1px;
+  background: var(--moss-color-ui-accent);
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a[aria-current]::before {
+  inset-inline-start: 18px;
+}
+
+/* As wide as its columns, and no wider than the bar it hangs off. */
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu):has(ul ul) {
+  width: calc(var(--moss-path-columns) * 14rem);
+  max-width: 100%;
+}
+
+.moss-nav-island-menu:has(ul ul) {
+  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-nav-island-measure));
 }
 
 /* The sections panel marks its rows the way the contents ruler marks its

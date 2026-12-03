@@ -18,7 +18,7 @@
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
 
-import { initBreadcrumbHints } from "../nav/breadcrumb-hint";
+import { initBreadcrumbHints } from "../nav/trail/breadcrumb-hint";
 
 /** Pin an element's rendered vs content width, the way a browser would. */
 function setWidths(el: HTMLElement, scrollWidth: number, clientWidth: number): void {

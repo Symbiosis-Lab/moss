@@ -119,7 +119,7 @@ pub struct ParsedDocument {
     /// (folder name for index/self-named notes). Never sourced from body content.
     pub label: String,
     /// Frontmatter `nav_label`, trimmed; `None` when absent or blank. Read only
-    /// by the site's own navigation (nav bar, footer links) through
+    /// by the site's own navigation (nav bar, footer links, trail) through
     /// [`ParsedDocument::nav_text`]; everything that names the page as content
     /// keeps `label`/`title`.
     pub nav_label: Option<String>,
@@ -742,8 +742,7 @@ pub struct ParsedDocument {
     pub bare: bool,
     /// The body's sections are worth the floating contents bar
     /// (`moss_core::ast::wants_contents_list`). False on a page without a parsed
-    /// body (a generated listing), which a `floating_nav` site then draws
-    /// without the island, as the script would show none there.
+    /// body (a generated listing), whose bar then has no sections button.
     #[serde(skip)]
     #[specta(skip)]
     pub contents_list: bool,

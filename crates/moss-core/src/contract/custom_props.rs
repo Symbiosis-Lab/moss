@@ -248,6 +248,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "How far a hover hint is moved from the start edge of its button so that it stays inside the window. moss's script sets it on each hover or focus. Not a theme hook: a hand-set value is overwritten on the next hover.",
     },
     CustomProp {
+        name: "--moss-path-columns",
+        owner: ".moss-breadcrumb-menu",
+        default: "1",
+        description: "How many columns a folder's panel has at most: the number of folders with pages among its rows, up to four. moss's script sets it on each open, in the header and in the floating bar. Not a theme hook: a hand-set value is overwritten on the next open.",
+    },
+    CustomProp {
         name: "--moss-hint-max-w",
         owner: "[data-tooltip]",
         default: "calc(100vw - 24px)",

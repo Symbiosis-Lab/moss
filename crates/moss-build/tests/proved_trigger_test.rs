@@ -971,14 +971,18 @@ fn long_page(title: &str) -> String {
     format!("---\ntitle: {title}\n---\n\n## Morning\n\n{words}\n\n## Evening\n\n{words}\n")
 }
 
-/// `[site].floating_nav` changes only the pages that can show the island, so a
-/// watch save of `config.toml` that flips it renders those and carries the
-/// rest; any other change to the file still renders everything.
+/// `[site].floating_nav` changes only the pages with a path, so a watch save of
+/// `config.toml` that flips it renders those and carries the rest; any other
+/// change to the file still renders everything. A `contents: pictures` page has
+/// the island either way, and changes only in what its path's words do.
 #[test]
 fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let site = Site::new();
+    site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
+    site.write("about.md", "---\ntitle: About\nbreadcrumb: false\n---\n\nAbout us.\n");
     site.write("notes/long.md", &long_page("Long"));
+    site.write("notes/pictures.md", &long_page("Pictures").replacen("---\n\n", "contents: pictures\n---\n\n", 1));
     site.sealed();
     let config = site.root().join(".moss/config.toml");
     let save = |text: &str| {
@@ -988,13 +992,33 @@ fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
 
     for flag in ["true", "false"] {
         let record = save(&format!("[site]\ndomain = \"example.com\"\nfloating_nav = {flag}\n"));
-        assert_eq!(count(&record, "pages_rendered"), 1, "floating_nav = {flag}: {record}");
+        assert_eq!(count(&record, "pages_rendered"), 5, "floating_nav = {flag}: {record}");
         assert!(count(&record, "pages_carried") > 0, "floating_nav = {flag}: {record}");
         assert_publishes_a_full_render(&site);
     }
 
     let record = save("[site]\ndomain = \"example.org\"\nfloating_nav = false\n");
     assert!(rendered_everything(&record), "{record}");
+    assert_publishes_a_full_render(&site);
+}
+
+/// The folders' listings are one file every page's path reads, so a new page
+/// changes that file and not the pages of other folders.
+#[test]
+fn a_new_page_under_floating_nav_leaves_other_folders_pages_carried() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write(".moss/config.toml", "[site]\nfloating_nav = true\n");
+    site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
+    site.write("tools/hammer.md", "---\ntitle: Hammer\n---\n\nA hammer.\n");
+    site.write("tools/saw.md", "---\ntitle: Saw\n---\n\nA saw.\n");
+    site.sealed();
+
+    site.write("notes/gamma.md", "---\ntitle: Gamma\n---\n\nA third note.\n");
+    let record = build(site.root(), BuildTrigger::ContentOnly(vec![site.root().join("notes/gamma.md")]));
+    assert!(count(&record, "pages_carried") >= 2, "{record}");
+    let index = fs::read_to_string(MossPaths::new(site.root()).current_ptr().join("_moss/folders.json")).unwrap();
+    assert!(index.contains("Gamma"), "{index}");
     assert_publishes_a_full_render(&site);
 }
 

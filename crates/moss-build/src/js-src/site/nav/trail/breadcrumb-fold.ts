@@ -18,7 +18,7 @@
  * overflows — is asserted in tests/render-gates/site/nav-island.spec.ts.
  */
 
-import { isVertical } from "../writing-mode";
+import { isVertical } from "../../writing-mode";
 
 /** Sub-pixel slack: fractional layout widths make an exact compare flicker. */
 const SLACK = 1;
@@ -207,8 +207,6 @@ export interface FoldParts {
   moreBtn: HTMLButtonElement;
   /** The separator that follows the `…`, hidden with it. */
   moreSep: HTMLElement;
-  /** The panel the folded levels are listed in. */
-  menu: HTMLElement;
   /**
    * The width the row offers the trail. Read BEFORE any crumb is unhidden:
    * on the masthead, unhiding first changes what the flex line allocates to
@@ -221,17 +219,14 @@ export interface FoldParts {
 }
 
 /**
- * Measure a trail and fold it to fit — hide the planned ancestors, populate
- * the levels panel, and name the folded levels on the `…` button (both
+ * Measure a trail and fold it to fit — hide the planned ancestors and name
+ * the folded levels on the `…` button (both
  * `data-tooltip`, which site.css renders, and `aria-label`, so a screen
  * reader hears no less than a sighted reader sees).
- *
- * Returns the joined folded-level names, `""` when nothing folded — the
- * caller keeps it so the tooltip can be restored after its panel closes.
  */
-export function applyFold(parts: FoldParts): string {
-  const { trail, crumbs, moreBtn, moreSep, menu } = parts;
-  if (crumbs.length < 3) return "";
+export function applyFold(parts: FoldParts): void {
+  const { trail, crumbs, moreBtn, moreSep } = parts;
+  if (crumbs.length < 3) return;
 
   // Read the row's offer first — see the doc on `FoldParts.available`.
   const available = parts.available();
@@ -278,15 +273,6 @@ export function applyFold(parts: FoldParts): string {
   moreBtn.hidden = folded.length === 0;
   moreSep.hidden = folded.length === 0;
 
-  menu.textContent = "";
-  folded.forEach((i) => {
-    const crumb = crumbs[i];
-    const row = document.createElement("a");
-    row.href = crumb.getAttribute("href") ?? "#";
-    row.textContent = crumb.textContent ?? "";
-    menu.appendChild(row);
-  });
-
   // Hover NAMES the folded levels; click OPENS them. Never hover-to-open: a
   // touch device has no hover, and narrow is exactly the width where folding
   // happens, so the affordance would not exist where it is needed. Via
@@ -308,12 +294,14 @@ export function applyFold(parts: FoldParts): string {
     const names = folded.map((i) => crumbs[i].textContent?.trim() ?? "").join(" / ");
     moreBtn.setAttribute("data-tooltip", names);
     moreBtn.setAttribute("aria-label", base ? `${base}: ${names}` : names);
-    return names;
+    return;
   }
   moreBtn.removeAttribute("data-tooltip");
   if (base) moreBtn.setAttribute("aria-label", base);
-  return "";
 }
+
+/** The crumbs the last fold hid, in trail order. */
+export const foldedCrumbs = (crumbs: HTMLElement[]): HTMLElement[] => crumbs.filter((crumb) => crumb.hidden);
 
 /** Distance from the bar's bottom edge to the panel's top. Matches site.css. */
 const PANEL_GAP = 6;

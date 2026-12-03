@@ -58,7 +58,7 @@ Every setting is optional. A file with none is still a page, titled by its name.
 | `online` | string | Event | URL to attend the event online. |
 | `lang` | string | This Page | Language code (e.g. en, zh) |
 | `order` | integer | This Page | The page's place among its siblings in the nav bar and its folder's listing, lower first. `weight` is the older name moss still reads. |
-| `nav_label` | string | This Page | A shorter name for this page in the site's nav bar and footer links, when its title is too long for them (e.g. `nav_label: Reading` on a page titled "Course of Reading"). The page's own heading, `<title>`, listing cards, breadcrumbs and feeds keep the title. |
+| `nav_label` | string | This Page | A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled "Course of Reading"). The page's own heading, `<title>`, listing cards and feeds keep the title. |
 | `members` | string | This Page | Page access: public overrides inherited restrictions; subscribers and paid restrict the body. cascade.members applies to descendants, excluding its declaring page. Only text before <!--members-only--> is public; without the marker no body is published. Paid pages remain restricted. Invalid values fail closed. |
 | `draft` | boolean | This Page | Shown in the preview only: never published, and hidden from all listings, feeds, and navigation |
 | `listed` | boolean | This Page | When off, hidden from listings, feeds, and sitemap — but still indexed and reachable at its URL |

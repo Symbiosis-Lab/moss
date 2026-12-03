@@ -15,7 +15,7 @@
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
 
-import { foldPlan, outerWidth } from "../nav/breadcrumb-fold";
+import { foldPlan, outerWidth } from "../nav/trail/breadcrumb-fold";
 import { contentsEnd, initNavIsland, mainSectionCount, sectionHeadings } from "../nav/nav-island";
 
 // A five-level trail: 河灣週刊 / 年鑑 / 小說組 / 第一屆 / 末代燈塔人…
@@ -139,7 +139,7 @@ describe("foldPlan", () => {
  * about which nodes and attributes exist, not about where anything sits.
  */
 describe("initNavIsland — the contents gate and the sections panel", () => {
-  /** The island as `island.rs` emits it: both panels present, empty, hidden. */
+  /** The island as `island.rs` emits it: its sections panel empty and hidden. */
   const ISLAND = `
     <div class="moss-nav-island">
       <div class="moss-nav-island-bar">
@@ -151,7 +151,6 @@ describe("initNavIsland — the contents gate and the sections panel", () => {
                   aria-expanded="false" aria-label="sections"></button>
         </span>
       </div>
-      <div class="moss-nav-island-menu" data-island-menu="levels" hidden></div>
       <div class="moss-nav-island-menu" data-island-menu="sections" hidden></div>
     </div>`;
 
@@ -278,14 +277,16 @@ describe("initNavIsland — the contents gate and the sections panel", () => {
     expect([...sectionsMenu().children].map((r) => r.textContent)).toEqual(["一", "二"]);
   });
 
-  test("a keyboard open still lands on the first row", () => {
+  test("a keyboard open lands on the current section's row", () => {
     // Enter/Space on a button fires `click` with `detail === 0`, and that is
     // the case that genuinely needs focus moved — it is the only way in.
     setPage(["一", "二"]);
     initNavIsland();
     sectionsBtn().dispatchEvent(new MouseEvent("click", { detail: 0, bubbles: true }));
 
-    expect(document.activeElement).toBe(sectionsMenu().firstElementChild);
+    // jsdom places every heading at 0, so the last one is current.
+    expect(document.activeElement).toBe(sectionsMenu().querySelector('[aria-current="true"]'));
+    expect(document.activeElement?.textContent).toBe("二");
   });
 });
 

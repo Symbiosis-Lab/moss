@@ -142,3 +142,5 @@ reorder-invariance
 refused-submit
 heading-anchor:off
 code-copy
+path-menu
+path-menu:mount

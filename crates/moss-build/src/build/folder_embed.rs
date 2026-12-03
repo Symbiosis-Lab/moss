@@ -34,6 +34,7 @@ pub(crate) mod folder_rows;
 pub(crate) mod hero_from;
 pub(crate) mod inline_body;
 pub(crate) mod members;
+pub(crate) mod path_menu;
 mod calendar_tokens;
 pub mod listing_markup;
 pub(crate) mod upcoming;

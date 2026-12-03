@@ -17,6 +17,7 @@ All notable changes to moss will be documented here.
 - A folder of hand-made pages, each with its own `index.html`, is listed like any other: each page is a row in the folder above it, with the title, description and picture from the page's head and the date from its folder's name. `listed: false` in an `index.md` beside a page leaves it out.
 - A channel plugin can say how its network's editor shows that an article is published or scheduled (`signals` in its `syndication` block, proven by a `recordings.json` beside the manifest), so moss leaves an article alone that was published since it filled the draft.
 - A code block has a Copy button, and so does a line of code in a paragraph of its own, which is now drawn as a block line. It copies the source text exactly. A theme that already draws its own copy button shows two: delete the theme's, or hide moss's with `.moss-copy { display: none }`.
+- With `floating_nav = true`, pressing a folder's word in a page's path opens the folder: its own page, then its listing in the listing's order, with the current page marked. It works in the header and in the bar that comes back on scroll-up. Cmd-click and middle click still open the folder's page.
 
 ### Changed
 
@@ -41,6 +42,8 @@ All notable changes to moss will be documented here.
 - `moss deploy` is now `moss publish`, the app's word, with the same flags, output and exit codes. `moss deploy` keeps working until at least December 2027 and prints one line on stderr naming the new command. Plugin hooks and the `deploy` keys in `.moss/config.toml` keep their names.
 - For theme authors: a code block is now `<div class="moss-code"><pre>…</pre></div>`, and the space around it belongs to `.moss-code`. A theme that gives `pre` a smaller margin, or reaches a block with `article > pre` or `h2 + pre`, needs `.moss-code` in its place.
 - Every section heading shows its link mark on hover and keyboard focus, so existing sites' short pages now show it too; it used to need two sections of 80 words. Headings in grid cells (unless their id is named) and in the footer still have none, and `heading_anchors = false` under `[site]` still turns the marks off. Pressing the mark copies the address and turns it to a check; the message at the bottom of the window is gone for this. The mark no longer takes room in the line, so a heading wraps as it would without one.
+- On a site with `floating_nav = true` the path comes back on scroll-up on every page that has one, however short. A page with no sections worth listing had no bar; it now has one without the sections button.
+- `nav_label` also names a page in the path (breadcrumb) and in the link above a title under `breadcrumb: label`. A folder page titled "Course of Reading" with `nav_label: Reading` now reads "Reading" there.
 
 ### Fixed
 
@@ -70,6 +73,7 @@ All notable changes to moss will be documented here.
 - A save that changes only a page not on screen ends the preview's "Updating…" on "Updated" at once, as a save of the page shown does. The line used to stay a second and a half longer and then go blank.
 - Leaving for another page while the preview is still refreshing no longer leaves "Updating…" and the progress bar up until the next save.
 - Opening a second folder while a site is open: the wait screen no longer says “Opening” with the name and path of the site that was open before, and no longer counts “0 folders looked at”.
+- On a site with margin notes, between about 1000 and 1300 pixels wide, the bar that returns on scroll-up stands on the text column; it stood up to 40 pixels to its right.
 
 ## [0.15.32] - 2026-12-02
 

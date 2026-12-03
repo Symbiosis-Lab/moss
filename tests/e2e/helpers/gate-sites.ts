@@ -5896,3 +5896,33 @@ uid: "nfb00101"
 `,
   },
 };
+
+// What a folder's word in the path opens, in the header and in the bar that
+// comes back on scroll-up. Served by playwright/path-menu.config.ts.
+const SCROLLS = Array.from({ length: 8 }, () => `${EIGHTY_WORDS}\n`).join("\n");
+const pathMenuPage = (front: string, body = "") => `---\n${front}\n---\n\n${body}`;
+export const PATH_MENU_GATE: ScratchSiteSpec = {
+  name: "path-menu-gate",
+  files: {
+    ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
+    "index.md": pathMenuPage("title: The Harbour Handbook\nbreadcrumb: true", "Home.\n"),
+    "guide/index.md": pathMenuPage("title: Get started\nnav_label: Guide\nsort: order"),
+    "guide/write/index.md": pathMenuPage("title: Writing and pictures\norder: 1\nsort: title"),
+    "guide/write/tables.md": pathMenuPage("title: Tables"),
+    "guide/write/links.md": pathMenuPage("title: Links", SCROLLS),
+    "guide/write/forms/index.md": pathMenuPage("title: Forms and answers"),
+    "guide/write/forms/request.md": pathMenuPage("title: A request form", SCROLLS),
+    "guide/share.md": pathMenuPage("title: Share\norder: 2"),
+    // One section: a path, and nothing for the bar's sections button.
+    "guide/hosting.md": pathMenuPage("title: Hosting\norder: 3", `## Servers\n\n${SCROLLS}`),
+    "guide/long.md": pathMenuPage("title: Two sections\norder: 4", `## One\n\n${SCROLLS}\n## Two\n\n${SCROLLS}`),
+    "guide/bare.md": pathMenuPage("title: Bare\norder: 5\nchrome: none", SCROLLS),
+    "guide/unlisted.md": pathMenuPage("title: Unlisted\nlisted: false", `A claim[^1].\n\n${SCROLLS}\n[^1]: A margin note, which moves the column.\n`),
+  },
+};
+
+/** The same site published under a path. */
+export const PATH_MENU_MOUNT_GATE: ScratchSiteSpec = {
+  name: "path-menu-mount-gate",
+  files: { ...PATH_MENU_GATE.files, ".moss/config.toml": `${CONFIG_TOML_WITH_ISLAND}url = "https://example.edu/~alice/"\n` },
+};

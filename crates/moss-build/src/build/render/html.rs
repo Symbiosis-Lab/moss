@@ -230,18 +230,6 @@ fn namespace_root_map_notice(source_path: &str) -> String {
     format!("{source_path}: supplies this page's intro; the place map composes below it")
 }
 
-/// Whether `doc` is a places-explorer root, for an `Option<&ParsedDocument>`
-/// (the nav breadcrumb's own shape, built before the match arm below ever
-/// unwraps `doc`) rather than [`PlaceMapRenderContext::is_explorer_root_for_doc`]'s
-/// bare `&ParsedDocument` — a thin `Option` adapter so the breadcrumb and
-/// that match arm's own heading/map placement still read the identical
-/// answer, not two separately inlined copies of it.
-fn is_explorer_root_doc(doc: Option<&ParsedDocument>, layout_config: &LayoutConfig) -> bool {
-    doc.is_some_and(|d| {
-        layout_config.place_maps.as_ref().is_some_and(|maps| maps.is_explorer_root_for_doc(d))
-    })
-}
-
 #[cfg(test)]
 fn generate_html_inner<'d>(
     doc: Option<&ParsedDocument>,
@@ -299,7 +287,7 @@ fn generate_html_inner<'d>(
             documents: all_docs, project, layout: layout_config, site_lang,
             assets: ChromeAssets { paths: path_resolver, scripts: &shared.scripts, has_user_css, has_user_js, page_owned: &Default::default(), head_alternates, theme_modules: &shared.theme_modules },
             show_rss_in_footer, emit_source_lines, has_sidebar_layout,
-            home_breadcrumb: moss_core::page::nav::home_breadcrumb_setting(all_docs),
+            trail: moss_core::page::nav::TrailRule::of(all_docs, project.has_content_folders),
             media_lookup: shared.media_lookup,
         },
         content_graph, dir_overrides, site_url, output_dir, source_root, shared,
@@ -439,7 +427,7 @@ impl<'a> PageFacts<'a> {
             vertical_typesetting,
             shell_type,
             is_article_page,
-            is_explorer_root: is_explorer_root_doc(doc, layout_config),
+            is_explorer_root: doc.is_some_and(|d| layout_config.is_explorer_root(d)),
             locator_placement,
             fields,
             eyebrow,
@@ -1131,7 +1119,7 @@ pub(super) fn render_page<'d>(
         // The `breadcrumb: label` link is chrome around the finished title
         // block, so it goes on last: the splices above see the title at the
         // head of the content and need not step past anything.
-        let label = doc.and_then(|d| moss_core::page::nav::parent_label_segment(d, all_docs, context.chrome.home_breadcrumb));
+        let label = doc.and_then(|d| moss_core::page::nav::parent_label_segment(d, all_docs, context.chrome.trail.home_setting()));
         let label = label.and_then(|parent| crate::build::markdown::html_post::prepend_parent_label(&mut finished, &parent));
         if let Some(d) = doc {
             crate::build::components::field_places::warn_title_block_unplaced(d, &finished);

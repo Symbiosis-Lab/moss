@@ -103,7 +103,7 @@ const SITE_SETTINGS: &[SiteSettingInfo] =
             name: "floating_nav",
             r#type: "bool",
             default: Some("false"),
-            description: "Show the floating contents bar (on scroll-up) and, on wide screens, the contents ruler in the left margin, on every page whose sections are worth listing: at least two sections each holding 80 words of paragraphs, quotes or list items. A page of headings over cards and short link lists gets none. `contents: pictures` brings them on its own page without this.",
+            description: "Let readers move around the site from a page's path (`breadcrumb: true` on the home page): pressing a folder's word opens the folder's pages, and the path comes back as a bar on scroll-up, on every page that has one. Where the page's sections are worth listing (at least two, each holding 80 words of paragraphs, quotes or list items) the bar also opens them, and on wide screens they stand in the left margin. `contents: pictures` brings both on its own page without this.",
         },
         SiteSettingInfo {
             name: "hard_line_breaks",

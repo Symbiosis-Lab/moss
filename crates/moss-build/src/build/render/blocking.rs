@@ -49,7 +49,6 @@ pub use super::config::SiteConfig;
 pub use crate::build::incremental_gates::IncrementalGates;
 use super::config::logo_src;
 use super::page_chrome::{ChromeAssets, PageChromeContext, PageFamily, PageOwnedAssets};
-use super::image_util::PREVIEW_MAX_CHARS;
 use super::preflight::{check_misplaced_theme_files, check_mixed_multilingual_structure};
 use super::html::{RenderCtx, render_page, tab_title};
 use super::source_evidence::{flatten_occurrences, AuthoredEvidence, SourceRecord};
@@ -1812,7 +1811,7 @@ pub fn generate_blocking_content_for_build(
                 theme_modules: &shared.theme_modules,
             },
             show_rss_in_footer, emit_source_lines, has_sidebar_layout,
-            home_breadcrumb: moss_core::page::nav::home_breadcrumb_setting(&documents),
+            trail: moss_core::page::nav::TrailRule::of(&documents, project_structure.has_content_folders),
             media_lookup: shared.media_lookup,
         },
         content_graph: Some(&content_graph), dir_overrides: &dir_overrides,
@@ -2642,43 +2641,20 @@ pub fn generate_blocking_content_for_build(
         log::info!("⚠️ Failed to save inventory: {}", e);
     }
 
-    // Generate _previews.json for hover link previews
-    // Compact JSON mapping permalink → { title, description, preview }
-    // Keyed on `is_indexable` (not `is_listable`): a `listed: false` page can
-    // be linked (footer / wikilink), so its hover preview should still resolve;
-    // a page reached only by its link must not be named in this site-wide file.
-    // Emitted only when [site].link_preview is on — the same gate that
-    // controls the <script> tag and preview.js file below, so the runtime,
-    // its data file, and the tag that loads it always agree.
-    if site_config.link_preview {
-        use std::collections::BTreeMap;
-        let mut previews: BTreeMap<String, serde_json::Value> = BTreeMap::new();
-        let mut excerpts = crate::build::feeds::previews::PreviewCache::begin(Path::new(source_path));
-        for doc in &documents {
-            if !doc.is_indexable() {
-                continue;
-            }
-            let preview_text = excerpts.excerpt(&doc.url_path, &doc.content, site_config.math, |content| {
-                crate::build::page::meta::extract_preview(content, PREVIEW_MAX_CHARS, site_config.math)
-            });
-            // Hover-preview tooltips are chrome; use the plain-text label.
-            let Some(entry) = crate::build::page::meta::preview_entry(&doc.label, doc.description.as_deref(), &preview_text)
-            else {
-                continue;
-            };
-            let permalink = format!("/{}", doc.url_path.trim_start_matches('/')); // allow:served-path-url-construct (page permalink key for previews.json index, not an HTML-emitted URL)
-            let pretty = crate::build::scan::article_map::to_pretty_url(&permalink);
-            let pretty_url = format!("/{}", pretty.trim_start_matches('/')); // allow:served-path-url-construct (pretty URL key for previews.json index, derived from permalink)
-            previews.insert(pretty_url, serde_json::Value::Object(entry));
-        }
-        excerpts.finish();
-        // Site 14c (Pattern A): emit _moss/previews.json (conditional on serialization success).
-        if let Ok(json) = serde_json::to_string(&previews) {
-            if let Err(e) = BuildContext::for_render(output_dir, pending)
-                .emit_held(&ServedPath::for_previews_manifest(), json.into_bytes(), HashBucket::Files)
-            {
-                log::info!("Failed to emit _moss/previews.json: {}", e);
-            }
+    // Data the page scripts fetch, each written only where its script reads it.
+    let script_data = [
+        site_config.link_preview.then(|| (
+            ServedPath::for_previews_manifest(),
+            crate::build::feeds::previews::previews_json(&documents, Path::new(source_path), site_config.math),
+        )),
+        site_config.floating_nav.then(|| (
+            ServedPath::for_folder_index(),
+            crate::build::folder_embed::path_menu::folder_index(&documents, project_structure, now),
+        )),
+    ];
+    for (path, json) in script_data.into_iter().flatten() {
+        if let Err(e) = BuildContext::for_render(output_dir, pending).emit_held(&path, json.into_bytes(), HashBucket::Files) {
+            log::info!("Failed to emit {}: {}", path.as_str(), e);
         }
     }
 

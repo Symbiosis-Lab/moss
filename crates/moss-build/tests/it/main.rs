@@ -97,6 +97,7 @@ mod footer_touch_target_test;
 mod gallery_viewer_test;
 mod german_edition_test;
 mod guide_content_selectors_test;
+mod folder_index_test;
 mod hardlink_invariant_test;
 mod header_scroll_test;
 mod hero_from_test;

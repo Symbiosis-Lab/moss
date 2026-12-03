@@ -369,7 +369,7 @@ fn heading_contents_end_leaves_no_trailing_space_after_inline_markup() {
         &parse("## **Bold** {contents=end}\n"),
         &crate::ast::hooks::DefaultHooks::new(),
     );
-    assert!(html.starts_with(r#"<h2 id="bold" data-contents-end><strong>Bold</strong></h2>"#), "{html}");
+    assert!(html.starts_with(r#"<h2 id="bold" data-contents-end><strong>Bold</strong><a "#), "{html}");
     match first_block("## **Bold** {contents=end}\n") {
         Block::Heading { children, id, .. } => {
             assert_eq!(id.as_deref(), Some("bold"));

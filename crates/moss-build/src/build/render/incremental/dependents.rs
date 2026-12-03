@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 
-use moss_core::page::nav::{breadcrumb_segments, home_breadcrumb_setting, is_nav_bar_page, parent_label_segment};
+use moss_core::page::nav::{is_nav_bar_page, parent_label_segment, TrailRule};
 use crate::build::facade::debug_hash;
 use crate::build::types::ParsedDocument;
 use crate::i18n::Language;
@@ -177,10 +177,7 @@ pub fn home_breadcrumb_globals(documents: &[ParsedDocument]) -> BTreeMap<String,
 /// ancestor segment — the descendants `breadcrumb_segments`
 /// (`components/nav.rs`) walks back up to when it renders THEIR trail, which
 /// is the only reason a folder-index's `label` edit reaches a page other than
-/// itself. Filtered to documents that actually show a breadcrumb trail today
-/// (an empty `site_title` is passed through: it only names the trail's first
-/// segment, never whether one is shown at all, so it cannot change the
-/// answer here).
+/// itself. Filtered to documents that actually show a breadcrumb trail today.
 pub fn breadcrumb_ancestor_descendants(
     folder: &ParsedDocument,
     documents: &[ParsedDocument],
@@ -190,7 +187,7 @@ pub fn breadcrumb_ancestor_descendants(
         Some(p) => p.to_string(),
         None => return Vec::new(),
     };
-    let home_setting = home_breadcrumb_setting(documents);
+    let trail = TrailRule::of(documents, has_content_folders);
     documents
         .iter()
         .filter(|d| d.url_path != folder.url_path && d.url_path.starts_with(&prefix))
@@ -200,8 +197,8 @@ pub fn breadcrumb_ancestor_descendants(
         // treated as showing a trail today even when the site-wide answer
         // alone would have said no.
         .filter(|&d| {
-            breadcrumb_segments(d, documents, "", has_content_folders, d.is_place_namespace_root).is_some()
-                || parent_label_segment(d, documents, home_setting).is_some()
+            trail.shows(d, d.is_place_namespace_root)
+                || parent_label_segment(d, documents, trail.home_setting()).is_some()
         })
         .map(|d| crate::build::facade::PageKey::for_document(d).cache_key().into_owned())
         .collect()

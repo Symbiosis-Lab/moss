@@ -97,6 +97,7 @@ GATES_BUILD=(
   hero-overlay-legibility
   heading-anchor
   code-copy
+  path-menu
   footnote-target
   share-card
   notebook-loads

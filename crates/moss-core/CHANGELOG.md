@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ExtractionResult::line_anchors`: where the extracted text's lines stop matching the input's, around fenced divs.
 - `ast::extract_form::ascii_field_name` gives the name a form field had when names kept only ASCII words (`e_mail_für_rückfragen` gives `e_mail_f_r_r_ckfragen`), so entries stored under the old name can be read under the new one.
 - `ast::has_code_recursive` says whether a document has a code block or a paragraph that is one code span; `ast::node::is_code_line` and `ast::node::paragraph_class` answer for one paragraph.
+- `page::nav::TrailRule` answers for many pages which show a trail: what depends on the whole site is read once.
 
 ### Changed
 
@@ -31,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A form field named from its label keeps the letters of every script (`E-Mail für Rückfragen` is `e_mail_für_rückfragen`), and a field name may be a lowercase letter of any script followed by lowercase letters, digits or `_`.
 - **BREAKING:** every heading with an id carries its permalink mark, whatever the page's length. `wants_heading_anchors`, `shows_heading_anchors` and `HeadingMarks::permalinks_off` are gone, and `heading::anchor_rule` is `heading::contents_rule`, which holds `wants_contents_list` only.
 - **BREAKING:** a code block renders as `<div class="moss-code"><pre …>…</pre></div>`, and a paragraph that is one code span as `<p class="moss-code-line">`.
+- A breadcrumb names a page by `SitePage::nav_text`, so `nav_label` shows there as in the nav bar.
+- `page::nav::trail_html` no longer writes the empty `moss-breadcrumb-menu`; the theme script makes it.
 
 ### Fixed
 

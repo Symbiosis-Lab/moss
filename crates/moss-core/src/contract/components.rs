@@ -3336,7 +3336,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Floating navigation island: a one-line bar, aligned to the text column, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = \"none\"`, which pins it instead (see `data-header`). On a site that opted in, the markup is emitted on a page with a breadcrumb trail whose sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). A page of two headings over a card grid and a few links gets no island. It then shows only where the rendered page has two or more of those headings. `contents: pictures` brings it regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.",
+        description: "Floating navigation island: a one-line bar, aligned to the text column, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = \"none\"`, which pins it instead (see `data-header`). On a site that opted in, every page with a breadcrumb trail has it. It carries the sections button where the page's sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). `contents: pictures` brings the island and the button regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.",
     },
     ComponentEntry {
         class: "moss-nav-island-bar",
@@ -3391,7 +3391,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Button cluster at the island's end edge. Holds the sections button only — theme, language and search stay in the masthead. Under `[site].header = \"none\"` there is no masthead: the sections button sits directly in the bar after the site's name, and the `.nav-icons` cluster that carries those controls follows the island.",
+        description: "Button cluster at the island's end edge. Holds the sections button only, and is absent without one — theme, language and search stay in the masthead. Under `[site].header = \"none\"` there is no masthead: the sections button sits directly in the bar after the site's name, and the `.nav-icons` cluster that carries those controls follows the island.",
     },
     ComponentEntry {
         class: "moss-nav-island-sections",
@@ -3402,7 +3402,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Opens this page's section list. Present in an emitted island unless it is a `[site].header = \"none\"` island on a page whose sections are too short to list; an island only ever shows the button on a page with two or more sections, so it always has something to open. The glyph is a small ruler. The site runtime adds the current section's name before it, in a box of fixed width, and hides the button while the contents ruler is on screen (not under `[site].header = \"none\"`, where the island stays and the button always names the section).",
+        description: "Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler. The site runtime adds the current section's name before it, in a box of fixed width, and hides the button while the contents ruler is on screen (not under `[site].header = \"none\"`, where the island stays and the button always names the section).",
     },
     ComponentEntry {
         class: "moss-nav-island-section-name",
@@ -3423,13 +3423,13 @@ const CORE: &[ComponentEntry] = &[
             name: "data-island-menu",
             values: &["levels", "sections"],
             default: "levels",
-            description: "Which of the two menus this is: the folded ancestor levels, or the page's sections.",
+            description: "Which of the two menus this is: the trail's own (`levels`: the folded ancestor levels, or a folder's pages), or the page's sections. The site runtime makes the first; it is absent from emitted HTML.",
         }],
         example_html: r#"<div class="moss-nav-island-menu" data-island-menu="sections">…</div>"#,
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Popover opened by `.moss-nav-island-more` or `.moss-nav-island-sections`. In the sections menu every row leads with a short dash (darker once read, a long accent dash for the current section) in a gutter all rows reserve, so the labels line up in one column whether or not a row is current.",
+        description: "Popover opened by `.moss-nav-island-more`, by a folder's word in the trail (`data-path-menu`) or by `.moss-nav-island-sections`. In the sections menu every row leads with a short dash (darker once read, a long accent dash for the current section) in a gutter all rows reserve, so the labels line up in one column whether or not a row is current.",
     },
     ComponentEntry {
         class: "moss-breadcrumb-more",
@@ -3451,7 +3451,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Popover listing the masthead trail's folded ancestor levels, opened by `.moss-breadcrumb-more`. A sibling of `.nav-left` (which clips its own overflow), positioned against `.nav-content`. Same shape as `.moss-nav-island-menu`.",
+        description: "Popover of the masthead's trail: the folded ancestor levels, opened by `.moss-breadcrumb-more`, or a folder's pages, opened by its word (`data-path-menu`). A sibling of `.nav-left` (which clips its own overflow), positioned against `.nav-content`. Same shape as `.moss-nav-island-menu`. Made by the site runtime; absent from emitted HTML.",
     },
     ComponentEntry {
         class: "moss-nav-island-progress",

@@ -11,7 +11,7 @@
  * the last segment (the parent page — the masthead skips the current page)
  * is allowed to ellipsise.
  *
- * `nav.rs` emits the `…` button, its separator, and the levels panel only
+ * `nav.rs` emits the `…` button and its separator only
  * when the trail is deep enough to have a middle (three or more crumbs);
  * everything ships `hidden`, so with JavaScript off the masthead is exactly
  * the shipped CSS ellipsis ladder — that ladder is the no-script base state,
@@ -21,12 +21,13 @@
  * measure their honest widths.
  */
 
-import { applyFold, inlineAvailableExtent, placePanel } from "./breadcrumb-fold";
-import { teardownStack } from "./teardown";
+import { applyFold, foldedCrumbs, inlineAvailableExtent } from "./breadcrumb-fold";
+import { barPanels } from "./bar-panels";
+import { mountTrailPanel } from "./path-menu";
+import { teardownStack } from "../teardown";
 
 /** Everything the previous `initMastheadFold()` bound, undone on the next call. */
 const stack = teardownStack();
-const { on } = stack;
 
 export function initMastheadFold(): void {
   // Undo the previous wiring FIRST and unconditionally — a morph can replace
@@ -39,26 +40,28 @@ export function initMastheadFold(): void {
   const navContent = navLeft.closest<HTMLElement>(".nav-content");
   const moreBtn = navLeft.querySelector<HTMLButtonElement>(".moss-breadcrumb-more");
   const moreSep = navLeft.querySelector<HTMLElement>("[data-trail-more-separator]");
-  const menu = navContent?.querySelector<HTMLElement>(".moss-breadcrumb-menu") ?? null;
   const crumbs = [...navLeft.querySelectorAll<HTMLElement>("[data-trail-crumb]")];
-  // A shallow trail (or a plain site-name masthead) ships no fold controls at
-  // all — nothing to do, and the CSS ladder never engages either because a
-  // two-crumb trail's only shrinkable segment is the parent, which ellipsises
-  // the same under both regimes.
-  if (!navContent || !moreBtn || !moreSep || !menu || crumbs.length < 3) return;
+  if (!navContent || crumbs.length < 2) return;
 
+  // The panel is a sibling of `.nav-left`, which clips its own overflow, so it
+  // is positioned against `.nav-content`. It hangs off `.nav-left` all the
+  // same: on a phone `.nav-content` also holds the rows below the trail.
+  const panel = document.createElement("div");
+  panel.className = "moss-breadcrumb-menu";
+  mountTrailPanel(stack, barPanels(stack, navContent, navLeft), {
+    trail: navLeft, after: navLeft, panel, moreBtn, levels: () => foldedCrumbs(crumbs),
+  });
+
+  // A trail of one folder ships no `…`: it has no middle to fold.
+  if (!moreBtn || !moreSep || crumbs.length < 3) return;
   navLeft.setAttribute("data-fold-managed", "");
 
-  /** The folded level names, kept so the tooltip can be restored after a close. */
-  let levelNames = "";
-
   function layout(): void {
-    levelNames = applyFold({
+    applyFold({
       trail: navLeft!,
       crumbs,
       moreBtn: moreBtn!,
       moreSep: moreSep!,
-      menu: menu!,
       // `.nav-left` takes the row's free space (flex-grow 999) and clips its
       // overflow, so its own box IS the room on offer. applyFold reads this
       // before unhiding anything — unhiding first can bounce `.nav-right`
@@ -71,71 +74,15 @@ export function initMastheadFold(): void {
     });
   }
 
-  function closeMenu(): void {
-    if (!menu!.hidden) {
-      menu!.hidden = true;
-      moreBtn!.setAttribute("aria-expanded", "false");
-      // The `…` names its levels on hover again, now that they are off screen.
-      if (levelNames) moreBtn!.setAttribute("data-tooltip", levelNames);
-    }
-  }
-
-  on(moreBtn, "click", (event) => {
-    const opening = menu!.hidden;
-    menu!.hidden = !opening;
-    moreBtn!.setAttribute("aria-expanded", String(opening));
-    if (!opening) {
-      if (levelNames) moreBtn!.setAttribute("data-tooltip", levelNames);
-      return;
-    }
-    // A tooltip naming the folded levels, stacked on top of the open panel
-    // that lists those same levels, is the tooltip covering its own answer.
-    moreBtn!.removeAttribute("data-tooltip");
-    // The panel is a sibling of `.nav-left` (it clips its overflow), so its
-    // containing block is `.nav-content` — but the bar it belongs to is
-    // `.nav-left`, the breadcrumb row alone. Those two boxes are the same on
-    // desktop and very different on a phone, where `.nav-content` also holds
-    // the nav links and icon row below: clamping to `.nav-content` hung the
-    // folded levels off the bottom of the WHOLE header, a row and a half
-    // below the `…` and on top of the article.
-    placePanel(menu!, moreBtn!, navContent!, navLeft!);
-    // Keyboard opens move focus to the first row — it is the only way to
-    // reach the list. Pointer opens must not: `detail` is the click count,
-    // 0 for a keyboard-synthesized click.
-    if ((event as MouseEvent).detail === 0) menu!.querySelector("a")?.focus();
-  });
-
-  // Escape closes and hands focus back to the `…` — losing focus to <body>
-  // would drop a keyboard reader at the top of the document.
-  on(document, "keydown", (event) => {
-    if ((event as KeyboardEvent).key !== "Escape" || menu!.hidden) return;
-    closeMenu();
-    moreBtn!.focus();
-  });
-
-  on(document, "pointerdown", (event) => {
-    const target = event.target as Element | null;
-    if (target?.closest(".moss-breadcrumb-menu, .moss-breadcrumb-more")) return;
-    closeMenu();
-  });
-
-  // The panel closes when focus leaves it for the same reason it closes on an
-  // outside click: the reader has moved on.
-  on(navContent, "focusout", (event) => {
-    const next = (event as FocusEvent).relatedTarget as Node | null;
-    if (next && (menu!.contains(next) || next === moreBtn)) return;
-    closeMenu();
-  });
-
   // The trail resizes with the window, with the font, and with a sibling
   // appearing after a morph. Observing `.nav-left` catches all three —
   // `resize` alone catches only the first.
   if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => layout());
+    const ro = new ResizeObserver(layout);
     ro.observe(navLeft);
     stack.add(() => ro.disconnect());
   }
-  on(window, "resize", () => layout(), { passive: true });
+  stack.on(window, "resize", layout, { passive: true });
 
   layout();
 }
