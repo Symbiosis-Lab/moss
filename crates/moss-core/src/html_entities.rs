@@ -1,23 +1,14 @@
 //! Turn the HTML entities that real text arrives wrapped in back into characters.
 //!
-//! Three callers in moss need the same small decoder and none of them is an
-//! HTML parser:
+//! For text taken out of HTML, XML or a JSON-LD block without an HTML parser: a
+//! page's title and description, an attribute value moss rewrites (a `#` inside
+//! `&#39;` is no fragment), a media reference compared with a file name.
 //!
-//! - the article scraper reads JSON-LD out of a `<script>` block, where `<` and
-//!   `&` are HTML-special, so titles and bylines arrive as `Reporter&#8217;s` —
-//!   `serde_json` parses the JSON faithfully and leaves the entities alone;
-//! - the build's HTML post-pass rewrites attribute values that the synthesizer
-//!   already escaped, so it has to decode before it can split a URL on `?`/`#`
-//!   (a `#` inside `&#39;` is not a fragment);
-//! - the orphan sweep compares an author's media reference against the files on
-//!   disk, and `&amp;` is not a filename.
-//!
-//! Deliberately not a full entity table. It covers what those three actually
-//! meet: numeric references in both spellings (`&#8217;`, `&#x2019;`) and the
-//! handful of named entities an escaper emits (`&amp;`, `&lt;`, `&gt;`,
-//! `&quot;`, `&apos;`, `&nbsp;`). Anything else is left exactly as written,
-//! which is the safe answer for text that was never entity-encoded to begin
-//! with — `Cats & dogs` comes back unchanged.
+//! Deliberately not a full entity table: numeric references in both spellings
+//! (`&#8217;`, `&#x2019;`) and the handful of names an escaper emits (`&amp;`,
+//! `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`). Anything else is left exactly
+//! as written, the safe answer for text that was never encoded: `Cats & dogs`
+//! comes back unchanged.
 
 /// Decode the entity subset above; return everything else byte-for-byte.
 ///
@@ -88,7 +79,7 @@ mod tests {
         assert_eq!(decode("no entities"), "no entities");
     }
 
-    /// The three callers all run this over text that was never encoded, so a
+    /// Callers also run this over text that was never encoded, so a
     /// bare ampersand has to survive intact — mangling it would corrupt a
     /// filename in the orphan sweep and a URL in the HTML post-pass.
     #[test]

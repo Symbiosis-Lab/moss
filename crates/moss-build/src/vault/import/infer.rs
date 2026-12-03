@@ -73,7 +73,7 @@ impl Walker<'_> {
             NodeRule::Text { field, unescape } => {
                 if let Some(v) = str_field(obj, field) {
                     let html = if *unescape {
-                        crate::build::markdown::html_post::decode_html_entities(v)
+                        moss_core::html_entities::decode(v)
                     } else {
                         v.to_string()
                     };

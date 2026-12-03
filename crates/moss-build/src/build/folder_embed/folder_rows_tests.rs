@@ -29,6 +29,13 @@ fn the_title_is_the_pages_first_with_or_without_a_head_tag() {
 }
 
 #[test]
+fn an_apostrophe_written_as_a_hex_reference_reads_as_one() {
+    let head = read_head(&br#"<title>The firm&#x27;s rounds</title><meta name="description" content="The firm&#x27;s visual language. The only shape is the blue tilted square">"#[..]);
+    assert_eq!(head.title.as_deref(), Some("The firm's rounds"));
+    assert_eq!(head.description.as_deref(), Some("The firm's visual language. The only shape is the blue tilted square"));
+}
+
+#[test]
 fn a_title_is_read_in_the_charset_the_page_declares() {
     let gbk = b"<meta charset=\"gbk\"><title>\xd6\xd0\xb9\xfa</title>";
     assert_eq!(read_head(&gbk[..]).title.as_deref(), Some("\u{4e2d}\u{56fd}"));
