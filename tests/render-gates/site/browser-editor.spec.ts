@@ -1465,6 +1465,25 @@ test('a file added while the editor waits on the page leaves the editor and the 
 });
 
 // The places explorer writes its view into the address at every pan's end; that loads nothing, so the next build still shows.
+test('a set field the last build did not read is dimmed, and an unset one is not offered', async ({ page }) => {
+  const { editor, preview } = await openEditor(page);
+  const opened = (name: string) => expect.poll(() => editor.evaluate(() => decodeURIComponent(location.search)), { timeout: 15_000 }).toContain(name);
+  const chip = (key: string) => editor.locator(`.chip-bar .chip[data-key="${key}"]`);
+  await preview.click('a:has-text("About")');
+  await opened('about.md');
+  writeFileSync(join(serve.site, 'about.md'), '---\ntitle: About\ntranslationKey: about\nsort: date\n---\nAbout the garden. [Talk](talk.md)\n');
+  await expect(chip('sort')).toHaveCSS('opacity', '0.5', { timeout: 30_000 });
+  await expect(chip('title')).toHaveCSS('opacity', '1');
+
+  // A folder that lists no cards: its order can matter, its card count cannot.
+  await preview.evaluate(() => location.assign('/workshops/'));
+  await opened('Workshops/index.md');
+  await editor.click('.chip-unified-btn');
+  const labels = editor.locator('.omenu .orow-add-label');
+  await expect(labels.filter({ hasText: /^Sort$/ })).toHaveCount(1);
+  await expect(labels.filter({ hasText: /^Count line$/ })).toHaveCount(0);
+});
+
 test('a build after a site script rewrites the address in place still refreshes the page', async ({ page }) => {
   const { preview } = await openEditor(page);
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
