@@ -11,14 +11,17 @@ translationKey: docs-start
 
 ::::buttons
 [下載 macOS 版](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg)
-[下載 Windows 版](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
-[下載 Linux 版](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
-[[用 AI 助理建置|用 AI 助理試試 →]]
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
 ::::
 
 [Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe) 可能提示「已保護你的電腦」：點一下**其他資訊**，再點**仍要執行**。
 
 [Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) 版是 .deb 安裝套件，適用於 Ubuntu 22.04 或更新版本。
+
+或者把這一行交給你的 AI 助理：
+
+`用 moss 做一個網站：mosspub.com/start.md`
 
 :::grid 4
 ### 1 開啟資料夾

@@ -75,7 +75,6 @@ header { padding-block-end: 0; }
 /* The page's theme, not the OS setting, picks the mark: a reader can choose a theme against their OS. */
 [data-theme="dark"] .site-logo { content: url("/assets/brand/logo-dark.svg"); }
 html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Moss Long Cang", var(--moss-font-body); font-size: 1.08em; font-weight: 400; letter-spacing: .02em; }
-.moss-buttons ~ p:has(> a[href*="/releases/latest/download/"]) { margin-top: .5rem; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); }
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
@@ -237,18 +236,35 @@ body[data-path$="/docs/"] {
     & article > h2 + .moss-grid[data-columns="2"] { --moss-grid-ratio: minmax(0, 1fr); }
   }
 
-  /* One button per row on a phone, so moving the visitor's download to the front can't rewrap the row. */
-  @media (max-width: 640px) {
-    & .moss-buttons { flex-direction: column; align-items: flex-start; }
+  /* The downloads. script.js puts the reader's own system first and filled, and marks the other systems' notes away. */
+  & .moss-buttons { gap: .75rem; margin-block: 1.75rem 0; }
+  & .moss-btn {
+    display: inline-flex; align-items: center; gap: .5em; padding-inline: 1.125rem; font-size: var(--docs-note-size);
+    &::before { content: ""; inline-size: 1.05em; block-size: 1.05em; background: currentColor; mask: var(--docs-logo) center / contain no-repeat; }
+    &[href$=".dmg"] { --docs-logo: url("/assets/platforms/apple.svg"); }
+    &[href$=".exe"] { --docs-logo: url("/assets/platforms/windows.svg"); }
+    &[href$=".deb"] { --docs-logo: url("/assets/platforms/linux.svg"); }
+    &:active { opacity: .7; }
   }
+  @media (max-width: 480px) {
+    & .moss-btn { flex: 1; justify-content: center; }
+    & .moss-btn[data-role="primary"] { flex-basis: 100%; }
+  }
+  & article > p:has(~ .moss-grid[data-columns="4"]) { max-inline-size: 34rem; margin-block: .75rem 0; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); line-height: 1.5; &:has(+ p > code) { margin-block-start: 1.5rem; } & code { font-size: 1em; } }
+  & p[data-away] { display: none; }
 
   @media (min-width: 900px) {
-    /* The title, the buttons and the two download notes come first. The plate spans their rows and the outer two take its extra height, so that block sits centred beside it; a note the script hides takes no row. */
-    & article { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 380px); grid-template-rows: 1fr auto auto auto 1fr; align-items: start; }
+    /* The title, the downloads and the agent's line come first, centred beside the plate: it spans their rows, and the outer two take its extra height. */
+    & article { display: grid; grid-template-columns: 1fr 1fr 34.5%; grid-template-rows: 1fr repeat(5, auto) 1fr; align-items: start; }
     & article > * { grid-column: 1 / -1; }
-    & article::before { grid-column: 3; grid-row: 1 / span 5; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
-    & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons ~ p:has(> a[href*="/releases/latest/download/"])) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
+    & article::before { grid-column: 3; grid-row: 1 / span 7; align-self: center; inline-size: 100%; margin: 0; }
+    & article > :has(~ .moss-grid[data-columns="4"]) { grid-column: 1 / 3; margin-inline-end: var(--docs-gutter); }
     & .moss-folder-title { align-self: end; }
+    /* Pointing at another button shows its note, so the notes share one row and nothing moves. */
+    @media (hover: hover) {
+      & article:has(> [data-away]) > p:has(> [href*="/latest/download/"]) { grid-row: 3; }
+      & p[data-away] { display: block; visibility: hidden; }
+    }
     & article > h2 + .moss-grid[data-columns="2"] > .moss-grid-card > h3 { font-size: 1.625rem; }
   }
 }

@@ -9,14 +9,17 @@ children: false
 
 ::::buttons
 [Download for macOS](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg)
-[Download for Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
-[Download for Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
-[[Build with an AI agent|Try it with your AI agent →]]
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
 ::::
 
 [Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe) may say it protected your PC: click **More info**, then **Run anyway**.
 
 [Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb): a .deb package, for Ubuntu 22.04 and newer.
+
+Or give your AI agent this line:
+
+`Design a website with moss: mosspub.com/start.md`
 
 :::grid 4
 ### 1 Open a folder

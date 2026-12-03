@@ -75,24 +75,32 @@ if (sceneLinks.length > 0) {
     });
 }
 
-// Docs front page: the visitor's own system's download moves to the front and becomes the
-// primary button, and only its note stays under the buttons; a phone gets no note. An unknown
-// system and readers without JavaScript keep the page as written.
+// Docs front page: the reader's own system comes first, filled and in full words, and only its
+// note stays under the buttons. Pointing at another button, or reaching it by keyboard, shows that
+// one's note instead. A phone gets no note; an unknown system keeps the page as written.
 (() => {
-  const row = document.querySelector('article .moss-buttons');
-  if (!row) return;
-  const download = '/releases/latest/download/';
+  const row = document.querySelector('article .moss-buttons:has(> [href$=".dmg"])');
   const phone = /iphone|ipad|android/i.test(navigator.userAgent);
   const platform = navigator.userAgentData?.platform || navigator.platform || '';
-  const file = phone ? null : /win/i.test(platform) ? 'moss-windows-setup.exe' : /linux/i.test(platform) ? 'moss-linux.deb' : /mac/i.test(platform) ? 'moss.dmg' : null;
-  if (!phone && !file) return;
-  for (const note of row.parentElement.querySelectorAll(`:scope > .moss-buttons ~ p:has(> a[href*="${download}"])`)) {
-    note.hidden = !note.querySelector(`a[href$="${download}${file}"]`);
+  const file = phone ? 'none' : /win/i.test(platform) ? '.exe' : /linux/i.test(platform) ? '.deb' : /mac/i.test(platform) ? '.dmg' : null;
+  if (!row || !file) return;
+  const primary = row.firstElementChild;
+  const mine = row.querySelector(`[href$="${file}"]`) ?? primary;
+  if (mine !== primary) {
+    const [name, label] = [mine.firstChild, primary.firstChild];
+    [name.data, label.data] = [label.data.replace('macOS', name.data), 'macOS'];
+    [mine.dataset.role, primary.dataset.role] = ['primary', 'secondary'];
+    primary.before(mine);
   }
-  const mine = file && row.querySelector(`a[href$="${download}${file}"]`);
-  const primary = mine?.parentElement.querySelector('[data-role="primary"]');
-  if (!primary || primary === mine) return;
-  primary.dataset.role = 'secondary';
-  mine.dataset.role = 'primary';
-  primary.before(mine);
+  const notes = [...row.parentElement.querySelectorAll(':scope > p:has(> [href*="/latest/download/"])')];
+  const show = (button) => {
+    for (const note of notes) note.toggleAttribute('data-away', phone || note.querySelector('a').href !== button.href);
+  };
+  show(mine);
+  const beside = matchMedia('(min-width: 900px) and (hover: hover)');
+  for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
+    row.addEventListener(type, (event) => {
+      if (beside.matches) show(row.querySelector(':hover') ?? row.querySelector(':focus-visible') ?? mine);
+    });
+  }
 })();
