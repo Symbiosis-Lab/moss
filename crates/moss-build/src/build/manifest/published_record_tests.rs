@@ -16,7 +16,7 @@ fn snap_for(target: &str) -> PublishedSnapshot {
         triples: None,
         asset_source_to_output: None,
         page_stubs: Default::default(),
-        derivations: Default::default(),
+        ..Default::default()
     }
 }
 

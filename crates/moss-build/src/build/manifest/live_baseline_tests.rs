@@ -33,7 +33,7 @@ fn record(target: &str, pages: &[(&str, &str, &str)]) -> PublishedSnapshot {
         triples: None,
         asset_source_to_output: None,
         page_stubs: Default::default(),
-        derivations: Default::default(),
+        ..Default::default()
     }
 }
 

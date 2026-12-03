@@ -209,11 +209,10 @@ pub struct DomainDeploymentConfig {
     /// built by an external SSG (Quire, Hugo, Jekyll, Astro, etc.).
     #[serde(default)]
     pub prebuilt_output: Option<String>,
-    /// Content-hash generation id of the last successfully deployed generation.
-    /// Set by `vault::deployment_state::record_publish` on every successful
-    /// deploy — all three publish paths reach it. Used by
-    /// the deploy short-circuit to skip a redeploy when the server is already
-    /// live on this generation.
+    /// The sealed build of the last successful publish, by the name of its
+    /// folder here. A host's own id for that publish can differ (a draft is
+    /// sealed and not sent) and is on the publish record
+    /// (`PublishedSnapshot::live_generation_id`).
     #[serde(default)]
     pub last_deployed_generation_id: Option<String>,
     /// The last OnionPress generation moss VERIFIED live over Tor (the

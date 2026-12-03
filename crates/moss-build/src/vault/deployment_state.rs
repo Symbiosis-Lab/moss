@@ -147,9 +147,21 @@ pub struct PublishOutcome {
     /// Every way to reach the published site — see
     /// [`DeployAddress`].
     pub addresses: Vec<DeployAddress>,
-    /// The generation this publish shipped. `None` from callers with no
+    /// The sealed build this publish shipped, by the name of its folder here,
+    /// never the host's id for it (`PublishedSnapshot::live_generation_id`). `None` from callers with no
     /// generation context, which must NOT erase a previously-persisted id.
     pub generation_id: Option<String>,
+}
+
+/// Names the build the host turned out to be serving already, where the state
+/// names another: a folder published by an older moss holds the host's id there.
+pub fn record_live_build(project_path: &str, generation_id: &str) -> Result<(), String> {
+    let mut config = crate::build::site_config::get_domain_config(project_path)?;
+    if config.last_deployed_generation_id.as_deref() == Some(generation_id) {
+        return Ok(());
+    }
+    config.last_deployed_generation_id = Some(generation_id.to_string());
+    save_domain_config(project_path, &config)
 }
 
 /// Record what one publish did, preserving every field it does not report.

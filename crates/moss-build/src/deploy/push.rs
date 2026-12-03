@@ -177,7 +177,7 @@ fn served_entries(kept: HashMap<String, String>, sent: &HashMap<String, String>)
 /// what the server said is live when it answered.
 async fn settle_already_live(
     sealed: &SealedManifest,
-    kept: &HashMap<String, String>,
+    sent: &landed::Sent,
     cx: &PushContext<'_>,
     environment: crate::config::environment::HostingEnvironment,
     server_says: Option<&str>,
@@ -189,7 +189,7 @@ async fn settle_already_live(
     let summary = match record {
         Some((record, target)) if !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).pages.is_empty() => {
             let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
-            landed::record_landed(folder_path, sealed, kept, &target, ports, &history).await
+            landed::record_landed(folder_path, sealed, sent, &target, ports, &history).await
         }
         Some((_, target)) if server_says.is_none_or(|live| live == sealed.generation_id()) => {
             landed::plan_unchanged(folder_path, sealed, &target);
@@ -198,6 +198,9 @@ async fn settle_already_live(
         // With no record a plan would read every post as new and post the back catalogue.
         _ => Default::default(),
     };
+    if let Err(e) = crate::vault::deployment_state::record_live_build(&folder, sealed.generation_id()) {
+        log::warn!("Failed to save which build is live: {e}");
+    }
     let generation_id = server_says.unwrap_or(sealed.generation_id()).to_string();
     ports
         .begin_moss_verification(identity, environment.clone(), site_id, &folder, &generation_id, &summary)
@@ -280,15 +283,15 @@ async fn push_site_inner_impl(
     // Live with no commit counts: the server was already serving this deploy.
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy: generation {} already live on server, skipping deploy", opened.deploy);
-        let served = served_entries(kept, &manifest);
-        return Ok(Pushed::Done(settle_already_live(sealed, &served, cx, environment, opened.live_generation.as_deref()).await));
+        let sent = landed::Sent { generation_id: Some(opened.deploy.clone()), kept: served_entries(kept, &manifest) };
+        return Ok(Pushed::Done(settle_already_live(sealed, &sent, cx, environment, opened.live_generation.as_deref()).await));
     }
     let total = opened.needed.len() as u32;
 
     log::info!("deploy: shipping generation {} ({} files, {} needed)", opened.deploy, manifest.len(), total);
     let commit_result = transfer.finish(&mut manifest, opened).await?;
-    let kept = served_entries(kept, &manifest);
     let generation = commit_result.deploy.clone();
+    let sent = landed::Sent { generation_id: Some(generation.clone()), kept: served_entries(kept, &manifest) };
     let _after_publish = crate::build::phase::PhaseTrace::start("after_publish");
 
     // Record what just went live, so the NEXT publish can say what it will
@@ -314,7 +317,7 @@ async fn push_site_inner_impl(
     // in, when nothing downstream needed the summary yet).
     let page_summary = if let Some(target) = crate::config::deployment::slot_for("moss", Some(&site_id)) {
         let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
-        landed::record_landed(folder_path, sealed, &kept, &target, ports, &history).await
+        landed::record_landed(folder_path, sealed, &sent, &target, ports, &history).await
     } else {
         crate::deploy::change_record::PageChangeSummary::default()
     };
@@ -428,7 +431,7 @@ async fn push_site_inner_impl(
             url: subdomain_url,
             deployed_at,
             dns_target: moss_dns_target,
-            generation_id: Some(generation.clone()),
+            generation_id: Some(sealed.generation_id().to_string()),
             site_url: hosted,
             ..Default::default()
         },
@@ -1195,6 +1198,7 @@ mod tests {
                 &MossPaths::new(tmp.path()),
                 &crate::build::manifest::change_set::PublishedSnapshot {
                     generation_id: "ours".to_string(),
+                    server_generation_id: Some("ours".to_string()),
                     target: "moss:behind-test".to_string(),
                     published_at: "2026-09-20T09:12:30+00:00".to_string(),
                     ..Default::default()
@@ -1253,6 +1257,54 @@ mod tests {
         assert_refused_as_stale(result, &seta);
     }
 
+    /// A draft is sealed and not sent, so the server's id for the publish is not
+    /// the sealed build's. What reads this folder's own build finds it, and what
+    /// is asked of the server names the publish as the server does.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_publish_beside_a_draft_is_found_here_and_named_to_the_server_by_its_own_id() {
+        use super::deploy_resource_tests::{is_open, manifest_part};
+        use crate::build::manifest::{last_publish_state, PublishState};
+        let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let folder = folder_that_last_published(false);
+        let root = folder.path();
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        write("about.md", "---\ntitle: About\n---\n\nAbout.\n");
+        write("wip.md", "---\ntitle: Wip\ndraft: true\n---\n\nNot yet.\n");
+        let states = || ["about.md", "wip.md"].map(|page| last_publish_state(root, page));
+        let found = [PublishState::Served, PublishState::HeldBack];
+        let seta = DeployStandIn::serve(Seta::default(), Box::new(|_, _| None)).await;
+        let publish = || async {
+            match with_seta_url(seta.addr, cli_deploy(root, false)).await {
+                Ok(PushResult::Success { generation_id, .. }) => generation_id,
+                other => panic!("got: {other:?}"),
+            }
+        };
+
+        let first = publish().await;
+        assert_eq!(states(), found);
+        let state = crate::build::site_config::get_domain_config(&root.to_string_lossy()).unwrap();
+        let built = MossPaths::new(root).generation_dir(&state.last_deployed_generation_id.unwrap());
+        assert!(built.join("about/index.html").is_file(), "a newsletter's pictures are looked up in this folder");
+        let record = crate::deploy::publish_record_for(root, "behind-test").unwrap();
+        assert_ne!(record.generation_id, first, "the draft makes the two ids differ");
+        assert_eq!(record.live_generation_id(), first);
+        let older = PublishedSnapshot { server_generation_id: None, ..record };
+        assert_eq!(older.live_generation_id(), first, "a record from before the field");
+
+        // A folder an older moss published holds the server's id in its state.
+        // Publishing it again, unchanged, is the way out.
+        crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), &first).unwrap();
+        assert_eq!(states(), [PublishState::Unknown; 2]);
+        assert_eq!(publish().await, first);
+        assert_eq!(states(), found);
+
+        write("about.md", "---\ntitle: About\n---\n\nAbout, again.\n");
+        assert_ne!(publish().await, first);
+        let base = seta.requests().iter().filter(|r| is_open(r)).last().map(|r| manifest_part(r)["base"]["generation_id"].clone());
+        assert_eq!(base, Some(first.into()), "the base is the id the server gave");
+        assert_eq!(states(), found);
+    }
+
     /// `--overwrite-newer` and a folder that never published send no base, so
     /// nothing refuses them. Ablated by sending the record regardless.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1300,6 +1352,7 @@ mod tests {
             &MossPaths::new(tmp.path()),
             &crate::build::manifest::change_set::PublishedSnapshot {
                 generation_id: "ours".to_string(),
+                server_generation_id: Some("ours".to_string()),
                 target: "moss:behind-test".to_string(),
                 published_at: "2026-09-20T09:12:30+00:00".to_string(),
                 files: [("gone/index.html".to_string(), "100644:abc".to_string())].into(),
@@ -1342,6 +1395,7 @@ mod tests {
             &MossPaths::new(folder.path()),
             &crate::build::manifest::change_set::PublishedSnapshot {
                 generation_id: "ours".to_string(),
+                server_generation_id: Some("ours".to_string()),
                 target: "moss:behind-test".to_string(),
                 published_at: "2026-09-20T09:12:30+00:00".to_string(),
                 source_to_output: [("moved.md".to_string(), "old/index.html".to_string())].into(),
@@ -1386,6 +1440,7 @@ mod tests {
             &MossPaths::new(folder.path()),
             &crate::build::manifest::change_set::PublishedSnapshot {
                 generation_id: "ours".to_string(),
+                server_generation_id: Some("ours".to_string()),
                 target: "moss:behind-test".to_string(),
                 published_at: "2026-09-20T09:12:30+00:00".to_string(),
                 files: [("review/old/plan.html".to_string(), hash)].into(),

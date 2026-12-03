@@ -6783,7 +6783,7 @@ fn publish_to(dir: &Path, sealed: &crate::build::manifest::SealedManifest, targe
     tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(
         dir,
         sealed,
-        &std::collections::HashMap::new(),
+        &Default::default(),
         target,
         &crate::deploy::one_shot::HeadlessDeployPorts,
         &history,
@@ -7003,7 +7003,7 @@ fn a_page_builds_under_the_uid_its_publish_recorded() {
         triples: Some(vec![live]),
         asset_source_to_output: None,
         page_stubs: Default::default(),
-        derivations: Default::default(),
+        ..Default::default()
     };
     crate::build::manifest::published_record::save(&paths, &record).unwrap();
     build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
@@ -7202,7 +7202,7 @@ fn a_published_page_holds_its_uid_and_the_next_build_has_nothing_to_publish() {
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, &std::collections::HashMap::new(), "moss:site-1", &ports, &history));
+    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, &Default::default(), "moss:site-1", &ports, &history));
     for page in ["index.md", "note.md"] {
         let text = fs::read_to_string(dir.join(page)).unwrap();
         assert_eq!(text.lines().filter(|line| line.starts_with("uid:")).count(), 1, "{page}: {text}");
@@ -7231,7 +7231,7 @@ fn the_build_after_a_publish_renders_the_published_generation() {
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let publish = |sealed: &crate::build::manifest::SealedManifest| {
         let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &std::collections::HashMap::new(), "moss:site-1", &ports, &history));
+        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &Default::default(), "moss:site-1", &ports, &history));
         crate::vault::deployment_state::record_publish(folder_path, crate::vault::deployment_state::PublishOutcome {
             url: "https://site-1.example.org".to_string(),
             deployed_at: chrono::Utc::now().to_rfc3339(),

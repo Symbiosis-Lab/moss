@@ -54,7 +54,7 @@ async fn record_what_is_live(
     let live = super::read_live_article_map(mp).await;
     let published = live_baseline::from_sealed(sealed);
     let live = live.map(|map| super::pinned_to(map, &published));
-    super::record_what_is_live(mp, sealed, target, history, live.as_ref(), published, &std::collections::HashMap::new(), &std::collections::HashMap::new()).await
+    super::record_what_is_live(mp, sealed, target, history, live.as_ref(), published, &std::collections::HashMap::new(), &Default::default()).await
 }
 
 // ── The record of what is live ──────────────────────────────────────────
@@ -331,7 +331,7 @@ async fn a_landed_publish_snapshots_into_publish_history() {
     let manifest = sealed(&[("hello.md", "hello/index.html", "h-hello", b"H")]);
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
     let history = crate::deploy::history::HistoryStore::at(history_root.path().to_path_buf());
-    super::record_landed(vault.path(), &manifest, &std::collections::HashMap::new(), TARGET, &ports, &history).await;
+    super::record_landed(vault.path(), &manifest, &Default::default(), TARGET, &ports, &history).await;
 
     // `HistoryStore::at` is the explicit-directory test seam, so this vault's
     // data lands directly under `history_root` rather than the real
@@ -400,7 +400,7 @@ fn seal(vault: &std::path::Path, articles: &[(&str, &str)], folders: &[(&str, &s
 pub(crate) async fn land(vault: &std::path::Path, sealed: &SealedManifest) -> PublishedSnapshot {
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
-    super::record_landed(vault, sealed, &std::collections::HashMap::new(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    super::record_landed(vault, sealed, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
     published_record::load_for(&MossPaths::new(vault), Some(TARGET)).expect("a record")
 }
 
@@ -410,7 +410,7 @@ pub(crate) async fn land(vault: &std::path::Path, sealed: &SealedManifest) -> Pu
 async fn a_publish_keeps_each_new_pages_stamped_bytes() {
     let (vault, sealed) = stamped_vault(&[("posts/a.md", "---\ntitle: A\n---\nBody\n")], &[("posts/a.md", "aabbccdd")], &[], &["posts/a.md"]);
     let history = crate::deploy::history::HistoryStore::in_vault(vault.path());
-    super::record_landed(vault.path(), &sealed, &std::collections::HashMap::new(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    super::record_landed(vault.path(), &sealed, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
     let (id, _) = history.list_records().pop().expect("a version");
     let kept = history.read_version(&id, "posts/a.md").expect("the page is kept");
     assert_eq!(String::from_utf8(kept).unwrap(), read(vault.path(), "posts/a.md"));
@@ -429,7 +429,7 @@ async fn a_page_stamped_again_after_its_publish_redeploys() {
     let land = |sealed: SealedManifest| {
         let history = history.clone();
         let vault = vault.path().to_path_buf();
-        async move { super::record_landed(&vault, &sealed, &std::collections::HashMap::new(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await }
+        async move { super::record_landed(&vault, &sealed, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await }
     };
     land(sealed).await;
     std::fs::write(vault.path().join("posts/a.md"), unstamped).unwrap();
@@ -576,7 +576,7 @@ async fn a_rebuild_during_the_upload_does_not_change_the_addresses_the_receipt_n
 
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
-    let summary = super::record_landed(vault.path(), &second, &std::collections::HashMap::new(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    let summary = super::record_landed(vault.path(), &second, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
 
     let rows: Vec<(&str, crate::deploy::change_record::PageChangeKind)> = summary.records.iter().map(|r| (r.path.as_str(), r.kind)).collect();
     assert_eq!(rows, [("posts/b/", crate::deploy::change_record::PageChangeKind::Added)]);
@@ -779,7 +779,7 @@ async fn a_later_landing_on_another_target_does_not_change_a_due_copys_text() {
     let edited = seal_posts(root, &[("a", "aaaa0001", "Edited", "Edited words.")]);
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
-    super::record_landed(root, &edited, &std::collections::HashMap::new(), "onionpress:other", &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    super::record_landed(root, &edited, &Default::default(), "onionpress:other", &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
 
     let posted = send_copies(root).await;
     assert_eq!(posted.len(), 1, "{posted:?}");
