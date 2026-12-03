@@ -61,8 +61,8 @@ pub struct VersionRow {
 pub struct VersionList {
     pub rows: Vec<VersionRow>,
     /// The row id whose `generation_id` matches the deploy baseline live for
-    /// this project's current target — never the newest row (design rule 7:
-    /// "Live" is the baseline's own record, and history's write can lag it).
+    /// this project's current target — never the newest row:
+    /// "Live" is the baseline's own record, and history's write can lag it.
     pub live_id: Option<String>,
     pub has_multiple_targets: bool,
     /// "Show in Finder" footer target.
@@ -96,8 +96,8 @@ pub struct RestoreFailure {
     pub error: String,
 }
 
-/// [`restore_version`]'s answer, unified across the page and site forms (design
-/// rule 4, "best-effort with an honest count"): a page restore reports itself
+/// [`restore_version`]'s answer, unified across the page and site forms, with
+/// an honest count of what came back: a page restore reports itself
 /// as a one-entry `restored`/`failed`, matching the shape a site restore's
 /// [`HistoryStore::restore_site`] already returns. `undo_id` is the pre-restore
 /// backup record's id, when one was actually written — `save_before_restore`

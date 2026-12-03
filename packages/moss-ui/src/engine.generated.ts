@@ -2478,8 +2478,8 @@ export type RestoreMode =
 "as_copy"
 
 /**
- * [`restore_version`]'s answer, unified across the page and site forms (design
- * rule 4, "best-effort with an honest count"): a page restore reports itself
+ * [`restore_version`]'s answer, unified across the page and site forms, with
+ * an honest count of what came back: a page restore reports itself
  * as a one-entry `restored`/`failed`, matching the shape a site restore's
  * [`HistoryStore::restore_site`] already returns. `undo_id` is the pre-restore
  * backup record's id, when one was actually written — `save_before_restore`
@@ -3360,7 +3360,7 @@ export type VersionContent = { kept: boolean; unreadable: boolean; text: string 
 export type VersionList = { rows: VersionRow[]; 
 /**
  * The row id whose `generation_id` matches the deploy baseline live for
- * this project's current target — never the newest row (design rule 7:
+ * this project's current target — never the newest row:
  * "Live" is the baseline's own record, and history's write can lag it).
  */
 live_id: string | null; has_multiple_targets: boolean; 
