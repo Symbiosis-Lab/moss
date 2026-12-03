@@ -221,7 +221,8 @@
 
 .moss-folder-mode__cards-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* min-content: in a narrow pane a long word widens its card, never spills. */
+  grid-template-columns: repeat(3, minmax(min-content, 1fr));
   gap: 12px;
 }
 
@@ -284,12 +285,13 @@
 .moss-folder-mode__card--small {
   /* Sized for the 3-column grid; padding kept tighter than the large
      card so the row reads as secondary. */
-  padding: 14px 16px;
+  padding: 14px;
 }
 
 .moss-folder-mode__card-title {
   font-size: 15px;
   font-weight: 600;
+  word-break: keep-all;
   color: var(--moss-color-text);
 }
 
