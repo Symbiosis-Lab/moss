@@ -14,6 +14,8 @@ rss_footer = false
 selection_tools = true
 # The docs show no page numbers: previous and next without "2 of 4".
 series_position = false
+# On a long page the trail comes back on a scroll up, and a wide window shows the page's sections in its margin.
+floating_nav = true
 
 # Each docs page names the pages it leans on and the ones to read next.
 [fields.builds_on]

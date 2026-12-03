@@ -11,8 +11,9 @@
   --moss-font-heading: var(--docs-serif);
   --moss-font-heading-weight: 400;
   --moss-content-width: 72ch;
-  /* The bar runs the site's full width, like a book's running head, whatever the page's measure. */
-  --moss-nav-width: var(--moss-site-max-width);
+  /* The header and the returning bar stand on the docs frame, and draw no line of their own: the title's rule is the page's line. */
+  --moss-nav-width: calc(var(--docs-frame) + 2 * var(--moss-container-padding));
+  --moss-header-rule: transparent;
   /* The book's heavy rule: above tables, the steps, the contents and the end of a page; under a title. */
   --docs-rule: 2px solid var(--moss-color-text);
   --docs-hairline: 1px solid var(--moss-border-light);
@@ -66,19 +67,20 @@
 
 body { background: var(--moss-color-bg); color: var(--moss-color-text); }
 h1, h2, h3 { font-family: var(--moss-font-heading); letter-spacing: -.01em; text-wrap: balance; }
-.nav-content { border-bottom: 1px solid var(--moss-border-light); }
+header { padding-block-end: 0; }
+/* The mark's and the last button's own empty margins hang outside, so what is seen stands on the frame's edges. */
+.site-logo { margin-inline-start: -.24em; }
+.nav-icons { margin-inline-end: -.5rem; }
 .site-name { font-weight: 600; letter-spacing: -.01em; }
 /* The page's theme, not the OS setting, picks the mark: a reader can choose a theme against their OS. */
 [data-theme="dark"] .site-logo { content: url("/assets/brand/logo-dark.svg"); }
 html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Moss Long Cang", var(--moss-font-body); font-size: 1.08em; font-weight: 400; letter-spacing: .02em; }
-header { padding-bottom: var(--moss-space-lg); }
-article img[src$=".gif"] { max-width: min(600px, 100%); margin-inline: auto; }
 .moss-buttons ~ p:has(> a[href*="/releases/latest/download/"]) { margin-top: .5rem; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); }
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
 /* Docs pages close like the book: the mark, then one small centred line. The site-wide subscribe prompt stays on the other pages. */
-body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-hant/docs/"]) footer.container {
+body[data-path*="/docs/"] footer.container {
   display: flex; flex-direction: column; align-items: center; text-align: center;
   & > p { order: 1; margin: 0; font-family: var(--moss-font-body); font-size: var(--docs-label-size); color: var(--moss-color-muted); }
   & > .moss-subscribe { display: none; }
@@ -99,6 +101,18 @@ body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-h
 footer.container .footer-github { position: relative; display: inline-flex; align-items: center; vertical-align: -2.4px; }
 footer.container .footer-github::before { content: ""; display: block; width: 1em; height: 1em; opacity: .72; background: currentColor; -webkit-mask: url("/assets/platforms/github.svg") center / contain no-repeat; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
 footer.container .footer-github::after { content: ""; position: absolute; inset: -4px; }
+
+/* The bar that returns on a scroll up is a running head: the trail in small sans on the paper, standing on the rule, which fills with ink as far as the page is read. */
+.moss-nav-island { --moss-nav-island-edge: 0px; padding-block-start: 0; }
+/* The paper reaches below the rule before it fades, so no foot of a letter shows under it. */
+.moss-nav-island::before { inset-block-end: -1.75rem; background: linear-gradient(var(--moss-color-bg) calc(100% - 1.25rem), transparent); }
+.moss-nav-island-bar { min-block-size: 3rem; padding-inline: 0; border-radius: 0; background: none; box-shadow: none; }
+.moss-nav-island-actions { margin-inline-end: calc(var(--moss-nav-island-control-pad) / -2); }
+.moss-nav-island-progress { inset-inline: 0; border-radius: 0; background: var(--moss-border-light); }
+.moss-nav-island-progress-fill { background: var(--moss-color-text); opacity: 1; }
+/* The contents ruler needs the margin outside the frame; in a narrower window the bar's sections button does its work. A title it shows may reach over the first column, so it brings its own paper. */
+@media (max-width: 1291.98px) { .moss-contents-ruler { display: none; } }
+.moss-contents-ruler-label { background: var(--moss-color-bg); }
 
 /* Docs pages: the apparatus around the prose is set in sans, quieter than the text. */
 :is(.moss-facts, article table, .moss-sidenote, .moss-card-description, .moss-field-end-label, .moss-series-nav, .moss-btn) { font-family: var(--moss-font-body); }
@@ -128,7 +142,7 @@ article {
 .moss-field-end-label { margin: 0 0 .5rem; font-size: var(--docs-label-size); font-weight: 600; letter-spacing: 0; color: var(--moss-color-muted); }
 
 /* Goes on to, the docs contents and a group's page list pages, not cards: no boxes, no covers, no gaps between them. */
-:is(.moss-field-end, body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) article, body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-hant/docs/"]) article > .moss-cards-container) {
+:is(.moss-field-end, body[data-path$="/docs/"] article, body[data-path*="/docs/"] article > .moss-cards-container) {
   & .moss-cards { gap: 0; }
   & .moss-card { min-block-size: 2.75rem; padding: .4375rem 0; border: 0; background: none; box-shadow: none; }
   & .moss-card-cover { display: none; }
@@ -160,7 +174,7 @@ article {
 }
 
 /* Every docs page but the fronts: the title stands on the heavy rule, as a part's name does in the contents. */
-body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-hant/docs/"]):not([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) {
+body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
   & :is(.moss-article-title, .moss-folder-title) { margin-block-end: 1rem; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: var(--docs-part-size); line-height: 1.05; letter-spacing: -.02em; }
   &:lang(zh) :is(.moss-article-title, .moss-folder-title) { line-height: 1.25; letter-spacing: 0; }
 
@@ -192,7 +206,7 @@ body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-h
 }
 
 /* Docs front page: the title beside the plate, the four steps, then the contents: each group's name right above its pages, the groups filling the left column, then the right. */
-body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) {
+body[data-path$="/docs/"] {
   /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
   --moss-sidenote-reserve: 0px;
   & main > article.container { max-inline-size: calc(var(--docs-frame) + 2 * var(--moss-container-padding)); }
