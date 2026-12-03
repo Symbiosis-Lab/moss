@@ -145,7 +145,7 @@ fields = ["author", "editor"]
 - `line`: true draws the kind's names on a page as links, one line per field, false draws none. Defaults to true for a place-typed kind and false for any other.
 - `cards`: true shows the kind's names on listing cards.
 - `nav`: true adds the kind's root page to the nav bar.
-- `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
+- `order`: an integer placing the kind's nav entry among the pages by their `order:`.
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 
 ### `[services.forms]`

@@ -12,7 +12,7 @@ goes_on_to:
   - "[[Privacy]]"
 ---
 
-Analytics shows which pages people read and how they found them.[^tab]
+Analytics shows which pages people read and how they found them, on a site published with moss. After your first publish, open the folder again to see the tab.
 
 In moss
 : Settings (the gear) › Analytics
@@ -28,7 +28,5 @@ The counts come into your folder when you open the folder in moss, publish, or o
 ## On another host
 
 moss counts visits at your moss address and at a domain connected to it. Anywhere else, use another service, such as GoatCounter: [[Configuration]].
-
-[^tab]: The tab is there for a site published with moss. After your first publish, open the folder again to see it.
 
 Details: [[Configuration]], [[Data files]]

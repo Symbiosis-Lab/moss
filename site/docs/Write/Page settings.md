@@ -19,7 +19,7 @@ Right-click a chip and choose **Remove setting**. [▶](#scene=remove-field)
 
 Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓. [▶](#scene=show-in-nav)
 
-The page is now in your site's menu. To find a setting in the list, type part of its name.[^hidden]
+The page is now in your site's menu. To find a setting in the list, type part of its name.
 
 ## What you can set
 
@@ -40,7 +40,5 @@ In moss
 : \+ after the chips › type a name, such as Venue › New setting › Text, Number, Date, Link or Page › Add
 
 What you fill in shows on the page, and every page's **+** list now has the setting.
-
-[^hidden]: Chips that don't fit in the row are at the top of the same list.
 
 Details: [[Page settings reference]]

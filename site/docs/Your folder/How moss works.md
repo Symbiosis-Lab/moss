@@ -18,7 +18,7 @@ In moss
 : Open folder
 : On a Mac, in Finder: right-click the folder › Preview Website
 
-Make a folder, name it after your site and open it.[^obsidian] The site opens with the editor beside it, and follows as you write.[^divider]
+Make a folder, name it after your site and open it. If you write in Obsidian, make it inside your vault. The site opens with the editor beside it, and follows as you write.
 
 In an empty folder, choose how to begin:
 
@@ -35,8 +35,5 @@ In an empty folder, choose how to begin:
 - You write in [[The editor]], or in any app that opens plain text ([[Markdown]]).
 - Pictures, films and other files go in the folder too ([[Media and files]]).
 - The look is kept apart from your pages ([[Themes]]).
-
-[^obsidian]: Writing in Obsidian? Make the folder inside your vault.
-[^divider]: Drag the divider to give the editor or the preview the whole window.
 
 Details: [[Folders and addresses]]

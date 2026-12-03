@@ -31,7 +31,7 @@ Right-click a folder and choose **Create home page**. [▶](#scene=create-home-f
 In moss
 : \+ after the chips above a page › Show in Nav
 
-The pages at the top of your folder are the menu across the top of your site.[^flat] Click **Show in Nav** until it shows ✓ to add a page from deeper in, or — to leave a page out. To add a folder, set it on the folder's home page.
+The pages at the top of your folder are the menu across the top of your site. While none of your folders holds a page, only one named About is. Click **Show in Nav** until it shows ✓ to add a page from deeper in, or — to leave a page out. To add a folder, set it on the folder's home page.
 
 **Nav label** gives a page a shorter name in the menu, and **Order** sets its place (a smaller number comes first). **Footer** lists it at the foot of every page.
 
@@ -42,7 +42,5 @@ The pages at the top of your folder are the menu across the top of your site.[^f
 - **Readers** keeps a page for your subscribers ([[Members-only pages]]).
 
 These are chips too: [[Page settings]] has the rest.
-
-[^flat]: If none of your folders holds a page yet, only a page named About is in the menu until you turn on **Show in Nav** for others.
 
 Details: [[Folders and addresses]]

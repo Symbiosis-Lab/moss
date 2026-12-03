@@ -17,7 +17,7 @@ Open a page and type. The preview follows, and what you write is saved as a [[Ma
 
 Double-click a word and press **Bold** in the bar at the bottom. [▶](#scene=format-text)
 
-The other buttons work the same way, on any words you select.[^keys] **Comment** leaves a note that isn't published.
+The other buttons work the same way, on any words you select. **Comment** leaves a note that isn't published.
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
@@ -31,7 +31,7 @@ Right-click a page and choose **Save as Template…** to start new ones from it.
 
 ## Title and settings
 
-The big title is the page's name. Change it, and every link to the page follows.[^title]
+The big title is the page's name. Change it, and every link to the page follows. To show a different title on the site, add a **Title** chip.
 
 The chips above the page are its [[Page settings|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
 
@@ -41,7 +41,19 @@ Right-click a page, a folder or the site's name and choose **Versions…**. Pres
 
 moss also saves a version each time you publish, and before a restore, so you can undo it.
 
-[^keys]: Shortcuts: ⌘B bold, ⌘I italic, ⌘⇧S strikethrough, ⌘K link, ⌘⌥2 heading, ⌘⇧9 quote, ⌘⇧M comment, ⌘J the **+** menu. On Windows and Linux, Ctrl for ⌘ and Alt for ⌥.
-[^title]: To show a different title on the site, add a **Title** chip.
+## Shortcuts
+
+On Windows and Linux, press Ctrl for ⌘ and Alt for ⌥.
+
+| Button | Shortcut |
+|---|---|
+| Bold | ⌘B |
+| Italic | ⌘I |
+| Strikethrough | ⌘⇧S |
+| Link | ⌘K |
+| Heading | ⌘⌥2 |
+| Quote | ⌘⇧9 |
+| Comment | ⌘⇧M |
+| The **+** menu | ⌘J |
 
 Details: [[Writing syntax]]

@@ -14,7 +14,7 @@ Your folder stays on your computer, and wherever you sync it. This page lists wh
 
 **Publishing** sends your site to the host you chose.
 
-**Crash reports and logs.** moss asks once whether it may send them, and sends neither without a yes.[^older]
+**Crash reports and logs.** moss asks once whether it may send them, and sends neither without a yes.
 
 In moss
 : Settings, from the moss menu › Crash reports and logs
@@ -25,8 +25,6 @@ In moss
 Both give the moss version and your kind of computer and system. Neither holds your text, or the names of your files, folders and pages. Your IP address isn't stored.
 
 **Send logs** is a button, and works whatever you answered. It sends us moss's recent log in full. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in, and your folder's name and place on the computer stay in. It's deleted after 30 days.
-
-[^older]: Before version 0.15.33 moss didn't ask. Those versions send crash reports unless you turn them off in Settings, and the names of files, folders and pages can be left in them.
 
 **Downloads.** Some features download a tool the first time you use them, most from GitHub. These carry your IP address, as any download does:
 

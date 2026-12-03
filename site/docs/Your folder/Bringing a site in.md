@@ -24,9 +24,7 @@ Each page comes with its title, date, cover and pictures, and the preview fills 
 ## With more than the public pages
 
 - **Ghost**: after **Bring it in**, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your drafts and the full text of posts for members. **Public site only** skips it.
-- **A Ghost export or a Douban backup**, as a .zip file: drop it on moss's opening window, then press **Continue** and **Bring it in**.[^file]
+- **A Ghost export or a Douban backup**, as a .zip file kept outside the folder you're bringing the site into: drop it on moss's opening window, then press **Continue** and **Bring it in**.
 - **WordPress**: the app brings the public pages. To add the drafts from a WordPress export, use [[Command line|a command]].
-
-[^file]: Keep the file outside the folder you're bringing the site into.
 
 Details: [[Command line]], [[Data files]]

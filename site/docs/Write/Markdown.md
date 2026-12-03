@@ -9,7 +9,7 @@ builds_on: ["[[The editor]]"]
 goes_on_to: ["[[Links and embeds]]", "[[Page blocks]]"]
 ---
 
-A page is a plain text file, and a few symbols give the text its shape. That's Markdown. The buttons in [[The editor]] write the symbols for you, and any app that edits plain text can open the file.[^apps]
+A page is a plain text file, and a few symbols give the text its shape. That's Markdown. The buttons in [[The editor]] write the symbols for you, and any app that edits plain text, such as Obsidian, can open the file.
 
 ```markdown
 ## A heading
@@ -30,7 +30,5 @@ A blank line starts a new paragraph. The [Markdown Guide](https://www.markdowngu
 - `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]).
 - `:::` opens and closes a grid, a gallery or another block ([[Page blocks]]).
 - A few lines at the top of the file hold the [[Page settings]].
-
-[^apps]: Obsidian or iA Writer, for example. moss's preview follows each time you save.
 
 Details: [[Writing syntax]]

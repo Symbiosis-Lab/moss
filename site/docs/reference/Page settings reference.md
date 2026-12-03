@@ -141,7 +141,7 @@ The title is drawn at the top of the page. If the page opens with a `# Heading` 
 |---|---|
 | `nav` | `true` puts the page in the top navigation; pages at the site's top level are in it unless `nav: false` or `listed: false` |
 | `nav_label` | A shorter name for the navigation and footer |
-| `order` | Its place in navigation and lists; smaller comes first (`weight` is its older name) |
+| `order` | Its place in navigation and lists; smaller comes first |
 | `breadcrumb` | On the home page, `true` shows the trail of sections on every page and `label` shows each page's section as a small link above its title; on any other page, `false` hides it there |
 | `footer` | `true` adds the page to the footer's links |
 | `draft` | `true`: only in your preview, never published |

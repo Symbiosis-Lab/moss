@@ -18,7 +18,7 @@ To link to a page, type `[[` and pick it from the list. The link follows the pag
 - `[[Folders and pages|your own words]]` shows your words instead of the page's name.
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
 
-To link to another site, select some words and paste the address over them.[^tab]
+To link to another site, select some words and paste the address over them.
 
 ## Show it in the page
 
@@ -27,15 +27,12 @@ In moss
 
 A `!` in front shows the thing itself: `![[harbour.jpg]]`. The menu writes it for you:
 
-- **Picture or file**: a picture, video, sound or PDF ([[Media and files]]), or a table from a spreadsheet saved as CSV or TSV.[^csv]
+- **Picture or file**: a picture, video, sound or PDF ([[Media and files]]), or a table from a spreadsheet saved as CSV or TSV.
 - **Page or folder**: all of another page, so you write it once.
 - **Part of a page**: one section of another page. Type the page's name and the heading.
 - **A folder's pages**: a list of the pages in a folder.
 - **Latest from a folder**: only the first three. Change the 3 for more.
 
 For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's address, on a line of its own.
-
-[^tab]: A link to another site opens in a new tab.
-[^csv]: Edit the file, and the table follows.
 
 Details: [[Writing syntax]]

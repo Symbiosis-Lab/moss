@@ -9,7 +9,7 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Themes]]", "[[Plugins]]", "[[When moss changes]]"]
 ---
 
-Open your folder in an AI agent that works on your computer, such as Claude Code or Cursor,[^chat] and give it this line:
+Open your folder in an AI agent that works on your computer, such as Claude Code or Cursor, and give it this line:
 
 `Design a website with moss: mosspub.com/start.md`
 
@@ -22,9 +22,6 @@ Everything the agent makes is a file in your folder, so you can change it yourse
 In moss
 : The site's name, at the top of the editor › right-click › Versions… › +
 
-Save a version first. If you don't like what the agent did, open **Versions…** again and restore it: your pages go back to how they were, and so does the look.[^theme]
-
-[^theme]: If your site had no theme before, the one the agent made stays. Ask the agent to remove it.
-[^chat]: An agent in a browser or a chat app usually can't reach your folder.
+Save a version first. If you don't like what the agent did, open **Versions…** again and restore it: your pages go back to how they were, and so does the look. If your site had no theme before, ask the agent to remove the one it made.
 
 Details: [[Command line]]

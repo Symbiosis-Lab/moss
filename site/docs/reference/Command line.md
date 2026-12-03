@@ -137,7 +137,7 @@ The pointer files say only "read `moss guide`". A build writes `.moss/agents/SKI
 
 ## Versions of the folder
 
-`moss versions` lists the saved versions kept in `.moss/history/`. `moss versions --save "before the redesign"` saves one, and `moss versions --restore --at <version> --yes` puts the folder back as it was. `moss history` is the older name for the same command.
+`moss versions` lists the saved versions kept in `.moss/history/`. `moss versions --save "before the redesign"` saves one, and `moss versions --restore --at <version> --yes` puts the folder back as it was.
 
 ## When moss changes
 

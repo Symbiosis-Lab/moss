@@ -18,7 +18,7 @@ moss has a look of its own, and a theme changes only the parts you want differen
 In moss
 : In the preview, right-click what you want to change › Text colour, Background or Font
 
-The editor opens the theme at the line that sets it.[^none] Click the small square beside a colour to pick another.
+The editor opens the theme at the line that sets it. The menu has these only for what your theme styles. Click the small square beside a colour to pick another.
 
 ## What a theme can change
 
@@ -28,7 +28,5 @@ The editor opens the theme at the line that sets it.[^none] Click the small squa
 - The dark version of the site, which visitors get from their device's setting or the button in the header.
 
 The app has no controls for a layout, or for anything your theme doesn't set yet. A theme is written as files, by hand ([[Theme reference]]) or by an AI agent ([[Build with an AI agent]]).
-
-[^none]: The menu has these only where your theme styles what you clicked. Where the look is still moss's own, or set once for the whole page, they aren't there.
 
 Details: [[Theme reference]]

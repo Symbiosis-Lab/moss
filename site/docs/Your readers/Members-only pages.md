@@ -10,7 +10,7 @@ builds_on:
   - "[[Page settings]]"
 ---
 
-A members-only page is for your [[Subscribers|subscribers]]. Everyone else sees its title, description and cover, and a subscribe box.[^media]
+A members-only page is for your [[Subscribers|subscribers]]. Everyone else sees its title, description and cover, and a subscribe box. Pictures, video and audio on the page stay open to anyone who has their address.
 
 ## Make a page members-only
 
@@ -33,7 +33,5 @@ Anyone can subscribe. The link in the confirmation email opens the page, and tha
 [[Search on your site|Search]], feeds and lists show only the public part.
 
 Members-only pages open on sites published with moss ([[Hosting]]). On another host, subscribers see only the public part too.
-
-[^media]: Pictures, video and audio on the page stay open to anyone who has their address.
 
 Details: [[Writing syntax]], [[Configuration]]
