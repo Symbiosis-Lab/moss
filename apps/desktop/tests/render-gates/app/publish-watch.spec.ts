@@ -130,6 +130,8 @@ test('a fill that ended before the watch took over tells the same document, and 
   await open(page, 'https://www.news.example/write', '<div id="ed" contenteditable="true"></div>');
   const filled = await page.evaluate(async () => JSON.parse(await (window as any).step({ editor: { body: '#ed' }, parts: [], timeout_ms: 300 })));
   const j = await start(page);
+  // The computer's clock is set while the page is open.
+  await page.evaluate(() => Object.defineProperty(Performance.prototype, 'timeOrigin', { get: () => Date.now() + Math.random() }));
   await page.evaluate((id) => history.replaceState(null, '', `/publish/post/${id}`), ID);
   const seen = await step(page, 'watch', j);
   expect(seen).toMatchObject({ url: DRAFT, page: filled.page });

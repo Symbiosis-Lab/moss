@@ -61,7 +61,7 @@ struct PanelRecord {
     identity: chrome::Identity,
     /// The watch that may run over the page; see `watch::Token`.
     watch: u64,
-    /// The document the article is in, with no fill to follow: its `performance.timeOrigin`.
+    /// The document the article is in, with no fill to follow: its `documentId` in `fill_editor.js`.
     filled: Option<f64>,
 }
 impl PanelRecord {

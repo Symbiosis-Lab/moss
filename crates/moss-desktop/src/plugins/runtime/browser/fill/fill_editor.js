@@ -5,6 +5,12 @@
 // reshapings to apply. It returns how the fill went, as JSON.
 var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
+// Tells one document from the next at the same address. Not
+// `performance.timeOrigin`, which need not read the same twice.
+function documentId() {
+  return window.__mossDocument || (window.__mossDocument = Math.random());
+}
+
 // The page asks the person to sign in or prove they are human: a password
 // field or a challenge frame on view. No editor is coming without them.
 var CHALLENGE = /captcha|arkoselabs|funcaptcha|challenges\.cloudflare\.com/i;
@@ -317,7 +323,7 @@ function upload(field, pictures, missing) {
 }
 
 async function fill(job) {
-  var answer = { result: "filled", placed: 0, missing: [], left: [], url: location.href, page: performance.timeOrigin };
+  var answer = { result: "filled", placed: 0, missing: [], left: [], url: location.href, page: documentId() };
   var body = null, pictures = [], wait = job.timeout_ms || 20000;
   // With a file field the pictures go there and the editor gets only the text.
   var shots = [], pasted = [];
@@ -538,7 +544,7 @@ async function watchTake(job) {
   }
   w.wake = null;
   w.open();
-  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: performance.timeOrigin, missed: Math.max(0, w.timed - w.counted) };
+  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: documentId(), missed: Math.max(0, w.timed - w.counted) };
 }
 
 // The lines `watch_page.js` kept of this page's load; null where it is not in.
@@ -584,8 +590,7 @@ async function step(job) {
     if (body) unmark(body, job.marks);
     return {};
   }
-  // `page` tells one document from the next at the same address.
-  if (job.step === "state") return { page: performance.timeOrigin, covered: covered(job.target) };
+  if (job.step === "state") return { page: documentId(), covered: covered(job.target) };
   if (job.step === "sign-in") {
     for (var until = Date.now() + (job.ms || 0); !signIn(); await sleep(200)) if (Date.now() > until) return { signIn: false };
     return { signIn: true };
