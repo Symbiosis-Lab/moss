@@ -293,11 +293,10 @@ pub async fn send_due(folder: &Path, manager: &PluginManager, articles: &Article
 ///
 /// Each channel sends in its own task, so a copy waiting on a person (a
 /// sign-in) holds back only its own channel. The channels that open an editor
-/// share one task and open them one after another, in post order; stopping
+/// share one task and open them one after another, in id order; stopping
 /// the send opens no more of them and leaves their copies due.
-/// The result keeps post order, each post's channels as its `syndicate:`
-/// names them; `opts.emit` hears each channel's copies in that order, the
-/// channels interleaved.
+/// The result is post by post, each post's channels in id order; `opts.emit`
+/// hears each channel's copies in post order, the channels interleaved.
 async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &ArticleMap, opts: &SendOptions<'_>) -> Vec<Sent> {
     let mp = crate::moss_paths::MossPaths::new(folder);
     let records = Records::in_vault(&mp);
@@ -305,13 +304,8 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
     let channels = manager.copy_channels();
     let by_uid = latest_by_uid(articles);
 
-    // Post by post, each post's channels in the order its `syndicate:` names them.
     let mut due = records.all();
-    due.sort_by_cached_key(|r| {
-        let post = r.post.as_ref().map(|p| &p.article).or_else(|| by_uid.get(&r.uid).copied());
-        let rank = post.and_then(|p| super::Named::of_post(p, &channels, &choices)).and_then(|n| n.ids().iter().position(|c| *c == r.channel));
-        (r.url_path.clone(), rank.unwrap_or(usize::MAX), r.channel.clone())
-    });
+    due.sort_by(|a, b| (&a.url_path, &a.channel).cmp(&(&b.url_path, &b.channel)));
     let config = match crate::build::site_config::read_project_config(&folder.to_string_lossy()) {
         Ok(config) => config,
         Err(e) => { log::warn!(target: "syndication", "copies not sent: {e}"); return Vec::new(); }
@@ -340,8 +334,7 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
         out.lock().unwrap_or_else(|e| e.into_inner()).push((place, s));
     };
     let opens_editor = |channel: &str| channels.get(channel).is_some_and(|c| !c.spec.editor.is_empty());
-    let (mut editors, silent): (Vec<_>, Vec<_>) = queues.into_iter().partition(|(channel, _)| opens_editor(channel));
-    editors.sort_by_key(|(_, queue)| queue.first().map(|(place, _)| *place));
+    let (editors, silent): (Vec<_>, Vec<_>) = queues.into_iter().partition(|(channel, _)| opens_editor(channel));
     let editors = async {
         for (channel, queue) in editors {
             run.channel(channel, queue, &push).await;
@@ -1448,9 +1441,9 @@ mod tests {
     }
 
     /// Records are kept under ids, so a page that names a channel as its
-    /// network is called still has its copies sent, in the order it names them.
+    /// network is called still has its copies sent.
     #[tokio::test]
-    async fn a_page_that_names_a_channel_by_its_networks_name_has_its_copies_sent_in_its_order() {
+    async fn a_page_that_names_a_channel_by_its_networks_name_has_its_copies_sent() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let posts = "{ publish_copy: async function (job) { return { success: true, copy: { id: job.post.url, url: 'https://example.social/' + job.channel } }; } }";
@@ -1478,8 +1471,8 @@ mod tests {
 
         let got: Vec<_> = sent.iter().filter(|s| s.outcome != Outcome::Sending).map(|s| (s.channel.as_str(), &s.outcome)).collect();
         assert_eq!(got, [
-            ("xcom", &Outcome::Posted { url: "https://example.social/xcom".into() }),
             ("one", &Outcome::Posted { url: "https://example.social/one".into() }),
+            ("xcom", &Outcome::Posted { url: "https://example.social/xcom".into() }),
         ]);
     }
 

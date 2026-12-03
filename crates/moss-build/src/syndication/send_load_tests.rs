@@ -58,7 +58,7 @@ impl Site {
         let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
         let send = send_due(self.dir.path(), &manager, &self.articles, &opts);
         let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends");
-        assert_eq!(posted(&sent).last(), Some(&("quiet", "https://quiet.example.net/1")), "the send goes on: {sent:?}");
+        assert!(posted(&sent).contains(&("quiet", "https://quiet.example.net/1")), "the send goes on: {sent:?}");
         sent
     }
 
@@ -108,7 +108,7 @@ fn loads(state: &str) -> serde_json::Value {
 async fn a_published_draft_is_recorded_with_its_address_and_not_opened_again() {
     let site = Site::new(loads("live"), Some(recorded()));
     let sent = site.publish().await;
-    assert_eq!(posted(&sent)[0], ("social", "https://ada.social.example/p/77"));
+    assert!(posted(&sent).contains(&("social", "https://ada.social.example/p/77")), "{sent:?}");
     assert!(!site.filled() && site.closed());
     let record = site.record();
     assert_eq!((record.state, record.remote.unwrap().id, record.handoff, record.update_due), (State::Posted, "https://ada.social.example/p/77".to_string(), None, false));

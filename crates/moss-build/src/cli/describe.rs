@@ -340,7 +340,7 @@ fn syndication_fields() -> Vec<ManifestFieldInfo> {
             name: "contributes.channel.syndication.editor",
             r#type: "string[]",
             required: false,
-            description: "The forms whose copy opens the network's editor in the panel for the author to finish. moss opens these one after another, in the order the post names its channels. A copy of such a form whose page is shut before the plugin filled it or sent any request but GET and HEAD is sent again by the next publish. An older moss refuses the key: set `min_moss_version`.",
+            description: "The forms whose copy opens the network's editor in the panel for the author to finish. moss opens these one after another, in the order of their ids. A copy of such a form whose page is shut before the plugin filled it or sent any request but GET and HEAD is sent again by the next publish. An older moss refuses the key: set `min_moss_version`.",
         },
         ManifestFieldInfo {
             name: "contributes.channel.syndication.signals",

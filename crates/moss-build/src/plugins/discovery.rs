@@ -132,7 +132,9 @@ pub struct InstalledPlugins {
 }
 
 /// [`discover_installed_plugins`] that reports the plugins that do not load
-/// instead of logging them, for a command that must stop on them.
+/// instead of logging them, for a command that must stop on them. Both lists
+/// are in id order, which is the order the app's rail shows channels in and a
+/// send opens them in.
 pub fn scan_installed_plugins(project_path: &str) -> Result<InstalledPlugins, String> {
     let plugins_dir = Path::new(project_path).join(".moss").join("plugins");
     let mut found = InstalledPlugins { loaded: Vec::new(), refused: Vec::new() };
@@ -161,6 +163,8 @@ pub fn scan_installed_plugins(project_path: &str) -> Result<InstalledPlugins, St
             Err(e) => found.refused.push((path, e)),
         }
     }
+    found.loaded.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
+    found.refused.sort();
 
     Ok(found)
 }
@@ -619,6 +623,22 @@ mod tests {
         let values = read_plugin_config_json(&config).expect("the file arrives while the read waits");
         download.join().unwrap();
         assert_eq!(values.get("title"), Some(&serde_json::json!("Notes")));
+    }
+
+    #[test]
+    fn installed_plugins_are_listed_in_id_order_whatever_order_the_disk_gives() {
+        let dir = TempDir::new().unwrap();
+        for id in ["xcom", "linkedin", "bluesky", "wechat", "threads", "substack", "mastodon"] {
+            crate::syndication::test_channel(dir.path(), id, "{}");
+        }
+        for id in ["zine", "broken", "moon", "early"] {
+            fs::create_dir_all(dir.path().join(".moss/plugins").join(id)).unwrap();
+        }
+        let found = scan_installed_plugins(dir.path().to_str().unwrap()).unwrap();
+        let loaded: Vec<_> = found.loaded.iter().map(|p| p.manifest.name.as_str()).collect();
+        assert_eq!(loaded, ["bluesky", "linkedin", "mastodon", "substack", "threads", "wechat", "xcom"]);
+        let refused: Vec<_> = found.refused.iter().map(|(dir, _)| dir.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(refused, ["broken", "early", "moon", "zine"]);
     }
 
     /// Hook contexts must see manifest-declared defaults for fields the user
