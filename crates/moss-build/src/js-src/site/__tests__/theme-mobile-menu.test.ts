@@ -117,6 +117,30 @@ describe("mobile menu — under the mobile breakpoint", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(navLinks.inert).toBe(true);
   });
+  test("following a same-page #anchor link inside the menu closes it and releases the scroll lock", async () => {
+    const { navLinks, button } = renderNav();
+    const link = document.createElement("a");
+    link.href = "#subscribe";
+    navLinks.appendChild(link);
+    await loadTheme();
+
+    window.toggleMobileMenu();
+    link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(navLinks.classList.contains("mobile-open")).toBe(false);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.documentElement.style.overflow).toBe("");
+  });
+
+  test("a click inside the menu that is not on a link leaves it open", async () => {
+    const { navLinks } = renderNav();
+    await loadTheme();
+
+    window.toggleMobileMenu();
+    navLinks.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(navLinks.classList.contains("mobile-open")).toBe(true);
+  });
 });
 
 describe("mobile menu — keyboard, focus and scroll lock", () => {

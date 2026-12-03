@@ -164,14 +164,13 @@ function toggleTheme(): void {
 }
 window.toggleTheme = toggleTheme;
 
-// Close mobile menu when clicking outside
+// Close the mobile menu on a click outside it, or on a link inside it: a same-page
+// #anchor link navigates nowhere, so nothing else would close the sheet.
 document.addEventListener("click", function (event: MouseEvent) {
-  const navLinks = document.querySelector<HTMLElement>(".nav-links");
-  const button = document.querySelector(".mobile-menu-button");
+  const navLinks = document.querySelector<HTMLElement>(".nav-links.mobile-open");
   const target = event.target as Element;
-  if (navLinks?.classList.contains("mobile-open") && !navLinks.contains(target) && !button?.contains(target)) {
-    setMobileMenuOpen(false);
-  }
+  if (!navLinks || document.querySelector(".mobile-menu-button")?.contains(target)) return;
+  if (!navLinks.contains(target) || target.closest("a[href]")) setMobileMenuOpen(false);
 });
 
 document.addEventListener("keydown", (event: KeyboardEvent) => {
