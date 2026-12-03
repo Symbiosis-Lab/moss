@@ -9,7 +9,7 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Configuration]]"]
 ---
 
-Everything the moss app does, `moss` does in a terminal, and an agent or a script can run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
+`moss` builds, publishes and manages a folder from a terminal; scripts and agents run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
 
 ## Commands
 
@@ -99,7 +99,7 @@ moss import ghost-export.zip my-journal
 | From | Give moss | It also brings |
 |---|---|---|
 | WordPress | the address, then the export (Tools → Export → All content) | drafts, private pages, categories and tags, the menu, old addresses |
-| Ghost | the export folder or the All data zip | drafts, tags, which posts were for members, the member list for [[Subscribers]] |
+| Ghost | the export folder or the All data zip | drafts, tags, which posts were for members, the member list, kept outside the folder (importing it as a [[Subscribers]] list is not in the app yet) |
 | Douban | the backup zip from the 豆伴 browser extension | notes, reviews and the rest a crawl can't reach |
 
 ## Agents
@@ -123,7 +123,7 @@ the guide. Ask me for the site name and email if needed,
 and let me complete verification before publishing.
 ```
 
-`moss build . --serve` prints the preview address; Ctrl-C stops it. What an agent changed is files in the folder: read it with the preview and `git diff`, and save a version first with `moss history --save`. Pages are plain Markdown and the look is CSS in `.moss/theme/`, so a redesign never touches the words and editing a page never touches the look.
+`moss build . --serve` prints the preview address; Ctrl-C stops it. What an agent changed is files in the folder: read it with the preview and `git diff`, and save a version first with `moss versions --save`. Pages are plain Markdown and the look is CSS in `.moss/theme/`, so a redesign never touches the words and editing a page never touches the look.
 
 `moss agents init`, run once in the folder, lets an agent find the guide in every session without being told. It writes:
 
@@ -136,7 +136,7 @@ The pointer files say only "read `moss guide`". A build writes `.moss/agents/SKI
 
 ## Versions of the folder
 
-`moss history` lists the saved versions kept in `.moss/history/`. `moss history --save "before the redesign"` saves one, and `moss history --restore --at <version> --yes` puts the folder back as it was.
+`moss versions` lists the saved versions kept in `.moss/history/`. `moss versions --save "before the redesign"` saves one, and `moss versions --restore --at <id> --yes` puts the folder back as it was. `moss history` is the older name for the same command.
 
 ## When moss changes
 
@@ -148,4 +148,4 @@ When a newer moss renames or retires a class or token a theme uses, the build na
 - move a fact written as a classed block on many pages into a page setting (`--lift <class> --as <field> --place <place>`);
 - move an imported page's original address from `syndicated:` to `origin:` (`--import-sources <list.json>`).
 
-A retired class or token in a theme is renamed by hand or by an agent, using what `--list` prints. To undo a migration, restore the version it saved with `moss history --restore --at <version> --yes`, or revert the commit if the folder is in git. An agent: `moss guide` for the order to run these in.
+A retired class or token in a theme is renamed by hand or by an agent, using what `--list` prints. To undo a migration, restore the version it saved with `moss versions --restore --at <id> --yes`, or revert the commit if the folder is in git. An agent: `moss guide` for the order to run these in.
