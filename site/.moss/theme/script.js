@@ -1,17 +1,6 @@
-// Favicon dark-mode swap. The moss mark's SVG favicon (site/assets/brand/favicon.svg,
-// same file whether it's the landing page's own <link> or the one moss's docs-page
-// build rasterizes from) carries a `<style>@media (prefers-color-scheme:dark)` rule
-// that darkens the disc under the mark and turns the ink to white/#a3d483 — but Safari
-// (through at least 26.0) fetches and renders an SVG favicon's base styles only, never
-// evaluating @media inside it, so Safari shows the light-mode icon regardless of OS
-// theme. There is no reliable way to
-// fix that with markup alone: Safari's support for the alternative, separate
-// `<link rel="icon" media="...">` elements, is undocumented and inconsistently
-// reported. So this swaps the icon links' `href` directly with a `matchMedia`
-// listener — ordinary DOM behavior every engine (including Safari) implements the
-// same way, sidestepping favicon-specific media handling entirely. site/assets/brand/
-// carries pre-rendered dark counterparts (favicon-dark.svg/-16/-32/-180.png) for this;
-// see favicon-dark.svg's own header for how they were generated.
+// Safari reads an SVG favicon's base styles only, never the @media (prefers-color-scheme) rule in
+// favicon.svg, so it would keep the light icon on a dark system. Swapping each link's href works in
+// every engine; favicon-dark.svg's header says how its PNG counterparts are made.
 (() => {
   const darkHref = (link) => {
     if (link.getAttribute('rel') === 'apple-touch-icon') return '/assets/brand/favicon-dark-180.png';
@@ -31,24 +20,16 @@
   query.addEventListener('change', (event) => apply(event.matches));
 })();
 
-// Authors write a plain link at the end of a paragraph or list item — `[▶](#scene=tree)`, or
-// `[▶](#scene=)` for "just open the surface" with no scripted scene (docs/reference/docs-demo.md,
-// "Markdown markers"). This upgrades every such link into a <moss-demo-marker> and, if the
-// article has any, inserts the one demo frame it drives: after the title where the stylesheet sets
-// it beside the text, after the first paragraph where the window is narrower.
-// `demo.css` hides an unupgraded `a[href^="#scene="]` outright, so a reader without JavaScript
-// never sees a dead ▶ that does nothing (verified: the rule is removed only by the anchor itself
-// being replaced below, never by a second toggle that could fall out of sync with it).
+// A page's ▶ is a plain link, `[▶](#scene=tree)`, or `[▶](#scene=)` to open the editor with no
+// scripted scene (docs/reference/docs-demo.md). Each becomes a <moss-demo-marker>, and the page gets
+// the one demo frame they drive: after the title where the stylesheet sets it beside the text, after
+// the first paragraph where the window is narrower. demo.css hides a link that was never upgraded.
 const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
   const demoFrameModule = new URL('../../home/ui/demo/demo-frame.js', window.mossTheme.base);
   const editorDemoModule = new URL('../../home/ui/demo/moss-editor-demo.js', window.mossTheme.base);
   const markerModule = new URL('../../home/ui/demo/moss-demo-marker.js', window.mossTheme.base);
-  // Sequenced, not parallel: a marker's click dispatches `moss-demo-play`, which only reaches a
-  // frame if the frame's document-level listener is already attached — so demo-frame.js (via
-  // moss-editor-demo.js, which defines the element) must finish attaching that listener before
-  // moss-demo-marker.js can upgrade any link into a marker that might fire before the reader even
-  // finishes loading the page.
+  // In this order: a marker's click reaches a frame only once the frame's listener is attached.
   import(demoFrameModule.href)
     .then(() => import(editorDemoModule.href))
     .then(() => import(markerModule.href))
@@ -60,11 +41,8 @@ if (sceneLinks.length > 0) {
         marker.setAttribute('name', name);
         link.replaceWith(marker);
       }
-      // One surface per page today (docs/reference/docs-demo.md, "Surfaces") — every scene a page
-      // links is checked by scripts/check-demo-scenes.mjs to name the same surface, so inserting
-      // the one editor-surface frame unconditionally is correct without first fetching every
-      // linked scene's own JSON just to ask which surface it wants.
-      if (article && !article.querySelector('moss-editor-demo')) {
+      // Always the editor: scripts/check-demo-scenes.mjs holds every scene a page links to one surface.
+      if (!article.querySelector('moss-editor-demo')) {
         const frame = document.createElement('moss-editor-demo');
         const beside = matchMedia('(min-width: 1100px)').matches;
         article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
