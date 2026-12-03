@@ -99,6 +99,7 @@ GATES_BUILD=(
   code-copy
   path-menu
   footnote-target
+  margin-notes
   share-card
   notebook-loads
   nav-island

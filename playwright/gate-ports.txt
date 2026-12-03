@@ -145,3 +145,4 @@ code-copy
 path-menu
 path-menu:mount
 places-explorer-region
+margin-notes

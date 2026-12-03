@@ -92,11 +92,14 @@ fn placing_a_block_by_number_is_fine_when_the_selector_names_what_it_is() {
 
 /// moss's own sheets read a body block's position only in these selectors,
 /// each a deliberate exception, and the test fails both ways: a new hit and
-/// an entry that no longer hits. The page title hides above an opening band; the footer pairs its line
+/// an entry that no longer hits. The page title hides above an opening band; on
+/// a page with margin notes a heading clears a right wrap picture before it,
+/// which no selector on the heading alone can say; the footer pairs its line
 /// with its buttons, and its edition with its colophon (it should become a
 /// footer `:::grid`).
 const CORE_EXCEPTIONS: &[&str] = &[
     "article.container > .moss-article-title:has(+ [data-width=\"screen\"][data-header=\"over\"])",
+    "article.container:has(.moss-sidenote) > .moss-align-right ~ :is(h2, h3, hr)",
     "footer.container > .moss-edition + .moss-colophon",
     "footer.container > .moss-edition:has(+ .moss-colophon)",
     "footer.container > p:has(+ .moss-buttons)",

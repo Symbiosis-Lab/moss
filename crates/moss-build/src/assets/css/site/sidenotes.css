@@ -241,6 +241,18 @@ body:not([data-typesetting="vertical"]) .moss-footnotes {
   .moss-sidenote p:last-child {
     margin-bottom: 0;
   }
+
+  /* A note runs on past a heading, as in Tufte CSS, and the next note still
+     stacks below it by `clear: right`. A heading cannot clear a right wrap
+     picture without clearing the notes too, so from the first one on it
+     clears both: a selector cannot say "since the previous heading". */
+  article.container:has(.moss-sidenote) > :is(h2, h3, hr) {
+    clear: left;
+  }
+
+  article.container:has(.moss-sidenote) > .moss-align-right ~ :is(h2, h3, hr) {
+    clear: both;
+  }
 }
 
 /* Retirement: once every note has a margin twin (the atomic licence,

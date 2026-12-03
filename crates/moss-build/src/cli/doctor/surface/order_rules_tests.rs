@@ -5,10 +5,11 @@ use super::*;
 /// a line with its buttons in the footer.
 const PAGE: &str = "<html><body><main><article class=\"container\"><h1 class=\"moss-article-title\">T</h1><p>Lead</p><h2>A</h2><ul><li>a</li><li>b</li></ul></article></main><footer class=\"container\"><p>Line</p><div class=\"moss-buttons\"></div></footer></body></html>";
 
-/// A page with a title above an opening band, a stream of two items (each an
+/// A page with a title above an opening band, a margin note and a right wrap
+/// picture before a heading, a stream of two items (each an
 /// `<article>` that is not the page body), and a footer with the shapes moss's
 /// own sheets pair.
-const STREAM_PAGE: &str = "<html><body><main><article class=\"container\"><h1 class=\"moss-article-title\">T</h1><div data-width=\"screen\" data-header=\"over\"></div><p>Lead</p><ul><li>a</li></ul><div class=\"moss-stream\"><article class=\"moss-stream-item h-entry\"><h3>One</h3><p>a</p></article><article class=\"moss-stream-item h-entry\"><h3>Two</h3><p>b</p></article></div></article></main><footer class=\"container\"><p>Line</p><div class=\"moss-buttons\"></div><div class=\"moss-edition\"></div><div class=\"moss-colophon\"></div></footer></body></html>";
+const STREAM_PAGE: &str = "<html><body><main><article class=\"container\"><h1 class=\"moss-article-title\">T</h1><div data-width=\"screen\" data-header=\"over\"></div><p>Lead<span class=\"moss-sidenote\">n</span></p><p class=\"moss-align-right\"></p><h2>B</h2><ul><li>a</li></ul><div class=\"moss-stream\"><article class=\"moss-stream-item h-entry\"><h3>One</h3><p>a</p></article><article class=\"moss-stream-item h-entry\"><h3>Two</h3><p>b</p></article></div></article></main><footer class=\"container\"><p>Line</p><div class=\"moss-buttons\"></div><div class=\"moss-edition\"></div><div class=\"moss-colophon\"></div></footer></body></html>";
 
 fn built(dir: &Path, html: &str) {
     let page = crate::moss_paths::MossPaths::new(dir).staging_dir().join("index.html");

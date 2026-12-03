@@ -5997,3 +5997,119 @@ export const PATH_MENU_MOUNT_GATE: ScratchSiteSpec = {
   name: "path-menu-mount-gate",
   files: { ...PATH_MENU_GATE.files, ".moss/config.toml": `${CONFIG_TOML_WITH_ISLAND}url = "https://example.edu/~alice/"\n` },
 };
+
+// A note long enough to run well past the short paragraph and heading that
+// follow its marker at every gated width.
+const LONG_NOTE = Array.from(
+  { length: 14 },
+  (_, i) => `Sentence ${i + 1} of a long source note that keeps the margin busy.`,
+).join(" ");
+
+function notePage(title: string, uid: string, body: string): string {
+  return `---
+title: ${title}
+uid: "${uid}"
+---
+
+# ${title}
+
+${body}
+`;
+}
+
+// The three section breaks a note may run past, with the markdown that writes each.
+const BREAKS = { h2: "## After the note", h3: "### After the note", hr: "---" } as const;
+
+// Served by playwright/margin-notes.config.ts. Each page isolates one way a
+// floated margin note meets a section break, a wrap picture, a wide band or
+// the end of the article; each plain-* page is its long-* twin without the
+// long note, the baseline the break's position is measured against.
+export const MARGIN_NOTES_GATE: ScratchSiteSpec = {
+  name: "margin-notes-gate",
+  files: {
+    "tall.svg": TALL_SVG,
+    "wide.svg": WIDE_SVG,
+    "index.md": `---
+title: Margin Notes Gate
+uid: "mng00101"
+breadcrumb: true
+---
+
+# Margin Notes Gate
+
+Home page for the margin-note render gate.
+`,
+    ...Object.fromEntries(Object.entries(BREAKS).flatMap(([kind, md], i) => [
+      [`Long-${kind}.md`, notePage(`Long ${kind}`, `mng0020${i}`, `A claim with a long note[^1].
+
+A short paragraph.
+
+${md}
+
+Text after the break.
+
+[^1]: ${LONG_NOTE}`)],
+      [`Plain-${kind}.md`, notePage(`Plain ${kind}`, `mng0030${i}`, `A claim with a long note.
+
+A short paragraph.
+
+${md}
+
+Text after the break.
+
+A second paragraph cites a short note[^1] so this page ships the same notes code.
+
+[^1]: Short.`)],
+    ])),
+    "Stack.md": notePage("Stack", "mng00104", `A claim with a long note[^1].
+
+## Between the notes
+
+A claim right after the heading with its own note[^2].
+
+[^1]: ${LONG_NOTE}
+[^2]: The second note.`),
+    "Wrap.md": notePage("Wrap", "mng00105", `![[tall.svg|align-left]]
+
+A short paragraph beside the left picture.
+
+## After the left picture
+
+Text after the heading.
+
+![[tall.svg|align-right]]
+
+A short paragraph beside the right picture.
+
+## After the right picture
+
+Text after the heading.`),
+    "Mixed.md": notePage("Mixed", "mng00106", `![[tall.svg|align-right]]
+
+A paragraph beside the right picture with a long note[^1].
+
+## After both
+
+Text after the heading.
+
+[^1]: ${LONG_NOTE}`),
+    "Band.md": notePage("Band", "mng00107", `A claim with a long note[^1].
+
+![[wide.svg|wide]]
+
+Text after the band.
+
+[^1]: ${LONG_NOTE}`),
+    "End.md": notePage("End", "mng00108", `The last paragraph carries a long note[^1].
+
+[^1]: ${LONG_NOTE}`),
+    "Title.md": notePage("Title", "mng00109", `## Straight after the title
+
+A paragraph with a note[^1].
+
+[^1]: The note.`),
+    // No header pins the island, which puts the nav controls beside the
+    // title: the only setting that carries their float.
+    ".moss/config.toml": CONFIG_TOML_WITH_ISLAND.replace("[site]", '[site]\nheader = "none"'),
+  },
+};
