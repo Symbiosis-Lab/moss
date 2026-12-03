@@ -14,24 +14,24 @@ Your folder stays on your computer, and wherever you sync it. This page lists wh
 
 **Publishing** sends your site to the host you chose.
 
-**Crash reports.** When moss hits an error it sends us a report: the error, what moss was doing just before, the moss version, and your kind of computer and system. Email addresses, card numbers, keys and your computer's user name are taken out first, but the name of a file can be left in. Your IP address isn't stored.
+**Crash reports.** When moss hits an error it sends us a report: the error, what moss was doing just before, the moss version, and your kind of computer and system. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in. Your IP address isn't stored.
 
 In moss
 : Settings, from the moss menu › Crash reporting
 
 Turn it off and moss sends none.
 
-**Send logs** sends us moss's recent log, only when you press it. The same details are taken out, and it's deleted after 30 days.
+**Send logs** sends us moss's recent log, only when you press it. The same details are taken out, but your folder's name and place on the computer stay in. It's deleted after 30 days.
 
 **Sites we look after.** If we've agreed with you to maintain your site, moss also tells us how it runs while that site is open: your kind of computer, how long things take, and where in moss's code a warning came from. That's deleted after 30 days.
 
-**Downloads.** These carry your IP address, as any download does:
+**Downloads.** Some features download a tool the first time you use them, most from GitHub. These carry your IP address, as any download does:
 
 - moss looks for a new version on GitHub when it starts and about once a day, and downloads it. It's installed only when you say so.
 - moss fetches the list of plugins from symbiosis-lab.org when it starts.
 - A link shown as a card fetches the title and picture of the page it links to.
 - A review of a book or film looks it up on NeoDB, a public catalogue, by the link you gave.
-- The tool that prepares films is downloaded from GitHub, or on Windows from gyan.dev.
+- The tool that prepares films comes from GitHub, or on Windows from gyan.dev.
 
 moss doesn't record which features you use.
 
@@ -40,10 +40,10 @@ moss doesn't record which features you use.
 This is kept if you publish with moss:
 
 - **You:** your email address, and a key moss makes for each folder.
-- **Your folders and computers:** the folder's name, the kind of each computer that uses it, a random key for that computer, and when it was first and last used. Never the computer's name.
-- **A security record:** each sign-in, publish, change of domain and payment, with the time, the country, and the app or browser used. Your email and IP addresses are in it only as codes. The IP code is deleted after 30 days and the rest after 180.
+- **Your folders and computers:** the folder's name, the kind of each computer that uses it, a random key for that computer, and when it was first used and confirmed, and the last day it was used. Never the computer's name. For each site, when it was first and last published, and how many times.
+- **A security record:** each sign-in, publish, change of domain and payment, with the time, the country, and the app or browser used. It names the site, the domain and the payment. Your email and IP addresses are in it only as codes. The IP code is deleted after 30 days and the rest after 180.
 - **Mail we sent:** what kind, when, and a code for the address. Deleted after 180 days.
-- **Payments:** Stripe holds your card. We keep your Stripe customer number.
+- **Payments:** Stripe holds your card. We keep your Stripe customer and subscription numbers, your plan and its dates, and a record of each domain purchase and first payment.
 - **Domains:** one bought in moss is registered with OpenSRS (Tucows, Canada), which needs your name, address, phone and country. They're hidden from the public, and we don't store them.
 - **Threads:** if you connect it, the key Threads gives moss passes through our server, which holds it in memory for at most five minutes. We keep no Threads data. To disconnect, remove Threads in moss, or moss in Threads. Posts already made stay until you delete them. Threads sends deletion requests to `https://api.mosspub.com/connect/threads/deletion`.
 
@@ -51,12 +51,12 @@ This is kept if you publish with moss:
 
 On a site published with moss, our server holds these for you and moss copies them into your folder ([[Your records|your data]]). You're responsible for your readers' data.
 
-- **[[Subscribers]]:** email address, status, when they signed up and confirmed, their answers if the box asks questions, and which letters they were sent and whether each arrived. Their IP address isn't stored.
-- **[[Members-only pages]]:** a cookie that keeps the reader signed in for 180 days after their last visit, and when that was.
+- **[[Subscribers]]:** email address, status, when they signed up and confirmed, their answers if the box asks questions, and, for 90 days, which letters they were sent. An address is kept from when it's typed in, even if it's never confirmed, and after the reader unsubscribes, so they aren't mailed again. Removing a subscriber in moss hides the address from your list; to have it deleted, write to us. Their IP address isn't stored.
+- **[[Members-only pages|Signed-in readers]]:** confirming a subscription, or signing in to a members-only page, sets two cookies that keep the reader signed in on that site for 180 days after their last visit. Our server keeps the time of that visit.
 - **[[Forms]]:** the answers, the page and the time. They're also emailed to you. The reader's IP address isn't stored.
-- **[[Comments]]:** name, email address, website, the comment, and the writer's IP address and browser, to catch abuse. If a comment is refused for linking to a site you blocked, we keep a short piece of it. The reader's browser remembers their name, email address and website for next time.
+- **[[Comments]]:** name, email address, website, the comment, and the writer's IP address and browser, to catch abuse. The email address isn't shown, but anyone who asks our server for the comments also gets the writer's browser and a code made from the address, which someone who already knows the address could match. If a comment is refused for linking to a site you blocked, we keep a short piece of it. The reader's browser remembers their name, email address and website for next time.
 
-If someone sends a form or comment too often, Cloudflare may check that they're a person.
+When someone subscribes or signs in as a reader, or sends many forms or comments, Cloudflare may check that they're a person. It sees their IP address and browser.
 
 ## Visits
 
@@ -68,17 +68,23 @@ Every site published with moss counts its visits ([[Analytics]]). The counter se
 - clicks on buttons the site marks for counting, on links to other sites and on downloads
 - roughly how far the reader scrolled and how long the page was on screen
 
+Our server doesn't keep the clicks on links to other sites and downloads, the scrolling or the time.
+
 The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site. Browsers that send Global Privacy Control or Do Not Track aren't counted. Visits are deleted from our server after 400 days; the copy in your folder stays.
 
-The server also keeps a log of every request: the page, the page before it, the browser, the time, and a shortened IP address. It's deleted after 14 days.
+The server also keeps a log of requests to the sites it hosts: the page, the page before it, the browser, the time, and a shortened IP address. It's deleted after 14 days.
 
 ## If you publish somewhere else
 
-On another host, our server gets nothing from your readers, unless the same folder also has a site on moss. Then its visit counter, subscribe box and forms still send there.
+On another host, pages don't send visits, sign-ups or form answers to our server.
+
+## What your pages load
+
+A video from YouTube, a 3D model or a link card can make the reader's browser contact YouTube, Google or the linked site.
 
 ## Where it's kept
 
-Our server is in the United States. So are the services it relies on: Stripe for payments, Resend for email, and Cloudflare, which carries visits to some sites and stores our backups. If you're in the EU or UK, your data may be processed outside your country.
+Our server is in the United States. So are the services it relies on: Stripe for payments, Resend for email, and Cloudflare, which carries visits to moss addresses and everything sent to our server, and stores our backups. If you're in the EU or UK, your data may be processed outside your country.
 
 ## Your rights
 
