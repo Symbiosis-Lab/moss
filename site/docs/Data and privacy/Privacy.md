@@ -14,16 +14,19 @@ Your folder stays on your computer, and wherever you sync it. This page lists wh
 
 **Publishing** sends your site to the host you chose.
 
-**Crash reports.** When moss hits an error it sends us a report: the error, what moss was doing just before, the moss version, and your kind of computer and system. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in. Your IP address isn't stored.
+**Crash reports and logs.** moss asks once whether it may send them, and sends neither without a yes.[^older]
 
 In moss
 : Settings, from the moss menu › Crash reports and logs
 
-Turn it off and moss sends none.
+- **A crash report** says where in moss's code the error was, with the timings and warnings just before it.
+- **The log** goes about once a minute while a site is open, during the beta only. It says how long things take, where in moss's code a warning came from, and which plugin you signed in to or synced and whether that worked. It's marked with your site's public key, so we can tell which site it is. It's deleted after 30 days.
 
-**Send logs** sends us moss's recent log, only when you press it. The same details are taken out, but your folder's name and place on the computer stay in. It's deleted after 30 days.
+Both give the moss version and your kind of computer and system. Neither holds your text, or the names of your files, folders and pages. Your IP address isn't stored.
 
-**Sites we look after.** If we've agreed with you to maintain your site, moss also tells us how it runs while that site is open: your kind of computer, how long things take, and where in moss's code a warning came from. That's deleted after 30 days.
+**Send logs** is a button, and works whatever you answered. It sends us moss's recent log in full. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in, and your folder's name and place on the computer stay in. It's deleted after 30 days.
+
+[^older]: Before version 0.15.33 moss didn't ask. Those versions send crash reports unless you turn them off in Settings, and the names of files, folders and pages can be left in them.
 
 **Downloads.** Some features download a tool the first time you use them, most from GitHub. These carry your IP address, as any download does:
 
@@ -32,8 +35,6 @@ Turn it off and moss sends none.
 - A link shown as a card fetches the title and picture of the page it links to.
 - A review of a book or film looks it up on NeoDB, a public catalogue, by the link you gave.
 - The tool that prepares films comes from GitHub, or on Windows from gyan.dev.
-
-moss doesn't record which features you use.
 
 ## Your account
 
