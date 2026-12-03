@@ -19,28 +19,29 @@ A channel is a network you post to, such as Bluesky or Mastodon. When you publis
 ## Add a channel
 
 In moss
+: Settings (the gear) › App Settings › Preview features
 : Settings (the gear) › Channels › Add channel
 
-Click a network to add it, then sign in to it under **Channels**.
+Networks are unfinished, so moss lists them only with **Preview features** on. Click a network to add it, then sign in to it under **Channels**.
 
 ## Post to it
 
 In moss
-: The post › the network, in the publish panel › Publish
+: The post, in the preview › the network's icon, below the gear › Publish
 
-Your site goes online first, then the copies go out. Nothing is sent twice. Turn a network off for a post to keep that post from it.
+A post starts with no network chosen. Your site goes online first, then the copies go out. Nothing is sent twice.
 
-On some networks moss posts for you. On others it fills in the network's own editor, inside moss, and you press the last button.
+On some networks moss posts for you. On others it fills in the network's own editor, inside moss, and you press the last button. The lengths count the post's title and the link back. Pictures go only with articles.
 
 | Network | What moss does | What you do |
 |---|---|---|
 | Bluesky | Posts up to 300 characters, or a thread. Anything longer isn't sent. | Nothing |
 | Mastodon | Posts up to 500 characters, or a thread. Longer: title, description and link. | Nothing |
-| Threads | Posts up to 500 characters, or a thread, without pictures. Longer: title, description and link. | Nothing |
+| Threads | Posts up to 500 characters, or a thread. Longer: title, description and link. | Nothing |
 | Matters | Posts up to 240 characters as a moment. Longer: publishes an article. | Nothing |
 | LinkedIn | Opens LinkedIn with the post filled in, up to 3,000 characters. Longer: title, description and link.[^articles] | Press **Post** |
-| X | Opens X with the post filled in, up to 280 characters. Longer: opens it as an article.[^x] | Press **Post**, or publish the article |
-| Substack | Copies an article and opens Substack's editor. Short posts aren't sent. | Type the title, paste, and publish |
+| X | Opens X with the post filled in, up to 280 characters. Longer: opens it as an article.[^x] | Press **Post**, or check the article and publish |
+| Substack | Opens Substack's editor with the post filled in, as an article | Check it and publish |
 
 To write a thread, put a line with only `---` between its parts, with an empty line above and below.
 
@@ -58,7 +59,7 @@ Adding a network doesn't send the posts already on your site. To send one, open 
 
 Comments on your Matters articles come back to your folder. Replies on the other networks stay there.
 
-[^articles]: With **Articles** on in LinkedIn's settings under **Channels**, a longer post opens LinkedIn's article editor instead, and you type the title, paste and publish.
-[^x]: If your X account has no Articles, the post goes out as its title, description and link. For a thread, X opens with the first part, and moss shows the rest for you to add as replies.
+[^articles]: With **Articles** on in LinkedIn's settings under **Channels**, a longer post opens in LinkedIn's article editor instead, for you to check and publish.
+[^x]: On X, a Chinese, Japanese or Korean character counts as two. If your X account has no Articles, the post goes out as its title, description and link. For a thread, X opens with the first part, and moss shows the rest for you to add as replies.
 
 Details: [[Writing syntax]], [[Configuration]], [[Data files]]

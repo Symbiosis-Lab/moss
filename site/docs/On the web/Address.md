@@ -25,9 +25,9 @@ moss registers the name, connects it to your site and shows each step as it fini
 ## A domain you already own
 
 In moss
-: Settings › Publishing › Domain › type the name › Use a domain you already own — Connect it
+: Settings › Publishing › Domain › type the name › Use a domain you already own — Connect it › Connect
 
-moss shows the records to add at the company you bought it from, and checks them for you. Some companies can add them for you: press **Login and setup**, sign in there and approve.
+moss shows the records to add and where to add them, then checks them for you. Some companies can add them for you: press **Login and setup**, sign in there and approve.
 
 A domain you bought in moss can move to another of your sites: open that site and pick it in the same box.
 

@@ -32,7 +32,7 @@ To bring readers you already have, press **+ Add** and paste their addresses, on
 ## Send a post
 
 In moss
-: The post › Email Newsletter, in the publish panel › Publish
+: The post, in the preview › the Email icon, below the gear › Publish
 
 Your site goes online first. Then press **Review email**, write a **Subject** and press **Send test** to get the letter yourself. **Send →** shows who it goes to, and **Send now →** sends it.
 
