@@ -1622,12 +1622,20 @@ const CORE: &[ComponentEntry] = &[
         class: "moss-heading-anchor",
         kind: "instance",
         parent: "",
-        data_attrs: &[DataAttr {
-            name: "data-copied",
-            values: &[],
-            default: "",
-            description: "Set by the script for a moment after a press.",
-        }],
+        data_attrs: &[
+            DataAttr {
+                name: "data-copied",
+                values: &[],
+                default: "",
+                description: "Set by the script for a moment after a press.",
+            },
+            DataAttr {
+                name: "data-wide-end",
+                values: &[],
+                default: "",
+                description: "Written by the build where the heading ends in a full-width closing mark, such as 》 or 」.",
+            },
+        ],
         example_html: r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##,
         example_markdown: "## Setup",
         status: Status::Emerging,

@@ -713,14 +713,15 @@ article h6 {
 /* Chromium breaks before an empty inline link where balanced text fills its
    line to the pixel, so the link is a box: without width, and on the text's
    baseline by the target's own line. After a year range wider than the column
-   a box would take a line of its own; there the link stays inline. */
-.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor) {
+   a box would take a line of its own, and so it would in Chromium after a
+   closing mark narrowed to fit its line; there the link stays inline. */
+.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end]) {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   contain: inline-size;
 }
-.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor)::before {
+.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end])::before {
   content: "\200b";
   position: static;
   flex: none;

@@ -179,6 +179,27 @@ test.describe("heading anchor", () => {
     }
   });
 
+  test("a heading that ends in a wide closing mark wraps as it would with no mark", async ({ page }) => {
+    // Chromium narrows the closing mark to fit its line only where nothing but
+    // an inline box follows it.
+    await page.goto("/wide-end/");
+    const boxes = () =>
+      page.locator("article h2").evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().height));
+    const taller: string[] = [];
+    for (const rule of ["font-size: 20px", "font-size: 22.6px", "font-size: 22.6px; text-wrap: balance"]) {
+      await page.addStyleTag({ content: `article h2 { text-wrap: wrap; ${rule}; }` });
+      for (let width = 320; width <= 430; width++) {
+        await page.setViewportSize({ width, height: 800 });
+        const marked = await boxes();
+        const off = await page.addStyleTag({ content: ".moss-heading-anchor { display: none !important; }" });
+        const bare = await boxes();
+        await off.evaluate((style) => (style as Element).remove());
+        marked.forEach((height, i) => height === bare[i] || taller.push(`${rule}, ${width}px, heading ${i}: ${height} for ${bare[i]}`));
+      }
+    }
+    expect(taller).toEqual([]);
+  });
+
   test("a heading stands as tall as it would with no mark, however tight its lines or long its word", async ({ page }) => {
     const boxes = () =>
       page.locator("article h2").evaluateAll((hs) =>

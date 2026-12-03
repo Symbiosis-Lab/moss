@@ -1491,6 +1491,23 @@ The cell's own text.
 The other cell's text.
 :::
 `,
+    "wide-end/index.md": `---
+title: Headings that end in a wide closing mark
+uid: "hag00110"
+---
+
+## 【新书讯】海港纪实摄影《远航旧事》
+
+${EIGHTY_WORDS}
+
+## 一场关于灯塔与潮汐的摄影展在旧码头开幕《远航旧事》
+
+${EIGHTY_WORDS}
+
+## 港と灯台についての物語「さらば」
+
+${EIGHTY_WORDS}
+`,
     "edge/index.md": `---
 title: Headings that fill their lines
 uid: "hag00103"

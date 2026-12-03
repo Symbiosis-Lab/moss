@@ -764,13 +764,21 @@ pub trait RenderHooks {
             out.push_str(&escape_attr(id));
             out.push_str(r##"" aria-label=""##);
             out.push_str(&escape_attr(self.permalink_section_label()));
-            out.push_str(r##""></a>"##);
+            out.push('"');
+            if content.ends_with(TRIMMED_AT_LINE_END) {
+                out.push_str(" data-wide-end");
+            }
+            out.push_str("></a>");
         }
         out.push_str("</h");
         out.push((b'0' + level) as char);
         out.push('>');
     }
 }
+
+/// The full-width closing marks a browser narrows to half where that lets them
+/// fit their line. Text that ends in one inside an element is not narrowed.
+const TRIMMED_AT_LINE_END: [char; 11] = ['」', '』', '）', '】', '〕', '〉', '》', '｝', '］', '〗', '〙'];
 
 /// Which headings carry the permalink mark.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1256,6 +1264,19 @@ mod tests {
             out,
             r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
         );
+    }
+
+    #[test]
+    fn the_mark_says_where_its_heading_ends_in_a_wide_closing_mark() {
+        let heading = |content: &str| {
+            let mut out = String::new();
+            DefaultHooks::new().render_heading(&mut out, 2, HeadingMarks { id: Some("a"), ..Default::default() }, None, content);
+            out
+        };
+        assert!(heading("《远航旧事》").ends_with(r#" data-wide-end></a></h2>"#));
+        for other in ["《远航旧事》 again", "<em>《远航旧事》</em>", "海港。", "(a)"] {
+            assert!(!heading(other).contains("data-wide-end"), "{other}");
+        }
     }
 
     #[test]
