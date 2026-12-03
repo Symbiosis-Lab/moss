@@ -113,6 +113,8 @@ article > :is(.moss-facts[data-beside], dl:not([class])) {
   & :is(dt, dd) { margin: 0; font-weight: 400; }
   & dt { font-size: var(--docs-label-size); font-weight: 600; color: inherit; }
   & dd + dd::before { content: "· "; }
+  /* A Chinese way breaks at its steps, not inside a button's name. */
+  &:lang(zh) dd { word-break: keep-all; overflow-wrap: anywhere; }
 }
 
 /* Booktabs: three horizontal rules, no verticals, no fills. */
