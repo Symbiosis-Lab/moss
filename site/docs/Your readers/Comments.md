@@ -10,18 +10,26 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Comments let readers reply under a post, with a name, and an email or website if they like. No account needed. They're off until you turn them on: in settings, open **Site** and switch on **Comments**.
+Readers can comment under your posts without an account.
 
-## With moss
+## Turn them on
 
-On a site published with moss, moss runs the comments for you. Each time you publish, it brings in the comments that have arrived (see [[Hosting]]), so they show from that publish on. A page can opt out with its **Comments** chip (see [[Page settings]]).
+In moss
+: Settings (the gear) › Site › Comments
 
-## Review them
+A reader gives a name and an email address, and a website if they like.[^host] The name, the website and the comment show on the page; the email address doesn't. To leave comments off one page, turn off its **Comments** setting ([[Page settings]]).
 
-Nothing reviews a comment before it goes live: everything that has arrived appears at the next publish, spam included. In your preview, hover a comment and press **Hide**, then **Show** to bring it back. **Spam** hides it and can block the links in it. A hidden comment and the replies under it leave the site at the next publish. A hide is signed with your site's own key, so it applies on any computer your folder is on.
+A comment shows as soon as it's sent: nothing reviews it first. moss emails you about new ones, and emails a reader when someone replies to them.
 
-## Another comment server
+## Hide a comment
 
-To use your own Artalk server instead, on any host, ask your AI agent to point **Comments** at its address. Comments live with the server that received them, and moss copies them into your folder (see [[Your records|your data]]). A new server starts with no comments; the copies already in your folder stay.
+In moss
+: The preview › point at a comment › Hide or Spam
 
-Details: [[Configuration]], [[Command line]], [[Data files]]
+**Hide** takes the comment and the replies under it off your site at the next publish, and **Show** brings them back. **Spam** hides it too, and can block the sites it links to.
+
+Each publish copies the comments into your folder ([[Your records|your data]]).
+
+[^host]: On a site published with moss ([[Hosting]]). On another host, comments need a server of your own: [[Configuration]].
+
+Details: [[Configuration]], [[Data files]]
