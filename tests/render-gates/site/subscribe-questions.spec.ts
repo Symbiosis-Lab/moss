@@ -227,7 +227,7 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.goto(`${ORIGIN}/`, { waitUntil: 'load' });
         await fill(page);
         await page.locator('.moss-subscribe-form button[type=submit]').click();
-        await expect(page.locator('[role="dialog"]')).toBeVisible();
+        await expect(page.locator('dialog')).toBeVisible();
         await page.screenshot({ path: `target/test-tmp/subscribe-questions-captcha-${scheme}-${width}.png`, fullPage: true });
       });
     });

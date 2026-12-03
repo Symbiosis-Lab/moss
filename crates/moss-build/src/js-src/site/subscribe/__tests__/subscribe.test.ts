@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, test, vi, type MockInstance } 
 import { hydrateSubscribeForm } from '../subscribe.js';
 import '../../forms/forms.js';
 import { COPY, langBucket } from '../i18n.js';
+import { stubDialog } from '../../__tests__/dialog-stub.js';
 import { OPEN_MS, QUIET_MS, VERIFYING } from '../captcha.js';
 
 function mount(lang = 'en'): HTMLFormElement {
@@ -374,6 +375,7 @@ describe('the service asks for its bot check', () => {
   let reports: RequestInit[];
   let fetchSpy: MockInstance<typeof fetch>;
   beforeEach(() => {
+    stubDialog();
     vi.useFakeTimers();
     posts = 0;
     reports = [];
@@ -391,7 +393,7 @@ describe('the service asks for its bot check', () => {
     document.body.innerHTML = '';
   });
 
-  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const dialog = () => document.querySelector('dialog');
   const tell = (state: string) =>
     window.dispatchEvent(new MessageEvent('message', { data: { moss_captcha: state }, source: dialog()!.querySelector('iframe')!.contentWindow }));
   const submit = async (): Promise<HTMLFormElement> => {
@@ -422,6 +424,7 @@ describe('the service asks for its bot check', () => {
     await submit();
     tell('interactive');
     expect(dialog()!.style.visibility).toBe('');
+    expect(dialog()!.open).toBe(true);
     expect(dialog()!.contains(document.activeElement)).toBe(true);
   });
 
@@ -502,7 +505,7 @@ describe('the service asks for its bot check', () => {
   test('closing the check returns the form to idle without an error', async () => {
     const form = await submit();
     tell('interactive');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    dialog()!.close(); // what the browser does on Escape
     await vi.advanceTimersByTimeAsync(0);
     expect(form.dataset.state).toBe('idle');
     expect(posts).toBe(1);

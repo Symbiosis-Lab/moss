@@ -96,7 +96,7 @@ test('a check frame the browser blocks still lets the reader subscribe', async (
   test.setTimeout(60_000);
   const posts = await serve(context, checkThen(OK), 'blocked');
   await submit(page);
-  await expect(page.locator('[role="dialog"]')).toBeHidden();
+  await expect(page.locator('dialog')).toBeHidden();
   expect(await state(page)).toBe('loading');
   await expect.poll(() => state(page), { timeout: 30_000 }).toBe('success');
   expect(reports).toEqual(['reason=frame']);
@@ -155,11 +155,11 @@ for (const scheme of ['light', 'dark'] as const) {
       test('the bot check opens while the button spins; passing it posts again and subscribes', async ({ page, context }) => {
         const posts = await serve(context, checkThen(OK), [{ moss_captcha: 'interactive' }, { moss_captcha: 'passed' }]);
         await submit(page);
-        await expect(page.locator('[role="dialog"]')).toBeVisible();
+        await expect(page.locator('dialog')).toBeVisible();
         expect(await state(page)).toBe('loading');
         await shot(page, 'captcha');
         await expect.poll(() => state(page)).toBe('success');
-        await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+        await expect(page.locator('dialog')).toHaveCount(0);
         expect(posts).toHaveLength(2);
       });
 
@@ -173,7 +173,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const posts = await serve(context, checkThen(OK), [{ moss_captcha: 'interactive' }, { moss_captcha: 'failed' }]);
         await submit(page);
         await expect.poll(() => state(page)).toBe('success');
-        await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+        await expect(page.locator('dialog')).toHaveCount(0);
         expect(reports).toEqual(['reason=frame']);
         expect(posts).toHaveLength(2);
       });
@@ -181,7 +181,7 @@ for (const scheme of ['light', 'dark'] as const) {
       test('closing the check by a click beside it brings the form back as it was, with nothing more sent', async ({ page, context }) => {
         const posts = await serve(context, always(CHECK), [{ moss_captcha: 'interactive' }]);
         await submit(page);
-        await expect(page.locator('[role="dialog"]')).toBeVisible();
+        await expect(page.locator('dialog')).toBeVisible();
         await page.mouse.click(4, 4);
         await expect.poll(() => state(page)).toBe('idle');
         await expect(form(page).locator('input[type=email]')).toHaveValue('reader@example.com');

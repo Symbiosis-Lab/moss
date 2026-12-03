@@ -163,7 +163,9 @@ impl PageChromeContext<'_, '_> {
         });
         let paths = &self.assets.paths;
         let page_source = doc.and_then(|d| d.source_path.as_deref());
-        let (theme_js_tag, theme_importmap) = self.assets.theme_modules.shell_tags(paths, self.assets.has_user_js);
+        let (theme_js_tag, theme_importmap) = self.assets.theme_modules.shell_tags(
+            paths, self.assets.has_user_js, &self.assets.scripts.theme_api_attrs(&self.layout.assets),
+        );
         let indexable = doc.is_none_or(|d| d.is_indexable());
         let mut body_attrs = String::new();
         if self.emit_source_lines { body_attrs.push_str(" data-moss-preview"); }

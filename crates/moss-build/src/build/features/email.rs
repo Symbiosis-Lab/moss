@@ -478,7 +478,7 @@ fn render_subscribe_with_questions(
 /// The reader check from `js-src/site/subscribe/hint.ts`, inlined in the head
 /// so a signed-in reader's "Subscribed" is there on the first frame. The form
 /// itself is bound by `forms.js`, which loads at the end of the body.
-pub const SUBSCRIBE_HINT_JS: &str = include_str!("../../assets/js/subscribe-hint.js");
+pub const SUBSCRIBE_HINT_JS: &str = include_str!("../../assets/js/subscribe/subscribe-hint.js");
 
 /// The site-local URL path seta redirects readers to after a successful
 /// double-opt-in confirmation. Wire contract — must stay in sync with

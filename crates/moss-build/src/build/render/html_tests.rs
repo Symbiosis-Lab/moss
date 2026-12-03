@@ -5857,7 +5857,7 @@ mod children_field_tests {
         .expect("generate_html should succeed");
 
         assert!(
-            html.contains(r#"window.mossTheme={base:new URL("/_moss/theme/",location.href).href}"#),
+            html.contains(r#"base:new URL("/_moss/theme/",location.href).href"#),
             "must inject the theme base global, got:\n{html}"
         );
         // ordering: the base global appears before the user <script src>

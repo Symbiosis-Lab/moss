@@ -137,6 +137,21 @@ A press answers at once. A button that sends or waits (subscribe, sign in, reque
 
 The submit handler's first lines, before any `await` (a bot check included), set `form.dataset.state = "loading"` and `aria-disabled="true"` on the button; when the answer comes, set `idle` again, remove `aria-disabled` and say what happened. moss's stylesheet draws the spinner in any `.moss-btn-slot` inside an element whose `data-state` is `loading`, in the button's own colours, at the button's own size. Do not mark the form `class="moss-subscribe-form" data-moss-hosted="true"`: that pair hands it to moss's subscribe script, which sends it as a subscription.
 
+A form that posts to a moss service may be refused with a bot check: status 403 and a JSON body with `need_captcha` and `captcha_url`. `mossTheme.botCheck(url)`, there for every theme with a `script.js` or `script.mjs`, runs it. It shows nothing unless the check needs the reader, and then opens over the page, a modal `<dialog>` of the theme's own included. It answers `true` when the same request should be sent once more (the check passed, or could not finish and the service lets the reader through) and `false` when the reader closed it. The theme needs no frame and no waits of its own:
+
+```js
+let res = await post();
+if (res.status === 403) {
+  const refused = await res.json();
+  if (refused.need_captcha && refused.captcha_url) {
+    if (!(await mossTheme.botCheck(refused.captcha_url))) return show("idle");
+    res = await post();
+  }
+}
+```
+
+Ask with `if`, never in a loop: a second refusal is an error to show. `botCheck` throws only when it cannot load, which belongs in the form's own error line.
+
 To check a button, hold its request back and press it. In Playwright, route the page's requests before it loads (`context.route("**/*", ...)`): let GET through while the page loads, abort anything else, and from the moment of the press hold every request two seconds and then abort it, so nothing is sent. Fill the form's fields first, since a submit button sends nothing while its form is invalid, then click and confirm that within 150 ms the button's text, its label's or spinner's opacity, or its disabled state has changed. A check that waits for the final answer passes a button that sat still for the whole wait.
 
 A refused press says why. When a form cannot be sent because a field is empty or malformed, the press is answered at once on the page: the reason beside each field, focus on the first one, and the form's status line, which screen readers announce, naming what is left. A greyed-out button or the browser's own bubble says nothing a person can rely on: the bubble vanishes on scroll and is never read out, and a disabled button gives no reason at all, so the submit button stays enabled until the request starts. moss's request, subscribe and comment forms do this. A form a theme or plugin draws itself gets it by following the same markup and adding `data-moss-check`; moss's form script then checks the form before the form's own submit handler runs:

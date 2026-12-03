@@ -20,6 +20,7 @@ fn all_on() -> SiteAssets {
         marquee: true,
         event_ends: true,
         video_ladder: true,
+        theme_script: true,
         places_explorer: true,
         bars: true,
         map_layers: true,
@@ -193,7 +194,7 @@ fn names_are_unique_and_valid_served_paths() {
 /// count was a proxy for the real invariant and only ever fired on adding one.
 #[test]
 fn every_lazy_chunk_is_an_es_module() {
-    let lazy: Vec<&SiteScript> = SITE_SCRIPTS.iter().filter(|s| s.load == Load::Lazy).collect();
+    let lazy: Vec<&SiteScript> = SITE_SCRIPTS.iter().filter(|s| s.load.is_imported()).collect();
     assert!(!lazy.is_empty(), "the lazy-chunk mechanism has no users left");
     for script in lazy {
         assert!(
@@ -211,7 +212,7 @@ fn every_lazy_chunk_is_an_es_module() {
 /// the whole file.
 #[test]
 fn eager_bundles_are_not_es_modules() {
-    for script in SITE_SCRIPTS.iter().filter(|s| s.load != Load::Lazy) {
+    for script in SITE_SCRIPTS.iter().filter(|s| !s.load.is_imported()) {
         // A positive check on the last non-empty line, not a disjunction of
         // negatives: `!ends_with(…) || !contains(…)` passes vacuously the
         // moment esbuild emits `export {a};` with a space, which is exactly
@@ -324,6 +325,17 @@ fn shell_tags_omit_what_the_gates_turn_off() {
     let block = scripts.shell_tags(&one, &resolver);
     assert_eq!(block.matches("<script").count(), 1, "one fact on, one tag: {block}");
     assert!(block.contains("/_moss/js/math-copy."), "and it must be math-copy: {block}");
+}
+
+/// A theme's chunk is named on the `mossTheme` tag only, and only when the
+/// theme has a script to call it.
+#[test]
+fn the_bot_check_is_named_for_themes_with_a_script() {
+    let scripts = ScriptAssets::resolve();
+    let themed = SiteAssets { theme_script: true, ..SiteAssets::default() };
+    assert!(scripts.theme_api_attrs(&themed).starts_with(" data-bot-check=\"/_moss/js/bot-check."));
+    assert_eq!(scripts.theme_api_attrs(&SiteAssets::default()), "");
+    assert_eq!(scripts.lazy_chunk_attrs(&themed), "");
 }
 
 /// The lazy chunk has no `<script src>` to ask for. `tag` refusing is what

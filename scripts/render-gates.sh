@@ -158,6 +158,7 @@ GATES_BUILD=(
   subscribed-state
   subscribe-questions
   subscribe-bodyless
+  theme-bot-check
   type-defaults
   diagrams
   browser-editor

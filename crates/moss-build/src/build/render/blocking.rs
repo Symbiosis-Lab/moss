@@ -1525,6 +1525,28 @@ pub fn generate_blocking_content_for_build(
         .iter()
         .all(|(_, items)| items.is_empty());
 
+    // Check for user custom JS and compute its hash for cache busting.
+    // Canonical location: .moss/theme/script.js. Files at the project root are
+    // ignored; check_misplaced_theme_files() warns about them.
+    let user_js_path = {
+        let theme_js = source_path_buf.join(".moss").join("theme").join("script.js");
+        if theme_js.exists() || crate::build::icloud::is_still_in_the_cloud(&theme_js) { Some(theme_js) } else {
+            input_evidence.require(&theme_js, crate::build::cloud_ledger::InputRole::Theme);
+            input_evidence.absent(&theme_js);
+            None
+        }
+    };
+    let (user_js_stat, user_js_content) = match user_js_path {
+        Some(ref js_path) => {
+            let (stat, content) = crate::build::stat::stat_then(js_path, |path| {
+                cloud_readiness::read_optional_build_input(path, "user script.js", &input_evidence)
+            });
+            (stat, content?)
+        }
+        None => (None, None),
+    };
+    let theme_modules = crate::build::assets::theme_modules::ThemeModules::read(&source_path_buf.join(".moss").join("theme"), &input_evidence)?;
+
     let site_assets = crate::build::types::SiteAssets::of(
         &documents,
         layout_config.typesetting.as_deref(),
@@ -1534,6 +1556,7 @@ pub fn generate_blocking_content_for_build(
             video_ladder: services
                 .and_then(|s| s.assets.as_deref())
                 .is_some_and(|r| r.iter_registered_variants().values().any(|k| k.hls)),
+            theme_script: user_js_content.is_some() || theme_modules.has_entry(),
             places_explorer: crate::build::features::should_inject_places_explorer(&term_index, &site_config),
             map_layers: site_config.place_maps.as_ref().is_some_and(|maps| maps.has_layers()),
             colophon_credit: site_config.colophon_credit.is_some(),
@@ -1617,27 +1640,6 @@ pub fn generate_blocking_content_for_build(
         );
     }
 
-    // Check for user custom JS and compute its hash for cache busting.
-    // Canonical location: .moss/theme/script.js. Files at the project root are
-    // ignored; check_misplaced_theme_files() warns about them.
-    let user_js_path = {
-        let theme_js = source_path_buf.join(".moss").join("theme").join("script.js");
-        if theme_js.exists() || crate::build::icloud::is_still_in_the_cloud(&theme_js) { Some(theme_js) } else {
-            input_evidence.require(&theme_js, crate::build::cloud_ledger::InputRole::Theme);
-            input_evidence.absent(&theme_js);
-            None
-        }
-    };
-    let (user_js_stat, user_js_content) = match user_js_path {
-        Some(ref js_path) => {
-            let (stat, content) = crate::build::stat::stat_then(js_path, |path| {
-                cloud_readiness::read_optional_build_input(path, "user script.js", &input_evidence)
-            });
-            (stat, content?)
-        }
-        None => (None, None),
-    };
-    let has_user_js = user_js_content.is_some();
     let user_js_version = user_js_content.as_ref().map(|c| compute_content_hash(c));
     if let Some(content) = user_js_content.as_ref() {
         pending.register_page_source_hash(
@@ -1645,8 +1647,6 @@ pub fn generate_blocking_content_for_build(
             source_metadata(user_js_stat, content.as_bytes()),
         );
     }
-
-    let theme_modules = crate::build::assets::theme_modules::ThemeModules::read(&source_path_buf.join(".moss").join("theme"), &input_evidence)?;
 
     // `.moss/config.toml`: read fresh here (the many small readers elsewhere
     // in this crate each pull one field; this is the one place the whole
@@ -1813,7 +1813,7 @@ pub fn generate_blocking_content_for_build(
         chrome: PageChromeContext {
             documents: &documents, project: project_structure, layout: &layout_config, site_lang,
             assets: ChromeAssets {
-                paths: page_paths, scripts: &shared.scripts, has_user_css, has_user_js, page_owned: &page_owned,
+                paths: page_paths, scripts: &shared.scripts, has_user_css, has_user_js: user_js_content.is_some(), page_owned: &page_owned,
                 head_alternates: page_rss_link.as_deref(),
                 theme_modules: &shared.theme_modules,
             },

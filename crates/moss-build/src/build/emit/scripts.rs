@@ -25,7 +25,8 @@
 //! emitted and then fetched on demand by an `import()` in the runtime:
 //! `share-card`, whose 12.4 kb of canvas rendering ran on no page until a
 //! reader selected text and tapped Share, and `hls.js`, which only a browser
-//! with MSE and no native HLS ever needs. Lazy scripts are `format: "esm"` in
+//! with MSE and no native HLS ever needs. [`Load::ThemeApi`] ones are fetched
+//! the same way, when a theme calls for them. Both are `format: "esm"` in
 //! `scripts/build-backend-scripts.mjs`; the rest are `iife`.
 
 use crate::build::assets::paths::{compute_binary_hash, PathResolver};
@@ -56,11 +57,21 @@ pub enum Load {
     /// Fetched by a runtime `import()`. The URL is published to the runtime on
     /// a `data-` attribute, since the source cannot know the content hash.
     Lazy,
+    /// Fetched by an `import()` behind a `mossTheme` function the theme's own
+    /// script calls; the URL is on the `mossTheme` tag.
+    ThemeApi,
     /// Written into the page as an inline `<script>` at the end of `<header>`,
     /// with no file: it runs before the first paint, once the stylesheets in
     /// `<head>` have arrived, and before anything below the masthead is parsed.
     /// [`ScriptAssets::inline_tags`] builds the block.
     Inline,
+}
+
+impl Load {
+    /// Whether the script is an ES module an `import()` fetches, with no tag of its own.
+    pub fn is_imported(self) -> bool {
+        matches!(self, Load::Lazy | Load::ThemeApi)
+    }
 }
 
 /// One runtime script and the fact that turns it on.
@@ -215,6 +226,13 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
         load: Load::Lazy,
     },
     SiteScript {
+        name: "bot-check",
+        dev_path: "src/assets/js/subscribe/bot-check.js",
+        source: || include_str!("../../assets/js/subscribe/bot-check.js"),
+        gate: |a| a.theme_script,
+        load: Load::ThemeApi,
+    },
+    SiteScript {
         name: "hls-boot",
         dev_path: "src/assets/js/video/hls-boot.js",
         source: || include_str!("../../assets/js/video/hls-boot.js"),
@@ -280,7 +298,7 @@ impl ScriptAssets {
     ///
     /// # Panics
     /// If `name` is not in [`SITE_SCRIPTS`], like [`ScriptAssets::hash`] — or
-    /// if it is [`Load::Lazy`]. A lazy chunk is an ES module: loaded by a
+    /// if it is [`Load::Lazy`] or [`Load::ThemeApi`]. A lazy chunk is an ES module: loaded by a
     /// classic `<script src>` its `export` is a syntax error that kills the
     /// file, so the tag would ship a broken page rather than a missing one.
     pub fn tag(&self, name: &str, assets: &SiteAssets, resolver: &PathResolver) -> String {
@@ -290,7 +308,7 @@ impl ScriptAssets {
             .find(|(s, _, _)| s.name == name)
             .unwrap_or_else(|| panic!("no script named '{name}' in SITE_SCRIPTS"));
         assert!(
-            row.0.load != Load::Lazy,
+            !row.0.load.is_imported(),
             "'{name}' is a lazy chunk — it reaches the browser through the runtime's \
              import(), never a <script src>"
         );
@@ -338,9 +356,19 @@ impl ScriptAssets {
     /// that decides the file decides the attribute, so none names a chunk
     /// this build did not emit.
     pub fn lazy_chunk_attrs(&self, assets: &SiteAssets) -> String {
+        self.chunk_attrs(Load::Lazy, assets)
+    }
+
+    /// The same pointers for the [`Load::ThemeApi`] chunks, carried by the
+    /// `mossTheme` tag.
+    pub fn theme_api_attrs(&self, assets: &SiteAssets) -> String {
+        self.chunk_attrs(Load::ThemeApi, assets)
+    }
+
+    fn chunk_attrs(&self, load: Load, assets: &SiteAssets) -> String {
         self.resolved
             .iter()
-            .filter(|(script, _, _)| script.load == Load::Lazy && (script.gate)(assets))
+            .filter(|(script, _, _)| script.load == load && (script.gate)(assets))
             .map(|(script, _, hash)| {
                 let url = ServedPath::for_runtime_js_hashed(script.name, hash)
                     .expect("SITE_SCRIPTS names are valid")

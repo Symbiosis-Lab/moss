@@ -317,18 +317,20 @@ impl PathResolver {
         )
     }
 
-    /// Full `user_js_tag` HTML: the `window.mossTheme.base` global, then the
+    /// Full `user_js_tag` HTML: the `window.mossTheme` global (its tag carries
+    /// `api_attrs`, the URLs of the scripts its functions load), then the
     /// classic `script.js` tag when `classic`, then `module_tag` (the
     /// `script.mjs` tag, or empty). `None` when the theme has neither. Single
     /// source so the two emit sites (article/home render + folder-index
     /// render) can't drift.
-    pub fn user_js_tag(&self, classic: bool, module_tag: &str) -> Option<String> {
+    pub fn user_js_tag(&self, classic: bool, module_tag: &str, api_attrs: &str) -> Option<String> {
         if !classic && module_tag.is_empty() {
             return None;
         }
         let classic_tag = if classic { format!("\n    <script src=\"{}\"></script>", self.user_js_path()) } else { String::new() };
         Some(format!(
-            "\n    <script>window.mossTheme={{base:new URL(\"{}\",location.href).href}};</script>{}{}",
+            "\n    <script{}>window.mossTheme=(u=>({{base:new URL(\"{}\",location.href).href,botCheck:p=>import(u).then(m=>m.solveCaptcha(p))}}))(document.currentScript.dataset.botCheck);</script>{}{}",
+            api_attrs,
             ServedPath::theme_mount_url(),
             classic_tag,
             module_tag

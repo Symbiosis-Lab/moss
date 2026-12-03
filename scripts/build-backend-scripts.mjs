@@ -35,9 +35,11 @@ export const BUNDLES = [
   { entry: "crates/moss-build/src/js-src/site/link-preview.ts", out: "crates/moss-build/src/assets/js/preview.js" },
   { entry: "crates/moss-build/src/js-src/site/selection.ts", out: "crates/moss-build/src/assets/js/selection.js" },
   { entry: "crates/moss-build/src/js-src/site/comments/artalk.ts", out: "crates/moss-build/src/assets/js/comments-artalk.js" },
-  { entry: "crates/moss-build/src/js-src/site/subscribe/hint.ts", out: "crates/moss-build/src/assets/js/subscribe-hint.js" },
+  { entry: "crates/moss-build/src/js-src/site/subscribe/hint.ts", out: "crates/moss-build/src/assets/js/subscribe/subscribe-hint.js" },
   { entry: "crates/moss-build/src/js-src/site/forms/forms.ts", out: "crates/moss-build/src/assets/js/forms.js" },
   { entry: "crates/moss-build/src/js-src/site/copy/heading-anchor.ts", out: "crates/moss-build/src/assets/js/copy/heading-anchor.js" },
+  // A theme's bot check (`mossTheme.botCheck`), imported when a theme calls it.
+  { entry: "crates/moss-build/src/js-src/site/subscribe/captcha.ts", out: "crates/moss-build/src/assets/js/subscribe/bot-check.js", format: "esm" },
   // Site search runtime. `external: ["/_moss/pagefind/*"]` is not needed — the
   // pagefind.js specifier is computed at runtime, so esbuild leaves the dynamic
   // import in place instead of trying to resolve a module that only exists in

@@ -7,6 +7,7 @@
  * listener→submit.
  */
 
+import { stubDialog } from "../../__tests__/dialog-stub";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   installQuoteFloat,
@@ -616,11 +617,13 @@ describe("comment count agrees with the rendered list", () => {
 
 /** What the captcha page in the open frame tells this window. */
 function tell(state: string): void {
-  const frame = document.querySelector<HTMLIFrameElement>('[role="dialog"] iframe')!;
+  const frame = document.querySelector<HTMLIFrameElement>('dialog iframe')!;
   window.dispatchEvent(new MessageEvent("message", { data: { moss_captcha: state }, source: frame.contentWindow }));
 }
 
 describe("artalk captcha handshake", () => {
+  beforeEach(stubDialog);
+
   test("403 need_captcha → loads the captcha page, retries once it passes, appends", async () => {
     vi.useFakeTimers();
     mountForm();
@@ -679,7 +682,7 @@ describe("artalk captcha handshake", () => {
 
   test("the check stays out of sight until Turnstile needs the commenter", async () => {
     const form = await submitChallenged();
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const dialog = document.querySelector('dialog')!;
     expect(dialog.style.visibility).toBe("hidden");
     expect(form.dataset.state).toBe("loading");
     tell("interactive");
@@ -694,20 +697,20 @@ describe("artalk captcha handshake", () => {
     const calls = fetchMock.mock.calls.map(([url, opts]) => [String(url), (opts as RequestInit | undefined)?.mode]);
     expect(calls.filter(([url]) => url.endsWith("/api/v2/captcha/report"))).toEqual([[expect.stringContaining("/api/v2/captcha/report"), "no-cors"]]);
     expect(calls.filter(([url]) => url.endsWith("/api/v2/comments"))).toHaveLength(2);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('dialog')).toBeNull();
     vi.useRealTimers();
   });
 
   test("dismissing the captcha modal cancels quietly (no error, submit re-enabled)", async () => {
     const form = await submitChallenged();
 
-    const overlay = document.querySelector('[role="dialog"]') as HTMLElement | null;
+    const overlay = document.querySelector('dialog');
     expect(overlay).not.toBeNull();
     tell("interactive");
     overlay!.dispatchEvent(new MouseEvent("click", { bubbles: true })); // click the backdrop
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('dialog')).toBeNull();
     expect(document.getElementById("moss-comment-status")!.textContent).toBe("");
     expect((form.querySelector('[type="submit"]') as HTMLButtonElement).disabled).toBe(false);
     vi.useRealTimers();
@@ -734,16 +737,16 @@ describe("artalk captcha handshake", () => {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await vi.advanceTimersByTimeAsync(0);
 
-    const dialog = document.querySelector('[role="dialog"]');
+    const dialog = document.querySelector('dialog');
     expect(dialog).not.toBeNull();
     tell("interactive");
     // A modal takes focus, and is named in the page's language.
     expect(dialog!.contains(document.activeElement)).toBe(true);
     expect(dialog!.getAttribute("aria-label")).toBe("Verifying…");
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    dialog!.close(); // what the browser does on Escape
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('dialog')).toBeNull();
     expect(document.activeElement).toBe(submit);
     expect(submit.disabled).toBe(false);
     vi.useRealTimers();
