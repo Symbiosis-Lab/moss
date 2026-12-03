@@ -18,9 +18,8 @@ Each publish brings in what's new. Opening **Analytics** or **Subscribers** in s
 
 In moss
 : Settings (the gear) › Subscribers › Export CSV
-: Settings (the gear) › Forms › a form › Export all
 
-Both files open as spreadsheets. The copies in your folder are in `.moss/data`, a folder your computer may hide: [[Data files]] lists them.
+The file opens as a spreadsheet. The rest is in your folder, in `.moss/data`, and the answers to each form are a spreadsheet in `forms` there. Your computer may hide `.moss`: on a Mac, press ⇧⌘. in Finder to show it. [[Data files]] lists every file.
 
 ## Keep the folder private
 

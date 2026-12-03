@@ -39,7 +39,7 @@ The host is **seta**, moss's own, until you pick another. Your next **Publish** 
 - **Add a host…** has GitHub Pages, IPFS and OnionPress, which puts a site on the Tor network.[^onion]
 - **Your own server** is one you sign in to over SSH. Type the sign-in, such as deploy@example.com, and moss checks it.
 
-[[Members-only pages]] work only on moss's hosting. The [[Subscribers|subscribe box]], [[Forms]] and [[Analytics|visit counts]] go with your site to another host if you published it with moss first.
+[[Members-only pages]] work only on moss's hosting. The [[Subscribers|subscribe box]] and [[Forms]] go with your site to another host if you published it with moss first. Visits are counted only at your moss address and a domain connected to it ([[Analytics]]).
 
 [^onion]: OnionPress runs on Macs with Apple silicon only.
 

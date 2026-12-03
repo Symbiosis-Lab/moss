@@ -22,14 +22,9 @@ The form has one question per line, for you to reword. A question can ask for te
 
 ## Read the answers
 
-In moss
-: Settings (the gear) › Forms
-
-moss emails you each answer as it arrives.[^host] **Forms** lists every form with its page and its **Responses**.[^tab] Open one to read it whole, press **Edit questions** to go to the form, or **Export all** to save a spreadsheet.
-
-Each publish also copies the answers into your folder ([[Your records|your data]]).
+moss emails you each answer as it arrives.[^host] Each publish also copies the answers into your folder, as one spreadsheet per form ([[Your records|your data]]).[^tab]
 
 [^host]: On a site published with moss ([[Hosting]]). On another host, a form needs a service to send its answers to: [[Configuration]].
-[^tab]: The **Forms** tab is there once **Subscribers** is turned on.
+[^tab]: The **Forms** tab in Settings is for another kind: the questions a subscribe box asks.
 
 Details: [[Writing syntax]], [[Configuration]], [[Data files]]
