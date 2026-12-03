@@ -29,7 +29,7 @@ Click the site's name at the top to open your folder's file tree, then click a p
 
 Click **＋** at the top right to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
 
-Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) It's then in the same menu, under **From template**. **Manage Templates…** renames or deletes it.
+Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) In that page's section, **＋** now starts from it. Anywhere else it's in the arrow's menu, under **From template**. **Manage Templates…** there renames or deletes it.
 
 ## Title and settings
 
