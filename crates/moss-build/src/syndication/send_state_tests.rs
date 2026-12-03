@@ -190,6 +190,20 @@ async fn what_reads_as_going_is_what_a_publish_sends() {
     }
 }
 
+/// An edit publishes a refused copy anew only where no attempt left anything behind.
+#[test]
+fn an_edited_page_sends_a_refused_copy_only_if_nothing_was_tried() {
+    let cases: [(fn(&mut CopyRecord), bool); 2] = [(|r| r.form = None, true), (|r| r.hash = Some("tried".into()), false)];
+    for state in [State::Refused, State::Unavailable] {
+        for (tweak, goes) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let (records, _) = site(dir.path(), state, tweak);
+            let rest = records.get(UID, "social").unwrap().rest(&Default::default(), true);
+            assert_eq!(matches!(rest, Rest::Goes { .. }), goes, "{state:?}: {rest:?}");
+        }
+    }
+}
+
 /// A network that keeps keys would answer a second post's first key with the first post.
 #[tokio::test]
 async fn a_second_post_has_its_own_key_and_a_retry_of_it_the_same_one() {
