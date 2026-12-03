@@ -25,7 +25,7 @@ We keep your email address and an anonymous key moss makes for you, to know whic
 
 Payments go through Stripe, which holds your card; we keep only a customer ID and your email. A domain bought in moss goes through the registrar OpenSRS (Tucows, Canada), whose required contact details are hidden by WHOIS privacy and not stored by us. Email to your readers goes out through Resend.
 
-Your [[Subscribers|email list]], form entries ([[Forms]]) and [[Comments]] are held for your site on our server, and copied into your folder ([[Your records]]). You are responsible for your readers' data; we hold it on your behalf. Newsletters use confirmed sign-up, and we don't store readers' IP addresses. A comment also keeps the writer's IP address and browser, to catch abuse, in our own comment system.
+Your [[Subscribers|email list]], form entries ([[Forms]]) and [[Comments]] are held for your site on our server, and copied into your folder ([[Your records]]). You are responsible for your readers' data; we hold it on your behalf. Newsletters use confirmed sign-up. For 30 days after a sign-up, reader sign-in or bot check, we keep a record to tell bots from readers: the site, the time, what came of the request, the country, the browser version, which common headers it carried, what the bot check said, and a keyed code made from the IP address, not the address itself. During the 30 days we can match this record to the sign-up, to the email we sent, and to other requests from the same IP address. For 180 days, our mail log keeps when we sent each email, whether it was accepted, and a keyed code made from the address it went to. The codes can't be read back, but we could look up an address we already know. The bot check is Cloudflare's Turnstile: it runs in the reader's browser and shows Cloudflare their IP address and browser. A comment also keeps the writer's IP address and browser, to catch abuse, in our own comment system.
 
 [[Analytics]] keeps page views, the referring site's name, country, browser, screen size and clicks, with no cookies and no cross-site tracking. A visitor's IP address is never stored; it becomes a code that changes every day and differs from site to site. These are kept 400 days. Our server's request log, with a shortened IP address, is kept 14 days.
 
@@ -41,4 +41,4 @@ You can ask us to see, correct or delete your data at any time, and we'll remove
 
 Details: [[Data files]]
 
-*Last updated: 2026‑11‑28.*
+*Last updated: 2026‑12‑03.*
