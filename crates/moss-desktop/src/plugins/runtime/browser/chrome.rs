@@ -243,7 +243,7 @@ impl super::PanelRecord {
         let opener = self.identity.plugin.take();
         change(self);
         self.watch += 1;
-        self.filled = false;
+        self.filled = None;
         self.identity.plugin = next;
         Leaving { opener, by: by.map(String::from) }
     }

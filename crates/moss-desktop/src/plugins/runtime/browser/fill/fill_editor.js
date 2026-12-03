@@ -317,7 +317,7 @@ function upload(field, pictures, missing) {
 }
 
 async function fill(job) {
-  var answer = { result: "filled", placed: 0, missing: [], left: [], url: location.href };
+  var answer = { result: "filled", placed: 0, missing: [], left: [], url: location.href, page: performance.timeOrigin };
   var body = null, pictures = [], wait = job.timeout_ms || 20000;
   // With a file field the pictures go there and the editor gets only the text.
   var shots = [], pasted = [];
@@ -538,7 +538,7 @@ async function watchTake(job) {
   }
   w.wake = null;
   w.open();
-  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, missed: Math.max(0, w.timed - w.counted) };
+  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: performance.timeOrigin, missed: Math.max(0, w.timed - w.counted) };
 }
 
 // The lines `watch_page.js` kept of this page's load; null where it is not in.

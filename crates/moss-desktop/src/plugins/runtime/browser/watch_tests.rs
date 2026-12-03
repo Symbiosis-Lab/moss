@@ -5,7 +5,7 @@ use super::*;
 const DRAFT_PAGE: &str = "https://www.news.example/publish/post/123456789";
 
 fn record() -> PanelRecord {
-    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: false };
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None };
     record.identity.instance = 1;
     record.hand_to(Some("substack".into()), None, |r| r.identity.reset(true));
     assert!(record.identity.commit(1, DRAFT_PAGE));
@@ -31,11 +31,11 @@ fn a_watch_ends_when_the_panel_changes_hands_or_closes() {
     ];
     for end in ends {
         let mut record = record();
-        record.filled = true;
+        record.filled = Some(1.5);
         let token = record.watch_token();
-        assert_eq!(record.watched(token), Some((DRAFT_PAGE.to_string(), true)));
+        assert_eq!(record.watched(token), Some((DRAFT_PAGE.to_string(), Some(1.5))));
         end(&mut record);
-        assert!(record.watched(token).is_none() && !record.filled);
+        assert!(record.watched(token).is_none() && record.filled.is_none());
     }
 }
 
@@ -86,13 +86,11 @@ fn a_fills_end_is_a_word_and_two_counts() {
 
 #[test]
 fn the_address_is_followed_in_the_document_that_was_filled_only() {
-    let mut draft = Draft::default();
-    draft.new_document(false);
-    assert!(!draft.follows(false, DRAFT_PAGE) && !draft.id, "before the fill it may be another draft");
-    assert!(draft.follows(true, "https://www.news.example/write") && !draft.id);
-    assert!(draft.follows(true, DRAFT_PAGE) && draft.id, "a new draft gets its id when it is first saved");
-    draft.new_document(true);
-    assert!(!draft.follows(true, "https://www.news.example/publish/post/987654321"));
+    let at = |page: f64| json!({ "url": DRAFT_PAGE, "page": page });
+    assert_eq!(filled_at(&at(1.5), None), None, "before the fill it may be another draft");
+    assert_eq!(filled_at(&at(1.5), Some(1.5)), Some(DRAFT_PAGE), "also when the fill ended before the watch took over");
+    assert_eq!(filled_at(&at(2.5), Some(1.5)), None, "a later document");
+    assert_eq!(filled_at(&json!({ "gone": true }), None), None);
 }
 
 #[test]

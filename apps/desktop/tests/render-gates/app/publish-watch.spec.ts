@@ -126,6 +126,18 @@ test('a write held when the sign-in appears is dropped', async ({ page }) => {
   expect(await step(page, 'watch', j)).toMatchObject({ writes: [], signIn: true, gone: true });
 });
 
+test('a fill that ended before the watch took over tells the same document, and the next page another', async ({ page }) => {
+  await open(page, 'https://www.news.example/write', '<div id="ed" contenteditable="true"></div>');
+  const filled = await page.evaluate(async () => JSON.parse(await (window as any).step({ editor: { body: '#ed' }, parts: [], timeout_ms: 300 })));
+  const j = await start(page);
+  await page.evaluate((id) => history.replaceState(null, '', `/publish/post/${id}`), ID);
+  const seen = await step(page, 'watch', j);
+  expect(seen).toMatchObject({ url: DRAFT, page: filled.page });
+  expect(typeof filled.page).toBe('number');
+  await open(page);
+  expect((await step(page, 'watch', await start(page))).page).not.toBe(filled.page);
+});
+
 test('a page outside the declared domains is not watched', async ({ page }) => {
   await open(page, `https://evilnews.example/publish/post/${ID}`);
   const j = job();

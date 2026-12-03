@@ -61,8 +61,8 @@ struct PanelRecord {
     identity: chrome::Identity,
     /// The watch that may run over the page; see `watch::Token`.
     watch: u64,
-    /// The article is in the page, with no fill to follow.
-    filled: bool,
+    /// The document the article is in, with no fill to follow: its `performance.timeOrigin`.
+    filled: Option<f64>,
 }
 impl PanelRecord {
     fn open(&mut self, url: Option<String>, title: Option<String>, login: Option<LoginKind>) {
@@ -94,7 +94,7 @@ static PANEL: Mutex<PanelRecord> = Mutex::new(PanelRecord {
     title: None,
     identity: chrome::Identity::new(),
     watch: 0,
-    filled: false,
+    filled: None,
 });
 /// Source of navigation ids. A deadline or Finished for an older id is ignored.
 static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
