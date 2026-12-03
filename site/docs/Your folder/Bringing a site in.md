@@ -17,16 +17,15 @@ moss copies a site's pages and pictures into a folder. The old site stays as it 
 
 In moss
 : New site… › From an existing site › Website address › Continue › Bring it in
-: In an empty folder: URL
+: In an empty folder: URL › Import
 
 Each page comes with its title, date, cover and pictures, and the preview fills in as pages arrive.
 
 ## With more than the public pages
 
-In moss
-: New site… › From an existing site › Export
-
-WordPress, Ghost and Douban can give you an export file.[^file] With it, moss also brings what the public pages don't show, such as drafts, tags and the people who followed you, ready for [[Subscribers]]. For Ghost, **Sign in to Ghost to bring everything** does the same without a file.
+- **Ghost**: after **Bring it in**, moss opens your Ghost site's sign-in page. Sign in, and moss also brings your drafts and the full text of posts for members. **Public site only** skips it.
+- **A Ghost export or a Douban backup**, as a .zip file: drop it on moss's opening window, then press **Continue** and **Bring it in**.[^file]
+- **WordPress**: the app brings the public pages. To add the drafts from a WordPress export, use [[Command line|a command]].
 
 [^file]: Keep the file outside the folder you're bringing the site into.
 

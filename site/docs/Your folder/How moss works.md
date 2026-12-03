@@ -14,7 +14,7 @@ Your website is a folder on your computer. moss shows the site beside you as you
 ## Open a folder
 
 In moss
-: Preview Folder
+: Open folder
 : On a Mac, in Finder: right-click the folder › Preview Website
 
 Make a folder, name it after your site and open it.[^obsidian] The site opens with the editor beside it, and follows as you write.[^divider]
