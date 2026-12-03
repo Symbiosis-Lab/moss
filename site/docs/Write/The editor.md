@@ -9,7 +9,7 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Markdown]]", "[[Page settings]]"]
 ---
 
-Open a page and type. The preview beside it follows as you write, and when the page is ready, press **Publish** ([[Hosting]]). Each ▶ below plays a step in the editor on this page.
+Open a page and type. The preview follows, and what you write is saved as a [[Markdown]] file in your folder.
 
 <noscript><img width="760" height="420" loading="lazy" src="../../assets/guides/editor-ui-source.png" alt="Open the moss editor demo"></noscript>
 
@@ -17,26 +17,33 @@ Open a page and type. The preview beside it follows as you write, and when the p
 
 ## Write
 
-Select words for the formatting bar, or use the bar at the bottom for a **Heading**, **Media**, **List** or **Quote**. Type **/** on an empty line for more ([[Page blocks]]). What you write is saved as a [[Markdown]] file in your folder.
+Select some words and press **Bold** in the bar at the bottom.
 
-Drag in pictures, video or audio, or paste a picture: moss copies it into the folder and adds it to the page ([[Media and files]]). To link a page, type `[[` and choose it ([[Links and embeds]]).
+The other buttons work the same way.[^keys] **Comment** leaves a note that isn't published.
 
-## Pages and folders
+Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
-The path at the top is also your folder's file tree. Click the site's name in it to open the tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
+## Files and folders
 
-Click the new-page button, a page with a plus at the top right, to add a page beside the one you're on. [▶](#scene=create-page) Open its menu and choose **New Folder** to add a section. [▶](#scene=new-folder) A new folder is a new section of the site, and a new page is a page ([[Folders and pages]]).
+Click the site's name at the top to open your folder's file tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
 
-**Save as Template…** keeps a page or folder as a starting point; pick it later under **From template**. **Manage Templates…** renames or deletes them. [▶](#scene=save-as-template)
+Click the new-page button at the top right to add a page beside the one you're on. [▶](#scene=create-page) Open its menu and choose **New Folder** to add a section. [▶](#scene=new-folder)
 
-## Page settings
+Right-click a page or folder and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) It's then in the same menu, under **From template**. **Manage Templates…** renames or deletes it.
 
-The chips above the page are its [[Page settings]]: date, cover, whether it shows. Click one to change it, or press **+** to add one. [▶](#scene=properties) The big title is the page's name: changing it renames the page, and every link to it follows. To show a different title on the site, add a **Title** chip.
+## Title and settings
+
+The big title is the page's name. Change it, and every link to the page follows.[^title]
+
+The chips above the page are its [[Page settings|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…**. **Save a version**, name it if you like, and confirm. moss also saves one each time you publish. Open a version to see what changed and restore it; moss saves where you are first, so a restore can be undone. [▶](#scene=versions)
+Right-click a page, a folder or the site's name and choose **Versions…**. Press **Save a version**, name it if you like, and confirm. Open a version to see what changed and restore it. [▶](#scene=versions)
 
-Bold, italic and link take the usual shortcuts: ⌘B, ⌘I and ⌘K (Ctrl on Windows and Linux).
+moss also saves a version each time you publish, and before a restore, so you can undo it.
+
+[^keys]: Shortcuts: ⌘B bold, ⌘I italic, ⌘⇧S strikethrough, ⌘K link, ⌘⌥2 heading, ⌘⇧9 quote, ⌘⇧M comment, ⌘J the **+** menu. On Windows and Linux, Ctrl for ⌘ and Alt for ⌥.
+[^title]: To show a different title on the site, add a **Title** chip.
 
 Details: [[Writing syntax]]

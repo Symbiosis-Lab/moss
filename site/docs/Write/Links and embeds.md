@@ -9,22 +9,33 @@ builds_on: ["[[Markdown]]"]
 goes_on_to: ["[[Media and files]]", "[[Page blocks]]"]
 ---
 
-To link to another page, write its name in double square brackets. To show a picture, video or any other file in the page, put a `!` in front. moss finds the page or file wherever it is in your folder and keeps the link right when you move it, rename it or publish the site somewhere new. In the editor, type `[[` and pick from the list.
+Link to anything in your folder, or show it inside a page, by its name.
 
-Ordinary Markdown links and pictures work too, so use whichever you like. A link to another site opens in a new tab.
+## Link
 
-## What a link can point at
+To link to a page, type `[[` and pick it from the list. The link follows the page when you move or rename it.
 
-- **A page.** Add words after a `|` to show your own text, or a `#` and a heading to land on that part of the page ([[Folders and pages]]).
-- **A file.** Pictures, video, audio, PDFs, web pages and notebooks show up in the page itself ([[Media and files]]). A YouTube, Vimeo or CodePen address gives its own player.
-- **Part of a page.** Place another page, one of its sections or a single paragraph inside this one, so you write it once.
-- **A folder.** Show its pages as cards, newest first, with as many as you choose, such as the latest five journal entries.
-- **A table.** A spreadsheet in the folder appears as a table, and changes to the file show on the next publish.
-- **A map.** Show the places of a page, or of the whole site, on a map in the writing.
-- **The words of a file.** With a plugin, a PDF or a slide deck can put its text in the page, where it can be searched ([[Plugins]]).
+- `[[Folders and pages|your own words]]` shows your words instead of the page's name.
+- `[[Folders and pages#The menu]]` goes to one heading on the page.
 
-Placing a folder as cards is how a home page shows your latest posts. Bringing in a whole site brings these links with it ([[Bringing a site in]]).
+To link to another site, select some words and paste the address over them.[^tab]
 
-Ask your AI agent to set up a listing, a table or a map; the exact words for each option are in the reference.
+## Show it in the page
+
+In moss
+: + in the margin of an empty line
+
+A `!` in front shows the thing itself: `![[harbour.jpg]]`. The menu writes it for you:
+
+- **Picture or file**: a picture, video, sound or PDF ([[Media and files]]), or a table from a spreadsheet saved as CSV or TSV.[^csv]
+- **Page or folder**: all of another page, so you write it once.
+- **Part of a page**: one section of another page. Type the page's name and the heading.
+- **A folder's pages**: the pages in a folder, as cards.
+- **Latest from a folder**: only the first three. Change the 3 for more.
+
+For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's address, on a line of its own.
+
+[^tab]: A link to another site opens in a new tab.
+[^csv]: Edit the file, and the table follows.
 
 Details: [[Writing syntax]]

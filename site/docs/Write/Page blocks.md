@@ -10,25 +10,33 @@ goes_on_to: ["[[Media and files]]", "[[Themes]]"]
 cover: false
 ---
 
-Blocks are the parts of a page that plain writing can't lay out: columns side by side, a big opening picture, a row of buttons, a box set apart, similar to blocks in the WordPress editor.
+Blocks lay out what plain writing can't: columns, a wide opening picture, a row of buttons.
 
-## Adding a block
+## Add a block
 
-On an empty line, the bar at the bottom of the editor offers **Heading**, **Media**, **List** and **Quote**, and **More blocks** for the rest. Or type **/** and pick from the menu; a few letters narrow it down.
+On an empty line, press **+** in the margin and choose **Callout**.
 
+The menu has the others too. Type a few letters to narrow it.
+
+- **Callout**: a box set apart, for a note or a tip.
 - **Grid**: words and pictures in columns.
 - **Hero**: a wide band with a picture and your title on it.
 - **Gallery**: pictures in an even grid.
-- **Buttons**: a row of buttons, one per link.
-- **Callout**: a box set apart from the writing, for a note or a tip.
-- **Subscribe**: a sign-up box for your [[Subscribers|email list]].
-- **Recent**: a list of your latest posts.
-- **Form**: a request form, one question per line, in the **/** menu only ([[Forms]]).
+- **Buttons**: a row of links. The first one stands out.
+- **Table**: rows and columns to type in.
+- **Subscribe**: a sign-up box for your email list ([[Subscribers]]).
+- **Form**: questions for readers to answer ([[Forms]]).
+- **Members only from here**: the rest of the page is for subscribers ([[Members-only pages]]).
 
-From the bar, **Media**, **Gallery** and **Hero** first ask which pictures to use. From the **/** menu, moss puts the block in with sample words; type over them, and press Tab to jump to the next one. The preview beside the editor shows the block as your readers will see it. For a single picture, drag it from your computer onto the page ([[Media and files]]).
+**Hero** and **Gallery** ask for the pictures first. Where a block arrives with sample words, type over them and press Tab for the next one.
 
-## Changing a block
+## Change a block
 
-Three columns instead of two, cards that scroll sideways, a warning instead of a note: these are choices you make by changing the words moss put in. Ask your AI agent, and it makes the change in your folder.
+A block is text in the editor. To change it, change its first line.
+
+- **Grid**: the number is how many columns. To add a cell, press **+** on an empty line inside it and choose **Cell**.
+- **Gallery**: the number is how many pictures in a row.
+- **Callout**: write `tip`, `warning` or `question` in place of `note` for another kind, and a title after the bracket.
+- **Hero**: click its first line in the editor, then drag its words in the preview to the start, middle or end.
 
 Details: [[Writing syntax]]
