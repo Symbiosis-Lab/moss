@@ -28,6 +28,14 @@ use catalog::{
     read_copy_on_disk, runnable_kept_copy,
 };
 
+/// `plugin` when moss ships it or its registry lists it, else `other`: a
+/// sideloaded plugin's name is the folder's own text, and a log line may be sent.
+pub fn listed_name(plugin: &str) -> &str {
+    let listed = get_bundled_plugin_names().contains(&plugin) || enforce::cached_entries().iter().any(|e| e.id == plugin);
+    let safe = !plugin.is_empty() && plugin.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if listed && safe { plugin } else { "other" }
+}
+
 /// Where a channel comes from — invisible to the user, used internally
 /// to route install/uninstall/icon operations.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]

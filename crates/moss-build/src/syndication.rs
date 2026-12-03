@@ -15,7 +15,7 @@ pub mod pictures;
 pub mod preview;
 pub mod record;
 pub mod send;
-pub mod send_log;
+mod send_lines;
 pub mod shape;
 pub mod sign_ins;
 

@@ -15,6 +15,7 @@ use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::plugins::manager::copies::{Account, CopyCall, CopyChannel};
 use crate::plugins::manager::PluginManager;
+use crate::plugins::registry::listed_name;
 
 /// At most this many new copies per channel per run; the rest stay due. A
 /// burst of old posts on someone's timeline cannot be taken back.
@@ -560,7 +561,6 @@ impl Run<'_> {
                 }
             }
             let icon = self.icon.as_deref();
-            let _sending = super::send_log::begin(folder, &record.channel, &record.uid);
             let mut step = send_one(folder, manager, &records, record, channel, post, &shape, op, opts, icon).await;
             // Again comes only from an Update, and a HandedOff Update only under the
             // per-post retry: one copy the author pressed for, on a page that already
@@ -569,7 +569,7 @@ impl Run<'_> {
                 step = send_one(folder, manager, &records, fresh, channel, post, &shape, Op::Publish, opts, icon).await;
             }
             if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = &step {
-                super::send_log::note(folder, &s.channel, "outcome", &outcome_summary(&s.outcome));
+                log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), super::send_lines::outcome_summary(&s.outcome));
             }
             match step {
                 Step::Done(s) => s.map(&push),
@@ -626,7 +626,7 @@ async fn send_one(
         Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason }))),
         Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason }))),
     };
-    super::send_log::note(folder, &record.channel, "job", &job_summary(&job));
+    log::info!(target: "copy", "{} job {}", listed_name(&record.channel), super::send_lines::job_summary(&job));
     let press = opts.presses(&record);
     let had_uncertain_attempt = record.handoff.is_some()
         || matches!(record.state, State::Sending | State::Unconfirmed)
@@ -756,27 +756,6 @@ async fn send_one(
         }
         CopyCall::Unknown(reason) => unknown(record, reason),
     }))
-}
-
-/// What the send log says about a job: its shape in counts, never its text.
-fn job_summary(job: &CopyJob) -> String {
-    let Some(copy) = &job.copy else { return job.op.hook().to_string() };
-    let cover = copy.article.as_ref().is_some_and(|a| a.cover.is_some());
-    let form = serde_json::to_value(copy.form).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-    format!("{} · {form} · {} parts · {} pictures · cover {}", job.op.hook(), copy.parts.len(), copy.pictures.len(), if cover { "yes" } else { "no" })
-}
-
-/// What the send log says about an outcome: its kind, why, and where, never
-/// the copy's text; how many things the editor did not take, not their addresses.
-fn outcome_summary(outcome: &Outcome) -> String {
-    const KEPT: [&str; 6] = ["outcome", "cause", "why", "reason", "url", "open_url"];
-    let v = serde_json::to_value(outcome).unwrap_or_default();
-    let Some(all) = v.as_object() else { return String::new() };
-    let mut kept: serde_json::Map<String, serde_json::Value> = all.iter().filter(|(k, _)| KEPT.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-    if let Some(n) = all.get("missing").and_then(|m| m.as_array()).map(Vec::len) {
-        kept.insert("missing".into(), n.into());
-    }
-    serde_json::Value::Object(kept).to_string()
 }
 
 /// Replace the copy on the network: the loop sends the record as new.

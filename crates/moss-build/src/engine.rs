@@ -681,7 +681,7 @@ async fn engine_loop(
                         // writes window.mossApi inside panel HTML, never in engine code.
                         ctx.eval::<(), _>("globalThis.window = globalThis")
                             .map_err(|e| format!("init shim error: {e}"))?;
-                        self::web_shims::install_console(&ctx, &plugin, &project_path_for_init)
+                        self::web_shims::install_console(&ctx)
                             .map_err(|e| format!("install_console error: {e}"))?;
                         self::web_shims::install_base64(&ctx)
                             .map_err(|e| format!("install_base64 error: {e}"))?;

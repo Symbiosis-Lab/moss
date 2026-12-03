@@ -178,42 +178,29 @@ async fn a_close_after_the_turn_has_passed_is_refused() {
     assert_eq!(*desk.log.lock().unwrap(), ["page early", "page late"]);
 }
 
-/// A send leaves its steps in the folder's send log: the job in counts, what
-/// the plugin warned about while sending, and how it ended.
+/// A send leaves its steps in the app's log, in fixed words and counts, and no
+/// log file in the folder. Nothing the network, the plugin's answer or the post
+/// says is in a line.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_send_leaves_its_steps_in_the_folder() {
+async fn a_sends_lines_are_fixed_words_and_counts() {
+    use crate::build::cache::tests::{install_capture, logged_lines};
+    install_capture();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let articles = site(root, &["net"]);
-    super::super::test_channel(root, "net", "{ publish_copy: async function () { console.warn('editor slow'); \
-        return { success: false, message: 'the editor did not open' }; } }");
+    let articles = site(root, &["miravale", "refuses"]);
+    let missing: Vec<String> = (0..37).map(|n| format!("https://planted-7f3.example/{n}.png")).collect();
+    super::super::test_channel(root, "miravale", &format!("{{ publish_copy: async function () {{ return {{ success: true, copy: {{ handoff: \
+        {{ text: 'planted-7f3 draft words', open_url: 'https://social.example.net/planted-7f3/123456789', missing: {} }} }} }}; }} }}", serde_json::json!(missing)));
+    super::super::test_channel(root, "refuses", "{ publish_copy: async function () { return { success: false, message: 'planted-7f3 title' }; } }");
     let emit = |_: &Sent| {};
     send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await;
-    let log = std::fs::read_to_string(super::super::send_log::path(root)).unwrap();
-    let steps: Vec<(String, String)> = log.lines().map(|l| {
-        let v: serde_json::Value = serde_json::from_str(l).unwrap();
-        assert_eq!((v["send"].as_str(), v["channel"].as_str()), (Some(UID), Some("net")), "{l}");
-        (v["step"].as_str().unwrap().to_string(), v["detail"].as_str().unwrap().to_string())
-    }).collect();
-    let names: Vec<&str> = steps.iter().map(|(s, _)| s.as_str()).collect();
-    assert_eq!(names, ["job", "console", "outcome"], "{log}");
-    assert!(steps[0].1.starts_with("publish_copy · "), "{log}");
-    assert_eq!(steps[1].1, "warn: editor slow");
-    assert!(steps[2].1.contains("the editor did not open"), "{log}");
-}
 
-/// The log keeps a handed-off draft's words and picture addresses out.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_handed_off_copy_leaves_its_text_out_of_the_log() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let articles = site(root, &["net"]);
-    super::super::test_channel(root, "net", "{ publish_copy: async function () { return { success: true, copy: { handoff: \
-        { text: 'Private draft words', open_url: 'https://social.example.net/draft', missing: ['a.png', 'b.png'] } } }; } }");
-    let emit = |_: &Sent| {};
-    send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await;
-    let log = std::fs::read_to_string(super::super::send_log::path(root)).unwrap();
-    let outcome = log.lines().find(|l| l.contains(r#""step":"outcome""#)).unwrap_or_else(|| panic!("{log}"));
-    assert!(!log.contains("Private draft words") && !log.contains("a.png"), "{log}");
-    assert!(outcome.contains("handed_off") && outcome.contains(r#"\"missing\":2"#), "{outcome}");
+    assert_eq!(logged_lines(log::Level::Info, "other outcome outcome=handed_off missing=37").len(), 1);
+    assert!(!logged_lines(log::Level::Info, "other outcome outcome=refused cause=").is_empty());
+    assert!(!logged_lines(log::Level::Info, "other job publish_copy").is_empty());
+    for level in [log::Level::Error, log::Level::Warn, log::Level::Info, log::Level::Debug] {
+        assert_eq!(logged_lines(level, "planted-7f3"), Vec::<String>::new());
+        assert_eq!(logged_lines(level, "miravale outcome"), Vec::<String>::new());
+    }
+    assert!(!root.join(".moss/logs").exists());
 }
