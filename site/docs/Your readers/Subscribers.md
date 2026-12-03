@@ -25,9 +25,9 @@ In moss
 
 A subscribe box appears on your site.[^host] Each person who signs up gets an email with a link to confirm. To put a box in a particular place, press **+** on an empty line and choose **Subscribe** ([[Page blocks]]).
 
-To bring readers you already have, press **+ Add** and paste their addresses, one per line. On a site in several languages, pick the **Language** first. They get no confirmation email, so add only people who asked to hear from you.
+To bring readers you already have, press **+ Add** and paste their addresses, one per line.[^week] On a site in several languages, pick the **Language** first. They get no confirmation email, so add only people who asked to hear from you.
 
-**Reply-to** sets where replies to your letters go.
+**Reply-to** sets where replies to your letters go, from your next publish. Left empty, they go to the email you sign in with.
 
 ## Send a post
 
@@ -51,5 +51,7 @@ In moss
 People can follow your site in a feed reader without signing up. **RSS feed** puts the link at the foot of your pages.
 
 [^host]: The list and the letters need a site published with moss ([[Hosting]]). On another host, link to a sign-up page at another newsletter service.
+
+[^week]: moss takes up to 500 a week this way. From a longer list it adds the first ones and says how many it left out: paste the list again a week later.
 
 Details: [[Data files]], [[Configuration]]
