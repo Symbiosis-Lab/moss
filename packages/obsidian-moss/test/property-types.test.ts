@@ -29,7 +29,7 @@ describe("mergeTypes", () => {
   it("types the real moss schema", () => {
     initializeCore();
     const { types } = mergeTypes({}, siteSchema(new MossSite(JSON.stringify({ files: [], lang: "en" }))));
-    expect(types).toMatchObject({ draft: "checkbox", syndicate: "multitext", weight: "number" });
+    expect(types).toMatchObject({ draft: "checkbox", syndicate: "multitext", order: "number" });
     expect(types.title).toBeUndefined();
   });
 });
