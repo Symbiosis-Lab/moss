@@ -22,7 +22,7 @@ my-site/
 └── ...
 ```
 
-`style.css` and `script.js` load on every page, with no build step and no setting. moss's own styles sit in cascade layers and `style.css` is loaded after them, outside any layer, so a plain rule beats moss's without `!important`; `@layer` blocks of your own only make the order harder to follow. Preview with the moss app or `moss build . --serve --watch`, which reload on each save. An agent: `moss guide styling`.
+`style.css` and `script.js` load on every page, with no build step and no setting. moss's own styles sit in cascade layers and `style.css` is loaded after them, outside any layer, so a plain rule beats moss's without `!important`. Preview with the moss app or `moss build . --serve --watch`, which reload on each save. An agent: `moss guide styling`.
 
 The ways a rule reaches, smallest first:
 
