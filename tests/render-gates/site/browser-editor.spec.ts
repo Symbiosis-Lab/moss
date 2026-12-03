@@ -981,8 +981,64 @@ test('the margin + of the empty line at the caret stands in the column of the hu
   await shots(page, 'plus-hover', browserName);
   await plus.click();
   await expect(editor.locator('.cm-slash-menu')).toBeVisible();
-  expect(await empty.innerText()).not.toContain('/');
+  // The + put the same pending `/` a typed one is: it is on the line, and the caret is after it.
+  expect(await empty.innerText()).toContain('/');
   await shots(page, 'plus-menu', browserName);
+});
+
+/** The `/` door, in both engines: where focus and the caret are, what the file holds meanwhile, and a composition. */
+async function emptyLineAfterHeading(page: Page) {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="fences.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
+  await editor.locator('.cm-line:has-text("# Heading") + .cm-line').click();
+  return editor;
+}
+const fencesFile = () => readFileSync(join(serve.site, 'fences.md'), 'utf8');
+/** The caret's offset in the current line and whether the editor holds focus. */
+const caretInLine = (editor: Frame) => editor.evaluate(() => {
+  const sel = window.getSelection();
+  const line = sel?.anchorNode?.parentElement?.closest('.cm-line');
+  return { focused: !!document.activeElement?.closest('.cm-content'), text: line?.textContent ?? '', offset: sel?.anchorOffset ?? -1 };
+});
+
+test('a typed / on an empty line opens the menu with focus and the caret after the /, and the file never holds it until a row is chosen', async ({ page }) => {
+  const editor = await emptyLineAfterHeading(page);
+  await page.keyboard.type('/');
+  await expect(editor.locator('.cm-slash-menu')).toBeVisible();
+  expect(await caretInLine(editor)).toEqual({ focused: true, text: '/', offset: 1 });
+  await page.keyboard.type('gri');
+  expect(await caretInLine(editor)).toEqual({ focused: true, text: '/gri', offset: 4 });
+  await expect(editor.locator('.cm-slash-menu-item.is-active')).toHaveAttribute('data-name', 'grid');
+  await page.waitForTimeout(1500);
+  expect(fencesFile()).not.toContain('/gri');
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain(':::grid');
+  expect(fencesFile()).not.toContain('/gri');
+  expect((await caretInLine(editor)).focused).toBe(true);
+});
+
+test('Escape on a typed / keeps the slash and the words as text', async ({ page }) => {
+  const editor = await emptyLineAfterHeading(page);
+  await page.keyboard.type('/usr');
+  await page.keyboard.press('Escape');
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain('/usr');
+  expect((await caretInLine(editor)).focused).toBe(true);
+});
+
+test('a / typed while an input method composes is a character, not a door', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the input-method protocol Playwright exposes is Chromium\'s; WebKit has no equivalent');
+  const editor = await emptyLineAfterHeading(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: '/', selectionStart: 1, selectionEnd: 1 });
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await cdp.send('Input.insertText', { text: '/' });
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  expect((await caretInLine(editor)).focused).toBe(true);
 });
 
 /** Follow the home page's link to the page two folders down, so the breadcrumb
