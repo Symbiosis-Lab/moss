@@ -20,7 +20,7 @@ goes_on_to: ["[[連結與嵌入]]", "[[頁面區塊]]"]
 > 一段引用
 ```
 
-在這裡的編輯器裡試試。[▶](#scene=)
+按兩下一個詞，再按**粗體**，詞的兩邊就出現星號。[▶](#scene=format-text)
 
 空一行，就是新的一段。其他符號見 [Markdown 指南](https://www.markdownguide.org/basic-syntax/)（英文）。
 
