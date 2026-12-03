@@ -458,6 +458,46 @@ test.describe('host steps', () => {
     expect(await step(page, { step: 'locate', target: 'text:Upload', ms: 300 })).toEqual({});
   });
 
+  // LinkedIn's article editor, put together from what others measured on it: it
+  // has a Next of its own, and the cover dialog's Next waits for the preview.
+  for (const backdrop of [true, false]) {
+    test(`a cover's Next is the dialog's, not the editor's, ${backdrop ? 'under a backdrop' : 'in a marked dialog without one'}`, async ({ page }) => {
+      await controls(page);
+      await page.evaluate((backdrop) => {
+        document.body.innerHTML = '<header style="height:40px"><button id="editor-next" aria-label="Next">Next</button></header>'
+          + '<div role="dialog" hidden><button>Upload from computer</button></div>'
+          + '<button id="up">Upload from computer</button><div id="ed" contenteditable="true"></div>';
+        const q = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+        q('#up').onclick = () => {
+          q('#ed').insertAdjacentHTML('afterend', `<div id="over" style="position:fixed;inset:${backdrop ? '0' : '60px 0 0'}"><div ${backdrop ? '' : 'role="dialog"'}>`
+            + '<input id="file" type="file"><button id="dialog-next" disabled><span>Next</span></button></div></div>');
+          q('#file').onchange = () => setTimeout(() => q('#dialog-next').removeAttribute('disabled'), 600);
+          q('#dialog-next').onclick = () => {
+            q('#over').remove();
+            q('#up').outerHTML = '<button aria-label="Remove the cover">x</button>';
+          };
+        };
+      }, backdrop);
+      const click = async (target: string) => {
+        const at = await step(page, { step: 'locate', target, ms: 2000 });
+        await page.mouse.click(at.x as number, at.y as number);
+      };
+      await click('text:Upload from computer');
+      await step(page, { step: 'file', target: '#file', ms: 500, picture: picture('c.png').picture });
+      await click('text:Next');
+      expect((await heard(page)).filter((e) => e.startsWith('click'))).not.toContain('click:editor-next');
+      expect(await step(page, { step: 'wait', target: '[aria-label="Remove the cover"]', ms: 500 })).toEqual({ found: true });
+    });
+  }
+
+  test('of two controls, the one the page shows is told', async ({ page }) => {
+    await controls(page);
+    const which = (targets: string[]) => step(page, { step: 'first', targets, ms: 300 });
+    expect(await which(['#cover', 'text:Upload from computer'])).toEqual({ first: 1 });
+    expect(await which(['#file', 'text:Upload from computer'])).toEqual({ first: 0 });
+    expect(await which(['#cover', '#none'])).toEqual({ first: -1 });
+  });
+
   test('a file field takes the cover as if chosen', async ({ page }) => {
     await controls(page);
     const answer = await step(page, { step: 'file', target: '#file', ms: 0, picture: { url: 'https://site.example/c.png', name: 'c.png', type: 'image/png', base64: PNG } });

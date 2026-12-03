@@ -392,13 +392,24 @@ async function fill(job) {
 }
 
 // A control is a CSS selector, or "text:<words>" for a button or link whose
-// text or aria-label is those words.
+// text or aria-label is those words and which a click would reach. An open
+// dialog's own comes before the page's, even while it can't be pressed yet.
+var DIALOG = "dialog[open], [role=dialog], [aria-modal=true]";
 function control(target) {
   if (target.indexOf("text:") !== 0) return document.querySelector(target);
   var words = target.slice(5).trim();
-  return Array.from(document.querySelectorAll("button, a, [role=button]")).find(function (el) {
-    return text(el) === words || (el.getAttribute("aria-label") || "").trim() === words;
-  }) || null;
+  var named = Array.from(document.querySelectorAll("button, a, [role=button]")).filter(function (el) {
+    return el.getClientRects().length > 0 && (text(el) === words || (el.getAttribute("aria-label") || "").trim() === words);
+  });
+  var own = named.filter(function (el) { return el.closest(DIALOG); });
+  return (own.length ? own : named).find(reached) || null;
+}
+
+function reached(el) {
+  if (el.matches(":disabled, [aria-disabled=true]")) return false;
+  el.scrollIntoView({ block: "center", behavior: "instant" });
+  var r = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
 }
 
 // While the panel is out of sight, the person's own input never reaches the
@@ -585,6 +596,12 @@ async function step(job) {
   if (job.step === "watch-start") return watchStart(job);
   if (job.step === "watch") return watchTake(job);
   if (job.step === "watch-stop") { var w = window.__mossWatch; if (w && w.channel === job.channel) w.stop(); return {}; }
+  if (job.step === "first") {
+    for (var end = Date.now() + job.ms; ; await sleep(200)) {
+      var first = job.targets.findIndex(control);
+      if (first >= 0 || Date.now() > end || signIn()) return { first: first };
+    }
+  }
   if (job.step === "locate" && window.__mossGuard) window.__mossGuard.pass = null;
   var el = await waitFor(job.target, job.ms);
   if (job.step === "wait") return { found: !!el };

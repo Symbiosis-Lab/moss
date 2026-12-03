@@ -21,6 +21,13 @@ const PICTURE_MS: u32 = 15_000;
 const PASTED_PICTURES_MS: u64 = 15_000;
 /// The click in the editor looks briefly; the fill script does the real wait.
 const BODY_CLICK_MS: u64 = 2_000;
+const COVER_OPEN_MS: u64 = 10_000;
+/// The control was just seen.
+const CLICK_AGAIN_MS: u64 = 1_000;
+const COVER_FIELD_MS: u64 = 5_000;
+/// The control that confirms can wait for the picture's preview.
+const COVER_PREVIEW_MS: u64 = 15_000;
+const COVER_DONE_MS: u64 = 20_000;
 /// Time for a page that cut a script off to finish loading.
 pub(super) const LOAD_SETTLE: Duration = Duration::from_millis(1_500);
 const RELOAD_MS: u64 = 15_000;
@@ -48,7 +55,7 @@ pub struct EditorFill {
 }
 
 /// The article's cover, placed through the editor's own control before the
-/// body. A control is a CSS selector or `text:<words>`.
+/// body. A control is a CSS selector or `text:<words>` (`control` in `fill_editor.js`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct EditorFillCover {
     pub open: String,
@@ -190,21 +197,40 @@ async fn click(app: &tauri::AppHandle, target: &str, ms: u64) -> Result<bool, St
 }
 
 /// The editor's own cover control: open it, give its field the picture,
-/// confirm, and wait until the editor shows the cover.
-async fn place_cover(app: &tauri::AppHandle, cover: &EditorFillCover) -> Result<bool, String> {
-    if !click(app, &cover.open, 10_000).await? {
+/// confirm, and wait until the editor shows the cover. A draft that shows one
+/// already keeps it: its control to add one is gone.
+async fn place_cover<S, C>(
+    cover: &EditorFillCover,
+    step: impl Fn(serde_json::Value, u64) -> S,
+    click: impl Fn(String, u64) -> C,
+    note: impl Fn(&'static str, bool),
+) -> Result<bool, String>
+where
+    S: std::future::Future<Output = Result<serde_json::Value, String>>,
+    C: std::future::Future<Output = Result<bool, String>>,
+{
+    let told = |step, found| {
+        note(step, found);
+        found
+    };
+    let first = serde_json::json!({ "step": "first", "targets": [cover.done, cover.open], "ms": COVER_OPEN_MS });
+    if step(first, COVER_OPEN_MS + STEP_MARGIN_MS).await?["first"] == 0 {
+        return Ok(told("already", true));
+    }
+    if !told("open", click(cover.open.clone(), CLICK_AGAIN_MS).await?) {
         return Ok(false);
     }
-    let file = serde_json::json!({ "step": "file", "target": cover.field, "ms": 5_000, "picture": cover.picture });
-    if step(app, file, 10_000).await?["placed"] != true {
+    let file = serde_json::json!({ "step": "file", "target": cover.field, "ms": COVER_FIELD_MS, "picture": cover.picture });
+    if !told("file", step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?["placed"] == true) {
         return Ok(false);
     }
     if let Some(confirm) = &cover.confirm {
-        if !click(app, confirm, 5_000).await? {
+        if !told("confirm", click(confirm.clone(), COVER_PREVIEW_MS).await?) {
             return Ok(false);
         }
     }
-    Ok(step(app, serde_json::json!({ "step": "wait", "target": cover.done, "ms": 10_000 }), 15_000).await?["found"] == true)
+    let done = serde_json::json!({ "step": "wait", "target": cover.done, "ms": COVER_DONE_MS });
+    Ok(told("done", step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true))
 }
 
 /// A cover that failed can leave its dialog over the editor. Nothing is in the
@@ -274,7 +300,14 @@ where
 }
 
 async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
-    let cover = fill.cover.as_ref().map(|cover| || place_cover(app, cover));
+    let cover = fill.cover.as_ref().map(|cover| || {
+        place_cover(
+            cover,
+            |job, ms| step(app, job, ms),
+            |target, ms| async move { click(app, &target, ms).await },
+            |step, found| park::note(Line::Cover { step, found }),
+        )
+    });
     let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, &fill.editor.body), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
     // Outside the steps that start again: a second text would go in over the pictures.
     Ok(pictures::drop_left(fill, answer, |job, ms| step(app, job, ms), |drag| drag_file(app, drag), |number, result| park::note(Line::Picture { number, result })).await)
@@ -380,6 +413,38 @@ mod tests {
             run_steps(Duration::ZERO, Some(place), || async { order.borrow_mut().push_str("clear ") }, text, || ()).await.unwrap();
             assert_eq!(order.into_inner(), steps);
         }
+    }
+
+    /// Places a cover on a page that shows its control at `first`, and lacks `missing`.
+    async fn placed(first: i64, missing: &str) -> (bool, String) {
+        let picture = EditorFillPicture { url: String::new(), name: String::new(), mime: String::new(), base64: String::new() };
+        let cover = EditorFillCover { open: "open".into(), field: "file".into(), confirm: Some("confirm".into()), done: "done".into(), picture };
+        let log = std::cell::RefCell::new(String::new());
+        let answer = place_cover(
+            &cover,
+            |job, _| async move {
+                let there = job["target"] != missing;
+                Ok(serde_json::json!({ "first": first, "placed": there, "found": there }))
+            },
+            |target, _| async move { Ok(target != missing) },
+            |step, found| log.borrow_mut().push_str(&format!("{} ", if found { step.to_string() } else { format!("no-{step}") })),
+        );
+        let placed = answer.await.unwrap();
+        (placed, log.into_inner())
+    }
+
+    #[tokio::test]
+    async fn a_cover_goes_through_its_steps_and_the_one_that_ends_it_is_told() {
+        assert_eq!(placed(1, "").await, (true, "open file confirm done ".into()));
+        assert_eq!(placed(-1, "open").await, (false, "no-open ".into()));
+        assert_eq!(placed(1, "file").await, (false, "open no-file ".into()));
+        assert_eq!(placed(1, "confirm").await, (false, "open file no-confirm ".into()));
+        assert_eq!(placed(1, "done").await, (false, "open file confirm no-done ".into()));
+    }
+
+    #[tokio::test]
+    async fn a_draft_that_shows_a_cover_keeps_it() {
+        assert_eq!(placed(0, "").await, (true, "already ".into()));
     }
 
     #[tokio::test]

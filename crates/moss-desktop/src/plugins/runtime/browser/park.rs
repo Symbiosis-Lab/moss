@@ -28,6 +28,8 @@ pub(super) enum Line {
     Picture { number: usize, result: &'static str },
     /// How the waiting draft stands, as its load said.
     Load(Standing),
+    /// The cover's own step, and whether the page showed what it needs.
+    Cover { step: &'static str, found: bool },
     CoverCutOff,
     /// Its dialog was left over the editor, so the page starts again.
     CoverLeftOpen,
@@ -43,6 +45,7 @@ impl std::fmt::Display for Line {
             Self::FillEnd { result, placed, missing } => write!(f, "fill-end result={result} placed={placed} missing={missing}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
+            Self::Cover { step, found } => write!(f, "cover step={step} found={}", if *found { "yes" } else { "no" }),
             Self::CoverCutOff => write!(f, "cover result=cut-off"),
             Self::CoverLeftOpen => write!(f, "cover result=left-open"),
         }

@@ -126,6 +126,7 @@ All notable changes to moss will be documented here.
 - Stopping the `moss` command installed from npm with a signal (`kill <pid>`) now stops moss too. A server started with `moss build --serve` or `moss edit --serve` used to keep running on its port after the command ended.
 - When a network's editor is closed after moss filled it, the app looks once, out of sight, whether the draft was published or scheduled there, and records it. This works on the networks that can say so.
 - Opening a site while it is signed out of Matters no longer fails with "a webview with label `browser-panel` already exists".
+- An article sent to LinkedIn gets its cover. moss pressed the editor's own Next instead of the one in the cover's dialog, so the dialog was left open and the cover was thrown away. A draft that already shows a cover keeps it.
 
 ## [0.15.33] - 2026-12-06
 
