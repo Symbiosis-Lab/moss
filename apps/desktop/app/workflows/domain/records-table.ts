@@ -50,6 +50,7 @@
  */
 
 import type { DnsRow, RecordsModel } from './types';
+import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 
 /** Local escape — `workflows/domain/` may not import from `settings/`. */
 const esc = (s: string): string =>
@@ -62,20 +63,6 @@ const esc = (s: string): string =>
  */
 const BARE_NAME_MAX = 4;
 
-/** Column headers, in the destination's words. Not ours to improve. */
-const COLUMN_LABELS = { type: 'Type', name: 'Host', value: 'Value' } as const;
-
-/** The `Value` column's synonyms, as help-on-hover. */
-const VALUE_HELP = 'Some providers label this column Answer, Content, Data or Points to.';
-
-/** The `Host` column's help: what `@` is, and the bare-subdomain trap. */
-const hostHelp = (host: string): string =>
-  `@ means ${host} itself. A subdomain goes in on its own — www, not www.${host}. ` +
-  `Some providers label this column Name.`;
-
-/** What the chip says while it is confirming, in place. */
-const COPIED_LABEL = 'Copied';
-
 /** How long the confirmation stands before the chip returns to its value. */
 export const COPIED_MS = 1100;
 
@@ -86,14 +73,13 @@ export const COPIED_MS = 1100;
  * fallback prints the nameservers rather than guessing at "your registrar".
  */
 function headingHtml(r: RecordsModel, host: string): string {
-  if (r.provider) return `DNS settings at ${esc(r.provider)}`;
+  const esced = esc(host);
+  if (r.provider) return t('domain.records.at_provider', { provider: esc(r.provider) });
   if (r.nameservers?.length) {
-    return (
-      `DNS settings — ${esc(host)} is served by ` +
-      `<span class="moss-domain-dns-ns">${r.nameservers.map(esc).join(', ')}</span>`
-    );
+    const nameservers = `<span class="moss-domain-dns-ns">${r.nameservers.map(esc).join(', ')}</span>`;
+    return t('domain.records.served_by', { host: esced, nameservers });
   }
-  return `DNS settings — wherever ${esc(host)}'s nameservers point`;
+  return t('domain.records.somewhere', { host: esced });
 }
 
 /**
@@ -115,7 +101,7 @@ function providerLinkHtml(r: RecordsModel): string {
   if (!/^https:\/\//i.test(r.providerUrl)) return '';
   return (
     `<a class="moss-link--subtle" data-domain-action="open-provider" ` +
-    `href="${esc(r.providerUrl)}" target="_blank" rel="noreferrer">Open ${esc(r.provider)}</a>`
+    `href="${esc(r.providerUrl)}" target="_blank" rel="noreferrer">${esc(t('domain.records.open', { provider: r.provider }))}</a>`
   );
 }
 
@@ -171,17 +157,17 @@ export function renderRecordsTable(records: RecordsModel, host: string): string 
   const auto = autoUrl
     ? `<div class="moss-domain-dns-auto">` +
       `<button class="moss-domain-action-btn moss-domain-action-btn--go" type="button" ` +
-      `data-domain-action="auto-setup" data-domain-apply="${esc(autoUrl)}">Login and setup</button>` +
+      `data-domain-action="auto-setup" data-domain-apply="${esc(autoUrl)}">${esc(t('domain.records.login'))}</button>` +
       `</div>` +
-      (records.rows.length > 0 ? `<div class="moss-domain-dns-or">or add them by hand</div>` : '')
+      (records.rows.length > 0 ? `<div class="moss-domain-dns-or">${esc(t('domain.records.by_hand'))}</div>` : '')
     : '';
 
   const table =
     records.rows.length > 0
       ? `<div class="moss-domain-dns-cols">` +
-        `<span>${COLUMN_LABELS.type}</span>` +
-        `<span class="moss-domain-dns-help" data-tooltip-position="top" data-tooltip="${esc(hostHelp(host))}">${COLUMN_LABELS.name}</span>` +
-        `<span class="moss-domain-dns-help" data-tooltip-position="top" data-tooltip="${esc(VALUE_HELP)}">${COLUMN_LABELS.value}</span>` +
+        `<span>${esc(t('domain.records.type'))}</span>` +
+        `<span class="moss-domain-dns-help" data-tooltip-position="top" data-tooltip="${esc(t('domain.records.host_help', { host }))}">${esc(t('domain.records.host'))}</span>` +
+        `<span class="moss-domain-dns-help" data-tooltip-position="top" data-tooltip="${esc(t('domain.records.value_help'))}">${esc(t('domain.records.value'))}</span>` +
         `</div>` +
         records.rows.map(rowHtml).join('')
       : '';
@@ -235,7 +221,7 @@ export function wireRecordChips(
     // Feedback in place, on the thing acted upon.
     const already = pending.get(chip);
     if (already !== undefined) clearTimeout(already);
-    chip.textContent = COPIED_LABEL;
+    chip.textContent = t('domain.records.copied');
     chip.classList.add('is-copied');
     pending.set(
       chip,

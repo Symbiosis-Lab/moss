@@ -10,7 +10,7 @@ pub mod domains;
 pub mod newsletter;
 pub mod dns;
 pub mod cdn;
-pub(crate) mod tls;
+pub mod connect;
 pub mod sites;
 pub mod deploys;
 pub mod transfer;

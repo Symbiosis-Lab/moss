@@ -1923,14 +1923,14 @@ async getAssignableDomains() : Promise<Result<AssignableDomain[], string>> {
 }
 },
 /**
- * Assign (or reassign) an owned domain to a site.
+ * Assign (or reassign) an owned domain to the open folder's site, and write it
+ * into the folder.
  * 
- * Calls PUT /api/domains/:host/assign with body `{ folder_id }`.
  * The domain must already be owned by the authenticated user.
  */
-async assignDomain(host: string, folderId: string) : Promise<Result<null, string>> {
+async assignDomain(host: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("assign_domain", { host, folderId }) };
+    return { status: "ok", data: await TAURI_INVOKE("assign_domain", { host }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2103,28 +2103,31 @@ async discoverDnsProvider(host: string) : Promise<Result<DnsProvider, string>> {
 }
 },
 /**
- * Claim a domain the user already owns for this site.
+ * Connect a domain the user already owns to the open folder's site, and write
+ * it into the folder. Also "Finish setting up acceleration", since every part
+ * is idempotent.
  * 
  * Ownership needs no separate challenge: pointing DNS at the deployer's
  * target *is* the proof, and the server's 409 covers the one case that
  * matters — a hostname already claimed by somebody else's site.
  */
-async linkCustomDomain(siteId: string, domain: string) : Promise<Result<null, string>> {
+async linkCustomDomain(domain: string) : Promise<Result<LinkedDomain, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("link_custom_domain", { siteId, domain }) };
+    return { status: "ok", data: await TAURI_INVOKE("link_custom_domain", { domain }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Where this domain's CDN hostname is, as the server sees it.
+ * Who runs this domain's DNS, where its CDN hostname is, and the records that
+ * get it there, as the server sees them.
  * 
  * The only remote half of the status row: everything else the panel says is
  * observed locally by `probe_domain`. Read-only, so it is safe to poll while
  * the user is waiting for validation.
  */
-async getDomainCdn(host: string) : Promise<Result<DomainCdn, string>> {
+async getDomainCdn(host: string) : Promise<Result<HostedDomain, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_domain_cdn", { host }) };
 } catch (e) {
@@ -5279,19 +5282,6 @@ currency?: string | null;
  */
 error?: string | null }
 /**
- * The CDN state of one custom hostname, plus the records that get it there.
- * 
- * The records are `DnsRecord` — the same shape a deploy plugin's `DnsTarget`
- * carries — rather than the server's own `{type, subdomain, value}` triple,
- * so the records table renders one shape whatever produced it.
- */
-export type DomainCdn = { cdn_status: CdnStatus; 
-/**
- * What the user has to have in their zone. Empty while the CDN is
- * disabled — there is nothing to paste until a hostname exists.
- */
-records: DnsRecord[] }
-/**
  * The flat per-project view of deployment state that every caller reads and
  * writes — NOT the persisted shape. `get_domain_config` composes it from
  * [`DeploymentState`] (project-scoped fields + the ACTIVE target's
@@ -6201,6 +6191,19 @@ export type HookSignal = { type: "progress"; phase: string; current: number; tot
 { type: "complete"; success: boolean; error: string | null; result?: HookResult | null }
 export type HostKind = "apex" | "www" | "subdomain"
 /**
+ * A domain as moss's server has it.
+ */
+export type HostedDomain = { cdn_status: CdnStatus; 
+/**
+ * moss runs the DNS, so there is nothing for the user to add or to start.
+ */
+managed: boolean; 
+/**
+ * What the user has to have in their zone. Empty for a managed domain,
+ * before a hostname exists, and when the server could not read them.
+ */
+records: DnsRecord[] }
+/**
  * Environment info returned to the frontend.
  */
 export type HostingEnvironmentInfo = { 
@@ -6359,6 +6362,14 @@ last_updated: string }
  * for a service whose keys come in several forms.
  */
 export type Length = number | [number, number]
+/**
+ * The domain is connected, whatever this says.
+ */
+export type LinkedDomain = { 
+/**
+ * Acceleration was asked for and refused; asking again is safe.
+ */
+acceleration_failed: boolean }
 export type ListPick = { new: string } | string
 /**
  * How Locate… ended, for the launcher to say in its own words.

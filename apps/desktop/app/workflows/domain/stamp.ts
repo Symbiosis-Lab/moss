@@ -26,6 +26,7 @@
  */
 
 import type { Tone } from './types';
+import { localeTag, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 
 /** Local escape — `workflows/domain/` may not import from `settings/`. */
 const esc = (s: string): string =>
@@ -34,9 +35,6 @@ const esc = (s: string): string =>
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-
-/** What the stamp calls itself when the site is not answering. */
-const CHECK_NOW = 'Check now';
 
 /**
  * The stamp's wording.
@@ -49,37 +47,24 @@ const CHECK_NOW = 'Check now';
  * from the edge · checked 4 minutes ago") where no button belongs.
  * `state-machine.ts` calls this for both.
  *
- * The register is: "checked 8 seconds ago",
- * "checked 30 seconds ago", "checked a minute ago", "checked 4 minutes ago". A
- * count of one is a word ("a minute", "an hour", "a day"), not a digit, at
- * every scale above seconds. Sub-second and clock-skew-into-the-future both
- * floor at one second rather than saying "0 seconds ago".
- *
  * An unusable timestamp names the control instead of inventing a freshness.
  * `checked_at` crosses the wire as a string (specta renders the Rust `i64` that
  * way), so the caller parses it, and a parse that fails yields `NaN` — which
  * would otherwise print "checked NaN seconds ago" on the panel.
  */
 export function freshnessLabel(checkedAt: number, now: number, tone: Tone): string {
-  if (tone === 'warn') return CHECK_NOW;
+  if (tone === 'warn') return t('domain.stamp.check_now');
 
-  if (!Number.isFinite(checkedAt) || !Number.isFinite(now)) return CHECK_NOW;
+  if (!Number.isFinite(checkedAt) || !Number.isFinite(now)) return t('domain.stamp.check_now');
 
+  // At least one second, so clock skew never reads as the future.
   const elapsed = Math.max(1, Math.floor(now - checkedAt));
-
-  if (elapsed < MINUTE) {
-    return elapsed === 1 ? 'checked 1 second ago' : `checked ${elapsed} seconds ago`;
-  }
-  if (elapsed < HOUR) {
-    const minutes = Math.floor(elapsed / MINUTE);
-    return minutes === 1 ? 'checked a minute ago' : `checked ${minutes} minutes ago`;
-  }
-  if (elapsed < DAY) {
-    const hours = Math.floor(elapsed / HOUR);
-    return hours === 1 ? 'checked an hour ago' : `checked ${hours} hours ago`;
-  }
-  const days = Math.floor(elapsed / DAY);
-  return days === 1 ? 'checked a day ago' : `checked ${days} days ago`;
+  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] =
+    elapsed < MINUTE ? [elapsed, 'second']
+      : elapsed < HOUR ? [Math.floor(elapsed / MINUTE), 'minute']
+        : elapsed < DAY ? [Math.floor(elapsed / HOUR), 'hour']
+          : [Math.floor(elapsed / DAY), 'day'];
+  return t('domain.stamp.checked', { ago: new Intl.RelativeTimeFormat(localeTag()).format(-n, unit) });
 }
 
 /**

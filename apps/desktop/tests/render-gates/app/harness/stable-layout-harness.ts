@@ -112,7 +112,7 @@ Object.assign(globalThis, {
       if (kind === 'domain-panel') {
         host.innerHTML = '<div class="moss-info-grid"><div class="moss-field moss-field--inline" data-field="domain"><span class="moss-label">Domain</span><div class="moss-field-body"></div></div></div>';
         const panel = new DomainPanelController(host.querySelector<HTMLElement>('.moss-field-body')!, {
-          ariaLabel: 'Domain', placeholder: 'Search', onOpen() {}, onInput() {}, onEscape() {}, openUrl() {}, copy() {},
+          ariaLabel: 'Domain', placeholder: 'Search', onOpen() {}, onInput() {}, onEscape() {}, openUrl() {}, copy() {}, onQuietLink() {},
         });
         Object.assign((globalThis as any).layoutGate, { renderDomain: (input: any) => panel.render(input) });
         panel.render({ panel: null, pillValue: 'first.example' });

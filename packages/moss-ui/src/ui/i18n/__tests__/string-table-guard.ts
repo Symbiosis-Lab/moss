@@ -49,6 +49,7 @@ const GERMAN_IDENTICAL = [
   'launcher.import.kind_site', // Website
   'launcher.import.kind_file', // Export
   'deployment.label.server', // Server
+  'domain.records.host', // Host, the column name German DNS providers use
   // brand and product names
   'launcher.wordmark',
   'channels.name.matters',

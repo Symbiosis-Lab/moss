@@ -1027,24 +1027,29 @@ pub async fn get_assignable_domains(
         })
 }
 
-/// Assign (or reassign) an owned domain to a site.
+/// Assign (or reassign) an owned domain to the open folder's site, and write it
+/// into the folder.
 ///
-/// Calls PUT /api/domains/:host/assign with body `{ folder_id }`.
 /// The domain must already be owned by the authenticated user.
 #[tauri::command]
 #[specta::specta]
 pub async fn assign_domain(
     state: State<'_, AppState>,
     host: String,
-    folder_id: String,
 ) -> Result<(), String> {
+    let folder = state.require_project_path()?;
     let identity = state.resolve_identity()?;
     let env = state.active_environment();
     let client = MossSetaClient::for_environment(&identity, &env);
-    client.assign_domain(&host, &folder_id).await.map_err(|e| {
+    assign_to_folder(&client, &folder, &host).await.inspect_err(|e| {
         log::error!(target: "domain", "❌ Failed to assign domain {}: {}", host, e);
-        e.to_string()
     })
+}
+
+pub(super) async fn assign_to_folder(client: &MossSetaClient, folder: &std::path::Path, host: &str) -> Result<(), String> {
+    let site_id = moss_build::build::site_config::site_id_for_folder(folder)?;
+    client.assign_domain(host, &site_id).await.map_err(|e| e.to_string())?;
+    moss_build::seta::connect::record_domain(&folder.to_string_lossy(), host)
 }
 
 /// Get DNS and TLS certificate status for an owned domain from the backend.

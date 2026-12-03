@@ -17,24 +17,15 @@
  * ctx-menu had to learn about forms, and the buttons got the keyboard model
  * for free.
  *
- * ## The registered domain is an offer, not a dead end
+ * ## A domain the user owns already
  *
- * A domain that comes back registered is where a user who already owns a
- * domain arrives, so it is the entry point to attachment,
- * not a dead end. The row reads `Use a domain you already own — Connect it`
- * and carries `data-action="connect:<host>"`. Two consequences worth stating,
- * because each one is a deliberate omission:
- *
- *  - **No strikethrough.** Struck-out text is the picture of "unavailable",
- *    and this row is the opposite.
- *  - **Not `disabled`.** A disabled row is skipped by the keyboard, so the offer
- *    would be reachable by mouse only. It has to be reachable both ways or it is
- *    not an entry point.
+ * A whole name the registry does not report as free gets the first row,
+ * `Connect {name}`: taken, or no answer, the person typing it may own it. A
+ * free name has no such row. Nobody owns it, and connecting would write a dead
+ * address into the folder.
  *
  * Ownership needs no separate proof: pointing DNS at the deploy target IS the
- * proof, and seta's 409 covers a hostname another site already claimed. So an
- * *available* domain is still a purchase and a *registered* one is still an
- * offer — moss never has to ask which of the two the user meant.
+ * proof, and seta's 409 covers a hostname another site already claimed.
  */
 
 import { formatNumber, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
@@ -109,14 +100,26 @@ function priceLabel(price: number, currency: string): string {
   }
 }
 
+function connectEntry(host: string, m: DomainMenuModel): CtxMenuEntry {
+  return {
+    id: `connect:${host}`,
+    label: t('deployment.domain.connect_name', { host }),
+    action: () => m.onConnect(host),
+  };
+}
+
+/** The typed name, when it is a whole registered domain and the check has spoken for it, or ended without. */
+function typedDomain(s: ComboSearchState): string | null {
+  if (s.kind === 'idle' || s.kind === 'hint') return null;
+  const name = s.query.toLowerCase();
+  const over = s.kind === 'done' || s.kind === 'error';
+  if (!over && s.exactMatch?.domain !== name && !s.results.some((r) => r.domain === name)) return null;
+  return /^[a-z0-9-]+\.[a-z0-9-]{2,}$/.test(name) ? name : null;
+}
+
 function searchEntry(r: SearchResultDomain, m: DomainMenuModel): CtxMenuEntry {
   if (!r.available) {
-    return {
-      id: `connect:${r.domain}`,
-      label: r.domain,
-      detail: t('deployment.domain.connect_offer'),
-      action: () => m.onConnect(r.domain),
-    };
+    return connectEntry(r.domain, m);
   }
   return {
     id: `purchase:${r.domain}`,
@@ -150,7 +153,11 @@ export function domainMenuEntries(m: DomainMenuModel): CtxMenuEntry[] {
   const inflight = s.kind === 'popular-inflight' || s.kind === 'extended-inflight';
   const results = inflight || s.kind === 'done' ? s.results : [];
   const exact = inflight || s.kind === 'done' ? s.exactMatch ?? null : null;
-  const notExact = (r: SearchResultDomain): boolean => !exact || r.domain !== exact.domain;
+  const typed = typedDomain(s);
+  const known = (host: string): boolean =>
+    m.owned.some((d) => d.host === host) || [...results, ...(exact ? [exact] : [])].some((r) => r.domain === host && r.available);
+  const connect = typed && !known(typed) ? typed : null;
+  const notExact = (r: SearchResultDomain): boolean => r.domain !== exact?.domain && r.domain !== connect;
 
   const groups: Array<{ label: string; rows: CtxMenuEntry[] }> = [];
   if (m.owned.length > 0) {
@@ -158,7 +165,7 @@ export function domainMenuEntries(m: DomainMenuModel): CtxMenuEntry[] {
   }
   const awaitingFirst = s.kind === 'popular-inflight' && results.length === 0;
   if (!awaitingFirst) {
-    if (exact) groups.push({ label: t('deployment.domain.section_exact_match'), rows: [searchEntry(exact, m)] });
+    if (exact && exact.domain !== connect) groups.push({ label: t('deployment.domain.section_exact_match'), rows: [searchEntry(exact, m)] });
     const available = results.filter((r) => r.available && notExact(r));
     if (available.length > 0) {
       groups.push({ label: t('deployment.domain.section_available'), rows: available.map((r) => searchEntry(r, m)) });
@@ -174,6 +181,7 @@ export function domainMenuEntries(m: DomainMenuModel): CtxMenuEntry[] {
   const render = (g: { label: string; rows: CtxMenuEntry[] }): CtxMenuEntry[] =>
     labelled ? [note(g.label), ...g.rows] : g.rows;
   const body: CtxMenuEntry[][] = groups.map(render);
+  if (connect) body.unshift([connectEntry(connect, m)]);
   if (searchingMore) {
     if (body.length > 0) body[body.length - 1].push(searchingMore);
     else body.push([searchingMore]);

@@ -10,10 +10,8 @@
 //!   these in? Found out, not guessed at.
 //! * `get_domain_setup_link` — **remote**. The link that has the provider
 //!   write the records itself is signed, and only seta holds the key.
-//! * `link_custom_domain` — **remote**. The one thing that genuinely needs the
-//!   server: claiming the hostname for this site. The client method has
-//!   existed since the CLI needed it; this is the seam that lets the GUI
-//!   reach it.
+//! * `link_custom_domain` — **remote**. The same step as `moss domain link`
+//!   (`moss_build::seta::connect`).
 //! * `get_domain_cdn` — **remote**, for the same reason:
 //!   whether Cloudflare has finished validating moss's custom hostname is the
 //!   one piece of domain state no local probe can see.
@@ -25,12 +23,17 @@
 use super::super::config::{
     get_domain_config, record_cdn_status, record_dns_contradicted, record_dns_verified,
 };
-use super::super::seta::client::MossSetaClient;
-use super::super::seta::cdn::DomainCdn;
+use super::super::seta::cdn::CdnStatus;
+use super::super::seta::client::{MossSetaClient, SetaError};
 use super::contradiction::{decide_persist_action, ContradictionTracker, PersistAction};
 use super::probe::{self, DomainProbe};
 use super::provider::{self, DnsProvider};
 use crate::state::AppState;
+use moss_build::config::deployment::DnsRecord;
+use moss_build::seta::connect::{connect_domain, normalize_domain, record_domain, required_records};
+use serde::Serialize;
+use specta::Type;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
@@ -169,47 +172,89 @@ async fn setup_link(
     }
 }
 
-/// Claim a domain the user already owns for this site.
+/// Connect a domain the user already owns to the open folder's site, and write
+/// it into the folder. Also "Finish setting up acceleration", since every part
+/// is idempotent.
 ///
 /// Ownership needs no separate challenge: pointing DNS at the deployer's
 /// target *is* the proof, and the server's 409 covers the one case that
 /// matters — a hostname already claimed by somebody else's site.
 #[tauri::command]
 #[specta::specta]
-pub async fn link_custom_domain(
-    state: State<'_, AppState>,
-    site_id: String,
-    domain: String,
-) -> Result<(), String> {
+pub async fn link_custom_domain(state: State<'_, AppState>, domain: String) -> Result<LinkedDomain, String> {
+    let folder = state.require_project_path()?;
     let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
-    client.link_custom_domain(&site_id, &domain).await.map_err(|e| {
-        log::error!(target: "domain", "❌ Failed to link custom domain {}: {}", domain, e);
-        e.to_string()
+    let client = MossSetaClient::for_environment(&identity, &state.active_environment());
+    connect_folder(&client, &folder, &domain).await.inspect_err(|e| {
+        log::error!(target: "domain", "❌ Failed to connect {}: {}", domain, e);
     })
 }
 
-/// Where this domain's CDN hostname is, as the server sees it.
+/// The domain is connected, whatever this says.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+pub struct LinkedDomain {
+    /// Acceleration was asked for and refused; asking again is safe.
+    pub acceleration_failed: bool,
+}
+
+/// A folder another host publishes only records the domain: moss's server
+/// doesn't serve it, and its plugin sets the domain up at the next publish.
+async fn connect_folder(client: &MossSetaClient, folder: &Path, domain: &str) -> Result<LinkedDomain, String> {
+    let path = folder.to_string_lossy();
+    let deploy_method = get_domain_config(&path)?.deploy_method;
+    if deploy_method.is_some_and(|m| m != "moss") {
+        record_domain(&path, &normalize_domain(domain)?)?;
+        return Ok(LinkedDomain { acceleration_failed: false });
+    }
+    let connected = connect_domain(client, folder, domain).await.map_err(|e| e.to_string())?;
+    let refused = connected.edge.and_then(Result::err);
+    if let Some(why) = &refused {
+        log::warn!(target: "domain", "{} is connected without acceleration: {}", domain, why);
+    }
+    Ok(LinkedDomain { acceleration_failed: refused.is_some() })
+}
+
+/// A domain as moss's server has it.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+pub struct HostedDomain {
+    pub cdn_status: CdnStatus,
+    /// moss runs the DNS, so there is nothing for the user to add or to start.
+    pub managed: bool,
+    /// What the user has to have in their zone. Empty for a managed domain,
+    /// before a hostname exists, and when the server could not read them.
+    pub records: Vec<DnsRecord>,
+}
+
+async fn hosted_domain(client: &MossSetaClient, host: &str) -> Result<HostedDomain, SetaError> {
+    let owned = client.get_assignable_domains().await?.domains;
+    let names: Vec<String> = owned.iter().map(|d| d.host.clone()).collect();
+    let name = super::server_name::pick_server_name(host, &names);
+    let managed = owned.iter().any(|d| d.host == name && d.source == "moss");
+    let cdn = client.get_domain_cdn(&name).await?;
+    let records = if managed || cdn.records.is_empty() { Vec::new() } else { required_records(&cdn.records) };
+    Ok(HostedDomain { cdn_status: cdn.cdn_status, managed, records })
+}
+
+/// Who runs this domain's DNS, where its CDN hostname is, and the records that
+/// get it there, as the server sees them.
 ///
 /// The only remote half of the status row: everything else the panel says is
 /// observed locally by `probe_domain`. Read-only, so it is safe to poll while
 /// the user is waiting for validation.
 #[tauri::command]
 #[specta::specta]
-pub async fn get_domain_cdn(state: State<'_, AppState>, host: String) -> Result<DomainCdn, String> {
+pub async fn get_domain_cdn(state: State<'_, AppState>, host: String) -> Result<HostedDomain, String> {
     let identity = state.resolve_identity()?;
     let env = state.active_environment();
     let client = MossSetaClient::for_environment(&identity, &env);
-    let name = super::server_name::server_name_for(&client, &host).await;
-    let cdn = client.get_domain_cdn(&name).await.map_err(|e| {
+    let hosted = hosted_domain(&client, &host).await.map_err(|e| {
         log::error!(target: "domain", "❌ Failed to read CDN status for {}: {}", host, e);
         e.to_string()
     })?;
 
     // Same persistence as the probe's verdict: seta's word on the CDN is the
     // other half of what seeds the pill at rest on the next launch.
-    if let Some(word) = cdn.cdn_status.wire_word() {
+    if let Some(word) = hosted.cdn_status.wire_word() {
         if let Some(path) = observation_path(&state, &host) {
             if let Err(e) = record_cdn_status(&path, word) {
                 log::warn!(target: "domain", "failed to persist cdn status: {}", e);
@@ -217,7 +262,7 @@ pub async fn get_domain_cdn(state: State<'_, AppState>, host: String) -> Result<
         }
     }
 
-    Ok(cdn)
+    Ok(hosted)
 }
 
 #[cfg(test)]

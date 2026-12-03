@@ -698,12 +698,12 @@ fn domain_link_records_the_domain_in_config_toml() {
     }
 }
 
-/// A link whose follow-up calls fail after the apex was linked keeps what it
-/// did: the domain stays recorded as `[site].url`, the exit is the service
-/// error (2), and the message says a re-run is safe because every step reuses
-/// what already exists.
+/// A link whose follow-up calls fail after the apex was linked leaves the
+/// folder as it was: the folder names a domain only once the service has the
+/// whole link. The exit is the service error (2), and the message says a re-run
+/// is safe because every step reuses what already exists.
 #[test]
-fn domain_link_keeps_the_domain_when_a_follow_up_call_fails() {
+fn domain_link_leaves_the_folder_alone_when_a_follow_up_call_fails() {
     let run_link = |bin: PathBuf| {
         let vault = vault_with_identity("parity-site");
         let path = vault.path().to_str().expect("utf-8 path").to_string();
@@ -723,12 +723,8 @@ fn domain_link_keeps_the_domain_when_a_follow_up_call_fails() {
         assert_eq!(out.status, Some(2), "a failed follow-up is a service error: {}", out.stderr);
         assert!(out.stderr.contains("Re-running the same command is safe"), "{}", out.stderr);
 
-        let config = std::fs::read_to_string(vault.path().join(".moss/config.toml"))
-            .expect("config.toml written by cmd_link");
-        assert!(
-            config.contains("url = \"https://spare.example/\""),
-            "the domain must still be recorded:\n{config}"
-        );
+        let config = std::fs::read_to_string(vault.path().join(".moss/config.toml")).unwrap_or_default();
+        assert!(!config.contains("spare.example"), "a half-made link is not recorded:\n{config}");
     };
 
     run_link(app_binary());

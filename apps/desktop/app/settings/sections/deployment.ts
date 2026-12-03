@@ -904,6 +904,7 @@ export class DeploymentSection implements SettingsSection {
         copy: (text) => navigator.clipboard?.writeText(text),
         // The freshness stamp IS the recheck control — no second affordance.
         onRecheck: () => this.probeSession?.recheck(),
+        onQuietLink: () => void this.finishAcceleration(),
       });
     }
 
@@ -964,6 +965,16 @@ export class DeploymentSection implements SettingsSection {
       onUpdate: () => this.renderDomain(),
     });
     this.probeSession.start();
+  }
+
+  /** The connect step again: it starts what is missing and leaves the rest. */
+  private async finishAcceleration(): Promise<void> {
+    const session = this.probeSession;
+    await session?.finishSetup(async () => {
+      const r = await commands.linkCustomDomain(session.host)
+        .catch((e: unknown) => ({ status: 'error' as const, error: String(e) }));
+      return r.status === 'ok' && !r.data.acceleration_failed;
+    });
   }
 
   /** The always-available fallback address — the floor caption's subject. */
@@ -1085,7 +1096,7 @@ export class DeploymentSection implements SettingsSection {
       this.openDomainMenu();
     }
     // setQuery triggers onChange → the open menu refreshes
-    this.comboSearch.setQuery(value);
+    this.comboSearch.setQuery(value.trim().replace(/^www\./i, ''));
   }
 
   /** What the picker shows, from the controller's current state. */
@@ -1105,8 +1116,6 @@ export class DeploymentSection implements SettingsSection {
         if (match) this.showDropdownConfirm(match);
       },
       onPurchase: (r) => !this.domainActionInFlight && this.startPurchase(r.domain, r.price, r.currency),
-      // A registered domain: the user may already own it. This is the only
-      // GUI path to link_custom_domain — before it, the row was a dead end.
       onConnect: (host) => { if (!this.domainActionInFlight) this.showConnectConfirm(host); },
       onRetry: () => this.comboSearch?.retry(),
       // "Verify to see owned domains" is NOT purchase-scoped (it shows
@@ -1391,7 +1400,7 @@ export class DeploymentSection implements SettingsSection {
 
     this.askDomainConfirm('assign', host, {
       message: elsewhere
-        ? t('deployment.domain.confirm_switch', { host, other: elsewhere.id })
+        ? t('deployment.domain.confirm_switch', { host, other: elsewhere.id, address: `${elsewhere.id}${this.siteSuffix}` })
         : t('deployment.domain.confirm_use', { host }),
       primaryLabel: t(elsewhere
         ? 'deployment.domain.confirm_switch_primary'
@@ -1451,8 +1460,9 @@ export class DeploymentSection implements SettingsSection {
     ask: Omit<DomainConfirm, 'onConfirm'>,
   ): Promise<void> {
     if (this.domainActionInFlight) return;
-    const siteId = this.domainConfig?.site_id ?? null;
-    if (!siteId) {
+    // On another host Connect only writes the domain into the folder.
+    const needsSite = kind === 'assign' || this.deployTargetId === 'moss';
+    if (needsSite && !this.domainConfig?.site_id) {
       this.askDomainConfirm(kind, host, ask, t('deployment.domain.deploy_first'));
       return;
     }
@@ -1468,11 +1478,13 @@ export class DeploymentSection implements SettingsSection {
     const input = this.domainBodySlot?.querySelector('[data-action="domain-combo"]');
     input?.setAttribute('aria-busy', 'true');
     let error: string | null = null;
+    let accelerationFailed = false;
     try {
       const result = kind === 'connect'
-        ? await commands.linkCustomDomain(siteId, host)
-        : await commands.assignDomain(host, siteId);
+        ? await commands.linkCustomDomain(host)
+        : await commands.assignDomain(host);
       if (result.status !== 'ok') error = result.error ?? t('deployment.unknown_error');
+      else accelerationFailed = result.data?.acceleration_failed ?? false;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -1490,6 +1502,7 @@ export class DeploymentSection implements SettingsSection {
     // Refresh the section to reflect the new assignment
     this.domainConfig = null; // just changed — must not seed the old domain's pill
     await this.refresh();
+    if (accelerationFailed) this.probeSession?.accelerationFailed();
   }
 
   // ── Host caption rendering ────────────────────────────────────────────────

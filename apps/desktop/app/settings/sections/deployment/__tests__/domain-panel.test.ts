@@ -9,14 +9,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DomainPanelController, DomainProbeSession, seedFromConfig } from '../domain-panel';
-import type { ProbeReading } from '../../../../workflows/domain/state-machine';
+import type { CdnStatus, HostedReading, ProbeReading } from '../../../../workflows/domain/state-machine';
 import type { DomainPanelProps } from '../domain-panel';
 import type { DomainPanel } from '../../../../workflows/domain/types';
-
-vi.mock('@symbiosis-lab/moss-ui/ui/i18n/index', () => ({
-  t: (key: string) => key,
-  channelName: (id: string) => id,
-}));
 
 const BUSY: DomainPanel = {
   host: 'example.com',
@@ -36,7 +31,7 @@ const BUSY: DomainPanel = {
       { type: 'CNAME', name: '_acme-challenge.www', value: 'dcv.cloudflare.com' },
     ],
   },
-  quietLink: 'Skip for now',
+  quietLink: 'Finish setting up acceleration',
 };
 
 const RESTING: DomainPanel = {
@@ -61,6 +56,7 @@ function mount(overrides: Partial<DomainPanelProps> = {}) {
     onEscape: vi.fn(),
     openUrl: vi.fn(),
     copy: vi.fn(),
+    onQuietLink: vi.fn(),
     ...overrides,
   };
   return { slot, props, ctl: new DomainPanelController(slot, props) };
@@ -318,6 +314,8 @@ describe('DomainProbeSession — what feeds the panel', () => {
     checked_at: Math.floor(NOW / 1000) - 30,
   });
 
+  const hosted = (cdnStatus: CdnStatus, over: Partial<HostedReading> = {}): HostedReading => ({ cdnStatus, managed: false, rows: [], ...over });
+
   const CONNECTED = reading({});
   const CONNECTING = reading({ found: false, answering: false });
 
@@ -328,6 +326,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
     const s = new DomainProbeSession({
       host: HOST,
       probe,
+      cdn: async () => hosted('disabled'),
       onUpdate,
       intervalMs: 1000,
       now: () => NOW,
@@ -340,6 +339,31 @@ describe('DomainProbeSession — what feeds the panel', () => {
     vi.useRealTimers();
   });
 
+  it('opens the panel on the records when "Finish setting up" is pressed at rest', async () => {
+    const rows = [{ type: 'TXT' as const, name: '_x.www', value: 'token' }];
+    let status: CdnStatus = 'disabled';
+    const { s } = session([CONNECTED], { cdn: async () => hosted(status, { rows }) });
+    s.start();
+    await vi.waitFor(() => expect(s.panel(CTX).quietLink).toBe('Finish setting up acceleration'));
+    expect(s.panel(CTX).resting).toBe(true);
+
+    const pressed = s.finishSetup(async () => { status = 'pending_dcv'; return true; });
+    expect(s.panel(CTX).quietBusy).toBe(true);
+    await pressed;
+    await vi.waitFor(() => expect(s.panel(CTX).records?.rows).toEqual(rows));
+    expect(s.panel(CTX).resting).toBe(false);
+    s.stop();
+  });
+
+  it('says why a press came to nothing and keeps the link', async () => {
+    const { s } = session([CONNECTED], { cdn: async () => hosted('disabled') });
+    s.start();
+    await vi.waitFor(() => expect(s.panel(CTX).quietLink).toBeDefined());
+    await s.finishSetup(async () => false);
+    expect(s.panel(CTX)).toMatchObject({ quietLink: 'Finish setting up acceleration', quietBusy: false, quietError: "Couldn't start. Try again later." });
+    s.stop();
+  });
+
   // ---- the CDN status, which no local probe can see -----------------------
 
   it('reports acceleration from seta, because the hostname is not in the user\'s zone', async () => {
@@ -347,12 +371,12 @@ describe('DomainProbeSession — what feeds the panel', () => {
     // Even watched from Connecting through to done, acceleration rests the
     // moment it lands: the edge is the default finish, so the fact shows in
     // the resting hover rather than as a standing pill word.
-    const { s } = session([CONNECTING, CONNECTED], { cdn: async () => 'active' });
+    const { s } = session([CONNECTING, CONNECTED], { cdn: async () => hosted('active') });
     s.start();
     await vi.advanceTimersByTimeAsync(1000);
     const panel = s.panel(CTX);
     expect(panel.resting).toBe(true);
-    expect(panel.state?.label).toBe('domain.state.live');
+    expect(panel.state?.label).toBe('Live');
     expect(panel.hover).toContain('Served from the edge');
     s.stop();
   });
@@ -366,9 +390,9 @@ describe('DomainProbeSession — what feeds the panel', () => {
     const panel = s.panel(CTX);
     expect(probe).not.toHaveBeenCalled();
     expect(panel.resting).toBe(true);
-    expect(panel.state?.label).toBe('domain.state.live');
+    expect(panel.state?.label).toBe('Live');
     // The stamp is the persisted check's, honestly older — not a fresh claim.
-    expect(panel.hover).toBe('Served from the edge · checked an hour ago');
+    expect(panel.hover).toBe('Served from the edge · checked 1 hour ago');
   });
 
   it('transitions to warn when the revalidating probe contradicts the seed twice', async () => {
@@ -379,9 +403,9 @@ describe('DomainProbeSession — what feeds the panel', () => {
     s.start();
     await vi.advanceTimersByTimeAsync(0);
     // The first contrary reading is held: the seeded Live panel does not move.
-    expect(s.panel(CTX).state).toEqual({ tone: 'ok', label: 'domain.state.live' });
+    expect(s.panel(CTX).state).toEqual({ tone: 'ok', label: 'Live' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(s.panel(CTX).state).toEqual({ tone: 'warn', label: 'domain.state.not_reachable' });
+    expect(s.panel(CTX).state).toEqual({ tone: 'warn', label: 'Not reachable' });
     s.stop();
   });
 
@@ -407,7 +431,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
 
     const panel = s.panel(CTX);
     expect(panel.resting).toBe(true);
-    expect(panel.state).toEqual({ tone: 'ok', label: 'domain.state.live' });
+    expect(panel.state).toEqual({ tone: 'ok', label: 'Live' });
     s.stop();
   });
 
@@ -487,7 +511,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
     // A settled domain draws no records, and each ask costs seta a Cloudflare
     // read and two outside requests.
     const setupLink = vi.fn(async () => null);
-    const { s, probe } = session([CONNECTING, CONNECTED], { setupLink, cdn: async () => 'validating' });
+    const { s, probe } = session([CONNECTING, CONNECTED], { setupLink, cdn: async () => hosted('validating') });
     s.start();
     await vi.advanceTimersByTimeAsync(3000);
     expect(probe).toHaveBeenCalledTimes(4);
@@ -540,7 +564,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
     vi.useFakeTimers();
     // Connected alone would have stopped the cadence. The hostname going active
     // is exactly what the next tick exists to catch, so it must not.
-    const { s, probe } = session([CONNECTED], { cdn: async () => 'validating' });
+    const { s, probe } = session([CONNECTED], { cdn: async () => hosted('validating') });
     s.start();
     await vi.advanceTimersByTimeAsync(1000);
     expect(probe).toHaveBeenCalledTimes(2);
@@ -552,7 +576,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
 
   it('stops once acceleration has landed as well', async () => {
     vi.useFakeTimers();
-    const { s, probe } = session([CONNECTED], { cdn: async () => 'active' });
+    const { s, probe } = session([CONNECTED], { cdn: async () => hosted('active') });
     s.start();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(probe).toHaveBeenCalledTimes(1);
@@ -575,7 +599,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
 
   it('says the least that is true before the first reading lands', () => {
     const { s } = session([CONNECTED]);
-    expect(s.panel(CTX).state).toEqual({ tone: 'pending', label: 'domain.state.checking' });
+    expect(s.panel(CTX).state).toEqual({ tone: 'pending', label: 'Checking' });
     s.stop();
   });
 
@@ -586,7 +610,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
 
     const panel = s.panel(CTX);
     expect(panel.resting).toBe(true);
-    expect(panel.state).toEqual({ tone: 'ok', label: 'domain.state.live' });
+    expect(panel.state).toEqual({ tone: 'ok', label: 'Live' });
     s.stop();
   });
 
@@ -595,12 +619,12 @@ describe('DomainProbeSession — what feeds the panel', () => {
     const { s, onUpdate } = session([CONNECTING, CONNECTED]);
     s.start();
     await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(s.panel(CTX).state?.label).toBe('domain.state.connecting');
+    expect(s.panel(CTX).state?.label).toBe('Connecting');
 
     await vi.advanceTimersByTimeAsync(1000);
     const panel = s.panel(CTX);
     expect(panel.resting).toBe(false);
-    expect(panel.state?.label).toBe('domain.state.connected');
+    expect(panel.state?.label).toBe('Connected');
     s.stop();
   });
 
@@ -647,12 +671,12 @@ describe('DomainProbeSession — what feeds the panel', () => {
     await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled());
 
     const oneMinuteAgo = new Date(NOW - 60_000).toISOString();
-    expect(s.panel({ ...CTX, linkedAt: oneMinuteAgo }).state?.label).toBe('domain.state.connecting');
+    expect(s.panel({ ...CTX, linkedAt: oneMinuteAgo }).state?.label).toBe('Connecting');
 
     const twoDaysAgo = new Date(NOW - 48 * 60 * 60 * 1000).toISOString();
     expect(s.panel({ ...CTX, linkedAt: twoDaysAgo }).state).toEqual({
       tone: 'warn',
-      label: 'domain.state.not_connected',
+      label: 'Not connected',
     });
     s.stop();
   });
@@ -741,7 +765,7 @@ describe('DomainProbeSession — what feeds the panel', () => {
 
   it('keeps acceleration when a later CDN read fails', async () => {
     vi.useFakeTimers();
-    const cdn = vi.fn<() => Promise<'active' | null>>().mockResolvedValueOnce('active').mockResolvedValue(null);
+    const cdn = vi.fn<() => Promise<HostedReading | null>>().mockResolvedValueOnce(hosted('active')).mockResolvedValue(null);
     const { s } = session([CONNECTED], { cdn });
     s.start();
     await vi.advanceTimersByTimeAsync(0);

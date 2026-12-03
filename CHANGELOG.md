@@ -65,6 +65,7 @@ All notable changes to moss will be documented here.
 - A folder whose pages carry no `order:` and would be listed by title is listed by `order:` when one of its subfolders carries one; that number was ignored. Cards, streams, the nav bar and the file tree follow. A folder of dated posts stays in date order, and one with too few dates for that no longer warns about them once a subfolder is numbered.
 - The nav bar, a group inside it and the editor's file tree list their entries in the order of the folder's own listing. Where a home page or a group's page declares a sort (`sort: date`, `sort: title`), the nav follows it and an entry's `order:`, or a term kind's, no longer moves it there; where none is declared, `order:` decides as before.
 - moss leaves the files an older moss kept in a site's `.moss` folder where they are (the old redirect history, publish record, article map, review file, visit cursor, subscriber list and Buttondown record, and a damaged place-map pack), so updating one computer no longer removes what another computer on the folder still reads. Each is read only until its replacement exists.
+- In the Domain box, typing a domain somebody has registered offers "Connect example.com" as the first row. The panel under the box names the records it has not found yet, and is in the app's language throughout.
 
 ### Fixed
 
@@ -110,6 +111,7 @@ All notable changes to moss will be documented here.
 - A form sent with something missing says what. Every form moss draws, and a plugin's form that asks for it with `data-moss-check`, marks each empty field with its reason, lists them under the button as links, which screen readers announce, and brings the first one into view, above a phone's keyboard. Until now most forms left it to the browser's own bubble.
 - Publishing a post to one network with the website left out sends the page as it is on the site, with its description and cover. It used to send the post as an earlier publish had it, or the folder's unpublished edits.
 - Matters no longer opens its sign-in by itself when a folder opens; it waits for a press on Sign in. `moss build --strict` no longer fails because a plugin isn't signed in.
+- A domain you already own, connected in the app, is set up the whole way, as `moss domain link` does it: `example.com` and `www.example.com` are both connected, the records to add show right after Connect, and "Finish setting up acceleration" starts it, or says that it could not. The app connected only the bare name, and that link did nothing. A connection that fails leaves the site's address as it was.
 
 ## [0.15.33] - 2026-12-06
 
