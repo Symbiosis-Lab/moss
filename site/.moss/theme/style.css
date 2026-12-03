@@ -135,7 +135,9 @@ article {
   & tbody td:first-child { font-weight: 500; }
 }
 
-.moss-sidenote { font-size: var(--docs-small-size); line-height: 1.45; color: var(--moss-color-muted); }
+.moss-sidenote { font-size: var(--docs-note-size); }
+/* moss sets the note's number on a line of its own above the first paragraph. */
+.moss-sidenote-number + p { display: inline; }
 
 /* Goes on to opens the end of the page, under the heavy rule. */
 .moss-field-end { clear: both; margin-block-start: var(--docs-gutter); padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
@@ -203,7 +205,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
         inline-size: var(--docs-note); margin-inline: calc(-1 * var(--docs-note)) 0;
       }
       /* A table runs to that edge itself, so a note in a cell stays under the cell's words. */
-      & td .moss-sidenote { float: none; inline-size: auto; margin: 0; & p { display: inline; } }
+      & td .moss-sidenote { float: none; inline-size: auto; margin: 0; }
     }
 
     & > moss-editor-demo { margin-block-end: var(--docs-gutter); }
