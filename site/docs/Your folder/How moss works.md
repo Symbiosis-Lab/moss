@@ -1,6 +1,7 @@
 ---
 title: How moss works
 url: how-moss-works
+translationKey: docs-how-moss-works
 uid: b4d68dc8
 order: 1
 description: "How a folder of files becomes a website."

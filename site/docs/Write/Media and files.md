@@ -41,7 +41,7 @@ In moss
 The cursor goes to the picture's words in the editor. What you write shows under the picture, and a screen reader reads it out.[^hero] It skips a picture with no words.
 
 - **A description only**: end the words with `|`, as in `![Two dancers on a pink stage|](dancers.jpg)`.
-- **Both, in different words**: write the description there, and the caption in italics on the next line.
+- **Both, in different words**: do the same, and write the caption in italics on the next line.
 
 ## Cover
 
