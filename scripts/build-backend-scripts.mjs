@@ -37,7 +37,7 @@ export const BUNDLES = [
   { entry: "crates/moss-build/src/js-src/site/comments/artalk.ts", out: "crates/moss-build/src/assets/js/comments-artalk.js" },
   { entry: "crates/moss-build/src/js-src/site/subscribe/hint.ts", out: "crates/moss-build/src/assets/js/subscribe-hint.js" },
   { entry: "crates/moss-build/src/js-src/site/forms/forms.ts", out: "crates/moss-build/src/assets/js/forms.js" },
-  { entry: "crates/moss-build/src/js-src/site/heading-anchor.ts", out: "crates/moss-build/src/assets/js/heading-anchor.js" },
+  { entry: "crates/moss-build/src/js-src/site/copy/heading-anchor.ts", out: "crates/moss-build/src/assets/js/copy/heading-anchor.js" },
   // Site search runtime. `external: ["/_moss/pagefind/*"]` is not needed — the
   // pagefind.js specifier is computed at runtime, so esbuild leaves the dynamic
   // import in place instead of trying to resolve a module that only exists in
@@ -57,7 +57,8 @@ export const BUNDLES = [
   { entry: "crates/moss-build/src/js-src/site/video/hls-boot.ts", out: "crates/moss-build/src/assets/js/video/hls-boot.js" },
   { entry: "crates/moss-build/src/js-src/site/video/hls-player.ts", out: "crates/moss-build/src/assets/js/video/hls.js", format: "esm" },
   { entry: "crates/moss-build/src/js-src/site/sidenotes.ts", out: "crates/moss-build/src/assets/js/sidenotes.js" },
-  { entry: "crates/moss-build/src/js-src/site/math-copy.ts", out: "crates/moss-build/src/assets/js/math-copy.js" },
+  { entry: "crates/moss-build/src/js-src/site/copy/math-copy.ts", out: "crates/moss-build/src/assets/js/copy/math-copy.js" },
+  { entry: "crates/moss-build/src/js-src/site/copy/code-copy.ts", out: "crates/moss-build/src/assets/js/copy/code-copy.js" },
   { entry: "crates/moss-build/src/js-src/site/scroll-row.ts", out: "crates/moss-build/src/assets/js/scroll-row.js" },
   { entry: "crates/moss-build/src/js-src/site/marquee.ts", out: "crates/moss-build/src/assets/js/marquee.js" },
   { entry: "crates/moss-build/src/js-src/site/maps/country-map/index.ts", out: "crates/moss-build/src/assets/js/maps/country-map.js" },

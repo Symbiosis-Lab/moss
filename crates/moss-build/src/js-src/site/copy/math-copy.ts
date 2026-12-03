@@ -14,7 +14,7 @@
  * single-bind and MORPH-IMMUNE by construction (idiomorph swaps nodes,
  * never the document), so no `moss-morph-patched` re-attach is needed.
  */
-import { showToast } from "./toast";
+import { showToast } from "../toast";
 
 export {};
 

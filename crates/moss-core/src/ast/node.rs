@@ -960,6 +960,21 @@ pub fn is_link_row(inlines: &[Inline]) -> bool {
         })
 }
 
+/// Whether the paragraph is one code span and nothing else: a line to copy.
+pub fn is_code_line(inlines: &[Inline]) -> bool {
+    matches!(inlines, [Inline::Code(_)])
+}
+
+/// The class a paragraph gets from its contents: `moss-links` when it holds only links,
+/// `moss-code-line` when it is one code span.
+pub fn paragraph_class(inlines: &[Inline]) -> Option<&'static str> {
+    if is_text_link_row(inlines) {
+        Some("moss-links")
+    } else {
+        is_code_line(inlines).then_some("moss-code-line")
+    }
+}
+
 /// [`is_link_row`] where every link has words in it. A link around nothing but
 /// a picture belongs to a figure or gallery, not to a row of buttons, and a
 /// picture anywhere inside the link, however it is bolded or emphasised,

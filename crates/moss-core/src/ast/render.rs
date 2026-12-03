@@ -312,7 +312,7 @@ fn render_block<H: RenderHooks + ?Sized>(
         } => {
             let mut content = String::new();
             render_inlines(hooks, &mut content, children, fnotes);
-            let marks = HeadingMarks { id: id.as_deref(), legacy_id: legacy_id.as_deref(), contents_end: *contents_end, contents_label: contents_label.as_deref(), permalinks_off: fnotes.permalinks_off(), named: *named_id && numbered_from.is_none() };
+            let marks = HeadingMarks { id: id.as_deref(), legacy_id: legacy_id.as_deref(), contents_end: *contents_end, contents_label: contents_label.as_deref(), named: *named_id && numbered_from.is_none() };
             hooks.render_heading(out, *level, marks, meta.source_line, &content);
             out.push('\n');
         }
@@ -1020,11 +1020,12 @@ fn render_inline<H: RenderHooks + ?Sized>(
     }
 }
 
+/// The wrapper is for what stands over the block without scrolling with it, as the copy button does.
 fn push_code_block(out: &mut String, lang: Option<&str>, value: &str, source_line: Option<usize>) {
     // `tabindex`: a long line scrolls the block sideways, and only a
     // focusable box can be scrolled from the keyboard, as a table's
     // wrapper can.
-    out.push_str("<pre tabindex=\"0\"");
+    out.push_str("<div class=\"moss-code\"><pre tabindex=\"0\"");
     push_source_line_attr(out, source_line);
     out.push('>');
     match lang {
@@ -1036,7 +1037,7 @@ fn push_code_block(out: &mut String, lang: Option<&str>, value: &str, source_lin
         None => out.push_str("<code>"),
     }
     out.push_str(&escape_text(value));
-    out.push_str("</code></pre>\n");
+    out.push_str("</code></pre></div>\n");
 }
 
 #[cfg(test)]

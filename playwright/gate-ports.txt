@@ -140,3 +140,5 @@ embed-height
 search-link
 reorder-invariance
 refused-submit
+heading-anchor:off
+code-copy

@@ -96,6 +96,7 @@ GATES_BUILD=(
   theme-floor-hooks
   hero-overlay-legibility
   heading-anchor
+  code-copy
   footnote-target
   share-card
   notebook-loads

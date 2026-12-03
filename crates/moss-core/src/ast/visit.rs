@@ -431,6 +431,16 @@ pub fn has_diagram_recursive(doc: &Document) -> bool {
     any_block(doc, |block| matches!(block, Block::CodeBlock { lang: Some(l), .. } if is_diagram_lang(l)))
 }
 
+/// True if the document has a code block or a paragraph that is one code span,
+/// nested ones included. Gates the copy button's script and stylesheet.
+pub fn has_code_recursive(doc: &Document) -> bool {
+    any_block(doc, |block| match block {
+        Block::CodeBlock { .. } => true,
+        Block::Paragraph(inlines) => super::node::is_code_line(inlines),
+        _ => false,
+    })
+}
+
 /// True if any block in the document is a callout (recursive — a callout
 /// nested inside a list item or another callout counts).
 ///

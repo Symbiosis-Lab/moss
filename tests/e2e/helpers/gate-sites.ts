@@ -44,8 +44,7 @@ lang = "en"
 const CONFIG_TOML_WITH_ISLAND = `${CONFIG_TOML}floating_nav = true
 `;
 
-// Eighty invented words: two sections of this much make a page long enough
-// for heading permalinks (a page shows them when two sections hold 80 words).
+// Eighty invented words: two sections of this much give a page a contents list.
 export const EIGHTY_WORDS = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
 
 const MOSS_CSS = /\/_moss\/style\.[a-f0-9]+\.css/;
@@ -1407,12 +1406,6 @@ Scratch site; the assertions run against the probe page.
 // is about what the emitter emits: a `:::grid` cell's heading is a card title
 // and must carry no permalink at all. Served by
 // playwright/heading-anchor.config.ts.
-//
-// Two pages carry the same `## Introduction` section: the home page, whose
-// headings lost the anchor entirely, and `page/`, an ordinary non-home page
-// where an author-written `##` heading still gets one. The permalink-
-// selection tests run against `page/`, where the anchor exists to be
-// selected; the home page's own `h2` is asserted anchor-less separately.
 export const HEADING_ANCHOR_GATE: ScratchSiteSpec = {
   name: "heading-anchor-gate",
   files: {
@@ -1464,6 +1457,20 @@ Only a few words here.
 ## Background
 
 Only a few more.
+
+:::grid 2
+### Plain card
+
+The cell's own text.
++++
+### Named card {#named-card}
+
+The other cell's text.
+:::
+`,
+    "footer.md": `## Contact
+
+The harbour office.
 `,
     "named/index.md": `---
 title: A short page with named ids
@@ -1524,6 +1531,53 @@ ${EIGHTY_WORDS}
 ## 港口停泊费用与过路税的历史记录以及相关的各种争议和裁决
 
 ${EIGHTY_WORDS}
+`,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": null,
+  },
+};
+
+/** The heading-anchor site with `heading_anchors = false`. */
+export const HEADING_ANCHOR_OFF_GATE: ScratchSiteSpec = {
+  name: "heading-anchor-off-gate",
+  files: { ...HEADING_ANCHOR_GATE.files, ".moss/config.toml": `${CONFIG_TOML}heading_anchors = false\n` },
+};
+
+// The clipboard, hover, focus and hit areas are the engine's. Served by
+// playwright/code-copy.config.ts.
+export const CODE_COPY_GATE: ScratchSiteSpec = {
+  name: "code-copy-gate",
+  files: {
+    "index.md": `---
+title: Code to copy
+uid: "ccg00101"
+---
+
+Run \`inline --code\` inside a sentence.
+
+\`\`\`sh
+first --line "<a> & b"
+
+  third --line that is long enough to scroll sideways on every window this gate opens, however wide the column is drawn, and on
+\`\`\`
+
+\`Build a site: example.com/start.md, then read every word it says before you begin\`
+
+- \`term\`
+
+  What the term means.
+
+- \`other\`
+
+  What the other means.
+`,
+    "zh.md": `---
+title: 代码
+lang: zh-Hans
+uid: "ccg00102"
+---
+
+\`npm i\`
 `,
     ".moss/config.toml": CONFIG_TOML,
     ".moss/theme/style.css": null,

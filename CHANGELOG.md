@@ -16,6 +16,7 @@ All notable changes to moss will be documented here.
 - A plugin's settings are drawn with controls for what they hold: a time zone and a currency chosen from a list, opening hours as times, a price in its currency's own decimals, suggested numbers, and services listed by name, closed, in an order you set, with their ids made by moss. Every plugin gets them; a manifest names them with `format`, `suggest`, `summary`, `key_from`, `order_in`, `names_in` and `fold` (see the plugin guide).
 - A folder of hand-made pages, each with its own `index.html`, is listed like any other: each page is a row in the folder above it, with the title, description and picture from the page's head and the date from its folder's name. `listed: false` in an `index.md` beside a page leaves it out.
 - A channel plugin can say how its network's editor shows that an article is published or scheduled (`signals` in its `syndication` block, proven by a `recordings.json` beside the manifest), so moss leaves an article alone that was published since it filled the draft.
+- A code block has a Copy button, and so does a line of code in a paragraph of its own, which is now drawn as a block line. It copies the source text exactly. A theme that already draws its own copy button shows two: delete the theme's, or hide moss's with `.moss-copy { display: none }`.
 
 ### Changed
 
@@ -38,6 +39,8 @@ All notable changes to moss will be documented here.
 - `moss describe` and `moss --help` list `moss data pull`, which brings a hosted site's records into its folder.
 - The app uses the documentation's words in every language: what you add to a page is a **setting** (was property or field), the Settings tab is **Publishing** (was Deployment), a folder's first page is its **home page** (was home file) and a site to start from is a **template** (was starter). Nothing in your folder changes.
 - `moss deploy` is now `moss publish`, the app's word, with the same flags, output and exit codes. `moss deploy` keeps working until at least December 2027 and prints one line on stderr naming the new command. Plugin hooks and the `deploy` keys in `.moss/config.toml` keep their names.
+- For theme authors: a code block is now `<div class="moss-code"><pre>…</pre></div>`, and the space around it belongs to `.moss-code`. A theme that gives `pre` a smaller margin, or reaches a block with `article > pre` or `h2 + pre`, needs `.moss-code` in its place.
+- Every section heading shows its link mark on hover and keyboard focus, so existing sites' short pages now show it too; it used to need two sections of 80 words. Headings in grid cells (unless their id is named) and in the footer still have none, and `heading_anchors = false` under `[site]` still turns the marks off. Pressing the mark copies the address and turns it to a check; the message at the bottom of the window is gone for this. The mark no longer takes room in the line, so a heading wraps as it would without one.
 
 ### Fixed
 

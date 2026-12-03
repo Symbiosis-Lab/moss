@@ -326,6 +326,7 @@ body[data-typesetting="vertical"] .moss-colophon-label {
    listed too (see the wrapper's own comment in site.css). */
 
 body[data-typesetting="vertical"] figure figcaption,
+body[data-typesetting="vertical"] .moss-code,
 body[data-typesetting="vertical"] pre,
 body[data-typesetting="vertical"] pre code,
 body[data-typesetting="vertical"] table,

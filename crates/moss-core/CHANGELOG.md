@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BlockMeta::source_end_line`: a top-level block's last line, beside `source_line`, set when source lines are tracked. The renderer emits it as `data-source-end` next to a block's `data-source-line` when the block spans more than one line.
 - `ExtractionResult::line_anchors`: where the extracted text's lines stop matching the input's, around fenced divs.
 - `ast::extract_form::ascii_field_name` gives the name a form field had when names kept only ASCII words (`e_mail_für_rückfragen` gives `e_mail_f_r_r_ckfragen`), so entries stored under the old name can be read under the new one.
+- `ast::has_code_recursive` says whether a document has a code block or a paragraph that is one code span; `ast::node::is_code_line` and `ast::node::paragraph_class` answer for one paragraph.
 
 ### Changed
 
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
 - `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
 - A form field named from its label keeps the letters of every script (`E-Mail für Rückfragen` is `e_mail_für_rückfragen`), and a field name may be a lowercase letter of any script followed by lowercase letters, digits or `_`.
+- **BREAKING:** every heading with an id carries its permalink mark, whatever the page's length. `wants_heading_anchors`, `shows_heading_anchors` and `HeadingMarks::permalinks_off` are gone, and `heading::anchor_rule` is `heading::contents_rule`, which holds `wants_contents_list` only.
+- **BREAKING:** a code block renders as `<div class="moss-code"><pre …>…</pre></div>`, and a paragraph that is one code span as `<p class="moss-code-line">`.
 
 ### Fixed
 

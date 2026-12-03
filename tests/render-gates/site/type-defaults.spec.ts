@@ -107,8 +107,8 @@ test.describe("a year range in a heading", () => {
     await h.hover();
     const anchor = h.locator(".moss-heading-anchor");
     await expect.poll(() => anchor.evaluate((a) => getComputedStyle(a).opacity)).toBe("1");
-    const shown = await anchor.evaluate((a) => ({ glyph: getComputedStyle(a, "::after").content, box: a.getBoundingClientRect().width }));
-    expect(shown.glyph).toBe('"\u2060#"');
+    const shown = await anchor.evaluate((a) => ({ glyph: getComputedStyle(a, "::after").content, box: parseFloat(getComputedStyle(a, "::after").width) }));
+    expect(shown.glyph).toBe('"#"');
     expect(shown.box).toBeGreaterThan(0);
   });
 });

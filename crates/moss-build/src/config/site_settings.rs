@@ -115,7 +115,7 @@ const SITE_SETTINGS: &[SiteSettingInfo] =
             name: "heading_anchors",
             r#type: "bool",
             default: Some("true"),
-            description: "`false` leaves the permalink mark off every heading on every page. `true` is the default and adds none: a heading carries the mark when its id is named (`## Setup {#setup}`) or its page has at least two sections of 80 words. Heading ids are written either way.",
+            description: "`false` leaves the permalink mark off every heading on every page. By default every section heading carries it; a `:::grid` cell's heading only when its id is named (`### Setup {#setup}`). Heading ids are written either way.",
         },
         SiteSettingInfo {
             name: "header",

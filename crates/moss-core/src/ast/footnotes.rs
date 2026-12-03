@@ -240,15 +240,13 @@ fn collect_refs_in_inlines(inlines: &[Inline], out: &mut Vec<String>, seen: &mut
     }
 }
 
-/// The per-document render context: footnote numbering and whether headings carry permalinks.
+/// The per-document render context: footnote numbering.
 ///
-/// Default (empty index, permalinks left to the hooks) is what every
+/// Default (empty index) is what every
 /// [`super::render::render_blocks`] entry point carries.
 #[derive(Default)]
 pub struct FootnoteCtx {
     index: FootnoteIndex,
-    /// The page fails [`crate::heading::anchor_rule::wants_heading_anchors`].
-    permalinks_off: bool,
     /// Markers emitted per label so far. Drives the `fnref-N-K` id suffix
     /// and, once the whole document is rendered, the number of back-links.
     emitted: HashMap<String, usize>,
@@ -273,13 +271,7 @@ impl FootnoteCtx {
             index: FootnoteIndex::from_definitions(blocks, &definitions),
             emitted: HashMap::new(),
             hoisted: definitions.addresses(),
-            permalinks_off: !crate::heading::anchor_rule::wants_heading_anchors(blocks),
         }
-    }
-
-    /// The document is too short for heading permalinks; its headings keep their ids.
-    pub(super) fn permalinks_off(&self) -> bool {
-        self.permalinks_off
     }
 }
 
@@ -484,7 +476,7 @@ mod tests {
             "See[1] and[2].\n\nrepeat\n\nrepeat of m\n\n--\n[1] quoted first\n[2] outer\n[3] inside o\n\n",
         ),
         (
-            "<p>Just text.</p>\n<h2 id=\"heading\">Heading</h2>\n",
+            "<p>Just text.</p>\n<h2 id=\"heading\">Heading<a class=\"moss-heading-anchor\" href=\"#heading\" aria-label=\"Permalink to this section\"></a></h2>\n",
             "Just text.\n\nHeading\n\n",
         ),
     ];

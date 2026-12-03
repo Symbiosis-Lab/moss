@@ -671,11 +671,16 @@ article h6 {
 }
 
 /* Section permalink anchors (moss-heading-anchor), trailing a body heading.
-   The mark's space is always reserved and only opacity changes, so revealing
-   it never moves a line; the word joiner keeps it on the last word's line. */
+   The link is empty and its line has no height, so a heading wraps and stands
+   as it would with no mark. The glyph is drawn after the last letter, in the
+   page's gutter where the line is full, and its size is capped to fit there.
+   In a theme's column or grid heading the link is a row of its own: stretched,
+   it ends where the heading does, so the glyph stands clear of the letters. */
 .moss-heading-anchor {
   position: relative;
-  margin-inline-start: 0.3em;
+  place-self: stretch;
+  font-size: min(0.8em, (var(--moss-container-padding) - 4px) / 0.7);
+  line-height: 0;
   font-weight: 400;
   color: color-mix(in oklch, var(--moss-color-text-secondary) 45%, var(--moss-color-bg));
   text-decoration: none;
@@ -687,18 +692,22 @@ article h6 {
   user-select: none;
 }
 .moss-heading-anchor::after {
-  content: "\2060#";
-  font-size: 0.8em;
+  content: "#";
+  position: absolute;
+  inset-block-start: calc(50% - 0.6em);
+  inset-inline-start: calc(100% + 4px);
+  inline-size: 0.7em;
+  line-height: 1.2;
 }
-/* A 24px target centred on the glyph, whatever the heading's size. */
+/* A 24px target centred on the glyph, or ending with the gutter where that is
+   narrower. */
 .moss-heading-anchor::before {
   content: "";
   position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
+  inset-block-start: calc(50% - 12px);
+  inset-inline-start: calc(100% + min(0.35em - 8px, var(--moss-container-padding) - 24px));
   inline-size: 24px;
   block-size: 24px;
-  translate: -50% -50%;
 }
 :is(h1, h2, h3, h4, h5, h6):hover .moss-heading-anchor,
 .moss-heading-anchor:hover,
@@ -711,12 +720,24 @@ article h6 {
     opacity: 0.4;
   }
 }
+/* The link has no width, so its ring goes round the glyph. */
 .moss-heading-anchor:focus-visible {
+  outline: none;
+}
+.moss-heading-anchor:focus-visible::after {
+  outline: 2px solid var(--moss-color-ui-accent);
   outline-offset: 2px;
 }
 .moss-heading-anchor:hover,
 .moss-heading-anchor:focus-visible {
   color: var(--moss-color-accent-hover);
+}
+/* heading-anchor.js sets this on the press. */
+.moss-heading-anchor[data-copied] {
+  opacity: 1;
+}
+.moss-heading-anchor[data-copied]::after {
+  content: "✓";
 }
 /* scroll-padding-top on the root scroll container covers EVERY fragment
    target in one declaration — headings, footnote markers, footnote endnote

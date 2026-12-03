@@ -1557,6 +1557,7 @@ pub fn process_markdown_file(
             viewer: has_viewer,
             field_places: has_field_places,
             diagrams: moss_core::ast::has_diagram_recursive(&doc),
+            code: moss_core::ast::has_code_recursive(&doc),
             stream: false,
         },
         slot: frontmatter.slot.clone(),
@@ -1905,6 +1906,7 @@ fn standalone_document_css() -> String {
         vertical: true,
         places_explorer: true,
         diagrams: true,
+        code: true,
         ..Default::default()
     };
     crate::build::emit::stylesheet::assemble(&assets)
