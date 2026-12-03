@@ -10,16 +10,21 @@ goes_on_to:
   - "[[Search on your site]]"
 ---
 
-Search engines and AI tools read public websites. You decide what they may do with yours, with one switch each under **Search & AI** in your site's settings:
+In moss
+: Settings › Search & AI
 
-- **Search engines**: may search tools list your pages and link to them?
-- **AI answers**: may an assistant read a page to answer someone's question, and link to it?
-- **AI training**: may companies copy your pages to build new models?
+Programs read public websites for three different uses, and each has its own switch:
 
-These switches are about other people's tools; the search box on your own pages is [[Search on your site]].
+- **Search engines** list your pages and link to them.
+- **AI answers**: an assistant reads a page to answer someone's question, and links to it.
+- **AI training**: companies copy pages to build new models.
 
-A new site says yes to the first two and asks AI companies not to train on it. Change a switch and [[Hosting|publish]] again; the pages you [[Channels|post to other networks]] are separate copies and keep their own rules.
+A new site allows the first two and asks AI companies not to train on it. A change goes out with your next [[Hosting|publish]].
 
-Each switch is a request, not a lock ([[Who follows the switches|who follows it]]). A program that ignores it can still read the page, and only a sign-in keeps a page private (see [[Members-only pages]]). Your own [[Search on your site|search box]] keeps working whatever you choose.
+To keep one page out of search engines, turn off **Search engines** in that page's own settings ([[Page settings]]).
+
+Each switch is a request, and not every company follows it ([[Who follows these requests]]). To keep a page private, make it [[Members-only pages|members-only]].
+
+Copies you [[Channels|post to other networks]] follow those networks' rules. The search box on your own site is separate: [[Search on your site]].
 
 Details: [[Configuration]]
