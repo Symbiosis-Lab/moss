@@ -253,6 +253,16 @@ body:not([data-typesetting="vertical"]) .moss-footnotes {
   article.container:has(.moss-sidenote) > .moss-align-right ~ :is(h2, h3, hr) {
     clear: both;
   }
+
+  /* The article grows to hold its last note. Not `flow-root`, which
+     keeps the last paragraph's margin inside the article in every engine; this
+     does so in Chromium only. Only with notes: on an article a theme lays out
+     as a grid the box is one more item. */
+  article.container:has(.moss-sidenote)::after {
+    content: "";
+    display: block;
+    clear: both;
+  }
 }
 
 /* Retirement: once every note has a margin twin (the atomic licence,
