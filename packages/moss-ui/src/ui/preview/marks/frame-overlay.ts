@@ -14,6 +14,8 @@ export interface FrameOverlay {
   open(): { root: HTMLElement; place: (r: Box) => Box };
   /** An outline around a frame box; the stylesheet sets it off the element's edges. */
   outline(box: Box, className: string): HTMLElement;
+  /** Place an outline made by `outline` at another frame box, in the same element. */
+  move(el: HTMLElement, box: Box): void;
   /** Whether the layer is up. */
   readonly root: HTMLElement | null;
   clear(): void;
@@ -27,7 +29,6 @@ export function frameOverlay(iframe: HTMLIFrameElement, className: string): Fram
     if (!layer) {
       layer = document.createElement('div');
       layer.className = className;
-      layer.setAttribute('aria-hidden', 'true');
       document.body.append(layer);
     }
     Object.assign(layer.style, { left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
@@ -42,12 +43,17 @@ export function frameOverlay(iframe: HTMLIFrameElement, className: string): Fram
   return {
     open,
     outline(box, cls) {
-      const { root, place } = open();
+      const { root } = open();
       const el = document.createElement('div');
       el.className = cls;
-      for (const [k, v] of Object.entries(place(box))) el.style.setProperty(`--${k}`, `${v}px`);
+      // The layer is not hidden as a whole: the pinned label's button is a control.
+      el.setAttribute('aria-hidden', 'true');
       root.append(el);
+      this.move(el, box);
       return el;
+    },
+    move(el, box) {
+      for (const [k, v] of Object.entries(open().place(box))) el.style.setProperty(`--${k}`, `${v}px`);
     },
     get root() { return layer; },
     clear() {

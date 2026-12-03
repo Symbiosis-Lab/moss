@@ -28,7 +28,7 @@ use crate::identity::Identity;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Walk `dir` and build a moss-seta manifest (`path → "100644:<xxh3_64>"`).
+/// Walk `dir` and build a seta manifest (`path → "100644:<xxh3_64>"`).
 ///
 /// Paths are forward-slash separated and relative to `dir`. Symlinks within
 /// the tree are followed transparently — the upload path uses the file's

@@ -148,16 +148,16 @@ pub fn nav_bar_pages<'a, P: SitePage>(pages: &'a [P], lang: Language, edition: &
 
 /// One header entry: its sort keys and its link or group.
 pub struct NavItem<'a> {
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     /// Plain-text label, the alphabetical tiebreak.
     pub label: &'a str,
     pub html: String,
 }
 
-/// Header order, for both levels: weighted entries first by weight, then the
+/// Header order, for both levels: ordered entries first by order, then the
 /// rest, ties by label, so the order does not follow the folder walk.
 pub fn sort_nav_items(items: &mut [NavItem<'_>]) {
-    items.sort_by(|a, b| match (a.weight, b.weight) {
+    items.sort_by(|a, b| match (a.order, b.order) {
         (Some(aw), Some(bw)) => aw.cmp(&bw).then_with(|| a.label.cmp(b.label)),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,
@@ -190,7 +190,7 @@ pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, na
         let source = page.source_path()
             .map(|path| format!(r#" data-source-file="{}" data-source-fm="nav""#, html_escape(path)))
             .unwrap_or_default();
-        NavItem { weight: page.weight(), label: page.nav_text(), html: format!(r#"<a href="{href}"{attrs}{source}>{}</a>"#, html_escape(page.nav_text())) }
+        NavItem { order: page.order(), label: page.nav_text(), html: format!(r#"<a href="{href}"{attrs}{source}>{}</a>"#, html_escape(page.nav_text())) }
     }).collect();
     nest(items, &parents, lang)
 }

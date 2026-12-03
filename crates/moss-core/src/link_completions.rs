@@ -59,6 +59,9 @@ pub struct InsertCtx<'a> {
     pub syntax: LinkSyntax,
     pub prefix: &'a str,
     pub from_rel: &'a str,
+    /// The site's files, so a wiki name another file also bears is written as
+    /// its path instead; `None` writes every name bare.
+    pub names: Option<&'a crate::content_graph::ContentGraph>,
 }
 
 impl InsertCtx<'_> {
@@ -209,15 +212,18 @@ impl Target {
 ///   `ContentGraph::resolve_path` tries a path from the page's folder first
 ///   and so reproduces it.
 /// - Wikilink / embed: Obsidian forms — a page by stem, an asset by filename —
-///   unless the author typed a path, in which case the exact path form
+///   unless the author typed a path or another file shares the name
+///   (`ctx.names`), in which case the exact path form
 ///   (`ContentGraph::resolve_path` steps 1/2 pin a root-relative page path;
 ///   its page-folder step reproduces a source-relative asset path, step 1 a
 ///   `/`-rooted one).
 /// - A leading `/`: URL space for an inline link (the published URL for a page
 ///   or a generated page, `/` + source for an asset, which step 1 pins), the
 ///   asset-path form above for an asset path.
-/// - Folder: the path so far plus `/`, so the list reopens inside; encoded as
-///   a destination in the standard form, like a file's.
+/// - Folder: the path plus `/`, so the list reopens inside; encoded as a
+///   destination in the standard form, like a file's. In a wiki context it is
+///   the asset-path form, since a folder embed reads a path without a leading
+///   `/` from the page's folder and never by name.
 /// - Heading: the text for `[[…#`, the anchor slug for `[…](…#`.
 ///
 /// The bare root-relative asset form is never emitted for a path the author
@@ -226,13 +232,14 @@ impl Target {
 /// `關於/assets/hero.png`.
 pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
     let exact = parse_query(ctx.prefix).path_qualified;
+    let shared = |source: &str| ctx.names.is_some_and(|names| names.files_with_stem_of(source).len() > 1);
     match t {
         Target::Page { source, url, .. } => {
             if ctx.url_space() {
                 url.clone()
             } else if ctx.standard_form() {
                 relative_destination(ctx.from_rel, source)
-            } else if exact {
+            } else if exact || shared(source) {
                 let rel = crate::slug::normalize_separators(source);
                 rel.strip_suffix(".md").unwrap_or(&rel).to_string()
             } else {
@@ -244,7 +251,7 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
                 format!("/{}", crate::slug::normalize_separators(source))
             } else if ctx.standard_form() {
                 relative_destination(ctx.from_rel, source)
-            } else if exact {
+            } else if exact || shared(source) {
                 asset_ref_relative(ctx.from_rel, source)
             } else {
                 file_name(source).to_string()
@@ -252,8 +259,13 @@ pub fn insert_for(t: &Target, ctx: &InsertCtx<'_>) -> String {
         }
         Target::Folder { source } => {
             let path = crate::slug::normalize_separators(source);
-            let path = if ctx.standard_form() { crate::resolve::fuzzy_path::escape_md_destination(&path, false) } else { path };
-            format!("{path}/")
+            if ctx.standard_form() {
+                format!("{}/", crate::resolve::fuzzy_path::escape_md_destination(&path, false))
+            } else if ctx.url_space() {
+                format!("{path}/")
+            } else {
+                format!("{}/", asset_ref_relative(ctx.from_rel, &path))
+            }
         }
         Target::Generated { url, .. } => url.clone(),
         Target::Heading { text, slug, .. } => {

@@ -29,7 +29,7 @@ pub use moss_core::slug::{generate_slug, slugify_path_segments};
 /// filenames. Lowercase-rewriting `MathJax_Main-Bold.woff` → 404.
 ///
 /// Examples:
-/// - `Resources/orbit-model.html` → `resources/orbit-model.html`
+/// - `Resources/tide-tables.html` → `resources/tide-tables.html`
 /// - `jupyter/build/schemas/@jupyter-notebook/foo.json` → `jupyter/build/schemas/@jupyter-notebook/foo.json`
 /// - `News/Sub Section/post.md` → `news/sub section/post.md`
 /// - `Photo (1).jpg` → `Photo (1).jpg` (no dirs)
@@ -420,8 +420,8 @@ mod tests {
         // keeps the original's — plus the root home, which has no directory of
         // its own to number.
         let mut docs = vec![
-            make_test_doc("Comics", "awards/comics/index.html"),
-            make_test_doc("Memory", "awards/comics/index.html"),
+            make_test_doc("Comics", "annals/crafts/index.html"),
+            make_test_doc("Memory", "annals/crafts/index.html"),
             make_test_doc("Home", "index.html"),
             make_test_doc("Home copy", "index.html"),
         ];
@@ -437,7 +437,7 @@ mod tests {
                 url
             );
         }
-        assert_eq!(docs[1].url_path, "awards/comics-2/index.html");
+        assert_eq!(docs[1].url_path, "annals/crafts-2/index.html");
         assert_eq!(docs[3].url_path, "index-2/index.html");
     }
 
@@ -492,10 +492,10 @@ mod tests {
         use crate::i18n::Language;
 
         let mut docs = vec![
-            folder("Comics", "awards/comics/index.html", "評選/繪本組/繪本組.md"),
-            folder("Memory", "awards/comics/index.html", "評選/散文組/散文組.md"),
-            folder("S1 orig", "awards/comics/s1/index.html", "評選/繪本組/第一屆/第一屆.md"),
-            folder("S1 copy", "awards/comics/s1/index.html", "評選/散文組/第一屆/第一屆.md"),
+            folder("Comics", "annals/crafts/index.html", "年鑑/繪本組/繪本組.md"),
+            folder("Memory", "annals/crafts/index.html", "年鑑/散文組/散文組.md"),
+            folder("S1 orig", "annals/crafts/s1/index.html", "年鑑/繪本組/第一屆/第一屆.md"),
+            folder("S1 copy", "annals/crafts/s1/index.html", "年鑑/散文組/第一屆/第一屆.md"),
         ];
         docs[2].kind = PageKind::Folder;
         docs[3].kind = PageKind::Folder;
@@ -503,10 +503,10 @@ mod tests {
         let reported = resolve_duplicate_slugs_with_lang(&mut docs, Language::En);
 
         assert_eq!(reported.len(), 1, "got {:?}", reported);
-        assert_eq!(reported[0].loser, "評選/散文組/散文組.md");
-        assert_eq!(reported[0].keeper, "評選/繪本組/繪本組.md");
-        assert_eq!(reported[0].wanted, "awards/comics/");
-        assert_eq!(reported[0].moved_to, "awards/comics-2/");
+        assert_eq!(reported[0].loser, "年鑑/散文組/散文組.md");
+        assert_eq!(reported[0].keeper, "年鑑/繪本組/繪本組.md");
+        assert_eq!(reported[0].wanted, "annals/crafts/");
+        assert_eq!(reported[0].moved_to, "annals/crafts-2/");
     }
 
     /// A cross-language pair resolved by its prefix is the designed outcome,

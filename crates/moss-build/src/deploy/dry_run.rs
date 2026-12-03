@@ -397,12 +397,10 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
         Ok(site) => site.clone(),
         Err(reason) => return unchecked(reason.to_string()),
     };
-    let identity = match crate::identity::Identity::load_for_signing(folder) {
-        Ok(identity) => identity,
+    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
+        Ok(client) => client,
         Err(e) => return unchecked(format!("the signing key could not be read ({e})")),
     };
-    let environment = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
-    let client = crate::seta::client::MossSetaClient::for_environment(&identity, &environment);
     let answered = |access| Owner::Answered { site: site.clone(), access };
     let at_upload = |kind, text| ServerRefusals { stale_copy: None, at_upload: Some(Refusal::new(kind, text)) };
     match client.generation(&site, Some(std::time::Duration::from_secs(5))).await {
@@ -463,7 +461,7 @@ pub async fn run_dry_run(
         match published_record::load_for(&mp, target.as_deref()) {
             Some(record) => {
                 Transfer::SinceLastPublish {
-                    upload: change_set::upload_count(&record.files, sealed.site_hashes_view()) as u32,
+                    upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
                     removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
                 }
             }

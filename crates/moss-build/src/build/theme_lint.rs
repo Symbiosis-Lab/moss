@@ -51,6 +51,7 @@
 //!   vocabulary; ties resolve to whichever candidate sorts first.
 
 use crate::infra::edit_distance::levenshtein;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
 
@@ -60,6 +61,8 @@ use moss_core::contract::components::COMPONENTS;
 use moss_core::contract::retired::{self, Retired, RetiredKind, RETIRED};
 use moss_core::contract::custom_props::CUSTOM_PROPS;
 use moss_core::contract::tokens::load_tokens;
+
+pub(crate) mod order;
 
 /// Matches a `var(--moss-x` reference, capturing the property name.
 static VAR_REF: LazyLock<regex::Regex> =
@@ -87,6 +90,7 @@ pub fn lint_theme_css(css: &str, scheme: crate::build::page::color_scheme::Color
     lint_retired_names(&stripped, &mut warnings);
     lint_custom_properties(&stripped, &mut warnings);
     lint_classes(&stripped, &mut warnings);
+    order::lint(&stripped, &mut warnings);
     if scheme == crate::build::page::color_scheme::ColorScheme::Auto {
         lint_light_only_colours(&stripped, &mut warnings);
     }
@@ -143,7 +147,7 @@ fn custom_properties(stripped: &str, lang: Option<&str>) -> Vec<Decl> {
     for rule in style_rules(stripped) {
         let body = rule.declarations();
         let unconditioned = rule.conditions.is_empty();
-        for selector in split_top_level(rule.prelude, ',') {
+        for selector in split_top_level(&rule.prelude, ',') {
             let scope = match scope_of(unconditioned, selector) {
                 Scope::Other if unconditioned && lang.is_some_and(|l| selects_root_in(selector, l)) => Scope::Light,
                 scope => scope,
@@ -177,7 +181,7 @@ fn page_layer(lang: &str) -> Vec<Decl> {
     let mut out = Vec::new();
     for rule in style_rules(&css) {
         // A cascade layer orders rules; it does not condition them.
-        if rule.conditions.iter().all(|c| c.starts_with("@layer")) && selects_root_in(rule.prelude, lang) {
+        if rule.conditions.iter().all(|c| c.starts_with("@layer")) && selects_root_in(&rule.prelude, lang) {
             push_custom_properties(&mut out, Scope::Light, &rule.declarations());
         }
     }
@@ -518,6 +522,7 @@ pub(crate) fn declarations(block: &str) -> Vec<(String, String)> {
 }
 
 /// One style rule of a stylesheet, with the context needed to reproduce its effect.
+/// A rule nested inside another is yielded on its own, after its parent.
 pub(crate) struct StyleRule<'a> {
     /// The `@media`/`@supports`/`@layer` conditions the rule sits inside,
     /// outermost first. Without these a copied rule silently applies at every
@@ -525,12 +530,15 @@ pub(crate) struct StyleRule<'a> {
     pub conditions: Vec<&'a str>,
     /// The comment block immediately above the rule, if any.
     pub comment: Option<&'a str>,
-    /// The selector list, trimmed.
-    pub prelude: &'a str,
-    /// Selector list plus declaration block, verbatim.
+    /// The selector list, trimmed. A nested rule's reads each `&`, or the
+    /// parent it implies, as `:is(<parent>)`.
+    pub prelude: Cow<'a, str>,
+    /// Selector list plus declaration block, verbatim, nested rules included.
     pub rule: &'a str,
     /// Byte offset of the selector list in the sheet.
     pub start: usize,
+    /// Whether the rule sits inside another style rule, whose `rule` holds it.
+    pub nested: bool,
 }
 
 /// At-rules whose block holds declarations, not rules: each is one rule, its
@@ -599,10 +607,67 @@ pub(crate) fn split_top_level(list: &str, sep: char) -> Vec<&str> {
 }
 
 impl StyleRule<'_> {
-    /// The rule's declarations (see [`declarations`]).
+    /// The rule's own declarations (see [`declarations`]), without those of
+    /// the rules nested in it.
     pub(crate) fn declarations(&self) -> Vec<(String, String)> {
-        declarations(self.rule.split_once('{').map_or("", |(_, block)| block).trim_end_matches('}'))
+        let block = self.rule.split_once('{').map_or("", |(_, block)| block);
+        declarations(&without_nested_rules(block.strip_suffix('}').unwrap_or(block)))
     }
+}
+
+/// A declaration block with every nested rule (its prelude and its block) cut out.
+// Every slice is taken at an ASCII delimiter or at the end, so at a char boundary.
+#[allow(clippy::string_slice)]
+fn without_nested_rules(block: &str) -> String {
+    let b = block.as_bytes();
+    let (mut out, mut copied, mut statement, mut i) = (String::new(), 0, 0, 0);
+    while i < b.len() {
+        i = match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => comment_end(b, i),
+            q @ (b'"' | b'\'') => string_end(b, i, q) + 1,
+            b';' => {
+                statement = i + 1;
+                i + 1
+            }
+            b'{' => {
+                out.push_str(&block[copied..statement]);
+                let end = block_end(b, i + 1);
+                (copied, statement) = (end, end);
+                end
+            }
+            _ => i + 1,
+        }
+        .min(b.len());
+    }
+    out.push_str(&block[copied..]);
+    out
+}
+
+/// One past the `}` that closes a block whose body starts at `from`, or the end.
+fn block_end(b: &[u8], from: usize) -> usize {
+    let (mut depth, mut i) = (1, from);
+    while i < b.len() && depth > 0 {
+        i = match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => comment_end(b, i),
+            q @ (b'"' | b'\'') => string_end(b, i, q) + 1,
+            c => {
+                depth += i32::from(c == b'{') - i32::from(c == b'}');
+                i + 1
+            }
+        };
+    }
+    i.min(b.len())
+}
+
+/// A nested rule's selector list against its parent's: each `&` is the
+/// parent, and a selector without one sits under it.
+fn resolve_nesting<'a>(prelude: &'a str, parent: &str) -> Cow<'a, str> {
+    let parent = format!(":is({parent})");
+    let each: Vec<String> = split_top_level(prelude, ',')
+        .into_iter()
+        .map(|one| if one.contains('&') { one.replace('&', &parent) } else { format!("{parent} {one}") })
+        .collect();
+    Cow::Owned(each.join(", "))
 }
 
 /// Whether some rule of the theme styles `element`: the last compound of one
@@ -611,23 +676,13 @@ impl StyleRule<'_> {
 pub(crate) fn styles_element(theme_css: Option<&str>, element: &str) -> bool {
     let Some(css) = theme_css else { return false };
     let stripped = strip_comments(css);
-    style_rules(&stripped).iter().flat_map(|rule| split_top_level(rule.prelude, ',')).any(|selector| {
-        let chars: Vec<char> = selector.chars().collect();
-        let mut subject = 0;
-        syntax_chars(&chars, |i, c, depth| {
-            if depth == 0 && (c.is_whitespace() || matches!(c, '>' | '+' | '~')) {
-                subject = i + 1;
-            }
-            None
-        });
-        let compound: String = chars.get(subject..).unwrap_or_default().iter().collect();
-        let name: String = compound.chars().take_while(|c| c.is_alphanumeric() || *c == '-').collect();
-        name.eq_ignore_ascii_case(element)
+    style_rules(&stripped).iter().flat_map(|rule| split_top_level(&rule.prelude, ',')).any(|selector| {
+        order::compounds(selector).last().is_some_and(|c| order::element_of(c.text) == element)
     })
 }
 
-/// Walk a stylesheet by brace depth, collecting every style rule along with the
-/// at-rule conditions enclosing it.
+/// Walk a stylesheet by brace depth, collecting every style rule, nested ones
+/// included, along with the at-rule conditions enclosing it.
 ///
 /// Deliberately not a real CSS parser. It has one job — slice out source spans
 /// — and a parser would drop the comments, which are half the value.
@@ -638,11 +693,11 @@ pub(crate) fn styles_element(theme_css: Option<&str>, element: &str) -> bool {
 // them — are always char boundaries. None of these can panic.
 #[allow(clippy::string_slice)]
 pub(crate) fn style_rules<'a>(css: &'a str) -> Vec<StyleRule<'a>> {
-    let mut out = Vec::new();
+    let mut out: Vec<StyleRule<'a>> = Vec::new();
     let bytes = css.as_bytes();
-    // Stack of open at-rule preludes (`@media (max-width: 32rem)`), so a nested
-    // rule reports every condition it is under.
-    let mut conditions: Vec<&'a str> = Vec::new();
+    // Open blocks, innermost last: each at-rule's prelude (`@media (max-width:
+    // 32rem)`), and the rule in `out` whose span closes with the block.
+    let mut open: Vec<(Option<&'a str>, Option<usize>)> = Vec::new();
     // Start of the current prelude — selector list or at-rule header.
     let mut prelude_start = 0usize;
     // End of the last comment block seen at the current position, and its span.
@@ -669,58 +724,49 @@ pub(crate) fn style_rules<'a>(css: &'a str) -> Vec<StyleRule<'a>> {
             b'{' => {
                 let prelude = css[prelude_start..i].trim();
                 let rule_start = prelude_start + (css[prelude_start..].len() - css[prelude_start..].trim_start().len());
-                if prelude.starts_with('@') && !is_declaration_at_rule(prelude) {
-                    // An at-rule block: descend, remembering the condition.
-                    conditions.push(prelude);
-                    i += 1;
-                    prelude_start = i;
-                    pending_comment = None;
-                    continue;
-                }
-                // A style rule: find its matching close brace. Declaration
-                // blocks do not nest in moss's sheets, so depth-1 suffices.
-                let mut depth = 1;
-                i += 1;
-                while i < bytes.len() && depth > 0 {
-                    i = match bytes[i] {
-                        b'/' if bytes.get(i + 1) == Some(&b'*') => comment_end(bytes, i),
-                        q @ (b'"' | b'\'') => string_end(bytes, i, q) + 1,
-                        b'{' => {
-                            depth += 1;
-                            i + 1
-                        }
-                        b'}' => {
-                            depth -= 1;
-                            i + 1
-                        }
-                        _ => i + 1,
-                    };
-                }
-                i = i.min(bytes.len());
-                out.push(StyleRule {
-                    conditions: conditions.clone(),
-                    comment: pending_comment,
-                    prelude,
-                    rule: css[rule_start..i].trim(),
-                    start: rule_start,
+                let conditions: Vec<&'a str> = open.iter().filter_map(|(at, _)| *at).collect();
+                // The innermost style rule: a rule inside it is nested, and an
+                // at-rule inside it holds declarations for it.
+                let parent = open.iter().rev().find_map(|(_, slot)| *slot).map(|slot| out[slot].prelude.to_string());
+                let at_rule = prelude.starts_with('@') && !is_declaration_at_rule(prelude);
+                let (at, own) = match (&parent, at_rule) {
+                    (None, true) => (Some(prelude), None),
+                    (Some(parent), true) => (Some(prelude), Some(Cow::Owned(parent.clone()))),
+                    (Some(parent), false) => (None, Some(resolve_nesting(prelude, parent))),
+                    (None, false) => (None, Some(Cow::Borrowed(prelude))),
+                };
+                let slot = own.map(|prelude| {
+                    let conditions = conditions.iter().copied().chain(at).collect();
+                    out.push(StyleRule { conditions, comment: pending_comment, prelude, rule: "", start: rule_start, nested: parent.is_some() });
+                    out.len() - 1
                 });
+                open.push((at, slot));
+                i += 1;
                 prelude_start = i;
                 pending_comment = None;
             }
             b'}' => {
-                conditions.pop();
                 i += 1;
+                if let Some((_, Some(slot))) = open.pop() {
+                    out[slot].rule = css[out[slot].start..i].trim();
+                }
                 prelude_start = i;
                 pending_comment = None;
             }
             q @ (b'"' | b'\'') => i = (string_end(bytes, i, q) + 1).min(bytes.len()),
             b';' => {
-                // A statement at this level (`@import`, `@layer a, b;`).
+                // A statement (`@import`, `@layer a, b;`) or a declaration.
                 i += 1;
                 prelude_start = i;
                 pending_comment = None;
             }
             _ => i += 1,
+        }
+    }
+    // A block the sheet never closes runs to its end.
+    for (_, slot) in open {
+        if let Some(slot) = slot {
+            out[slot].rule = css[out[slot].start..].trim();
         }
     }
     out
@@ -766,16 +812,46 @@ mod tests {
     #[test]
     fn a_declaration_at_rule_is_one_rule_and_a_split_keeps_nested_separators() {
         let rules = style_rules("@font-face { font-family: A; src: url(a.woff2) }\n@media (min-width: 1px) { .b { x: 1 } }\n");
-        let shape: Vec<(&str, usize)> = rules.iter().map(|r| (r.prelude, r.conditions.len())).collect();
+        let shape: Vec<(&str, usize)> = rules.iter().map(|r| (&*r.prelude, r.conditions.len())).collect();
         assert_eq!(shape, vec![("@font-face", 0), (".b", 1)]);
         assert_eq!(split_top_level(":is(.a, .b) p, .c", ','), vec![":is(.a, .b) p", ".c"]);
         assert_eq!(split_top_level("src: url(data:x;y); color: red;", ';'), vec!["src: url(data:x;y)", "color: red"]);
     }
 
     #[test]
+    fn a_nested_rule_is_yielded_on_its_own_with_its_parent_read_as_is() {
+        let css = "/* bars */\n.bars, ul { color: red; & > li { margin: 0; } p { x: 1 } @media (width > 1px) { gap: 2px; & a { y: 2 } } }\n.z { }\n";
+        let rules = style_rules(css);
+        let shape: Vec<(&str, Vec<&str>, bool)> = rules.iter().map(|r| (&*r.prelude, r.conditions.clone(), r.nested)).collect();
+        assert_eq!(shape, vec![
+            (".bars, ul", vec![], false),
+            (":is(.bars, ul) > li", vec![], true),
+            (":is(.bars, ul) p", vec![], true),
+            (".bars, ul", vec!["@media (width > 1px)"], true),
+            (":is(.bars, ul) a", vec!["@media (width > 1px)"], true),
+            (".z", vec![], false),
+        ]);
+        let own = |i: usize| rules[i].declarations();
+        assert_eq!(own(0), vec![("color".to_string(), "red".to_string())], "the parent's own declarations only");
+        assert_eq!(own(3), vec![("gap".to_string(), "2px".to_string())], "a nested condition holds the parent's declarations");
+        assert_eq!(rules[0].comment, Some("/* bars */"));
+        assert_eq!(rules[1].rule, "& > li { margin: 0; }");
+        assert!(rules[0].rule.ends_with("} } }"), "{}", rules[0].rule);
+        assert_eq!(&css[rules[4].start..rules[4].start + 3], "& a");
+    }
+
+    #[test]
+    fn a_nested_rule_reaches_the_element_and_property_readers() {
+        assert!(styles_element(Some("article { & hr { margin: 0 } }"), "hr"));
+        let (light, _) = root_colours(Some(":root { --moss-color-bg: #fafafa; & main { --moss-color-bg: #000; } }"), "--moss-color-bg");
+        assert_eq!(light, RootColour { root: Some((0xfa, 0xfa, 0xfa)), varies: true }, "a nested scope sets it on some pages");
+    }
+
+    #[test]
     fn a_comment_opener_or_brace_inside_a_string_ends_no_rule() {
         let css = "a[title=\"/*\"] .x { content: \"}\"; color: red }\n.y { }\n";
-        let preludes: Vec<&str> = style_rules(css).iter().map(|r| r.prelude).collect();
+        let rules = style_rules(css);
+        let preludes: Vec<&str> = rules.iter().map(|r| &*r.prelude).collect();
         assert_eq!(preludes, vec!["a[title=\"/*\"] .x", ".y"]);
     }
 

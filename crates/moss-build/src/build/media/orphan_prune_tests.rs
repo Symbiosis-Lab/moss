@@ -262,7 +262,7 @@ fn a_data_file_below_the_root_listing_root_relative_keys_still_protects_them() {
 #[test]
 fn non_ascii_and_comma_filenames_with_a_real_variant_rung_survive_pruning() {
     let rows: &[(&str, &str)] = &[
-        ("cjk", "寫作獎海報"),
+        ("cjk", "園藝獎海報"),
         ("cyrillic", "Фотография"),
         ("arabic", "صورة-الغلاف"),
         ("devanagari", "आवरण-चित्र"),
@@ -306,8 +306,8 @@ fn a_fully_percent_encoded_reference_survives_pruning() {
     let rows: &[(&str, &str, &str)] = &[
         (
             "encoded cjk dir and leaf",
-            "評選/封面.w800.webp",
-            "/%E8%A9%95%E9%81%B8/%E5%B0%81%E9%9D%A2.w800.webp",
+            "年鑑/封面.w800.webp",
+            "/%E5%B9%B4%E9%91%91/%E5%B0%81%E9%9D%A2.w800.webp",
         ),
         (
             "encoded leaf only",

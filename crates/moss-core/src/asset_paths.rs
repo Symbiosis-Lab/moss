@@ -1084,7 +1084,7 @@ mod tests {
 
     #[test]
     fn test_to_mp4_unicode_filename() {
-        assert_eq!(to_mp4("videos/冬日之歌.mov"), "videos/冬日之歌.mp4");
+        assert_eq!(to_mp4("videos/冬夜之歌.mov"), "videos/冬夜之歌.mp4");
     }
 
     #[test]
@@ -1136,7 +1136,7 @@ mod tests {
 
     #[test]
     fn test_to_thumb_unicode() {
-        assert_eq!(to_thumb("videos/冬日之歌.mov"), "videos/冬日之歌.thumb.jpg");
+        assert_eq!(to_thumb("videos/冬夜之歌.mov"), "videos/冬夜之歌.thumb.jpg");
     }
 
     #[test]
@@ -1149,7 +1149,7 @@ mod tests {
     #[test]
     fn to_poster_swaps_any_video_extension_and_poster_stem_inverts_it() {
         assert_eq!(to_poster("clip.mov"), "clip.poster.jpg");
-        assert_eq!(to_poster("videos/冬日之歌.MP4"), "videos/冬日之歌.poster.jpg");
+        assert_eq!(to_poster("videos/冬夜之歌.MP4"), "videos/冬夜之歌.poster.jpg");
         assert_eq!(poster_stem("videos/clip.poster.jpg"), Some("videos/clip"));
         assert_eq!(poster_stem("videos/clip.thumb.jpg"), None);
         assert_eq!(poster_stem(".poster.jpg"), None);
@@ -1262,7 +1262,7 @@ mod tests {
 
     #[test]
     fn test_to_webp_unicode_filename() {
-        assert_eq!(to_webp("images/冬日之歌.jpg"), "images/冬日之歌.webp");
+        assert_eq!(to_webp("images/冬夜之歌.jpg"), "images/冬夜之歌.webp");
     }
 
     #[test]

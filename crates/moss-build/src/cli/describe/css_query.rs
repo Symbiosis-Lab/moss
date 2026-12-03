@@ -95,7 +95,7 @@ pub(crate) fn mentions(haystack: &str, needle: &str) -> bool {
 /// --moss-grid-image-ratio?" is exactly what an agent asks before setting one,
 /// so `--`-prefixed needles search the whole rule.
 fn rule_mentions(rule: &StyleRule<'_>, needle: &str) -> bool {
-    mentions(if needle.starts_with("--") { rule.rule } else { rule.prelude }, needle)
+    mentions(if needle.starts_with("--") { rule.rule } else { &rule.prelude }, needle)
 }
 
 /// One line telling the reader whether a given site actually ships this sheet.
@@ -145,7 +145,7 @@ fn shipping_note(sheet: &str) -> &'static str {
 pub fn rules_matching(needle: &str) -> String {
     let mut out = String::new();
     for (name, css) in sheets() {
-        let matches: Vec<StyleRule<'_>> = style_rules(css).into_iter().filter(|r| rule_mentions(r, needle)).collect();
+        let matches: Vec<StyleRule<'_>> = style_rules(css).into_iter().filter(|r| !r.nested && rule_mentions(r, needle)).collect();
         if matches.is_empty() {
             continue;
         }

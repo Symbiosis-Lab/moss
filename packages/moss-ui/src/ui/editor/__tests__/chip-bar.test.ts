@@ -135,7 +135,7 @@ describe('ChipBar', () => {
       tags: { type: 'array', widget: 'tag-input', items: { type: 'string' }, priority: 50 },
     });
 
-    const { store } = makeStore({ tags: ['历史', '瑜伽'] });
+    const { store } = makeStore({ tags: ['历史', '航灯'] });
     const renderer = new ChipBar(schema, store);
     renderer.render(container);
 
@@ -143,7 +143,7 @@ describe('ChipBar', () => {
     const accents = chip.querySelectorAll('.chip-accent');
     expect(accents.length).toBe(2);
     expect(accents[0].textContent).toBe('历史');
-    expect(accents[1].textContent).toBe('瑜伽');
+    expect(accents[1].textContent).toBe('航灯');
 
     renderer.destroy();
   });
@@ -933,18 +933,18 @@ describe('ChipBar', () => {
 
       test('clearing a number input removes the key', () => {
         const schema = makeSchema({
-          weight: { type: 'number', widget: 'number-input', priority: 40 },
+          order: { type: 'number', widget: 'number-input', priority: 40 },
         });
-        const { store } = makeStore({ weight: 5 });
+        const { store } = makeStore({ order: 5 });
         const renderer = new ChipBar(schema, store);
         renderer.render(container);
 
-        (container.querySelector('.chip[data-key="weight"]') as HTMLElement).click();
+        (container.querySelector('.chip[data-key="order"]') as HTMLElement).click();
         const inp = document.body.querySelector('.pop .pop-input') as HTMLInputElement;
         inp.value = '';
         inp.dispatchEvent(new Event('input', { bubbles: true }));
 
-        expect('weight' in store.getValues()).toBe(false);
+        expect('order' in store.getValues()).toBe(false);
         renderer.destroy();
       });
     });
@@ -2298,7 +2298,7 @@ describe('ChipBar internal-field denylist', () => {
       renderer.destroy();
     });
 
-    describe('nav settings: a seeded ghost for a field the page never wrote', () => {
+    describe('a boolean field the page never wrote', () => {
       function renderNav() {
         const schema = makeSchema({
           title: { type: 'string', widget: 'text-input', priority: 10 },
@@ -2309,22 +2309,6 @@ describe('ChipBar internal-field denylist', () => {
         renderer.render(container);
         return { store, write, renderer };
       }
-
-      test('openField(nav, true) shows the ghost on, and one click writes nav: false', () => {
-        const { store, write, renderer } = renderNav();
-        renderer.openField('nav', true);
-
-        const ghost = container.querySelector('.chip--provisional[data-key="nav"]') as HTMLElement;
-        expect(ghost).toBeTruthy();
-        expect(ghost.classList.contains('bool-on')).toBe(true);
-        expect(store.getValues()).not.toHaveProperty('nav');
-        expect(write).not.toHaveBeenCalled();
-
-        ghost.click();
-        expect(store.getValues().nav).toBe(false);
-        expect(write).toHaveBeenCalledTimes(1);
-        renderer.destroy();
-      });
 
       test('openField on an unwritten text field does nothing', () => {
         const schema = makeSchema({
@@ -2343,9 +2327,9 @@ describe('ChipBar internal-field denylist', () => {
         renderer.destroy();
       });
 
-      test('dismissing the seeded ghost with Escape writes nothing', async () => {
+      test('dismissing its ghost with Escape writes nothing', async () => {
         const { store, write, renderer } = renderNav();
-        renderer.openField('nav', true);
+        renderer.openField('nav');
         await new Promise(r => setTimeout(r, 0));
 
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

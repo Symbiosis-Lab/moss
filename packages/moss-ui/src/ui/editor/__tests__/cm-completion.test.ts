@@ -226,9 +226,9 @@ describe('asset-completion apply', () => {
   });
 
   test('a linked image inside a grid cell completes its target (the corpus bug)', async () => {
-    const doc = ':::grid {cols=2}\n[![](card)](/awards/x/)';
-    const { text } = await accept(doc, doc.indexOf('card') + 4, { insert: '/awards/得獎卡.png' });
-    expect(text).toBe(':::grid {cols=2}\n[![](/awards/得獎卡.png)](/awards/x/)');
+    const doc = ':::grid {cols=2}\n[![](card)](/annals/x/)';
+    const { text } = await accept(doc, doc.indexOf('card') + 4, { insert: '/annals/得獎卡.png' });
+    expect(text).toBe(':::grid {cols=2}\n[![](/annals/得獎卡.png)](/annals/x/)');
   });
 
   test('a folder row descends: the value is left open for the reopened list', async () => {

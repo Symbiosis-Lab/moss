@@ -166,7 +166,7 @@ describe('linked image block', () => {
   }
 
   test('carries the link affordance classes, and no tooltip repeating the address on its source line', () => {
-    const block = linked('/awards/');
+    const block = linked('/annals/');
     expect(block.classList.contains('cm-lp-image-block--linked')).toBe(true);
     expect(block.classList.contains('cm-link-clickable')).toBe(true);
     expect(block.getAttribute('data-tooltip')).toBeNull();
@@ -175,11 +175,11 @@ describe('linked image block', () => {
 
   test('Cmd+click navigates; a plain click does not', () => {
     const onNavigate = vi.fn();
-    const block = linked('/awards/', onNavigate);
+    const block = linked('/annals/', onNavigate);
     block.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(onNavigate).not.toHaveBeenCalled();
     block.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
-    expect(onNavigate).toHaveBeenCalledWith('/awards/');
+    expect(onNavigate).toHaveBeenCalledWith('/annals/');
   });
 
   test('eq() distinguishes the href (so editing the url repaints)', () => {

@@ -315,7 +315,7 @@ impl BuildTrigger {
 ///
 /// The declarations live in `build/ports/` so the seam-width ratchet can see
 /// them; see that module for why.
-pub use ports::host::{HostPorts, HostStore, ServerFuture};
+pub use ports::host::{HostPorts, HostStore, ServerFuture, ShellPorts};
 
 /// Single configuration struct for all pipeline behavior.
 ///
@@ -532,7 +532,6 @@ fn collect_native_slots_for_documents(
     let services_config = crate::build::site_config::get_services_config(folder_path)
         .unwrap_or_default();
 
-    let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
     if let Err(problem) = services_config.validate() {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
@@ -555,11 +554,11 @@ fn collect_native_slots_for_documents(
     // no-services early-return below, so the services-free case is covered
     // too; names and counts only. Logged when it changes, not on every build.
     let fingerprint = format!(
-        "site fingerprint: pages={}, email_installed={}, comments={}, moss_hosted={}, footer_md={}, inline_subscribe={}, analytics={}",
+        "site fingerprint: pages={}, email_installed={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
         pages.len(),
         email_channel_installed,
         comments_enabled,
-        is_moss_hosted,
+        cached_domain_config.seta_site_id().is_some(),
         has_footer_file,
         has_inline_subscribe,
         services_config.analytics.is_some(),
@@ -600,7 +599,7 @@ fn collect_native_slots_for_documents(
     if !(services_config.analytics.is_some()
         || services_config.comments.is_some()
         || services_config.email.is_some()
-        || is_moss_hosted
+        || cached_domain_config.seta_site_id().is_some()
         || comments_enabled
         || crate::build::features::should_inject_subscribe_assets(&pages, email_channel_installed)
         || has_footer_file
@@ -855,6 +854,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // that came with it.
     let build_root = lifecycle_paths.resolve_build_root()?;
     crate::build::lifecycle::tree_migration::move_output_out(&lifecycle_paths);
+    // A sweep an earlier run's exit cut off resumes during this build.
+    crate::build::store_gc::sweep_in_background(crate::build::store_gc::gone_dir(&lifecycle_paths.generations_dir()));
     log::info!(target: "build", "build.root {}", build_root.display());
     let cache_lease = std::sync::Arc::new(std::sync::Mutex::new(Some(
         crate::build::lifecycle::cache_write_lease(&lifecycle_paths),
@@ -1028,8 +1029,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let (project_info, project_structure) = {
         let ps = scan::scan::scan_folder_with_dedup_emit_with_error(
             &folder_path,
-            config.host.metadata_dedup.as_deref(),
-            config.host.scan_events.as_ref(),
+            config.host.shell.as_ref().map(|s| &*s.metadata_dedup),
+            config.host.shell.as_ref().map(|s| &s.scan_events),
             config.defers_image_placeholders(),
             cloud_readiness::storage::OperationOwner::of(config.host.services.session.as_ref()),
         )
@@ -1368,7 +1369,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     let mut media_rerender_owed = false;
     if let Some(handle) = _bg_handle {
-        if config.host.shell_attached || !config.exits_after_build {
+        if config.host.shell.is_some() || !config.exits_after_build {
             // A long-lived runtime takes the lock again for its materialize;
             // see `infra::folder_lock`'s module doc.
             drop(folder_lock);
@@ -2304,6 +2305,7 @@ pub(crate) fn collect_build_store(
     if let Err(e) = store_gc::gc_old_generations(&mp.generations_dir(), &mp.current_generation_marker(), &roots, keep) {
         log::info!("generation GC failed (non-fatal): {}", e);
     }
+    store_gc::sweep_in_background(store_gc::gone_dir(&mp.generations_dir()));
     store_gc::record_store_size(&mp.build_dir());
     crate::infra::folder_store::touch_use(&mp.record_dir());
     store_gc::maybe_gc_cache(mp);

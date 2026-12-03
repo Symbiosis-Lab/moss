@@ -1,4 +1,4 @@
-//! The moss-seta API client.
+//! The seta API client.
 //!
 //! Crossed into this crate so the open binary can answer `deploy` and `domain`.
 

@@ -53,8 +53,8 @@ fn period_text_collapses_ranges_and_reads_open_ends() {
 
 #[test]
 fn count_text_groups_digits_and_keeps_decimals() {
-    assert_eq!(count_text(1382.0, None, En), ("1,382".to_string(), None));
-    assert_eq!(count_text(1382.0, Some("flats"), De), ("1.382".to_string(), Some("flats".to_string())));
+    assert_eq!(count_text(1250.0, None, En), ("1,250".to_string(), None));
+    assert_eq!(count_text(1250.0, Some("flats"), De), ("1.250".to_string(), Some("flats".to_string())));
     assert_eq!(count_text(48.1, None, En), ("48.1".to_string(), None));
     assert_eq!(count_text(48.1, None, De), ("48,1".to_string(), None));
     assert_eq!(count_text(-1234567.0, None, ZhHans), ("-1,234,567".to_string(), None));

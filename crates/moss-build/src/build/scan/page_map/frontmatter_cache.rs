@@ -39,6 +39,9 @@ pub(super) struct FrontmatterScanEntry {
     /// What the file's `cascade:` declares for the pages beneath it, which
     /// counts only while the file is its folder's home.
     cascade: Option<Members>,
+    /// The home election's fields, from the file before members-only prose is cut.
+    home: Option<bool>,
+    translation_key: Option<String>,
 }
 
 /// Bumped whenever [`FrontmatterScanEntry`] gains or loses a field. An entry
@@ -46,7 +49,7 @@ pub(super) struct FrontmatterScanEntry {
 /// a missing `lang` is indistinguishable from "this file declares none", so
 /// the folder rung would read every declaration as absent for a whole build.
 /// A mismatch discards the file, which costs one full re-scan exactly once.
-const SCHEMA: u32 = 6;
+const SCHEMA: u32 = 7;
 
 /// Persisted `.moss/build.nosync/cache/frontmatter-scan.json`: the `url:` and
 /// `external_url:` frontmatter fields `build_page_map`/`build_external_url_map`
@@ -109,7 +112,7 @@ impl FrontmatterScanCache {
         let mut cache = Self::default();
         let root = crate::vault::paths::VaultRoot::resolve(source_path);
         let locate = |p: &str| on_disk(source_path, p);
-        let (overrides, winners) = super::elect_homes_with_evicted(files, &root, &Default::default(), &locate, &|_| false);
+        let (overrides, winners) = super::elect_homes_with_evicted(files, &root, &Default::default(), &locate, &|_| false, &cache);
         let members_config = crate::build::scan::members::config_declares_members(source_path);
         scan_frontmatter_urls_with_evicted(files, &super::folder_homes(&winners, &overrides, root.name()), &locate, &mut cache, &|_| false, members_config);
         cache
@@ -145,6 +148,18 @@ impl FrontmatterScanCache {
     /// Whether any of `files` is restricted, by its own `members:` or by inheritance.
     pub(crate) fn restricts_pages(&self, files: &[crate::types::content::FileInfo]) -> bool {
         files.iter().any(|f| self.is_members(&f.path))
+    }
+
+    /// The entry for `source_path` while the file's stat now, `current`, still vouches for it.
+    fn vouched(&self, source_path: &str, current: Option<&FileStat>) -> Option<&FrontmatterScanEntry> {
+        let (current, entry) = (current?, self.entries.get(source_path)?);
+        entry.stat.vouches_for(current, entry.recorded_at).then_some(entry)
+    }
+
+    /// The home election's `(home, translation_key)` for a file the cache
+    /// vouches for; `None` means the file must be read.
+    pub(super) fn vouched_home_claim(&self, source_path: &str, current: Option<&FileStat>) -> Option<(Option<bool>, Option<String>)> {
+        self.vouched(source_path, current).map(|entry| (entry.home, entry.translation_key.clone()))
     }
 
     pub(super) fn is_partial(&self, source_path: &str) -> bool {
@@ -212,21 +227,13 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
         }
 
         let stat = std::fs::metadata(&source_file_path).ok().as_ref().map(FileStat::of);
-        let cached = cache.entries.get(file_path);
-
-        let hit = match (&stat, cached) {
-            (Some(current), Some(entry)) => entry.stat.vouches_for(current, entry.recorded_at),
-            _ => false,
-        };
-
-        if hit {
-            let entry = cached.expect("hit implies cached.is_some()");
+        if let Some(entry) = cache.vouched(file_path, stat.as_ref()) {
             out.insert(file_path.clone(), (entry.url_override.clone(), entry.external_url.clone()));
             continue;
         }
 
         let recorded_at = recording_clock();
-        let content = match std::fs::read_to_string(&source_file_path) {
+        let raw = match std::fs::read_to_string(&source_file_path) {
             Ok(c) => c,
             Err(e) => {
                 log::info!("frontmatter scan skipping unreadable '{}': {}", file_path, e);
@@ -234,26 +241,20 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
             }
         };
 
-        let cascade = declared_cascade(&content);
+        let cascade = declared_cascade(&raw);
+        let written = moss_core::frontmatter::typed(&raw);
+        let (home, translation_key) = (written.home, written.translation_key.clone());
         // The page's own access only: inheritance needs every home's entry.
-        let content = moss_core::frontmatter::members::public_source(&content);
+        let content = moss_core::frontmatter::members::public_source(&raw);
         let access = crate::build::scan::members::own_access(&content);
-
-        // ONE parser, one pass, both fields — same parse
-        // `build_page_map`/`build_external_url_map` used to run separately.
-        let (frontmatter_url, external_url_raw, lang_raw, partial, nav) =
-            if crate::build::markdown::is_simplified_frontmatter(&content) {
-                let (fm, _) = crate::build::markdown::parse_simplified_frontmatter(&content);
-                // Unquoted HERE, not below, because only this dialect needs it:
-                // its parser splits on the first colon and hands back the raw
-                // text, so `lang: "zh-hant"` still wears its quotes. The typed
-                // parser went through serde, which already unquoted — stripping
-                // again there would newly ACCEPT `lang: '"en"'`.
-                (fm.url, fm.external_url, fm.lang.map(|c| unquote(c.trim()).to_string()), fm.partial == Some(true), fm.nav)
-            } else {
-                let fm = crate::build::markdown::parse_typed_frontmatter(&content);
-                (fm.url, fm.external_url, fm.lang, fm.partial == Some(true), fm.nav)
-            };
+        // A members-only page's public view can carry other frontmatter.
+        let fm = match &content { std::borrow::Cow::Borrowed(_) => written, std::borrow::Cow::Owned(public) => moss_core::frontmatter::typed(public) };
+        // The simplified dialect's parser splits on the first colon and hands
+        // back the raw text, so `lang: "zh-hant"` still wears its quotes. The
+        // YAML parser already unquoted; stripping again there would newly
+        // accept `lang: '"en"'`.
+        let lang_raw = if crate::build::markdown::is_simplified_frontmatter(&content) { fm.lang.map(|c| unquote(c.trim()).to_string()) } else { fm.lang };
+        let (frontmatter_url, external_url_raw, partial, nav) = (fm.url, fm.external_url, fm.partial == Some(true), fm.nav);
 
         // Validated HERE, not at the read site, so a stored code is always one
         // the language rungs may act on — the same allowlist gate
@@ -298,6 +299,8 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
                     partial,
                     access,
                     cascade,
+                    home,
+                    translation_key,
                 },
             );
         } else {
@@ -432,4 +435,52 @@ pub(super) fn assemble_page_map(
 
     super::apply_cascading_dir_overrides(&mut entries, &dir_overrides);
     (entries, dir_overrides, external_url_map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::content::FileInfo;
+
+    /// `en/` with a page that declares the election's fields and one that does not.
+    fn site() -> (tempfile::TempDir, Vec<FileInfo>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("en")).unwrap();
+        std::fs::write(dir.path().join("en/mountain.md"), "---\ntitle: Mountain\ntranslationKey: peak\n---\nBody").unwrap();
+        std::fs::write(dir.path().join("en/river.md"), "River").unwrap();
+        let files = ["en/mountain.md", "en/river.md"].map(|path| FileInfo { path: path.into(), file_type: "md".into(), size: 0, modified: None }).into();
+        (dir, files)
+    }
+
+    fn elect(dir: &Path, files: &[FileInfo], cache: &FrontmatterScanCache) -> std::collections::HashMap<String, String> {
+        let root = crate::vault::paths::VaultRoot::resolve(dir);
+        super::super::compute_home_overrides_with_evicted(files, &root, &|p| on_disk(dir, p), &|_| false, cache)
+    }
+
+    #[test]
+    fn the_scan_records_the_home_elections_fields() {
+        let (dir, files) = site();
+        let cache = FrontmatterScanCache::scanned_for_test(&files, dir.path());
+        let entry = &cache.entries["en/mountain.md"];
+        assert_eq!((entry.home, entry.translation_key.as_deref()), (None, Some("peak")));
+    }
+
+    /// While a file's stat vouches for its entry (the fixture relies on a
+    /// sub-second mtime), the election takes the claim from the entry and
+    /// does not read the file again.
+    #[test]
+    fn the_home_election_trusts_a_vouched_entry_over_the_file() {
+        let (dir, files) = site();
+        let mut cache = FrontmatterScanCache::scanned_for_test(&files, dir.path());
+        cache.entries.get_mut("en/mountain.md").unwrap().home = Some(true);
+        assert_eq!(elect(dir.path(), &files, &cache).get("en").map(String::as_str), Some("en/mountain.md"));
+    }
+
+    #[test]
+    fn the_home_election_reads_a_file_changed_since_the_scan() {
+        let (dir, files) = site();
+        let cache = FrontmatterScanCache::scanned_for_test(&files, dir.path());
+        std::fs::write(dir.path().join("en/river.md"), "---\nhome: true\n---\nRiver").unwrap();
+        assert_eq!(elect(dir.path(), &files, &cache).get("en").map(String::as_str), Some("en/river.md"));
+    }
 }

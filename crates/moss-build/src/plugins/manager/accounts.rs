@@ -849,7 +849,7 @@ mod tests {
         async fn get_plugin_cookies(&self, _: &str, _: &str) -> Result<String, String> { unreachable!() }
         async fn set_plugin_cookies(&self, _: &str, _: &str, _: Value) -> Result<(), String> { unreachable!() }
         async fn clear_plugin_cookies(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
-        async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: bool, _: Option<String>) -> Result<(), String> { unreachable!() }
+        async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> { unreachable!() }
         async fn set_action_panel_html(&self, html: String, _: Option<String>, _: Option<String>) -> Result<(), String> {
             self.pages.lock().unwrap().push(html);
             Ok(())

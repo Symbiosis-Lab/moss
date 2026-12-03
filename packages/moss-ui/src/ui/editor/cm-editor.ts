@@ -27,9 +27,12 @@ import {
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
+import { committedChangesToDoc, committedRangeToDoc, committedText, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
-import { insertBarExtension, type InsertBarHooks } from './cm-insert-bar';
+import { insertBarExtension } from './cm-insert-bar';
+import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
+import { ownFolderPage } from './cm-slash-menu';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
@@ -52,7 +55,7 @@ import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
 import { roomBelowLastLine } from './cm-scroll-sync';
-import { dropExtension, type DestinationFor } from './cm-drop';
+import { dropExtension, type RefFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
 import { tokenReach } from './cm/token-reach';
@@ -124,6 +127,7 @@ function styleEditing(onScrub?: StyleAidOptions['onScrub'], tokenTable?: StyleAi
         faces: (name) => t('editor.style_faces', { name }),
         steps: (name) => t('editor.style_steps', { name }),
         value: (name) => t('editor.style_value', { name }),
+        palette: () => t('editor.style_palette'),
       },
     }),
     // ⌘K acts on what is at the caret, as it opens a link's card in a page: the picker at a colour, else the token's widget.
@@ -136,6 +140,12 @@ function styleEditing(onScrub?: StyleAidOptions['onScrub'], tokenTable?: StyleAi
 // onChange callback (which drives auto-save); we do not want external content
 // updates to schedule a spurious save.
 const externalUpdate = Annotation.define<true>();
+
+/** Whether an update changed what the file holds: a pending insert's own typing does not. */
+function changesCommitted(update: ViewUpdate): boolean {
+  return !(pendingOf(update.startState) || pendingOf(update.state))
+    || committedText(update.startState) !== committedText(update.state);
+}
 
 // `applyEmbedWidth` lives in embed-width.ts as a factory over `setImageWidth`,
 // so cm-reference-card.ts's width-preset actions use the SAME function. This
@@ -192,8 +202,12 @@ export interface CmEditorOptions {
    * Required for link/asset resolution.
    */
   getFromFile?: () => string;
+  /** Creates the page a missing link names, for the open page (the problem card's "Create page"). */
+  createPageForLink?: (title: string) => Promise<void>;
   /** The build's token table, from the engine's bootstrap. */
   tokenTable?: StyleAidOptions['tokenTable'];
+  /** Whether the open file is its folder's home as the tree lists it (`EntryRecord.isHome`). */
+  getIsHome?: () => boolean;
   /**
    * Getter for the absolute project root (vault folder), or `null` when no
    * folder is open. Threaded into the reference card's link/image providers
@@ -218,7 +232,7 @@ export interface CmEditorOptions {
    * editor-main, per file-first architecture); the comment action is wired
    * here from cm-comment. See cm-insert-bar.ts.
    */
-  insertBar?: Omit<InsertBarHooks, 'onComment'>;
+  insertBar?: MediaHooks;
   /** The host draws its bottom band (undo, redo, the insert bar) over the editor's foot, whatever the file. */
   bottomBand?: boolean;
   /**
@@ -241,10 +255,10 @@ export interface CmEditorOptions {
    */
   pasteImage?: PasteOptions['saveImage'];
   /**
-   * A project file's standard-form destination from the open page, for the
-   * embeds a drop, paste or Media pick inserts (cm-drop.ts `DestinationFor`).
+   * A project file's path from the open page and its embed, for what a drop,
+   * paste or Media pick inserts (cm-drop.ts `RefFor`).
    */
-  destinationFor?: DestinationFor;
+  refFor?: RefFor;
   /**
    * Optional EditorFileEvents coordinator. When provided, it is threaded into
    * the reference resolver so all FileChanged/AssetReady subscriptions flow
@@ -348,7 +362,7 @@ export class CmEditor {
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
         if (update.selectionSet || update.docChanged) options.onCaretMove?.();
-        if (update.docChanged) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
+        if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
       }),
       // Tell CM6's scrollIntoView about the editor heading we re-parent
       // into `.cm-scroller`. Without this, `view.dispatch({ scrollIntoView: true })`
@@ -432,7 +446,7 @@ export class CmEditor {
         return el;
       }));
       // Paste verbs: bare-URL-over-selection → link; clipboard image → save+insert.
-      extensions.push(pasteExtension({ saveImage: options.pasteImage, destinationFor: options.destinationFor }));
+      extensions.push(pasteExtension({ saveImage: options.pasteImage, refFor: options.refFor }));
 
       // Reference resolver (#3) — the ONE push adapter routing BOTH embeds and
       // links through the shared `classify_reference` kernel. It owns the single
@@ -483,8 +497,9 @@ export class CmEditor {
             const page = options.getFromFile?.();
             const root = options.getProjectRoot?.();
             if (!page || !root) return null;
-            return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.insert ?? null;
+            return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.row.insert ?? null;
           }),
+          createPage: options.createPageForLink,
           projectRoot: () => options.getProjectRoot?.() ?? null,
         }));
         // Cmd+Click nav reads `resolved_path` off the same envelopes; the
@@ -597,7 +612,7 @@ export class CmEditor {
       if (options.resolveEntries) {
         extensions.push(dropExtension({
           resolveEntries: options.resolveEntries,
-          destinationFor: options.destinationFor ?? (async () => null),
+          refFor: options.refFor ?? (async () => null),
         }));
       }
     }
@@ -607,10 +622,10 @@ export class CmEditor {
     // UI is enabled (default).
     if (isMarkdown && options.insertBar) {
       extensions.push(insertBarExtension({
-        ...options.insertBar,
-        destinationFor: options.destinationFor,
         onComment: options.comments !== false ? insertCommentAndEdit : undefined,
       }));
+      extensions.push(mediaHooksFacet.of({ ...options.insertBar, refFor: options.refFor }));
+      extensions.push(ownFolderPage.of(() => options.getIsHome?.() ?? false));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
       extensions.push(quietChromeExtension());
@@ -673,7 +688,12 @@ export class CmEditor {
   }
 
   getContent(): string {
-    return this.view.state.doc.toString();
+    return committedText(this.view.state);
+  }
+
+  /** A range in `getContent()` as a range in the document. */
+  docRange(r: { from: number; to: number }): { from: number; to: number } {
+    return committedRangeToDoc(this.view.state, r);
   }
 
   /** This file's text, selection and undo history, for `restore` when it is opened again. */
@@ -701,9 +721,10 @@ export class CmEditor {
    * whole-document replace remaps every undo event to an empty change, which
    * CM6's history then prunes. Restores DOM focus if the editor had it.
    */
-  applyExternal(changes: ChangeSet): void {
-    if (changes.empty) return;
+  applyExternal(committedChanges: ChangeSet): void {
+    if (committedChanges.empty) return;
     const view = this.view;
+    const changes = committedChangesToDoc(view.state, committedChanges);
     const wasFocused = view.hasFocus;
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({
@@ -720,9 +741,10 @@ export class CmEditor {
    * of a kept outside edit): an ordinary edit, in the undo history and saved
    * like typing, with the changed lines washed so it shows where it landed.
    */
-  applyOwnEdit(changes: ChangeSet): void {
-    if (changes.empty) return;
+  applyOwnEdit(committedChanges: ChangeSet): void {
+    if (committedChanges.empty) return;
     const view = this.view;
+    const changes = committedChangesToDoc(view.state, committedChanges);
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({ changes, effects: wash ? [wash] : [], userEvent: 'input' });
     if (wash) clearOutsideWashLater(view);

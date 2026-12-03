@@ -76,6 +76,8 @@ function resolveVersion() {
 // build, so both Mac architectures map to the same asset. Releases before
 // CLI_NAMES_SINCE named the same binaries without the `cli` word.
 const CLI_NAMES_SINCE = [0, 15, 28];
+// The first release with a Linux arm64 binary.
+const LINUX_ARM64_SINCE = [0, 15, 32];
 
 function resolveAsset(version) {
   const { platform, arch } = process;
@@ -86,12 +88,15 @@ function resolveAsset(version) {
   if (platform === 'linux' && arch === 'x64') {
     return named ? 'moss-cli-linux-x86_64' : 'moss-linux-x86_64';
   }
+  if (platform === 'linux' && arch === 'arm64' && atLeast(version, LINUX_ARM64_SINCE)) {
+    return 'moss-cli-linux-aarch64';
+  }
   if (platform === 'win32' && arch === 'x64') {
     return named ? 'moss-cli-windows-x86_64.exe' : 'moss-windows-x86_64.exe';
   }
   throw new Error(
     `moss-npm: no moss binary is published for ${platform}-${arch}.\n` +
-      'Supported: macOS (x64/arm64), Linux (x64), and Windows (x64). ' +
+      'Supported: macOS (x64/arm64), Linux (x64/arm64), and Windows (x64). ' +
       'See https://github.com/Symbiosis-Lab/moss for available builds.'
   );
 }

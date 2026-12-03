@@ -1,7 +1,7 @@
 ---
 title: Get started
 uid: bebba90a
-weight: 0
+order: 0
 description: "Open a folder in moss, write, press Publish, and your readers can follow by email or on the networks they're on."
 translationKey: docs-start
 children: false

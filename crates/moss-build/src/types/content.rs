@@ -80,7 +80,7 @@ mod entry_tests {
 
     #[test]
     fn symlink_entry_uses_target_hash() {
-        let v = symlink_entry("resources/cities-heat-map-app");
+        let v = symlink_entry("resources/harbor-tide-map-app");
         assert!(v.starts_with("120000:"));
         let (m, h) = parse_entry(&v);
         assert_eq!(m, MODE_SYMLINK);
@@ -447,6 +447,13 @@ pub struct SiteHashes {
     /// name, a WebP base, a gated file): a missing entry is the source path.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub asset_outputs: HashMap<String, String>,
+    /// Output path → the derivation key of a rendition (a video encode and
+    /// its ladder, thumbnail and poster): what was encoded, from which source
+    /// bytes, with which recipe. A re-encode is not byte-identical, so the
+    /// publish keeps a rendition the host already serves under the same key
+    /// instead of uploading new bytes for unchanged work.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub derivations: HashMap<String, String>,
     /// When this manifest's hashing began, as Unix seconds — git's
     /// "racily clean" clock. A source file whose mtime lands within one
     /// timestamp-granularity epsilon of this instant could have been
@@ -859,8 +866,8 @@ mod tests {
     #[test]
     fn test_site_hashes_video_outputs_insert() {
         let mut hashes = SiteHashes::new();
-        hashes.video_outputs.insert("videos/aimeili.mp4".to_string());
-        assert!(hashes.video_outputs.contains("videos/aimeili.mp4"));
+        hashes.video_outputs.insert("videos/acrobat.mp4".to_string());
+        assert!(hashes.video_outputs.contains("videos/acrobat.mp4"));
     }
 
     /// Test that video_outputs is included in serialization.

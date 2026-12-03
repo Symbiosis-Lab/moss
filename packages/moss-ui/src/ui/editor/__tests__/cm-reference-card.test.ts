@@ -807,13 +807,13 @@ describe('current article map card', () => {
   test('identifies the current article and shows live locations in declared order', () => {
     const reveal = vi.fn();
     let locations = ['台北', '京都'];
-    const provider = currentArticleCardProvider(() => ({ title: '尋找謝燁', path: '獎項/尋找謝燁.md', locations, revealLocations: reveal }));
+    const provider = currentArticleCardProvider(() => ({ title: '尋找鯨歌', path: '獎項/尋找鯨歌.md', locations, revealLocations: reveal }));
     const spec = provider(state(), 3)!;
-    expect(spec.title).toContain('尋找謝燁');
+    expect(spec.title).toContain('尋找鯨歌');
     expect(spec.body.textContent).toContain('This map uses this article’s locations');
     expect(spec.body.textContent).toContain('台北');
     expect(spec.body.textContent!.indexOf('台北')).toBeLessThan(spec.body.textContent!.indexOf('京都'));
-    expect(spec.body.textContent).toContain('獎項/尋找謝燁.md');
+    expect(spec.body.textContent).toContain('獎項/尋找鯨歌.md');
     expect(spec.body.textContent).not.toContain('not found');
     locations = ['東京'];
     expect(provider(state(), 3)!.body.textContent).toContain('東京');

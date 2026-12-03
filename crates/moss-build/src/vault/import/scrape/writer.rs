@@ -200,10 +200,15 @@ fn field(fields: &HashMap<String, serde_yaml::Value>, key: &str) -> Option<Strin
 }
 
 /// An imported page's address as one key: the scheme, a leading `www.`, the
-/// fragment and a trailing slash do not make two pages.
+/// fragment and a trailing slash do not make two pages. A `file:` address
+/// (an imported table's) keys by its path.
 pub(crate) fn origin_key(address: &str) -> Option<String> {
     let url = Url::parse(address.trim()).ok()?;
-    let host = super::scope::bare_host(url.host_str()?);
+    let host = match url.host_str() {
+        Some(host) => super::scope::bare_host(host),
+        None if url.scheme() == "file" => "file:".to_string(),
+        None => return None,
+    };
     let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
     let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
     Some(format!("{host}{port}{}{query}", url.path().trim_end_matches('/')))
@@ -329,7 +334,7 @@ impl OutputPaths {
 
 /// Fields that decide whether, to whom or where a page shows. A page this
 /// import did not write takes them only with a body (see below).
-const PLACEMENT: &[&str] = &["draft", "members", "nav", "weight"];
+const PLACEMENT: &[&str] = &["draft", "members", "nav", "order", "weight"];
 
 /// Give a page the folder already had the fields of `incoming` it lacks, and
 /// return the page as written. Every field it has stays, and so does its

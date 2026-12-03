@@ -1,0 +1,9 @@
+{
+  "about": "The CLI binaries every release publishes and lists in SHA256SUMS. scripts/install/install.sh, scripts/install/install.ps1 and packages/moss/lib/fetch.js each name these; scripts/__tests__/install-scripts.test.mjs checks that they agree, and the release workflow checks its SHA256SUMS list against this file.",
+  "assets": [
+    "moss-cli-mac",
+    "moss-cli-linux-x86_64",
+    "moss-cli-linux-aarch64",
+    "moss-cli-windows-x86_64.exe"
+  ]
+}

@@ -2,7 +2,7 @@
 title: Themes
 url: themes
 uid: bb01030e
-weight: 24
+order: 24
 description: "How the site looks, kept apart from your words."
 translationKey: docs-design
 builds_on: ["[[How moss works]]", "[[Page blocks]]"]

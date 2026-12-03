@@ -20,8 +20,8 @@ pub struct ArticleListItemProps {
     /// The page's own `url_path`, which breaks a tie between two rows on the
     /// same date — the same key the folder's series links use.
     pub url_path: String,
-    /// The page's `weight:`, which orders rows on one date.
-    pub weight: Option<i32>,
+    /// The page's `order:`, which orders rows on one date.
+    pub order: Option<i32>,
     /// The page's resolved place, plain and unlinked (`ParsedDocument::place_names`)
     /// — shown next to the date by [`with_place`]. `None` for a page with no
     /// resolved `location:`.
@@ -50,7 +50,7 @@ impl From<&ChildItemProps> for ArticleListItemProps {
             url: item.url.clone(),
             title: item.title.clone(),
             url_path: item.url_path.clone(),
-            weight: item.weight,
+            order: item.order,
             place: item.place.clone(),
             when_html: item.when_html.clone(),
             when: item.when.clone(),
@@ -69,7 +69,7 @@ impl ArticleListItemProps {
             is_folder: false,
             label: &self.title,
             url_path: &self.url_path,
-            weight: self.weight,
+            order: self.order,
         }
     }
 }

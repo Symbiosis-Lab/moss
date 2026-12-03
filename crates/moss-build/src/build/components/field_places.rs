@@ -198,7 +198,7 @@ pub fn end_for_page(doc: &ParsedDocument, all_docs: &[ParsedDocument], cards: &E
             props.title = headline.clone();
         }
         // A hand-picked card names no date: the axis that says nothing about one.
-        let html = moss_core::render::cards::summary::render_with_sort(&props, doc.lang, cards.typesetting, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(cards.media_lookup) }, moss_core::sort::SortAxis::Weight);
+        let html = moss_core::render::cards::summary::render_with_sort(&props, doc.lang, cards.typesetting, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(cards.media_lookup) }, moss_core::sort::SortAxis::Order);
         Some((html, props.is_collection()))
     };
     end_html(&doc.placed_fields, doc.lang, &card)
@@ -222,7 +222,7 @@ fn end_html(placed: &[Placed], lang: Language, card: &dyn Fn(&FieldDecl, &PageLi
                     String::new()
                 } else {
                     let holds = crate::build::components::ListHolds::of(collections);
-                    crate::build::components::cards_container("list", false, false, &Default::default(), moss_core::sort::SortAxis::Weight, holds, &cards.join("\n")) + "\n"
+                    crate::build::components::cards_container("list", false, false, &Default::default(), moss_core::sort::SortAxis::Order, holds, &cards.join("\n")) + "\n"
                 };
                 let links = if outside.is_empty() { String::new() } else { format!("<ul class=\"moss-field-end-links\">{}</ul>\n", outside.concat()) };
                 format!("<section class=\"moss-field-end\" data-field=\"{}\">\n<h2 class=\"moss-field-end-label\">{label}</h2>\n{list}{links}</section>\n", html_escape(&decl.name))

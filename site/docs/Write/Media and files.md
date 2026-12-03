@@ -2,7 +2,7 @@
 title: Media and files
 url: media
 uid: bac82b8f
-weight: 10
+order: 10
 description: "Pictures, video, audio, notebooks and web apps, served from your own site."
 translationKey: docs-media
 builds_on: ["[[Links and embeds]]"]

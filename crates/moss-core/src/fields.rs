@@ -93,11 +93,22 @@ impl FieldDecl {
     }
 }
 
+/// Field name → its declared `label` as `(language tag, label)` pairs.
+pub type FieldLabels = std::collections::BTreeMap<String, Vec<(String, String)>>;
+
 /// A declared name drawn as a label when it has none: `_` read as a space, first letter capitalised (`angabe_ort` → "Angabe ort").
 pub fn name_label(name: &str) -> String {
     let spaced = name.replace('_', " ");
     let mut chars = spaced.chars();
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The field name a person's typed words declare: lower case, each run of anything but letters and digits one `_`
+/// (`Catalogue Number` → `catalogue_number`); empty when nothing is left. [`name_label`] reads it back.
+pub fn field_key(typed: &str) -> String {
+    let lower = typed.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.join("_")
 }
 
 /// The label for `lang` (matched ignoring case), else the `en` one.
@@ -326,7 +337,7 @@ pub fn parse_value(decl: &FieldDecl, value: &Value, page: PageFormat) -> Result<
                 noun: None,
                 text: s.clone(),
             })),
-            _ => Err("expected text like \"1,382 flats\" or a number".to_string()),
+            _ => Err("expected text like \"1,250 flats\" or a number".to_string()),
         },
         FieldKind::Page => match value {
             Value::String(s) => page_target(s)
@@ -443,7 +454,7 @@ fn date_text(value: &Value) -> Option<String> {
     }
 }
 
-/// `1,382 flats` → `{number: 1382, noun: "flats", text}`. A leading number with
+/// `1,250 flats` → `{number: 1250, noun: "flats", text}`. A leading number with
 /// no noun, or prose such as `about 65 million`, is `None`: the caller keeps the text.
 /// With `Comma`, `.` and spaces group digits and `,` is the decimal; with `Point`, it is the reverse.
 fn parse_count(s: &str, decimal: DecimalMark) -> Option<TypedValue> {

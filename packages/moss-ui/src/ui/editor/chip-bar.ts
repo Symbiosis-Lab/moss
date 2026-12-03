@@ -3,7 +3,7 @@
 // Priority-based overflow hides lowest-priority chips first.
 // Unified "+" / "+N" button shows overflow + add-property dropdown.
 
-import type { ContentSchema, FieldDefinition, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
+import type { ContentSchema, DeclaredField, FieldDefinition, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { PageFacts } from '@symbiosis-lab/moss-ui';
 import { openOverlay, type OverlayHandle } from './overlay';
 import { buildEventTimeEditor } from './event-time-editor';
@@ -22,6 +22,7 @@ import { appliesHere, autoHint, NO_PAGE_FACTS } from './field-applies';
 import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
+import { newSettingRow } from './chip-new-setting';
 
 /** A chip field entry: key, schema definition, and current value. */
 interface ChipField { key: string; def: FieldDefinition | null; value: unknown; suggestion?: string }
@@ -396,6 +397,8 @@ export class ChipBar {
   private pageFacts: PageFacts = NO_PAGE_FACTS;
   /** @see the `onFieldEdit` constructor option. */
   private onFieldEdit: (key: string, before: unknown, after: unknown) => void = () => {};
+  /** @see the `onSchema` constructor option. */
+  private onSchema: (schema: ContentSchema) => void = () => {};
   /**
    * The value of the field an open edit popover owns, as it was when the
    * popover opened. `closePop` compares against it and emits at most one
@@ -433,8 +436,7 @@ export class ChipBar {
   // click-away) drops this and the ghost; nothing was ever written.
   // Provisionality lives here, in UI state, NOT in the store: the store
   // stays the single source of persisted truth.
-  // `seed`: the value the page already has (Nav settings); a seeded ghost previews it.
-  private provisional: { key: string; def: FieldDefinition | null; widget: string; seed?: unknown } | null = null;
+  private provisional: { key: string; def: FieldDefinition | null; widget: string } | null = null;
   // Removes the document-level dismiss listeners of a provisional checkbox
   // ghost (which has no popover to own its dismissal). Null when none armed.
   private provisionalDismissCleanup: (() => void) | null = null;
@@ -465,6 +467,8 @@ export class ChipBar {
        * it replaces.
        */
       onFieldEdit?: (key: string, before: unknown, after: unknown) => void;
+      /** The schema changed under the bar (the writer declared a setting); the next page's bar should get this one. */
+      onSchema?: (schema: ContentSchema) => void;
     },
   ) {
     this.schema = schema;
@@ -474,6 +478,7 @@ export class ChipBar {
     this.afterVaultImport = opts?.afterVaultImport ?? (async () => {});
     this.slotRole = opts?.slotRole ?? null;
     this.onFieldEdit = opts?.onFieldEdit ?? (() => {});
+    this.onSchema = opts?.onSchema ?? (() => {});
     // Subscribe to store changes: re-render when values change externally.
     // The store notifies immediately on setField so chip-bar reflects every
     // user interaction without buffering. External writes (onFileChanged) also
@@ -705,7 +710,7 @@ export class ChipBar {
    * synthesizing it would silently flip a frontmatter value from a preview
    * gesture, so those fall back to the reveal wash instead.
    */
-  openField(fieldName: string, seed?: unknown): void {
+  openField(fieldName: string): void {
     if (!this.container) return;
     if (this.hiddenFields.some(f => f.key === fieldName)) {
       this.promoteToFront(fieldName);
@@ -717,7 +722,7 @@ export class ChipBar {
     const widget = this.widgetFor(def, this.store.getValues()[fieldName]);
     if (!chip) {
       if (!def || widget !== 'checkbox') return;
-      this.beginProvisionalAdd({ key: fieldName, def, value: undefined }, widget, seed);
+      this.beginProvisionalAdd({ key: fieldName, def, value: undefined }, widget);
       this.revealField(fieldName);
       return;
     }
@@ -1128,9 +1133,7 @@ export class ChipBar {
 
     // Boolean chip: toggle on click; a provisional ghost's first click commits its preview.
     if (widget === 'checkbox') {
-      // A seeded ghost previews the seed and its click writes the flip.
-      const seed = provisional ? this.provisional?.seed : undefined;
-      const preview = seed !== undefined ? !!seed : !!this.defaultValueForWidget('checkbox', def);
+      const preview = !!this.defaultValueForWidget('checkbox', def);
       const isOn = provisional ? preview : !!value;
       c.classList.add(isOn ? 'bool-on' : 'bool-off');
       const ic = document.createElement('span');
@@ -1154,7 +1157,7 @@ export class ChipBar {
         e.stopPropagation();
         if (provisional) {
           // First commit: materialize the ghost with the value it previews.
-          this.commitField(key, seed !== undefined ? !preview : preview, { immediate: true });
+          this.commitField(key, preview, { immediate: true });
           return;
         }
         // Boolean toggle is a discrete gesture → immediate write. Through
@@ -2248,6 +2251,7 @@ export class ChipBar {
     let activeIdx = 0;
     let restoreFocus = false;
     let detachKeys: (() => void) | null = null;
+    let keysHeld = false;
 
     const paintActive = (): void => {
       navRows.forEach((r, i) => r.classList.toggle('orow-active', i === activeIdx));
@@ -2359,6 +2363,7 @@ export class ChipBar {
 
           const renderGroupedList = (filter: string) => {
             listContainer.innerHTML = '';
+            keysHeld = false;
             const addRows: HTMLElement[] = [];
             const grouped = this.groupFields(unset);
             const lc = filter.toLowerCase();
@@ -2425,6 +2430,11 @@ export class ChipBar {
             // moves DOWN. (It used to read the rows in document order and
             // treat the search box as position -1, which on a page with
             // overflowing chips sent ArrowDown UPWARDS into the set rows.)
+            if (addRows.length === 0 && filter.trim()) {
+              const row = newSettingRow(filter.trim(), listContainer, { hold: () => { keysHeld = true; }, declared: (field) => this.adoptDeclared(field) });
+              row.id = `omenu-row-${MENU_ROW_SEQ++}`;
+              addRows.push(listContainer.appendChild(row));
+            }
             navRows = [...hiddenRows, ...addRows];
             // Typing rebuilds the add list, so the previously active row is
             // gone. Land on the first MATCH rather than trying to preserve a
@@ -2454,6 +2464,7 @@ export class ChipBar {
     this.activeOverlay = { kind: 'unified', handle };
 
     const onKeydown = (ev: KeyboardEvent): void => {
+      if (keysHeld && ev.key !== 'Escape') return;
       switch (ev.key) {
         case 'Escape':
           ev.preventDefault();
@@ -2511,6 +2522,14 @@ export class ChipBar {
     });
   }
 
+  /** A setting the writer just declared: the bar takes the schema that has it and adds it to this page like any field. */
+  private adoptDeclared({ key, schema }: DeclaredField): void {
+    this.schema = schema;
+    this.onSchema(schema);
+    const def = schema.frontmatter.fields[key] ?? null;
+    this.beginProvisionalAdd({ key, def, value: undefined }, this.widgetFor(def, undefined));
+  }
+
   /**
    * Transactional add (design-vocabulary: "Property add is transactional;
    * absence is the canonical empty"). Clicking an add row writes nothing:
@@ -2519,8 +2538,8 @@ export class ChipBar {
    * disk write; dismissing removes the ghost and the file never changed.
    * Checkbox fields skip the popover: the ghost IS the toggle.
    */
-  private beginProvisionalAdd(f: ChipField, widget: string, seed?: unknown): void {
-    this.provisional = { key: f.key, def: f.def, widget, seed };
+  private beginProvisionalAdd(f: ChipField, widget: string): void {
+    this.provisional = { key: f.key, def: f.def, widget };
     this.pendingRefresh = false;
     this.promoteToFront(f.key);
     if (widget === 'checkbox') return;

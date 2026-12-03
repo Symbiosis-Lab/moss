@@ -141,7 +141,7 @@ impl Choices {
 }
 
 /// Keep `on` as the post's choice for `channel`, or remove the choice (`None`).
-fn record_choice(mp: &MossPaths, uid: &str, channel: &str, on: Option<bool>) -> Result<(), String> {
+pub(super) fn record_choice(mp: &MossPaths, uid: &str, channel: &str, on: Option<bool>) -> Result<(), String> {
     if !super::record::plain_id(uid) || !super::record::plain_id(channel) {
         return Err(format!("a channel choice needs a plain note id and channel id, not {uid:?} / {channel:?}"));
     }

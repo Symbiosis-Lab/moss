@@ -82,7 +82,7 @@ const {
         unchanged: [],
       },
     }),
-    readVersion: vi.fn().mockResolvedValue({ status: 'ok', data: { kept: true, text: '# Older' } }),
+    readVersion: vi.fn().mockResolvedValue({ status: 'ok', data: { kept: true, unreadable: false, text: '# Older' } }),
     restoreVersion: vi.fn().mockResolvedValue({
       status: 'ok',
       data: { restored: ['content/posts/hello.md'], failed: [], trashed: [], undo_id: 'undo-1' },

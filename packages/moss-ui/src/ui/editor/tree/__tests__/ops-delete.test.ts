@@ -125,8 +125,7 @@ describe('delete failure toast', () => {
   test('shortens the absolute path the command echoes back to its basename', async () => {
     // Mirrors the shape `delete_entry_inner` reports today (and the single
     // clean sentence it's moving to): the failing command's own error names
-    // the exact absolute path this call sent it, and the client's real path
-    // was ~120 characters of iCloud noise before this fix.
+    // the exact absolute path this call sent it.
     const absPath = `${PROJECT_ROOT}/文稿/测试.md`;
     const fn = vi.fn().mockResolvedValue({
       status: 'error',

@@ -1310,7 +1310,14 @@ interface BrowserHandle {
  *
  * Returns a BrowserHandle that can be used to detect when the window is closed.
  *
+ * With `reveal: "after-fill"` the page stays out of sight, under the app's
+ * loader, until the next {@link fillEditor} that puts something in has ended
+ * (one with `more` keeps it hidden for the fill after). A sign-in page, a fill
+ * that fails and a deadline show it at once. An app that predates the option
+ * shows the page when it loads.
+ *
  * @param url - The URL to open. Omit it to open the panel in its loading state.
+ * @param options - `reveal: "after-fill"` to show the page only once it is filled.
  * @returns BrowserHandle with a `closed` promise
  *
  * @example
@@ -1329,7 +1336,9 @@ interface BrowserHandle {
  * ```
  * @category Browser
  */
-declare function openBrowser(url?: string): Promise<BrowserHandle>;
+declare function openBrowser(url?: string, options?: {
+  reveal?: "after-fill";
+}): Promise<BrowserHandle>;
 /**
  * Close the action panel
  * @category Browser
@@ -1600,14 +1609,36 @@ interface EditorFill {
   };
   /** How long to wait for the editor. Default 20 s. */
   timeout_ms?: number;
-  /** How long each picture may take to appear. Default 15 s. */
+  /** How long each picture may take to appear once the editor shows it began. Default 15 s. */
   picture_ms?: number;
+  /** Another fill follows, so a panel opened with `reveal: "after-fill"` stays out of sight for it. */
+  more?: boolean;
+  /**
+   * The article's cover, placed before the body through the editor's own
+   * control: moss clicks `open` as the person would, gives `field` (an
+   * `input[type=file]`) the picture, clicks `confirm` if given, and waits for
+   * `done`. A control is a CSS selector or `text:<words>`, a button or link
+   * whose text or label is those words.
+   */
+  cover?: {
+    open: string;
+    field: string;
+    confirm?: string;
+    done: string;
+    picture: {
+      url: string;
+      name: string;
+      type: string;
+      base64: string;
+    };
+  };
 }
 /**
  * How a fill went. `refused`: the editor's content did not change after the
- * first paste. `no-editor`: the editor did not appear in time (its page
- * changed, or the panel shows a sign-in). `missing` names each picture, and
- * the title, that the editor did not take; `url` is where the panel is now.
+ * first paste. `no-editor`: the editor did not appear in time, or the panel
+ * shows a sign-in or a challenge (answered at once). `missing` names each
+ * picture, and the title, that the editor did not take; `url` is where the
+ * panel is now.
  * @category Browser
  */
 interface EditorFillAnswer {
@@ -1615,6 +1646,8 @@ interface EditorFillAnswer {
   placed: number;
   missing: string[];
   url: string;
+  /** Whether the fill's `cover` was placed; absent when it had none or the app predates covers. */
+  cover?: "placed" | "missing";
 }
 /**
  * Put an article into the network's editor that this plugin opened in the

@@ -2,7 +2,7 @@
 title: Address
 url: address
 uid: "5bff0fab"
-weight: 12
+order: 12
 description: "Your own domain."
 translationKey: docs-start-domain
 builds_on:

@@ -341,7 +341,7 @@ fn article_without_h1_or_title_injects_filename_as_h1() {
     let md = "短文章正文。\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
-        "文字/AI 带来写作的黄金时代.md",
+        "文字/AI 带来园艺的黄金时代.md",
         md,
         "site",
         &empty_map,
@@ -357,7 +357,7 @@ fn article_without_h1_or_title_injects_filename_as_h1() {
     .expect("should parse");
     assert!(
         doc.html_content
-            .contains("<h1 class=\"moss-article-title\">AI 带来写作的黄金时代</h1>"),
+            .contains("<h1 class=\"moss-article-title\">AI 带来园艺的黄金时代</h1>"),
         "expected injected article-title H1, got: {}",
         doc.html_content
     );
@@ -3763,7 +3763,7 @@ fn subscribe_in_grid_cell_renders_the_real_labelled_form() {
 /// `cli_eprintln!` loop from the pipeline is caught.
 #[test]
 fn foreign_frontmatter_field_warns_and_names_the_moss_equivalent() {
-    let warnings = foreign_frontmatter_warnings("privacy.md", &["title", "slug"], &Default::default(), &[]);
+    let warnings = foreign_frontmatter_warnings("privacy.md", &["title", "slug"], &[]);
     assert_eq!(
         warnings.len(),
         1,
@@ -3784,11 +3784,11 @@ fn foreign_frontmatter_field_warns_and_names_the_moss_equivalent() {
     );
 }
 
-/// `order: [a, b]` is the documented alias for `sort` and works, so the build
-/// must not tell the author it was ignored; a single value really is ignored and
-/// does warn. Through the real page entry point, so the value reaches the check.
+/// A whole-number `order:` is the page's place and an `order:` list its older
+/// spelling of `sort:`, so neither warns; anything else is ignored and does.
+/// Through the real page entry point, so the value reaches the check.
 #[test]
-fn order_list_is_the_sort_alias_but_a_single_value_warns() {
+fn order_takes_a_whole_number_or_a_list_and_warns_on_anything_else() {
     let empty_map = HashMap::new();
     let problems = |order: &str| {
         let _ = crate::build::cli_output::take_cli_problems();
@@ -3800,8 +3800,9 @@ fn order_list_is_the_sort_alias_but_a_single_value_warns() {
         .expect("should parse");
         crate::build::cli_output::take_cli_problems()
     };
-    assert_eq!(problems("[b, a]"), 0, "an order list is the sort alias");
-    assert_eq!(problems("3"), 1, "one mistake, one message: the foreign-field warning only");
+    assert_eq!(problems("[b, a]"), 0, "an order list is the older spelling of sort");
+    assert_eq!(problems("3"), 0, "a whole number is the page's place");
+    assert_eq!(problems("2.5"), 1, "one mistake, one message");
 }
 
 /// The other half of the contract: a genuinely custom field stays silent.
@@ -3813,7 +3814,6 @@ fn ordinary_custom_frontmatter_fields_do_not_warn() {
         foreign_frontmatter_warnings(
         "post.md",
         &["title", "date", "my_field", "data", "uid"],
-        &Default::default(),
         &[],
     );
     assert!(
@@ -3852,15 +3852,15 @@ fn fm_of(yaml_body: &str) -> std::collections::HashMap<String, serde_yaml::Value
 }
 
 /// The foreign-field warning closed one hole; this closes the rest of the
-/// class. `weight: high` is a type error the schema has always been able to
+/// class. `order: 1.5` is a type error the schema has always been able to
 /// catch, but `validate_frontmatter`'s only caller was the editor — so a site
 /// authored in Obsidian or vim built silently with a broken sort order.
 #[test]
 fn schema_type_mismatch_warns_at_build() {
-    let warnings = schema_frontmatter_warnings("post.md", &fm_of("title: Hi\nweight: high"));
-    assert_eq!(warnings.len(), 1, "only weight is wrong, got: {warnings:?}");
+    let warnings = schema_frontmatter_warnings("post.md", &fm_of("title: Hi\norder: 1.5"));
+    assert_eq!(warnings.len(), 1, "only order is wrong, got: {warnings:?}");
     assert!(
-        warnings[0].contains("post.md") && warnings[0].contains("'weight'"),
+        warnings[0].contains("post.md") && warnings[0].contains("'order'"),
         "warning must name the file and the field, got: {}",
         warnings[0]
     );

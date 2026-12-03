@@ -128,6 +128,7 @@ fn describe_plugin_contract_structs_serialize_correctly() {
             description: "Pre-process files before generation.",
             arity: "multiple",
             context: "ProcessContext",
+            capability: "contributes.processor",
         }],
         vec![ManifestFieldInfo {
             name: "name",
@@ -155,6 +156,7 @@ fn describe_plugin_contract_structs_serialize_correctly() {
     assert_eq!(hooks[0]["name"], "process");
     assert_eq!(hooks[0]["arity"], "multiple");
     assert_eq!(hooks[0]["context"], "ProcessContext");
+    assert_eq!(hooks[0]["capability"], "contributes.processor");
 
     // manifest_fields
     let fields = json["manifest_fields"].as_array().unwrap();
@@ -176,31 +178,25 @@ fn describe_plugin_contract_structs_serialize_correctly() {
     assert!(cmds[0]["args"].as_str().unwrap().contains("--serve"));
 }
 
-/// The seven hooks the 2026-08-03 audit found invisible.
-///
-/// A large live site and a literary-award site — the two most heavily
-/// customized moss sites — between them set six custom properties and hung
-/// their layouts off three structural attributes. Before schema v6, `describe
-/// --json` reported **none** of them, so an agent given moss's own contract
-/// could not have written either theme. This is the acceptance test for that
-/// gap.
+/// The hooks two heavily customized themes rely on. An agent given only
+/// moss's own contract must be able to find every one of them.
 #[test]
-fn the_hooks_the_flagship_themes_actually_used_are_discoverable() {
+fn the_hooks_customized_themes_rely_on_are_discoverable() {
     let tokens = load_tokens().expect("tokens");
     let payload = DescribePayload::new(&tokens);
     let json = serde_json::to_value(&payload).expect("serialize");
     let blob = json.to_string();
 
     for hook in [
-        // set by the large live site
+        // set by a theme with tall hero images
         "--moss-hero-object-position",
-        // set by the literary-award site
+        // set by a theme with sized covers
         "--moss-grid-image-ratio",
         "--moss-grid-image-radius",
         "--moss-grid-image-fit",
         "--moss-card-cover-ratio",
         "--moss-card-cover-fit",
-        // the cap the large live site hand-fought across three selectors
+        // the cap on a hero's height
         "--moss-hero-max-height",
         // structural attributes both themes scoped to
         "data-page",

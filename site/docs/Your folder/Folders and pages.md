@@ -2,7 +2,7 @@
 title: Folders and pages
 url: folders
 uid: d37e0621
-weight: 2
+order: 2
 description: "How files and folders become pages, sections and navigation."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Page settings]]", "[[Sites in several languages]]", "[[Links and embeds]]"]
@@ -23,9 +23,9 @@ A folder can have a front page of its own, the one people see when they open tha
 
 ## Menus and hidden pages
 
-Pages at the top of your folder usually show up in the menu across the top of your site. To change that, use the chips above a page, pressing **+** to add one: **Show in Nav** puts a page in the menu or takes it out, **Nav label** gives it a shorter name there, **Weight** sets the order (smaller comes first), and **Footer** lists it at the foot of the site.
+Pages at the top of your folder usually show up in the menu across the top of your site. To change that, use the chips above a page, pressing **+** to add one: **Show in Nav** puts a page in the menu or takes it out, **Nav label** gives it a shorter name there, **Order** sets its place (smaller comes first), and **Footer** lists it at the foot of the site.
 
-[picture: the chips above a page, with Show in Nav and Weight set]
+[picture: the chips above a page, with Show in Nav and Order set]
 
 **Draft** keeps a page in your preview and off the web. Turn **Listed** off and the page stays out of lists, while its link still works. [[Page settings]] has the rest of the chips.
 

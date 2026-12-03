@@ -22,6 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::resolve::embed_renderer::{html_escape_attr, MARKER_DERIVED};
 
+use super::splice::{self, Container};
+
 #[cfg(test)]
 mod tests;
 
@@ -363,21 +365,16 @@ pub(in crate::resolve) fn splice_markers(
             continue;
         };
         deps.push((path.to_string(), source_path.to_string()));
-        let state = (derivations.reader)(path, fragment);
-        // Blank lines on both sides keep the block from fusing with a
-        // neighbouring paragraph; the HTML block itself has none inside.
-        output.push('\n');
-        match &state {
+        let block = match (derivations.reader)(path, fragment) {
             DerivedFragment::Ready { markdown, facts: fact } => {
-                facts.fill_from(fact);
-                output.push_str(&format!("{WRAPPER_OPEN}{}\">\n\n", html_escape_attr(fragment)));
-                output.push_str(&escape_derived_markdown(markdown.trim_end()));
-                output.push_str("\n\n");
-                output.push_str(WRAPPER_CLOSE);
+                facts.fill_from(&fact);
+                let text = escape_derived_markdown(markdown.trim_end());
+                format!("{WRAPPER_OPEN}{}\">\n\n{text}\n\n{WRAPPER_CLOSE}", html_escape_attr(fragment))
             }
-            other => output.push_str(&placeholder_html(other).unwrap_or_default()),
-        }
-        output.push_str("\n\n");
+            other => placeholder_html(&other).unwrap_or_default(),
+        };
+        // An HTML block runs on to the next blank line, so one always follows.
+        splice::push_block(&mut output, 0, &block, &Container::default(), true);
     }
     if !content.ends_with('\n') && output.ends_with('\n') {
         output.pop();

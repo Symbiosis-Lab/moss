@@ -2,7 +2,7 @@
 title: Analytics
 url: analytics
 uid: "4ed359aa"
-weight: 20
+order: 20
 description: "Which pages people read."
 builds_on:
   - "[[Hosting]]"

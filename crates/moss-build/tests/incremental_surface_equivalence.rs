@@ -98,7 +98,7 @@ title: About
 uid: about-en
 lang: en
 nav: true
-weight: 10
+order: 10
 ---
 
 About this site.
@@ -112,7 +112,7 @@ title: Contact
 uid: contact-en
 lang: en
 nav: true
-weight: 20
+order: 20
 ---
 
 Contact us.
@@ -211,7 +211,7 @@ A series folder — its direct children form a reading-order chain.
 title: Part One
 uid: series-part-1
 lang: en
-weight: 1
+order: 1
 ---
 
 The first step.
@@ -224,7 +224,7 @@ The first step.
 title: Part Two
 uid: series-part-2
 lang: en
-weight: 2
+order: 2
 ---
 
 The second step.
@@ -237,7 +237,7 @@ The second step.
 title: Part Three
 uid: series-part-3
 lang: en
-weight: 3
+order: 3
 ---
 
 The third step.
@@ -247,12 +247,12 @@ The third step.
     // A series reading through its subfolders: the last page of one group
     // links to the first page of the next.
     for (rel, title, extra) in [
-        ("guide/index.md", "Guide", "series: true\nchildren_depth: all\nsort: weight\n"),
-        ("guide/basics/index.md", "Basics", "weight: 1\nsort: weight\n"),
-        ("guide/basics/one.md", "One", "weight: 1\n"),
-        ("guide/basics/two.md", "Two", "weight: 2\n"),
-        ("guide/more/index.md", "More", "weight: 2\nsort: weight\n"),
-        ("guide/more/three.md", "Three", "weight: 1\n"),
+        ("guide/index.md", "Guide", "series: true\nchildren_depth: all\nsort: order\n"),
+        ("guide/basics/index.md", "Basics", "order: 1\nsort: order\n"),
+        ("guide/basics/one.md", "One", "order: 1\n"),
+        ("guide/basics/two.md", "Two", "order: 2\n"),
+        ("guide/more/index.md", "More", "order: 2\nsort: order\n"),
+        ("guide/more/three.md", "Three", "order: 1\n"),
     ] {
         write(root, rel, &format!("---\ntitle: {title}\nlang: en\n{extra}---\n\n{title}.\n"));
     }
@@ -282,7 +282,7 @@ lang: zh-hans
 "#,
     );
 
-    // Two footer-only pages (not nav items) so a weight edit has a second
+    // Two footer-only pages (not nav items) so an order edit has a second
     // entry to reorder past — with only one, the footer's rendered HTML
     // would be identical either way and the scenario below would prove
     // nothing.
@@ -295,7 +295,7 @@ uid: footer-support
 lang: en
 nav: false
 footer: true
-weight: 5
+order: 5
 ---
 
 A footer-only link, not in the nav.
@@ -310,7 +310,7 @@ uid: footer-donate
 lang: en
 nav: false
 footer: true
-weight: 15
+order: 15
 ---
 
 A second footer-only link, so an order change is observable.
@@ -582,8 +582,8 @@ fn title_edit_on_a_series_member() {
 fn weight_edit_moves_a_page_across_a_series_group_boundary() {
     // `two` was the last of its group, so `three`'s previous; now `one` is.
     run_scenario(&Scenario {
-        name: "weight: deep series member",
-        edit: |root| edit_frontmatter(root, "guide/basics/two.md", "weight: 2", "weight: 0"),
+        name: "order: deep series member",
+        edit: |root| edit_frontmatter(root, "guide/basics/two.md", "order: 2", "order: 0"),
         changed: "guide/basics/two.md",
     });
 }
@@ -593,7 +593,7 @@ fn a_subfolder_turning_its_own_series_on_takes_its_pages_back() {
     // `three` leaves the guide's chain for its own folder's, so `two` loses its next.
     run_scenario(&Scenario {
         name: "series: deep series subfolder",
-        edit: |root| edit_frontmatter(root, "guide/more/index.md", "sort: weight", "sort: weight\nseries: true"),
+        edit: |root| edit_frontmatter(root, "guide/more/index.md", "sort: order", "sort: order\nseries: true"),
         changed: "guide/more/index.md",
     });
 }
@@ -601,8 +601,8 @@ fn a_subfolder_turning_its_own_series_on_takes_its_pages_back() {
 #[test]
 fn weight_edit_reorders_the_groups_of_a_series() {
     run_scenario(&Scenario {
-        name: "weight: deep series group",
-        edit: |root| edit_frontmatter(root, "guide/more/index.md", "weight: 2", "weight: 0"),
+        name: "order: deep series group",
+        edit: |root| edit_frontmatter(root, "guide/more/index.md", "order: 2", "order: 0"),
         changed: "guide/more/index.md",
     });
 }
@@ -671,14 +671,14 @@ fn lang_change_on_a_nav_item() {
 
 #[test]
 fn weight_change_on_a_nav_item() {
-    // Crosses `contact.md`'s weight (20), not just moves within it — a
+    // Crosses `contact.md`'s order (20), not just moves within it — a
     // same-side reweigh leaves the nav bar's rendered ORDER unchanged on
     // every other page, which would make this scenario pass even with the
     // nav-globals channel ablated away. The point of this edit is that the
     // link sequence in every OTHER "en" page's nav bar visibly flips.
     run_scenario(&Scenario {
-        name: "weight: nav item",
-        edit: |root| edit_frontmatter(root, "about.md", "weight: 10", "weight: 25"),
+        name: "order: nav item",
+        edit: |root| edit_frontmatter(root, "about.md", "order: 10", "order: 25"),
         changed: "about.md",
     });
 }
@@ -713,15 +713,15 @@ fn unclassified_field_edit_stays_safe_via_the_full_render_fallback() {
 
 #[test]
 fn weight_edit_on_a_footer_page() {
-    // `weight` is classified only when `doc.footer != Some(true)`
-    // (`dependents::field_is_classified`) — a footer page's own weight
+    // `order` is classified only when `doc.footer != Some(true)`
+    // (`dependents::field_is_classified`) — a footer page's own order
     // feeds `generate_footer`'s sort order on EVERY other page's rendered
     // footer, a whole-corpus channel nothing here narrows. Reordering
-    // `support.md` past `donate.md` (weight 5 -> 20, `donate.md` is 15) must
+    // `support.md` past `donate.md` (order 5 -> 20, `donate.md` is 15) must
     // take the Full fallback so every other page's footer actually reorders.
     run_scenario(&Scenario {
-        name: "footer: weight reorders past a sibling",
-        edit: |root| edit_frontmatter(root, "support.md", "weight: 5", "weight: 20"),
+        name: "footer: order reorders past a sibling",
+        edit: |root| edit_frontmatter(root, "support.md", "order: 5", "order: 20"),
         changed: "support.md",
     });
 }
@@ -793,7 +793,7 @@ fn capture() -> &'static CapturingLogger {
     logger
 }
 
-/// A nav-eligible page's `weight` edit must produce an `Incremental` verdict
+/// A nav-eligible page's `order` edit must produce an `Incremental` verdict
 /// that actually skips pages — not merely "no divergence," which a
 /// permanently-`Full` build would also produce.
 #[test]
@@ -811,7 +811,7 @@ fn nav_weight_edit_verdict_log_shows_a_narrowed_incremental_render() {
     // disabled" — clear it so only the SECOND build's verdict is under test.
     logger.lines.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 
-    edit_frontmatter(&root, "about.md", "weight: 10", "weight: 25");
+    edit_frontmatter(&root, "about.md", "order: 10", "order: 25");
     let changed = root.join("about.md");
     let result = build(&root.to_string_lossy(), moss_build::build::BuildTrigger::ContentOnly(vec![changed]));
     assert!(result.is_ok(), "{result:?}");
@@ -824,7 +824,7 @@ fn nav_weight_edit_verdict_log_shows_a_narrowed_incremental_render() {
     );
     assert!(
         !lines.iter().any(|l| l.starts_with("full render:")),
-        "a classified weight edit must not take the Full fallback, got: {lines:?}"
+        "a classified order edit must not take the Full fallback, got: {lines:?}"
     );
 }
 
@@ -1568,7 +1568,7 @@ fn apply_edit(root: &Path, step: usize, edit: &SequenceEdit) -> moss_build::buil
         SequenceEdit::Nav(i) => {
             let rel = pick(i);
             set_field(root, &rel, "nav", "true");
-            set_field(root, &rel, "weight", &format!("{}", 5 + step));
+            set_field(root, &rel, "order", &format!("{}", 5 + step));
             modified(&rel)
         }
         SequenceEdit::Footnote(i) => {

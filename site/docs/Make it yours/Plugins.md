@@ -2,7 +2,7 @@
 title: Plugins
 url: plugins
 uid: 1bcf1f9b
-weight: 25
+order: 25
 description: "Add what moss doesn't do yet."
 translationKey: docs-extend
 builds_on: ["[[How moss works]]"]

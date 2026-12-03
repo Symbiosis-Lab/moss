@@ -155,6 +155,10 @@ fn page_on_disk(
     }
     let served_at = |rel: &str| expected_url(rel, root_name, dir_overrides).map(|at| at.trim_matches('/').to_string());
     let layer_sources = crate::config::map_layers::declared_sources(folder_path);
+    // Only a file named on its own matters to a page path, and those roots come from the config alone.
+    let passthrough = crate::build::site_config::get_build_passthrough(&folder_path.to_string_lossy()).unwrap_or_default();
+    let roots = moss_core::source_edit::policy::compute_passthrough_roots(&[], &passthrough);
+    let is_page = |rel: &str| moss_core::source_edit::policy::is_site_page(rel, &roots);
     // Depth first in name order, so two names served at one address always give the same answer.
     let mut folders = vec![String::new()];
     while let Some(folder) = folders.pop() {
@@ -174,7 +178,7 @@ fn page_on_disk(
                 continue;
             }
             if !is_dir {
-                if moss_core::source_edit::policy::is_page_path(Path::new(&name)) && served_at(&rel).as_deref() == Some(asked) {
+                if is_page(&rel) && served_at(&rel).as_deref() == Some(asked) {
                     return Ok(Some(folder_path.join(rel).to_string_lossy().into_owned()));
                 }
                 continue;
@@ -467,6 +471,16 @@ mod tests {
         let dir = vault(&[], &[], &["about.md"]);
         let r = resolve_page_source("about", dir.path()).unwrap();
         assert!(!r.is_article && !r.is_dir && r.source_path.is_some());
+    }
+
+    /// A markdown file the config names in passthrough is published as itself,
+    /// so its would-be address opens no page.
+    #[test]
+    fn a_markdown_file_named_in_passthrough_is_no_page_at_its_address() {
+        let dir = vault(&[], &[], &["start.md", "notes.md"]);
+        std::fs::write(MossPaths::new(dir.path()).config(), "schema_version = 6\n\n[build]\npassthrough = [\"start.md\"]\n").unwrap();
+        assert!(resolve_page_source("notes/", dir.path()).unwrap().source_path.is_some(), "another page still resolves");
+        assert_eq!(resolve_page_source("start/", dir.path()).unwrap().source_path, None);
     }
 
     #[test]

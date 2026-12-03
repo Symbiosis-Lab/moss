@@ -358,7 +358,7 @@ function styleEmbedSource(node: NodeWithCursor, decos: DecoRange[]): void {
       decos.push({ from: cur.from, to: cur.to, deco: MARK_DELIM });
       closeFrom = cur.from;
     } else if (cur.name === 'URL' || cur.name === 'WikilinkTarget') {
-      decos.push({ from: cur.from, to: cur.to, deco: MARK_LINK_DEST });
+      if (cur.from < cur.to) decos.push({ from: cur.from, to: cur.to, deco: MARK_LINK_DEST });
       targetTo = cur.to;
     }
   } while (cur.nextSibling());

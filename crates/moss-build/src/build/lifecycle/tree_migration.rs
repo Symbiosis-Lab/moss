@@ -3,7 +3,7 @@
 //! The build output an older moss kept inside the folder, `.moss/build.nosync/`
 //! (or `.moss/build/` before that), moves to this computer's store for the
 //! folder ([`MossPaths::build_dir`]): renamed when the two share a volume, so
-//! the last build arrives warm, and deleted otherwise, a step per build in the
+//! the last build arrives warm, and deleted otherwise, paced, in the
 //! background. Neither is ever done while another live process serves the
 //! folder: it may be an older moss serving that very tree.
 //!
@@ -50,9 +50,8 @@ pub(crate) fn migrate_build_tree(mp: &MossPaths) {
 pub(crate) fn move_output_out(mp: &MossPaths) {
     // allow:unlink moves the folder's old output tree whole, never a served staging entry
     let doomed = move_output_out_with(mp, |from, to| std::fs::rename(from, to));
-    if !doomed.is_empty() {
-        std::thread::spawn(move || doomed.iter().for_each(|root| delete_a_step(root)));
-    }
+    // Never uploaded, so removing it is not a write a sync client sees.
+    doomed.into_iter().for_each(crate::build::store_gc::sweep_in_background);
 }
 
 /// [`move_output_out`] with the rename given, returning the trees left to delete.
@@ -112,21 +111,6 @@ fn relink_current(mp: &MossPaths) {
     }
     #[cfg(not(unix))]
     let _ = mp;
-}
-
-/// Remove one generation of `root`, or `root` itself once none is left, so a
-/// tree of tens of thousands of files is never deleted in one go. Never
-/// uploaded, so deleting it is not a write a sync client sees.
-fn delete_a_step(root: &Path) {
-    let next = std::fs::read_dir(root.join("generations"))
-        .ok()
-        .and_then(|entries| entries.flatten().find(|e| e.file_type().is_ok_and(|t| t.is_dir())))
-        .map(|e| e.path());
-    let target = next.unwrap_or_else(|| root.to_path_buf());
-    // allow:unlink build output an older moss left in the folder; this computer's store holds the output now
-    if let Err(e) = remove_output_dir_all(&target) {
-        log::info!("[tree] could not remove {} ({e})", target.display());
-    }
 }
 
 /// How many times this process has met `root` beside the live tree. A root
@@ -246,10 +230,9 @@ mod tests {
         assert!(mp.current_ptr().join("index.html").exists(), "current resolves inside the store");
     }
 
-    /// Across volumes the folder's tree is deleted, one generation a step, and
-    /// nothing of it reaches the store.
+    /// Across volumes the folder's tree is deleted, and nothing of it reaches the store.
     #[test]
-    fn a_tree_that_cannot_be_renamed_is_deleted_a_step_at_a_time() {
+    fn a_tree_that_cannot_be_renamed_is_deleted() {
         let tmp = tempfile::tempdir().unwrap();
         let mp = MossPaths::new(tmp.path());
         let old = older_output(&mp);
@@ -260,10 +243,8 @@ mod tests {
 
         assert_eq!(doomed, vec![old.clone(), aside.clone()]);
         assert!(!mp.generations_dir().exists(), "nothing moved into the store");
-        delete_a_step(&old);
-        assert!(old.exists() && !old.join("generations").join("0123456789abcdef").exists(), "one generation went first");
-        delete_a_step(&old);
-        assert!(!old.exists(), "then the rest");
+        crate::build::store_gc::remove_tree_paced(&old).unwrap();
+        assert!(!old.exists());
     }
 
     /// Another live process may be an older moss serving that very tree.

@@ -55,6 +55,18 @@ const SEGMENT_SECONDS: u32 = 6;
 /// keyframe, so this divides `SEGMENT_SECONDS` evenly.
 const KEYFRAME_SECONDS: u32 = 2;
 
+/// What the ladder asks of the encoder beyond the source itself and the MP4's
+/// parameters: the part of [`cache::ladder_params`] a rendition key needs,
+/// since the rungs and the probed source follow from those.
+pub(crate) fn recipe_params(config: &VideoCompressionConfig) -> serde_json::Value {
+    serde_json::json!({
+        "hls_max_file_mb": config.hls_max_file_mb,
+        "segment_seconds": SEGMENT_SECONDS,
+        "keyframe_seconds": KEYFRAME_SECONDS,
+        "format": cache::LADDER_FORMAT,
+    })
+}
+
 /// The audio settings for a group: (kbps, channels). Read off the first rung
 /// carrying it, so the ladder table stays the only statement of policy.
 fn audio_settings(rungs: &[VideoRung], group: AudioGroup) -> (u32, u32) {

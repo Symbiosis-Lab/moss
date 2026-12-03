@@ -104,7 +104,8 @@ import { setTitleBar as setTitleBarImpl } from './title-bar';
 import { closeActiveInputPopover } from "../../shared/ui/input-popover";
 import type { FileEventsCoordinator } from '../editor-file-events';
 import { EditGate, EDIT_PHANTOM_GRACE_MS, EDIT_WATCHDOG_MS } from './edit-gate';
-import { TreeEditSession } from './edit-session';
+import { TreeEditSession, type RenameVia } from './edit-session';
+import type { RenameToastSummary } from './rename-toast';
 import { rowAt, isChevron, isTextEntry, type TreeRow, TreeRender } from './render';
 import { FileSelection, type SelectionSnapshot } from './selection';
 import { keyToAction, resolveClickAction, computeNextFocusIndex, matchTypeAhead, TypeAhead, type ClickAction } from './keyboard';
@@ -2064,8 +2065,13 @@ export class FileTree {
   /** The canonical rename flow (tree/edit-session.ts): editor-main's CM6
    *  heading rename and the tests reach it here; the inline gesture reaches
    *  it inside the session. Absolute or relative paths. */
-  public renameThroughTree(oldPath: string, newPath: string): Promise<void> {
-    return this.editSession.renameThroughTree(oldPath, newPath);
+  public renameThroughTree(oldPath: string, newPath: string, via?: RenameVia): Promise<void> {
+    return this.editSession.renameThroughTree(oldPath, newPath, via);
+  }
+
+  /** The toast's Undo for a rename or a creation that moved a page. */
+  public undoThroughTree(summary: RenameToastSummary): Promise<void> {
+    return this.editSession.undoThroughTree(summary);
   }
 
   // ── Rename ────────────────────────────────────────────────────────

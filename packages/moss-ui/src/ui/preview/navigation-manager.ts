@@ -236,13 +236,6 @@ export class NavigationManager {
   private previewContainer: HTMLElement | null;
   private toggleButton: HTMLElement | null;
   private isMobileMode: boolean = false;
-  /**
-   * Optional callback invoked after every device-mode transition
-   * (desktop → mobile or mobile → desktop). PreviewManager wires this to
-   * re-apply the current zoom so the correct transform branch is used after
-   * a toggle. Single-slot (one consumer) — same pattern as navigationResultListener.
-   */
-  private deviceModeChangeListener: ((isMobile: boolean) => void) | null = null;
 
   // Folder path for article detection (set by PreviewManager)
   private folderPath: string = "";
@@ -1285,9 +1278,6 @@ export class NavigationManager {
     // titlebar, so that padding must be dropped inside the iframe. Signal the
     // mode so the bridge toggles `.moss-mobile-frame` and site.css gates it.
     this.pushDeviceModeToIframe(this.isMobileMode);
-    // Notify PreviewManager so it can re-apply zoom with the correct transform
-    // branch (desktop: scale+width-compensation+origin:0 0; mobile: translate+scale).
-    this.deviceModeChangeListener?.(this.isMobileMode);
   }
 
   private updateToggleButton(): void {
@@ -1512,15 +1502,6 @@ export class NavigationManager {
   /** Intent owns the issue-to-echo gap; the loaded page owns the settled URL. */
   getCurrentUrl(): string | null {
     return this.requestedUrl ?? this.activePage?.url ?? (this.history.getCurrentUrl() || null);
-  }
-
-  /**
-   * Register a callback invoked after every device-mode change (desktop ↔ mobile).
-   * PreviewManager uses this to re-apply zoom when the user toggles the device-toggle
-   * pill, keeping the correct transform branch in sync. Pass null to unregister.
-   */
-  setDeviceModeChangeListener(cb: ((isMobile: boolean) => void) | null): void {
-    this.deviceModeChangeListener = cb;
   }
 
   /**

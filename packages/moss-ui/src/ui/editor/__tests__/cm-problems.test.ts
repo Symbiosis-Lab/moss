@@ -123,17 +123,29 @@ describe('what each envelope becomes', () => {
   });
 
   test('a link to a moved page warns, says the old address forwards, and offers the update', () => {
-    const cache = cacheOf([['/authors/ma/', false, env('moved', { url: '/people/ma/' })]]);
-    const [p] = readProblems(stateWith('[Ma](/authors/ma/)\n\nx', cache));
+    const cache = cacheOf([['/authors/jo/', false, env('moved', { url: '/people/jo/' })]]);
+    const [p] = readProblems(stateWith('[Jo](/authors/jo/)\n\nx', cache));
     expect(p.consequence).toBe('warns');
-    expect(p.sentence).toBe('This page moved to /people/ma/. The old address forwards there.');
-    expect(p.fixes).toEqual(['Update to /people/ma/']);
+    expect(p.sentence).toBe('This page moved to /people/jo/. The old address forwards there.');
+    expect(p.fixes).toEqual(['Update to /people/jo/']);
   });
 
   test('a case or slug mismatch warns and offers the page’s own address', () => {
     const cache = cacheOf([['/About/', false, env('link', { url: '/about/', message: 'resolves to canonical URL /about/' })]]);
     const [p] = readProblems(stateWith('[a](/About/)\n\nx', cache));
     expect([p.consequence, p.fixes]).toEqual(['warns', ['Use /about/']]);
+  });
+
+  test('a missing link offers "Create page", which creates the page it names', async () => {
+    const createPage = vi.fn(async () => {});
+    const cache = cacheOf([['someday', false, env('not-found')], ['a/b', false, env('not-found')]]);
+    const state = stateWith('[[someday]] [[a/b]]\n\nx', cache, { over: { createPage } });
+    const [p, nested] = state.field(problemsField).all;
+    expect(p.fixes.map((f) => f.label)).toEqual(['Create page']);
+    expect(nested.fixes).toEqual([]);
+    await p.fixes[0].run(undefined as never);
+    expect(createPage).toHaveBeenCalledWith('someday');
+    expect(readProblems(stateWith('[[someday]]\n\nx', cache))[0].fixes).toEqual([]);
   });
 
   test('a link to a page not written yet is dimmed, never flagged', () => {
@@ -181,13 +193,13 @@ describe('when a mark hides', () => {
 describe('a large document', () => {
   test('a cached reference past the first parsed stretch is marked once the parse reaches the end', () => {
     // Far past the initial time-budgeted parse; asserted so a faster machine cannot mask the premise.
-    const doc = 'lorem ipsum dolor sit amet, consectetur adipiscing elit.\n\n'.repeat(600) + '[tail](/authors/ma/)\n';
-    const cache = cacheOf([['/authors/ma/', false, env('moved', { url: '/people/ma/' })]]);
+    const doc = 'lorem ipsum dolor sit amet, consectetur adipiscing elit.\n\n'.repeat(600) + '[tail](/authors/jo/)\n';
+    const cache = cacheOf([['/authors/jo/', false, env('moved', { url: '/people/jo/' })]]);
     const view = new EditorView({ state: stateWith(doc, cache, { anchor: 0, partial: true }), parent: document.body });
     expect(syntaxTreeAvailable(view.state, doc.length)).toBe(false);
     expect(marks(view.state)).toEqual([]);
     for (let i = 0; i < 50 && !syntaxTreeAvailable(view.state, doc.length); i++) forceParsing(view, doc.length, 2000);
-    expect(marks(view.state)).toEqual([['/authors/ma/', 'warns']]);
+    expect(marks(view.state)).toEqual([['/authors/jo/', 'warns']]);
     view.destroy();
   });
 });
@@ -335,17 +347,17 @@ describe('the card', () => {
   });
 
   test('the fix comes first, and the provider’s body is wrapped, never written into', () => {
-    const cache = cacheOf([['/authors/ma/', false, env('moved', { url: '/people/ma/' })]]);
-    const doc = '[Ma](/authors/ma/)';
+    const cache = cacheOf([['/authors/jo/', false, env('moved', { url: '/people/jo/' })]]);
+    const doc = '[Jo](/authors/jo/)';
     const providerBody = document.createElement('div');
     const provider: CardProvider = () => ({ title: 'Ma', body: providerBody, actions: [{ label: 'Open', run: () => {} }] });
     const spec = cardSpecAt(cardState(doc, cache, [provider]), doc.indexOf('/authors'))!;
-    expect(spec.actions?.map((a) => a.label)).toEqual(['Update to /people/ma/', 'Open']);
+    expect(spec.actions?.map((a) => a.label)).toEqual(['Update to /people/jo/', 'Open']);
     expect(spec.body).not.toBe(providerBody);
     expect(spec.body.lastElementChild).toBe(providerBody);
     // A provider filling its body later (the page card's RPC) cannot erase the sentence.
     providerBody.textContent = 'The page about Ma.';
-    expect(spec.body.firstElementChild?.textContent).toContain('moved to /people/ma/');
+    expect(spec.body.firstElementChild?.textContent).toContain('moved to /people/jo/');
   });
 
   test('with no problem the card is unchanged', () => {
@@ -360,8 +372,8 @@ describe('hover explains, ⌘K fixes', () => {
   test('the hover card shows the sentence and no buttons; the card opened with ⌘K offers the fix', () => {
     vi.useFakeTimers();
     try {
-      const doc = '[Ma](/authors/ma/)';
-      const cache = cacheOf([['/authors/ma/', false, env('moved', { url: '/people/ma/' })]]);
+      const doc = '[Jo](/authors/jo/)';
+      const cache = cacheOf([['/authors/jo/', false, env('moved', { url: '/people/jo/' })]]);
       const view = new EditorView({
         state: EditorState.create({
           doc,
@@ -378,12 +390,12 @@ describe('hover explains, ⌘K fixes', () => {
       view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
       vi.advanceTimersByTime(200);
       const hover = view.dom.querySelector('.cm-reference-card')!;
-      expect(hover.textContent).toContain('moved to /people/ma/');
+      expect(hover.textContent).toContain('moved to /people/jo/');
       expect(hover.querySelectorAll('button')).toHaveLength(0);
 
       openCardAt(view, at);
       const opened = view.dom.querySelector('.cm-reference-card')!;
-      expect([...opened.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Update to /people/ma/']);
+      expect([...opened.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Update to /people/jo/']);
       view.destroy();
     } finally {
       vi.useRealTimers();
@@ -397,21 +409,21 @@ describe('a fix applies', () => {
   }
 
   test('Update to … rewrites only the link’s address', () => {
-    const doc = '[/authors/ma/](/authors/ma/) after';
-    const cache = cacheOf([['/authors/ma/', false, env('moved', { url: '/people/ma/' })]]);
+    const doc = '[/authors/jo/](/authors/jo/) after';
+    const cache = cacheOf([['/authors/jo/', false, env('moved', { url: '/people/jo/' })]]);
     const view = viewOf(stateWith(doc, cache));
     const card = problemCardAugmenter(null, view.state, doc.lastIndexOf('/authors'))!;
     card.actions![0].run(view);
-    expect(view.state.doc.toString()).toBe('[/authors/ma/](/people/ma/) after');
+    expect(view.state.doc.toString()).toBe('[/authors/jo/](/people/jo/) after');
     view.destroy();
   });
 
   test('a link fix does nothing once the address no longer reads what the card showed', () => {
-    const doc = '[a](/authors/ma/)';
-    const cache = cacheOf([['/authors/ma/', false, env('moved', { url: '/people/ma/' })]]);
+    const doc = '[a](/authors/jo/)';
+    const cache = cacheOf([['/authors/jo/', false, env('moved', { url: '/people/jo/' })]]);
     const view = viewOf(stateWith(doc, cache));
     const card = problemCardAugmenter(null, view.state, doc.indexOf('/authors'))!;
-    view.dispatch({ changes: { from: doc.indexOf('ma/'), to: doc.indexOf('ma/') + 2, insert: 'li' } });
+    view.dispatch({ changes: { from: doc.indexOf('jo/'), to: doc.indexOf('jo/') + 2, insert: 'li' } });
     card.actions![0].run(view);
     expect(view.state.doc.toString()).toBe('[a](/authors/li/)');
     view.destroy();

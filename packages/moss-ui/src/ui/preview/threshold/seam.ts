@@ -75,26 +75,6 @@ export interface ThresholdPrompt {
   suggestion: SuggestedSite | null;
 }
 
-/**
- * Decision-table row 4's third option: "make this folder a site anyway" is
- * offered ONLY for exactly one nested site that is preview-only
- * (`published !== true`; null = unreadable counts as not-known-preview-only,
- * so no offer) under a Normal root class. Rows 5 (N > 1) and 6 (suspicious
- * root class) never offer it, and neither does case (d).
- *
- * This is the single frontend statement of that policy — the screen calls it,
- * nothing else restates it. The backend re-checks the same rule on receipt
- * (`map_unowned_decision`), so a screen bug cannot widen the table.
- */
-export function offersMakeRoot(prompt: ThresholdPrompt): boolean {
-  return (
-    prompt.kind === 'unowned' &&
-    prompt.report.root_class.kind === 'normal' &&
-    prompt.report.nested.length === 1 &&
-    prompt.report.nested[0].published === false
-  );
-}
-
 /** The opened folder's display name — basename of the report's root path. */
 export function rootFolderName(report: NestedRootsReport): string {
   const trimmed = report.root.replace(/[/\\]+$/, '');

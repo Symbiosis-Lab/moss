@@ -39,7 +39,7 @@ import { t } from "../i18n/index";
 import { PreviewZoomController, ZoomBadge } from './preview-zoom';
 import { toAbsolute, toRelative } from '../editor/path-domain';
 import { bindPreviewInstruments, type PreviewInstruments } from './preview-instruments';
-import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './marks/preview-point';
+import { bindPreviewPoint, linesAboveBody, setPointAvailable, type PreviewPoint } from './marks/preview-point';
 import { bindPreviewReach, type PreviewReach } from './marks/preview-reach';
 import { count as diagCount } from "../lib/diag";
 import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
@@ -433,15 +433,6 @@ export class PreviewManager {
         warn(`[Preview] Could not prioritize requested page: ${err}`);
       });
     });
-
-    // Re-apply zoom whenever the device-toggle pill changes mode.
-    // adjustZoom reads isMobilePreview() fresh from the navigation manager so
-    // the correct transform branch (desktop: scale+origin:0 0; mobile: translate+scale)
-    // is always used. No step is applied (delta=0 would reset) — we call
-    // setMobileMode() on the zoom controller directly to re-apply current factor.
-    this.navigationManager.setDeviceModeChangeListener((isMobile) => {
-      this.zoom?.setMobileMode(isMobile);
-    });
   }
 
   /**
@@ -759,8 +750,12 @@ export class PreviewManager {
     this.onEmptyFolder = cb;
   }
 
-  /** The preview-features setting; turning it off clears what an instrument drew. */
+  /**
+   * The preview-features setting. Turning it off clears what an instrument drew
+   * and ends pointing, the toggle's and a held Alt's in the frame.
+   */
   setEditsOnPreview(on: boolean): void {
+    setPointAvailable(on);
     if (this.editsOnPreview === on) return;
     this.editsOnPreview = on;
     this.instruments?.refresh();
@@ -945,8 +940,6 @@ export class PreviewManager {
    * Persisted to localStorage['moss-preview-zoom'] across sessions.
    */
   adjustZoom(delta: number): void {
-    // Sync mobile mode before stepping so applyZoomToIframe picks the right transform.
-    this.zoom?.setMobileMode(this.isMobilePreview());
     this.zoom?.step(delta);
     // Show the level even when clamped at a boundary — "still 150%" is the
     // feedback that explains why the keystroke changed nothing.
@@ -2089,7 +2082,6 @@ export class PreviewManager {
     this.navigationManager.setNavigationResultListener(null);
     this.navigationManager.setPreviewRequirementListener(null);
     this.previewRequirementScope = {};
-    this.navigationManager.setDeviceModeChangeListener(null);
     this.navigationManager.destroy();
     this.zoom?.destroy();
     this.zoom = null;

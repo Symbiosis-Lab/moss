@@ -683,10 +683,10 @@ mod tests {
 
         // The page's HTML has already been written to staging/ — build
         // output lands there before the article map is (re)saved.
-        let rel_path = "文字/信息网络/DWeb Camp，下次见.md";
+        let rel_path = "文字/信息网络/Kite Camp，下次见.md";
         let staged_html = paths
             .staging_dir()
-            .join("文字/信息网络/DWeb Camp，下次见/index.html");
+            .join("文字/信息网络/Kite Camp，下次见/index.html");
         fs::create_dir_all(staged_html.parent().unwrap()).unwrap();
         fs::write(&staged_html, "").unwrap();
 
@@ -695,7 +695,7 @@ mod tests {
         assert_eq!(
             resolve_url_for_file_inner(rel_path, folder_path, &paths.initial_serve_dir())
                 .unwrap(),
-            Some("/文字/信息网络/DWeb Camp，下次见/".to_string()),
+            Some("/文字/信息网络/Kite Camp，下次见/".to_string()),
             "a page already staged before the first seal must resolve when \
              the caller passes the no-live-server fallback"
         );
@@ -709,7 +709,7 @@ mod tests {
         // resolves.
         assert_eq!(
             resolve_url_for_file_inner(rel_path, folder_path, &paths.staging_dir()).unwrap(),
-            Some("/文字/信息网络/DWeb Camp，下次见/".to_string()),
+            Some("/文字/信息网络/Kite Camp，下次见/".to_string()),
             "a page staged by a rebuild after the first seal must resolve \
              when the caller passes the live server's actual served dir"
         );

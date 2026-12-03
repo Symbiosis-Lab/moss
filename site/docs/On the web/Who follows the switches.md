@@ -2,7 +2,7 @@
 title: Who follows the switches
 url: who-follows
 uid: "b7c40e92"
-weight: 15
+order: 15
 description: "Which search engines and AI companies say they follow your choice."
 builds_on:
   - "[[AI and search engines]]"

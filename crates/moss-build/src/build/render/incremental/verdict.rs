@@ -336,7 +336,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
         ))
         .collect();
 
-    let previous = FacadeCache::load(inputs.cache_path);
+    let previous = FacadeCache::load_kept(inputs.cache_path);
     let changed = previous.changed_paths(&current);
     let surface_changed = previous.surface_changed_paths(&current);
 
@@ -494,7 +494,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
 
     // Listing groups: computed unconditionally, because this build's digests
     // must be persisted for the NEXT build even when this one renders
-    // everything. Sub-millisecond on the reference vault.
+    // everything.
     let card_reads = card_reads(documents, inputs.graph);
     let card_answers = card_answers(&card_reads);
     let card_answers_changed = previous.digests_moved(DigestMap::CardAnswers, &card_answers);
@@ -578,8 +578,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
             // Listing hosts read each listed child's RAW BODY at render time,
             // and folder membership is a URL prefix rather than a link, so the
             // dependency graph has no edge for it. Before this model every page
-            // that COULD host a listing rendered unconditionally — 114 of 214
-            // on the reference vault. It now renders iff a group it reads has
+            // that COULD host a listing rendered unconditionally. It now renders iff a group it reads has
             // a moved digest.
             //
             // An inline `![[/dir/]]` folder embed does NOT need to be listed
@@ -699,7 +698,7 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
         .with_digests(DigestMap::HomeBreadcrumbGlobals, home_breadcrumb_globals)
         .with_digests(DigestMap::CardAnswers, card_answers)
         .with_digests(DigestMap::SiteFeatures, site_features);
-    if let Err(e) = new_cache.save(inputs.cache_path) {
+    if let Err(e) = new_cache.save_kept(inputs.cache_path) {
         log::info!(target: "incremental", "failed to save facade cache: {e}");
     }
 

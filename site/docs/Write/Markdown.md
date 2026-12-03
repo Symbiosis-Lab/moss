@@ -2,7 +2,7 @@
 title: Markdown
 url: markdown
 uid: c579abc5
-weight: 6
+order: 6
 description: "Plain text with a few symbols."
 translationKey: docs-editors
 builds_on: ["[[The editor]]"]

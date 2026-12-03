@@ -2,7 +2,7 @@
 title: Members-only pages
 url: members
 uid: "16544c3b"
-weight: 19
+order: 19
 description: "Pages for your subscribers."
 builds_on:
   - "[[Subscribers]]"

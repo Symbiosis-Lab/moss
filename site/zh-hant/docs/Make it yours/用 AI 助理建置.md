@@ -3,7 +3,7 @@ lang: zh-hant
 title: 用 AI 助理建置
 url: agents
 uid: a8bf9ae7
-weight: 23
+order: 23
 description: 把你的資料夾和一段提示詞交給程式助理。
 translationKey: docs-agents
 builds_on: ["[[How moss works]]"]

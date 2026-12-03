@@ -120,7 +120,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 # desktop command and the HTTP mutation arm. Same version as the desktop app's.
 trash = "5"
 ureq = { version = "2", features = ["json", "tls", "socks-proxy"] }
-# The async client the moss-seta half of this crate is written on.
+# The async client the seta half of this crate is written on.
 # "socks" mirrors ureq's "socks-proxy" so both clients honour the same system
 # proxy. reqwest 0.13 resolves to hyper 1.x, which the tree requires.
 # No default features: the default TLS links aws-lc-rs, a second crypto
@@ -150,7 +150,7 @@ libc = "0.2"
 # No `extended` feature: it adds about 48 MB and a second HTTP/TLS stack, and it
 # would re-split the Han text moss has already segmented with charabia and jieba,
 # a dictionary the query side (`Intl.Segmenter`) does not share (`feeds/search.rs`).
-pagefind = { version = "1.5.2", default-features = false }
+pagefind = { version = "1.6.0", default-features = false }
 png = "0.18"
 serde_yaml = "0.9"
 ttf-parser = "0.21"

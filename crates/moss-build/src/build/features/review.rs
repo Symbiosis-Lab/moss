@@ -211,7 +211,7 @@ fn fetch_from_neodb(url: &str) -> Option<ReviewItem> {
     let (base, api_path) = parse_neodb_url(url)?;
     let api_url = format!("{}{}", base, api_path);
 
-    let response = ureq::get(&api_url)
+    let response = crate::system::proxy::get(&api_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))
@@ -230,7 +230,7 @@ fn fetch_via_catalog_search(url: &str, source_label: &str) -> Option<ReviewItem>
         urlencoding::encode(url)
     );
 
-    let response = ureq::get(&search_url)
+    let response = crate::system::proxy::get(&search_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))
@@ -835,7 +835,7 @@ mod tests {
             "schemaVersion": "2.0.0",
             "updatedAt": "2026-03-27T18:25:10.855Z",
             "articles": {
-                "41109bd2": serde_json::to_value(sample_review()).unwrap(),
+                "4a404b4d": serde_json::to_value(sample_review()).unwrap(),
                 "a0a0a0a0": {"writer_rating": 4, "fetched_at": "2026-03-27T12:44:20.608Z", "source_url": other.source_url, "source": "neodb",
                     "category": null, "title": other.title, "subtitle": other.subtitle, "creator": other.creator, "year": other.year,
                     "publisher": other.publisher, "pages": other.pages, "isbn": other.isbn, "community_rating": null,

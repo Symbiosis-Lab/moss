@@ -155,7 +155,7 @@ pub(crate) fn real_trash(vault_root: &Path, path: &str) -> Result<(), String> {
 
 fn restore_entry(store: &ObjectStore, entry: &Entry, target: &Path) -> Result<(), String> {
     if entry.mode == MODE_SYMLINK {
-        let blob = store.ready_blob(&entry.hash).ok_or_else(|| not_kept_reason(entry))?;
+        let blob = store.ready_blob(&entry.hash).ok_or_else(|| store::unreadable_reason(store, entry))?;
         // allow:raw_read .moss/history/ — cloud-synced now, but content-addressed and write-once: a missing/evicted blob already reads as "not kept," never silently as fresh
         let target_str =
             std::fs::read_to_string(&blob).map_err(|e| format!("could not read the kept symlink target: {e}"))?;
@@ -168,16 +168,8 @@ fn restore_entry(store: &ObjectStore, entry: &Entry, target: &Path) -> Result<()
         let _ = std::fs::remove_file(target);
         symlink_to(&target_str, target)
     } else {
-        store.ready_blob(&entry.hash).ok_or_else(|| not_kept_reason(entry))?;
+        store.ready_blob(&entry.hash).ok_or_else(|| store::unreadable_reason(store, entry))?;
         store.link_to(&entry.hash, target)
-    }
-}
-
-fn not_kept_reason(entry: &Entry) -> String {
-    if entry.size.is_some_and(|s| s > store::HISTORY_MEDIA_CEILING) {
-        "the content at this version was not kept (over the size ceiling)".to_string()
-    } else {
-        "the content at this version was not kept".to_string()
     }
 }
 

@@ -517,6 +517,10 @@ pub enum MossEvent {
     /// webview, since the picker and the preview frame live in different
     /// ones; each keeps the row with the higher `rev`.
     StarterState(StarterStateRow),
+
+    /// The app's preview-features setting as just saved, to every webview:
+    /// the editing instruments and pointing follow it.
+    PreviewFeatures { on: bool },
 }
 
 /// The `PipelineEvent` -> `MossEvent` translation, with nowhere to send it yet.

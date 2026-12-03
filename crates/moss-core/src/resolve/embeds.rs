@@ -15,6 +15,7 @@ use super::{Diagnostic, DiagnosticKind};
 
 pub mod derived;
 pub mod expand;
+mod splice;
 
 /// Maximum recursion depth for nested embeds.
 ///
@@ -26,8 +27,6 @@ pub const MAX_EMBED_DEPTH: usize = 10;
 
 /// Prefix for resolved embed markers.
 const EMBED_PREFIX: &str = "<!-- moss-embed:";
-/// Prefix for unresolved embed markers (left as-is).
-const EMBED_UNRESOLVED_PREFIX: &str = "<!-- moss-embed-unresolved:";
 /// Suffix for all embed markers.
 const EMBED_SUFFIX: &str = " -->";
 
@@ -66,104 +65,59 @@ fn resolve_embeds_inner(
     let mut embed_deps: Vec<(String, String)> = Vec::new();
     let mut output = String::with_capacity(content.len());
 
-    for line in content.lines() {
-        let trimmed = line.trim();
-
-        // Leave unresolved markers as-is.
-        if trimmed.starts_with(EMBED_UNRESOLVED_PREFIX) {
+    let lines: Vec<&str> = content.lines().collect();
+    let mut above = None;
+    for (index, line) in lines.iter().copied().enumerate() {
+        // A marker in a quote or list item is replaced inside it.
+        let (container, rest) = splice::Container::of(line);
+        let Some(target) = parse_embed_marker(rest.trim()) else {
             output.push_str(line);
             output.push('\n');
+            above = (!rest.trim().is_empty()).then_some(container);
             continue;
-        }
-
-        // Check for a resolved embed marker.
-        if let Some(target) = parse_embed_marker(trimmed) {
-            let (file_path, heading_anchor) = split_target(target);
-
-            // Record the dependency regardless of whether we can resolve it.
-            embed_deps.push((file_path.to_string(), from_path.to_string()));
-
-            // Check depth limit.
-            if depth >= MAX_EMBED_DEPTH {
-                diagnostics.push(Diagnostic {
-                    message: format!(
-                        "Embed depth limit ({MAX_EMBED_DEPTH}) exceeded for '{file_path}'"
-                    ),
-                    source_path: from_path.to_string(),
-                    reference: target.to_string(),
-                    kind: DiagnosticKind::Other,
-                });
-                output.push_str(&missing_embed(target));
-                output.push('\n');
-                continue;
-            }
-
-            // Check for cycles.
-            if visited.contains(file_path) {
-                diagnostics.push(Diagnostic {
-                    message: format!("Circular embed detected: '{file_path}'"),
-                    source_path: from_path.to_string(),
-                    reference: target.to_string(),
-                    kind: DiagnosticKind::Other,
-                });
-                output.push_str(&missing_embed(target));
-                output.push('\n');
-                continue;
-            }
-
-            // Try to read the file.
+        };
+        let container = container.below(above.take());
+        let (file_path, heading_anchor) = split_target(target);
+        // Recorded whether or not it resolves.
+        embed_deps.push((file_path.to_string(), from_path.to_string()));
+        let mut fail = |message: String| {
+            diagnostics.push(Diagnostic {
+                message,
+                source_path: from_path.to_string(),
+                reference: target.to_string(),
+                kind: DiagnosticKind::Other,
+            });
+            missing_embed(target)
+        };
+        let text = if depth >= MAX_EMBED_DEPTH {
+            fail(format!("Embed depth limit ({MAX_EMBED_DEPTH}) exceeded for '{file_path}'"))
+        } else if visited.contains(file_path) {
+            fail(format!("Circular embed detected: '{file_path}'"))
+        } else {
             match file_reader(file_path) {
-                None => {
-                    diagnostics.push(Diagnostic {
-                        message: format!("Embed target not found: '{file_path}'"),
-                        source_path: from_path.to_string(),
-                        reference: target.to_string(),
-                        kind: DiagnosticKind::Other,
-                    });
-                    output.push_str(&missing_embed(target));
-                    output.push('\n');
-                }
+                None => fail(format!("Embed target not found: '{file_path}'")),
                 Some(file_content) => {
                     let body = crate::frontmatter::body(&file_content);
-
                     let section = select_section(body, heading_anchor).unwrap_or_else(|| {
                         let anchor = heading_anchor.unwrap_or_default();
-                        let message = match anchor.strip_prefix('^') {
-                            Some(block_id) => {
-                                format!("Block reference '^{block_id}' not found in '{file_path}'")
-                            }
+                        fail(match anchor.strip_prefix('^') {
+                            Some(block_id) => format!("Block reference '^{block_id}' not found in '{file_path}'"),
                             None => format!("Heading '#{anchor}' not found in '{file_path}'"),
-                        };
-                        diagnostics.push(Diagnostic {
-                            message,
-                            source_path: from_path.to_string(),
-                            reference: target.to_string(),
-                            kind: DiagnosticKind::Other,
                         });
                         body.to_string()
                     });
-
-                    // Recurse into the inlined content.
                     visited.insert(file_path.to_string());
-                    let nested =
-                        resolve_embeds_inner(&section, file_path, file_reader, visited, depth + 1);
+                    let nested = resolve_embeds_inner(&section, file_path, file_reader, visited, depth + 1);
                     visited.remove(file_path);
-
                     diagnostics.extend(nested.diagnostics);
                     embed_deps.extend(nested.embed_deps);
-
-                    // Append the resolved content. Ensure it ends with a newline
-                    // so subsequent lines are not joined.
-                    output.push_str(&nested.content);
-                    if !nested.content.ends_with('\n') {
-                        output.push('\n');
-                    }
+                    nested.content
                 }
             }
-        } else {
-            output.push_str(line);
-            output.push('\n');
-        }
+        };
+        let blank_after = splice::needs_blank_after(lines.get(index + 1).copied());
+        splice::push_block(&mut output, 0, &text, &container, blank_after);
+        above = Some(container);
     }
 
     // If the original content did not end with a newline, remove the trailing
@@ -499,7 +453,7 @@ mod tests {
         let content = "Before.\n<!-- moss-embed:note.md -->\nAfter.";
         let result = resolve_embeds(content, "index.md", &mock_reader(&files));
 
-        assert_eq!(result.content, "Before.\nHello from note.\nAfter.");
+        assert_eq!(result.content, "Before.\n\nHello from note.\n\nAfter.");
         assert!(result.diagnostics.is_empty());
     }
 
@@ -758,6 +712,101 @@ mod tests {
         assert!(result.content.contains("Note content."));
         assert!(result.content.contains("Paragraph after."));
         assert!(result.diagnostics.is_empty());
+    }
+
+    fn part_files() -> HashMap<String, String> {
+        let mut files = HashMap::new();
+        files.insert("part.md".to_string(), "---\ntitle: Part\n---\n\nFirst para.\n\nSecond para.\n".to_string());
+        files
+    }
+
+    fn spliced(content: &str) -> String {
+        let files = part_files();
+        let result = resolve_embeds(content, "index.md", &mock_reader(&files));
+        assert!(!result.content.contains("moss-embed:"), "{}", result.content);
+        result.content
+    }
+
+    #[test]
+    fn a_note_embedded_in_a_quote_or_callout_carries_the_quote_on_every_line() {
+        for host in ["> [!note] Title\n> <!-- moss-embed:part.md -->\n", "> <!-- moss-embed:part.md -->\n"] {
+            let out = spliced(host);
+            assert!(out.lines().all(|l| l.starts_with('>')), "{out}");
+            assert!(out.contains("> First para.\n>\n> Second para.\n"), "{out}");
+        }
+        let out = spliced("> > <!-- moss-embed:part.md -->\n");
+        assert!(out.lines().all(|l| l.starts_with("> >")), "{out}");
+        assert!(out.contains("> > First para.\n> >\n> > Second para.\n"), "{out}");
+    }
+
+    #[test]
+    fn a_note_embedded_in_a_list_item_continues_at_the_item_s_indentation() {
+        let out = spliced("- one\n- <!-- moss-embed:part.md -->\n- three\n");
+        assert!(out.contains("- First para.\n\n  Second para.\n"), "{out}");
+        assert!(out.ends_with("- three\n"), "{out}");
+        let out = spliced("- one\n  - <!-- moss-embed:part.md -->\n");
+        assert!(out.contains("  - First para.\n\n    Second para.\n"), "{out}");
+        let out = spliced("10. <!-- moss-embed:part.md -->\n");
+        assert!(out.contains("10. First para.\n\n    Second para.\n"), "{out}");
+        let out = spliced("- [ ] <!-- moss-embed:part.md -->\n- [x] done\n");
+        assert!(out.starts_with("- [ ] First para.\n\n  Second para.\n"), "{out}");
+        let out = spliced("- > <!-- moss-embed:part.md -->\n");
+        assert!(out.contains("- > First para.\n  >\n  > Second para.\n"), "{out}");
+        // A marker continuing an item without its own bullet stays in the item.
+        let out = spliced("- item\n  <!-- moss-embed:part.md -->\n");
+        assert!(out.contains("  First para.\n\n  Second para.\n"), "{out}");
+    }
+
+    #[test]
+    fn a_spliced_note_is_a_block_of_its_own() {
+        let mut files = HashMap::new();
+        files.insert("bars.md".to_string(), "Bar text.\n".to_string());
+        let splice = |content: &str| resolve_embeds(content, "index.md", &mock_reader(&files)).content;
+        // `---` right under the note would make its last paragraph a heading.
+        assert_eq!(splice("<!-- moss-embed:bars.md -->\n---\n"), "Bar text.\n\n---\n");
+        assert_eq!(splice("Above.\n<!-- moss-embed:bars.md -->\nBelow.\n"), "Above.\n\nBar text.\n\nBelow.\n");
+        assert_eq!(splice("Above.\n\n<!-- moss-embed:bars.md -->\n\nBelow.\n"), "Above.\n\nBar text.\n\nBelow.\n");
+        assert_eq!(splice("> Above.\n> <!-- moss-embed:bars.md -->\n> Below.\n"), "> Above.\n>\n> Bar text.\n>\n> Below.\n");
+        // A list item is a block already; blank lines would loosen the list.
+        assert_eq!(splice("- one\n- <!-- moss-embed:bars.md -->\n- three\n"), "- one\n- Bar text.\n- three\n");
+    }
+
+    #[test]
+    fn a_note_continuing_a_paragraph_is_spliced_in_its_containers_never_as_code() {
+        let mut files = part_files();
+        files.insert("bars.md".to_string(), "Bar text.\n".to_string());
+        let splice = |content: &str| resolve_embeds(content, "index.md", &mock_reader(&files)).content;
+        // Four spaces continue the paragraph; after the blank line they would open a code block.
+        assert_eq!(splice("Para.\n    <!-- moss-embed:part.md -->\n"), "Para.\n\nFirst para.\n\nSecond para.\n");
+        assert_eq!(
+            splice("Para.\n    <!-- moss-embed:bars.md -->\n    <!-- moss-embed:bars.md -->\n"),
+            "Para.\n\nBar text.\n\nBar text.\n"
+        );
+        assert_eq!(splice("> Para.\n>     <!-- moss-embed:bars.md -->\n"), "> Para.\n>\n> Bar text.\n");
+        assert_eq!(splice("> Para.\n    <!-- moss-embed:bars.md -->\n"), "> Para.\n>\n> Bar text.\n");
+        assert_eq!(splice("- a\n      <!-- moss-embed:bars.md -->\n"), "- a\n\n  Bar text.\n");
+        // Four spaces that are a nested item's own indentation are kept.
+        assert_eq!(splice("- a\n  - b\n    <!-- moss-embed:bars.md -->\n"), "- a\n  - b\n\n    Bar text.\n");
+        // A line indented less than the one above never takes on its indentation.
+        let code = "Intro.\n\n    let x = 1;\n";
+        assert_eq!(splice(&format!("{code}<!-- moss-embed:bars.md -->\n")), format!("{code}\nBar text.\n"));
+        assert_eq!(splice("* * *\n<!-- moss-embed:bars.md -->\n"), "* * *\n\nBar text.\n");
+        assert_eq!(splice("- one\n<!-- moss-embed:bars.md -->\n- three\n"), "- one\n\nBar text.\n- three\n");
+    }
+
+    #[test]
+    fn a_spliced_note_keeps_the_spaces_on_its_blank_lines() {
+        let mut files = HashMap::new();
+        files.insert("code.md".to_string(), "```\na\n  \nb\n```\n".to_string());
+        let splice = |content: &str| resolve_embeds(content, "index.md", &mock_reader(&files)).content;
+        assert_eq!(splice("<!-- moss-embed:code.md -->\n"), "```\na\n  \nb\n```\n");
+        assert_eq!(splice("> <!-- moss-embed:code.md -->\n"), "> ```\n> a\n>   \n> b\n> ```\n");
+    }
+
+    #[test]
+    fn a_missing_note_in_a_quote_stays_in_the_quote() {
+        let out = resolve_embeds("> <!-- moss-embed:gone.md -->\n", "index.md", &mock_reader(&HashMap::new())).content;
+        assert!(out.lines().all(|l| l.starts_with('>')) && out.contains("> <div class=\"moss-embed-missing\">"), "{out}");
     }
 
     // ----- Helper unit tests -----

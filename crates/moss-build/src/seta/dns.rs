@@ -1,4 +1,4 @@
-//! DNS record CRUD endpoints for moss-seta.
+//! DNS record CRUD endpoints for seta.
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -40,7 +40,7 @@ pub struct VerifiedDnsRecord {
 }
 
 impl MossSetaClient {
-    /// Configure DNS records for a domain via moss-seta.
+    /// Configure DNS records for a domain via seta.
     ///
     /// Sends DNS records to the backend which configures them via OpenSRS
     /// and verifies the configuration by reading them back.
@@ -68,7 +68,7 @@ impl MossSetaClient {
 
     /// Get current DNS zone records for a domain.
     ///
-    /// Fetches the live DNS records from OpenSRS via moss-seta.
+    /// Fetches the live DNS records from OpenSRS via seta.
     /// Requires domain ownership verification (authenticated endpoint).
     ///
     /// # Arguments

@@ -77,10 +77,10 @@ fn an_export_alone_crawls_its_site_first_and_adds_what_the_crawl_cannot_see() {
     // A page-builder page keeps the body the crawl saw; the export adds its menu place.
     let about = read(&out, "about.md");
     assert!(about.contains("Rendered builder text") && !about.contains("vc_row"), "{about}");
-    assert!(about.contains("nav: true") && about.contains("weight: 1"), "{about}");
+    assert!(about.contains("nav: true") && about.contains("order: 1"), "{about}");
     let post = read(&out, "first-light.md");
     assert!(post.contains("The rendered first post") && !post.contains("stored text"), "{post}");
-    for field in ["tags: [\"Workshop\", \"Paper\"]", "date: \"2024-01-09\"", "author: \"Ada Lampwright\"", "nav: true", "weight: 2"] {
+    for field in ["tags: [\"Workshop\", \"Paper\"]", "date: \"2024-01-09\"", "author: \"Ada Lampwright\"", "nav: true", "order: 2"] {
         assert!(post.contains(field), "{field} in {post}");
     }
     // What only the export has is written from its stored HTML; a body that

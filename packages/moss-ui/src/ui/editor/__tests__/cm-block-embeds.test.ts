@@ -350,7 +350,7 @@ describe('MediaEmbedBlockWidget — eq()', () => {
 
 function mediaFolderDetail(over: Partial<FolderCardDetail> = {}): FolderCardDetail {
   return {
-    title: over.title !== undefined ? over.title : 'Awards',
+    title: over.title !== undefined ? over.title : 'Annals',
     childCount: over.childCount !== undefined ? over.childCount : 12,
     chips: over.chips ?? ['style:grid', 'sort:weight'],
   };
@@ -366,8 +366,8 @@ describe('MediaEmbedBlockWidget — folder card', () => {
   });
 
   test('an unknown title falls back to the target name', () => {
-    const dom = mediaWidget({ kind: 'folder', name: 'awards', folder: mediaFolderDetail({ title: null }) }).toDOM();
-    expect(dom.querySelector('.cm-media-embed-name')?.textContent).toBe('awards');
+    const dom = mediaWidget({ kind: 'folder', name: 'annals', folder: mediaFolderDetail({ title: null }) }).toDOM();
+    expect(dom.querySelector('.cm-media-embed-name')?.textContent).toBe('annals');
   });
 
   test.each([

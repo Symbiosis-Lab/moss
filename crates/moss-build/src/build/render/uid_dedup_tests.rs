@@ -641,6 +641,7 @@ fn a_record_with_triples_resolves_the_collision_without_the_heuristic() {
             }]),
             asset_source_to_output: None,
             page_stubs: Default::default(),
+            derivations: Default::default(),
         },
     )
     .unwrap();
@@ -685,6 +686,7 @@ fn a_half_updated_record_defers_instead_of_reaching_the_heuristic() {
             triples: None,
             asset_source_to_output: None,
             page_stubs: Default::default(),
+            derivations: Default::default(),
         },
     )
     .unwrap();
@@ -786,7 +788,7 @@ mod built_under {
 
     fn assign(documents: &mut [ParsedDocument], published: impl FnOnce() -> HashMap<String, String>) {
         let mut taken: HashSet<String> = documents.iter().filter_map(|doc| doc.uid.clone()).collect();
-        assign_missing(documents, &mut taken, published, hash);
+        assign_missing(documents, &mut taken, || PublishedUids { by_path: published(), ..Default::default() }, hash);
     }
 
     fn uids(documents: &[ParsedDocument]) -> Vec<Option<&str>> {

@@ -292,10 +292,10 @@ impl<'a> NavigationBuilder<'a> {
         let mut entries = nav_items(&nav_documents, self.current_page_url, nav_mode, self.current_lang);
 
         // Term kinds that asked for a place in the nav, the page's own
-        // edition's. One with a `weight` is ordered among the entries by the
+        // edition's. One with a `order` is ordered among the entries by the
         // rule below; one without follows every page entry, in config order.
         let mut unweighted_terms: Vec<String> = Vec::new();
-        for crate::build::terms::TermNavEntry { root: key, label, weight, .. } in
+        for crate::build::terms::TermNavEntry { root: key, label, order, .. } in
             self.term_nav.iter().filter(|entry| entry.edition == self.page_edition)
         {
             let is_current = self.current_page_url == Some(format!("{key}/index.html").as_str());
@@ -305,8 +305,8 @@ impl<'a> NavigationBuilder<'a> {
                 crate::build::features::html_escape(key),
                 crate::build::features::html_escape(label),
             );
-            match weight {
-                Some(_) => entries.push(NavItem { weight: *weight, label: label.as_str(), html: item }),
+            match order {
+                Some(_) => entries.push(NavItem { order: *order, label: label.as_str(), html: item }),
                 None => unweighted_terms.push(item),
             }
         }
@@ -316,7 +316,7 @@ impl<'a> NavigationBuilder<'a> {
         page_items.extend(unweighted_terms);
 
         // `nav` header mode always opens the link list with Home, ahead of
-        // the site's own nav items and outside their weight order — it is
+        // the site's own nav items and outside their hand order — it is
         // the one way back to the site root now that the brand link is gone
         // from the masthead, so it leads even on a site with no nav items of
         // its own.

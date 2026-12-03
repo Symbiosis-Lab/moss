@@ -125,7 +125,10 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
     let raw_kinds = config.terms_kinds();
     // The resolver reports the same refused fields, and more.
     let (declared_name_lists, _) = crate::terms::config::declared_name_list_fields(&raw_kinds);
-    let (mut terms, problems) = crate::terms::kinds::resolve_kinds(&raw_kinds, &site_lang.code);
+    // The build reports these with the rest of `[fields]`.
+    let (field_labels, _) = config.field_labels(&raw_kinds);
+    let declared_fields = config.declared_definitions(&raw_kinds);
+    let (mut terms, problems) = crate::terms::kinds::resolve_kinds(&raw_kinds, &site_lang.code, &field_labels);
     warnings.extend(problems);
     if let Some(text) = sources.places_toml.as_deref() {
         let (gazetteer, said) = crate::terms::places::parse_gazetteer_text(text);
@@ -179,7 +182,7 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
     let listing_styles = styles.ids().map(str::to_string).collect();
     sources.files.sort();
     let bundle = SiteBundle {
-        files: sources.files, lang: site_lang.code, lang_declared: site_lang.declared, declared_name_lists, terms, plugins, listing_styles,
+        files: sources.files, lang: site_lang.code, lang_declared: site_lang.declared, declared_name_lists, declared_fields, terms, plugins, listing_styles,
         theme_css: sources.theme_style_css.unwrap_or_default(),
         detected: sources.detected, derived: sources.derived,
         derivable, math: Some(config.math()), series_position: Some(config.series_position()), passthrough: config.passthrough().to_vec(), ..Default::default()
@@ -187,7 +190,7 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
     let schemas: Vec<_> = bundle.plugins.iter().map(|p| crate::schema::PluginSchema {
         name: &p.name, fields: Some(&p.fields),
     }).collect();
-    let (_, mut conflicts) = crate::schema::compose_schema(&bundle.declared_name_lists, &schemas, &bundle.listing_styles);
+    let (_, mut conflicts) = crate::schema::compose_schema(&bundle.declared_name_lists, &bundle.declared_fields, &schemas, &bundle.listing_styles);
     conflicts.sort();
     warnings.extend(conflicts);
     (bundle, warnings)

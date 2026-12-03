@@ -270,7 +270,7 @@ fn a_finder_alias_in_a_folder_the_disk_spells_decomposed_is_published() {
 /// Integration test: a preserved symlink registers a manifest entry
 /// under MODE_SYMLINK so the deploy uploader will ship it as a symlink
 /// to seta. Without this, the symlink would be silently dropped from
-/// the deploy (the original `cities-heat-map` 404 bug).
+/// the deploy.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn copy_deferred_assets_registers_symlink_in_manifest() {
@@ -290,7 +290,7 @@ async fn copy_deferred_assets_registers_symlink_in_manifest() {
     fs::write(source.join("resources/app/index.html"), b"<h1>app</h1>").unwrap();
     // Use the same relative-path target the production code preserves.
     let target = "resources/app";
-    std::os::unix::fs::symlink(target, source.join("cities-heat-map")).unwrap();
+    std::os::unix::fs::symlink(target, source.join("harbor-tide-map")).unwrap();
 
     let ctx = crate::types::services::BackgroundContext {
         source_path: source.clone().to_string_lossy().to_string(),
@@ -315,7 +315,7 @@ async fn copy_deferred_assets_registers_symlink_in_manifest() {
 
     let entry = sealed
         .all_files()
-        .get("cities-heat-map")
+        .get("harbor-tide-map")
         .expect("symlink manifest entry must be registered");
     // `register_with_hash` preserves any existing mode prefix (`100644:` or
     // `120000:`); for entries without a prefix it adds `100644:`. The runner
@@ -1755,8 +1755,8 @@ fn spa_test_cache(
 ) -> (crate::build::cache::ObjectStore, crate::build::cache::TransformCache) {
     use crate::build::cache::{ObjectStore, TransformCache};
     let paths = MossPaths::from_moss_dir(tmp.join(".moss"));
-    let objects = ObjectStore::new(paths.cache_objects());
-    let transforms = TransformCache::new(paths.cache_transforms(), ObjectStore::new(paths.cache_objects()));
+    let objects = ObjectStore::new(paths.cache_local_objects());
+    let transforms = TransformCache::new(paths.cache_local_transforms(), ObjectStore::new(paths.cache_local_objects()));
     (objects, transforms)
 }
 

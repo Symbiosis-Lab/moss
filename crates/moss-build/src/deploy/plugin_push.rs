@@ -369,6 +369,7 @@ async fn record_landing(
     // The plugin's own canonical URL (e.g. an OnionPress onion address), so
     // the next build bakes it into canonical/OG/RSS instead of localhost.
     crate::deploy::landed::record_publish_landed(cx.folder, sealed, deployment, Some(deployment.url.clone()), cx.ports).await;
+    declare_address(cx.folder, &deployment.url).await;
 
     // The bytes are live; what is left is redirects/analytics/DNS.
     cx.sink.stage(
@@ -381,6 +382,27 @@ async fn record_landing(
     // port's implementation also carries the app-only advisory for a
     // configured domain left without DNS management. A no-op headless.
     cx.ports.ensure_domain_ready(folder_str).await;
+}
+
+/// Tell moss's service where this host publishes the site, so it accepts
+/// subscribing, the visit counter and forms from that address. Best effort: a
+/// host that goes live minutes after the plugin returns is proven by the next
+/// publish, which declares again. Only a public https address can be proven.
+async fn declare_address(folder: &Path, address: &str) {
+    let folder_str = folder.to_string_lossy();
+    let Ok(config) = crate::build::site_config::get_domain_config(&folder_str) else { return };
+    let Some(site_id) = config.seta_site_id() else { return };
+    if !address.starts_with("https://") {
+        return;
+    }
+    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
+        Ok(client) => client,
+        Err(e) => return log::warn!("not declaring {address} to moss's service: {e}"),
+    };
+    match client.declare_address(site_id, address).await {
+        Ok(()) => log::info!("moss's service accepts {address} for {site_id}"),
+        Err(e) => log::warn!("moss's service did not accept {address} yet: {e}"),
+    }
 }
 
 /// The files a deploy plugin is handed. Its host serves every file it is

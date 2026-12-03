@@ -2,7 +2,7 @@
 title: Forms
 url: forms
 uid: "e3ecbb2f"
-weight: 18
+order: 18
 description: "Sign-ups, enquiries, entries."
 builds_on:
   - "[[Hosting]]"

@@ -12,7 +12,7 @@ pub use moss_core::source_edit::policy::{
     HIDDEN_ENTRIES, MOSS_INTERNAL_ALLOWLIST, HiddenReason, is_hidden, is_hidden_reason,
     SpecialFileKind, special_file_kind, is_page_source, is_page_path,
     ROOT_AGENT_CONFIG_FILES, is_agent_config_name, FINDER_ICON_MARKER, is_os_junk_file,
-    EXCLUDED_DIR_NAMES, is_excluded_dir_name, LeftOut, compute_passthrough_roots, is_in_passthrough,
+    EXCLUDED_DIR_NAMES, is_excluded_dir_name, LeftOut, compute_passthrough_roots, is_in_passthrough, is_site_page,
 };
 
 /// The one rule for which files belong to the site: `Some` for an entry a walk

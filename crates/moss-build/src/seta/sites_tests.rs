@@ -120,7 +120,7 @@ async fn list_upload_sessions_treats_404_as_no_sessions() {
     assert!(result.unwrap().is_empty(), "404 must produce an empty list");
 }
 
-/// The wire shape, pinned against moss-seta's `listUploadSessions`.
+/// The wire shape, pinned against seta's `listUploadSessions`.
 #[tokio::test]
 async fn list_upload_sessions_parses_the_server_shape() {
     let server = StandIn::json(200, r#"[{"uploadId":"u-1","filePath":"audio/dreamin.mp3","size":8910888,"offset":4194304}]"#).await;

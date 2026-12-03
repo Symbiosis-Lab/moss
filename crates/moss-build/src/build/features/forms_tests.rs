@@ -74,9 +74,9 @@ fn choice_groups_are_fieldsets_with_a_legend() {
 }
 
 #[test]
-fn a_single_checkbox_sends_on() {
+fn a_single_ticked_checkbox_sends_yes_so_its_column_reads_as_an_answer() {
     let h = html(Some("https://f.example"));
-    assert!(h.contains(r#"<input type="checkbox" value="on" id="booking-send_me_the_newsletter" name="send_me_the_newsletter">"#), "{h}");
+    assert!(h.contains(r#"<input type="checkbox" value="yes" id="booking-send_me_the_newsletter" name="send_me_the_newsletter">"#), "{h}");
 }
 
 #[test]

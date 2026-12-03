@@ -326,11 +326,14 @@ async fn run_materialize_phase(req: PendingSeal) {
                 held_lock.then_some(locked_at_nanos),
             ),
         };
-        // Keep the parse cache only for a generation that was promoted, while the lock is held.
+        drop(folder_build_lock);
+        // Keep the parse cache only for a generation that was promoted. It is
+        // written after the lock drops so the next build does not wait on it:
+        // the file names its generation, so a write that lands after a newer
+        // promotion costs the next cold start a parse, never a wrong page.
         if let (Ok(Promotion::Promoted), Some(parse)) = (&promotion, &parse) {
             parse.write(&mp.memo_dir(), sealed.generation_id());
         }
-        drop(folder_build_lock);
         (sealed, promotion)
     })
     .await;

@@ -121,20 +121,36 @@ describe('PreviewFollower', () => {
     const follower = mkFollower(registry);
     follower.start();
 
-    await follower.openingPreviewPage('/tmp/proj/posts/hello.md', async () => registry.setActive(page));
+    await follower.opening('/tmp/proj/posts/hello.md', 'echo', async () => registry.setActive(page));
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/posts/x/', echo: true }));
 
-    await follower.openingPreviewPage('/tmp/proj/posts/draft.md', async () => registry.setActive(draft));
+    await follower.opening('/tmp/proj/posts/draft.md', 'echo', async () => registry.setActive(draft));
     await vi.waitFor(() => expect(fileChangedCallbacks).toHaveLength(1));
     mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/posts/draft/' });
     fireFileChanged();
     await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/', echo: true }));
 
-    await follower.openingPreviewPage('/tmp/proj/posts/hello.md', async () => registry.setActive(other));
+    await follower.opening('/tmp/proj/posts/hello.md', 'echo', async () => registry.setActive(other));
     await vi.waitFor(() => expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' }));
     registry.setActive(page);
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledTimes(4));
     expect(mockEmit).toHaveBeenLastCalledWith('editor:navigate-preview', { urlPath: '/posts/draft/' });
+  });
+
+  test('a file opened for a point pick is not followed; a normal open still is', async () => {
+    const registry = new EntryRegistry();
+    const picked = registry.upsert('about.md', false);
+    const normal = registry.upsert('blocks.md', false);
+    mockResolveUrlForFile.mockResolvedValue({ status: 'ok', data: '/x/' });
+    const follower = mkFollower(registry);
+    follower.start();
+
+    await follower.opening('/tmp/proj/about.md', 'stay', async () => registry.setActive(picked));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockEmit).not.toHaveBeenCalled();
+
+    registry.setActive(normal);
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/x/' }));
   });
 
   test('start() emits for an already-active entry (initial sync)', async () => {
@@ -489,8 +505,7 @@ describe('PreviewFollower', () => {
   });
 
   test('a CJK/full-width-punctuation draft path is passed through resolveUrlForFile unmangled and still retries+navigates', async () => {
-    // Bug report: opening a `draft: true` file at 文字/信息网络/DWeb
-    // Camp，下次见.md never moved the preview. The frontend emit path (this
+    // A `draft: true` file with a CJK/full-width path: the frontend emit path (this
     // file) has no notion of `draft` at all — that gate lives entirely in
     // the Rust resolver — so the only things this layer could get wrong are
     // (a) mangling the CJK/full-width-punctuation path before handing it to
@@ -499,14 +514,14 @@ describe('PreviewFollower', () => {
     // path travels byte-identical, and the existing retry-until-resolved
     // behavior (see 'keeps retrying on each FileChanged until URL resolves'
     // above) is exercised with this exact filename.
-    const relPath = '文字/信息网络/DWeb Camp，下次见.md';
+    const relPath = '文字/信息网络/Kite Camp，下次见.md';
     const registry = new EntryRegistry();
     const id = registry.upsert(relPath, false);
     mockResolveUrlForFile
       .mockResolvedValueOnce({ status: 'ok', data: null }) // pre-seal: not resolvable yet
       .mockResolvedValueOnce({
         status: 'ok',
-        data: '/文字/信息网络/DWeb Camp，下次见/',
+        data: '/文字/信息网络/Kite Camp，下次见/',
       });
 
     const follower = mkFollower(registry);
@@ -519,7 +534,7 @@ describe('PreviewFollower', () => {
     fireFileChanged();
     await vi.waitFor(() => expect(mockEmit).toHaveBeenCalled());
     expect(mockEmit).toHaveBeenCalledWith('editor:navigate-preview', {
-      urlPath: '/文字/信息网络/DWeb Camp，下次见/',
+      urlPath: '/文字/信息网络/Kite Camp，下次见/',
     });
   });
 

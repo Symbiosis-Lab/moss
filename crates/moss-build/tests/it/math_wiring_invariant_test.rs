@@ -21,6 +21,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::rust_scan::blank_non_code;
+
 /// Production source roots, relative to this crate's own root. Tests are
 /// deliberately excluded.
 const SOURCE_ROOTS: &[&str] = &["src"];
@@ -131,124 +133,6 @@ struct MatchBlock {
     own: String,
     body: std::ops::Range<usize>,
     kw: usize,
-}
-
-fn blank_non_code(src: &str) -> String {
-    let b = src.as_bytes();
-    let mut out = b.to_vec();
-    let mut i = 0usize;
-    let blank = |out: &mut Vec<u8>, from: usize, to: usize| {
-        for k in from..to.min(out.len()) {
-            if out[k] != b'\n' {
-                out[k] = b' ';
-            }
-        }
-    };
-    while i < b.len() {
-        match b[i] {
-            b'/' if i + 1 < b.len() && b[i + 1] == b'/' => {
-                let end = b[i..]
-                    .iter()
-                    .position(|&c| c == b'\n')
-                    .map_or(b.len(), |p| i + p);
-                blank(&mut out, i, end);
-                i = end;
-            }
-            b'/' if i + 1 < b.len() && b[i + 1] == b'*' => {
-                let start = i;
-                let mut depth = 1usize;
-                i += 2;
-                while i < b.len() && depth > 0 {
-                    if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
-                        depth += 1;
-                        i += 2;
-                    } else if b[i] == b'*' && i + 1 < b.len() && b[i + 1] == b'/' {
-                        depth -= 1;
-                        i += 2;
-                    } else {
-                        i += 1;
-                    }
-                }
-                blank(&mut out, start, i);
-            }
-            b'r' | b'b' if !(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) => {
-                let mut j = i;
-                if b[j] == b'b' {
-                    j += 1;
-                    if j >= b.len() || b[j] != b'r' {
-                        i += 1;
-                        continue;
-                    }
-                }
-                j += 1;
-                let hash_start = j;
-                while j < b.len() && b[j] == b'#' {
-                    j += 1;
-                }
-                if j >= b.len() || b[j] != b'"' {
-                    i += 1;
-                    continue;
-                }
-                let hashes = j - hash_start;
-                let start = i;
-                j += 1;
-                while j < b.len() {
-                    if b[j] == b'"'
-                        && b[j + 1..]
-                            .iter()
-                            .take(hashes)
-                            .filter(|&&c| c == b'#')
-                            .count()
-                            == hashes
-                    {
-                        j += 1 + hashes;
-                        break;
-                    }
-                    j += 1;
-                }
-                blank(&mut out, start, j);
-                i = j;
-            }
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < b.len() {
-                    match b[i] {
-                        b'\\' => i += 2,
-                        b'"' => {
-                            i += 1;
-                            break;
-                        }
-                        _ => i += 1,
-                    }
-                }
-                blank(&mut out, start, i);
-            }
-            b'\'' => {
-                let is_escape = i + 1 < b.len() && b[i + 1] == b'\\';
-                let is_simple = i + 2 < b.len() && b[i + 2] == b'\'';
-                if is_escape || is_simple {
-                    let start = i;
-                    i += 1;
-                    while i < b.len() {
-                        match b[i] {
-                            b'\\' => i += 2,
-                            b'\'' => {
-                                i += 1;
-                                break;
-                            }
-                            _ => i += 1,
-                        }
-                    }
-                    blank(&mut out, start, i);
-                } else {
-                    i += 1;
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    String::from_utf8(out).expect("blanking only replaces whole tokens with ASCII spaces")
 }
 
 fn blank_matches_macro(own: &mut [u8]) {

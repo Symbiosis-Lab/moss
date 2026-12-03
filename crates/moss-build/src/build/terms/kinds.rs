@@ -19,7 +19,10 @@ pub fn declared_name_list_fields(cfg: &crate::config::ConfigFile) -> Vec<String>
 /// The kinds table [`super::derive_terms`] derives from, resolved in core
 /// ([`moss_core::terms::kinds::resolve_kinds`]); its problems are logged.
 pub fn term_kinds(cfg: &crate::config::ConfigFile, site_lang: &str) -> Vec<TermKind> {
-    let (kinds, warnings) = moss_core::terms::kinds::resolve_kinds(&cfg.terms_kinds(), site_lang);
+    let raw_kinds = cfg.terms_kinds();
+    // `field_decls` reports these with the rest of `[fields]`.
+    let (field_labels, _) = cfg.field_labels(&raw_kinds);
+    let (kinds, warnings) = moss_core::terms::kinds::resolve_kinds(&raw_kinds, site_lang, &field_labels);
     for warning in warnings {
         crate::build::cli_output::log_warn_problem!("{warning}");
     }

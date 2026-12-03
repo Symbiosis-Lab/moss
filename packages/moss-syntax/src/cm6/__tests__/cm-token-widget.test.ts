@@ -222,6 +222,57 @@ describe('the token widget', () => {
   });
 });
 
+const PALETTE = { color: [{ name: 'moss-color-accent', value: '#2d5a2d' }, { name: 'moss-color-bg', value: '#faf8f5' }] };
+const RULE = 'a {\n  color: #336699;\n  border: 1px solid var(--moss-color-bg);\n}\n:root { --ink: #1d2b24; }\n';
+
+describe('the palette under a colour value on a rule line', () => {
+  const chips = (v: EditorView) => Array.from(v.contentDOM.querySelectorAll<HTMLButtonElement>('.cm-moss-token-chip'));
+
+  test('leads with the table\'s colours and the file\'s own, and a choice writes var() as one edit', () => {
+    const v = at('#336699', RULE, PALETTE);
+    const before = lines(v);
+    expect(widgets(v).map((w) => w.dataset.kind)).toEqual(['palette']);
+    expect(chips(v).map((c) => c.title)).toEqual(['--moss-color-accent', '--moss-color-bg', '--ink']);
+    chips(v)[0].click();
+    onlyLineChanged(before, lines(v), 1);
+    expect(lines(v)[1]).toBe('  color: var(--moss-color-accent);');
+    expect(chips(v).map((c) => c.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+  });
+
+  test('a var() value shows the token it names as chosen', () => {
+    expect(chips(at('var(--moss-color-bg)', RULE, PALETTE)).map((c) => c.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+  });
+
+  test('a caret move without an edit reads the palette once, not again per move', () => {
+    let reads = 0;
+    const table = { get color() { reads++; return PALETTE.color; } };
+    const v = at('#336699', RULE, table);
+    for (const token of ['var(--moss-color-bg)', '#336699', 'var(--moss-color-bg)']) v.dispatch({ selection: { anchor: RULE.indexOf(token) + 2 } });
+    expect(widgets(v).map((w) => w.dataset.kind)).toEqual(['palette']);
+    // One read sets up the resolver, one builds the palette.
+    expect(reads).toBe(2);
+    v.dispatch({ changes: { from: 0, insert: ' ' } });
+    expect(reads).toBe(3);
+  });
+
+  test('a token\'s own line keeps the picker, and a line without a colour has no palette', () => {
+    expect(widgets(at('--ink', RULE, PALETTE)).map((w) => w.dataset.kind)).toEqual(['colour']);
+    expect(widgets(at('a {', RULE, PALETTE))).toEqual([]);
+  });
+
+  test('the swatch on a literal opens the palette, not the picker', () => {
+    const v = at('a {', RULE, PALETTE);
+    v.contentDOM.querySelectorAll('.cm-moss-swatch')[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    expect([widgets(v).map((w) => w.dataset.kind), v.dom.querySelector('input.cm-moss-colour-input')]).toEqual([['palette'], null]);
+  });
+
+  test('the swatch on a token\'s own line still opens the picker', () => {
+    const v = at('--ink', RULE, PALETTE);
+    v.contentDOM.querySelectorAll('.cm-moss-swatch')[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    expect(v.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')?.value).toBe('#1d2b24');
+  });
+});
+
 describe('revealing the widget', () => {
   const scrollMargin = (v: EditorView, anchor: number) => {
     const tr = v.state.update({ selection: { anchor } });

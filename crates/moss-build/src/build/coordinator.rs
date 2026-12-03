@@ -77,6 +77,9 @@ pub enum EmitMessage {
     /// `oid` holds the bytes registered at `rel_path` as `entry`; it ships them
     /// only while that is still the entry.
     Blob { rel_path: String, entry: String, oid: String },
+    /// `rel_path`'s bytes, as registered when this arrives, are the rendition
+    /// `key` names (see `SiteHashes::derivations`).
+    Derived { rel_path: String, key: String },
     /// A worker stopped before the end because a newer render of the folder
     /// was admitted (or the session was cancelled): this render's generation
     /// lacks what the worker never wrote, so its tail leaves.
@@ -154,6 +157,7 @@ pub(crate) fn apply(pending: &mut PendingManifest, msg: EmitMessage) {
             }
         }
         EmitMessage::Blob { rel_path, entry, oid } => pending.attach_blob(rel_path, &entry, oid),
+        EmitMessage::Derived { rel_path, key } => pending.bind_derivation(rel_path, key),
         EmitMessage::Superseded => pending.mark_superseded(),
     }
 }

@@ -1,4 +1,4 @@
-//! HTTPS cert provisioning and custom domain linking for moss-seta.
+//! HTTPS cert provisioning and custom domain linking for seta.
 
 use super::client::{MossSetaClient, SetaError};
 use reqwest::Method;

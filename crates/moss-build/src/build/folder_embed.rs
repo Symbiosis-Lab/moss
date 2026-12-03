@@ -151,13 +151,7 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
                 "from" => out.from = v.trim(),
                 "limit" => out.limit = v.trim().parse().ok(),
                 "sort" => {
-                    out.sort = match v.trim() {
-                        "date" => Some(SortAxis::Date),
-                        "date-asc" => Some(SortAxis::DateAsc),
-                        "weight" => Some(SortAxis::Weight),
-                        "title" => Some(SortAxis::Title),
-                        _ => None,
-                    }
+                    out.sort = SortAxis::named(v.trim());
                 }
                 "style" => out.style = Some(v.trim().to_string()),
                 "depth" => out.depth = Some(v.trim().to_string()),
@@ -903,7 +897,7 @@ fn list_pages<'a>(
     // from a different anchor when a folder note embeds its own folder by name.
     let resolve_from = verdict.anchored_from.as_deref().unwrap_or(from);
     let folder_id = resolve_folder_id(parsed.path, resolve_from);
-    // `folder_id` is case-preserving (e.g. "Resources/cities-heat-map-app"),
+    // `folder_id` is case-preserving (e.g. "Resources/harbor-tide-map-app"),
     // while `ParsedDocument.url_path` is slugified — lowercased and
     // punctuation-rewritten via `moss_core::slug::slugify_path_segments`
     // (`&` becomes `and`, other punctuation becomes `-`; the folder's own

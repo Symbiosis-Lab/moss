@@ -123,7 +123,7 @@ fn synthetic_folder_lang(
 ///
 /// Title: a term pseudo-folder takes the term's display name (the
 /// first-seen original-case form — never `filename_text`, which would
-/// mangle a hyphenated slug like "david-yang"); a term namespace root takes
+/// mangle a hyphenated slug like "dario-yarn"); a term namespace root takes
 /// its i18n heading; any other folder its ORIGINAL on-disk name (proper
 /// case, "Writings") over the lowercased URL-slug leaf ("writings"), routed
 /// through `filename_text` (no title-casing) so a folder named
@@ -437,7 +437,9 @@ pub fn generate_blocking_content_for_build(
         &project_structure.passthrough_roots,
     );
     let reserved_dirs = crate::build::scan::classify::reserved_home_dirs(&project_structure.html_files, &project_structure.passthrough_roots);
-    let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs);
+    let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
+    let mut frontmatter_scan_cache = FrontmatterScanCache::load(&frontmatter_scan_cache_path);
+    let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs, &frontmatter_scan_cache);
     // The theme's stylesheet, read before the pages render (a faded closing
     // picture is measured over its page colour); hashed and copied to the
     // output with the CSS/JS assets below. Canonical location:
@@ -482,8 +484,6 @@ pub fn generate_blocking_content_for_build(
     // at all. Before this, both scans ran full-corpus on EVERY build
     // regardless of what changed: measured on a 226-page vault, ~150ms +
     // ~180ms on a rebuild that touched exactly one file.
-    let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
-    let mut frontmatter_scan_cache = FrontmatterScanCache::load(&frontmatter_scan_cache_path);
     let (page_map, dir_overrides, external_url_map) = build_page_map_and_external_urls_cached(
         &project_structure.markdown_files,
         source_path_buf,
@@ -1237,6 +1237,9 @@ pub fn generate_blocking_content_for_build(
             crate::build::cli_output::log_note!("{note}");
         }
         pending.note_unlinked_folders(unlinked);
+        if let Some(note) = crate::build::scan::sort_inference::older_order_note(&documents) {
+            crate::build::cli_output::log_note!("{note}");
+        }
         log::debug!(target: "timing", "[reduce] populate_direct_children_sorts: {:?}", reduce_start.elapsed());
 
         // Term derivation:
@@ -1543,7 +1546,7 @@ pub fn generate_blocking_content_for_build(
 
     // Warn when user placed style.css / script.js at the project root instead
     // of the canonical `.moss/theme/` directory. Silently ignoring these files
-    // cost a dogfood user ~3 hours of debugging on a real site — surface it.
+    // leaves a theme that has no effect and no reason why.
     for warning in check_misplaced_theme_files(source_path_buf) {
         log_warn_problem!("{}", warning);
     }
@@ -1717,6 +1720,7 @@ pub fn generate_blocking_content_for_build(
         &input_evidence,
         |folder| synthetic_folder_doc(folder, &term_index, &folder_display, &folder_languages, site_lang, &editions),
     );
+    crate::build::scan::cascade::apply_cascade_to_generated_folders(&mut documents, &folder_plan.entries.iter().map(|e| e.document_index).collect::<Vec<_>>());
     crate::build::terms::link_term_translations(&mut documents, &term_index);
     // A term card reads its members' pictures and dates, so it is set once
     // every pseudo-folder document exists.
@@ -2487,11 +2491,10 @@ pub fn generate_blocking_content_for_build(
     }
     // Only the moss host keeps `.moss-email/` private; any other host would
     // publish the templates and the Reply-to.
-    let on_moss_host = deploy.on_moss_host();
-    if on_moss_host { crate::build::emit::welcome_email::emit(&documents, output_dir, pending)?; crate::build::emit::members::emit_sender(&site_config.members, output_dir, pending)?; }
+    if deploy.keeps_private_files() { crate::build::emit::welcome_email::emit(&documents, output_dir, pending)?; crate::build::emit::members::emit_sender(&site_config.members, output_dir, pending)?; }
     site_config.blocks.emit_assets(&documents, output_dir, pending)?;
     crate::plugins::contributions::public_data::emit(&site_config.public_data, output_dir, pending)?;
-    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), on_moss_host, output_dir, pending)?;
+    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), deploy.seta_site_id(), output_dir, pending)?;
     crate::build::emit::members::emit(&site_config.members, output_dir, pending)?;
     crate::build::features::comment::link_block::emit(site_config.comment_moderation.as_ref(), output_dir, pending)?;
     let own_icon = (!favicon.used_default).then_some(crate::build::site_meta::site_identity::OwnIcon { file: &favicon_filename, raster_sizes: &favicon_raster_sizes });

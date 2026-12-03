@@ -26,7 +26,7 @@ fn heading(text: &str) -> Target {
 }
 
 fn ctx<'a>(syntax: LinkSyntax, prefix: &'a str, from_rel: &'a str) -> InsertCtx<'a> {
-    InsertCtx { syntax, prefix, from_rel }
+    InsertCtx { syntax, prefix, from_rel, names: None }
 }
 
 fn rank<'a>(targets: &'a [Target], c: &InsertCtx<'_>) -> Vec<&'a Target> {
@@ -162,7 +162,7 @@ fn path_query_matches_across_an_omitted_directory() {
 #[test]
 fn path_query_rejects_a_different_directory() {
     let t = vec![asset("關於/assets/頭像-李知安.png")];
-    assert!(rank(&t, &ctx(Embed, "評選/頭像-李", "河灣.md")).is_empty());
+    assert!(rank(&t, &ctx(Embed, "年鑑/頭像-李", "河灣.md")).is_empty());
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn heading_candidates_ignore_slashes_in_the_query() {
 
 #[test]
 fn trailing_slash_lists_only_that_directory() {
-    let t = vec![asset("關於/assets/a.png"), asset("評選/b.png")];
+    let t = vec![asset("關於/assets/a.png"), asset("年鑑/b.png")];
     let ranked = rank(&t, &ctx(Embed, "關於/", "河灣.md"));
     assert_eq!(ranked.len(), 1);
     assert_eq!(ranked[0], &t[0]);
@@ -239,6 +239,15 @@ fn a_folder_inserts_its_path_with_a_trailing_slash() {
     let c = ctx(Inline, "ab", "index.md");
     assert_eq!(insert_for(&folder("about"), &c), "about/");
     assert_eq!(folder("about").label(), "about/");
+}
+
+#[test]
+fn a_folder_in_a_wiki_embed_is_written_from_the_page_or_from_the_root() {
+    for syntax in [Embed, Wikilink] {
+        assert_eq!(insert_for(&folder("Essays/Sub"), &ctx(syntax, "", "Essays/x.md")), "Sub/");
+        assert_eq!(insert_for(&folder("Opera"), &ctx(syntax, "", "Essays/x.md")), "/Opera/");
+        assert_eq!(insert_for(&folder("Opera"), &ctx(syntax, "", "index.md")), "Opera/");
+    }
 }
 
 #[test]
@@ -338,7 +347,7 @@ fn insert_for_always_round_trips_through_the_resolver() {
     // DIFFERENT, also-existing `關於/assets/首頁hero.png`.
     let paths = [
         "關於/assets/頭像-李知安.png",
-        "關於/歷季得獎者.md",
+        "關於/歷年得獎者.md",
         "關於/近照.png",
         "assets/首頁hero.png",
         "關於/assets/首頁hero.png",
@@ -346,7 +355,7 @@ fn insert_for_always_round_trips_through_the_resolver() {
     ];
     let idx = crate::content_graph::ContentGraph::from_paths(&paths);
 
-    for from_rel in ["河灣.md", "關於/歷季得獎者.md"] {
+    for from_rel in ["河灣.md", "關於/歷年得獎者.md"] {
         for rel in [
             "關於/assets/頭像-李知安.png",
             "關於/近照.png",
@@ -371,9 +380,9 @@ fn insert_for_always_round_trips_through_the_resolver() {
     // The page leg, through the resolver pages actually use.
     let mut b = crate::content_graph::ContentGraphBuilder::new();
     b.add_file("notes/ideas.md", "notes/ideas");
-    b.add_file("關於/歷季得獎者.md", "關於/歷季得獎者");
+    b.add_file("關於/歷年得獎者.md", "關於/歷年得獎者");
     let graph = b.build();
-    for from_rel in ["河灣.md", "關於/歷季得獎者.md"] {
+    for from_rel in ["河灣.md", "關於/歷年得獎者.md"] {
         for (c, want) in [
             (ctx(Wikilink, "notes/id", from_rel), "notes/ideas"),
             (ctx(Inline, "id", from_rel), if from_rel == "河灣.md" { "notes/ideas.md" } else { "../notes/ideas.md" }),
@@ -661,4 +670,40 @@ fn a_better_match_still_beats_a_nearer_one() {
     let t = vec![asset("a/xx-photo.png"), asset("c/photo.png")];
     let ranked = rank(&t, &ctx(Inline, "photo", FROM));
     assert_eq!(ranked[0], &t[1], "a name starting with the query outranks one merely containing it");
+}
+
+// ── A name another file shares is written as its path ────────────────
+
+#[test]
+fn a_wiki_name_another_file_shares_is_written_as_the_path_that_resolves_to_it() {
+    use crate::resolve::asset_class::{resolve_file_target, AssetResolution};
+
+    let paths = ["Essays/x.md", "Essays/intro.md", "Notes/intro.md", "solo.md", "only.csv", "data/a.csv", "Essays/a.csv"];
+    let names = crate::content_graph::ContentGraph::from_paths(&paths);
+    let from = "Essays/x.md";
+    let c = InsertCtx { syntax: Embed, prefix: "", from_rel: from, names: Some(&names) };
+    for (source, want) in [("solo.md", "solo"), ("Notes/intro.md", "Notes/intro"), ("Essays/intro.md", "Essays/intro")] {
+        let emitted = insert_for(&page(source), &c);
+        assert_eq!(emitted, want);
+        assert_eq!(names.resolve_path(&emitted, from).as_deref(), Some(source), "{emitted}");
+    }
+    for (source, want) in [("only.csv", "only.csv"), ("data/a.csv", "/data/a.csv"), ("Essays/a.csv", "a.csv")] {
+        let emitted = insert_for(&asset(source), &c);
+        assert_eq!(emitted, want);
+        match resolve_file_target(&emitted, from, &names) {
+            AssetResolution::Resolved { root_rel, .. } => assert_eq!(root_rel, source, "{emitted}"),
+            other => panic!("{emitted} gave {other:?}"),
+        }
+    }
+    assert_eq!(insert_for(&page("Notes/intro.md"), &ctx(Embed, "", from)), "intro", "without names, every name is bare");
+}
+
+#[test]
+fn names_differing_only_in_case_are_shared() {
+    let paths = ["Essays/x.md", "Essays/intro.md", "Notes/Intro.md"];
+    let names = crate::content_graph::ContentGraph::from_paths(&paths);
+    let c = InsertCtx { syntax: Embed, prefix: "", from_rel: "Essays/x.md", names: Some(&names) };
+    let emitted = insert_for(&page("Notes/Intro.md"), &c);
+    assert_eq!(emitted, "Notes/Intro");
+    assert_eq!(names.resolve_path(&emitted, "Essays/x.md").as_deref(), Some("Notes/Intro.md"));
 }

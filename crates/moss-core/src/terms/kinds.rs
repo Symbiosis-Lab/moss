@@ -44,6 +44,10 @@ pub struct TermKind {
     /// [`Self::count_in`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub counts: Vec<(String, String)>,
+    /// Field → its `[fields.<field>] label` as language pairs, for the
+    /// fields this kind lists that declare one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub roles: crate::fields::FieldLabels,
 }
 
 impl TermKind {
@@ -107,6 +111,7 @@ impl TermKind {
             line: None,
             slugs: Default::default(),
             cards: false,
+            roles: Default::default(),
         }
     }
 }
@@ -146,7 +151,11 @@ fn kind_title(key: &str, titles: &[(String, String)], lang: &str) -> String {
 /// `author` in `[terms.people]` takes it out of `authors/`. `title` is
 /// resolved here, in `site_lang`. `parents` and `slugs` start empty; the
 /// gazetteer fills them.
-pub fn resolve_kinds(raw_kinds: &[RawKind], site_lang: &str) -> (Vec<TermKind>, Vec<String>) {
+pub fn resolve_kinds(
+    raw_kinds: &[RawKind],
+    site_lang: &str,
+    field_labels: &crate::fields::FieldLabels,
+) -> (Vec<TermKind>, Vec<String>) {
     let (filtered, mut warnings) = filter_fields(raw_kinds);
     let is_builtin = |key: &str| key == AUTHOR_NS || key == TAGS_NS;
     let claimed_by_a_declared_kind: std::collections::HashSet<String> = filtered
@@ -179,7 +188,8 @@ pub fn resolve_kinds(raw_kinds: &[RawKind], site_lang: &str) -> (Vec<TermKind>, 
             };
             // Ignored, not an error, on a kind with nothing for it to turn off.
             let explorer = is_place.then_some(kind.explorer).flatten();
-            TermKind { key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(false) }
+            let roles = fields.iter().filter_map(|f| Some((f.clone(), field_labels.get(f)?.clone()))).collect();
+            TermKind { roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(false) }
         })
         .collect();
     (kinds, warnings)
@@ -190,6 +200,6 @@ mod tests {
     #[test]
     fn a_kind_and_a_role_with_no_title_read_their_name_with_spaces() {
         assert_eq!(super::kind_title("angabe_ort", &[], "de"), "Angabe ort");
-        assert_eq!(super::super::lines::term_role_label(crate::i18n::Language::De, "angabe_ort"), "Angabe ort");
+        assert_eq!(super::super::lines::term_role_label(&super::TermKind::builtin("angaben", "angabe_ort", "de"), crate::i18n::Language::De, "angabe_ort"), "Angabe ort");
     }
 }

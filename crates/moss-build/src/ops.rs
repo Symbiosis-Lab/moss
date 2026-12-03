@@ -58,10 +58,8 @@ impl HostPorts {
         let mut services = crate::types::services::BuildServices::headless_for(folder_path);
         services.reporter = carrier.clone();
         HostPorts {
-            shell_attached: false,
+            shell: None,
             site_dir: None,
-            metadata_dedup: None,
-            scan_events: None,
             events: carrier.clone(),
             announcer: Arc::new(serve::events::CarrierAnnouncer { reporter: carrier.clone() }),
             spawner: Arc::new(crate::build::ports::spawner::TokioSpawner),

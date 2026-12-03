@@ -274,7 +274,7 @@ async fn shows(address: &str, name: &str, token: &str) -> bool {
     let url = format!("{}/{name}", address.trim_end_matches('/'));
     let token = token.to_string();
     tokio::task::spawn_blocking(move || {
-        let (builder, _) = crate::system::proxy::proxied_agent_builder(&url, std::time::Duration::from_secs(10), 3);
+        let builder = crate::system::proxy::builder(&url).0.timeout(std::time::Duration::from_secs(10)).redirects(3);
         let body = builder.build().get(&url).call().ok().and_then(|r| r.into_string().ok());
         body.is_some_and(|b| b.trim() == token)
     })

@@ -337,6 +337,14 @@ fn parses_h1_heading() {
 }
 
 #[test]
+fn a_heading_marker_with_no_text_draws_nothing() {
+    let doc = parse("Last words.\n\n## \n");
+    assert_eq!(doc.blocks.len(), 1, "{:?}", doc.blocks);
+    assert!(matches!(&doc.blocks[0], Block::Paragraph(_)), "{:?}", doc.blocks);
+    assert!(parse("##\n\n#\n\n# ###\n").blocks.is_empty());
+}
+
+#[test]
 fn heading_contents_end_is_a_flag_not_text() {
     match first_block("## Proposals {contents=end}\n") {
         Block::Heading { children, id, contents_end, .. } => {
@@ -1129,15 +1137,6 @@ fn collect_heading_ids_recursive(blocks: &[Block], out: &mut Vec<String>) {
             _ => {}
         }
     }
-}
-
-#[test]
-fn heading_id_empty_text_yields_empty_slug() {
-    // Edge case: `# ###` strips to empty slug; suffix counter still ticks.
-    // (obsidian_heading_anchor("") == "")
-    let md = "# ###\n";
-    let id = heading_id(md);
-    assert_eq!(id, Some(String::new()));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 title: The editor
 url: editor
 uid: c91e6a42
-weight: 5
+order: 5
 description: "Create pages and write in moss."
 translationKey: docs-editor-intro
 builds_on: ["[[How moss works]]"]

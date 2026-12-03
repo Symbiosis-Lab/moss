@@ -386,6 +386,13 @@ export function findRuleLine(
   return null;
 }
 
+/** The 1-based line of the first declaration of the custom property `token` (`--moss-color-text`), or null. */
+export function findTokenLine(source: string, token: string): number | null {
+  const declaration = new RegExp(`^\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`);
+  const index = source.split('\n').findIndex((line) => declaration.test(line));
+  return index < 0 ? null : index + 1;
+}
+
 /** Markdown formatting markers to strip when searching for preview text in source. */
 const MD_MARKERS = /\*{1,2}|~~|`/g;
 

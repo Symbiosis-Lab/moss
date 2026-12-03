@@ -95,12 +95,12 @@ fn subscribe_legacy_body_keys_no_longer_parsed() {
 
 #[test]
 fn subscribe_takes_questions_in_the_form_grammar() {
-    let md = ":::subscribe {button=\"訂閱\"}\n- 怎麼稱呼你 *\n- 電子郵件 * {type=email}\n- 從哪裡知道 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n:::\n";
+    let md = ":::subscribe {button=\"訂閱\"}\n- 如何稱呼您 *\n- 電子郵件 * {type=email}\n- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
         Shortcode::Subscribe(args) => {
             let names: Vec<_> = args.fields.iter().map(|f| f.name.as_str()).collect();
-            assert_eq!(names, ["怎麼稱呼你", "電子郵件", "從哪裡知道"]);
+            assert_eq!(names, ["如何稱呼您", "電子郵件", "從何處得知"]);
             assert_eq!(args.button.as_deref(), Some("訂閱"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -1345,7 +1345,7 @@ fn extracts_grid_with_compound_link_cell_typed_as_link_card() {
 
 #[test]
 fn compound_link_image_cell_with_caption_paragraphs_becomes_card_plus_siblings() {
-    // Real-world shape from riverbend's "翻譯 · 得獎作品" grid: an
+    // Real-world shape from riverbend's "翻譯 · 選讀作品" grid: an
     // image wrapped in a link, followed (after a blank line) by caption
     // paragraphs. Before this fix, `detect_compound_link` required the
     // cell to literally END in `)`, so this cell fell through to the
@@ -1355,7 +1355,7 @@ fn compound_link_image_cell_with_caption_paragraphs_becomes_card_plus_siblings()
     // `crate::ast::linked_embed`; what this test pins is that the cell
     // still becomes a `LinkCard` plus caption siblings.)
     let md = ":::grid 2\n\
-              [![[poster.png]]](/awards/one/)\n\n\
+              [![[poster.png]]](/annals/one/)\n\n\
               **A Title**\n\n\
               Some caption text.\n\
               :::\n";
@@ -1367,8 +1367,8 @@ fn compound_link_image_cell_with_caption_paragraphs_becomes_card_plus_siblings()
             match &cell[0] {
                 Block::LinkCard { url, children } => {
                     match url {
-                        Url::Unresolved(u) => assert_eq!(u, "/awards/one/"),
-                        _ => panic!("expected Unresolved /awards/one/"),
+                        Url::Unresolved(u) => assert_eq!(u, "/annals/one/"),
+                        _ => panic!("expected Unresolved /annals/one/"),
                     }
                     assert!(!children.is_empty(), "image-link card should have children");
                 }
@@ -1398,8 +1398,8 @@ fn compound_link_wikilink_image_cell_with_linked_caption_still_becomes_card_plus
     // ordinary paragraph and lose its card chrome (see the doc comment on
     // `detect_compound_link`).
     let md = ":::grid 1\n\
-              [![[poster.png]]](/awards/one/)\n\n\
-              Translated by [Yo-Ling Chen](/people/yo-ling-chen/).\n\
+              [![[poster.png]]](/annals/one/)\n\n\
+              Translated by [Ro-Lin Shaw](/people/ro-lin-shaw/).\n\
               :::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
@@ -2988,11 +2988,11 @@ fn url_raw(u: &crate::ast::url::Url) -> &str {
 #[test]
 fn gallery_bare_paths_span_exactly() {
     // The riverbend shape: CJK directory-relative bare paths.
-    let src = ":::gallery 8 {.profiles}\n關於/頭像-李知安.png\n關於/頭像-李年.png\n:::\n";
+    let src = ":::gallery 8 {.profiles}\n關於/頭像-李知安.png\n關於/頭像-李河.png\n:::\n";
     let s = spans(src);
     assert_eq!(s.len(), 2, "{s:?}");
     assert_eq!(&src[s[0].value.clone()], "關於/頭像-李知安.png");
-    assert_eq!(&src[s[1].value.clone()], "關於/頭像-李年.png");
+    assert_eq!(&src[s[1].value.clone()], "關於/頭像-李河.png");
     assert_eq!(s[0].path, "關於/頭像-李知安.png");
     assert_eq!(s[0].container, PathContainer::GalleryBody);
     // `outer` is the whole physical line including its terminator.

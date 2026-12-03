@@ -23,14 +23,14 @@ fn only_inline(md: &str) -> Inline {
 
 #[test]
 fn linked_embed_is_a_link_wrapping_an_image() {
-    match only_inline("[![[card.png]]](/awards/x/)") {
+    match only_inline("[![[card.png]]](/annals/x/)") {
         Inline::Link {
             url,
             children,
             is_wikilink,
             ..
         } => {
-            assert_eq!(url, Url::unresolved("/awards/x/"));
+            assert_eq!(url, Url::unresolved("/annals/x/"));
             assert!(!is_wikilink, "the outer link is an ordinary markdown link");
             match children.as_slice() {
                 [Inline::Image {
@@ -55,8 +55,8 @@ fn matches_markdown_image_spelling() {
     // Same shape, modulo alt text and the wikilink resolution flag on the
     // image — everything downstream (URL resolution, asset registry, render)
     // keys off this structure.
-    let wiki = only_inline("[![[card.png]]](/awards/x/)");
-    let commonmark = only_inline("[![](card.png)](/awards/x/)");
+    let wiki = only_inline("[![[card.png]]](/annals/x/)");
+    let commonmark = only_inline("[![](card.png)](/annals/x/)");
     match (&wiki, &commonmark) {
         (
             Inline::Link {
@@ -102,7 +102,7 @@ fn embed_matches_the_same_embed_standing_alone() {
         Block::Paragraph(mut inlines) => inlines.remove(0),
         other => panic!("expected paragraph, got {other:?}"),
     };
-    match only_inline("[![[card.png|width=400]]](/awards/x/)") {
+    match only_inline("[![[card.png|width=400]]](/annals/x/)") {
         Inline::Link { children, .. } => assert_eq!(children, vec![standalone]),
         other => panic!("expected a link, got {other:?}"),
     }
@@ -320,13 +320,13 @@ fn multiline_link_text_is_left_to_pulldown() {
 fn a_heading_holding_an_embed_keeps_a_clean_anchor() {
     // The `id` is slugged mid-parse, when the heading text still reads
     // `U+E000…`. Left uncorrected, `<h2 id>` carries a private-use codepoint
-    // and `[[Page#Awards]]` — what heading completion inserts — no longer
+    // and `[[Page#Annals]]` — what heading completion inserts — no longer
     // resolves. Recomputed after restore, the anchor is what the equivalent
     // CommonMark spelling produces.
-    let md = "## Awards [![[badge.png]]](/awards/)\n";
+    let md = "## Annals [![[badge.png]]](/annals/)\n";
     match &parse(md).blocks[0] {
         Block::Heading { id, .. } => {
-            assert_eq!(id.as_deref(), Some("awards"), "anchor holds a sentinel");
+            assert_eq!(id.as_deref(), Some("annals"), "anchor holds a sentinel");
         }
         other => panic!("expected heading, got {other:?}"),
     }
@@ -334,8 +334,8 @@ fn a_heading_holding_an_embed_keeps_a_clean_anchor() {
     // `heading::text` exists to hold (see its module doc: one policy, two
     // adapters). `extract_headings` reads the same `id`.
     for md in [
-        "## Awards [![[badge.png]]](/awards/)\n",
-        "## [![[badge.png]]](/awards/) trailing\n",
+        "## Annals [![[badge.png]]](/annals/)\n",
+        "## [![[badge.png]]](/annals/) trailing\n",
         "## Plain heading\n",
     ] {
         let doc = parse(md);
@@ -353,7 +353,7 @@ fn a_heading_holding_an_embed_keeps_a_clean_anchor() {
 
 #[test]
 fn an_explicit_heading_id_survives_a_linked_embed() {
-    let doc = parse("## Hours [![[badge.png]]](/awards/) {#opening}\n");
+    let doc = parse("## Hours [![[badge.png]]](/annals/) {#opening}\n");
     match &doc.blocks[0] {
         Block::Heading { id, .. } => assert_eq!(id.as_deref(), Some("opening")),
         other => panic!("expected heading, got {other:?}"),
@@ -364,8 +364,8 @@ fn an_explicit_heading_id_survives_a_linked_embed() {
 fn duplicate_heading_numbering_sees_the_restored_slug() {
     // `assign_heading_id_suffixes` runs AFTER restore, so it must number the
     // corrected base slugs. Two headings that only collide once the sentinel
-    // is gone have to come out `awards` / `awards-1`.
-    let doc = parse("## Awards [![[a.png]]](/x/)\n\n## Awards\n");
+    // is gone have to come out `annals` / `annals-1`.
+    let doc = parse("## Annals [![[a.png]]](/x/)\n\n## Annals\n");
     let ids: Vec<Option<&str>> = doc
         .blocks
         .iter()
@@ -374,7 +374,7 @@ fn duplicate_heading_numbering_sees_the_restored_slug() {
             _ => None,
         })
         .collect();
-    assert_eq!(ids, vec![Some("awards"), Some("awards-1")]);
+    assert_eq!(ids, vec![Some("annals"), Some("annals-1")]);
 }
 
 #[test]

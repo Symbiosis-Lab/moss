@@ -715,7 +715,7 @@ pub(crate) fn incompatible_sentence(name: &str, version: &str, needs: &str, host
 /// floor cannot be compared may need host functions this moss lacks, and
 /// running it would fail the same deep, unreadable way the floor exists to
 /// prevent. The sentence names the unreadable value, so the author can fix it.
-fn outran_its_host(manifest: &PluginManifest) -> Option<Refusal> {
+pub(crate) fn outran_its_host(manifest: &PluginManifest) -> Option<Refusal> {
     let floor = manifest.min_moss_version.as_deref()?;
     // The floor is publisher-authored inside the artifact (the hash pins
     // provenance, not intent) and it lands in an `aria-label`, so it is

@@ -60,9 +60,9 @@ const PINS: &[Pin] = &[
     part(CARD, ".moss-card-description", &[SHAPES], &["Harbour in one line", "Lantern in one line", "Orchard in one line"]),
     // The grid of linked pictures, and neither the page cards nor the grid of plain cells.
     pin(r#".moss-grid:has(> a.moss-grid-card[data-kind="link"])"#, &[SHAPES], &["/quay.png"]),
-    pin("body > footer > p:has(+ .moss-subscribe)", &[], &["a room by the harbour"]),
+    pin("body > footer > .moss-subscribe", &[], &["moss-subscribe"]),
     pin("body > footer > .moss-grid", &[], &["Prices"]),
-    pin("body > footer > .moss-grid + p", &[], &["mailto:mail@example.org"]),
+    pin("body > footer > p", &[], &["a room by the harbour", "mailto:mail@example.org"]),
     // The button to a sign-up form on another service.
     pin("body > footer > .moss-buttons > .moss-btn", &[], &["forms.example/s/harbor-letter"]),
     // Two links on consecutive lines; the paragraph holding one link stays out.
@@ -70,9 +70,9 @@ const PINS: &[Pin] = &[
     // The people page opens with a hero too.
     pin(r#"body[data-page="home"] > .moss-hero"#, &[HOME], &["A hall for hire"]),
     pin(r#"body[data-page="home"] > header"#, &[HOME], &["main-nav"]),
-    // Matches the jury as well as the credits, which is why the guide asks for
-    // a count; the list with no bold and the one under an h3 stay out.
-    pin("article h2 + ul:has(> li > strong:first-child)", &[PEOPLE], &["Lighting", "Robin Example"]),
+    // Matches the jury and the thanks as well as the credits, which is why the
+    // guide asks for a count; the list with no bold stays out.
+    pin("article ul:has(> li > strong:first-child)", &[PEOPLE], &["Lighting", "Robin Example", "Printing"]),
     // A picture and then two lines, or a heading. Only a picture with no caption
     // is a `p > picture` (`![alt|](x.png)`); one with a caption is a `figure`, so
     // the same cell written with one stays out, as does a picture over one line.

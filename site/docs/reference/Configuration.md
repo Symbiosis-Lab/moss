@@ -1,7 +1,7 @@
 ---
 title: Configuration
 url: configuration
-weight: 4
+order: 4
 description: "Every setting in `.moss/config.toml`, services included."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Command line]]"]
@@ -144,7 +144,7 @@ fields = ["author", "editor"]
 - `line`: true draws the kind's names on a page as links, one line per field, false draws none. Defaults to true for a place-typed kind and false for any other.
 - `cards`: true shows the kind's names on listing cards.
 - `nav`: true adds the kind's root page to the nav bar.
-- `weight`: an integer placing the kind's nav entry among the pages by weight.
+- `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 
 ### `[services.forms]`
@@ -330,7 +330,7 @@ One table per channel, the networks each post is copied to (see Channels under P
 
 ## `[fields.<name>]`
 
-Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]).
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]). In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
 
 | Key | Meaning |
 |---|---|
@@ -353,7 +353,7 @@ What a page writes for each type, and what plugins receive:
 | `url` | `https://…` or `/path/` | the address |
 | `choice` | one of the values in `of` | `{ value, label }`, the label in the page's language |
 | `period` | `1927/1933` or `1927–1933`, `1927/..` for an open end, or one date | `{ start, end, open, text }`, each date as `{ value, precision, qualifier }`; `open` is true only for an interval with no end |
-| `count` | `1,382 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
+| `count` | `1,250 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
 | `page`, `pages` | `"[[Page name]]"` or `"[[Page name\|text]]"`, or an `https://` address for a page elsewhere | `{ target, alias? }` per page of the site, `{ url }` per address |
 | `group` | no value of its own: it names other fields in `of` and is drawn as one element (see below) | nothing; a page that writes a value for it gets a warning |
 

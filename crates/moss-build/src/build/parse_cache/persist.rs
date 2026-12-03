@@ -16,7 +16,7 @@ use crate::build::types::ParsedDocument;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 6);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 7);
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -62,7 +62,7 @@ struct Rest {
     jury_page: Option<moss_core::terms::TermClaim>,
     place_page: Option<moss_core::terms::TermClaim>,
     term_listing: Option<String>,
-    term_sections: Option<Vec<(Option<String>, Vec<String>)>>,
+    term_sections: Option<Vec<moss_core::terms::lines::TermSection>>,
     place_children: Option<Vec<(String, String, usize)>>,
     place_names: Option<String>,
     card_extras: Option<String>,
@@ -187,7 +187,7 @@ impl SavedDoc {
             permalink: _,
             label: _,
             nav_label: _,
-            weight: _,
+            order: _,
             analytics: _,
             logo,
             cover: _,

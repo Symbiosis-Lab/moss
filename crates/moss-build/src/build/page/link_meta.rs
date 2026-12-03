@@ -443,8 +443,8 @@ fn link_agent_looking_up(
     timeout: std::time::Duration,
     lookup: impl Fn(&str) -> std::io::Result<Vec<std::net::SocketAddr>> + Send + Sync + 'static,
 ) -> ureq::Agent {
-    let (builder, proxied) = crate::system::proxy::proxied_agent_builder(url, timeout, 0);
-    let builder = builder.timeout_connect(timeout).timeout_read(timeout);
+    let (builder, proxied) = crate::system::proxy::builder(url);
+    let builder = builder.timeout(timeout).timeout_connect(timeout).timeout_read(timeout).redirects(0);
     if proxied {
         return builder.build();
     }
@@ -1955,7 +1955,7 @@ mod tests {
         assert!(!is_unsafe_fetch_target("http://[::1]/"));
         assert!(!is_unsafe_fetch_target("http://localhost/"));
         assert!(!is_unsafe_fetch_target("https://example.com/post"));
-        assert!(!is_unsafe_fetch_target("https://slykiten.com/"));
+        assert!(!is_unsafe_fetch_target("https://lantern.example/"));
     }
 
     #[test]

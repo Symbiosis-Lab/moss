@@ -24,7 +24,7 @@ pub struct DescribePayload {
     pub components: Vec<ComponentJson>,
     /// Escape-hatch custom properties: the `var(--moss-*, fallback)` hooks
     /// moss's stylesheets read but never declare. Schema v6 added this — the
-    /// theming API both flagship sites actually used, previously undiscoverable.
+    /// theming API custom themes rely on.
     pub custom_properties: Vec<CustomPropJson>,
     /// Structural `data-*` attributes on elements that carry no `moss-*` class
     /// — `<body data-page>`, `<html data-theme>`. Schema v6.
@@ -84,6 +84,10 @@ pub struct PluginHookInfo {
     pub arity: &'static str,
     /// The name of the context struct passed to the hook function.
     pub context: &'static str,
+    /// The manifest declaration that makes moss call this hook (e.g.
+    /// "contributes.channel.syndication"). Capabilities are derived from
+    /// `contributes`, so this is what a plugin writes, not a capability name.
+    pub capability: &'static str,
 }
 
 /// Plugin manifest field entry emitted in `manifest_fields`.

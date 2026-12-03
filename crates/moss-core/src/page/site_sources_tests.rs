@@ -118,6 +118,17 @@ fn manifests_contribute_fields_styles_and_name_fallback() {
 }
 
 #[test]
+fn a_site_declared_field_holds_its_name_against_a_plugin() {
+    let (bundle, warnings) = site_bundle(SiteSources {
+        config_toml: Some("[fields.venue]\ntype = \"page\"\n".into()),
+        plugins: vec![plugin("p", r#"{"name":"places","entry":"main.js","contributes":{"frontmatter":{"fields":{"venue":{"type":"integer"}}}}}"#)],
+        ..Default::default()
+    });
+    assert!(warnings.iter().any(|w| w.contains("places") && w.contains("venue")), "{warnings:?}");
+    assert_eq!(bundle.inputs().schema.frontmatter.fields["venue"].source, None);
+}
+
+#[test]
 fn admission_and_invalid_plugins_warn_and_skip() {
     let mut refused = plugin("refused", r#"{"entry":"missing.js"}"#);
     refused.admission = Admission::Refused { sentence: "host denied execution".into() };
@@ -165,4 +176,18 @@ fn config_arrays_of_tables_do_not_discard_site_settings() {
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(bundle.lang, "de");
     assert_eq!(bundle.declared_name_lists, ["author", "tags", "editor"]);
+}
+
+#[test]
+fn the_preview_reads_a_declared_role_label_as_the_build_does() {
+    let config = "[terms.gefoerdert]\nfields = [\"foerderer\", \"partner\"]\n\n[fields.foerderer]\nlabel = { de = \"Gefördert von\" }\n";
+    let (bundle, _) = site_bundle(SiteSources {
+        files: vec!["index.md".into()],
+        texts: [("index.md".to_string(), "Home".to_string())].into(),
+        config_toml: Some(config.into()),
+        ..Default::default()
+    });
+    let kind = bundle.terms.iter().find(|k| k.key == "gefoerdert").expect("the kind");
+    let label = |field| crate::terms::lines::term_role_label(kind, crate::i18n::Language::De, field);
+    assert_eq!((label("foerderer"), label("partner")), ("Gefördert von".to_string(), "Partner".to_string()));
 }

@@ -793,19 +793,19 @@ fn a_bare_url_cell_takes_its_title_from_cached_metadata() {
     let page = Page::new("index.html", &docs);
     let mut meta = HashMap::new();
     meta.insert(
-        "https://slykiten.com/".to_string(),
+        "https://lantern.example/".to_string(),
         LinkMeta {
-            url: "https://slykiten.com/".to_string(),
-            title: Some("Sly Kitten".to_string()),
+            url: "https://lantern.example/".to_string(),
+            title: Some("Paper Moon".to_string()),
             ..Default::default()
         },
     );
     let html = both_passes(
-        ":::grid 1\n<https://slykiten.com/>\n:::\n",
+        ":::grid 1\n<https://lantern.example/>\n:::\n",
         &page,
         Some(&meta),
     );
-    assert!(html.contains("Sly Kitten"), "got: {html}");
+    assert!(html.contains("Paper Moon"), "got: {html}");
 }
 
 #[test]
@@ -814,16 +814,16 @@ fn a_bare_url_cell_shows_a_cached_favicon_in_the_kicker() {
     let page = Page::new("index.html", &docs);
     let mut meta = HashMap::new();
     meta.insert(
-        "https://slykiten.com/".to_string(),
+        "https://lantern.example/".to_string(),
         LinkMeta {
-            url: "https://slykiten.com/".to_string(),
+            url: "https://lantern.example/".to_string(),
             title: None,
-            favicon: Some("https://slykiten.com/favicon.ico".to_string()),
+            favicon: Some("https://lantern.example/favicon.ico".to_string()),
             ..Default::default()
         },
     );
     let html = both_passes(
-        ":::grid 1\n<https://slykiten.com/>\n:::\n",
+        ":::grid 1\n<https://lantern.example/>\n:::\n",
         &page,
         Some(&meta),
     );
@@ -831,7 +831,7 @@ fn a_bare_url_cell_shows_a_cached_favicon_in_the_kicker() {
         html.contains(r#"class="moss-card-kicker-favicon""#),
         "got: {html}"
     );
-    assert!(html.contains("https://slykiten.com/favicon.ico"), "got: {html}");
+    assert!(html.contains("https://lantern.example/favicon.ico"), "got: {html}");
 }
 
 #[test]
@@ -896,11 +896,11 @@ fn a_bare_url_with_no_cached_metadata_falls_back_to_the_url_itself() {
     // domain and path rather than a blank space.
     let docs: Vec<ParsedDocument> = vec![];
     let page = Page::new("index.html", &docs);
-    let html = both_passes(":::grid 1\n<https://slykiten.com/>\n:::\n", &page, None);
+    let html = both_passes(":::grid 1\n<https://lantern.example/>\n:::\n", &page, None);
     assert!(html.contains(r#"class="moss-card" data-external"#), "got: {html}");
-    assert!(html.contains("slykiten.com"), "domain kicker: {html}");
+    assert!(html.contains("lantern.example"), "domain kicker: {html}");
     assert!(
-        html.contains(r#"<span class="moss-card-title">slykiten.com</span>"#),
+        html.contains(r#"<span class="moss-card-title">lantern.example</span>"#),
         "domain+path fallback title: {html}"
     );
 }
@@ -1074,7 +1074,7 @@ fn cjk_prose_immediately_before_a_grid_builds_and_places_the_grid_correctly() {
         make_doc("A", "writings/a/index.html", None),
     ];
     let page = Page::new("index.html", &docs);
-    let md = "河灣作為一個寫作計畫，關注的是普通人寫作的現場。\n\n\
+    let md = "河灣作為一個觀鳥社團，關注的是尋常鳥遷徙的路線。\n\n\
               :::grid 1\n[文字](writings/)\n:::\n\n之後的段落。\n";
 
     let mut plan = plan_of(md);
@@ -1083,7 +1083,7 @@ fn cjk_prose_immediately_before_a_grid_builds_and_places_the_grid_correctly() {
     let (lead, trailer) = plan.split_at_lede();
 
     // The lede stays in the cover column, the grid is released past it.
-    assert!(lead.contains("河灣作為一個寫作計畫"), "lead: {lead}");
+    assert!(lead.contains("河灣作為一個觀鳥社團"), "lead: {lead}");
     assert!(
         !lead.contains("moss-grid"),
         "the grid escaped the column: {lead}"
@@ -1439,21 +1439,21 @@ fn only_a_link_card_known_to_have_no_picture_closes_up() {
     use crate::build::page::link_meta::CardState;
     let docs: Vec<ParsedDocument> = vec![];
     let page = Page::new("index.html", &docs);
-    let url = "https://slykiten.com/";
+    let url = "https://lantern.example/";
     let cover_of = |meta: LinkMeta| {
         let map = HashMap::from([(url.to_string(), LinkMeta { url: url.to_string(), ..meta })]);
-        both_passes(":::grid 1\n<https://slykiten.com/>\n:::\n", &page, Some(&map))
+        both_passes(":::grid 1\n<https://lantern.example/>\n:::\n", &page, Some(&map))
     };
     let not_fetched = cover_of(LinkMeta { state: CardState::NotYet, ..Default::default() });
     let no_picture = cover_of(LinkMeta { state: CardState::Fetched, ..Default::default() });
     let not_downloaded = cover_of(LinkMeta {
         state: CardState::Fetched,
-        og_image: Some("https://slykiten.com/cover.jpg".to_string()),
+        og_image: Some("https://lantern.example/cover.jpg".to_string()),
         ..Default::default()
     });
     let unrenderable = cover_of(LinkMeta {
         state: CardState::Fetched,
-        og_image: Some("https://slykiten.com/cover.jpg".to_string()),
+        og_image: Some("https://lantern.example/cover.jpg".to_string()),
         cover_served_path: Some(".moss/link/cover.jpg".to_string()),
         ..Default::default()
     });

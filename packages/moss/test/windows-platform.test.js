@@ -35,6 +35,11 @@ test('resolveAsset names the CLI asset of each platform from 0.15.28 on', () => 
   assert.equal(resolveOnPlatform('linux', 'x64', '1.0.0').asset, 'moss-cli-linux-x86_64');
 });
 
+test('resolveAsset names the Linux arm64 asset from the release that first ships it', () => {
+  assert.equal(resolveOnPlatform('linux', 'arm64', '0.15.32').asset, 'moss-cli-linux-aarch64');
+  assert.throws(() => resolveOnPlatform('linux', 'arm64', '0.15.31'), /no moss binary is published for linux-arm64/);
+});
+
 test('resolveAsset keeps the old names for releases that published them', () => {
   assert.equal(resolveOnPlatform('win32', 'x64', '0.15.27').asset, 'moss-windows-x86_64.exe');
   assert.equal(resolveOnPlatform('darwin', 'x64', '0.15.27').asset, 'moss-darwin-universal');

@@ -40,6 +40,14 @@ pub struct WikilinkCompletion {
     pub kind: TargetKind,
 }
 
+/// A file picked or dropped: the row a field or link takes, and the whole
+/// embed a page takes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct PickedRef {
+    pub row: WikilinkCompletion,
+    pub embed: String,
+}
+
 /// Rank every link target of the project against `prefix`.
 ///
 /// `from_file` is the file being edited, absolute (the editor's form) or
@@ -56,11 +64,8 @@ pub fn link_completions(
     allowed_kinds: Option<&[ExtKind]>,
     scope: EditorScope,
 ) -> Vec<WikilinkCompletion> {
-    let map = match scope {
-        EditorScope::Site => ArticleMap::load(&Path::new(project_path).join(".moss")).unwrap_or_default(),
-        EditorScope::Folder => ArticleMap::default(),
-    };
-    let mut targets = collect_targets(project_path, &map, scope);
+    let mut targets = scoped_targets(project_path, scope);
+    let names = names_of(&targets);
     if let Some(kinds) = allowed_kinds {
         targets.retain(|t| match t {
             Target::Asset { source } => kinds.contains(&reference_kind_for_ext(&ext_of(source))),
@@ -68,7 +73,7 @@ pub fn link_completions(
         });
     }
     let from_rel = rel_to_root(Path::new(from_file), Path::new(project_path));
-    let ctx = InsertCtx { syntax, prefix, from_rel: &from_rel };
+    let ctx = InsertCtx { syntax, prefix, from_rel: &from_rel, names: Some(&names) };
     rank_completions(&targets, &ctx)
         .into_iter()
         .take(RESULT_CAP)
@@ -86,7 +91,7 @@ pub fn heading_completions(
     prefix: &str,
 ) -> Result<Vec<WikilinkCompletion>, String> {
     let targets = heading_targets(project_path, relative_page)?;
-    let ctx = InsertCtx { syntax, prefix, from_rel: relative_page };
+    let ctx = InsertCtx { syntax, prefix, from_rel: relative_page, names: None };
     Ok(rank_completions(&targets, &ctx)
         .into_iter()
         .take(RESULT_CAP)
@@ -191,14 +196,15 @@ fn heading_targets(project_path: &str, relative_page: &str) -> Result<Vec<Target
 /// Resolve a file the author picked in the SYSTEM FILE DIALOG into the same
 /// row shape the search returns, so every surface feeds one accept path.
 ///
-/// A pick names one exact file, so the reference is always the exact form
-/// (`asset_ref_relative`), never a bare filename a stem-keyed resolver could
-/// re-point later when a same-named file appears elsewhere.
+/// `insert` is the exact path from the page, for a field or a link. `embed`
+/// names the pick as `[[` completion in the same `scope` would, so it is a bare
+/// name until another file shares it.
 pub fn asset_ref_in(
     project_path: &Path,
     abs_path: &str,
     from_page: &str,
-) -> Result<WikilinkCompletion, String> {
+    scope: EditorScope,
+) -> Result<PickedRef, String> {
     // Containment twice: the shared string guard first, then again on the
     // canonical form. `validate_entry_path` deliberately does not
     // canonicalize (it must work for paths that do not exist yet), and its
@@ -213,30 +219,67 @@ pub fn asset_ref_in(
         return Err("Paths must be within the project directory".to_string());
     }
     let source = rel_to_root(&picked, &root);
-    if picked.is_dir() {
+    let from_rel = rel_to_root(Path::new(from_page), project_path);
+    let (target, row) = if picked.is_dir() {
         // A folder is named by its page-relative path and a trailing slash,
         // the form `![](journal/)` transcludes it by.
-        let from_rel = rel_to_root(Path::new(from_page), project_path);
         let insert = format!("{}/", moss_core::link_completions::relative_destination(&from_rel, &source));
         let name = source.rsplit('/').next().unwrap_or(&source);
-        return Ok(WikilinkCompletion {
-            insert: insert.clone(),
-            label: format!("{name}/"),
-            detail: Some(insert),
-            kind: TargetKind::Folder,
-        });
-    }
-    // An extension moss cannot classify would produce a reference that
-    // renders as a bare link at best — refuse it here rather than emit a
-    // token the build will not resolve.
-    let ext = ext_of(&source);
-    if reference_kind_for_ext(&ext) == ExtKind::Other {
-        return Err(format!("moss does not handle .{ext} files"));
-    }
-    let from_rel = rel_to_root(Path::new(from_page), project_path);
-    let target = Target::Asset { source };
-    let ctx = InsertCtx { syntax: LinkSyntax::Inline, prefix: "", from_rel: &from_rel };
-    Ok(row(&target, &ctx))
+        let row = WikilinkCompletion { insert: insert.clone(), label: format!("{name}/"), detail: Some(insert), kind: TargetKind::Folder };
+        (Target::Folder { source }, row)
+    } else {
+        // An extension moss cannot classify would produce a reference that
+        // renders as a bare link at best — refuse it here rather than emit a
+        // token the build will not resolve.
+        let ext = ext_of(&source);
+        if reference_kind_for_ext(&ext) == ExtKind::Other {
+            return Err(format!("moss does not handle .{ext} files"));
+        }
+        let target = Target::Asset { source };
+        let row = row(&target, &InsertCtx { syntax: LinkSyntax::Inline, prefix: "", from_rel: &from_rel, names: None });
+        (target, row)
+    };
+    let embed = embed_of(project_path, target, &from_rel, &row.insert, scope);
+    Ok(PickedRef { row, embed })
+}
+
+/// The embed for the project file or folder `source`: `![[…]]`, named as `[[`
+/// completion names it, for what brings its content in (a folder, page, table
+/// or notebook); `![](destination)` for a picture, video, audio or other player.
+fn embed_of(project_path: &Path, target: Target, from_rel: &str, destination: &str, scope: EditorScope) -> String {
+    let target = match target {
+        Target::Asset { source } => match reference_kind_for_ext(&ext_of(&source)) {
+            ExtKind::Transclusion => Target::Page { source, title: String::new(), url: String::new() },
+            ExtKind::Table | ExtKind::Notebook => Target::Asset { source },
+            _ => return format!("![]({destination})"),
+        },
+        other => other,
+    };
+    let names = names_of(&scoped_targets(&project_path.to_string_lossy(), scope));
+    let ctx = InsertCtx { syntax: LinkSyntax::Embed, prefix: "", from_rel, names: Some(&names) };
+    format!("![[{}]]", insert_for(&target, &ctx))
+}
+
+/// Every target `[[` completion offers in `scope`.
+fn scoped_targets(project_path: &str, scope: EditorScope) -> Vec<Target> {
+    let map = match scope {
+        EditorScope::Site => ArticleMap::load(&Path::new(project_path).join(".moss")).unwrap_or_default(),
+        EditorScope::Folder => ArticleMap::default(),
+    };
+    collect_targets(project_path, &map, scope)
+}
+
+/// Every page and file `targets` names, for telling a name only one file
+/// bears from one several share.
+fn names_of(targets: &[Target]) -> moss_core::content_graph::ContentGraph {
+    let paths: Vec<&str> = targets
+        .iter()
+        .filter_map(|t| match t {
+            Target::Page { source, .. } | Target::Asset { source } => Some(source.as_str()),
+            _ => None,
+        })
+        .collect();
+    moss_core::content_graph::ContentGraph::from_paths(&paths)
 }
 
 fn row(target: &Target, ctx: &InsertCtx<'_>) -> WikilinkCompletion {

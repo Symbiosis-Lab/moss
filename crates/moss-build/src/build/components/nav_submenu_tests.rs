@@ -1,23 +1,23 @@
 use super::*;
 
-fn doc(url_path: &str, title: &str, weight: Option<i32>, kind: moss_core::PageKind) -> ParsedDocument {
+fn doc(url_path: &str, title: &str, order: Option<i32>, kind: moss_core::PageKind) -> ParsedDocument {
     ParsedDocument {
         url_path: url_path.to_string(),
         title: title.to_string(),
         label: title.to_string(),
-        weight,
+        order,
         nav: Some(true),
         kind,
         ..Default::default()
     }
 }
 
-fn folder(url_path: &str, title: &str, weight: Option<i32>) -> ParsedDocument {
-    doc(url_path, title, weight, moss_core::PageKind::Folder)
+fn folder(url_path: &str, title: &str, order: Option<i32>) -> ParsedDocument {
+    doc(url_path, title, order, moss_core::PageKind::Folder)
 }
 
-fn page(url_path: &str, title: &str, weight: Option<i32>) -> ParsedDocument {
-    doc(url_path, title, weight, moss_core::PageKind::Article)
+fn page(url_path: &str, title: &str, order: Option<i32>) -> ParsedDocument {
+    doc(url_path, title, order, moss_core::PageKind::Article)
 }
 
 fn render(documents: &[ParsedDocument], current: Option<&str>) -> String {
@@ -84,7 +84,7 @@ fn deeper_nav_pages_join_the_outermost_folder_submenu() {
 
     assert_eq!(html.matches("moss-nav-group").count(), 1, "one group only: {html}");
     assert!(list.contains(">Water<") && list.contains(">Tests<"), "got: {html}");
-    assert!(list.find(">Tests<") < list.find(">Water<"), "weight order: {html}");
+    assert!(list.find(">Tests<") < list.find(">Water<"), "hand order: {html}");
 }
 
 #[test]

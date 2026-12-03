@@ -4,9 +4,9 @@ lang: zh-Hant
 ---
 
 :::subscribe {button="訂閱"}
-- 怎麼稱呼你 *
-- 從哪裡知道我們 *
+- 如何稱呼您 *
+- 從何處得知我們 *
   - [ ] 朋友
   - [ ] 活動
-- 想說的話 {type=textarea}
+- 想留的話 {type=textarea}
 :::

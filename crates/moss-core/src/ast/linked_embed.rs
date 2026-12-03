@@ -7,17 +7,17 @@
 //! ([`super::parser::parser_options`], `ENABLE_WIKILINKS` included):
 //!
 //! ```text
-//! [![[card.png]]](/awards/x/)
+//! [![[card.png]]](/annals/x/)
 //!   Text("[")
-//!   Start(Image { link_type: Inline, dest_url: "/awards/x/" })
-//!   Text("]") Text("(/awards/x/)")
+//!   Start(Image { link_type: Inline, dest_url: "/annals/x/" })
+//!   Text("]") Text("(/annals/x/)")
 //!   End(Image)
 //! ```
 //!
 //! There is no `Link` node; the `<img>`'s `src` is the *link's* URL, the alt
 //! text is the leftover source, and the wikilink target — `card.png`, the one
 //! thing the author actually named — is gone from the event stream entirely.
-//! The equivalent CommonMark spelling `[![alt](card.png)](/awards/x/)` parses
+//! The equivalent CommonMark spelling `[![alt](card.png)](/annals/x/)` parses
 //! as `Link(Image)`, exactly as authored.
 //!
 //! Because the target is *destroyed*, no post-parse fixup over the typed AST
@@ -33,7 +33,7 @@
 //!    replaces the inner `![[…]]` of every confirmed compound shape with a
 //!    single-token sentinel (`U+E000 <nonce> : <index> U+E001`, private-use
 //!    area — see `OPEN` below for why the nonce is load-bearing). pulldown then
-//!    sees `[<sentinel>](/awards/x/)` — an ordinary inline link with plain
+//!    sees `[<sentinel>](/annals/x/)` — an ordinary inline link with plain
 //!    text inside — and emits `Link(Text)`.
 //! 2. [`restore`] walks the assembled blocks and replaces each sentinel
 //!    `Inline::Text` with the inlines produced by parsing the embed source on

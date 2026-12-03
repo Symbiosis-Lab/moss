@@ -2,7 +2,7 @@
 title: Page blocks
 url: blocks
 uid: 6a6b0506
-weight: 9
+order: 9
 description: "Heroes, grids, galleries, buttons and callouts."
 translationKey: docs-author-shortcodes-index
 builds_on: ["[[Markdown]]"]

@@ -373,6 +373,16 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
     Some((files, unchanged))
 }
 
+/// Whether `.moss/` no longer holds what `record` measured, by the same
+/// readings [`measure`] proves a build's skip from: a recorded file changed,
+/// one added or removed, or `state.toml` moved. A file that cannot be proved
+/// held (unreadable, in the cloud) counts as moved.
+pub(crate) fn moved_since(folder: &Path, record: &BuildInputs) -> bool {
+    let files_hold = moss_files(folder, Some(record)).is_some_and(|(_, unchanged)| unchanged);
+    let state_holds = state_rest(folder).map(|(now, _)| now) == record.state_rest;
+    !(files_hold && state_holds)
+}
+
 /// The key [`BuildInputs::moss`] gives a file, when it records that file.
 fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     // Cards are keyed under their own directory, which `MossPaths` may

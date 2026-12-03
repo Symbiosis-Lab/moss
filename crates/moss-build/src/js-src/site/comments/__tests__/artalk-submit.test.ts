@@ -790,7 +790,7 @@ describe("artalk live-comment author link + reply-arrow text presentation", () =
       status: 200,
       json: async () => ({
         comments: [
-          { id: 50, content: "<p>hi</p>", date: "2026-06-22 17:50:05", nick: "扳布", link: "https://bambooo.top/", rid: 0 },
+          { id: 50, content: "<p>hi</p>", date: "2026-06-22 17:50:05", nick: "阿舟", link: "https://bamboo.example/", rid: 0 },
         ],
         count: 1,
       }),
@@ -803,11 +803,11 @@ describe("artalk live-comment author link + reply-arrow text presentation", () =
     const author = document.querySelector("#comment-artalk-50 .comment-author") as HTMLElement | null;
     expect(author).not.toBeNull();
     expect(author!.tagName).toBe("A");
-    expect(author!.getAttribute("href")).toBe("https://bambooo.top/");
+    expect(author!.getAttribute("href")).toBe("https://bamboo.example/");
     // ugc marks it as a user-generated link, matching the body-link sanitizer.
     expect(author!.getAttribute("rel")).toBe("nofollow ugc noopener");
     expect(author!.getAttribute("target")).toBe("_blank");
-    expect(author!.textContent).toBe("扳布");
+    expect(author!.textContent).toBe("阿舟");
   });
 
   test("live comment without a website renders the author name as a plain span", async () => {

@@ -4,6 +4,9 @@ import { undo } from '@codemirror/commands';
 import { forceParsing } from '@codemirror/language';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from '../cm-editor';
+import { EntryRegistry } from '../entry-registry';
+import { menuRows } from '../cm-slash-menu';
+import type { MediaHooks } from '../cm/media-insert';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
 import { EDITOR_PICTURE_ACT } from '../session/editor-position';
 import { engine } from '../../engine';
@@ -21,6 +24,32 @@ host.bus = { emit, on: () => () => {} };
 
 // Wiring checks on the whole editor: the full extension stack, not one module.
 describe('cm-editor wiring', () => {
+  test("the folder's own listing leads the menu on the page the tree elects home, whatever its name", () => {
+    const registry = new EntryRegistry();
+    registry.reconcileSnapshot([
+      { path: 'Opera', isDir: true, fileId: null },
+      { path: 'Opera/Opera.md', isDir: false, fileId: null, isHome: true },
+      { path: 'Opera/notes.md', isDir: false, fileId: null },
+      { path: 'Stage', isDir: true, fileId: null },
+      { path: 'Stage/index.md', isDir: false, fileId: null },
+      { path: 'Stage/front.md', isDir: false, fileId: null, isHome: true },
+    ]);
+    const first = (path: string) => {
+      const editor = new CmEditor({
+        content: '', container: document.createElement('div'), onChange: () => {},
+        getFromFile: () => path, insertBar: {} as MediaHooks,
+        getIsHome: () => registry.recordAt(path)?.isHome === true,
+      });
+      const row = menuRows(editor.getView().state, '')[0];
+      editor.destroy();
+      return 'spec' in row ? row.spec.name : row.group;
+    };
+    expect(first('Opera/Opera.md'), 'a self-named page').toBe('ownpages');
+    expect(first('Stage/front.md'), 'a page marked home: true').toBe('ownpages');
+    expect(first('Opera/notes.md')).toBe('page');
+    expect(first('Stage/index.md'), 'an index the tree did not elect').toBe('page');
+  });
+
   test('a heading renders cm-lp-h1 and no writing-mode control exists', () => {
     const container = document.createElement('div');
     const editor = new CmEditor({ content: '# Title', container, onChange: () => {} });
@@ -155,34 +184,50 @@ describe('colour aids', () => {
   });
 
   test('Mod-K at a colour opens the picker; elsewhere it does nothing here', () => {
-    const editor = mount('a { color: #f08; display: block; }', '.moss/theme/style.css');
+    const doc = ':root { --c: #f08; }\na { display: block; }';
+    const editor = mount(doc, '.moss/theme/style.css');
     const view = editor.getView();
     const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
-    view.dispatch({ selection: { anchor: 13 } });
+    view.dispatch({ selection: { anchor: doc.indexOf('#f08') + 2 } });
     press();
     expect(view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')?.value).toBe('#ff0088');
-    view.dispatch({ selection: { anchor: 28 } });
+    view.dispatch({ selection: { anchor: doc.indexOf('block') } });
     press();
-    expect(view.state.doc.toString()).toBe('a { color: #f08; display: block; }');
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 
   test('a pick is saved at once and is its own undo step', () => {
     const seen: boolean[] = [];
-    const editor = mount('a { color: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const editor = mount(':root { --c: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
     const view = editor.getView();
     view.contentDOM.querySelector('.cm-moss-swatch')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
     const input = view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
     input.value = '#aabbcc';
     input.dispatchEvent(new Event('change'));
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }\n');
     // Typing right after the value: without isolation, history would fold it into the pick.
-    view.dispatch({ changes: { from: 15, insert: ' ' }, userEvent: 'input.type' });
+    view.dispatch({ changes: { from: 17, insert: ' ' }, userEvent: 'input.type' });
     expect(seen).toEqual([true, false]);
     undo(view);
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }\n');
     undo(view);
-    expect(view.state.doc.toString()).toBe('a { color: #f08; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #f08; }\n');
+    editor.destroy();
+  });
+
+  test('a palette swatch chosen on a rule line is saved at once, named in the UI language, and undone in one step', () => {
+    const doc = 'a { color: #f08; }\n';
+    const seen: boolean[] = [];
+    const editor = mount(doc, '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd), { color: [{ name: 'moss-color-accent', value: '#2d5a2d' }] });
+    const view = editor.getView();
+    view.dispatch({ selection: { anchor: doc.indexOf('#f08') + 1 } });
+    expect(view.contentDOM.querySelector('.cm-moss-token-choices')?.getAttribute('aria-label')).toBe('Palette');
+    view.contentDOM.querySelector<HTMLButtonElement>('.cm-moss-token-chip')!.click();
+    expect(view.state.doc.toString()).toBe('a { color: var(--moss-color-accent); }\n');
+    expect(seen).toEqual([true]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 

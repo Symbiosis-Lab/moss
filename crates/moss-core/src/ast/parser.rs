@@ -858,6 +858,10 @@ fn parse_block_with_tag(
             let (children, end) = collect_inlines_until(events, start + 1, |e| {
                 matches!(e, Event::End(TagEnd::Heading(_)))
             });
+            // A bare `## ` has nothing to show or link to.
+            if children.is_empty() {
+                return (None, end - start + 1);
+            }
             let level_num = match level {
                 HeadingLevel::H1 => 1,
                 HeadingLevel::H2 => 2,

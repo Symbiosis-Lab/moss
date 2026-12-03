@@ -126,18 +126,18 @@ describe('ChipBar term navigation', () => {
   }
 
   it('cmd+click on a claimed author opens the claiming source file', async () => {
-    mockInvoke(() => Promise.resolve({ claimed_by: '/vault/關於/ma.md', url: '/authors/馬欣宜/' }));
-    const bar = await mount({ author: '馬欣宜' });
+    mockInvoke(() => Promise.resolve({ claimed_by: '/vault/關於/jo.md', url: '/authors/江若汀/' }));
+    const bar = await mount({ author: '江若汀' });
     const selected = vi.fn();
     document.addEventListener('editor:file-selected', selected);
 
     metaClick(chip('author'));
     await flush();
 
-    expect(resolveTermCalls()).toEqual([['resolve_term', { field: 'author', name: '馬欣宜' }]]);
+    expect(resolveTermCalls()).toEqual([['resolve_term', { field: 'author', name: '江若汀' }]]);
     expect(selected).toHaveBeenCalledTimes(1);
     expect((selected.mock.calls[0][0] as CustomEvent).detail).toEqual({
-      filePath: '/vault/關於/ma.md',
+      filePath: '/vault/關於/jo.md',
     });
     expect(emitSpy).not.toHaveBeenCalled();
     document.removeEventListener('editor:file-selected', selected);
@@ -146,8 +146,8 @@ describe('ChipBar term navigation', () => {
 
   it('in a host that cannot resolve terms, cmd+click is an ordinary click', async () => {
     host.resolveTerm = undefined;
-    mockInvoke(() => Promise.resolve({ claimed_by: '/vault/關於/ma.md', url: '/authors/馬欣宜/' }));
-    const bar = await mount({ author: '馬欣宜' });
+    mockInvoke(() => Promise.resolve({ claimed_by: '/vault/關於/jo.md', url: '/authors/江若汀/' }));
+    const bar = await mount({ author: '江若汀' });
     const e = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
     chip('author').dispatchEvent(e);
     await flush();
@@ -185,7 +185,7 @@ describe('ChipBar term navigation', () => {
   });
 
   it('a plain click still opens the chip editor, never resolving a term', async () => {
-    const bar = await mount({ author: '馬欣宜' });
+    const bar = await mount({ author: '江若汀' });
     chip('author').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     expect(resolveTermCalls()).toEqual([]);
     // The popover overlay mounts at document level.
@@ -207,30 +207,30 @@ describe('ChipBar term navigation', () => {
 
   it('a declared kind makes editor: a term field, resolving into its namespace', async () => {
     mockInvoke(
-      () => Promise.resolve({ claimed_by: null, url: '/people/馬欣宜/' }),
+      () => Promise.resolve({ claimed_by: null, url: '/people/江若汀/' }),
       { people: { fields: ['author', 'editor'], names: [] }, tags: { fields: ['tags'], names: [] } },
     );
-    const bar = await mount({ editor: '馬欣宜' });
+    const bar = await mount({ editor: '江若汀' });
 
     metaClick(chip('editor'));
     await flush();
 
-    expect(resolveTermCalls()).toEqual([['resolve_term', { field: 'editor', name: '馬欣宜' }]]);
-    expect(emitSpy).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/people/馬欣宜/' });
+    expect(resolveTermCalls()).toEqual([['resolve_term', { field: 'editor', name: '江若汀' }]]);
+    expect(emitSpy).toHaveBeenCalledWith('editor:navigate-preview', { urlPath: '/people/江若汀/' });
     bar.destroy();
   });
 
   it('completion offers the kind\'s whole name list to every field it feeds', async () => {
     mockInvoke(
       () => Promise.resolve(undefined),
-      { people: { fields: ['author', 'editor'], names: ['馬欣宜', '顧玉玲'] }, tags: { fields: ['tags'], names: ['城市'] } },
+      { people: { fields: ['author', 'editor'], names: ['江若汀', '顧汀蘭'] }, tags: { fields: ['tags'], names: ['城市'] } },
     );
-    const bar = await mount({ editor: ['馬欣宜'] });
+    const bar = await mount({ editor: ['江若汀'] });
 
     chip('editor').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
     const options = () => [...document.querySelectorAll('datalist option')].map((o) => (o as HTMLOptionElement).value);
-    await vi.waitFor(() => expect(options()).toEqual(['馬欣宜', '顧玉玲']));
+    await vi.waitFor(() => expect(options()).toEqual(['江若汀', '顧汀蘭']));
     bar.destroy();
   });
 

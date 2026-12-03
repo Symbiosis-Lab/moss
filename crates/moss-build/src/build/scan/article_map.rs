@@ -254,7 +254,7 @@ impl ArticleMap {
     }
 
     /// Every page with a source file, as `(pretty URL key, source path,
-    /// title)`. The URL key is the map's own form (`awards/a`, `awards/`, ``
+    /// title)`. The URL key is the map's own form (`annals/a`, `annals/`, ``
     /// for home); [`Self::canonical_url`] turns it into the deployed path.
     /// The one enumeration the editor's URL index and the link-target
     /// completion both read, so the two can never disagree on what a
@@ -269,7 +269,7 @@ impl ArticleMap {
             }))
     }
 
-    /// The deployed path for a map key: `/awards/a/`, `/` for home.
+    /// The deployed path for a map key: `/annals/a/`, `/` for home.
     pub fn canonical_url(key: &str) -> String {
         let key = key.trim_matches('/');
         if key.is_empty() { "/".to_string() } else { format!("/{key}/") }

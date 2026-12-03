@@ -47,12 +47,12 @@ export async function startShell(
   host.bus.on<{ path: string }>('editor:file-ready', (payload) => handshake.ready(payload.path));
 
   /** Open the editor on `path` (null: the previewed page) with the caret at `at`. */
-  const openAt = (path: string | null, at: EditorPosition | null) => {
+  const openAt = (path: string | null, at: EditorPosition | null, from?: 'point') => {
     // A file that still has to load takes its caret once the editor says it is ready.
     if (path) {
       handshake.expect(path, at);
       // An open editor loads by name, which reports ready even for the file it already shows.
-      if (editorIsOpen()) host.bus.emit('editor:load-file', { filePath: path });
+      if (editorIsOpen()) host.bus.emit('editor:load-file', { filePath: path, ...(from && { from }) });
       else openFileInEditor(panels, editor, path, folder.path);
     } else if (!editorIsOpen()) {
       handshake.expect(null, at);
@@ -65,13 +65,12 @@ export async function startShell(
     editorIsOpen,
     editorIsFullWidth: () => framesApi().layout() === 'full',
     folderPath: () => folder.path,
-    openTarget: (target) => openAt(target?.path ?? null, target && sourceTargetPosition(target)),
+    openTarget: (target) => openAt(target?.path ?? null, target && sourceTargetPosition(target), target?.from),
     openContextMenu: (ctx) => openPreviewCtxMenu(ctx, link, {
       // The browser cannot read the published address, so copies are site paths and say so.
       siteUrl: null,
       copy: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
       openExternal: (url) => void window.open(url, '_blank', 'noopener'),
-      openStyle: (selector) => openAt('.moss/theme/style.css', { kind: 'rule', selector }),
     }),
   });
 

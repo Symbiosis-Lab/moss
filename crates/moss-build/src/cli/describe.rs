@@ -76,48 +76,56 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
             description: "Pre-process source files before generation (e.g. download remote assets, transform markdown).",
             arity: "multiple",
             context: "ProcessContext",
+            capability: "contributes.processor",
         },
         PluginHookInfo {
             name: "deploy",
             description: "Deploy the built site to a hosting platform (e.g. GitHub Pages, Netlify).",
             arity: "single",
             context: "DeployContext",
+            capability: "contributes.deploy_target",
         },
         PluginHookInfo {
             name: "publish_copy",
             description: "Post one copy of a post to a channel's network once its page is live (contributes.channel.syndication); returns the copy's id and address.",
             arity: "multiple",
             context: "CopyJob",
+            capability: "contributes.channel.syndication",
         },
         PluginHookInfo {
             name: "update_copy",
             description: "Edit a posted copy after its post's source changed; optional, absent means the network cannot edit a copy.",
             arity: "multiple",
             context: "CopyJob",
+            capability: "contributes.channel.syndication",
         },
         PluginHookInfo {
             name: "find_copy",
             description: "Look a copy up after a send whose outcome is unknown, or one handed off to the author; optional. Answers the copy, a `handoff` still waiting, or `absent: true`; anything else leaves it unknown, and only `absent` lets moss send again.",
             arity: "multiple",
             context: "CopyJob",
+            capability: "contributes.channel.syndication",
         },
         PluginHookInfo {
             name: "copy_account",
             description: "Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it; optional. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`.",
             arity: "multiple",
             context: "AccountQuery",
+            capability: "contributes.channel.syndication",
         },
         PluginHookInfo {
             name: "listing",
             description: "Draw a folder's listing in a style the plugin contributes (contributes.listing_styles); runs after render, once per folder home page whose children_style names one of the plugin's styles.",
             arity: "multiple",
             context: "ListingContext",
+            capability: "contributes.listing_styles",
         },
         PluginHookInfo {
             name: "login",
             description: "Sign the person in to a channel's account (contributes.channel.login: true) when they press Sign in, never during a build. Answers a `LoginResult`: `completed` with the account's stable `id` (and `name`, shown), which moss records as the folder's account in `.moss/state.toml`, `cancelled`, or `failed` with a `message`. A `login` that answers nothing is read from its own config, as before.",
             arity: "multiple",
             context: "BaseContext",
+            capability: "contributes.channel.login",
         },
     ]
 }
@@ -233,6 +241,60 @@ fn manifest_fields() -> Vec<ManifestFieldInfo> {
             r#type: "object",
             required: false,
             description: "Contributions (deploy targets, frontmatter fields, embed renderers, job descriptors, stack declarations, derivations, blocks, public data, site settings, identity proofs, listing styles), VS Code style. Each contribution may carry a setup block — needs (host-checked preconditions like \"stack\"), settings (fields moss draws, the Field vocabulary), credentials, and check (the plugin implements the check_setup hook). A stack contribution carries its own artifact pin (id, version, sources) instead of a setup block. A derivation (contributes.derivations[id]) names the file extensions it accepts, the fragments it produces, and a pinned one-shot binary that turns a file into markdown fragments an author embeds as ![[file.ext#fragment]]. A listing style (contributes.listing_styles[id] = {label, description, content_width}) is a way of listing a folder that the plugin's `listing` export draws; authors choose it with `children_style: <id>` on the folder's home page.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.forms",
+            r#type: "string[]",
+            required: false,
+            description: "The shapes of copy the network takes: \"short\" (the whole text), \"thread\" (parts, each a reply to the one before), \"long\" (the whole article) and \"teaser\" (title, description and link). moss takes the first that fits in that order, whatever order the list is in.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.max_chars",
+            r#type: "integer",
+            required: false,
+            description: "The longest short post or thread part, counted as `counting` says. A post that does not fit goes in the next form that does.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.counting",
+            r#type: "string",
+            required: false,
+            description: "How the network counts length: \"graphemes\" (the default), \"chars\", \"utf16\" (a JavaScript string's length) or \"weighted\" (Latin one, everything else two, each link `link_chars`).",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.link_chars",
+            r#type: "integer",
+            required: false,
+            description: "What every address counts as, where the network counts it so (23 on X and Mastodon). Weighted counting assumes 23.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.images",
+            r#type: "object",
+            required: false,
+            description: "`{max, alt}`: how many pictures a short post may attach, and whether the network shows alt text, so moss sends it.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.idempotent",
+            r#type: "boolean",
+            required: false,
+            description: "The plugin passes the job's idempotency key to its network, so a retry after an interrupted send cannot make a second copy.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.host_setting",
+            r#type: "string",
+            required: false,
+            description: "The name of the setting holding the author's own server (a Mastodon instance), whose host the copies live on.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.long_setting",
+            r#type: "string",
+            required: false,
+            description: "The name of the on/off setting without which the channel does not take \"long\", for a network whose article format only some accounts have.",
+        },
+        ManifestFieldInfo {
+            name: "contributes.channel.syndication.max_article_chars",
+            r#type: "integer",
+            required: false,
+            description: "The longest article the \"long\" form holds, as plain text counted as `counting` says; a longer page goes as a teaser, where the channel takes one.",
         },
         ManifestFieldInfo {
             name: "min_moss_version",
@@ -428,7 +490,7 @@ fn print_human(payload: &DescribePayload) {
     println!();
     println!("Plugin hooks ({}):", payload.plugin_hooks.len());
     for h in &payload.plugin_hooks {
-        println!("  {} ({}) — {}", h.name, h.arity, h.description);
+        println!("  {} ({}, on {}) — {}", h.name, h.arity, h.capability, h.description);
     }
     println!();
     println!("Config tables documented here ({}; the guide has the others):", payload.config_tables.len());
@@ -562,7 +624,7 @@ mod tests {
             .and_then(|tables| tables.iter().find(|t| t["name"] == "terms.<key>"))
             .unwrap_or_else(|| panic!("no [terms.<key>] entry: {}", json["config_tables"]));
         let rules = terms["rules"].to_string();
-        for key in ["fields", "title", "count", "type", "explorer", "line", "cards", "nav", "weight", "landscape"] {
+        for key in ["fields", "title", "count", "type", "explorer", "line", "cards", "nav", "order", "landscape"] {
             assert!(rules.contains(&format!("`{key}`")), "{key} is missing: {rules}");
         }
     }
@@ -582,15 +644,23 @@ mod tests {
         }
     }
 
+    /// A channel author reads the syndication block from describe, so every
+    /// field `ChannelSpec` reads is listed there.
+    #[test]
+    fn manifest_fields_list_every_channel_spec_field() {
+        let listed: Vec<&str> = manifest_fields().iter().map(|f| f.name).collect();
+        let fields = crate::plugins::contributions::field_names_of::<crate::syndication::channel::ChannelSpec>();
+        assert!(!fields.is_empty());
+        for field in fields {
+            let name = format!("contributes.channel.syndication.{field}");
+            assert!(listed.contains(&name.as_str()), "manifest_fields() is missing {name}");
+        }
+    }
+
     /// `site/docs/reference/Plugin reference.md`'s `<!-- auto:start:hooks -->` table is
-    /// meant to be regenerated from `plugin_hooks()` by
-    /// `scripts/sync-reference.mjs`, but nothing runs that script in CI (it
-    /// needs a built `moss` binary on PATH) — a hand-edit, or a
-    /// `plugin_hooks()` change with no doc update, can drift silently. This
-    /// is what let the published table document `generate`/`enhance`/`import`
-    /// long after all three stopped being real dispatched hooks. Parse the
-    /// table's first column and check it names exactly the same hooks as the
-    /// code.
+    /// generated from `plugin_hooks()` by `scripts/sync-reference.mjs`, which
+    /// needs a built binary and so can drift unseen: its first column must name
+    /// exactly the hooks the code has.
     #[test]
     fn hooks_doc_matches_plugin_hooks() {
         let doc_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -607,7 +677,7 @@ mod tests {
         let doc_names: std::collections::BTreeSet<String> = region
             .lines()
             .filter(|line| line.starts_with('|') && !line.starts_with("|---"))
-            .skip(1) // header row ("| Hook | Arity | Context | Description |")
+            .skip(1) // header row ("| Hook | Arity | Context | Turned on by | Description |")
             .filter_map(|line| line.split('|').nth(1))
             .map(|cell| cell.trim().trim_matches('`').to_string())
             .collect();

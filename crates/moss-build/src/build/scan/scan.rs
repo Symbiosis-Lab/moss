@@ -1429,6 +1429,33 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
     log::debug!(target: "timing", "[scan] walk={:?} image_meta(parallel, {} imgs)={:?}",
         walk_elapsed, img_n, img_phase_start.elapsed());
 
+    // Compute passthrough subtree roots: auto-detect dirs with index.html, apply [build].passthrough overrides.
+    let config_passthrough = crate::build::site_config::get_build_passthrough(folder_path)
+        .unwrap_or_else(|e| {
+            log::warn!("[scan] failed to read [build].passthrough from config.toml: {}", e);
+            vec![]
+        });
+    let html_paths: Vec<&str> = html_files.iter().map(|f| f.path.as_str()).collect();
+    if log::log_enabled!(log::Level::Debug) {
+        for root in crate::build::scan::classify::compute_passthrough_roots(&html_paths, &[]) {
+            log::debug!(
+                "[scan] passthrough subtree auto-detected: {} (contains index.html; \
+                 add \"!{}\" to [build].passthrough in .moss/config.toml to opt out)",
+                root,
+                root.trim_end_matches('/')
+            );
+        }
+    }
+    let passthrough_roots = crate::build::scan::classify::compute_passthrough_roots(
+        &html_paths, &config_passthrough,
+    );
+    // A markdown file the config names on its own is a file, not a page.
+    let (pages, raw_markdown): (Vec<FileInfo>, Vec<FileInfo>) = markdown_files
+        .into_iter()
+        .partition(|f| crate::build::scan::classify::is_site_page(&f.path, &passthrough_roots));
+    markdown_files = pages;
+    other_files.extend(raw_markdown);
+
     // Save the new hash index: this scan's media entries, plus what other writers
     // recorded for the non-media files it walked (the parse cache's page hashes).
     // Entries for files that are gone are pruned.
@@ -1493,26 +1520,6 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
         e.emit_complete(found_count, evicted_count, cloud_provider);
     }
 
-    // Compute passthrough subtree roots: auto-detect dirs with index.html, apply [build].passthrough overrides.
-    let config_passthrough = crate::build::site_config::get_build_passthrough(folder_path)
-        .unwrap_or_else(|e| {
-            log::warn!("[scan] failed to read [build].passthrough from config.toml: {}", e);
-            vec![]
-        });
-    let html_paths: Vec<&str> = html_files.iter().map(|f| f.path.as_str()).collect();
-    if log::log_enabled!(log::Level::Debug) {
-        for root in crate::build::scan::classify::compute_passthrough_roots(&html_paths, &[]) {
-            log::debug!(
-                "[scan] passthrough subtree auto-detected: {} (contains index.html; \
-                 add \"!{}\" to [build].passthrough in .moss/config.toml to opt out)",
-                root,
-                root.trim_end_matches('/')
-            );
-        }
-    }
-    let passthrough_roots = crate::build::scan::classify::compute_passthrough_roots(
-        &html_paths, &config_passthrough,
-    );
     let mut passthrough_media: Vec<String> = Vec::new();
     if !passthrough_roots.is_empty() {
         log::debug!("[scan] {} passthrough subtree(s) detected", passthrough_roots.len());

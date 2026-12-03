@@ -361,8 +361,11 @@ pub fn page_settings_dirs(config: &[String], existing_files: &[&str]) -> HashSet
 
 /// The site-relative passthrough subtree roots: every non-root folder holding
 /// an `index.html` or `index.htm`, then the `[build].passthrough` entries in
-/// order. An entry adds a folder root, or an exact listed HTML file; a `!`
-/// entry removes one. Folder roots carry a trailing `/`, exact files do not.
+/// order. An entry adds a folder root, or an exact listed HTML or markdown
+/// file; a `!` entry removes one. Folder roots carry a trailing `/`, exact
+/// files do not. Every root is copied byte for byte, so a markdown file named
+/// by its own entry is a file, not a page; markdown inside a folder root still
+/// renders.
 pub fn compute_passthrough_roots(html_files: &[&str], config_entries: &[String]) -> HashSet<String> {
     let mut roots = HashSet::new();
     for file in html_files {
@@ -376,7 +379,7 @@ pub fn compute_passthrough_roots(html_files: &[&str], config_entries: &[String])
         // Paths are root-relative: a leading `/` in config would never match.
         let normalized = raw.trim_matches('/');
         if normalized.is_empty() { continue; }
-        let key = if html_files.contains(&normalized) { normalized.to_string() } else { format!("{normalized}/") };
+        let key = if html_files.contains(&normalized) || is_page_path(Path::new(normalized)) { normalized.to_string() } else { format!("{normalized}/") };
         if negate { roots.remove(&key); } else { roots.insert(key); }
     }
     roots
@@ -402,6 +405,16 @@ pub fn reserved_home_dirs<'a>(html_files: impl IntoIterator<Item = &'a str>, pas
     let mut dirs = verbatim_index_dirs(html_files, passthrough_roots);
     dirs.retain(|d| !(crate::home::is_known_language_code(d) && passthrough_roots.contains(&format!("{d}/index.html"))));
     dirs
+}
+
+/// Whether `path` becomes a page of the site: page source, unless a
+/// passthrough entry names the file itself, which publishes it byte for byte
+/// (see [`compute_passthrough_roots`]). The build, the editor's page map and
+/// address lookup and the rename planner ask this, so they agree on a site's
+/// pages. A folder's home election reads one folder without the site's
+/// config, so it does not.
+pub fn is_site_page(path: &str, roots: &HashSet<String>) -> bool {
+    is_page_path(Path::new(path)) && !roots.contains(path)
 }
 
 /// Whether `path` is inside a passthrough root: under a folder root (the

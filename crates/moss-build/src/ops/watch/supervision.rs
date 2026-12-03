@@ -346,12 +346,12 @@ static BLIND_REPORTED: LazyLock<Mutex<std::collections::HashSet<String>>> =
 /// Say once that moss can see files in `folder` but may watch none of them.
 ///
 /// A folder moss is blind to sweeps, logs and heartbeats **exactly** like a
-/// quiet one: `585 walk pass(es), 0 drift catch(es)` is what a healthy sweep
+/// quiet one: `300 walk pass(es), 0 drift catch(es)` is what a healthy sweep
 /// over an untouched vault prints, and it is also what a sweep prints whose
 /// eligible set is empty. Those two states were indistinguishable in the log,
 /// so the heartbeat that exists to make a dead loop diagnosable reported full
-/// health while the loop compared nothing at all, 585 times, over a client's
-/// live folder with an unrebuilt edit sitting on disk.
+/// health while the loop compared nothing at all, with an unrebuilt edit
+/// sitting on disk.
 ///
 /// A log line and nothing else. The vaults this fires on are real people's
 /// folders, open in an editor right now; a mid-edit banner over a diagnostic

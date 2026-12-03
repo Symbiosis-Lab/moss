@@ -157,7 +157,7 @@ fn position(html: &str, needle: &str) -> usize {
 
 #[test]
 fn a_placed_field_is_drawn_around_the_title_it_belongs_to() {
-    let page = "---\ntitle: Riverside Court\nkind: Building\nyears: 1927/1933\nfigure: 1,382 flats\narchitect: Anna Weber\ndistrict: Eastbank\n---\nbody\n";
+    let page = "---\ntitle: Riverside Court\nkind: Building\nyears: 1927/1933\nfigure: 1,250 flats\narchitect: Anna Weber\ndistrict: Eastbank\n---\nbody\n";
     let s = site(PLACED, &[("Housing/court.md", page), ("Housing/plain.md", "---\ntitle: Plain\n---\nbody\n")]);
     let o = build_strict(&s);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -167,7 +167,7 @@ fn a_placed_field_is_drawn_around_the_title_it_belongs_to() {
     let subtitle = position(&html, "<p class=\"moss-subtitle\" data-field=\"district\">Eastbank</p>");
     assert!(eyebrow < h1 && h1 < subtitle, "eyebrow, title, subtitle in that order: {html}");
     assert!(html.contains("<time datetime=\"1927/1933\">1927–1933</time>"), "{html}");
-    assert!(html.contains("<data value=\"1382\">1,382</data> <span>flats</span>"), "{html}");
+    assert!(html.contains("<data value=\"1250\">1,250</data> <span>flats</span>"), "{html}");
     assert!(html.contains("<div data-field=\"architect\"><dt>Architect</dt><dd>Anna Weber</dd></div>"), "{html}");
     assert!(!built(&s, "housing/plain/index.html").contains("moss-eyebrow"), "a page with no values draws nothing");
 }
@@ -183,7 +183,7 @@ fn a_german_page_reads_an_open_period_in_german() {
 
 #[test]
 fn the_date_and_byline_follow_the_title_and_subtitle_not_the_eyebrow() {
-    let page = "---\ntitle: Riverside Court\ndate: 2026-01-05\nbyline: By Anna Weber\nkind: Building\nyears: 1927/1933\nfigure: 1,382 flats\narchitect: Anna Weber\ndistrict: Eastbank\n---\nbody\n";
+    let page = "---\ntitle: Riverside Court\ndate: 2026-01-05\nbyline: By Anna Weber\nkind: Building\nyears: 1927/1933\nfigure: 1,250 flats\narchitect: Anna Weber\ndistrict: Eastbank\n---\nbody\n";
     let s = site(PLACED, &[("Housing/court.md", page)]);
     assert!(build_strict(&s).status.success());
     let html = built(&s, "housing/court/index.html");
@@ -202,7 +202,7 @@ fn the_date_and_byline_follow_the_title_and_subtitle_not_the_eyebrow() {
 
 #[test]
 fn a_body_with_its_own_heading_gets_the_subtitle_and_facts_after_it() {
-    let page = "---\ntitle: Riverside Court\nkind: Building\nfigure: 1,382 flats\narchitect: Anna Weber\ndistrict: Eastbank\n---\n# Riverside Court\n\nbody\n";
+    let page = "---\ntitle: Riverside Court\nkind: Building\nfigure: 1,250 flats\narchitect: Anna Weber\ndistrict: Eastbank\n---\n# Riverside Court\n\nbody\n";
     let s = site(PLACED, &[("Housing/court.md", page)]);
     assert!(build_strict(&s).status.success());
     let html = built(&s, "housing/court/index.html");

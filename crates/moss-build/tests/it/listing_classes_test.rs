@@ -52,7 +52,7 @@ mod listed_partial {
 
     fn site(extra: &[(&'static str, &'static str)]) -> Site {
         let mut files: Vec<(&str, &str)> = vec![
-            ("index.md", "---\ntitle: Home\nhome: true\nchildren: false\n---\n\n![[work/|style:summary,sort:weight]]\n"),
+            ("index.md", "---\ntitle: Home\nhome: true\nchildren: false\n---\n\n![[work/|style:summary,sort:order]]\n"),
             ("work/index.md", "---\ntitle: Work\n---\n"),
             ("work/harbour.md", "---\ntitle: Harbour\nweight: 1\nsector: shipping\n---\n\nThe case study.\n"),
             ("work/lantern.md", "---\ntitle: Lantern\nweight: 2\nsector: lighting\npartial: true\nlisted: true\n---\n"),

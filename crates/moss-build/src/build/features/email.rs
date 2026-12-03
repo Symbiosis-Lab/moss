@@ -346,18 +346,11 @@ pub fn label_subscribe_input(form_html: &str, prompt_id: &str) -> String {
     )
 }
 
-/// The site id a hosted subscribe form posts with. Only a site published to
-/// the moss host has subscribing; a site with a deploy plugin gets none, so its
-/// forms are pending: the preview shows them and published pages hide them.
-pub fn subscribe_site_id(deploy: &crate::config::deployment::DomainDeploymentConfig) -> Option<&str> {
-    deploy.site_id.as_deref().filter(|_| deploy.on_moss_host())
-}
-
-/// The build note for a site whose subscribe forms are left off its published
-/// pages because a deploy plugin publishes it.
+/// The build note for a site a deploy plugin publishes whose subscribe forms
+/// are left off its published pages, having no site on moss's service.
 pub fn subscribe_elsewhere_note(deploy: &crate::config::deployment::DomainDeploymentConfig) -> Option<String> {
-    let plugin = deploy.deploy_method.as_deref().filter(|m| *m != crate::config::deployment::MOSS_TARGET_ID)?;
-    Some(format!("This site publishes with `{plugin}`, and subscribing works only on moss hosting, so its published pages show no subscribe form."))
+    let plugin = deploy.deploy_method.as_deref().filter(|m| *m != crate::config::deployment::MOSS_TARGET_ID && deploy.seta_site_id().is_none())?;
+    Some(format!("This site publishes with `{plugin}` and has no site on moss's service, so its published pages show no subscribe form."))
 }
 
 /// The single moss-hosted subscribe form (the `:::subscribe` shortcode shape).
@@ -486,7 +479,7 @@ pub const SUBSCRIBE_HINT_JS: &str = include_str!("../../assets/js/subscribe-hint
 
 /// The site-local URL path seta redirects readers to after a successful
 /// double-opt-in confirmation. Wire contract — must stay in sync with
-/// `moss-seta/src/routes/subscribers.ts::canonicalSiteUrl` (the
+/// `seta/src/routes/subscribers.ts::canonicalSiteUrl` (the
 /// redirect target is built as `{siteUrl}{CONFIRMED_REDIRECT_PATH}`).
 ///
 /// Grepping for this constant turns up both ends of the contract:
@@ -863,21 +856,22 @@ mod tests {
     }
 
     #[test]
-    fn subscribing_exists_only_on_the_moss_host() {
+    fn subscribing_follows_the_site_id_to_any_host() {
         use crate::config::deployment::DomainDeploymentConfig;
         let deploy = |site_id: Option<&str>, method: Option<&str>| DomainDeploymentConfig {
             site_id: site_id.map(str::to_string),
             deploy_method: method.map(str::to_string),
             ..Default::default()
         };
-        assert_eq!(subscribe_site_id(&deploy(Some("notes"), Some("moss"))), Some("notes"));
-        assert_eq!(subscribe_site_id(&deploy(None, None)), None, "unpublished: pending");
-        assert_eq!(subscribe_site_id(&deploy(Some("notes"), Some("github-pages"))), None, "a deploy plugin: no subscribing");
-        assert_eq!(subscribe_site_id(&deploy(Some("notes"), Some("server"))), None);
-        assert_eq!(subscribe_site_id(&deploy(Some(" "), Some("moss"))), None);
+        assert_eq!(deploy(Some("notes"), Some("moss")).seta_site_id(), Some("notes"));
+        assert_eq!(deploy(None, None).seta_site_id(), None, "unpublished: pending");
+        assert_eq!(deploy(Some("notes"), Some("github-pages")).seta_site_id(), Some("notes"), "a deploy plugin");
+        assert_eq!(deploy(Some("notes"), Some("server")).seta_site_id(), Some("notes"));
+        assert_eq!(deploy(Some(" "), Some("moss")).seta_site_id(), None);
 
-        let note = subscribe_elsewhere_note(&deploy(Some("notes"), Some("github-pages"))).unwrap();
+        let note = subscribe_elsewhere_note(&deploy(None, Some("github-pages"))).unwrap();
         assert!(note.contains("`github-pages`") && note.contains("no subscribe form"), "{note}");
+        assert_eq!(subscribe_elsewhere_note(&deploy(Some("notes"), Some("github-pages"))), None);
         assert_eq!(subscribe_elsewhere_note(&deploy(Some("notes"), Some("moss"))), None);
         assert_eq!(subscribe_elsewhere_note(&deploy(None, None)), None);
     }
@@ -1134,7 +1128,7 @@ mod tests {
     }
 
     fn questions() -> moss_core::ast::SubscribeShortcode {
-        let md = ":::subscribe {button=\"訂閱\"}\n- 怎麼稱呼你 *\n- 電子郵件 * {type=email}\n- 從哪裡知道 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n- 想說的話 {type=textarea}\n:::\n";
+        let md = ":::subscribe {button=\"訂閱\"}\n- 如何稱呼您 *\n- 電子郵件 * {type=email}\n- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n- 想留的話 {type=textarea}\n:::\n";
         match moss_core::ast::shortcode_extract::extract_shortcodes(md).extracted.remove(0).shortcode {
             moss_core::ast::Shortcode::Subscribe(s) => s,
             other => panic!("{other:?}"),
@@ -1146,9 +1140,9 @@ mod tests {
         let html = render_subscribe_block(&questions(), "f", Some("s"), Language::ZhHant, "", "https://api.test");
         assert!(html.starts_with(r#"<div class="moss-subscribe moss-form""#), "{html}");
         assert!(html.contains(r#"action="https://api.test/sites/s/subscribe""#), "{html}");
-        let name = html.find("怎麼稱呼你").unwrap();
+        let name = html.find("如何稱呼您").unwrap();
         let email = html.find(r#"name="email""#).unwrap();
-        let group = html.find("從哪裡知道").unwrap();
+        let group = html.find("從何處得知").unwrap();
         assert!(name < email && email < group, "{html}");
         assert!(html.contains(">電子郵件</label>"), "{html}");
         assert!(html.contains(r#"data-required="true""#), "{html}");

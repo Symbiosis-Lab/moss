@@ -91,7 +91,7 @@ impl crate::engine::app_host::AppHost for PanelDesk {
     async fn get_plugin_cookies(&self, _: &str, _: &str) -> Result<String, String> { unreachable!() }
     async fn set_plugin_cookies(&self, _: &str, _: &str, _: serde_json::Value) -> Result<(), String> { unreachable!() }
     async fn clear_plugin_cookies(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
-    async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: bool, _: Option<String>) -> Result<(), String> { unreachable!() }
+    async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> { unreachable!() }
     async fn set_action_panel_html(&self, _: String, _: Option<String>, plugin: Option<String>) -> Result<(), String> {
         self.log.lock().unwrap().push(format!("page {}", plugin.unwrap_or_default()));
         self.shown.notify_one();
@@ -176,4 +176,44 @@ async fn a_close_after_the_turn_has_passed_is_refused() {
     let sent = within_ten_seconds(root, &desk, &articles, &emit).await;
     assert_eq!(posted(&sent).len(), 2, "{:?}", sent.iter().map(|s| &s.outcome).collect::<Vec<_>>());
     assert_eq!(*desk.log.lock().unwrap(), ["page early", "page late"]);
+}
+
+/// A send leaves its steps in the folder's send log: the job in counts, what
+/// the plugin warned about while sending, and how it ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_leaves_its_steps_in_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let articles = site(root, &["net"]);
+    super::super::test_channel(root, "net", "{ publish_copy: async function () { console.warn('editor slow'); \
+        return { success: false, message: 'the editor did not open' }; } }");
+    let emit = |_: &Sent| {};
+    send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await;
+    let log = std::fs::read_to_string(super::super::send_log::path(root)).unwrap();
+    let steps: Vec<(String, String)> = log.lines().map(|l| {
+        let v: serde_json::Value = serde_json::from_str(l).unwrap();
+        assert_eq!((v["send"].as_str(), v["channel"].as_str()), (Some(UID), Some("net")), "{l}");
+        (v["step"].as_str().unwrap().to_string(), v["detail"].as_str().unwrap().to_string())
+    }).collect();
+    let names: Vec<&str> = steps.iter().map(|(s, _)| s.as_str()).collect();
+    assert_eq!(names, ["job", "console", "outcome"], "{log}");
+    assert!(steps[0].1.starts_with("publish_copy · "), "{log}");
+    assert_eq!(steps[1].1, "warn: editor slow");
+    assert!(steps[2].1.contains("the editor did not open"), "{log}");
+}
+
+/// The log keeps a handed-off draft's words and picture addresses out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_handed_off_copy_leaves_its_text_out_of_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let articles = site(root, &["net"]);
+    super::super::test_channel(root, "net", "{ publish_copy: async function () { return { success: true, copy: { handoff: \
+        { text: 'Private draft words', open_url: 'https://social.example.net/draft', missing: ['a.png', 'b.png'] } } }; } }");
+    let emit = |_: &Sent| {};
+    send_due(root, &manager(root), &articles, &SendOptions::test("https://example.org", &emit)).await;
+    let log = std::fs::read_to_string(super::super::send_log::path(root)).unwrap();
+    let outcome = log.lines().find(|l| l.contains(r#""step":"outcome""#)).unwrap_or_else(|| panic!("{log}"));
+    assert!(!log.contains("Private draft words") && !log.contains("a.png"), "{log}");
+    assert!(outcome.contains("handed_off") && outcome.contains(r#"\"missing\":2"#), "{outcome}");
 }

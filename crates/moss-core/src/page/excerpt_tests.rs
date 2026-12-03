@@ -371,7 +371,7 @@ fn a_fragment_does_not_read_on_across_a_heading() {
 
     assert_eq!(
         extract_description(content, true),
-        "Boil water first.",
+        "- 400g spaghetti - 2 cloves garlic",
         "a heading between two paragraphs ends the read-on"
     );
 }
@@ -402,6 +402,21 @@ fn headings_a_label_and_link_lines_give_way_to_the_lede() {
 fn a_label_and_its_link_are_not_joined_to_the_sentence_after() {
     let content = "Recording: https://video.example/abc\n\nThe talk opens with a question.";
     assert_eq!(extract_description(content, true), "The talk opens with a question.");
+}
+
+#[test]
+fn a_citation_line_is_not_passed_over_for_an_author_list() {
+    let content = "[*Journal of Examples*](https://journal.example/doi/123) 1(1), 1-19\n\n\
+         w/Alice Example, Bob Example, Carol Example, Dana Example, and Eve Example";
+    assert_eq!(extract_description(content, true), "Journal of Examples 1(1), 1-19");
+}
+
+#[test]
+fn an_opening_is_not_passed_over_for_a_sentence_in_a_later_section() {
+    let content = ":::grid 2 {.hero}\n![A singer on stage|](hero.jpg)\n+++\n# Ada Example\n\n\
+         From opera to musicals.\n:::\n\n- Lead in a touring comedy\n- Guest lecturer\n\n\
+         ## Work\n\n![[/work/|style:grid]]\n\n## Training\n\nTrained at a conservatory. Ten years on stage.";
+    assert_eq!(extract_description(content, true), "- Lead in a touring comedy - Guest lecturer");
 }
 
 #[test]
@@ -522,7 +537,7 @@ fn a_lead_that_has_said_something_does_not_read_on_past_its_colon() {
 fn test_extract_description_chinese_text() {
     // Chinese text longer than 160 characters - tests UTF-8 boundary handling
     // This text has ~80 Chinese characters, ensuring truncation occurs
-    let content = "上个月，美国联邦上诉法院推翻了之前的判决，认定美国财政部对 Tornado Cash 的制裁不合法。至此，Tornado Cash 案件算是告了一个段落。虽然围绕 Tornado Cash 的争议远未结束，现在是时候回顾这桩案件的来龙去脉了。";
+    let content = "上个月，北岸港务局重新点亮了停用多年的灯塔，并确认当地渔民对 Harbor Light 的改建不反对。至此，Harbor Light 工程算是告了一个段落。虽然围绕 Harbor Light 的讨论远未结束，现在是时候回顾这座灯塔的来龙去脉了。";
 
     // Should not panic - the bug causes panic on multi-byte UTF-8 boundaries
     let desc = extract_description(content, true);
@@ -611,7 +626,7 @@ fn test_extract_description_skips_code_block_paragraph() {
 
 #[test]
 fn test_extract_description_strips_blockquote_prefix() {
-    let content = "> 译自 Galway Kinnell 1980年诗集 *Mortal Acts, Mortal Words*。";
+    let content = "> 译自 Harbor Lindqvist 1980年诗集 *Salt Roads, Salt Songs*。";
     let desc = extract_description(content, true);
     assert!(!desc.contains('>'));
     assert!(desc.starts_with("译自"));

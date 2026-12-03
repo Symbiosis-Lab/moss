@@ -41,9 +41,9 @@ describe('decideEditorSurface', () => {
   it('an unclaimed term page carries its claim recipe; the surface is the same takeover kind', () => {
     const takeover = {
       kind: 'term-page' as const,
-      display: '馬欣宜',
+      display: '江若汀',
       field: 'author',
-      files: [{ dir: '/abs/site/authors', name: '馬欣宜.md', frontmatter: { author_page: '馬欣宜' } }],
+      files: [{ dir: '/abs/site/authors', name: '江若汀.md', frontmatter: { author_page: '江若汀' } }],
     };
     expect(decideEditorSurface(
       { sourcePath: null, isRoot: false, takeover, pending: null },
@@ -208,7 +208,7 @@ describe('resolveNodeForEdit (Edit-open must mount the on-disk backing .md, not 
   });
 
   it('root with a backing self-named note (William Blake.md) → content mounting that exact file', async () => {
-    const wbPath = '/Users/liuguo/repo/Symbiosis-Lab/moss-recordings/William Blake/William Blake.md';
+    const wbPath = '/Users/me/Sites/William Blake/William Blake.md';
     const resolvePageSource = ok({ source_path: wbPath });
 
     const node = await resolveNodeForEdit('/', resolvePageSource);

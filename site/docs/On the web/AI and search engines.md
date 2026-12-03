@@ -2,7 +2,7 @@
 title: AI and search engines
 url: ai
 uid: "e9941d1a"
-weight: 13
+order: 13
 description: "Whether search engines and AI may read your site."
 builds_on:
   - "[[Hosting]]"

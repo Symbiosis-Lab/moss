@@ -18,6 +18,7 @@
 import { startCompletion } from '@codemirror/autocomplete';
 import type { CompletionContext, CompletionResult, Completion } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
+import type { EditorState } from '@codemirror/state';
 import { t } from "../i18n/index";
 import type {
   ExtKind,
@@ -38,6 +39,7 @@ import {
 } from '@symbiosis-lab/moss-syntax';
 import { assetCompletionInfo } from './asset-preview.js';
 import { SHORTCODE_CATALOG, applyShortcodeTemplate, ts } from './cm-shortcode-catalog.js';
+import { commitPending, pendingCreateHook, pendingOf, pendingQuery } from './cm/pending-insert.js';
 
 /** Kinds offered for a bare inline `![](…)` target (the 'image' phase). */
 const IMAGE_PHASE_KINDS: ExtKind[] = ['Image', 'Video'];
@@ -231,6 +233,11 @@ export function applyCompletion(
   if (descend && insert.endsWith('"')) cursor -= 1;
 
   const closes = built.phase === 'wikilink' || (built.phase === 'heading' && built.syntax === 'wikilink');
+  const pending = pendingOf(view.state);
+  if (pending && closes && !descend) {
+    commitPending(view, view.state.sliceDoc(pending.from, start) + insert + view.state.sliceDoc(end, pending.to));
+    return;
+  }
   if (closes && !descend) {
     const after = view.state.sliceDoc(end, end + 2);
     if (!after.startsWith('#') && !after.startsWith('|')) {
@@ -282,15 +289,35 @@ async function searchTargets(
   syntax: LinkSyntax,
   page: string | null,
   from: number,
+  state: EditorState,
 ): Promise<CompletionResult | null> {
-  let items: WikilinkCompletionItem[];
+  let items: WikilinkCompletionItem[] = [];
   try {
     items = await opts.complete(ctx.query, opts.getCurrentPath() ?? '', syntax, page, assetKindsFor(ctx));
   } catch {
-    return null;
+    items = [];
   }
-  if (items.length === 0) return null;
-  return { from, options: items.map((it) => completionRow(it, ctx, opts)), filter: false };
+  const options = [...items.map((it) => completionRow(it, ctx, opts)), ...createRows(state)];
+  return options.length ? { from, options, filter: false } : null;
+}
+
+/** The Create rows of a pending insert; none until the host installs the create hook. */
+function createRows(state: EditorState): Completion[] {
+  const hook = state.facet(pendingCreateHook);
+  const typed = pendingQuery(state).trim();
+  if (!hook || !pendingOf(state) || !typed) return [];
+  const slash = typed.lastIndexOf('/');
+  const folder = typed.slice(0, slash + 1);
+  const name = typed.slice(slash + 1);
+  const rows: Completion[] = [];
+  if (name) {
+    rows.push({
+      label: folder ? t('pending.create_page_in', { name, folder }) : t('pending.create_page', { name }),
+      apply: (view: EditorView) => hook(view, { kind: 'page', target: typed }),
+    });
+  }
+  rows.push({ label: t('pending.create_folder'), apply: (view: EditorView) => hook(view, { kind: 'folder', target: typed }) });
+  return rows;
 }
 
 /**
@@ -374,6 +401,6 @@ export function completionSource(
       page = ctx.page ?? opts.getCurrentPath();
       if (!page) return null;
     }
-    return searchTargets(opts, ctx, syntax, page, line.from + ctx.from);
+    return searchTargets(opts, ctx, syntax, page, line.from + ctx.from, context.state);
   };
 }

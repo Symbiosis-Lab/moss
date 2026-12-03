@@ -1647,8 +1647,8 @@ mod tests {
     fn test_generate_slug_preserves_non_ascii() {
         assert_eq!(generate_slug("视频/视频.md"), "视频/视频");
         assert_eq!(
-            generate_slug("posts/AI 带来写作的黄金时代.md"),
-            "posts/ai-带来写作的黄金时代"
+            generate_slug("posts/AI 带来园艺的黄金时代.md"),
+            "posts/ai-带来园艺的黄金时代"
         );
     }
 

@@ -1,6 +1,6 @@
 # Building a moss plugin
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 ## When something is a plugin (not core)
 
@@ -41,9 +41,7 @@ The bundle runs in QuickJS, not a browser or Node. Its web globals are `console`
 
 ## Capabilities (the hooks)
 
-`capabilities` is a list; each maps to a JS hook function of the same name. For
-the hooks this moss has, when each runs, and whether it accepts one plugin or
-several:
+A hook is a JS function the bundle exports, and moss calls it when the manifest declares what turns it on under `contributes`; a `capabilities` list is read only from old manifests. For the hooks this moss has, when each runs, whether it accepts one plugin or several, and in `capability` the declaration that turns it on:
 
 ```
 moss describe --json | jq '.plugin_hooks'
@@ -219,6 +217,37 @@ A contribution that needs anything from the user declares a `setup` block — mo
 
 The old spellings — `config_schema` and the other `config_*` maps, `setup.credentials`, `requires_stack` — still parse, as aliases folded into this shape. Write the new one.
 
+## A channel: one copy of each new page on a network
+
+A channel posts a copy of each new page to a network once the page is live. The smallest one is a manifest and one export:
+
+```json
+{ "name": "echo", "version": "0.1.0", "entry": "main.bundle.js", "global_name": "EchoPlugin",
+  "contributes": { "channel": { "display_name": "Echo",
+    "syndication": { "forms": ["short", "teaser"], "max_chars": 300 } } } }
+```
+
+```js
+window.EchoPlugin = {
+  async publish_copy(job) {
+    console.info(`echo: ${job.post.url} as ${job.form}`);
+    // Post job.parts[0].text (a teaser: job.teaser) to the network here.
+    return { success: true, copy: { id: "post-1", url: "https://echo.example/post-1" } };
+  },
+  async copy_account(query) {
+    return { success: true, copy: { account: "user-42", name: "@ada" } };
+  },
+};
+```
+
+`syndication` says what the network carries, and moss shapes each copy to it before the hook runs: `job.form` is the form that fit, `job.parts` its text (one part, or a thread's parts in order), `job.teaser` or `job.article` for those forms. Every key it takes is listed by `moss describe --json | jq '.manifest_fields[] | select(.name | startswith("contributes.channel.syndication"))'`, and a key it does not list refuses the manifest. The hooks a channel may export are `moss describe --json | jq '.plugin_hooks[] | select(.capability == "contributes.channel.syndication")'`.
+
+Every hook answers `{ success, message?, copy? }`. `publish_copy` answers the copy's `id` and `url`; a network that refused is `{ success: false, copy: { refused: { cause, message } } }`, `cause` one of `auth`, `content`, `rate`, `network`, `locked`, `unknown`. `copy_account` answers `copy.account`, an id that stays the same while it is that account, and `copy.name`, shown to the person; a channel with no session answers `copy: { signed_out: true }`.
+
+A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`. After `moss deploy --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), that address is the `url` its `deploy` hook answered, as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss deploy <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing.
+
+`console.info`, `console.warn` and `console.error` reach moss's log, prefixed `[plugin console]`; `console.log` and `console.debug` appear only under `MOSS_LOG_LEVEL=debug`. From the command line the log is stderr, at `warn` unless `MOSS_LOG_LEVEL` asks for more, so a channel's `console.info` lines need `MOSS_LOG_LEVEL=info`.
+
 ## Signing in to a channel
 
 A channel that posts to an account signs in with one button: its manifest sets `contributes.channel.login` to `true` and the plugin exports `login(ctx)`, or sets it to the provider's sign-in address for moss to open. Never ask for a handle or a token in `settings`; the sign-in finds them out. A network whose accounts live on servers the person names (Mastodon) declares the server as a plain `string` setting with `"at_sign_in": true`: moss's own sign-in row asks for it, writes the answer to the plugin's `config.toml`, and only then runs `login`, which reads it from `ctx.config` (and `logout` the same way). The settings page does not draw it again; the row shows it inside the account name. The plugin never opens a page of its own to collect it. A stored session issued by another server than the setting names is the plugin's to treat as signed out.
@@ -249,6 +278,6 @@ An OAuth sign-in runs in the person's own browser with `startBrowserSignIn()`: r
 
 A plugin whose manifest says `"preview": true` is unfinished: moss's plugin catalog hides it and `moss plugin install` refuses it until the user turns on **Preview features** in moss's Settings (without the app, by adding `"experimental": {"preview_features": true}` to `app-config.json` in moss's app-data folder, which the refusal names). A copy already in a site keeps running either way.
 
-**Trying a plugin before it is in the registry.** Copy the built plugin (its `manifest.json`, the file its `entry` names, its icon) into `<site>/.moss/plugins/<name>/`, where `<name>` is the manifest's `name`. moss runs a folder's plugins only once the folder is trusted on that computer: the app asks "Trust this folder?" the first time it opens a folder with plugins, and from the command line `--allow-plugins` on `moss build` or `moss deploy` is the consent. `moss plugin install` records no trust and says so. The answer is kept outside the folder, so every computer that opens it asks once; after that, a plugin added or changed in a trusted folder runs without asking. A plugin whose `min_moss_version` is above the running moss, or one the registry withdrew, is refused whatever the answer. The settings it declares under `setup.settings` are read from `.moss/plugins/<name>/config.toml`, one `key = value` line each; those under `contributes.site_settings` live in `.moss/config.toml`, as above. `moss deploy <folder> --dry-run --allow-plugins` shows what each channel would be sent without sending it.
+**Trying a plugin before it is in the registry.** `moss plugin check <plugin-dir>` says whether this moss would load it, and names each thing loading would refuse for any computer and folder; withdrawal and trust are checked where it runs. Copy the built plugin (its `manifest.json`, the file its `entry` names, its icon) into `<site>/.moss/plugins/<name>/`, where `<name>` is the manifest's `name`. moss runs a folder's plugins only once the folder is trusted on that computer: the app asks "Trust this folder?" the first time it opens a folder with plugins, and from the command line `--allow-plugins` on `moss build` or `moss deploy` is the consent. `moss plugin install` records no trust and says so. The answer is kept outside the folder, so every computer that opens it asks once; after that, a plugin added or changed in a trusted folder runs without asking. A plugin whose `min_moss_version` is above the running moss, or one the registry withdrew, is refused whatever the answer. The settings it declares under `setup.settings` are read from `.moss/plugins/<name>/config.toml`, one `key = value` line each; those under `contributes.site_settings` live in `.moss/config.toml`, as above. `moss deploy <folder> --dry-run --allow-plugins` shows what each channel would be sent without sending it.
 
 The packages are also published to npm as `@symbiosis-lab/moss-plugin-*`, but moss does not install from npm. There is no scaffolding command: copy an existing plugin and adapt it.

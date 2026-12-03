@@ -435,6 +435,16 @@ export type CreateFilesArgs = { files: NewFile[] }
 
 export type CreateFolderArgs = { parentDir: string; name: string }
 
+export type CreateForPageArgs = { page: VaultPath; kind: NewKind; 
+/**
+ * The page's file name, or the folder's name.
+ */
+name: string; frontmatter?: { [key in string]: JsonValue }; 
+/**
+ * Where in the page's text on disk the reference replaces what is there.
+ */
+slot?: ReferenceSlot | null }
+
 export type CreateTemplateArgs = { sourcePath: VaultPath; name: string; 
 /**
  * The tree's own verdict that the source is a folder's home file.
@@ -446,6 +456,20 @@ isHome: boolean;
 translations: ([string, VaultPath])[] | null }
 
 export type CreateTranslationArgs = { sourceAbs: VaultPath; lang: string }
+
+export type CreatedPage = { 
+/**
+ * Project-relative path of the page made (a folder's own page for a folder).
+ */
+path: string; 
+/**
+ * What to write to reach it from the page the person is on.
+ */
+reference: string; 
+/**
+ * The page's move to its new folder, if it had to become one, and the one undo for everything done.
+ */
+summary: RenameRefsSummary }
 
 /**
  * moss asking for one credential again, on a plugin's behalf.
@@ -490,6 +514,21 @@ detail: string | null }
  * can treat them differently.
  */
 export type DateSource = "frontmatter" | "filename_prefix" | "ctime" | "none"
+
+export type DeclareFieldArgs = { 
+/**
+ * The words the person typed; the field's key is made from them.
+ */
+name: string; 
+/**
+ * A declared field `type`: `text`, `number`, `date`, `url`, `page` and the others that need no `of`.
+ */
+kind: string }
+
+/**
+ * The declared field's key, and the schema with it, which the editor takes in place of the one it opened with.
+ */
+export type DeclaredField = { key: string; schema: ContentSchema }
 
 /**
  * One way to reach the published site.
@@ -1629,7 +1668,12 @@ folder_path: string } } |
  * webview, since the picker and the preview frame live in different
  * ones; each keeps the row with the higher `rev`.
  */
-{ kind: "StarterState"; payload: StarterStateRow }
+{ kind: "StarterState"; payload: StarterStateRow } | 
+/**
+ * The app's preview-features setting as just saved, to every webview:
+ * the editing instruments and pointing follow it.
+ */
+{ kind: "PreviewFeatures"; payload: { on: boolean } }
 
 export type MoveEntriesArgs = { paths: VaultPath[]; targetDir: VaultPath }
 
@@ -1675,6 +1719,8 @@ dirs_visited: number }
  */
 export type NewFile = { dir: string; name: string; frontmatter: { [key in string]: JsonValue } }
 
+export type NewKind = "page" | "folder"
+
 /**
  * A command that takes no arguments. Extra keys a caller sends are ignored.
  */
@@ -1706,6 +1752,22 @@ export type PageComments = {
  * Newest first.
  */
 comments: PageComment[] }
+
+/**
+ * Where a new entry for a page goes.
+ */
+export type PageDestination = { 
+/**
+ * Project-relative folder the entry lands in; empty is the site folder.
+ */
+dir: string; 
+/**
+ * The page is not its folder's own page: it moves into `dir` first,
+ * keeping its file name.
+ */
+becomes_folder: boolean }
+
+export type PageDestinationArgs = { page: VaultPath }
 
 /**
  * What the last build knows about one source file, for an editor's add list:
@@ -1934,6 +1996,12 @@ still_arriving?: boolean }
 export type PathArgs = { path: VaultPath }
 
 export type PathsArgs = { paths: VaultPath[] }
+
+/**
+ * A file picked or dropped: the row a field or link takes, and the whole
+ * embed a page takes.
+ */
+export type PickedRef = { row: WikilinkCompletion; embed: string }
 
 /**
  * One entry being renamed or moved, project-relative to both sides.
@@ -2264,6 +2332,12 @@ reference: string;
  * or transclusion coordinate.
  */
 source_span: SourceSpan }
+
+/**
+ * Where the reference goes in the page the person is on: a byte range of the
+ * text on disk, replaced by the reference.
+ */
+export type ReferenceSlot = { from: number; to: number }
 
 /**
  * Why a public address that was live is not in this build.
@@ -3264,12 +3338,13 @@ export type Verb = string
  * [`read_version`]'s answer. `kept: false` means the bytes at this version
  * were never stored (over the size ceiling, cloud-evicted at publish time,
  * or otherwise unreadable) — the panel shows "not kept" and disables
- * Restore, never a fabricated body. `kept: true, text: None` is a kept
+ * Restore, never a fabricated body. `unreadable` with it means a copy is kept
+ * and does not give that version's bytes: damaged, or still arriving. `kept: true, text: None` is a kept
  * binary entry (a media file): moss never ships raw bytes over a command
  * for a history read, only the fact that they exist. A symlink entry's
  * stored bytes are its target string, which decodes as ordinary text.
  */
-export type VersionContent = { kept: boolean; text: string | null }
+export type VersionContent = { kept: boolean; unreadable: boolean; text: string | null }
 
 /**
  * [`list_versions`]'s answer. Without a `version`, `rows` is the scope's
@@ -3423,9 +3498,10 @@ export type EngineCommands = {
 	resolve_page_source: { args: PageSourceArgs; out: PageSource };
 	editor_reference_card: { args: ReferenceCardArgs; out: ReferenceCardInfo };
 	wikilink_completions: { args: WikilinkCompletionsArgs; out: WikilinkCompletion[] };
-	asset_ref_for_path: { args: AssetRefForPathArgs; out: WikilinkCompletion };
+	asset_ref_for_path: { args: AssetRefForPathArgs; out: PickedRef };
 	list_section_folders: { args: NoArgs; out: string[] };
 	resolve_url_for_folder: { args: FolderPathArgs; out: string | null };
+	page_destination: { args: PageDestinationArgs; out: PageDestination };
 	resolve_expected_url_for_file: { args: FileArgs; out: string | null };
 	resolve_asset_url_for_file: { args: FileArgs; out: string | null };
 	get_all_pages: { args: NoArgs; out: PageInfo[] };
@@ -3440,6 +3516,7 @@ export type EngineCommands = {
 	delete_entries: { args: PathsArgs; out: null };
 	duplicate_entry: { args: PathArgs; out: string };
 	rename_entry_with_refs: { args: RenameArgs; out: RenameRefsSummary };
+	create_for_page: { args: CreateForPageArgs; out: CreatedPage };
 	move_entries: { args: MoveEntriesArgs; out: RenameRefsSummary };
 	scan_references_for_delete: { args: PathsArgs; out: FileReferenceHit[] };
 	clean_references_and_delete: { args: PathsArgs; out: null };
@@ -3450,6 +3527,7 @@ export type EngineCommands = {
 	write_editor_file_binary: { args: WriteEditorFileBinaryArgs; out: null };
 	expand_derived: { args: ExpandDerivedArgs; out: ExpandedDerived };
 	set_folder_derivation: { args: SetFolderDerivationArgs; out: string[] };
+	declare_field: { args: DeclareFieldArgs; out: DeclaredField };
 	create_template: { args: CreateTemplateArgs; out: string };
 	rename_template: { args: RenameTemplateArgs; out: null };
 	delete_template: { args: TemplateIdArgs; out: null };
@@ -3489,6 +3567,7 @@ export const ENGINE_TIER = {
 	asset_ref_for_path: "session_read",
 	list_section_folders: "session_read",
 	resolve_url_for_folder: "session_read",
+	page_destination: "session_read",
 	resolve_expected_url_for_file: "session_read",
 	resolve_asset_url_for_file: "session_read",
 	get_all_pages: "session_read",
@@ -3503,6 +3582,7 @@ export const ENGINE_TIER = {
 	delete_entries: "write",
 	duplicate_entry: "write",
 	rename_entry_with_refs: "write",
+	create_for_page: "write",
 	move_entries: "write",
 	scan_references_for_delete: "write",
 	clean_references_and_delete: "write",
@@ -3513,6 +3593,7 @@ export const ENGINE_TIER = {
 	write_editor_file_binary: "write",
 	expand_derived: "write",
 	set_folder_derivation: "write",
+	declare_field: "write",
 	create_template: "write",
 	rename_template: "write",
 	delete_template: "write",
@@ -3552,6 +3633,7 @@ export type EngineParams = {
 	asset_ref_for_path: [absPath: string, fromPage: string];
 	list_section_folders: [];
 	resolve_url_for_folder: [folderPath: VaultPath];
+	page_destination: [page: VaultPath];
 	resolve_expected_url_for_file: [filePath: VaultPath];
 	resolve_asset_url_for_file: [filePath: VaultPath];
 	get_all_pages: [];
@@ -3566,6 +3648,7 @@ export type EngineParams = {
 	delete_entries: [paths: VaultPath[]];
 	duplicate_entry: [path: VaultPath];
 	rename_entry_with_refs: [oldPath: VaultPath, newPath: VaultPath];
+	create_for_page: [page: VaultPath, kind: NewKind, name: string, frontmatter?: { [key in string]: JsonValue }, slot?: ReferenceSlot | null];
 	move_entries: [paths: VaultPath[], targetDir: VaultPath];
 	scan_references_for_delete: [paths: VaultPath[]];
 	clean_references_and_delete: [paths: VaultPath[]];
@@ -3576,6 +3659,7 @@ export type EngineParams = {
 	write_editor_file_binary: [relativePath: VaultPath, dataBase64: string];
 	expand_derived: [pagePath: VaultPath, content: string];
 	set_folder_derivation: [folder: string, choice: FolderDerivationChoice];
+	declare_field: [name: string, kind: string];
 	create_template: [sourcePath: VaultPath, name: string, isHome: boolean, translations: ([string, VaultPath])[] | null];
 	rename_template: [id: string, newName: string];
 	delete_template: [id: string];
@@ -3613,6 +3697,7 @@ export const ENGINE_PARAMS = {
 	asset_ref_for_path: ["absPath", "fromPage"],
 	list_section_folders: [],
 	resolve_url_for_folder: ["folderPath"],
+	page_destination: ["page"],
 	resolve_expected_url_for_file: ["filePath"],
 	resolve_asset_url_for_file: ["filePath"],
 	get_all_pages: [],
@@ -3627,6 +3712,7 @@ export const ENGINE_PARAMS = {
 	delete_entries: ["paths"],
 	duplicate_entry: ["path"],
 	rename_entry_with_refs: ["oldPath", "newPath"],
+	create_for_page: ["page", "kind", "name", "frontmatter", "slot"],
 	move_entries: ["paths", "targetDir"],
 	scan_references_for_delete: ["paths"],
 	clean_references_and_delete: ["paths"],
@@ -3637,6 +3723,7 @@ export const ENGINE_PARAMS = {
 	write_editor_file_binary: ["relativePath", "dataBase64"],
 	expand_derived: ["pagePath", "content"],
 	set_folder_derivation: ["folder", "choice"],
+	declare_field: ["name", "kind"],
 	create_template: ["sourcePath", "name", "isHome", "translations"],
 	rename_template: ["id", "newName"],
 	delete_template: ["id"],

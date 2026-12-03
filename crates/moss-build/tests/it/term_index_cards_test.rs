@@ -114,8 +114,8 @@ fn a_term_none_of_whose_pages_has_a_picture_is_a_card_without_one() {
 #[test]
 fn a_cover_follows_the_term_pages_date_order_not_weight() {
     let site = borough_site(&[
-        ("a", "Bronx", "weight: 9\n", Some("one")),
-        ("b", "Bronx", "weight: 1\n", Some("two")),
+        ("a", "Bronx", "order: 9\n", Some("one")),
+        ("b", "Bronx", "order: 1\n", Some("two")),
         ("c", "Bronx", "", Some("three")),
     ]);
     let index = cards(&site.html("boroughs/index.html"));

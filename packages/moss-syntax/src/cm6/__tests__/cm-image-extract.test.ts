@@ -281,15 +281,15 @@ describe('folderParamsFromEmbed', () => {
   }
 
   test('a wikilink folder embed yields its parsed pothole', () => {
-    expect(folderParamsFromEmbed(partsOf('![[awards/|style:grid,sort:weight]]')))
-      .toEqual({ style: 'grid', sort: 'weight' });
+    expect(folderParamsFromEmbed(partsOf('![[annals/|style:grid,sort:weight]]')))
+      .toEqual({ style: 'grid', sort: 'order' });
   });
 
   test('a wikilink embed with no pothole yields empty params, not the target', () => {
-    expect(folderParamsFromEmbed(partsOf('![[awards/]]'))).toEqual({});
+    expect(folderParamsFromEmbed(partsOf('![[annals/]]'))).toEqual({});
   });
 
   test('a markdown image folder embed yields null — the build lists nothing there', () => {
-    expect(folderParamsFromEmbed(partsOf('![](/awards/)'))).toBeNull();
+    expect(folderParamsFromEmbed(partsOf('![](/annals/)'))).toBeNull();
   });
 });

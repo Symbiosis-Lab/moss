@@ -581,11 +581,11 @@ fn test_root_level_article_included_in_article_map() {
 
 #[test]
 fn test_folder_index_excluded_from_article_map() {
-    // 文字/纽约诸法门/index.md is a folder note (is_index=true)
-    let documents = vec![make_doc("纽约诸法门", "文字/纽约诸法门/index.html", true)];
+    // 文字/海港诸风物/index.md is a folder note (is_index=true)
+    let documents = vec![make_doc("海港诸风物", "文字/海港诸风物/index.html", true)];
     let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     assert!(
-        !map.is_article("文字/纽约诸法门/"),
+        !map.is_article("文字/海港诸风物/"),
         "Folder index page should NOT be in article-map"
     );
 }
@@ -627,36 +627,36 @@ fn test_build_article_map_special_character_filenames() {
     let articles_dir = source_path.join("articles");
     fs::create_dir_all(&articles_dir).unwrap();
 
-    // Real file: "蓝海螺：一个童话.md" but slug becomes "蓝海螺-一个童话"
-    // Real file: "病毒算法 ，全民基本收入，与可编程的世界观.md" but slug converts spaces/commas
-    // Real file: "通过哈伯格税治理 Matters 标签.md" but slug converts spaces
+    // File: "白海星：一个童话.md" but slug becomes "白海星-一个童话"
+    // File: "潮汐算法 ，全民基本休假，与可折叠的世界观.md" but slug converts spaces/commas
+    // File: "通过港口费法治理 Matters 标签.md" but slug converts spaces
     // We intentionally do NOT create these files — that's the bug scenario.
 
     let documents = vec![
         ParsedDocument {
-            title: "蓝海螺：一个童话".to_string(),
-            label: "蓝海螺：一个童话".to_string(),
-            content: "# 蓝海螺：一个童话\n\n故事内容".to_string(),
-            html_content: "<h1>蓝海螺：一个童话</h1><p>故事内容</p>".to_string(),
-            url_path: "articles/蓝海螺-一个童话/index.html".to_string(),
+            title: "白海星：一个童话".to_string(),
+            label: "白海星：一个童话".to_string(),
+            content: "# 白海星：一个童话\n\n故事内容".to_string(),
+            html_content: "<h1>白海星：一个童话</h1><p>故事内容</p>".to_string(),
+            url_path: "articles/白海星-一个童话/index.html".to_string(),
             date: Some("2024-03-01".to_string()),
             reading_time: 5,
-            slug: "蓝海螺-一个童话".to_string(),
-            permalink: "/articles/蓝海螺-一个童话".to_string(),
+            slug: "白海星-一个童话".to_string(),
+            permalink: "/articles/白海星-一个童话".to_string(),
             kind: PageKind::Article,
             uid: Some("abc12345".to_string()),
             ..Default::default()
         },
         ParsedDocument {
-            title: "通过哈伯格税治理 Matters 标签".to_string(),
-            label: "通过哈伯格税治理 Matters 标签".to_string(),
-            content: "# 通过哈伯格税治理\n\n内容".to_string(),
-            html_content: "<h1>通过哈伯格税治理</h1><p>内容</p>".to_string(),
-            url_path: "articles/通过哈伯格税治理-matters-标签/index.html".to_string(),
+            title: "通过港口费法治理 Matters 标签".to_string(),
+            label: "通过港口费法治理 Matters 标签".to_string(),
+            content: "# 通过港口费法治理\n\n内容".to_string(),
+            html_content: "<h1>通过港口费法治理</h1><p>内容</p>".to_string(),
+            url_path: "articles/通过港口费法治理-matters-标签/index.html".to_string(),
             date: Some("2024-02-15".to_string()),
             reading_time: 8,
-            slug: "通过哈伯格税治理-matters-标签".to_string(),
-            permalink: "/articles/通过哈伯格税治理-matters-标签".to_string(),
+            slug: "通过港口费法治理-matters-标签".to_string(),
+            permalink: "/articles/通过港口费法治理-matters-标签".to_string(),
             kind: PageKind::Article,
             uid: Some("def67890".to_string()),
             ..Default::default()
@@ -676,12 +676,12 @@ fn test_build_article_map_special_character_filenames() {
     // Check first article
     let article1 = map
         .articles
-        .get("articles/蓝海螺-一个童话/")
+        .get("articles/白海星-一个童话/")
         .expect("Article with fullwidth colon in original filename should be in map");
-    assert_eq!(article1.title, "蓝海螺：一个童话");
+    assert_eq!(article1.title, "白海星：一个童话");
     assert_eq!(
         article1.html_content.as_deref(),
-        Some("<h1>蓝海螺：一个童话</h1><p>故事内容</p>")
+        Some("<h1>白海星：一个童话</h1><p>故事内容</p>")
     );
     assert_eq!(article1.date, Some("2024-03-01".to_string()));
     assert_eq!(article1.uid, Some("abc12345".to_string()));
@@ -689,9 +689,9 @@ fn test_build_article_map_special_character_filenames() {
     // Check second article
     let article2 = map
         .articles
-        .get("articles/通过哈伯格税治理-matters-标签/")
+        .get("articles/通过港口费法治理-matters-标签/")
         .expect("Article with spaces in original filename should be in map");
-    assert_eq!(article2.title, "通过哈伯格税治理 Matters 标签");
+    assert_eq!(article2.title, "通过港口费法治理 Matters 标签");
     assert_eq!(article2.uid, Some("def67890".to_string()));
 }
 
@@ -992,7 +992,7 @@ fn article_map_persists_kinds_and_fields_with_members() {
     // re-deriving anything.
     use crate::build::terms::{derive_terms, TermKind};
 
-    let kinds = vec![TermKind {
+    let kinds = vec![TermKind { roles: Default::default(),
         cards: false,
         key: "people".to_string(),
         fields: vec![
@@ -1030,7 +1030,7 @@ fn article_map_omits_a_term_no_field_claims_a_member_for() {
     // its fallback-to-`fields[0]` branch agree.
     use crate::build::terms::{derive_terms, TermKind};
 
-    let kinds = vec![TermKind {
+    let kinds = vec![TermKind { roles: Default::default(),
         cards: false,
         key: "people".to_string(),
         fields: vec!["author".to_string(), "editor".to_string()],

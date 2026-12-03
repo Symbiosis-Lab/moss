@@ -62,14 +62,16 @@ pub struct FormShortcode {
     pub fields: Vec<FormField>,
 }
 
-/// The `[a-z][a-z0-9_]{0,39}` shape of a field name, or a label with no
-/// Latin letters used as its own key (at most 40 characters, no spaces).
+/// A lowercase letter of any script, then up to 39 lowercase letters, digits
+/// or `_`; or a label with no Latin letters used as its own key (at most 40
+/// characters, no spaces).
 fn is_field_name(n: &str) -> bool {
+    let lower = |c: char| c.is_alphanumeric() && !c.is_uppercase();
     let mut chars = n.chars();
-    let ascii = n.len() <= 40
-        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    ascii || is_label_key(n)
+    let named = n.chars().count() <= 40
+        && chars.next().is_some_and(|c| c.is_alphabetic() && lower(c))
+        && chars.all(|c| lower(c) || c == '_');
+    named || is_label_key(n)
 }
 
 fn is_label_key(n: &str) -> bool {
@@ -200,19 +202,33 @@ fn split_attrs(line: &str) -> (&str, Option<&str>) {
     (trimmed, None)
 }
 
-/// Name from a label: ASCII words in lowercase joined by `_`.
+/// Name from a label: its words in lowercase joined by `_`, letters of every script kept.
 fn derive_name(label: &str) -> String {
+    join_words(label, char::is_alphanumeric)
+}
+
+/// The name a field carried while names kept only ASCII words
+/// (`E-Mail für Rückfragen` was `e_mail_f_r_r_ckfragen`), so entries stored
+/// under it can be read under the name it has now.
+pub fn ascii_field_name(name: &str) -> String {
+    join_words(name, |c| c.is_ascii_alphanumeric())
+}
+
+fn join_words(label: &str, in_word: impl Fn(char) -> bool) -> String {
     // A long question keeps its first words, so it still names itself.
     let mut name = String::new();
-    for word in label.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()) {
-        let sep = usize::from(!name.is_empty());
-        if !name.is_empty() && name.len() + sep + word.len() > 40 {
+    let mut chars = 0;
+    for word in label.split(|c: char| !in_word(c)).filter(|w| !w.is_empty()) {
+        let word = word.to_lowercase();
+        let sep = usize::from(chars > 0);
+        if chars > 0 && chars + sep + word.chars().count() > 40 {
             break;
         }
-        if !name.is_empty() {
+        if sep == 1 {
             name.push('_');
         }
-        name.push_str(&word.to_ascii_lowercase());
+        chars += sep + word.chars().count();
+        name.push_str(&word);
     }
     name
 }

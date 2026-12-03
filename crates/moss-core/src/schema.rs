@@ -329,12 +329,14 @@ pub struct PluginSchema<'a> {
 }
 
 /// The effective schema for a site: the built-in fields; each site-declared
-/// name-list field typed like `author`; plugin fields, additive only (a
+/// name-list field typed like `author`; its `[fields.<name>]` declarations
+/// ([`crate::fields::FieldDecl::definition`]); plugin fields, additive only (a
 /// built-in or an earlier plugin keeps a name it already has); and the
 /// listing-style ids plugins contribute as `children_style` values.
 /// Returns the schema and one message per ignored redefinition.
 pub fn compose_schema(
     declared_name_lists: &[String],
+    declared_fields: &[(String, FieldDefinition)],
     plugins: &[PluginSchema<'_>],
     listing_styles: &[String],
 ) -> (ContentSchema, Vec<String>) {
@@ -345,6 +347,10 @@ pub fn compose_schema(
         for name in declared_name_lists {
             fields.entry(name.clone()).or_insert_with(|| author.clone());
         }
+    }
+    // A site's own declaration comes before any plugin's, and never replaces a built-in redeclared only for its place.
+    for (name, def) in declared_fields {
+        fields.entry(name.clone()).or_insert_with(|| def.clone());
     }
     let mut plugins: Vec<_> = plugins.iter().collect();
     plugins.sort_by(|a, b| a.name.cmp(b.name));
@@ -367,6 +373,40 @@ pub fn compose_schema(
     (schema, ignored)
 }
 
+impl crate::fields::FieldDecl {
+    /// What an editor offers for this declaration, on the widgets moss already has; `None` for a group, which holds no value.
+    pub fn definition(&self) -> Option<FieldDefinition> {
+        use crate::fields::FieldKind;
+        let (field_type, widget, format) = match self.kind {
+            FieldKind::Group => return None,
+            FieldKind::Number => (FieldType::Number, Widget::NumberInput, None),
+            FieldKind::Date => (FieldType::String, Widget::DatePicker, Some("date".to_string())),
+            FieldKind::Choice => (FieldType::String, Widget::Select, None),
+            FieldKind::Page => (FieldType::String, Widget::WikilinkPicker, None),
+            FieldKind::Pages => (FieldType::Array, Widget::WikilinkListPicker, None),
+            FieldKind::Text | FieldKind::Url | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
+        };
+        Some(FieldDefinition {
+            field_type,
+            widget: Some(widget),
+            required: false,
+            default: None,
+            format,
+            enum_values: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| c.value.clone()).collect()),
+            items: None,
+            one_of: None,
+            description: None,
+            label: Some(self.label_for("en")),
+            label_key: None,
+            score: 0,
+            source: None,
+            group: None,
+            file_kinds: None,
+            applies_when: None,
+        })
+    }
+}
+
 /// Parse a content schema from a JSON string.
 pub fn parse_schema(json: &str) -> Result<ContentSchema, String> {
     serde_json::from_str(json).map_err(|e| format!("schema parse error: {}", e))
@@ -386,13 +426,33 @@ mod tests {
         title.description = Some("plugin title".into());
         let fields = HashMap::from([("stars_given".to_string(), title.clone()), ("title".to_string(), title)]);
         let plugins = [PluginSchema { name: "stars", fields: Some(&fields) }];
-        let (schema, ignored) = compose_schema(&["conductor".into()], &plugins, &["board".into()]);
+        let (schema, ignored) = compose_schema(&["conductor".into()], &[], &plugins, &["board".into()]);
         let fm = &schema.frontmatter.fields;
         assert_eq!(fm["stars_given"].source.as_deref(), Some("stars"));
         assert_ne!(fm["title"].description.as_deref(), Some("plugin title"));
         assert_eq!(ignored.len(), 1, "{ignored:?}");
         assert_eq!(fm["conductor"].field_type, fm["author"].field_type);
         assert!(fm["children_style"].enum_values.as_ref().unwrap().contains(&"board".to_string()));
+    }
+
+    #[test]
+    fn a_declared_field_joins_the_schema_but_never_replaces_a_name_it_has() {
+        use crate::fields::{FieldDecl, FieldKind};
+        let title_widget = builtin_schema().frontmatter.fields["title"].widget.clone();
+        let decls = [
+            FieldDecl { name: "venue".into(), kind: FieldKind::Page, ..Default::default() },
+            FieldDecl { name: "isbn".into(), label: vec![("en".into(), "ISBN".into())], ..Default::default() },
+            FieldDecl { name: "title".into(), kind: FieldKind::Number, ..Default::default() },
+            FieldDecl { name: "credits".into(), kind: FieldKind::Group, ..Default::default() },
+        ];
+        let decls: Vec<_> = decls.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect();
+        let (schema, _) = compose_schema(&[], &decls, &[], &[]);
+        let fm = &schema.frontmatter.fields;
+        assert_eq!(fm["venue"].widget, Some(Widget::WikilinkPicker));
+        assert_eq!(fm["venue"].label.as_deref(), Some("Venue"));
+        assert_eq!(fm["isbn"].label.as_deref(), Some("ISBN"));
+        assert_eq!(fm["title"].widget, title_widget);
+        assert!(!fm.contains_key("credits"), "a group holds no value");
     }
 
     #[test]
@@ -570,12 +630,9 @@ mod tests {
     #[test]
     fn test_builtin_schema_integer_fields() {
         let schema = builtin_schema();
-        for name in &["weight"] {
-            let field = schema.frontmatter.fields.get(*name)
-                .unwrap_or_else(|| panic!("{} field missing", name));
-            assert_eq!(field.field_type, FieldType::Integer, "{} should be integer", name);
-            assert_eq!(field.widget, Some(Widget::NumberInput), "{} should be number-input", name);
-        }
+        let field = schema.frontmatter.fields.get("order").expect("order field missing");
+        assert_eq!(field.field_type, FieldType::Integer);
+        assert_eq!(field.widget, Some(Widget::NumberInput));
     }
 
     #[test]

@@ -176,7 +176,7 @@ fn sources_json_round_trip_into_a_site() {
 #[test]
 fn preview_draws_the_series_navigation_at_the_folder_s_own_address() {
     let texts = json!({
-        "guide/index.md": "---\ntitle: Guide\nurl: handbook\nsort: weight\nseries: true\n---\n",
+        "guide/index.md": "---\ntitle: Guide\nurl: handbook\nsort: order\nseries: true\n---\n",
         "guide/one.md": "---\nweight: 1\n---\n# One\n",
         "guide/two.md": "---\nweight: 2\n---\n# Two\n",
     });
@@ -195,7 +195,7 @@ fn preview_draws_the_series_navigation_at_the_folder_s_own_address() {
 #[test]
 fn preview_leaves_out_the_series_position_when_the_site_turns_it_off() {
     let texts = json!({
-        "guide/index.md": "---\ntitle: Guide\nsort: weight\nseries: true\n---\n",
+        "guide/index.md": "---\ntitle: Guide\nsort: order\nseries: true\n---\n",
         "guide/one.md": "---\nweight: 1\n---\n# One\n",
         "guide/two.md": "---\nweight: 2\n---\n# Two\n",
     });

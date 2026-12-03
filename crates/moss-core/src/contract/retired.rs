@@ -35,6 +35,8 @@ pub enum RetiredKind {
     ConfigKey,
     /// A piece of markdown syntax moss reads.
     Syntax,
+    /// One value of a field or option, written `<key>: <value>`.
+    Value,
 }
 
 /// What replaces a retired name, and how `moss migrate` rewrites a folder
@@ -81,6 +83,7 @@ impl RetiredKind {
             RetiredKind::FrontMatter => "front-matter",
             RetiredKind::ConfigKey => "config-key",
             RetiredKind::Syntax => "syntax",
+            RetiredKind::Value => "value",
         }
     }
 }
@@ -132,6 +135,11 @@ const fn property(name: &'static str, retired_in: &'static str, migrate: Migrate
 /// A content spelling moss still reads beside its replacement.
 const fn renamed(kind: RetiredKind, name: &'static str, retired_in: &'static str, now: &'static str, note: &'static str) -> Retired {
     Retired { kind, name, retired_in: Some(retired_in), migrate: Migrate::Rename(now), aliased: true, note, deprecated_on: None }
+}
+
+/// The rows `order` replaced `weight` by, announced on one day.
+const fn ordering(kind: RetiredKind, name: &'static str, now: &'static str, note: &'static str) -> Retired {
+    Retired { deprecated_on: Some("2026-11-30"), ..renamed(kind, name, "0.15.31", now, note) }
 }
 
 const fn removed_block(name: &'static str, retired_in: &'static str, note: &'static str) -> Retired {
@@ -229,6 +237,10 @@ pub const RETIRED: &[Retired] = &[
     renamed(RetiredKind::Syntax, "---", "0.6.5", "+++", "a `:::grid` cell ends at a `+++` line"),
     renamed(RetiredKind::FrontMatter, "sidebar", "0.6.5", "children", "a folder's pages go in the sidebar with `children_in: sidebar`"),
     renamed(RetiredKind::ConfigKey, "site.domain", "0.15.21", "site.url", "the site's address, path included, is `url`"),
+    ordering(RetiredKind::FrontMatter, "weight", "order", "a page's place among its siblings is `order:`"),
+    ordering(RetiredKind::ConfigKey, "terms.<key>.weight", "terms.<key>.order", "a term kind's place in the nav is `order`"),
+    ordering(RetiredKind::Value, "sort: weight", "sort: order", "the hand-ordered axis is `order`"),
+    ordering(RetiredKind::Value, "order: [list]", "sort: [list]", "a folder's list of its pages is `sort:`; `order:` is a page's own place"),
     removed_block("apply", "0.15.13", APPLY),
     removed_block("toc", "0.6.5", "the :::toc block was removed"),
 ];
@@ -236,6 +248,19 @@ pub const RETIRED: &[Retired] = &[
 /// The retired row for `name` of `kind`, if there is one.
 pub fn find(kind: RetiredKind, name: &str) -> Option<&'static Retired> {
     RETIRED.iter().find(|r| r.kind == kind && r.name == name)
+}
+
+/// The retired row a `key: value` pair is written in, if moss still reads
+/// it under its new name: the schema must not flag it, and the build counts
+/// it toward the migration note.
+pub fn value_row(key: &str, value: &serde_yaml::Value) -> Option<&'static Retired> {
+    use serde_yaml::Value as V;
+    let written = match (key, value) {
+        ("order", _) if crate::frontmatter_typed::order_as_sort(value) => "order: [list]".to_string(),
+        (_, V::String(s)) => format!("{key}: {s}"),
+        _ => return None,
+    };
+    find(RetiredKind::Value, &written)
 }
 
 /// A row the parser names in its own message, so it is always there.

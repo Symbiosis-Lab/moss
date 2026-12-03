@@ -122,10 +122,10 @@ fn folder_home_priority_staleness_and_empty_directories() {
 
 #[test]
 fn folder_overrides_static_indexes_and_passthrough() {
-    let mut i = input(&["評選/評選.md", "app/Index.HTM", "app/sub/page.html"], "index.md", &[("/awards/", true), ("/app/", true), ("/app/sub/", true)]);
-    i.url_index = Some(UrlMap { pages: [("awards/".into(), "評選/評選.md".into())].into(), ..Default::default() });
+    let mut i = input(&["年鑑/年鑑.md", "app/Index.HTM", "app/sub/page.html"], "index.md", &[("/annals/", true), ("/app/", true), ("/app/sub/", true)]);
+    i.url_index = Some(UrlMap { pages: [("annals/".into(), "年鑑/年鑑.md".into())].into(), ..Default::default() });
     let out = resolve_references(&i);
-    assert_eq!(out[0].resolved_path.as_deref(), Some("評選/評選.md"));
+    assert_eq!(out[0].resolved_path.as_deref(), Some("年鑑/年鑑.md"));
     assert_eq!(out[1].kind, ReferenceKind::FolderIndexIframe);
     assert_eq!(out[1].resolved_path.as_deref(), Some("app/Index.HTM"));
     assert_eq!(out[2].kind, ReferenceKind::NotFound);

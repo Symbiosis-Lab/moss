@@ -37,7 +37,7 @@ pub struct SeriesNorm {
     /// Whether the page participates in a sequential series.
     pub series: bool,
     /// Explicit child order (list of wikilinks) when authored as a list;
-    /// `None` for the bool flag form (order falls back to `sort`/weight).
+    /// `None` for the bool flag form (order falls back to `sort`/order).
     pub order: Option<Vec<String>>,
 }
 

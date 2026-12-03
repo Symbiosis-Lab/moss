@@ -204,3 +204,33 @@ fn a_page_embeds_an_image_from_a_passthrough_folder_at_its_copied_path() {
     let home = fs::read_to_string(site.out("index.html")).unwrap();
     assert!(home.contains(r#"src="/app/photo.jpg""#), "the embed must point at the copied file: {home}");
 }
+
+#[test]
+fn a_markdown_file_named_in_passthrough_is_published_as_itself_and_is_no_page() {
+    const START: &str = "# Start here zq-raw-token\n\n1. Run `moss guide --list`.\n";
+    let site = build("url = \"https://example.test\"\n\n[build]\npassthrough = [\"start.md\"]\n", &[
+        ("index.md", "---\ntitle: Home\n---\n\nHello. [[start]]\n"),
+        ("start.md", START),
+        ("notes.md", "# Notes\n\nNotes text.\n"),
+    ]);
+
+    assert_eq!(fs::read_to_string(site.out("start.md")).unwrap(), START);
+    assert!(!site.out("start/index.html").exists());
+    assert!(fs::read_to_string(site.out("notes/index.html")).unwrap().contains("Notes text."), "other pages still render");
+    // Nav, listings, sitemap, llms.txt, feeds and the search data would each carry the heading.
+    let leaks: Vec<String> = walkdir::WalkDir::new(site.out(""))
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file() && e.path() != site.out("start.md"))
+        .filter(|e| fs::read(e.path()).is_ok_and(|b| String::from_utf8_lossy(&b).contains("zq-raw-token")))
+        .map(|e| e.path().display().to_string())
+        .collect();
+    assert!(leaks.is_empty(), "the raw file appears as a page in: {leaks:?}");
+    for listing in ["sitemap.xml", "llms.txt"] {
+        let text = fs::read_to_string(site.out(listing)).unwrap_or_else(|e| panic!("{listing}: {e}"));
+        assert!(!text.contains("/start/"), "{listing} lists the raw file as a page: {text}");
+    }
+    let home = fs::read_to_string(site.out("index.html")).unwrap();
+    // A wikilink to the raw file links the file, as it would any other file.
+    assert!(home.contains(r#"Hello. <a class="wikilink" target="_blank" rel="noopener" href="/start.md">start</a>"#), "{home}");
+}

@@ -1,6 +1,6 @@
 ---
 title: 開始使用
-weight: 0
+order: 0
 uid: 04b84b9d
 description: 在青苔裡開啟一個資料夾，寫點東西，按下發布。讀者可以用電子郵件訂閱，也可以在他們常用的社群平台上追蹤你。
 children: false

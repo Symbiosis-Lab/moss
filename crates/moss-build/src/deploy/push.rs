@@ -11,9 +11,10 @@
 //! sealed. So the app's own deploy module keeps the resolution, and each binary
 //! reaches this function with its own answers.
 
+use std::collections::HashMap;
 use std::path::Path;
 
-use crate::build::manifest::change_set::PublishedSnapshot;
+use crate::build::manifest::change_set::{keep_published_renditions, restore_needed, PublishedSnapshot};
 use crate::build::manifest::SealedManifest;
 use crate::deploy::progress;
 use crate::deploy::landed;
@@ -167,12 +168,18 @@ async fn push_once(
     result
 }
 
+/// Each kept path with the entry that went live for it.
+fn served_entries(kept: HashMap<String, String>, sent: &HashMap<String, String>) -> HashMap<String, String> {
+    kept.into_keys().filter_map(|path| sent.get(&path).map(|entry| (path, entry.clone()))).collect()
+}
+
 /// The bytes are live, so nothing uploads, but a landing's local half can still
 /// be owed: naming a channel changes no output, so this is the only place that
 /// copy gets planned. The app waits for a verdict either way, checked against
 /// what the server said is live when it answered.
 async fn settle_already_live(
     sealed: &SealedManifest,
+    kept: &HashMap<String, String>,
     cx: &PushContext<'_>,
     environment: crate::config::environment::HostingEnvironment,
     server_says: Option<&str>,
@@ -183,7 +190,7 @@ async fn settle_already_live(
     let summary = match target {
         Some(target) if sources_moved(folder_path, sealed, &target) => {
             let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
-            landed::record_landed(folder_path, sealed, &target, ports, &history).await
+            landed::record_landed(folder_path, sealed, kept, &target, ports, &history).await
         }
         _ => crate::deploy::change_record::PageChangeSummary::default(),
     };
@@ -236,6 +243,7 @@ async fn push_site_inner_impl(
 
     let manifest_phase = crate::build::phase::PhaseTrace::start("manifest");
     let mut manifest = sealed.files().into_owned();
+    let mut kept = keep_published_renditions(&mut manifest, sealed.derivations(), base);
     super::profile::count("manifest_files", manifest.len() as u64);
     drop(manifest_phase);
 
@@ -261,7 +269,10 @@ async fn push_site_inner_impl(
         manifest = crate::build::emit::members::public_files(&manifest);
         opened = transfer.open(&manifest).await;
     }
-    let opened = opened.map_err(super::profile::profiled_refusal)?;
+    let mut opened = opened.map_err(super::profile::profiled_refusal)?;
+    if restore_needed(&mut manifest, &mut kept, sealed.derivations(), opened.needed.iter().map(|n| n.path.as_str())) {
+        opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
+    }
     crate::identity::verify_email::refresh_recorded_email(folder_path, identity, &client, opened.account.as_deref()).await;
     // Before either arm: a generation already live was built with the
     // address it names too.
@@ -272,12 +283,14 @@ async fn push_site_inner_impl(
     // Live with no commit counts: the server was already serving this deploy.
     if opened.state == crate::seta::deploys::DeployState::Live && opened.files_updated.is_none() {
         log::info!("deploy: generation {} already live on server, skipping deploy", opened.deploy);
-        return Ok(Pushed::Done(settle_already_live(sealed, cx, environment, opened.live_generation.as_deref()).await));
+        let served = served_entries(kept, &manifest);
+        return Ok(Pushed::Done(settle_already_live(sealed, &served, cx, environment, opened.live_generation.as_deref()).await));
     }
     let total = opened.needed.len() as u32;
 
     log::info!("deploy: shipping generation {} ({} files, {} needed)", opened.deploy, manifest.len(), total);
     let commit_result = transfer.finish(&mut manifest, opened).await?;
+    let kept = served_entries(kept, &manifest);
     let generation = commit_result.deploy.clone();
     let _after_publish = crate::build::phase::PhaseTrace::start("after_publish");
 
@@ -304,7 +317,7 @@ async fn push_site_inner_impl(
     // in, when nothing downstream needed the summary yet).
     let page_summary = if let Some(target) = crate::config::deployment::slot_for("moss", Some(&site_id)) {
         let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
-        landed::record_landed(folder_path, sealed, &target, ports, &history).await
+        landed::record_landed(folder_path, sealed, &kept, &target, ports, &history).await
     } else {
         crate::deploy::change_record::PageChangeSummary::default()
     };

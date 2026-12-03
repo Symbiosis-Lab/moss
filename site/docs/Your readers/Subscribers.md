@@ -2,7 +2,7 @@
 title: Subscribers
 url: subscribers
 uid: "4e2bbe15"
-weight: 15
+order: 15
 description: "Your email list, and a newsletter from the same folder."
 translationKey: docs-start-newsletter
 builds_on:

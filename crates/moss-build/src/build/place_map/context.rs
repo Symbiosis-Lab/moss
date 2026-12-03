@@ -592,7 +592,6 @@ impl PlaceMapRenderContext {
         }
         let (outline, by_parent) = super::country_map::matching::region_outline(display, country)?;
         let points: Vec<ProjectedPoint> = outline.iter().flatten().filter_map(|&(lon, lat)| ProjectedPoint::new(lon, lat)).collect();
-        // An outline is the region's real extent: no privacy floor to widen it.
         if !by_parent {
             if located.is_empty() {
                 crate::build::cli_output::log_note!("{display}'s map has no frame of its own: moss knows a region of that name, but none of its places has coordinates to confirm it");
@@ -603,7 +602,7 @@ impl PlaceMapRenderContext {
                 return None;
             }
         }
-        Frame::from_points(&points, std::iter::empty())
+        Frame::of_outline(&points)
     }
 
     /// Whether a place is `key`, or under it through `self.parents` — the
@@ -1156,7 +1155,7 @@ mod tests {
         )
         .unwrap();
         let gaz = crate::vault::places::parse_gazetteer(&table);
-        let mut kinds = vec![crate::build::terms::TermKind {
+        let mut kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -1198,7 +1197,10 @@ mod tests {
         let target = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Leipzig"))].iter());
         let frame = target.frame.expect("a frame");
         let goerlitz = ProjectedPoint::new(14.99, 51.15).unwrap();
-        assert!(frame.contains(goerlitz) && frame.center_longitude > 13.0, "{frame:?}");
+        let plauen = ProjectedPoint::new(12.14, 50.5).unwrap();
+        assert!(frame.contains(goerlitz) && frame.contains(plauen), "{frame:?}");
+        // Sachsen spans about 3.2 degrees of longitude; the frame is its padded bounds, not the 10-degree floor.
+        assert!(frame.longitude_span < 4.5 && frame.latitude_span < 2.5, "{frame:?}");
     }
 
     #[test]

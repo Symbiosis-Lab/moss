@@ -709,7 +709,7 @@ mod tests {
     /// emitting a non-uid key; fix the caller in `features.rs` rather than this test.
     #[test]
     fn test_baked_page_key_is_exactly_the_uid_passed() {
-        let uid = "cc4f602b";
+        let uid = "c0c1c2c3";
         let html = render_comment_section(
             &[],
             "https://api.mosspub.com/comments",
@@ -737,7 +737,7 @@ mod tests {
             &comments,
             "https://api.mosspub.com/comments",
             "guo",
-            "cc4f602b",
+            "c0c1c2c3",
             "Test",
             Language::En,
             9, // artalk_high_water_id: sample_comments() has ids 8 and 9
@@ -747,7 +747,7 @@ mod tests {
             "must embed a dehydrated store for client hydration"
         );
         assert!(
-            html.contains("\"pageKey\":\"cc4f602b\""),
+            html.contains("\"pageKey\":\"c0c1c2c3\""),
             "store must carry the canonical uid page key"
         );
         assert!(
@@ -956,7 +956,7 @@ mod tests {
             &comments,
             "https://api.mosspub.com/comments",
             "example.com",
-            "6a559bc6",
+            "6a060b6c",
             "Test",
             Language::ZhHans,
             0,
@@ -986,7 +986,7 @@ mod tests {
             &[c],
             "https://api.mosspub.com/comments",
             "example.com",
-            "6a559bc6",
+            "6a060b6c",
             "Test",
             Language::En,
             0,

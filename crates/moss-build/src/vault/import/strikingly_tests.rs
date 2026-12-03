@@ -43,7 +43,7 @@ fn truncated_s_assignment_returns_none() {
 
 // ---- section renderer ----------------------------------------------------
 //
-// Fixture shapes mirror the real $S corpus (the riverbend/河灣 vault): blog
+// The $S shapes: blog
 // sections are `Blog.Section` wrappers with a single `component`; page
 // sections are `Slide`s with a `components` map; ALL prose is `RichText`
 // with HTML in `value` (no Title/SubTitle/Text types exist).
@@ -70,19 +70,19 @@ fn renders_richtext_value_html_as_markdown() {
 
 #[test]
 fn renders_video_component_as_wikilink_embed() {
-    // Real videos sit as bare Video components inside BlockComponent items
-    // (verified on a real vault's export): url is the oEmbed watch URL.
+    // Real videos sit as bare Video components inside BlockComponent items;
+    // url is the oEmbed watch URL.
     let sections = json!([
         {"type": "Slide", "id": "s1", "components": {
             "block1": {"type": "BlockComponent", "id": "b1", "items": [
                 {"type": "Video", "id": "v1", "html": "<iframe src=\"//cdn.embedly.com/...\"></iframe>",
-                 "url": "https://youtu.be/BZ8A7LzN4P0", "thumbnail_url": null, "maxwidth": 700}
+                 "url": "https://youtu.be/AbCdEfGhIjK", "thumbnail_url": null, "maxwidth": 700}
             ]}
         }}
     ]);
     let out = render_sections(&sections, RES_ID);
     assert!(
-        out.markdown.contains("![[https://youtu.be/BZ8A7LzN4P0]]"),
+        out.markdown.contains("![[https://youtu.be/AbCdEfGhIjK]]"),
         "got: {}",
         out.markdown
     );
@@ -95,13 +95,13 @@ fn renders_image_component_via_cdn_url_when_url_is_sentinel() {
     let sections = json!([
         {"type": "Blog.Section", "id": "s1", "component":
             {"type": "Image", "id": "i1", "url": "!", "thumb_url": "!",
-             "caption": "海報", "storageKey": "5927377/856502_996934",
+             "caption": "海報", "storageKey": "1000001/200002_300003",
              "format": "jpg", "h": 4096, "w": 2950}}
     ]);
     let out = render_sections(&sections, RES_ID);
     assert!(
         out.markdown.contains(
-            "![海報](https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit,h_2400,w_2400,q_90/5927377/856502_996934.jpg)"
+            "![海報](https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit,h_2400,w_2400,q_90/1000001/200002_300003.jpg)"
         ),
         "got: {}",
         out.markdown
@@ -114,7 +114,7 @@ fn image_with_real_url_prefers_it_over_cdn_construction() {
         {"type": "Blog.Section", "id": "s1", "component":
             {"type": "Image", "id": "i1",
              "url": "//static-assets.strikinglycdn.com/images/list-D-1.png",
-             "storageKey": "5927377/1_2", "format": "png"}}
+             "storageKey": "1000001/1_2", "format": "png"}}
     ]);
     let out = render_sections(&sections, RES_ID);
     assert!(
@@ -193,20 +193,20 @@ fn recurses_structural_wrappers_and_skips_chrome_silently() {
 
 #[test]
 fn media_current_image_renders_image_and_not_placeholder_video() {
-    // Every Media in the corpus has current == "image"; its `video` child is
+    // Every Media has current == "image"; its `video` child is
     // Strikingly's stock placeholder (vimeo/18150336) and must NOT embed.
     let sections = json!([
         {"type": "Slide", "id": "s1", "components": {
             "media1": {"type": "Media", "id": "m1", "current": "image",
                 "video": {"type": "Video", "id": "v1", "url": "http://vimeo.com/18150336"},
                 "image": {"type": "Image", "id": "i1", "url": "!", "thumb_url": "!",
-                          "storageKey": "5927377/579505_898578", "format": "png"}}
+                          "storageKey": "1000001/200006_300007", "format": "png"}}
         }}
     ]);
     let out = render_sections(&sections, RES_ID);
     assert!(!out.markdown.contains("vimeo"), "placeholder video leaked: {}", out.markdown);
     assert!(
-        out.markdown.contains("5927377/579505_898578.png"),
+        out.markdown.contains("1000001/200006_300007.png"),
         "got: {}",
         out.markdown
     );
@@ -218,15 +218,15 @@ fn gallery_sources_render_as_one_gallery_block() {
         {"type": "Slide", "id": "s1", "components": {
             "gallery1": {"type": "Gallery", "id": "g1", "sources": [
                 {"type": "Image", "id": "i1",
-                 "thumb_url": "//custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_fill,h_200,w_200/5927377/a.jpg",
-                 "url": "!", "storageKey": "5927377/938868_525143", "format": "jpg"}
+                 "thumb_url": "//custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_fill,h_200,w_200/1000001/a.jpg",
+                 "url": "!", "storageKey": "1000001/200008_300009", "format": "jpg"}
             ]}
         }}
     ]);
     let out = render_sections(&sections, RES_ID);
     assert!(
         out.markdown.contains(":::gallery\n![](")
-            && out.markdown.contains("5927377/938868_525143.jpg)\n:::"),
+            && out.markdown.contains("1000001/200008_300009.jpg)\n:::"),
         "got: {}",
         out.markdown
     );
@@ -237,13 +237,13 @@ fn background_with_media_renders_image() {
     let sections = json!([
         {"type": "Slide", "id": "s1", "components": {
             "background1": {"type": "Background", "id": "bg1", "useImage": true,
-                            "url": "!", "storageKey": "5927377/853769_759688",
+                            "url": "!", "storageKey": "1000001/200010_300011",
                             "format": "jpg", "h": 3289, "w": 6339}
         }}
     ]);
     let out = render_sections(&sections, RES_ID);
     assert!(
-        out.markdown.contains("5927377/853769_759688.jpg"),
+        out.markdown.contains("1000001/200010_300011.jpg"),
         "got: {}",
         out.markdown
     );
@@ -295,7 +295,7 @@ fn image_without_res_id_and_without_real_url_is_dropped() {
     // cannot be built; drop the image rather than emit a broken link.
     let sections = json!([
         {"type": "Blog.Section", "id": "s1", "component":
-            {"type": "Image", "id": "i1", "url": "!", "storageKey": "5927377/1_2", "format": "jpg"}}
+            {"type": "Image", "id": "i1", "url": "!", "storageKey": "1000001/1_2", "format": "jpg"}}
     ]);
     let out = render_sections(&sections, "");
     assert!(!out.markdown.contains("!["), "got: {}", out.markdown);
@@ -315,18 +315,18 @@ fn extracts_res_id_from_raw_html() {
 
 use crate::vault::import::scrape::converter::AdapterBody;
 
-const BLOG_HTML: &str = r#"<html><head><title>【河灣活動】寫作的決心 - 河灣</title></head><body>
+const BLOG_HTML: &str = r#"<html><head><title>【河灣活動】讀信的午後 - 河灣</title></head><body>
 <script>//<![CDATA[
-window.$S={};$S.conf={"locale":"zh-TW"};$S.blogPostData={"blogPostMeta":{"publishedAt":"2024-10-13T20:08:41.387-07:00","socialMediaConfig":{"url":"https://www.riverbend.example/blog/202411event","title":"【河灣活動】寫作的決心"}},"content":{"type":"Blog.Post","sections":[{"type":"Blog.Section","id":"s1","component":{"type":"RichText","id":"c1","value":"<p>時間：2024/11/9 14:30</p>"}},{"type":"Blog.Section","id":"s2","component":{"type":"Image","id":"i1","url":"!","thumb_url":"!","storageKey":"5927377/250970_432913","format":"jpeg"}}]}};$S.stores={"blogData":{}};
+window.$S={};$S.conf={"locale":"zh-TW"};$S.blogPostData={"blogPostMeta":{"publishedAt":"2024-03-03T10:00:00.000-07:00","socialMediaConfig":{"url":"https://www.riverbend.example/blog/202403event","title":"【河灣活動】讀信的午後"}},"content":{"type":"Blog.Post","sections":[{"type":"Blog.Section","id":"s1","component":{"type":"RichText","id":"c1","value":"<p>時間：2024/3/9 14:30</p>"}},{"type":"Blog.Section","id":"s2","component":{"type":"Image","id":"i1","url":"!","thumb_url":"!","storageKey":"1000001/200004_300005","format":"jpeg"}}]}};$S.stores={"blogData":{}};
 //]]></script>
-<img src="https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit/5927377/x.jpeg">
+<img src="https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit/1000001/x.jpeg">
 </body></html>"#;
 
 const PAGE_HTML: &str = r#"<html><head><title>為什麼要發起「河灣」？ - 河灣</title></head><body>
 <script>//<![CDATA[
 window.$S={};$S.nav=[{"uid":"home-uid","name":"/4th-test","isHomePage":true},{"uid":"p2-uid","name":"/2","isHomePage":false}];$S.stores={"pageData":{"pages":[{"uid":"home-uid","path":"/4th-test","title":"首頁","sections":[{"type":"Slide","id":"hs1","components":{"text1":{"type":"RichText","id":"ht1","value":"<p>首頁內容</p>"}}}]},{"uid":"p2-uid","path":"/2","title":"為什麼要發起「河灣」？","sections":[{"type":"Slide","id":"ps1","components":{"text1":{"type":"RichText","id":"pt1","value":"<p>第二頁內容</p>"}}}]}]}};
 //]]></script>
-<img src="https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit/5927377/y.jpeg">
+<img src="https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit/1000001/y.jpeg">
 </body></html>"#;
 
 fn expect_markdown_body(content: crate::vault::import::scrape::converter::SiteContent) -> String {
@@ -338,20 +338,20 @@ fn expect_markdown_body(content: crate::vault::import::scrape::converter::SiteCo
 
 #[test]
 fn strikingly_blog_extract_overrides_title_and_date() {
-    let content = extract(BLOG_HTML, "https://www.riverbend.example/blog/202411event")
+    let content = extract(BLOG_HTML, "https://www.riverbend.example/blog/202403event")
         .expect("blog post should extract");
     assert_eq!(
         content.overrides.title.as_deref(),
-        Some("【河灣活動】寫作的決心"),
+        Some("【河灣活動】讀信的午後"),
         "clean socialMediaConfig title, no site suffix"
     );
-    assert_eq!(content.overrides.date.as_deref(), Some("2024-10-13"));
+    assert_eq!(content.overrides.date.as_deref(), Some("2024-03-03"));
     assert_eq!(content.overrides.publisher, None);
     assert_eq!(content.overrides.author, None);
     let md = expect_markdown_body(content);
-    assert!(md.contains("時間：2024/11/9 14:30"), "got: {md}");
+    assert!(md.contains("時間：2024/3/9 14:30"), "got: {md}");
     assert!(
-        md.contains("5927377/250970_432913.jpeg"),
+        md.contains("1000001/200004_300005.jpeg"),
         "CDN image built from page res id: {md}"
     );
 }
@@ -411,72 +411,14 @@ fn extract_article_routes_strikingly_blog_through_adapter() {
     // download (media_urls) like any remote image.
     let art = crate::vault::import::scrape::converter::extract_article(
         BLOG_HTML,
-        "https://www.riverbend.example/blog/202411event",
+        "https://www.riverbend.example/blog/202403event",
     );
-    assert_eq!(art.metadata.title.as_deref(), Some("【河灣活動】寫作的決心"));
-    assert_eq!(art.metadata.date.as_deref(), Some("2024-10-13"));
-    assert!(art.markdown.contains("時間：2024/11/9 14:30"), "got: {}", art.markdown);
+    assert_eq!(art.metadata.title.as_deref(), Some("【河灣活動】讀信的午後"));
+    assert_eq!(art.metadata.date.as_deref(), Some("2024-03-03"));
+    assert!(art.markdown.contains("時間：2024/3/9 14:30"), "got: {}", art.markdown);
     assert!(
-        art.media_urls.iter().any(|u| u.contains("250970_432913")),
+        art.media_urls.iter().any(|u| u.contains("200004_300005")),
         "CDN image queued for download: {:?}",
         art.media_urls
     );
-}
-
-/// Corpus snapshot harness (not a CI test — run explicitly).
-///
-/// Reconstructs minimal Strikingly HTML around each saved `$S` store dict in
-/// `MOSS_STRIKINGLY_CORPUS` ({blog,pages}/*.json from the riverbend port's
-/// fetch_s_corpus.py) and writes `extract()`'s output (title/date overrides +
-/// markdown) to `MOSS_CORPUS_OUT`, one `.md` per input. Diffing two runs of
-/// this harness across a refactor is the zero-behavior-change gate —
-/// reconstruction artifacts affect both runs equally, so the diff stays valid.
-#[test]
-#[ignore = "corpus harness: set MOSS_STRIKINGLY_CORPUS and MOSS_CORPUS_OUT"]
-fn corpus_snapshot() {
-    let corpus = std::env::var("MOSS_STRIKINGLY_CORPUS").expect("MOSS_STRIKINGLY_CORPUS");
-    let out = std::path::PathBuf::from(std::env::var("MOSS_CORPUS_OUT").expect("MOSS_CORPUS_OUT"));
-    for sub in ["pages", "blog"] {
-        let dir = std::path::Path::new(&corpus).join(sub);
-        let out_dir = out.join(sub);
-        std::fs::create_dir_all(&out_dir).unwrap();
-        let mut entries: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap_or_else(|e| panic!("read {dir:?}: {e}"))
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .collect();
-        entries.sort();
-        for path in entries {
-            let stores: serde_json::Map<String, serde_json::Value> =
-                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            // serde_json (no preserve_order) sorts object keys — deterministic.
-            let assigns: String = stores
-                .iter()
-                .map(|(k, v)| format!("$S.{k}={v};"))
-                .collect();
-            let html = format!(
-                r#"<html><head><link href="https://custom-images.strikinglycdn.com/res/hrscywv4p/x/"><script>window.$S={{}};{assigns}</script></head><body></body></html>"#
-            );
-            let slug = path.file_stem().unwrap().to_string_lossy();
-            let url = match (sub, slug.as_ref()) {
-                ("pages", "home") => "https://www.riverbend.example/".to_string(),
-                ("pages", s) => format!("https://www.riverbend.example/{s}"),
-                (_, s) => format!("https://www.riverbend.example/blog/{s}"),
-            };
-            let rendered = match extract(&html, &url) {
-                Some(c) => {
-                    let body = match c.body {
-                        AdapterBody::Markdown(m) => m,
-                        AdapterBody::Html(h) => format!("<HTML BODY>\n{h}"),
-                    };
-                    format!(
-                        "title: {:?}\ndate: {:?}\n---\n{body}\n",
-                        c.overrides.title, c.overrides.date
-                    )
-                }
-                None => "<NONE>\n".to_string(),
-            };
-            std::fs::write(out_dir.join(format!("{slug}.md")), rendered).unwrap();
-        }
-    }
 }

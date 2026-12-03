@@ -288,6 +288,17 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      # The Linux asset is static musl, cross-linked by zig.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
 
       - uses: pnpm/action-setup@v5
 
@@ -452,6 +463,9 @@ jobs:
 
       - name: Render gate sharding tests
         run: node --test scripts/__tests__/render-gates-jobs.test.mjs
+
+      - name: Installer tests
+        run: node --test scripts/__tests__/install-scripts.test.mjs
 
       - name: Scratch-site prune tests
         run: node --test scripts/__tests__/scratch-site-prune.test.mjs

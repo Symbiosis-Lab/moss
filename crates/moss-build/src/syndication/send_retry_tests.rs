@@ -41,7 +41,7 @@ pub(super) fn posted(r: &mut CopyRecord) {
 }
 
 fn drafted(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()) });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()), missing: vec![] });
 }
 
 /// A run; `press` is the retry of this one post's copy on the channel.
@@ -171,12 +171,11 @@ async fn the_press_posts_a_locked_or_deleted_copy_again_once() {
 async fn a_one_post_publish_says_why_it_sends_nothing() {
     let absent = "find_copy: async function () { return { success: true, copy: { absent: true } }; }";
     let unknown = "find_copy: async function () { throw new Error('lookup down'); }";
-    for (case, state, lookup) in [("hand-off, draft gone", State::HandedOff, absent), ("hand-off, lookup down", State::HandedOff, unknown), ("unconfirmed", State::Unconfirmed, unknown)] {
+    for (case, state, lookup) in [("hand-off, draft gone", State::HandedOff, absent), ("unconfirmed", State::Unconfirmed, unknown)] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (_, articles) = site(root, state, |r| if state == State::HandedOff {
-            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None });
-            r.redrafted = true;
+            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![] });
         });
         channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, {lookup}"));
         let out = run(root, &articles, false, Some(SOURCE)).await;
@@ -200,8 +199,7 @@ async fn a_changed_page_says_a_gone_draft_waits_once() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::HandedOff, |r| {
-        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None });
-        r.redrafted = true;
+        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![] });
         r.update_due = true;
     });
     channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, find_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}"));
@@ -209,4 +207,104 @@ async fn a_changed_page_says_a_gone_draft_waits_once() {
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::HandedOff && !r.update_due, "{r:?}");
     assert!(run(root, &articles, false, None).await.is_empty());
+}
+
+const COMPOSE: &str = "https://social.example.net/compose";
+const NO_ID: &str = "{ success: true, copy: { handoff: { text: '', open_url: 'https://social.example.net/compose' } } }";
+
+/// A changed page whose copy was handed off with no draft id.
+fn undrafted(r: &mut CopyRecord) {
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some(COMPOSE.into()), id: None, missing: vec![] });
+    r.update_due = true;
+}
+
+fn ops(publish: &str, update: &str, find: &str) -> String {
+    format!("publish_copy: async function () {{ {publish} }}, update_copy: async function () {{ {update} }}, find_copy: async function () {{ {find} }}")
+}
+
+const REFUSES: &str = "return { success: false, message: 'the editor did not open', copy: { refused: { cause: 'network' } } };";
+const THROWS: &str = "throw new Error('lost or not expected');";
+
+fn drafts(out: &[Outcome]) -> bool {
+    matches!(out, [Outcome::HandedOff { .. }])
+}
+
+/// A hand-off whose answer is lost leaves its record uncertain, and the lookup then calls it
+/// a draft with no id, which rewrites nothing: publishing the post sends it.
+#[tokio::test]
+async fn publishing_a_post_hands_it_off_after_a_hand_off_that_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::HandedOff, undrafted);
+    channel(root, &ops(THROWS, THROWS, &format!("return {NO_ID};")));
+    assert!(matches!(&run(root, &articles, false, Some(SOURCE)).await[..], [Outcome::Unconfirmed { .. }]));
+    channel(root, &ops(&format!("return {DRAFT};"), THROWS, &format!("return {NO_ID};")));
+    let out = run(root, &articles, false, Some(SOURCE)).await;
+    assert!(drafts(&out), "{out:?}");
+    assert_eq!(records.get(UID, "social").unwrap().draft().unwrap().id, "d-2");
+}
+
+/// A deploy of a changed page hands its copy off once, whether that works or
+/// its answer is lost: an unchanged deploy after it sends nothing.
+#[tokio::test]
+async fn a_changed_page_is_handed_off_by_one_deploy() {
+    for publish in [format!("return {NO_ID};"), THROWS.to_string()] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (records, articles) = site(root, State::HandedOff, undrafted);
+        channel(root, &ops(&publish, THROWS, &format!("return {NO_ID};")));
+        assert_eq!(run(root, &articles, false, None).await.len(), 1, "{publish}");
+        assert!(!records.get(UID, "social").unwrap().update_due, "{publish}");
+        // A send here would be recorded as a draft with an id.
+        channel(root, &ops(&format!("return {DRAFT};"), THROWS, &format!("return {NO_ID};")));
+        for _ in 0..2 {
+            run(root, &articles, false, None).await;
+            assert!(records.get(UID, "social").unwrap().draft().is_none(), "{publish}");
+        }
+    }
+}
+
+/// A hand-off the channel refuses is refused like a first send: the next one makes it.
+#[tokio::test]
+async fn a_refused_hand_off_is_sent_by_the_next_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::HandedOff, undrafted);
+    channel(root, &ops(REFUSES, THROWS, &format!("return {NO_ID};")));
+    assert!(matches!(&run(root, &articles, false, Some(SOURCE)).await[..], [Outcome::Refused { .. }]));
+    assert_eq!(records.get(UID, "social").unwrap().state, State::Refused);
+    channel(root, &ops(&format!("return {DRAFT};"), THROWS, THROWS));
+    assert!(drafts(&run(root, &articles, false, Some(SOURCE)).await));
+}
+
+/// An uncertain copy the network calls a draft is that draft, by the record's
+/// id for it or the lookup's: it is rewritten, and no second one is made.
+#[tokio::test]
+async fn an_uncertain_copy_found_as_a_draft_is_rewritten() {
+    for (known, find) in [(true, NO_ID), (false, DRAFT)] {
+        for state in [State::Unconfirmed, State::HandedOff] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let (records, articles) = site(root, state, if known { drafted } else { undrafted });
+            let update = "return { success: true, copy: { handoff: { text: 'rewritten', open_url: 'https://social.example.net/draft', id: 'd-2' } } };";
+            channel(root, &ops(THROWS, update, &format!("return {find};")));
+            let out = run(root, &articles, false, Some(SOURCE)).await;
+            assert!(drafts(&out), "{known} {state:?}: {out:?}");
+            assert_eq!(records.get(UID, "social").unwrap().handoff.unwrap().text, "rewritten", "{known} {state:?}");
+        }
+    }
+}
+
+/// A failed lookup does not say the author has not posted the copy: only
+/// publishing that post hands it off again, never a deploy.
+#[tokio::test]
+async fn a_lookup_that_is_down_hands_off_again_only_for_the_posts_own_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::HandedOff, undrafted);
+    channel(root, &ops(&format!("return {DRAFT};"), THROWS, THROWS));
+    assert!(drafts(&run(root, &articles, false, None).await));
+    assert!(records.get(UID, "social").unwrap().draft().is_none());
+    assert!(drafts(&run(root, &articles, false, Some(SOURCE)).await));
+    assert!(records.get(UID, "social").unwrap().draft().is_some());
 }

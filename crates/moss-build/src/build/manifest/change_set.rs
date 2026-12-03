@@ -39,7 +39,7 @@
 
 use crate::build::scan::classify::ScanBucket;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::SealedManifest;
 use crate::types::content::SiteHashes;
@@ -130,6 +130,57 @@ pub struct PublishedSnapshot {
     /// of one of the author's pages this publish kept answering.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub page_stubs: HashMap<String, String>,
+    /// Output path → derivation key of each rendition this publish served,
+    /// for [`keep_published_renditions`]. Readable by the folder's owner
+    /// alone, so the key is a plain hash of the source.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub derivations: HashMap<String, String>,
+}
+
+/// Point each rendition whose derivation key matches the one `published`
+/// served at the same path to the entry it served, and return those paths with
+/// the entry the build made. A re-encode is not byte-identical, so without
+/// this a lost encode cache would publish every video again unchanged.
+///
+/// A rendition the host turns out to lack any path of is sent again whole,
+/// with its own entries (see [`restore_needed`]).
+pub fn keep_published_renditions(
+    files: &mut HashMap<String, String>,
+    derivations: &HashMap<String, String>,
+    published: Option<&PublishedSnapshot>,
+) -> HashMap<String, String> {
+    let Some(published) = published else { return HashMap::new() };
+    let mut kept = HashMap::new();
+    for (path, key) in derivations {
+        if published.derivations.get(path) != Some(key) {
+            continue;
+        }
+        let (Some(served), Some(entry)) = (published.files.get(path), files.get_mut(path)) else { continue };
+        if served != entry {
+            kept.insert(path.clone(), std::mem::replace(entry, served.clone()));
+        }
+    }
+    kept
+}
+
+/// Give every kept rendition the host asked for any path of back its own
+/// entries, all of its paths at once: a ladder that mixed two encodes could
+/// pair an old init segment with a new one. True when any did, and the
+/// manifest must be sent again.
+pub fn restore_needed<'a>(
+    files: &mut HashMap<String, String>,
+    kept: &mut HashMap<String, String>,
+    derivations: &HashMap<String, String>,
+    needed: impl IntoIterator<Item = &'a str>,
+) -> bool {
+    let lost: HashSet<&String> = needed.into_iter().filter(|path| kept.contains_key(*path)).filter_map(|path| derivations.get(path)).collect();
+    let restore: Vec<String> = kept.keys().filter(|path| derivations.get(*path).is_some_and(|key| lost.contains(key))).cloned().collect();
+    for path in &restore {
+        if let Some(entry) = kept.remove(path) {
+            files.insert(path.clone(), entry);
+        }
+    }
+    !restore.is_empty()
 }
 
 /// One live page: the uid that owns it, where it is served, and which source
@@ -214,6 +265,7 @@ impl PublishedSnapshot {
             triples: None,
             asset_source_to_output: Some(asset_sources_to_outputs(sealed.site_hashes_view())),
             page_stubs: sealed.page_stubs().iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            derivations: sealed.derivations().clone(),
         }
     }
 }
@@ -486,12 +538,16 @@ fn flat(need: usize, remove: usize) -> ChangeSet {
 /// generation; `moss deploy --dry-run` takes the two halves separately
 /// ([`upload_count`], [`removed_files`]) because it also names the removals.
 pub fn flat_against(previous: &HashMap<String, String>, current: &SiteHashes) -> ChangeSet {
-    flat(upload_count(previous, current), removed_files(previous, current).len())
+    flat(upload_count_of(previous, &current.files()), removed_files(previous, current).len())
 }
 
-/// How many of `current`'s files `previous` does not already hold.
-pub fn upload_count(previous: &HashMap<String, String>, current: &SiteHashes) -> usize {
-    upload_count_of(previous, &current.files())
+/// How many of `current`'s files a deploy against `previous` sends; a
+/// rendition `previous` served under the same key is kept, as the publish
+/// keeps it.
+pub fn upload_count(previous: &PublishedSnapshot, current: &SiteHashes) -> usize {
+    let mut files = current.files().into_owned();
+    keep_published_renditions(&mut files, &current.derivations, Some(previous));
+    upload_count_of(&previous.files, &files)
 }
 
 /// [`upload_count`] for a plain path→entry map, such as a prebuilt folder's.

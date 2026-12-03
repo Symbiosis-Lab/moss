@@ -15,7 +15,7 @@ import { EditorView } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { isEmbedNode, type TreeNode } from '@symbiosis-lab/moss-syntax/cm6';
-import { embedFor, type DestinationFor } from './cm-drop';
+import { embedFor, type RefFor } from './cm-drop';
 
 /** The slice of DataTransfer the handler needs — injectable for tests. */
 export interface ClipboardLike {
@@ -31,8 +31,8 @@ export interface PasteOptions {
    * failure (nothing is inserted).
    */
   saveImage?: (suggestedName: string, dataBase64: string) => Promise<string | null>;
-  /** The stored file's destination from the page being edited (cm-drop.ts). */
-  destinationFor?: DestinationFor;
+  /** The stored file's path and embed from the page being edited (cm-drop.ts). */
+  refFor?: RefFor;
 }
 
 /** A bare absolute URL and nothing else — the linkify trigger. */
@@ -120,7 +120,7 @@ async function pasteImages(
   view: EditorView,
   images: File[],
   saveImage: NonNullable<PasteOptions['saveImage']>,
-  destinationFor: DestinationFor = async () => null,
+  refFor: RefFor = async () => null,
 ): Promise<void> {
   const stored: string[] = [];
   for (const file of images) {
@@ -136,15 +136,15 @@ async function pasteImages(
   // that holds the author's text: only an empty one is filled.
   const at = embedAtCaret(view);
   if (at?.emptyDest) {
-    const dest = await destinationFor(stored[0]);
+    const dest = (await refFor(stored[0]))?.row.insert;
     if (dest) {
-      const rest = await Promise.all(stored.slice(1).map((t) => embedFor(t, destinationFor)));
+      const rest = await Promise.all(stored.slice(1).map((t) => embedFor(t, refFor)));
       const insert = `(${dest})` + rest.map((e) => `\n${e}`).join('');
       view.dispatch({ changes: { ...at.emptyDest, insert }, userEvent: 'input.paste' });
       return;
     }
   }
-  const embeds = (await Promise.all(stored.map((t) => embedFor(t, destinationFor)))).join('\n');
+  const embeds = (await Promise.all(stored.map((t) => embedFor(t, refFor)))).join('\n');
   view.dispatch({
     changes: at?.empty
       ? { from: at.from, to: at.to, insert: embeds }
@@ -168,7 +168,7 @@ export function handlePaste(
   const images = Array.from(clipboard.files ?? []).filter((f) => f.type.startsWith('image/'));
   if (images.length > 0) {
     if (!opts.saveImage) return false;
-    void pasteImages(view, images, opts.saveImage, opts.destinationFor);
+    void pasteImages(view, images, opts.saveImage, opts.refFor);
     return true;
   }
 

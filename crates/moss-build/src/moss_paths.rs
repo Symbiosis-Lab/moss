@@ -511,6 +511,12 @@ impl MossPaths {
         self.facts_dir().join("verified-asset-blobs.json")
     }
 
+    /// `<facts>/verified-history-blobs.json` — the same record for the kept
+    /// content of published versions.
+    pub fn cache_verified_history_blobs(&self) -> PathBuf {
+        self.facts_dir().join("verified-history-blobs.json")
+    }
+
     /// `build_dir()/cache/dep-cache.json` — per-page facade fingerprints from
     /// the previous build, keyed by source path.
     pub fn cache_dep_graph(&self) -> PathBuf {
@@ -1023,6 +1029,9 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // rebuilds every map page instead of letting a markdown-only batch skip
     // them; gitignored, because it is a binary fetched again by its digest.
     r(".moss/maps/", by("moss map"), true, CloudPolicy::Synced, true, true),
+    // What moss did while sending copies to other networks: synced so a failed
+    // send can be read from another computer, and capped in size.
+    r(".moss/logs/", by("moss deploy"), true, CloudPolicy::Synced, false, false),
     // The record of where this site is published. Read as empty, a deployed
     // site looks undeployed and the build bakes localhost into every page.
     r(".moss/state.toml", by("moss deploy"), false, CloudPolicy::Synced, false, true),
@@ -1547,7 +1556,7 @@ mod tests {
     fn gitignore_matches_the_shipped_contents() {
         assert_eq!(
             moss_gitignore(),
-            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\n",
+            "identity/\nkeys/\ndata/*\nagents/\nhistory/\ncache/\nmaps/\nlogs/\n",
             "the generated .moss/.gitignore changed — if that is intended, note \
              that it lands in every existing project on its next build"
         );
@@ -2172,6 +2181,9 @@ mod gitignore_writer_tests {
     /// The exact file a real site ships so it can keep `redirects.json` — the
     /// list of old URLs it still answers — in git. `data/*` plus the negation is
     /// the ONLY spelling that works: git will not re-include a file whose parent
+    /// The newer rules the writer appends to each fixture below, in order.
+    const APPENDED: &str = "cache/\nmaps/\nlogs/\n";
+
     /// directory is excluded, so a bare `data/` makes the `!` line inert.
     ///
     /// moss used to append `data/` here, below the negation, on every build.
@@ -2242,7 +2254,7 @@ history/
         // single build.
         assert_eq!(
             after,
-            format!("{SITE_THAT_COMMITS_ITS_REDIRECTS}cache/\nmaps/\n"),
+            format!("{SITE_THAT_COMMITS_ITS_REDIRECTS}{APPENDED}"),
             "only a rule this file is actually missing may be added"
         );
         ensure_moss_gitignore(&moss_root).unwrap();
@@ -2286,7 +2298,7 @@ history/
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!("{workaround}cache/\nmaps/\n"),
+            format!("{workaround}{APPENDED}"),
             "a live site's pushed .moss/.gitignore must survive a build byte-for-byte, \
              gaining only the lines the split tree needs"
         );
@@ -2311,7 +2323,7 @@ history/
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            format!("{old}cache/\nmaps/\n"),
+            format!("{old}{APPENDED}"),
             "`data/` already excludes everything `data/*` does; rewriting or \
              duplicating it would edit a file moss promised only to add to"
         );

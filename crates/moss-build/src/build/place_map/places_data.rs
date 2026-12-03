@@ -66,7 +66,7 @@ struct WorkEntry {
     url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
-    /// The page's `weight:`, the author's own order for a listing. The card row sorts by it before falling back to date.
+    /// The page's `order:` (named `weight` on the wire the script reads), the author's own order for a listing. The card row sorts by it before falling back to date.
     #[serde(skip_serializing_if = "Option::is_none")]
     weight: Option<i32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -356,7 +356,7 @@ fn build_entry(
         title: home.title.clone(),
         url: page_url(&home.url_path),
         date: home.date.clone(),
-        weight: home.weight,
+        weight: home.order,
         // Byline is authored as inline markdown (often a linked author
         // name, `[Name](/people/name/)`) for the page's own credit line;
         // the explorer's compact card reads it as plain text, never HTML.
@@ -579,7 +579,7 @@ mod tests {
     fn context_from_gazetteer_toml(toml_str: &str) -> PlaceMapRenderContext {
         let table: toml::value::Table = toml::from_str(toml_str).unwrap();
         let gaz = crate::vault::places::parse_gazetteer(&table);
-        let mut kinds = vec![crate::build::terms::TermKind {
+        let mut kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -598,7 +598,7 @@ mod tests {
     /// links — Japan itself has no row, the roll-up-only case `parent_id`
     /// must still surface.
     fn parents() -> BTreeMap<String, String> {
-        let mut kinds = vec![crate::build::terms::TermKind {
+        let mut kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -670,11 +670,11 @@ mod tests {
         assert!(work.get("cover").is_none(), "{json}");
     }
 
-    /// A page's `weight:` reaches the wire so the card row can follow the author's order, and is absent when the page has none.
+    /// A page's `order:` reaches the wire so the card row can follow the author's order, and is absent when the page has none.
     #[test]
     fn weight_serializes_when_set_and_is_absent_otherwise() {
         let mut weighted = standalone("posts/kyoto-report.md", "posts/kyoto-report/", "Kyoto Report", &["Kyoto"]);
-        weighted.weight = Some(7);
+        weighted.order = Some(7);
         let plain = standalone("posts/nara-diary.md", "posts/nara-diary/", "Nara Diary", &["Nara"]);
         let json = emit_places_data(&[weighted, plain], &context(gazetteer()), true, &HashMap::new());
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn byline_and_description_markdown_links_are_reduced_to_plain_text() {
         let mut work = home("works/kyoto-walk/kyoto-walk.md", "works/kyoto-walk/", "Kyoto Walk", &["Kyoto"]);
-        work.byline = vec!["[黃毛](/people/黃毛/)".to_string(), "editor: [蘇美智](/people/蘇美智/)".to_string()];
+        work.byline = vec!["[阿潮](/people/阿潮/)".to_string(), "editor: [蘇映川](/people/蘇映川/)".to_string()];
         work.description = Some("See [this report](/posts/other/) for more.".to_string());
         let docs = vec![work];
 
@@ -702,7 +702,7 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let w = &parsed["works"][0];
         let byline: Vec<&str> = w["byline"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(byline, vec!["黃毛", "editor: 蘇美智"], "{json}");
+        assert_eq!(byline, vec!["阿潮", "editor: 蘇映川"], "{json}");
         assert_eq!(w["description"], "See this report for more.", "{json}");
     }
 

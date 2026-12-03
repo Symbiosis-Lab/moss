@@ -1021,10 +1021,10 @@ fn a_cache_sweep_keeps_the_page_a_slot_record_names() {
     let dir = tempfile::tempdir().unwrap();
     let cache_dir = tempfile::tempdir().unwrap();
     let paths = crate::moss_paths::MossPaths::from_moss_dir(cache_dir.path().join(".moss"));
-    let objects = crate::build::cache::ObjectStore::new(paths.cache_objects());
+    let objects = crate::build::cache::ObjectStore::new(paths.cache_local_objects());
     let transforms = crate::build::cache::TransformCache::new(
-        paths.cache_transforms(),
-        crate::build::cache::ObjectStore::new(paths.cache_objects()),
+        paths.cache_local_transforms(),
+        crate::build::cache::ObjectStore::new(paths.cache_local_objects()),
     );
     let html = "<html><head><!-- slot:head-end --></head><body></body></html>";
     std::fs::write(dir.path().join("index.html"), html).unwrap();

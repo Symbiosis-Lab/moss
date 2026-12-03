@@ -237,18 +237,18 @@ mod tests {
         // Asset lives in assets/faculty/, not next to the source file
         let asset_dir = tmp.path().join("assets").join("faculty");
         std::fs::create_dir_all(&asset_dir).unwrap();
-        let img = asset_dir.join("fred-adams.jpg");
+        let img = asset_dir.join("ada-fields.jpg");
         std::fs::write(&img, b"fake-jpg").unwrap();
 
         let from_file = tmp.path().join("Faculty.md");
         std::fs::write(&from_file, "").unwrap();
 
         // Wikilink-style reference: just the basename, no path
-        let resolved = resolve_asset("fred-adams.jpg", &from_file, tmp.path(), EditorScope::Site);
+        let resolved = resolve_asset("ada-fields.jpg", &from_file, tmp.path(), EditorScope::Site);
         assert!(resolved.is_some(), "should resolve wikilink-style basename");
         let a = resolved.unwrap();
         assert_eq!(a.mime_type, "image/jpeg");
-        assert_eq!(a.request_url, "/assets/faculty/fred-adams.jpg");
+        assert_eq!(a.request_url, "/assets/faculty/ada-fields.jpg");
     }
 
     #[test]

@@ -217,6 +217,7 @@ impl ScriptedPerson {
                         Some(via) => format!("{via}{}", urlencoding::encode(&text)),
                         None => text,
                     };
+                    // allow:ureq-bare the scripted person follows a link to the local server under test
                     let got = tokio::task::spawn_blocking(move || ureq::get(&url).call().map(|r| r.status()).map_err(|e| e.to_string())).await;
                     record.note("person-followed", json!({ "result": format!("{got:?}") }));
                 }
@@ -243,8 +244,8 @@ impl AppHost for ScriptedPerson {
         self.cookies.lock().unwrap().remove(plugin);
         Ok(())
     }
-    async fn open_action_panel(&self, url: Option<String>, title: Option<String>, _: bool, _: Option<String>) -> Result<(), String> {
-        self.record.note("panel-opened", json!({ "url": url, "title": title }));
+    async fn open_action_panel(&self, url: Option<String>, title: Option<String>, reveal: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> {
+        self.record.note("panel-opened", json!({ "url": url, "title": title, "reveal": format!("{reveal:?}") }));
         self.react(On::Panel, url.as_deref().unwrap_or_default());
         Ok(())
     }

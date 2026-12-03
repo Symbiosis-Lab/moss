@@ -108,7 +108,8 @@ fn subscribe_fields(subscribes: &[(String, String, SubscribeShortcode)]) -> (ser
     (serde_json::Value::Object(fields), problems)
 }
 
-fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, hosted: bool) -> String {
+fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, site_id: Option<&str>) -> String {
+    let hosted = site_id.is_some();
     let mut seen = HashSet::new();
     let described: serde_json::Map<String, serde_json::Value> = forms
         .iter()
@@ -119,7 +120,8 @@ fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter
         })
         .collect();
     let mut out = serde_json::json!({ "forms": described });
-    if hosted {
+    if let Some(site_id) = site_id {
+        out["site_id"] = site_id.into();
         out["subscribe"] = serde_json::json!({"turnstile": true});
         if subscribe_fields.as_object().is_some_and(|f| !f.is_empty()) {
             out["subscribe"]["fields"] = subscribe_fields;
@@ -166,34 +168,36 @@ fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&s
 /// `subscribe.newsletter` as published, or why it is left out.
 fn destination(service: &Result<String, String>, hosted: bool) -> Result<serde_json::Value, String> {
     match service {
-        Ok(_) if !hosted => Err("[channels.email] provider is read only by the moss host, and this site is published elsewhere".to_string()),
+        Ok(_) if !hosted => Err("[channels.email] provider is read only by moss's service, and this folder has no site on moss's service".to_string()),
         s => s.clone().map(|provider| serde_json::json!({ "provider": provider })),
     }
 }
 
 /// The stage hook: reports the site's form problems and writes the description.
+/// Every build of a folder with a site on moss's service writes it, naming the
+/// site's id, so the service can tell the site's own address from any other.
 pub fn emit(
     documents: &[ParsedDocument],
     endpoint: Result<&str, FormsOff>,
     booking: Option<&Result<BookingService, String>>,
     newsletter: Option<&Result<String, String>>,
-    hosted: bool,
+    site_id: Option<&str>,
     output_dir: &Path,
     pending: &mut PendingManifest,
 ) -> Result<(), String> {
     let (forms, subscribes) = site_forms(documents);
     let (subscribe_fields, disagreements) = subscribe_fields(&subscribes);
-    let newsletter = newsletter.map(|n| destination(n, hosted));
+    let newsletter = newsletter.map(|n| destination(n, site_id.is_some()));
     let scopes: HashSet<&str> = subscribes.iter().map(|(scope, _, _)| scope.as_str()).collect();
     for problem in problems(&forms, &scopes, endpoint, booking, newsletter.as_ref()).into_iter().chain(disagreements) {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
     let booking = booking.and_then(|b| b.as_ref().ok());
-    if forms.is_empty() && endpoint.is_err() && booking.is_none() && !hosted {
+    if forms.is_empty() && endpoint.is_err() && booking.is_none() && site_id.is_none() {
         return Ok(());
     }
     BuildContext::for_render(output_dir, pending)
-        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, hosted).into_bytes(), HashBucket::Files)
+        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, site_id).into_bytes(), HashBucket::Files)
         .map_err(|e| format!("Failed to emit {COMMERCE_PATH}: {e}"))
 }
 

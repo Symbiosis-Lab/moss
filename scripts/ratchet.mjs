@@ -1395,6 +1395,7 @@ function cmdAccept(root, rowKey, reason, only = []) {
       console.error(`nothing to accept: current ${cur.total} <= baseline ${row.value}`);
       process.exit(1);
     }
+    refuseMissingStructuralOffset(reason, rowKey);
     row.value = cur.total;
     saveBaseline(baseline);
     printTrailers(rowKey, [SCALAR_TRAILER_KEY], reason);
@@ -1434,6 +1435,7 @@ function cmdAccept(root, rowKey, reason, only = []) {
       process.exit(1);
     }
   }
+  refuseMissingStructuralOffset(reason, rowKey);
   for (const p of named) {
     const n = cur.map[p];
     base[p] = rowKey in BANDS ? bandOf(rowKey, n) : n;
@@ -1668,6 +1670,26 @@ export function reasonIsWeak(reason, rowKey, key) {
   return false;
 }
 
+const STRUCTURAL_OFFSET_ROWS = new Set([
+  'prod_lines_per_file',
+  'direct_deps_per_crate',
+  'children_per_dir',
+  'seam_surface',
+]);
+const STRUCTURAL_OFFSET_RE = /\[(?:offset:\s*\S[^\]]*|consolidation:\s*M-\d+)\]/;
+
+export function hasStructuralOffset(reason) {
+  return STRUCTURAL_OFFSET_RE.test(reason ?? '');
+}
+
+function refuseMissingStructuralOffset(reason, rowKey) {
+  if (!STRUCTURAL_OFFSET_ROWS.has(rowKey) || hasStructuralOffset(reason)) return;
+  console.error(
+    `structural row '${rowKey}' requires an explicit offset marker in its reason: [offset: ...] or [consolidation: M-nnn]`,
+  );
+  process.exit(1);
+}
+
 function normalizePathArg(root, p) {
   const abs = path.isAbsolute(p) ? p : path.resolve(root, p);
   return rel(root, abs);
@@ -1745,12 +1767,16 @@ export function verifyAccepts(headJson, stagedJson, commitMessage) {
   const trailers = parseTrailers(commitMessage);
   const problems = [];
   for (const r of raised) {
-    const hit = trailers.find((t) => t.row === r.row && t.key === r.key && !reasonIsWeak(t.reason, r.row, r.key));
+    const withReason = trailers.filter((t) => t.row === r.row && t.key === r.key && !reasonIsWeak(t.reason, r.row, r.key));
+    const hit = withReason.find((t) => !STRUCTURAL_OFFSET_ROWS.has(r.row) || hasStructuralOffset(t.reason));
     if (!hit) {
-      const weakOne = trailers.find((t) => t.row === r.row && t.key === r.key);
-      const why = weakOne
-        ? ` (found one, but the reason is too weak — needs >= ${WEAK_REASON_MIN_LENGTH} characters and can't just restate the row/path)`
-        : '';
+      const sameKey = trailers.find((t) => t.row === r.row && t.key === r.key);
+      let why = '';
+      if (withReason.length > 0) {
+        why = ' (found one, but structural rows require an explicit offset marker: [offset: ...] or [consolidation: M-nnn])';
+      } else if (sameKey) {
+        why = ` (found one, but the reason is too weak — needs >= ${WEAK_REASON_MIN_LENGTH} characters and can't just restate the row/path)`;
+      }
       problems.push(`(${r.row}) '${r.key}' rose${r.from === null ? ' (new entry)' : ` from ${r.from} to ${r.to}`} with no 'Ratchet-Accept: ${r.row} ${r.key} — <reason>' trailer${why}`);
     }
   }

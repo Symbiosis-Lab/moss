@@ -426,8 +426,8 @@ fn table_auto_right_aligns_numeric_columns_only() {
     let html = render(vec![Block::Table {
         header: text_row(&["播客名称", "订阅数", "更新间隔"]),
         rows: vec![
-            text_row(&["天真不天真", "1,457,776", "17.1天"]),
-            text_row(&["凹凸电波", "1,317,696", "6.9天"]),
+            text_row(&["海风不海风", "1,234,567", "17.1天"]),
+            text_row(&["灯塔电波", "1,211,109", "6.9天"]),
         ],
         alignments: Vec::new(),
         header_source_line: None,
@@ -435,14 +435,14 @@ fn table_auto_right_aligns_numeric_columns_only() {
     }]);
     // Text column: no alignment class on header or body.
     assert!(html.contains("<th>播客名称</th>"), "{html}");
-    assert!(html.contains("<td>天真不天真</td>"), "{html}");
+    assert!(html.contains("<td>海风不海风</td>"), "{html}");
     // Numeric columns (plain and number+unit): header + cells right-aligned.
     assert!(
         html.contains("<th class=\"moss-col-right\">订阅数</th>"),
         "{html}"
     );
     assert!(
-        html.contains("<td class=\"moss-col-right\">1,457,776</td>"),
+        html.contains("<td class=\"moss-col-right\">1,234,567</td>"),
         "{html}"
     );
     assert!(
@@ -517,7 +517,7 @@ fn cell_reads_as_number_matrix() {
     for s in [
         "1",
         "28",
-        "1,457,776",
+        "1,234,567",
         "17.1天",
         "7.1天",
         "99%",
@@ -533,7 +533,7 @@ fn cell_reads_as_number_matrix() {
         "第1名",
         "2020-2021",
         "治愈陪伴",
-        "GIADA迦达",
+        "LUMEN露门",
         "N/A",
         "abc",
     ] {
@@ -1648,17 +1648,17 @@ fn ids_in(html: &str) -> Vec<String> {
 
 #[test]
 fn a_heading_answers_the_id_it_had_before_punctuation_was_dropped() {
-    let html = render_md("## Klein, hell, unter Backsteingewölbe.\n");
-    assert!(html.starts_with("<h2 id=\"klein-hell-unter-backsteingewölbe\">"), "{html}");
-    assert!(html.contains("><span id=\"klein,-hell,-unter-backsteingewölbe.\"></span>Klein, hell,"), "{html}");
+    let html = render_md("## Breit, warm, hinter Möwenfelsen.\n");
+    assert!(html.starts_with("<h2 id=\"breit-warm-hinter-möwenfelsen\">"), "{html}");
+    assert!(html.contains("><span id=\"breit,-warm,-hinter-möwenfelsen.\"></span>Breit, warm,"), "{html}");
 }
 
 #[test]
 fn no_alias_when_the_old_and_new_ids_are_equal_or_the_author_named_the_id() {
     assert!(!render_md("## Opening hours\n").contains("<span"));
-    assert!(!render_md("## Klein, hell. {#raum}\n").contains("<span"));
+    assert!(!render_md("## Breit, warm. {#raum}\n").contains("<span"));
     assert!(!render_md("## Release {#v1}\n").contains("<span"));
-    assert!(render_md("## Klein, hell. {#raum}\n").contains("<h2 id=\"raum\""));
+    assert!(render_md("## Breit, warm. {#raum}\n").contains("<h2 id=\"raum\""));
 }
 
 #[test]

@@ -54,7 +54,7 @@ If it's red because your change grew something and that growth is deliberate, us
 node scripts/ratchet.mjs accept prod_lines_per_file "<reason>" --path <file>
 ```
 
-The reason must say why the growth is worth it, in at least 15 characters; `wip`, the row name or the path alone are refused. Include the printed `Ratchet-Accept: <row> <key> — <reason>` line(s) in your commit message; a `commit-msg` hook checks for it whenever the baseline file is staged. If your change only shrank something, run `tighten` instead — it lowers the baseline, drops entries and dispositions that no longer apply, and never raises it.
+The reason must say why the growth is worth it, in at least 15 characters; `wip`, the row name or the path alone are refused. On structural rows (`prod_lines_per_file`, `direct_deps_per_crate`, `children_per_dir`, `seam_surface`), the reason must also include `[offset: ...]` or `[consolidation: M-nnn]`. Include the printed `Ratchet-Accept: <row> <key> — <reason>` line(s) in your commit message; a `commit-msg` hook checks for it whenever the baseline file is staged. If your change only shrank something, run `tighten` instead — it lowers the baseline, drops entries and dispositions that no longer apply, and never raises it.
 
 Hooks live in `.githooks/` and install automatically via `pnpm install`'s `prepare` script. If they aren't active, `git config core.hooksPath .githooks` from the repo root wires them in.
 

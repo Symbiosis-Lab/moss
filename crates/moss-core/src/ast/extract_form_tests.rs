@@ -40,6 +40,16 @@ fn a_label_gives_the_name_and_a_trailing_star_the_required_flag_without_showing_
 }
 
 #[test]
+fn a_label_keeps_its_umlauts_in_the_name_and_its_ascii_name_is_the_one_it_had() {
+    let (form, problems) = parse_form("{#a next=/a/}", "- E-Mail für Rückfragen {type=email}\n- Straße\n");
+    assert!(problems.is_empty(), "{problems:?}");
+    let names: Vec<&str> = form.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["e_mail_für_rückfragen", "straße"]);
+    assert_eq!(ascii_field_name(names[0]), "e_mail_f_r_r_ckfragen");
+    assert_eq!(ascii_field_name("your_name"), "your_name");
+}
+
+#[test]
 fn email_and_tel_fields_carry_the_matching_autocomplete_token() {
     let (form, _) = booking();
     assert_eq!(form.fields[1].autocomplete.as_deref(), Some("email"));
@@ -87,10 +97,10 @@ fn name_sets_the_field_name_and_a_label_without_latin_letters_is_its_own_key() {
 
 #[test]
 fn task_list_choices_make_a_pick_several_group() {
-    let (form, problems) = parse_form("{#a next=/a/}", "- 從哪裡知道 *\n  - [ ] 朋友\n  - [ ] 活動\n");
+    let (form, problems) = parse_form("{#a next=/a/}", "- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 活動\n");
     assert!(problems.is_empty(), "{problems:?}");
     let f = &form.fields[0];
-    assert_eq!((f.kind, f.name.as_str(), f.required), (FieldKind::Checkbox, "從哪裡知道", true));
+    assert_eq!((f.kind, f.name.as_str(), f.required), (FieldKind::Checkbox, "從何處得知", true));
     assert_eq!(f.choices, ["朋友", "活動"]);
 }
 

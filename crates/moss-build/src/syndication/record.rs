@@ -53,6 +53,9 @@ pub struct Handoff {
     /// `find_copy` whether the author has published it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// What the network's editor did not take: picture addresses, and "title".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -188,9 +191,6 @@ pub struct CopyRecord {
     /// The post's source changed in a landed publish after this copy was sent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_due: bool,
-    /// A new draft was made for a handed-off copy that had no draft id, once.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub redrafted: bool,
     /// Why the posted copy stays as it is, from the network's own answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stays: Option<Stays>,
@@ -268,7 +268,6 @@ impl CopyRecord {
         self.remote = None;
         self.handoff = None;
         self.update_due = false;
-        self.redrafted = false;
         self.stays = None;
         self.reason = None;
         self.discard_attempt();
@@ -335,7 +334,6 @@ impl CopyRecord {
             parts: Vec::new(),
             hash: None,
             update_due: false,
-            redrafted: false,
             stays: None,
             reason: None,
             handoff: None,
@@ -605,6 +603,16 @@ mod tests {
     }
 
     #[test]
+    fn a_record_is_never_named_like_a_sync_copy() {
+        let records = Records::at("copies".into());
+        for (uid, channel) in [("Letter 2", "bluesky"), ("ab12", "bluesky 2"), (" 2", "bluesky"), ("ab12.x 2", "bluesky")] {
+            assert!(records.path(uid, channel).is_err(), "{uid:?} / {channel:?}");
+            let mp = MossPaths::new(std::path::Path::new("site"));
+            assert!(super::super::choose::record_choice(&mp, uid, channel, None).is_err(), "{uid:?} / {channel:?}");
+        }
+    }
+
+    #[test]
     fn an_unreadable_record_still_counts_as_existing() {
         let dir = tempfile::tempdir().unwrap();
         let records = Records::at(dir.path().to_path_buf());
@@ -651,7 +659,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()) });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![] });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

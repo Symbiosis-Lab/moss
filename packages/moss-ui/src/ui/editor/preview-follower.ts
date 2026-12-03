@@ -99,8 +99,8 @@ export class PreviewFollower {
   private readonly gen: GenerationToken = createGenerationToken();
   /** Cleanup for any in-flight FileChanged subscription. */
   private pendingBuildUnsub: (() => void) | null = null;
-  /** The file the editor is opening because the preview shows its page, as the registry names it. */
-  private openingFromPreview: string | null = null;
+  /** The file the editor is opening, as the registry names it, and how the preview treats it. */
+  private openingFile: { path: string; follow: 'echo' | 'stay' } | null = null;
   /** The generation of the follow that answers that load. */
   private echoGen: number | null = null;
 
@@ -187,30 +187,33 @@ export class PreviewFollower {
   }
 
   /**
-   * Run the editor's load of `sourcePath`, the file of the page the preview shows.
-   * Following that load only answers the preview, so its navigation is marked
-   * `echo`: the shell must not let it override a load the preview started since.
+   * Run the editor's load of `sourcePath`. `echo`: it is the file of the page the
+   * preview shows, so following it only answers the preview and its navigation is
+   * marked `echo`, which the shell must not let override a load the preview
+   * started since. `stay`: a point pick opened it, and the preview does not follow.
    */
-  async openingPreviewPage<T>(sourcePath: string, load: () => Promise<T>): Promise<T> {
-    const path = normalizePath(toRelative(sourcePath, this.projectRoot));
-    this.openingFromPreview = path;
+  async opening<T>(sourcePath: string, follow: 'echo' | 'stay', load: () => Promise<T>): Promise<T> {
+    const opening = { path: normalizePath(toRelative(sourcePath, this.projectRoot)), follow };
+    this.openingFile = opening;
     try {
       return await load();
     } finally {
-      if (this.openingFromPreview === path) this.openingFromPreview = null;
+      if (this.openingFile === opening) this.openingFile = null;
     }
   }
 
   private onPathChanged(newPath: string | null): void {
     const gen = this.bumpGeneration(newPath);
     if (newPath === null) return;
+    const opening = this.openingFile?.path === normalizePath(newPath) ? this.openingFile.follow : null;
+    if (opening === 'stay') return;
     // Selecting an asset is not opening it ("Show in file list" selects a picture
     // and must leave the page on screen): only navigate() follows one.
     if (previewProspect(newPath, null) === 'asset') {
       this.setNote(null);
       return;
     }
-    if (normalizePath(newPath) === this.openingFromPreview) this.echoGen = gen;
+    if (opening === 'echo') this.echoGen = gen;
     void this.attempt('path change', () => this.resolveAndEmit(gen, newPath));
   }
 

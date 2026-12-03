@@ -156,7 +156,7 @@ pub struct PageFacts {
     pub url_path: String,
     /// The event `start` if the page has one, else its `date`.
     pub date: Option<String>,
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     pub declared_sort: Option<SortField>,
     pub clean_stem: String,
     pub is_folder_index: bool,
@@ -212,7 +212,7 @@ impl PageFacts {
         Self {
             url_path: page.url_path().to_string(),
             date: page.date().map(str::to_string),
-            weight: page.weight(),
+            order: page.order(),
             declared_sort: page.declared_sort().cloned(),
             clean_stem: page.clean_stem().to_string(),
             is_folder_index: page.is_folder_index(),
@@ -265,7 +265,7 @@ impl PageFacts {
 impl SortableDoc for PageFacts {
     fn url_path(&self) -> &str { &self.url_path }
     fn date(&self) -> Option<&str> { self.date.as_deref() }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&SortField> { self.declared_sort.as_ref() }
     fn clean_stem(&self) -> &str { &self.clean_stem }
     fn is_folder_index(&self) -> bool { self.is_folder_index }
@@ -337,7 +337,11 @@ impl SitePage for PageFacts {
 pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, root_name: &str) -> SitePages {
     use super::page_map::{apply_cascading_dir_overrides, home_file_winners, home_overrides, page_map_entry, HomeClaim};
     let site_lang = Language::from_code(&bundle.lang).unwrap_or(Language::En);
-    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_page_path(std::path::Path::new(p))).collect();
+    let html: Vec<&str> = bundle.files.iter().map(String::as_str)
+        .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
+        .collect();
+    let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
+    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_site_page(p, &passthrough)).collect();
     // Duplicate-address ties keep this order, so it is the build's walk order.
     paths.sort_by(|a, b| crate::slug::walk_order(a, b));
     let graph = crate::content_graph::ContentGraph::from_paths(&bundle.files.iter().map(String::as_str).collect::<Vec<_>>());
@@ -346,10 +350,6 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
 
     // A folder with a verbatim `index.html` has no home election, as in the build.
-    let html: Vec<&str> = bundle.files.iter().map(String::as_str)
-        .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
-        .collect();
-    let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
     let reserved = crate::source_edit::policy::reserved_home_dirs(html.iter().copied(), &passthrough);
     let open = |path: &&str| !reserved.contains(crate::resolve::parent_dir(path));
     let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&read).filter(|(path, _)| open(path))
@@ -622,7 +622,7 @@ impl SitePages {
             .and_then(|path| Some(super::render_fill(path, texts.get(path)?, inputs).body_html))
             .unwrap_or_default();
         let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
-        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))
+        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false, None))
     }
 
     /// The site's name on a page in `lang`: its edition home's own title, else the site name.
@@ -779,7 +779,7 @@ fn one_page(
     };
     PageFacts {
         date: event_when.or(fm.date),
-        weight: fm.weight,
+        order: fm.order,
         declared_sort: fm.sort,
         is_folder_index,
         order_match_name,

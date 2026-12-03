@@ -364,7 +364,7 @@ fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
         url: Some("https://outlet.example/article".to_string()),
         date_display: Some("2024 · 12".to_string()),
         date_raw: Some("2024-12-23".to_string()),
-        kicker: Some("The Wire China".to_string()),
+        kicker: Some("The Tide Daily".to_string()),
         permalink: Some("/works/article/".to_string()),
         ..Default::default()
     };
@@ -382,7 +382,7 @@ fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
     );
     // Kicker contains the combined publisher · year AND the ★ anchor.
     assert!(
-            html.contains(r#"<div class="moss-card-kicker">The Wire China · 2024 <a class="moss-card-permalink" href="/works/article/""#),
+            html.contains(r#"<div class="moss-card-kicker">The Tide Daily · 2024 <a class="moss-card-permalink" href="/works/article/""#),
             "kicker contains text + ★ anchor inline; got: {}", html
         );
     // The kicker is the only place the ★ appears (no overhead row,
@@ -592,7 +592,7 @@ fn vertical_head_order_matches_horizontal() {
     // title — so the brow leads the card in both directions; the
     // page's writing mode does the rotation, not the markup.
     let props = ChildItemProps {
-        title: "在公開場合寫作".to_string(),
+        title: "在漲潮時分散步".to_string(),
         url: Some("/posts/notes/".to_string()),
         date_display: Some("二〇二五·四".to_string()),
         kicker: Some("FOLDER".to_string()),
@@ -630,7 +630,7 @@ fn vertical_head_order_matches_horizontal() {
 #[test]
 fn vertical_typesetting_still_sets_the_meta_line_with_a_place_appended() {
     let props = ChildItemProps {
-        title: "在公開場合寫作".to_string(),
+        title: "在漲潮時分散步".to_string(),
         url: Some("/posts/notes/".to_string()),
         date_display: Some("二〇二五·四".to_string()),
         place: Some("Cambridge".to_string()),
@@ -757,7 +757,7 @@ fn meta_collapses_when_axis_is_weight() {
             crate::i18n::Language::En,
             None,
             &(),
-            crate::sort::SortAxis::Weight,
+            crate::sort::SortAxis::Order,
         );
     assert!(!html.contains(r#"class="moss-card-meta""#));
 }

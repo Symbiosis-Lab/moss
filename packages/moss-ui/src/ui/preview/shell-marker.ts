@@ -24,9 +24,7 @@
  *   document; the browser controls subresource request headers.
  * - Cookies are scoped per-origin, not per-frame, so a cookie set by the
  *   shell would leak into nested cover/embed iframes loaded from the
- *   same preview server (the very chrome-leak bug we're protecting
- *   against — see the 刘果 `交互` p5 sketches at
- *   test-sites/刘果/交互/活的空间.md and 林中星空.md).
+ *   same preview server.
  * - A query param is the only signal we control per-request.
  *
  * # Marker propagation

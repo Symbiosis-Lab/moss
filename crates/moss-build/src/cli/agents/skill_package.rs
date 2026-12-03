@@ -164,11 +164,13 @@ const TOPIC_SUMMARIES: &[(&str, &str)] = &[
     ("authoring", "read to style or write pages: styling rungs, dark mode, hero, gallery, lists"),
     ("comments", "read to review, hide or unhide a site's comments before publishing"),
     ("debugging", "read when a build, plugin or shortcode misbehaves: logs, build diffs, preview checks"),
+    ("design", "read before styling a new site or a redesign: research, first principles, taste, review"),
     ("editing", "read to edit in a browser, from another device, or with moss on a server behind a proxy"),
     ("example", "read when starting a new site: the canonical folder shape and file contents to copy"),
     ("import-and-redesign", "read to import an existing site and redesign it in moss rather than copy it"),
     ("importing", "read to convert an existing website or a folder of files into a moss project"),
     ("plugins", "read to build a plugin: deploy, syndicate, comments, anything needing a network or API"),
+    ("publishing", "read to put a site online: mosspub.com, another host, a custom domain, a handover"),
 ];
 
 pub fn topic_summary(topic: &str) -> Option<&'static str> {
@@ -178,7 +180,7 @@ pub fn topic_summary(topic: &str) -> Option<&'static str> {
 /// The `(name, line)` pairs `moss guide --list` prints: the overview first,
 /// then each topic.
 pub fn topic_listing() -> Vec<(String, &'static str)> {
-    let overview = "the overview: start here; holds the task recipes and where each kind of fact lives";
+    let overview = "start here: names the topic for each task, then the rules every task shares";
     let mut out = vec![("(no topic)".to_string(), overview)];
     out.extend(topics().into_iter().map(|t| {
         let line = topic_summary(&t).unwrap_or("");
@@ -227,7 +229,7 @@ pub fn render_pointer() -> String {
          named above and is printed on demand, so there is no copy here to fall\n\
          behind the moss you are actually running.\n\n\
          ```\n\
-         moss guide              # start here: conventions, styling, hard rules\n\
+         moss guide              # start here: which topic for your task, rules for all\n\
          moss guide --list       # the topics below, as this binary defines them\n\
          moss guide all          # everything, one document\n\
          ```\n\n\

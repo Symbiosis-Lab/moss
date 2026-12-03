@@ -38,6 +38,7 @@ pub enum Counting {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImageLimits {
     #[serde(default)]
     pub max: u32,
@@ -46,7 +47,10 @@ pub struct ImageLimits {
     pub alt: bool,
 }
 
+/// A misspelt key is refused rather than ignored: an ignored one silently
+/// leaves the channel with moss's defaults.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ChannelSpec {
     /// What the person calls the network, filled from the manifest when the spec is read; it names the channel in a refusal.
     #[serde(skip)]

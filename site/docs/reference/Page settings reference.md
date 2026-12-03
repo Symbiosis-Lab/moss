@@ -2,7 +2,7 @@
 title: Page settings reference
 url: page-settings
 uid: 83bb3585
-weight: 1
+order: 1
 description: "Every page setting, its values and the rules around it."
 translationKey: docs-reference-page-settings
 builds_on: ["[[Page settings]]"]
@@ -57,7 +57,7 @@ Every setting is optional. A file with none is still a page, titled by its name.
 | `tickets` | string | Event | URL where tickets or registration are available. |
 | `online` | string | Event | URL to attend the event online. |
 | `lang` | string | This Page | Language code (e.g. en, zh) |
-| `weight` | integer | This Page | Sort weight for ordering |
+| `order` | integer | This Page | The page's place among its siblings in the nav bar and its folder's listing, lower first. `weight` is the older name moss still reads. |
 | `nav_label` | string | This Page | A shorter name for this page in the site's nav bar and footer links, when its title is too long for them (e.g. `nav_label: Reading` on a page titled "Course of Reading"). The page's own heading, `<title>`, listing cards, breadcrumbs and feeds keep the title. |
 | `members` | string | This Page | Page access: public overrides inherited restrictions; subscribers and paid restrict the body. cascade.members applies to descendants, excluding its declaring page. Only text before <!--members-only--> is public; without the marker no body is published. Paid pages remain restricted. Invalid values fail closed. |
 | `draft` | boolean | This Page | Shown in the preview only: never published, and hidden from all listings, feeds, and navigation |
@@ -85,8 +85,8 @@ Every setting is optional. A file with none is still a page, titled by its name.
 | `rating` | integer | This Page | Author's rating of the reviewed item (1-5) |
 | `children` | one_of | Child Pages | Whether to render child pages below content. Accepts true/false or a wikilink like `[[News]]` to render a specific folder's articles. |
 | `children_source` | string |  | Internal: wikilink reference parsed from children field (e.g. `[[News]]`) |
-| `sort` | one_of | Child Pages | How to sort children in this folder's listing. Use date for newest-first chronological streams, date-asc for the same but oldest first, weight for authored order, title for alphabetical. A list of child stems (e.g. [intro, setup]) declares explicit order. Ordering arranges the listing only; previous and next links come from `series:`. |
-| `series` | one_of | Child Pages | Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `weight:` does not), a list of wikilinks declares their order, false turns the sequence off. With `children_depth: all` the order runs through the subfolders too, each in its own order, and a subfolder whose own `series:` is on keeps its pages. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position ("2 / 3") counts only the pages still in the order, so a series still being published reads its own length, not its planned one. |
+| `sort` | one_of | Child Pages | How to sort children in this folder's listing. Use date for newest-first chronological streams, date-asc for the same but oldest first, order for the order pages set with `order:`, title for alphabetical. A list of child stems (e.g. [intro, setup]) declares explicit order. Ordering arranges the listing only; previous and next links come from `series:`. |
+| `series` | one_of | Child Pages | Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `order:` does not), a list of wikilinks declares their order, false turns the sequence off. With `children_depth: all` the order runs through the subfolders too, each in its own order, and a subfolder whose own `series:` is on keeps its pages. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position ("2 / 3") counts only the pages still in the order, so a series still being published reads its own length, not its planned one. |
 | `sidebar` | string | Child Pages | Deprecated. Use children + children_in: sidebar. Wikilink to folder whose children appear in sidebar (e.g. `[[News]]`). |
 | `children_style` | string | Child Styles | How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id |
 | `children_group` | string | Child Styles | How children are grouped: year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year |
@@ -144,7 +144,7 @@ The title is drawn at the top of the page. If the page opens with a `# Heading` 
 |---|---|
 | `nav` | `true` puts the page in the top navigation; pages at the site's top level are in it unless `nav: false` or `listed: false` |
 | `nav_label` | A shorter name for the navigation and footer |
-| `weight` | Its place in navigation and lists; smaller comes first |
+| `order` | Its place in navigation and lists; smaller comes first (`weight` is its older name) |
 | `breadcrumb` | On the home page, `true` shows the trail of sections on every page and `label` shows each page's section as a small link above its title; on any other page, `false` hides it there |
 | `footer` | `true` adds the page to the footer's links |
 | `draft` | `true`: only in your preview, never published |
@@ -178,11 +178,11 @@ Without `children_style`, moss picks: `summary` when most pages have a picture o
 |---|---|
 | `date` | Newest first, each card showing year and month |
 | `date-asc` | Oldest first |
-| `weight` | By `weight`, smallest first; pages without one come last |
+| `order` | By `order`, smallest first; pages without one come last |
 | `title` | A to Z |
 | `[intro, setup]` | These pages first, in this order, then the rest |
 
-When `sort` is missing, a folder where any page has a `weight` sorts by weight, one where at least half the pages have a date sorts by date, and the rest sort by title. A folder with its own `date:` sorts among the pages by that date. ^sort-order
+When `sort` is missing, a folder where any page has an `order` sorts by it, one where at least half the pages have a date sorts by date, and the rest sort by title. A folder with its own `date:` sorts among the pages by that date. ^sort-order
 
 ### Events
 

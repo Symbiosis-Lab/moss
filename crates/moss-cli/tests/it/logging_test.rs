@@ -21,7 +21,7 @@ use std::process::Command;
 /// it offline), which is exactly the code path the gap report named.
 const STRIKINGLY_BLOG_HTML: &str = r#"<html><head><title>Test</title></head><body>
 <script>//<![CDATA[
-window.$S={};$S.blogPostData={"blogPostMeta":{"publishedAt":"2024-10-13T20:08:41.387-07:00","socialMediaConfig":{"url":"https://example.test/blog/post","title":"Test Post"}},"content":{"type":"Blog.Post","sections":[{"type":"Blog.Section","id":"s1","component":{"type":"RichText","id":"c1","value":"<p>Known paragraph content.</p>"}},{"type":"Blog.Section","id":"s2","component":{"type":"FancyNewWidget","id":"w1","data":{"nested":[1,2,3]}}}]}};$S.stores={"blogData":{}};
+window.$S={};$S.blogPostData={"blogPostMeta":{"publishedAt":"2024-03-03T10:00:00.000-07:00","socialMediaConfig":{"url":"https://example.test/blog/post","title":"Test Post"}},"content":{"type":"Blog.Post","sections":[{"type":"Blog.Section","id":"s1","component":{"type":"RichText","id":"c1","value":"<p>Known paragraph content.</p>"}},{"type":"Blog.Section","id":"s2","component":{"type":"FancyNewWidget","id":"w1","data":{"nested":[1,2,3]}}}]}};$S.stores={"blogData":{}};
 //]]></script>
 <img src="https://custom-images.strikinglycdn.com/res/hrscywv4p/image/upload/c_limit/123/x.jpeg">
 </body></html>"#;

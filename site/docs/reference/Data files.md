@@ -2,7 +2,7 @@
 title: Data files
 url: data-files
 uid: 91c4e07a
-weight: 8
+order: 8
 description: "The files moss keeps in .moss/data/ and what each holds, and what moss collects."
 translationKey: docs-reference-data-files
 builds_on: ["[[Your records]]"]

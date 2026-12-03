@@ -129,6 +129,7 @@ const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick fro
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
 const POINT = 'pointing at the page';
+const POINT_THEME = ':root {\n  --moss-color-text: #222;\n}\nh2 {\n  color: var(--moss-color-text);\n}\n';
 
 const STYLES_GATE = 'a widget under a theme token line edits only that value';
 // Invented tokens of every kind: a colour, two faces and a token naming one, a spacing scale and a token on one of its steps, and a value with no choices.
@@ -145,6 +146,7 @@ const STYLES_THEME = [':root {',
   '  --ledger-room: var(--moss-space-sm);',
   '}',
   'body { color: var(--ledger-ink); font-family: var(--ledger-body-face); }',
+  'body { background-color: #f3e7d3; }',
   'main { gap: var(--ledger-gap); transition-timing-function: var(--ledger-ease); }', ''].join('\n');
 // A theme with one colour token, redefined for the dark theme, a length token,
 // a zero, a keyword and a token on a spacing scale's step, at known lines; and a page whose elements use them each
@@ -248,9 +250,13 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   if (testInfo.title === COLOUR_GATE) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
-    writeFileSync(join(site, '.moss', 'theme', 'style.css'), 'a {\n  color: #f08;\n}\n');
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), ':root {\n  --ink: #f08;\n}\n');
   }
-  if (testInfo.titlePath.includes(POINT)) writeFileSync(join(site, 'point.md'), POINT_PAGE);
+  if (testInfo.titlePath.includes(POINT)) {
+    writeFileSync(join(site, 'point.md'), POINT_PAGE);
+    mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
+    writeFileSync(join(site, '.moss', 'theme', 'style.css'), POINT_THEME);
+  }
   if (testInfo.title.startsWith(STYLES_GATE)) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), STYLES_THEME);
@@ -519,13 +525,13 @@ test(COLOUR_GATE, async ({ page }) => {
     input.dispatchEvent(new Event('change'));
   });
   await expect.poll(() => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8'), { timeout: 15_000 })
-    .toBe('a {\n  color: #a1b2c3;\n}\n');
+    .toBe(':root {\n  --ink: #a1b2c3;\n}\n');
 });
 
 for (const width of [420, 1280]) {
   test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
     // The editor opens beside the preview only at a desktop width; the width is set once it is open.
-    const { editor } = await openEditor(page);
+    const { editor, preview } = await openEditor(page);
     await page.setViewportSize({ width, height: 900 });
     await openThemeCss(editor, '--ledger-ink');
     const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
@@ -614,7 +620,31 @@ for (const width of [420, 1280]) {
     await page.keyboard.press('ControlOrMeta+k');
     await expect(room).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterColour.replace('  --ledger-room: var(--moss-space-sm);', '  --ledger-room: var(--moss-space-md);'));
+    const afterRoom = afterColour.replace('  --ledger-room: var(--moss-space-sm);', '  --ledger-room: var(--moss-space-md);');
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterRoom);
+
+    // A colour on a rule line: its swatch opens the site's palette, not the picker, and the accent writes var() and restyles the page.
+    const background = () => preview.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(await background()).toBe('rgb(243, 231, 211)');
+    // The picker's input stays in the page once made, so count the picker opening, not the input.
+    await editor.evaluate(() => {
+      const opened = window as unknown as { pickerOpens: number };
+      opened.pickerOpens = 0;
+      const proto = HTMLInputElement.prototype;
+      const count = <A extends unknown[], R>(open: (this: HTMLInputElement, ...a: A) => R) => function (this: HTMLInputElement, ...a: A): R {
+        if (this.type === 'color') opened.pickerOpens += 1;
+        return open.apply(this, a);
+      };
+      if (proto.showPicker) proto.showPicker = count(proto.showPicker);
+      proto.click = count(proto.click);
+    });
+    await editor.locator('.cm-line:has-text("body { background-color")').locator('.cm-moss-swatch').click();
+    await expect(widget).toHaveAttribute('data-kind', 'palette');
+    expect(await editor.evaluate(() => (window as unknown as { pickerOpens: number }).pickerOpens)).toBe(0);
+    await widget.getByRole('button', { name: '--moss-color-accent', exact: true }).click();
+    await expect.poll(themeFile, { timeout: 15_000 }).toBe(afterRoom.replace('background-color: #f3e7d3;', 'background-color: var(--moss-color-accent);'));
+    await expect.poll(background, { timeout: 15_000 }).toBe('rgb(45, 90, 45)');
+    await expect(widget.getByRole('button', { name: '--moss-color-accent', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 }
 
@@ -927,6 +957,28 @@ test("a folder's own page listing its folder by name is not marked missing", asy
   // The missing folder's mark shows the resolver has answered for this page.
   await expect(marked('nowhere')).not.toHaveCount(0, { timeout: 30_000 });
   await expect(marked('meetings')).toHaveCount(0);
+});
+
+test('the margin + of an empty line stands in the column of the hung #, at rest, hovered and with its menu open', async ({ page, browserName }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="fences.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
+  const empty = editor.locator('.cm-line:has-text("# Heading") + .cm-line');
+  await empty.click();
+  const plus = empty.locator('.cm-plus');
+  await expect(plus).toHaveCSS('opacity', '1');
+  const centre = (loc: typeof plus) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const hash = editor.locator('.cm-line:has-text("# Heading") .cm-hang');
+  const [p, h] = [await centre(plus), await centre(hash)];
+  expect(Math.abs(p.x - h.x), `the + and the # share a column (${p.x} vs ${h.x})`).toBeLessThanOrEqual(8);
+  await shots(page, 'plus-rest', browserName);
+  await plus.hover();
+  await shots(page, 'plus-hover', browserName);
+  await plus.click();
+  await expect(editor.locator('.cm-slash-menu')).toBeVisible();
+  await shots(page, 'plus-menu', browserName);
 });
 
 /** Follow the home page's link to the page two folders down, so the breadcrumb
@@ -1334,14 +1386,15 @@ test(PICTURE_GATE, async ({ page }) => {
     });
   const shown = (name: string) => expect.poll(async () => (await picture(name))?.width ?? 0, { timeout: 60_000, message: `the preview draws ${name}` }).toBeGreaterThan(0);
 
-  await test.step('a picture added to the page from the insert bar', async () => {
+  await test.step('a picture added to the page from the margin +', async () => {
     await editor.click('.cm-line:has-text("Last line.")');
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Enter');
     await expect.poll(() => readFileSync(join(serve.site, 'album.md'), 'utf8'), { timeout: 15_000 }).toMatch(/Last line\.\n\n/);
     const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
-    await editor.click('.insert-bar button[data-cmd="media"]');
+    await editor.click('.cm-plus--caret');
+    await editor.click('.cm-slash-menu-item[data-name="media"]');
     await (await chooser).setFiles({ name: 'harbour.png', mimeType: 'image/png', buffer: gradient(3600, 2400, 120) });
     await shown('harbour');
     // A build that seals while the picture still encodes is the one that dropped the
@@ -1524,7 +1577,9 @@ test.describe(POINT, () => {
   /** The classes pointing puts on the page's `<html>`, which must all go when it ends. */
   const pageMarks = (preview: Frame) => preview.evaluate(() => Array.from(document.documentElement.classList).filter((c) => c.startsWith('moss-point')).join(' '));
   const OUTSET = 4;
-  const label = (shell: Frame) => shell.locator('.moss-point-label');
+  /** The label's first part: what the thing is and its line. */
+  const label = (shell: Frame) => shell.locator('.moss-point-label-name');
+  const origin = (shell: Frame) => shell.locator('.moss-point-label-origin');
   const outline = (shell: Frame) => shell.locator('.moss-point-outline');
 
   async function onPoint(page: Page, width: number) {
@@ -1641,6 +1696,48 @@ test.describe(POINT, () => {
     });
   }
 
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`in ${scheme}: the label's second part opens the token's line, or the page's row in the file tree`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const { shell, editor, preview } = await onPoint(page, 1280);
+      const shot = async (name: string) => {
+        if (process.env.POINT_SHOTS) await page.screenshot({ path: join(process.env.POINT_SHOTS, `${testInfo.project.name}-${scheme}-${name}.png`) });
+      };
+      /** Pick what the pointer is over, which pins its label where the pointer can reach it. */
+      const pick = async () => { await page.mouse.down(); await page.mouse.up(); };
+      /** Cross from the element to the label's second part, with Alt still down. */
+      const crossToOrigin = async () => {
+        const at = (await origin(shell).boundingBox())!;
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height + 2, { steps: 4 });
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      };
+
+      await page.keyboard.down('Alt');
+      await moveTo(page, preview, 'h2');
+      // Only a pinned label has a second part: the hover label cannot be reached.
+      await expect(origin(shell)).toHaveCount(0);
+      await pick();
+      await expect(origin(shell)).toHaveText('Style · --moss-color-text');
+      await shot('heading');
+      await crossToOrigin();
+      await origin(shell).click();
+      await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('  --moss-color-text: #222;');
+      await page.keyboard.up('Alt');
+
+      await page.keyboard.down('Alt');
+      await moveTo(page, preview, 'nav a[data-source-file="about.md"]');
+      await pick();
+      await expect(origin(shell)).toHaveText('In the file tree');
+      await shot('nav');
+      await crossToOrigin();
+      await expect(label(shell)).toHaveText('Nav item · about.md');
+      await origin(shell).click();
+      await page.keyboard.up('Alt');
+      await expect.poll(() => editor.evaluate(() =>
+        [...document.querySelectorAll('.seg.bc, [aria-selected="true"]')].map((e) => e.getAttribute('data-path') ?? e.textContent ?? '')), { timeout: 15_000 }).toContain('about.md');
+    });
+  }
+
   test('a nav link is named by the file it comes from', async ({ page }) => {
     const { shell, preview } = await onPoint(page, 1280);
     await page.keyboard.down('Alt');
@@ -1679,6 +1776,68 @@ test.describe(POINT, () => {
     await preview.click(BODY_LINK);
     await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
   });
+
+  test('turning the title-bar toggle off clears the outlines and ends a held Alt', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await shell.click('#moss-point-button');
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(1);
+    await shell.click('#moss-point-button');
+    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
+    await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+    await expect.poll(() => pageMarks(preview)).toBe('');
+    await page.keyboard.up('Alt');
+  });
+
+  test("the footer is outlined, named by the file that fills it, and a click goes to that file", async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    await preview.evaluate(() => document.querySelector('footer')!.scrollIntoView({ block: 'center' }));
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'footer p');
+    await expect(outline(shell)).not.toHaveCount(0);
+    await expect(label(shell)).toContainText('footer.md');
+    const at = await center(preview, 'footer p');
+    await page.mouse.click(at.x, at.y);
+    await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
+    await page.keyboard.up('Alt');
+  });
+
+  test('narrowing the frame moves the hover outline and the pin to their elements, and the flash still plays', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    const PARA = 'p:has(> a[href*="about"])';
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await page.mouse.down();
+    await page.mouse.up();
+    await moveTo(page, preview, PARA);
+    await expect(outline(shell)).toHaveCount(2);
+    await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
+
+    // The layer is placed from the frame's box: narrow the frame itself, as the editor opening does.
+    const before = (await preview.evaluate(() => innerWidth));
+    await shell.evaluate(() => { const f = document.getElementById('moss-preview-iframe')!; f.style.flex = 'none'; f.style.width = `${Math.round(f.getBoundingClientRect().width * 0.6)}px`; });
+    await expect.poll(() => preview.evaluate(() => innerWidth)).toBeLessThan(before);
+
+    const follows = async () => {
+      const [pin, hover] = await Promise.all([outline(shell).nth(0).boundingBox(), outline(shell).nth(1).boundingBox()]);
+      const [h2, para] = await Promise.all([center(preview, 'h2'), center(preview, PARA)]);
+      for (const [drawn, box] of [[pin!, h2.box], [hover!, para.box]] as const) {
+        expect(Math.abs(drawn.x - box.x + OUTSET), 'x').toBeLessThan(1);
+        expect(Math.abs(drawn.y - box.y + OUTSET), 'y').toBeLessThan(1);
+        expect(Math.abs(drawn.width - box.width - 2 * OUTSET), 'width').toBeLessThan(1);
+        expect(Math.abs(drawn.height - box.height - 2 * OUTSET), 'height').toBeLessThan(1);
+      }
+    };
+    await expect(follows).toPass({ timeout: 5_000 });
+
+    // Leaving and entering again still flashes the pickable elements.
+    await page.mouse.move(2, 2);
+    await expect.poll(() => pageMarks(preview)).toBe('');
+    await moveTo(page, preview, 'h2');
+    await expect.poll(() => shell.locator('.moss-point-flash').count()).toBeGreaterThanOrEqual(4);
+    await page.keyboard.up('Alt');
+  });
 });
 
 test.describe(REACH, () => {
@@ -1695,11 +1854,10 @@ test.describe(REACH, () => {
       return location.pathname === '/reach/' && document.querySelector('blockquote') !== null;
     }).catch(() => false);
     await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
-    await frames.shell.evaluate(() => localStorage.setItem('moss-editor-show-internal', 'true'));
     // A build landing as the page settles can close the menu under the click: open it again until the stylesheet is in the editor.
     await expect(async () => {
       await frames.preview.locator('h2').first().click({ button: 'right', position: { x: 6, y: 6 } });
-      await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Style h2' }).first().click({ timeout: 5_000 });
+      await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Text colour' }).first().click({ timeout: 5_000 });
       await expect(frames.editor.locator('.cm-content')).toContainText('--fixture-gap', { timeout: 5_000 });
     }).toPass({ timeout: 45_000 });
     return frames;
@@ -1935,4 +2093,46 @@ test.describe(REACH, () => {
     await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
     expect(await pageState(preview)).toEqual(before);
   });
+});
+
+/** Open blocks.md with the caret at the end of its last line, typed past with `lead`, and `[[` and `words` after it: an insert pending. */
+async function startPendingInsert(page: Page, lead: string, words: string) {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="blocks.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('After the block.', { timeout: 15_000 });
+  await editor.locator('.cm-line', { hasText: 'After the block.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(lead);
+  await page.keyboard.type('[[');
+  await expect(editor.locator('.cm-pending-insert').first()).toBeVisible();
+  await page.keyboard.type(words);
+  return editor;
+}
+
+test('cancelling a pending [[ keeps its words as text, and one undo takes only them', async ({ page }) => {
+  const file = () => readFileSync(join(serve.site, 'blocks.md'), 'utf8');
+  const editor = await startPendingInsert(page, ' More ', 'Quill');
+  await page.keyboard.press('Escape');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+  await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Quill');
+  expect(file()).not.toContain('[[');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(file, { timeout: 15_000 }).not.toContain('Quill');
+  expect(file()).toContain('After the block. More');
+});
+
+test('a disk change during a pending [[ lands in its place and leaves the insert open', async ({ page }) => {
+  const file = () => readFileSync(join(serve.site, 'blocks.md'), 'utf8');
+  const editor = await startPendingInsert(page, ' More ', 'Qu');
+  writeFileSync(join(serve.site, 'blocks.md'), BLOCKS.replace('---\nIntro', '---\nAdded elsewhere.\n\nIntro'));
+  await expect(editor.locator('.cm-content')).toContainText('Added elsewhere.', { timeout: 15_000 });
+  // One pending range; the editor draws it as several spans where the link syntax is highlighted.
+  const pendingText = () => editor.locator('.cm-pending-insert').allTextContents().then((parts) => parts.join(''));
+  await expect.poll(pendingText, { timeout: 15_000 }).toBe('[[Qu]]');
+  await page.keyboard.press('Escape');
+  await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Qu');
+  expect(file()).toContain('Added elsewhere.');
+  expect(file()).not.toContain('[[');
 });

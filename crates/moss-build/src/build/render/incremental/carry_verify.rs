@@ -10,24 +10,21 @@
 //!
 //! The first cut of this gate compared the freshly rendered `html_page` against
 //! `fs::read(output_file_path)` inside the render closure. Those two things are
-//! not comparable, and the gate reported `DIVERGES` on 428 of 428 pages of
-//! `riverbend/河灣`:
+//! not comparable, and the gate reported `DIVERGES` on every page:
 //!
 //! * the fresh bytes are **pre-slot-injection** — they still carry the
 //!   `<!-- slot:... -->` markers;
 //! * the bytes on disk are the **previous build's final output**, already
 //!   rewritten by the enhance hook (`build::enhance::inject_slots_into_directory_cached`).
 //!
-//! The byte delta took exactly four values across the corpus (7552, 7636, 8313,
-//! 8397) — the signature of a fixed injected block, not of divergent content.
+//! The byte delta took a handful of values across the site — the signature of a fixed injected block, not of divergent content.
 //!
 //! So the render phase only **snapshots**: it keeps the previous build's bytes
 //! for each carried page (it already reads that file) and hands them to the
 //! pipeline, which compares *after* the enhance hook has run. Final bytes vs
 //! final bytes, which is the comparison the design asked for.
 //!
-//! Cost: one `HashMap<String, Vec<u8>>` over the carried set (~214 pages on the
-//! reference vault), allocated only when the env var is set.
+//! Cost: one `HashMap<String, Vec<u8>>` over the carried set, allocated only when the env var is set.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -151,8 +148,8 @@ fn describe_first_difference(previous: &[u8], fresh: &[u8]) -> String {
         .zip(fresh.iter())
         .position(|(a, b)| a != b)
         .unwrap_or_else(|| previous.len().min(fresh.len()));
-    // Windows around the split point. The slice can land mid-UTF-8 (the
-    // reference vault is CJK); `from_utf8_lossy` keeps the log line printable
+    // Windows around the split point. The slice can land mid-UTF-8 (CJK
+    // pages); `from_utf8_lossy` keeps the log line printable
     // rather than panicking on a byte offset we chose arithmetically.
     let window = |bytes: &[u8]| -> String {
         let end = (at + 60).min(bytes.len());

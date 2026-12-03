@@ -6,24 +6,41 @@
 
 pub use moss_core::validation::EditorDiagnostic;
 
-/// The schema for `root` from what is on disk: the built-in fields, the
-/// installed plugins' fields and the name-list fields the site config declares.
-pub fn schema_on_disk(root: &std::path::Path) -> moss_core::schema::ContentSchema {
-    let root = root.to_string_lossy();
-    let declared = match crate::build::site_config::read_project_config(&root) {
-        Ok(cfg) => crate::build::terms::declared_name_list_fields(&cfg),
-        Err(_) => Vec::new(),
-    };
-    let plugins = crate::plugins::discovery::discover_installed_plugins(&root).unwrap_or_default();
-    compose_schema(&plugins, &declared)
+/// What a site's config declares that the editor's schema carries: its
+/// name-list fields and its `[fields.<name>]` tables. An unreadable config
+/// declares nothing, since the schema is an editor hint and the build reports
+/// the broken config itself. The editor reads it when it opens, so a hand edit
+/// to the config shows after a reload.
+#[derive(Debug, Default)]
+pub struct SiteDeclarations {
+    pub name_lists: Vec<String>,
+    pub fields: Vec<(String, moss_core::schema::FieldDefinition)>,
 }
 
-/// The effective schema from the installed plugins and the site's declared
-/// name-list fields ([`crate::build::terms::declared_name_list_fields`]); the
-/// merge rules are [`moss_core::schema::compose_schema`]'s.
+impl SiteDeclarations {
+    pub fn read(root: &std::path::Path) -> Self {
+        match crate::build::site_config::read_project_config(&root.to_string_lossy()) {
+            Ok(cfg) => Self {
+                name_lists: crate::build::terms::declared_name_list_fields(&cfg),
+                fields: cfg.field_decls().0.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect(),
+            },
+            Err(_) => Self::default(),
+        }
+    }
+}
+
+/// The schema for `root` from what is on disk: the built-in fields, the
+/// installed plugins' fields and what the site config declares.
+pub fn schema_on_disk(root: &std::path::Path) -> moss_core::schema::ContentSchema {
+    let plugins = crate::plugins::discovery::discover_installed_plugins(&root.to_string_lossy()).unwrap_or_default();
+    compose_schema(&plugins, &SiteDeclarations::read(root))
+}
+
+/// The effective schema from the installed plugins and the site's
+/// declarations; the merge rules are [`moss_core::schema::compose_schema`]'s.
 pub fn compose_schema(
     plugins: &[crate::plugins::types::Plugin],
-    declared_name_lists: &[String],
+    declared: &SiteDeclarations,
 ) -> moss_core::schema::ContentSchema {
     let contributions: Vec<_> = plugins
         .iter()
@@ -34,7 +51,7 @@ pub fn compose_schema(
         .collect();
     let plan = crate::plugins::contributions::listing_style::listing_style_plan(plugins);
     let styles: Vec<String> = plan.ids().map(str::to_string).collect();
-    let (schema, ignored) = moss_core::schema::compose_schema(declared_name_lists, &contributions, &styles);
+    let (schema, ignored) = moss_core::schema::compose_schema(&declared.name_lists, &declared.fields, &contributions, &styles);
     for message in ignored {
         log::warn!("{message}");
     }
@@ -120,12 +137,12 @@ mod url_collision_tests {
         std::fs::create_dir_all(MossPaths::from_moss_dir(moss.to_path_buf()).build_dir()).unwrap();
         let mut map = ArticleMap::new();
         map.url_collisions.insert(
-            "評選/散文組/散文組.md".to_string(),
+            "年鑑/散文組/散文組.md".to_string(),
             UrlCollision {
-                loser: "評選/散文組/散文組.md".to_string(),
-                keeper: "評選/繪本組/繪本組.md".to_string(),
-                wanted: "awards/comics/".to_string(),
-                moved_to: "awards/comics-2/".to_string(),
+                loser: "年鑑/散文組/散文組.md".to_string(),
+                keeper: "年鑑/繪本組/繪本組.md".to_string(),
+                wanted: "annals/crafts/".to_string(),
+                moved_to: "annals/crafts-2/".to_string(),
             },
         );
         map.save(&moss).unwrap();
@@ -139,7 +156,7 @@ mod url_collision_tests {
     #[test]
     fn an_absolute_editor_path_finds_the_relative_map_key() {
         let dir = vault_with_collision();
-        let file = dir.path().join("評選/散文組/散文組.md");
+        let file = dir.path().join("年鑑/散文組/散文組.md");
 
         let diags = super::url_collision_diagnostic(dir.path(), &file);
 
@@ -149,14 +166,14 @@ mod url_collision_tests {
         // Warning, not error: the page is published, just not where she asked.
         assert_eq!(diags[0].severity, 2);
         assert!(diags[0].message.contains("繪本組"), "{}", diags[0].message);
-        assert!(diags[0].message.contains("awards/comics-2/"), "{}", diags[0].message);
+        assert!(diags[0].message.contains("annals/crafts-2/"), "{}", diags[0].message);
     }
 
     #[test]
     fn a_page_the_disk_spells_decomposed_finds_its_composed_map_key() {
         let dir = vault_with_collision();
         let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
-        let collision = map.url_collisions.remove("評選/散文組/散文組.md").unwrap();
+        let collision = map.url_collisions.remove("年鑑/散文組/散文組.md").unwrap();
         map.url_collisions.insert("caf\u{e9}/menu.md".to_string(), collision);
         map.save(&dir.path().join(".moss")).unwrap();
         let file = dir.path().join("cafe\u{301}/menu.md");
@@ -166,7 +183,7 @@ mod url_collision_tests {
     #[test]
     fn a_file_with_no_recorded_collision_is_silent() {
         let dir = vault_with_collision();
-        let file = dir.path().join("評選/繪本組/繪本組.md");
+        let file = dir.path().join("年鑑/繪本組/繪本組.md");
         assert!(super::url_collision_diagnostic(dir.path(), &file).is_empty());
     }
 
@@ -194,11 +211,11 @@ mod url_collision_tests {
             "conductor: Ada Example\nsoloist:\n  - Ben Sample\n",
         )
         .unwrap();
-        let undeclared = super::compose_schema(&[], &[]);
+        let undeclared = super::compose_schema(&[], &super::SiteDeclarations::default());
         let cfg = crate::config::ConfigFile::parse("[terms.performers]\nfields = [\"conductor\", \"soloist\"]\n")
             .unwrap();
-        let names = crate::build::terms::declared_name_list_fields(&cfg);
-        let declared = super::compose_schema(&[], &names);
+        let name_lists = crate::build::terms::declared_name_list_fields(&cfg);
+        let declared = super::compose_schema(&[], &super::SiteDeclarations { name_lists, ..Default::default() });
         let unknown = |schema| {
             moss_core::validation::validate_frontmatter(&frontmatter, &schema)
                 .into_iter()
@@ -207,6 +224,18 @@ mod url_collision_tests {
         };
         assert_eq!(unknown(undeclared), 2, "undeclared, both are unknown-field hints");
         assert_eq!(unknown(declared), 0, "declared, neither is reported");
+    }
+
+    #[test]
+    fn a_site_declared_field_is_offered_and_not_an_unknown_field() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), "[fields.venue]\ntype = \"page\"\nplace = \"facts\"\n").unwrap();
+        let schema = super::schema_on_disk(dir.path());
+        let frontmatter: std::collections::HashMap<String, serde_yaml::Value> = serde_yaml::from_str("venue: \"[[Hall]]\"\n").unwrap();
+        let hints = moss_core::validation::validate_frontmatter(&frontmatter, &schema);
+        assert!(hints.iter().all(|d| d.path.as_deref() != Some("venue")), "{hints:?}");
+        assert_eq!(schema.frontmatter.fields["venue"].widget, Some(moss_core::schema::Widget::WikilinkPicker));
     }
 
     #[test]
@@ -228,7 +257,34 @@ mod url_collision_tests {
                 .filter(|d| d.path.as_deref() == Some("children_style"))
                 .count()
         };
-        assert_eq!(flagged(super::compose_schema(&[], &[])), 1, "no plugin: the value is unknown");
-        assert_eq!(flagged(super::compose_schema(&installed, &[])), 0, "the plugin's style is valid");
+        assert_eq!(flagged(super::compose_schema(&[], &super::SiteDeclarations::default())), 1, "no plugin: the value is unknown");
+        assert_eq!(flagged(super::compose_schema(&installed, &super::SiteDeclarations::default())), 0, "the plugin's style is valid");
+    }
+
+    /// The app's editor reads the config with the build's parser; a host with only the page engine reads the
+    /// site bundle. A site's own fields must reach both, as the same schema.
+    #[test]
+    fn the_site_bundle_composes_the_schema_the_editor_reads() {
+        let config = "[terms.performers]\nfields = [\"conductor\"]\n\
+            [fields.venue]\ntype = \"page\"\n\
+            [fields.isbn]\ntype = \"text\"\nlabel = \"ISBN\"\n\
+            [fields.status]\ntype = \"choice\"\nof = [\"draft\", \"done\"]\n\
+            [fields.medium]\ntype = \"choice\"\nof = { oil = \"Oil\", paper = \"Paper\" }\n\
+            [fields.credits]\ntype = \"group\"\nof = [\"venue\"]\n\
+            [fields.title]\ntype = \"number\"\n";
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), config).unwrap();
+        let editor = super::schema_on_disk(dir.path());
+        let (bundle, _) = moss_core::page::site_bundle(moss_core::page::SiteSources {
+            config_toml: Some(config.to_string()),
+            ..Default::default()
+        });
+        let page_engine = bundle.inputs().schema;
+        assert!(editor.frontmatter.fields.contains_key("venue"));
+        assert_eq!(
+            serde_json::to_value(&page_engine.frontmatter.fields).unwrap(),
+            serde_json::to_value(&editor.frontmatter.fields).unwrap()
+        );
     }
 }

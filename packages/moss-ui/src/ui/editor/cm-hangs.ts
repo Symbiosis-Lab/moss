@@ -105,3 +105,21 @@ export function indicatorEndingAt(state: EditorState, pos: number): Hang | null 
 
 /** A hung opening fence or heading `#` that starts its line: the handle for dragging its block or section. A heading after a quote's `>` or a list marker is not one. */
 export const isGrip = (h: Hang, lineFrom: number): boolean => (h.kind === 'fence-open' || h.kind === 'heading') && h.atomFrom === lineFrom;
+
+/** Line starts of the empty lines in `[from, to]` (whitespace only): where the margin offers `+`. A blank line inside a code block is code, so it gets none. `from`/`to` must be line boundaries. */
+export function emptyLinesIn(state: EditorState, from: number, to: number): number[] {
+  const out: number[] = [];
+  const tree = syntaxTree(state);
+  for (let pos = from; pos <= to; ) {
+    const line = state.doc.lineAt(pos);
+    if (line.text.trim() === '') {
+      let inCode = false;
+      for (let n: { name: string; parent: unknown } | null = tree.resolveInner(line.from, 1); n; n = n.parent as typeof n) {
+        if (n.name === 'FencedCode' || n.name === 'CodeBlock') { inCode = true; break; }
+      }
+      if (!inCode) out.push(line.from);
+    }
+    pos = line.to + 1;
+  }
+  return out;
+}

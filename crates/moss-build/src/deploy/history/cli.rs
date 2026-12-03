@@ -970,7 +970,7 @@ mod tests {
         let dir = tempfile::Builder::new().prefix(prefix).tempdir_in(&base).expect("create site dir");
         std::fs::write(dir.path().join("index.md"), "---\ntitle: Home\n---\n\nHello.\n")
             .expect("write index.md");
-        // A real client site always already has this — it is what
+        // A site that has been opened always has this — it is what
         // `owns_moss`/`is_site_folder` keys on. A brand-new, never-built
         // folder would not, but that is `build <folder>`'s case to handle,
         // not this one: `history` has nothing to show for a site that has

@@ -2,7 +2,7 @@
 title: Comments
 url: comments
 uid: "ccb7542d"
-weight: 17
+order: 17
 description: "Readers reply on the page."
 builds_on:
   - "[[Hosting]]"

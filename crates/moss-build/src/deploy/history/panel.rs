@@ -75,13 +75,15 @@ pub struct VersionList {
 /// [`read_version`]'s answer. `kept: false` means the bytes at this version
 /// were never stored (over the size ceiling, cloud-evicted at publish time,
 /// or otherwise unreadable) — the panel shows "not kept" and disables
-/// Restore, never a fabricated body. `kept: true, text: None` is a kept
+/// Restore, never a fabricated body. `unreadable` with it means a copy is kept
+/// and does not give that version's bytes: damaged, or still arriving. `kept: true, text: None` is a kept
 /// binary entry (a media file): moss never ships raw bytes over a command
 /// for a history read, only the fact that they exist. A symlink entry's
 /// stored bytes are its target string, which decodes as ordinary text.
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct VersionContent {
     pub kept: bool,
+    pub unreadable: bool,
     pub text: Option<String>,
 }
 
@@ -278,8 +280,8 @@ pub fn read_version(vault_root: &Path, id: &str, path: &str) -> Result<VersionCo
     }
 
     match store.read_version(id, path) {
-        Ok(bytes) => Ok(VersionContent { kept: true, text: String::from_utf8(bytes).ok() }),
-        Err(_) => Ok(VersionContent { kept: false, text: None }),
+        Ok(bytes) => Ok(VersionContent { kept: true, unreadable: false, text: String::from_utf8(bytes).ok() }),
+        Err(_) => Ok(VersionContent { kept: false, unreadable: store.is_unreadable(id, path), text: None }),
     }
 }
 

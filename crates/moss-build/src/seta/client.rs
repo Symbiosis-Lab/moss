@@ -1,4 +1,4 @@
-//! moss-seta HTTP client — struct, auth helpers, error types, base URL resolution.
+//! seta HTTP client — struct, auth helpers, error types, base URL resolution.
 
 use crate::identity::Identity;
 use crate::seta::signing::sign_request_v2;
@@ -330,7 +330,7 @@ where
     }
 }
 
-/// Default moss-seta URL - production backend.
+/// Default seta URL - production backend.
 pub(super) const DEFAULT_SETA_URL: &str = "https://api.mosspub.com";
 
 /// Environment variable name for overriding the seta URL.
@@ -380,7 +380,7 @@ fn is_safe_transport(url: &url::Url) -> bool {
     }
 }
 
-/// moss-seta client for backend communication.
+/// seta client for backend communication.
 ///
 /// The client can be constructed with or without an `Identity`:
 /// - **With identity** (`with_identity`): For authenticated endpoints (purchase, DNS, etc.)
@@ -396,7 +396,7 @@ pub struct MossSetaClient {
     pub(super) wire: std::sync::Arc<super::wire::WireCounters>,
 }
 
-/// Error types for moss-seta operations.
+/// Error types for seta operations.
 #[derive(Debug, thiserror::Error)]
 pub enum SetaError {
     #[error("HTTP request failed: {0}")]
@@ -517,9 +517,9 @@ pub struct SignInFolder {
     pub name: Option<String>,
 }
 
-/// Extract the user-facing message from a moss-seta error response body.
+/// Extract the user-facing message from a seta error response body.
 ///
-/// moss-seta returns errors as `{"error": "..."}` JSON; auth endpoints sometimes
+/// seta returns errors as `{"error": "..."}` JSON; auth endpoints sometimes
 /// use `{"message": "..."}`. If either key parses, that string is returned,
 /// followed by `": <detail>"` when the body also carries a `detail` (a site
 /// transfer's `key_shared` names the other sites there); otherwise the raw
@@ -747,7 +747,7 @@ impl MossSetaClient {
         Self::with_url(&get_seta_url())
     }
 
-    /// Create an unauthenticated client with a custom moss-seta URL.
+    /// Create an unauthenticated client with a custom seta URL.
     ///
     /// # Panics
     /// Panics if the URL violates the HTTPS or loopback HTTP transport policy.
@@ -772,6 +772,15 @@ impl MossSetaClient {
         Self::with_identity_and_url(identity, &get_seta_url())
     }
 
+    /// A client that signs with `folder`'s own key, in the folder's environment.
+    /// The key is read now, never made: a new one would make seta stop
+    /// recognizing this account as the owner of the site.
+    pub fn for_folder(folder: &std::path::Path) -> Result<Self, crate::identity::keypair::IdentityError> {
+        let identity = Identity::load_for_signing(folder)?;
+        let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
+        Ok(Self::for_environment(&identity, &env))
+    }
+
     /// Create a client for a specific hosting environment.
     /// A safe `MOSS_SETA_URL` still overrides for local dev.
     pub fn for_environment(identity: &Identity, env: &crate::config::environment::HostingEnvironment) -> Self {
@@ -785,7 +794,7 @@ impl MossSetaClient {
         Self::with_url(&base_url)
     }
 
-    /// Create a client with a custom moss-seta URL and identity.
+    /// Create a client with a custom seta URL and identity.
     ///
     /// # Panics
     /// Panics if the URL violates the HTTPS or loopback HTTP transport policy.
@@ -817,7 +826,7 @@ impl MossSetaClient {
 
         assert!(
             is_safe_base_url(url),
-            "Security error: moss-seta URL must use HTTPS or loopback HTTP without credentials"
+            "Security error: seta URL must use HTTPS or loopback HTTP without credentials"
         );
 
         url.to_string()
@@ -994,7 +1003,7 @@ impl MossSetaClient {
         Ok(body.publishable_key)
     }
 
-    /// Send application logs to moss-seta for debugging/support. Returns the
+    /// Send application logs to seta for debugging/support. Returns the
     /// ticket id the server assigns, for the user to quote; `None` from an
     /// older server, which answers `{ success: true }` with no ticket.
     pub async fn send_logs(&self, payload: &serde_json::Value) -> Result<Option<String>, SetaError> {

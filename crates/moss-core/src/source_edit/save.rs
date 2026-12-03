@@ -95,8 +95,8 @@ pub fn coerce_union_fields(fm_map: &mut std::collections::HashMap<String, serde_
     }
 
     // uid is moss-owned metadata and is always semantically a string. YAML may
-    // have parsed an all-digit uid as a number (e.g. `uid: 46160604`). Re-quote
-    // it on write so the on-disk file self-heals to `uid: "46160604"` — closing
+    // have parsed an all-digit uid as a number (e.g. `uid: 20304050`). Re-quote
+    // it on write so the on-disk file self-heals to `uid: "20304050"` — closing
     // the loop on the build-side coercion. Author-owned
     // fields are never silently rewritten; uid is the one field moss owns.
     if let Some(v) = fm_map.get("uid") {

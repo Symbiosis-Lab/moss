@@ -328,8 +328,8 @@ pub struct AssetRefForPathArgs {
 pub async fn asset_ref_for_path(
     host: &dyn CommandHost,
     a: AssetRefForPathArgs,
-) -> Result<crate::editor::completions::WikilinkCompletion, String> {
-    crate::editor::completions::asset_ref_in(host.root(), &a.abs_path, &a.from_page)
+) -> Result<crate::editor::completions::PickedRef, String> {
+    crate::editor::completions::asset_ref_in(host.root(), &a.abs_path, &a.from_page, host.scope())
 }
 
 /// Every folder name in the site, for a field whose value names a section.

@@ -23,7 +23,9 @@
 //! The run without `--lift` also undoes what a release changed on purpose,
 //! so the site keeps the look it had: `series: true` where a folder's order
 //! alone drew previous and next links (`series.rs`), and bare `:::` lines that
-//! close nothing deleted (`stray_fences.rs`).
+//! close nothing deleted (`stray_fences.rs`). It also writes the older
+//! spellings of the ordering field (`weight:`, `sort: weight`) as `order`
+//! (`order.rs`), which builds the same.
 
 use std::path::{Path, PathBuf};
 
@@ -33,6 +35,7 @@ mod import_sources;
 mod landscape;
 mod lift;
 mod list;
+mod order;
 mod series;
 mod stray_fences;
 mod translation_keys;
@@ -141,7 +144,7 @@ a build does, but a tool that reads translationKey from the files themselves is
 not checked, and a page renamed later pairs by key and not by path.
 
 It keeps what moss 0.15.30 changed on purpose looking as it did: a folder
-ordered by weight: or a sort: list, whose home page sets no series:, gets
+ordered by order: or a sort: list, whose home page sets no series:, gets
 `series: true`, so its pages keep their previous and next links; and a bare
 `:::` line that closes nothing is deleted (it once turned the paragraph above
 it into a definition list).
@@ -332,10 +335,10 @@ fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
         _ => {
             let (mut changes, mut skipped) = translation_keys::redundant(&pages);
             // Only a page that orders a folder can unlink one, so this must cover every
-            // input of `linked_by_order`: a weight, a sort, or a cascade carrying either.
+            // input of `linked_by_order`: an order, a sort, or a cascade carrying either.
             let orders = pages.iter().any(|(_, text)| {
                 let fm = moss_core::frontmatter::typed(text);
-                fm.weight.is_some() || fm.sort.is_some() || fm.cascade.is_some()
+                fm.order.is_some() || fm.sort.is_some() || fm.cascade.is_some()
             });
             let scratch = if orders || !changes.is_empty() { Some(ScratchBuild::of(folder)?) } else { None };
             let check = match &scratch {
@@ -358,6 +361,9 @@ fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
             skipped.extend(series_skipped);
             let fences = stray_fences::plan(&texts_after(&pages, &changes));
             fold(&mut changes, fences);
+            let (order, order_skipped) = order::plan(&texts_after(&pages, &changes));
+            fold(&mut changes, order);
+            skipped.extend(order_skipped);
             (changes, skipped, check)
         }
     };
@@ -365,8 +371,10 @@ fn plan(folder: &Path, args: &Args) -> Result<Report, String> {
     let mut report = Report { changes, skipped, notes, check, saved: None, applied: false, pack: false };
     if args.lift.is_none() {
         let landscape_config = landscape::plan(&config_text)?;
-        report.pack = landscape::needs_pack(folder, landscape_config.as_deref().unwrap_or(&config_text));
-        if let Some(after) = landscape_config {
+        let order_config = order::plan_config(landscape_config.as_deref().unwrap_or(&config_text))?;
+        let new_config = order_config.or(landscape_config);
+        report.pack = landscape::needs_pack(folder, new_config.as_deref().unwrap_or(&config_text));
+        if let Some(after) = new_config {
             report.changes.push(FileChange { path: CONFIG.to_string(), before: config_text, after });
         }
         if report.pack {

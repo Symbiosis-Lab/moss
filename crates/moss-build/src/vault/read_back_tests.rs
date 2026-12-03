@@ -228,6 +228,34 @@ async fn a_request_form_entry_reaches_its_form_view_once_in_the_form_order() {
 }
 
 #[tokio::test]
+async fn an_entry_under_a_fields_ascii_only_name_shares_the_column_of_its_readable_name() {
+    let mut server = Server::new_async().await;
+    page(&mut server, "/api/sites/s1/subscriber-events", 0, json!({"records": [], "cursor": 0, "more": false})).await;
+    let before = json!({"seq": 1, "form": "add", "page": "/a/", "receivedAt": 1, "fields": ["e_mail_f_r_r_ckfragen", "stra_e"], "answers": {"e_mail_f_r_r_ckfragen": "a@example.org", "stra_e": "Hof"}});
+    let after = json!({"seq": 2, "form": "add", "page": "/a/", "receivedAt": 2, "fields": ["e_mail_für_rückfragen", "straße"], "answers": {"e_mail_für_rückfragen": "b@example.org"}});
+    page(&mut server, "/api/sites/s1/form-entries", 0, json!({"records": [before, after], "cursor": 2, "more": false})).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+
+    pull_parts(&seta, dir.path(), &[Part::Forms]).await;
+    let csv = fs::read_to_string(dir.path().join(".moss/data/forms/add.csv")).unwrap();
+    assert_eq!(csv, "receivedAt,page,e_mail_für_rückfragen,straße\n1,/a/,a@example.org,Hof\n2,/a/,b@example.org,\n");
+}
+
+#[tokio::test]
+async fn a_subscribe_answer_under_an_ascii_only_name_shares_the_column_of_its_readable_name() {
+    let mut server = Server::new_async().await;
+    no_requests(&mut server).await;
+    let entry = |seq: u64, question: &str| json!({"seq": seq, "recordedAt": seq, "email": "b@example.org",
+        "fact": {"type": "response_submitted", "scope": "rsvp", "answers": {question: "ja"}}});
+    page(&mut server, "/api/sites/s1/subscriber-events", 0, json!({"records": [entry(1, "gr_e"), entry(2, "grüße")], "cursor": 2, "more": false})).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+
+    pull_parts(&seta, dir.path(), &[Part::Forms]).await;
+    let csv = fs::read_to_string(dir.path().join(".moss/data/forms/rsvp.csv")).unwrap();
+    assert_eq!(csv, "recordedAt,email,grüße\n1,b@example.org,ja\n2,b@example.org,ja\n");
+}
+
+#[tokio::test]
 async fn a_seta_without_request_forms_has_no_entries() {
     let mut server = Server::new_async().await;
     page(&mut server, "/api/sites/s1/subscriber-events", 0, json!({"records": [], "cursor": 0, "more": false})).await;

@@ -1,6 +1,6 @@
 ---
 title: 开始使用
-weight: 0
+order: 0
 uid: 1cc7cb95
 description: 在青苔里打开一个文件夹，写点东西，点发布。读者可以用邮箱订阅，也可以在他们常用的社交平台上关注你。
 children: false

@@ -1,6 +1,6 @@
 // Internal tree→editor drop (Flow 3): insert an embed per dropped entry at
-// the block-snapped drop position — `![](path)` written from the page for
-// every kind (embedFor); `![[name]]` only where the backend refuses a destination.
+// the block-snapped drop position, in the form the engine picks for its kind
+// (embedFor); `![[name]]` where the backend refuses the file.
 //
 // TWO entry points share insertEntryEmbedsAtCoords():
 //   1. editor-main.ts's Tauri onDragDropEvent 'drop' routing — the PRODUCTION
@@ -22,32 +22,26 @@
 
 import { EditorView } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
+import type { PickedRef } from '@symbiosis-lab/moss-ui';
 import { snapToBlockBoundary } from './cm-os-drop-caret';
-import { lookupAsset } from './asset-registry.generated';
 
 /**
- * The standard-form destination for the project file `target`, written from
- * the page being edited, or null when the backend refuses it. Supplied by
- * editor-main through `asset_ref_for_path`, so the path and its encoding are
- * the engine's (`asset_ref_in`), the same text its link completion writes.
+ * The engine's answer for the project file `target`, written from the page
+ * being edited (`asset_ref_for_path` → `asset_ref_in`), or null when it
+ * refuses the file.
  */
-export type DestinationFor = (target: string) => Promise<string | null>;
+export type RefFor = (target: string) => Promise<PickedRef | null>;
 
 /**
  * The embed the editor inserts for the project file `target` (a folder ends
- * in `/`). The engine renders `![](path)` of a folder, or of a kind the
- * registry flags `standardEmbed` (images, video, audio, PDF, HTML, 3D, and the
- * transclusions: page, table, notebook), as the embed itself, so those take
- * that form with the path from the page. Any other file, or a destination the
- * backend refused, keeps `![[name]]`.
+ * in `/`): the engine's, which is `![[name]]` for a page, folder, table or
+ * notebook and `![](path)` for media. A file the engine refuses keeps
+ * `![[name]]`.
  */
-export async function embedFor(target: string, destinationFor: DestinationFor = async () => null): Promise<string> {
-  const isFolder = target.endsWith('/');
-  if (isFolder || lookupAsset(target)?.standardEmbed) {
-    const dest = await destinationFor(target);
-    if (dest) return `![](${dest})`;
-  }
-  return isFolder ? `![[${target.slice(0, -1).split('/').pop()}/]]` : `![[${target.split('/').pop()}]]`;
+export async function embedFor(target: string, refFor: RefFor = async () => null): Promise<string> {
+  const ref = await refFor(target);
+  if (ref) return ref.embed;
+  return target.endsWith('/') ? `![[${target.slice(0, -1).split('/').pop()}/]]` : `![[${target.split('/').pop()}]]`;
 }
 
 export interface DropOptions {
@@ -57,7 +51,7 @@ export interface DropOptions {
    * editor-main.ts reading the FileTree's registry.
    */
   resolveEntries: (entryIds: number[]) => string[];
-  destinationFor: DestinationFor;
+  refFor: RefFor;
 }
 
 /**
@@ -81,7 +75,7 @@ export interface DropOptions {
 export async function insertEntryEmbedsAtCoords(
   view: EditorView,
   targets: string[],
-  destinationFor: DestinationFor,
+  refFor: RefFor,
   x: number,
   y: number,
 ): Promise<boolean> {
@@ -99,7 +93,7 @@ export async function insertEntryEmbedsAtCoords(
     : view.state.doc.length;
 
   // The position is read at drop time; the destinations are asked for after.
-  const embeds = await Promise.all(filtered.map((t) => embedFor(t, destinationFor)));
+  const embeds = await Promise.all(filtered.map((t) => embedFor(t, refFor)));
   view.dispatch({
     changes: { from: Math.min(at, view.state.doc.length), insert: embeds.join('\n') + '\n' },
     userEvent: 'input.drop',
@@ -156,7 +150,7 @@ export function dropExtension(opts: DropOptions): Extension {
       void insertEntryEmbedsAtCoords(
         view,
         names,
-        opts.destinationFor,
+        opts.refFor,
         (event as DragEvent).clientX,
         (event as DragEvent).clientY,
       );

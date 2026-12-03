@@ -76,6 +76,7 @@ mod syndication_cli_test;
 mod template_check_test;
 mod term_editions_test;
 mod title_edit_rebuild_test;
+mod two_computers_test;
 mod unresolved_embed_strict_test;
 mod unwritten_site_exit_test;
 mod watch_during_picture_batch_test;

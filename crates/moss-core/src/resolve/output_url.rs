@@ -167,8 +167,8 @@ mod tests {
     fn slugifies_intermediate_preserves_leaf() {
         let o = HashMap::new();
         assert_eq!(
-            resolve_path_with_overrides("Resources/cities-heat-map-app/index.html", &o),
-            "resources/cities-heat-map-app/index.html"
+            resolve_path_with_overrides("Resources/harbor-tide-map-app/index.html", &o),
+            "resources/harbor-tide-map-app/index.html"
         );
         assert_eq!(resolve_path_with_overrides("My App/index.html", &o), "my-app/index.html");
     }

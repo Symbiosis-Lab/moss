@@ -88,7 +88,7 @@ pub(crate) fn render_field(form: &str, f: &FormField, lang: Language) -> String 
             )
         }
         FieldKind::Checkbox => format!(
-            "  <div class=\"moss-form__field\" data-field=\"{name}\">\n    <div class=\"moss-form__choice\"><input type=\"checkbox\" value=\"on\"{attr}><label for=\"{id}\">{label}{optional}</label></div>{help}{error}\n  </div>"
+            "  <div class=\"moss-form__field\" data-field=\"{name}\">\n    <div class=\"moss-form__choice\"><input type=\"checkbox\" value=\"yes\"{attr}><label for=\"{id}\">{label}{optional}</label></div>{help}{error}\n  </div>"
         ),
         kind => {
             let control = match kind {

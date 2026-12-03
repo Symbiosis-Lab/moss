@@ -50,7 +50,7 @@ pub fn effective_lang(doc: &ParsedDocument, site_lang: Language) -> Language {
 #[derive(Debug)]
 struct NavEntry<'a> {
     url_path: &'a str,
-    weight: Option<i32>,
+    order: Option<i32>,
     label: &'a str,
     /// Read by the bar's own `nav_text`.
     nav_label: Option<&'a str>,
@@ -61,7 +61,7 @@ struct NavEntry<'a> {
 
 /// Per-language digest of "which documents does this language's nav bar
 /// show, and in what order/label" — every field `is_nav_bar_page`
-/// branches on, plus the two display fields (`weight`, `label`) the bar
+/// branches on, plus the two display fields (`order`, `label`) the bar
 /// renders. Recomputed from scratch every build and compared against the
 /// PREVIOUS build's map the same way `lang_globals`/`listing_globals`
 /// already are (`facade.rs`): there is no per-page diff to take here, only
@@ -81,7 +81,7 @@ pub fn nav_globals(documents: &[ParsedDocument], has_content_folders: bool) -> B
         }
         by_lang.entry(doc.lang.code().to_string()).or_default().push(NavEntry {
             url_path: &doc.url_path,
-            weight: doc.weight,
+            order: doc.order,
             label: &doc.label,
             nav_label: doc.nav_label.as_deref(),
             kind: doc.kind,
@@ -208,22 +208,22 @@ pub fn breadcrumb_ancestor_descendants(
 }
 
 /// Frontmatter keys that already have their own dedicated, separately
-/// -surfaced struct field (`weight`, `label`, …), so their copy inside
+/// -surfaced struct field (`order`, `label`, …), so their copy inside
 /// `raw_frontmatter` carries no information [`field_is_classified`] does not
 /// already see under the field's own name.
 ///
 /// `facade::surface_debug` strips exactly these keys out of a page's
 /// `raw_frontmatter` before hashing it (see
-/// [`strip_typed_frontmatter_keys`]) — without that, editing only `weight:`
+/// [`strip_typed_frontmatter_keys`]) — without that, editing only `order:`
 /// would ALSO move the opaque, un-decomposable `raw_frontmatter` field
 /// (`raw_frontmatter` is a whole-map catch-all kept specifically so a
 /// plugin-only key like `syndicated:` still reaches the surface; see that
 /// field's own doc comment), and an opaque move can never be classified —
-/// every edit to a nav-eligible page's weight would still force
+/// every edit to a nav-eligible page's order would still force
 /// `FullCause::SurfaceChanged` despite `nav_globals` correctly narrowing the
-/// named `weight` field right next to it.
+/// named `order` field right next to it.
 const TYPED_FRONTMATTER_KEYS: &[&str] =
-    &["nav", "draft", "weight", "label", "title", "breadcrumb", "date", "series", "cover"];
+    &["nav", "draft", "order", "weight", "label", "title", "breadcrumb", "date", "series", "cover"];
 
 /// Remove [`TYPED_FRONTMATTER_KEYS`] from a page's raw-frontmatter map before
 /// it is hashed into the surface. Called from `facade::surface_debug` only —
@@ -239,7 +239,7 @@ pub fn strip_typed_frontmatter_keys(raw: &mut std::collections::BTreeMap<String,
 /// exactly as it did before this narrowing existed.
 ///
 /// This is deliberately NOT a flat allow-list of field names. `label` and
-/// `weight` also drive the auto-generated footer link list
+/// `order` also drive the auto-generated footer link list
 /// (`components/nav.rs::generate_footer`, keyed on `footer: true` rather than
 /// nav eligibility) — a whole-corpus, every-page channel nothing here
 /// models. A `footer: true` document is excluded from the classified set for
@@ -261,7 +261,7 @@ pub fn strip_typed_frontmatter_keys(raw: &mut std::collections::BTreeMap<String,
 pub fn field_is_classified(doc: &ParsedDocument, field: &str) -> bool {
     match field {
         "nav" | "draft" | "slot_only" | "is_root_level" | "clean_stem" => true,
-        "label" | "weight" => doc.footer != Some(true),
+        "label" | "order" => doc.footer != Some(true),
         "title" | "breadcrumb" | "date" | "term_card" => true,
         "series" => doc.kind != moss_core::PageKind::Folder,
         "cover" => !crate::build::render::lang_roots::is_home(doc),

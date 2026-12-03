@@ -47,7 +47,7 @@ fn selector_classes(css: &str) -> BTreeMap<String, usize> {
         if rule.conditions.iter().any(|c| NOT_SELECTOR_BLOCKS.iter().any(|b| c.to_ascii_lowercase().contains(b))) {
             continue;
         }
-        let selector = without_attribute_selectors(&strip_comments(rule.prelude));
+        let selector = without_attribute_selectors(&strip_comments(&rule.prelude));
         for class in class_idents(&selector) {
             out.entry(class).or_insert_with(|| css[..rule.start].matches('\n').count() + 1);
         }

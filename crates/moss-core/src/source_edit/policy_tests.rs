@@ -189,6 +189,9 @@ fn passthrough_roots_are_index_folders_then_config_entries_in_order() {
         // A listed HTML file named in config is an exact root, without `/`.
         (&["index.html"], &["index.html"], &["index.html"]),
         (&["index.html"], &["index.html", "!index.html"], &[]),
+        // A markdown file named in config is an exact root: a file, not a page.
+        (&[], &["start.md"], &["start.md"]),
+        (&[], &["/docs/AGENTS.MD"], &["docs/AGENTS.MD"]),
         // A dotted name not among the files stays a folder.
         (&[], &["app.v2"], &["app.v2/"]),
         (&["app/index.html"], &["!app"], &[]),
@@ -217,4 +220,13 @@ fn in_passthrough_matches_whole_segments_or_the_exact_file() {
     assert!(is_in_passthrough("index.html", &exact));
     assert!(!is_in_passthrough("index.html/child", &exact));
     assert!(!is_in_passthrough("index.html.bak", &exact));
+}
+
+#[test]
+fn a_markdown_file_named_on_its_own_is_no_page() {
+    let roots = compute_passthrough_roots(&[], &["start.md".into(), "docs".into()]);
+    assert!(!is_site_page("start.md", &roots));
+    assert!(is_site_page("docs/notes.md", &roots), "markdown in a passthrough folder still renders");
+    assert!(is_site_page("other.md", &roots));
+    assert!(!is_site_page("app.js", &roots));
 }

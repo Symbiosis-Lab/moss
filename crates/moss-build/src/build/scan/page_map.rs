@@ -72,24 +72,30 @@ pub(crate) fn compute_home_overrides(
 ) -> std::collections::HashMap<String, String> {
     let source_path = root.path();
     let is_evicted = &crate::build::icloud::is_evicted_and_requested;
-    compute_home_overrides_with_evicted(markdown_files, root, &|p| on_disk(source_path, p), is_evicted)
+    compute_home_overrides_with_evicted(markdown_files, root, &|p| on_disk(source_path, p), is_evicted, &FrontmatterScanCache::default())
 }
 
 /// Same as [`compute_home_overrides`] with an injectable eviction predicate,
-/// and each file read from `locate(path)` (the path under the site folder for
-/// every build). A dataless (cloud-evicted) source file is skipped exactly
-/// like a read error (`Err(_) => continue`, just below) rather than blocking
+/// and each file `scanned` does not vouch for read from `locate(path)` (the
+/// path under the site folder for every build). A dataless (cloud-evicted)
+/// source file is skipped exactly like a read error rather than blocking
 /// this serial, single-threaded scan on the OS materializing it.
 pub(crate) fn compute_home_overrides_with_evicted(
     markdown_files: &[crate::types::content::FileInfo],
     root: &crate::vault::paths::VaultRoot,
     locate: &dyn Fn(&str) -> std::path::PathBuf,
     is_evicted: &dyn Fn(&Path) -> bool,
+    scanned: &FrontmatterScanCache,
 ) -> std::collections::HashMap<String, String> {
     let mut read: Vec<(String, Option<bool>, Option<String>)> = Vec::new();
     for fi in markdown_files {
         let abs = locate(&fi.path);
         if is_evicted(&abs) {
+            continue;
+        }
+        let stat = std::fs::metadata(&abs).ok().as_ref().map(crate::build::stat::FileStat::of);
+        if let Some((home, translation_key)) = scanned.vouched_home_claim(&fi.path, stat.as_ref()) {
+            read.push((fi.path.clone(), home, translation_key));
             continue;
         }
         let content = match std::fs::read_to_string(&abs) {
@@ -193,7 +199,7 @@ pub(crate) fn compute_home_file_winners(
 /// # Examples
 ///
 /// Given `dir_overrides = {"视频" → "video"}`:
-/// - `"视频/aimeili.mov"` → `"video/aimeili.mov"`
+/// - `"视频/acrobat.mov"` → `"video/acrobat.mov"`
 /// - `"视频/sub/clip.mp4"` → `"video/sub/clip.mp4"`
 /// - `"News/new-hub.png"` (no override) → `"news/new-hub.png"`
 /// - `"News/Winter-Song.mov"` (no override) → `"news/Winter-Song.mov"`
@@ -317,8 +323,8 @@ pub(crate) fn pages_before_dedup(
     locate: &dyn Fn(&str) -> std::path::PathBuf,
     is_evicted: &dyn Fn(&Path) -> bool,
 ) -> Vec<crate::build::types::ParsedDocument> {
-    let (overrides, winners) = elect_homes_with_evicted(markdown_files, root, reserved, locate, is_evicted);
     let mut scan = FrontmatterScanCache::default();
+    let (overrides, winners) = elect_homes_with_evicted(markdown_files, root, reserved, locate, is_evicted, &scan);
     let homes = folder_homes(&winners, &overrides, root.name());
     let members_config = crate::build::scan::members::config_declares_members(root.path());
     let scanned = frontmatter_cache::scan_frontmatter_urls_with_evicted(markdown_files, &homes, locate, &mut scan, is_evicted, members_config);
