@@ -4532,7 +4532,7 @@ describe("DeployHandler", () => {
       const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
       const refreshChannels = vi.fn();
       const { tell, end } = await walkNetworks();
-      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError: vi.fn(), clearChannelError: vi.fn(), setSyndicatorLamp: vi.fn(), getPluginDisplayName: (id: string) => id });
+      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
       const draft = { outcome: "handed_off", text: "", open_url: "https://matters.town/d/1" };
       const held = { source_path: "posts/test.md", channel: "substack", outcome: "held", why: "stopped", reason: "" };
       tell("matters", { outcome: "open" });
