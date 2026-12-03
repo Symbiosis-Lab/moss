@@ -12,7 +12,6 @@
     "tauri": "tauri",
     "frontend:dev": "pnpm --filter moss-desktop run frontend:dev",
     "frontend:build": "pnpm --filter moss-desktop run frontend:build",
-    "build-plugins": "pnpm --filter moss-desktop run build-plugins",
     "build:browser": "pnpm --filter moss-desktop run build:browser"
   },
   "devDependencies": {

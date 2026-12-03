@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Toast layout harness — production toast.css</title>
+  <!-- Production stylesheets, served from the repo root (see
+       playwright/toast-layout.config.ts). This harness mirrors the LAUNCHER
+       wiring: tokens.css + primitives.css + toast.css (launcher.css @imports
+       exactly those three) plus the two tokens launcher.css patches locally
+       (they live in style.css, not tokens.css). primitives.css is where
+       `.moss-copy-btn` lives — the inline-copy case below needs it. -->
+  <link rel="stylesheet" href="/node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css" />
+  <link rel="stylesheet" href="/node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/primitives.css" />
+  <link rel="stylesheet" href="/node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/toast.css" />
+  <style>
+    :root {
+      --moss-border-radius: 8px;
+      --z-toast: 200;
+      --moss-hover-overlay: rgba(0, 0, 0, 0.05);
+      --moss-active-overlay: rgba(0, 0, 0, 0.08);
+    }
+    body {
+      font-family: -apple-system, system-ui, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      background: var(--moss-color-bg, #faf8f5);
+    }
+  </style>
+</head>
+<body>
+  <!-- Every toast below is the EXACT DOM toast-manager.ts assembles
+       (innerHTML template + setToastIcon prepend + actions after() message +
+       progress appended last). Keep in sync with @symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager.ts.
+       The container is position:fixed and stacks toasts column-wise, same as
+       production; specs measure each card independently by data-test id. -->
+  <div id="moss-toast-container">
+
+    <!-- message only, non-dismissible (minimal config — phantom-space guard) -->
+    <div class="moss-toast info" data-test="min">
+      <span class="moss-toast-message">Folder opened.</span>
+    </div>
+
+    <!-- message + close -->
+    <div class="moss-toast info" data-test="close">
+      <span class="moss-toast-message">Draft saved. It will publish with your next deploy.</span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- The failing case: long message + two long actions + close.
+         Broken layout rendered this message one word per line. -->
+    <div class="moss-toast info" data-test="bug">
+      <span class="moss-toast-message">Update available: v0.7.16. Installing restarts moss; your folder reopens.</span>
+      <span class="moss-toast-actions">
+        <a href="#" class="moss-toast-action">Update &amp; Restart →</a>
+        <a href="#" class="moss-toast-action">See release notes on GitHub →</a>
+      </span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- update-available toast, redesigned: one calm line + a filled PRIMARY
+         "Update & Restart" button and a muted SECONDARY "Release notes" link.
+         Mirrors buildActionElement output (primary drops the "→"; secondary keeps it). -->
+    <div class="moss-toast info" data-test="primary">
+      <span class="moss-toast-message">moss v0.7.21 is ready to install. Your folder reopens automatically.</span>
+      <span class="moss-toast-actions">
+        <button type="button" class="moss-toast-action moss-toast-action--primary">Update &amp; Restart</button>
+        <a href="#" class="moss-toast-action moss-toast-action--secondary">Release notes →</a>
+      </span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- single short action -->
+    <div class="moss-toast info" data-test="one-action">
+      <span class="moss-toast-message">Page deleted.</span>
+      <span class="moss-toast-actions">
+        <a href="#" class="moss-toast-action">Undo →</a>
+      </span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- success: the only-icon variants are success/warning -->
+    <div class="moss-toast success" data-test="success">
+      <span class="moss-toast-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M13.5 4.5L6 12L2.5 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="moss-toast-message">Website published to your-site.mosspub.com successfully.</span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- send-logs confirmation: green dot + compact + an INLINE copy button,
+         appended inside the message by reconcileInlineCopy. The whole point is
+         that it stays on the message's line — as an `actions` entry it would
+         land in row 2. Icon-only (the id is already in the sentence). -->
+    <div class="moss-toast success moss-toast--compact" data-test="inline-copy" data-inline-copy="REF-ABCD-0001">
+      <span class="moss-toast-icon moss-toast-icon--dot moss-toast-icon--dot-green"></span>
+      <span class="moss-toast-message">Logs sent: REF-ABCD-0001<button type="button" class="moss-copy-btn" aria-label="Copy" data-tooltip="Copy"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="moss-copy-btn__icon--copy"><rect x="0.5" y="0.5" width="9" height="9" rx="2"></rect><rect x="4.5" y="4.5" width="9" height="9" rx="2"></rect></svg><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="moss-copy-btn__icon--check"><path d="M2 7l4 4 6-6"></path></svg></button></span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- publish confirmation: the destination is the END of the sentence, so
+         the host is an inline link inside the message, not a
+         "View site →" action in row 2 that would name it a second time. -->
+    <div class="moss-toast success" data-test="inline-link" data-inline-link-label="mira-vale.example" data-inline-link-url="https://mira-vale.example/">
+      <span class="moss-toast-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M13.5 4.5L6 12L2.5 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="moss-toast-message">Published to<a class="moss-toast-action moss-toast-inline-link" href="https://mira-vale.example/" data-url="https://mira-vale.example/" data-action-index="0">mira-vale.example</a></span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+    </div>
+
+    <!-- download progress (the OTHER historical starvation bug: CJK + bar) -->
+    <div class="moss-toast info" data-test="cjk-progress">
+      <span class="moss-toast-message">正在下载更新，完成后将自动重新启动应用程序并恢复您当前打开的文件夹，请稍候片刻不要关闭窗口</span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+      <div class="moss-toast-progress">
+        <div class="moss-progress-bar-track"><div class="moss-progress-bar-fill" style="width: 45%"></div></div>
+      </div>
+    </div>
+
+    <!-- everything at once: icon + message + 2 actions + close + progress -->
+    <div class="moss-toast warning" data-test="full">
+      <span class="moss-toast-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M7.13 2.52L1.3 12.52c-.37.64.09 1.48.87 1.48h11.66c.78 0 1.24-.84.87-1.48L8.87 2.52c-.37-.64-1.37-.64-1.74 0z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M8 6v3M8 11h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+      <span class="moss-toast-message">A deploy is already running; this change is queued and uploads as soon as the current deploy finishes.</span>
+      <span class="moss-toast-actions">
+        <a href="#" class="moss-toast-action">View deploy status →</a>
+        <a href="#" class="moss-toast-action">Cancel queued upload →</a>
+      </span>
+      <button class="moss-toast-close" aria-label="Close">✕</button>
+      <div class="moss-toast-progress">
+        <div class="moss-progress-bar-track"><div class="moss-progress-bar-fill indeterminate"></div></div>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>

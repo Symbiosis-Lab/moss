@@ -3,8 +3,8 @@
 
 /**
  * The recovery affordance for an advisory, expressed as data (no rendering
- * logic on the model — the frontend maps each variant to a control). Per
- * §12b R1 there is intentionally **no** `display` field.
+ * logic on the model — the frontend maps each variant to a control). There
+ * is intentionally **no** `display` field.
  */
 export type Action = 
 /**
@@ -49,9 +49,9 @@ label: string } } |
  * the panel clears the lot at build-start; this one describes an *act*,
  * which a rebuild does not answer and cannot repeat. So an `Acknowledge`
  * advisory is sticky: it survives the build-start clear and leaves only
- * by being acknowledged. Without that, a notice asking her to check
- * something disappears the moment she saves a file — possibly before she
- * has read it, and with no way to bring it back (2026-08-30).
+ * by being acknowledged. Without that, a notice asking the
+ * author to check something disappears the moment they save a file — possibly
+ * before they have read it, and with no way to bring it back.
  */
 { Acknowledge: { 
 /**
@@ -273,7 +273,7 @@ export type AssetRefForPathArgs = { absPath: string; fromPage: string }
  * srcset cache-bust (the same swap `AssetReady` drives), turning an LQIP
  * placeholder into the real variant WITHOUT a full page reload.
  * 
- * Why this exists (2026-07-02): the watch refresh-diff runs on a pre-
+ * Why this exists: the watch refresh-diff runs on a pre-
  * background snapshot that can never contain the freshly-encoded `.webp`, so
  * dragging an image into the editor left the preview showing the placeholder
  * until a manual reload. This event fires from the one place that holds the
@@ -1376,7 +1376,7 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * every seal and once more when a deploy discovers there is no local
  * record to classify against.
  * 
- * On the bus rather than a `Channel<T>` (ownership row 21's chooser)
+ * On the bus rather than a `Channel<T>`
  * because it has several independent subscribers — the publish button's
  * composition ring, its tooltip, the progress panel, and later the globe
  * badge — which are three renderings of ONE change set. It is also a
@@ -1494,7 +1494,7 @@ paths: string[] } } |
  * editor webview never reaches the main webview's listener, so a
  * `CustomEvent` would silently no-op.
  * `app.emit_to("main", …)` is the supported cross-webview path.
- * See project memory: "NEVER use `app.emit()` broadcast".
+ * Never use `app.emit()` broadcast.
  */
 { kind: "OpenPluginsView"; payload: { 
 /**
@@ -1521,8 +1521,6 @@ folder_path: string } } |
  * On receipt the shell HIDES the browser-panel webview (exposing the shell
  * region) and renders the failure overlay.  Retry re-shows the webview and
  * triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
- * 
- * Design: C3.
  */
 { kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason } } | 
 /**
@@ -1578,8 +1576,8 @@ folder_path: string } } |
  */
 { kind: "ThresholdChecking"; payload: { token: number } } | 
 /**
- * The guard's one question (nested-site threshold screen, cases
- * (a)/(b)/(d)). The transport acks receipt
+ * The guard's one question, on the screen a folder inside or around a
+ * site opens with. The transport acks receipt
  * (`acknowledge_threshold_prompt`) and the guard then awaits exactly
  * one `submit_threshold_decision` quoting the prompt's token; a closed
  * window resolves the wait to Cancel, and an un-acked prompt falls back
@@ -1608,8 +1606,7 @@ folder_path: string } } |
  */
 { kind: "CredentialRequest"; payload: CredentialRequest } | 
 /**
- * The open folder's health verdicts, surfaced (phase 3 of the
- * watcher-reliability design). Re-judged by the folder's sweep every
+ * The open folder's health verdicts, surfaced. Re-judged by the folder's sweep every
  * tick (~2s) and emitted on TRANSITIONS ONLY — a healthy folder is
  * silent, and both flags going quiet is itself a transition, so the
  * surfaces always hear the all-clear.
@@ -1628,8 +1625,7 @@ folder_path: string } } |
 { kind: "FolderHealthChanged"; payload: { folder: string; unavailable: boolean; degraded: boolean } } | 
 /**
  * Windows only: the invisible `HTMAXBUTTON` Snap Layouts overlay
- * (`platform/windows/snap_overlay.rs`, Tasks 6-7 of the windows custom
- * caption design) was entered
+ * (`platform/windows/snap_overlay.rs`) was entered
  * or left. The overlay covers the HTML maximize button and answers
  * non-client hit-testing itself, so ordinary CSS `:hover` never fires on
  * that button; this is the substitute signal. `hovering: true` on
@@ -1938,7 +1934,7 @@ verb: Verb | null;
  */
 amount: Amount | null; 
 /**
- * The frozen terminal span in millis (R-a) — the receipt's elapsed,
+ * The frozen terminal span in millis — the receipt's elapsed,
  * NOT the live-ticking `started_at_ms`. `None` until terminal.
  */
 elapsed_ms: number | null; 
@@ -2114,8 +2110,7 @@ remote_pictures?: ReferenceOccurrence[] }
 
 /**
  * The single record a finished publish hands to the frontend, replacing
- * the `deploy_success_toast`/`announce_deploy_success` pair (step 2 of the
- * publish-receipt plan).
+ * the `deploy_success_toast`/`announce_deploy_success` pair.
  * `generation_id` joins the receipt to the publish-history record
  * so the two never grow a second, competing "what did I just publish"
  * answer.
@@ -2144,7 +2139,7 @@ hidden_rows: number }
 
 /**
  * The custom domain this publish is reachable under, when one is
- * configured and folded in (step 6). `None` otherwise.
+ * configured and folded in. `None` otherwise.
  */
 export type PublishReceiptDomain = { host: string; confirmed: boolean }
 
@@ -2161,12 +2156,12 @@ export type PublishReceiptLive = "unverifiable" | "checking" | "live" | "unreach
 
 /**
  * The armed-article newsletter send this publish carries, when the
- * frontend patched one on (step 5). `None` when no article is armed.
+ * frontend patched one on. `None` when no article is armed.
  */
 export type PublishReceiptNewsletter = { armed: boolean; subscribers: number }
 
 /**
- * One row of the receipt's page list. Empty until step 4 backfills it —
+ * One row of the receipt's page list. Empty until backfilled —
  * see `PublishReceipt::from_moss_push`.
  */
 export type PublishReceiptPage = { kind: PublishReceiptPageKind; title: string; path: string; old_path: string | null }
@@ -2177,8 +2172,8 @@ export type PublishReceiptPage = { kind: PublishReceiptPageKind; title: string; 
 export type PublishReceiptPageKind = "added" | "moved" | "removed"
 
 /**
- * File-count summary of what a push moved. `pages_*` stay `0` until step 4
- * of the publish-receipt plan backfills them from the change summary.
+ * File-count summary of what a push moved. `pages_*` stay `0` until
+ * they are backfilled from the change summary.
  */
 export type PublishReceiptUploaded = { files_uploaded: number; files_removed: number; pages_added: number; pages_updated: number; pages_moved: number; pages_removed: number }
 
@@ -2874,7 +2869,7 @@ export type StarterStateRow = { id: string; rev: number; state: StarterState;
 applying: StarterProgress | null }
 
 /**
- * Amendment 2's guess, wire form: which side the decision layer believes is
+ * The guess on the wire: which side the decision layer believes is
  * the real site. `Nested` names the candidate by absolute path (the wire has
  * no index vocabulary — the screen keys cards by path).
  */
@@ -3009,7 +3004,7 @@ export type TaskState = { state: "running"; fraction: number | null; message: st
 
 /**
  * Which renderer subscribes to this task, of the four UI
- * surfaces. `Receipt` was merged into `Inline` per round-3 review —
+ * surfaces. `Receipt` was merged into `Inline` —
  * the behavior split is the per-task `fade_after` field, not a separate
  * tone variant.
  */
@@ -3086,7 +3081,7 @@ suggestion: SuggestedSite | null }
 
 /**
  * Which question the screen asks — see `seam.ts` for the two cases'
- * semantics ('unowned' = rows 4/5, 'owned' = the case-(d) double vault).
+ * semantics ('unowned' = no `.moss` here, 'owned' = a double vault).
  */
 export type ThresholdPromptKind = "unowned" | "owned"
 
@@ -3137,11 +3132,11 @@ url: string }
 /**
  * Payload for `MossEvent::ShowToast` (and `ShowToastUpdate`, with non-null `id`).
  * 
- * Step 3 §12b R1: **a toast is an Advisory rendered ephemerally** — there is no
+ * **A toast is an Advisory rendered ephemerally** — there is no
  * private toast severity enum. The visual tier derives from the shared
  * [`Severity`](crate::advisory::Severity) value (`ShippedDegraded`→info,
  * `NeedsAction`→warning, `Blocking`→error). A pure confirmation ("Sent",
- * "Site is live!") is NOT an advisory — it is the design's `Ack`; set
+ * "Site is live!") is NOT an advisory — it is an `Ack`; set
  * `ack: true` and the frontend renders it success-styled via `showAck`.
  * 
  * Fields mirror `ToastAdvisory` + the options bag in
@@ -3332,9 +3327,9 @@ export type VaultTerms = { kinds: { [key in string]: KindTerms } }
 /**
  * The past-tense outcome a Job reports: "Built", "Published", "Deployed",
  * "Connected", "Sent", "Synced", "Prepared", or a plugin-supplied verb.
- * A `Verb(String)` newtype (§12b R2) — core constants below, open tail for
- * plugins — never a closed per-producer enum. moss normalizes plugin verbs
- * (R13): a plugin proposes the word, moss owns capitalization/length/glyphs.
+ * A `Verb(String)` newtype — core constants below, open tail for
+ * plugins — never a closed per-producer enum. moss normalizes plugin verbs:
+ * a plugin proposes the word, moss owns capitalization/length/glyphs.
  */
 export type Verb = string
 
@@ -3361,7 +3356,7 @@ export type VersionList = { rows: VersionRow[];
 /**
  * The row id whose `generation_id` matches the deploy baseline live for
  * this project's current target — never the newest row:
- * "Live" is the baseline's own record, and history's write can lag it).
+ * "Live" is the baseline's own record, and history's write can lag it.
  */
 live_id: string | null; has_multiple_targets: boolean; 
 /**

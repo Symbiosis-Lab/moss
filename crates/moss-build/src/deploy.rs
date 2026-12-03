@@ -1,9 +1,9 @@
-//! The publish half that needs no window — which, since track C4e, is the
+//! The publish half that needs no window — which is the whole
 //! publish.
 //!
-//! All three bodies live here: the prebuilt-directory path ([`prebuilt`], C4c),
-//! the moss-hosted one ([`push`], C4e) and the plugin-owned one
-//! ([`plugin_push`], P2b), over the machinery they share — the
+//! All three bodies live here: the prebuilt-directory path ([`prebuilt`]),
+//! the moss-hosted one ([`push`]) and the plugin-owned one
+//! ([`plugin_push`]), over the machinery they share — the
 //! single-flight latch, the upload window and its per-file routing, the
 //! mass-removal safety gate, the record a landed publish writes ([`landed`]),
 //! and the progress vocabulary they report through. What the app adds is a
@@ -38,8 +38,7 @@ pub mod direct;
 // `plugin_push`, which is why it is not inside either.
 pub mod one_shot;
 // The deploy hook's context and the github-pages subpath guard. `pub(crate)`:
-// its only user is `plugin_push`, in this crate. It was `pub` for the app's
-// copy of the plugin publish, which track P slice P3 deleted.
+// its only user is `plugin_push`, in this crate.
 pub(crate) mod plugin_context;
 pub mod plugin_push;
 pub mod prebuilt;
@@ -80,7 +79,7 @@ pub const MOSSPUB_VPS_IP: &str = "45.76.13.224";
 /// The frontend's contract for `push_site`, and only that. A terminal
 /// publish's outcome type is [`DeployReport`], which wraps this — plugin
 /// outcomes do not belong here, because a plugin reports a sentence and no
-/// counts and this type's counts are seta's real ones (track P slice P4).
+/// counts and this type's counts are seta's real ones.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum PushResult {
@@ -122,7 +121,7 @@ impl PushResult {
 /// target works, and reports back one sentence plus whatever it measured;
 /// moss counts nothing at the far end and cannot. Flattening the plugin route
 /// onto `PushResult` is what made `files_removed: 0` a fabricated number, and
-/// what dropped the plugin's own sentence on the floor (track P slice P4).
+/// what dropped the plugin's own sentence on the floor.
 #[derive(Debug)]
 pub enum DeployReport {
     /// moss's own hosting, or a prebuilt upload — carried whole rather than
@@ -409,12 +408,8 @@ mod view_site_url_tests {
 /// mint an identity on first use, and `materialize_input` answers only the
 /// cloud question. Only "present, but the bytes are elsewhere" stops here.
 ///
-/// Crossed here at C4f, from the app's own deploy module, because it had become
-/// the app's private answer to a question every publish asks. `moss publish
-/// --prebuilt` had never asked it — that path loads the same key with a plain
-/// read and would have reported the raw `EDEADLK` the identity-file bug was
-/// closed for. It now calls this, as does the hosted route the terminal
-/// gained in the same slice.
+/// Every publish asks this, `moss publish --prebuilt` included: a plain read of
+/// the same key would report the raw `EDEADLK`.
 pub async fn preflight_publish_inputs(folder_path: &std::path::Path) -> Result<(), String> {
     use crate::build::cloud_readiness::{materialize_input, INTERACTIVE_DEADLINE};
 
@@ -1291,14 +1286,8 @@ mod derive_site_id_tests {
 /// Registering signs the folder in and chooses no host: the publish that lands
 /// on moss does that, by its record.
 ///
-/// Crossed here at C4g. `setup_moss_host` looked app-bound and was not — it
-/// took an `tauri::AppHandle` that its body never once names, and every read it
-/// does is either a value the caller already holds or a function that had
-/// already crossed: `active_environment()` is `resolve_environment(folder)`
-/// (C4d), the client crossed separately, and the config doors are `vault::config`'s.
-/// The same shape C4d found on the publish body, one function later. That is
-/// why a first publish no longer needs a window, and why the deploy route model
-/// has two variants rather than three.
+/// Needs no `tauri::AppHandle`, so a first publish needs no window and the
+/// deploy route model has two variants rather than three.
 pub async fn register_moss_host_site(
     folder: &std::path::Path,
     site_id: &str,

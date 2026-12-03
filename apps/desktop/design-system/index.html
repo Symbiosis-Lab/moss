@@ -1,0 +1,3418 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>moss Design System</title>
+  <style>
+    /* ==========================================================================
+       Showcase Page Styles (scoped to .ds- prefix to avoid conflicts)
+       ========================================================================== */
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f5f5f5;
+      color: #333;
+      line-height: 1.5;
+    }
+
+    body[data-ds-dark="true"] {
+      background: #1a1a1a;
+      color: #e0e0e0;
+    }
+
+    .ds-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      background: #fff;
+      border-bottom: 1px solid #e0e0e0;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    body[data-ds-dark="true"] .ds-header {
+      background: #222;
+      border-bottom-color: #444;
+    }
+
+    .ds-header h1 {
+      font-size: 20px;
+      font-weight: 600;
+    }
+
+    .ds-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .ds-dark-toggle {
+      padding: 6px 12px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      background: #fff;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    body[data-ds-dark="true"] .ds-dark-toggle {
+      background: #333;
+      border-color: #555;
+      color: #e0e0e0;
+    }
+
+    /* Tab system */
+    .ds-tabs {
+      display: flex;
+      gap: 0;
+      padding: 0 24px;
+      background: #fff;
+      border-bottom: 1px solid #e0e0e0;
+    }
+
+    body[data-ds-dark="true"] .ds-tabs {
+      background: #222;
+      border-bottom-color: #444;
+    }
+
+    .ds-tab {
+      padding: 12px 24px;
+      border: none;
+      background: none;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      color: #666;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    .ds-tab:hover {
+      color: #333;
+    }
+
+    body[data-ds-dark="true"] .ds-tab {
+      color: #888;
+    }
+
+    body[data-ds-dark="true"] .ds-tab:hover {
+      color: #ccc;
+    }
+
+    .ds-tab.active {
+      color: #2d5a2d;
+      border-bottom-color: #2d5a2d;
+    }
+
+    body[data-ds-dark="true"] .ds-tab.active {
+      color: #4a7c4a;
+      border-bottom-color: #4a7c4a;
+    }
+
+    .ds-tab-content {
+      display: none;
+      padding: 24px;
+    }
+
+    .ds-tab-content.active {
+      display: block;
+    }
+
+    .ds-section-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 32px 0 16px 0;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #e0e0e0;
+    }
+
+    body[data-ds-dark="true"] .ds-section-title {
+      border-bottom-color: #444;
+    }
+
+    .ds-card-note {
+      margin: -8px 0 24px 0;
+      font-size: 13px;
+      color: #767676;
+    }
+
+    .ds-section-title:first-child {
+      margin-top: 0;
+    }
+
+    /* Component cards in a 2-column grid: light + dark */
+    .ds-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .ds-card {
+      background: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    body[data-ds-dark="true"] .ds-card {
+      background: #2a2a2a;
+      border-color: #444;
+    }
+
+    .ds-card-header {
+      padding: 8px 12px;
+      background: #fafafa;
+      border-bottom: 1px solid #e0e0e0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    body[data-ds-dark="true"] .ds-card-header {
+      background: #333;
+      border-bottom-color: #444;
+    }
+
+    .ds-card-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #888;
+    }
+
+    .ds-card-class {
+      font-family: "SF Mono", Monaco, monospace;
+      font-size: 11px;
+      color: #2d5a2d;
+      background: rgba(45, 90, 45, 0.08);
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
+    body[data-ds-dark="true"] .ds-card-class {
+      color: #4a7c4a;
+      background: rgba(74, 124, 74, 0.15);
+    }
+
+    .ds-card-body {
+      padding: 16px;
+    }
+
+    .ds-card-states {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .ds-state-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #999;
+      margin-bottom: 4px;
+    }
+
+    .ds-state-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Scoped containers prevent CSS conflicts between site and app systems */
+    .ds-scope-site {
+      /* Site CSS variables and resets are loaded inside this scope */
+    }
+
+    .ds-scope-app {
+      /* App CSS variables and resets are loaded inside this scope */
+    }
+
+    /* Progress bar indeterminate animation */
+    @keyframes moss-progress-indeterminate {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .ds-pair {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+
+  <!--
+    This page is opened directly from disk (no build step, no dev server), so
+    the hrefs below are plain relative paths to the engine's stylesheets.
+  -->
+  <!-- Site CSS — self-contained (tokens + primitives + site styles) -->
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site.css" id="site-css">
+  <!--
+    Gated partials (../../../crates/moss-desktop/src/build/emit/stylesheet.rs CSS_PARTIALS). A
+    build ships these only when a page uses the feature; this page is the
+    reference for ALL of them, so it links every one unconditionally. Adding a
+    partial without adding it here silently breaks its cards — the vertical
+    typesetting toggle below is a live example.
+  -->
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/callouts.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/search.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/sidenotes.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/vertical.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/places-explorer.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/map-layers.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/field-places.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/colophon-credit.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/diagrams.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/code.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/divider.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/forms.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/country-map.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/map-controls.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/selection.css">
+  <link rel="stylesheet" href="../../../crates/moss-build/src/assets/css/site/stream.css">
+  <!-- App CSS — tokens.css + primitives.css are imported via @import in style.css -->
+  <link rel="stylesheet" href="../app/styles/shared/analytics-geo.css" />
+    <link rel="stylesheet" href="../node_modules/@symbiosis-lab/moss-ui/src/ui/style.css" id="app-css">
+
+  <style>
+    /* Override the loaded CSS to prevent body-level styling conflicts.
+       Both CSS files set body styles; we neutralize them here and apply
+       them only within scoped containers. */
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+      background: #f5f5f5 !important;
+      color: #333 !important;
+      display: block !important;
+      min-height: auto !important;
+      overflow: auto !important;
+      height: auto !important;
+      font-size: 16px !important;
+      font-weight: 400 !important;
+      line-height: 1.5 !important;
+      flex-direction: unset !important;
+    }
+
+    body[data-ds-dark="true"] {
+      background: #1a1a1a !important;
+      color: #e0e0e0 !important;
+    }
+
+    html {
+      height: auto !important;
+      overflow: auto !important;
+    }
+
+    /* Card body inherits tokens from shared tokens.css via data-theme */
+    .ds-card-body {
+      background: var(--moss-background);
+      color: var(--moss-text-primary);
+    }
+
+    /* Scope site containers: add site-specific tokens not in shared tokens.css */
+    .ds-card-body[data-css="site"] {
+      --moss-font-base: 1.125rem;
+      --moss-font-sm: 1rem;
+      --moss-font-lg: 1.25rem;
+      --moss-space-xs: 0.5rem;
+      --moss-space-sm: 1rem;
+      --moss-space-md: 1.5rem;
+      --moss-space-lg: 2rem;
+      --moss-content-width: 65ch;
+    }
+
+    /* Scope app containers: add app-specific tokens not in shared tokens.css */
+    .ds-card-body[data-css="app"] {
+      --moss-text-placeholder: #b5b0ab;
+      --moss-success: #10b981;
+      --moss-warning: #f59e0b;
+      --moss-error: #c85450;
+      --moss-panel-background: #f6f6f6;
+      --moss-background-hover: rgba(0, 0, 0, 0.04);
+      --moss-border-radius: 8px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+    }
+
+    .ds-card-body[data-css="app"][data-theme="dark"] {
+      --moss-text-placeholder: #6a6560;
+      --moss-panel-background: #282828;
+      --moss-background-hover: rgba(255, 255, 255, 0.06);
+    }
+
+    /* Prevent theme transition flash */
+    .ds-card-body * {
+      transition: none !important;
+    }
+
+    /* Plugin Icon section uses legacy class names that predate the
+       channel-icon refactor. Real DOM uses .channel-icon-{glyph,svg,badge};
+       these inline rules give the legacy markup the same visual treatment so
+       the section renders correctly. */
+    .ds-card-body .plugin-icon { position: relative; }
+    .ds-card-body .plugin-icon-content { display: flex; align-items: center; justify-content: center; }
+    .ds-card-body .plugin-icon-svg { width: 24px; height: 24px; color: var(--moss-text-primary); }
+    .ds-card-body .plugin-icon-badge {
+      position: absolute;
+      bottom: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      pointer-events: none;
+      filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3));
+    }
+    .ds-card-body .plugin-icon-badge svg { width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <div class="ds-header">
+    <h1>moss Design System</h1>
+    <div class="ds-header-actions">
+      <button class="ds-dark-toggle" onclick="togglePageDark()">Toggle Page Dark Mode</button>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="ds-tabs">
+    <button class="ds-tab active" data-tab="site" onclick="switchTab('site')">Site (Generated Website)</button>
+    <button class="ds-tab" data-tab="app" onclick="switchTab('app')">App (moss Desktop UI)</button>
+    <button class="ds-tab" data-tab="cards" onclick="switchTab('cards')">Preview Cards</button>
+  </div>
+
+  <!-- =====================================================================
+       SITE COMPONENTS TAB
+       ===================================================================== -->
+  <div class="ds-tab-content active" id="tab-site">
+
+    <!-- Underline Input -->
+    <h2 class="ds-section-title">Underline Input</h2>
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-input</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <input type="text" class="moss-input" placeholder="Enter your email" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With Value</span>
+              <input type="text" class="moss-input" value="user@example.com" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <input type="text" class="moss-input" value="Disabled" disabled style="max-width: 300px;">
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-input</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <input type="text" class="moss-input" placeholder="Enter your email" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With Value</span>
+              <input type="text" class="moss-input" value="user@example.com" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <input type="text" class="moss-input" value="Disabled" disabled style="max-width: 300px;">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Solid Button -->
+    <h2 class="ds-section-title">Solid Button</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-btn</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn">Subscribe</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn" disabled>Subscribe</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-btn</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn">Subscribe</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn" disabled>Subscribe</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Body Link (article context) -->
+    <h2 class="ds-section-title">Body Link (Article Context)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">article a</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <article style="margin-bottom: 0;">
+            <p style="margin: 0;">This is body text with an <a href="#">inline article link</a> that is underlined by default and turns accent color on hover.</p>
+          </article>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">article a</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <article style="margin-bottom: 0;">
+            <p style="margin: 0;">This is body text with an <a href="#">inline article link</a> that is underlined by default and turns accent color on hover.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <!-- Nav/TOC Link -->
+    <h2 class="ds-section-title">Nav / TOC Link</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">nav a / .main-nav a</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <nav class="main-nav" style="margin: 0;">
+            <div style="display: flex; gap: 24px;">
+              <a href="#">Home</a>
+              <a href="#">Blog</a>
+              <a href="#" class="active" style="color: var(--moss-accent); border-bottom: 2px solid var(--moss-accent); padding-bottom: 2px;">Writing</a>
+              <a href="#">About</a>
+            </div>
+          </nav>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">nav a / .main-nav a</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <nav class="main-nav" style="margin: 0;">
+            <div style="display: flex; gap: 24px;">
+              <a href="#">Home</a>
+              <a href="#">Blog</a>
+              <a href="#" class="active" style="color: var(--moss-accent); border-bottom: 2px solid var(--moss-accent); padding-bottom: 2px;">Writing</a>
+              <a href="#">About</a>
+            </div>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Text Selection -->
+    <h2 class="ds-section-title">Text Selection</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">::selection</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <p style="margin: 0; user-select: text;">Select this text to see the moss-green selection highlight. The <code>::selection</code> pseudo-element uses <code>var(--moss-accent-light)</code> for a subtle green tint.</p>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">::selection</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <p style="margin: 0; user-select: text;">Select this text to see the moss-green selection highlight. In dark mode the selection is slightly more opaque for visibility.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Morphing Font Control -->
+    <h2 class="ds-section-title">Morphing Font Control</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.font-anchor .font-trigger .font-pill</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <p style="margin: 0 0 8px; font-size: 12px; color: #999; font-family: -apple-system, sans-serif;">Click the glyph to expand the pill. Click outside or scroll to dismiss.</p>
+          <div class="date-line" style="margin-bottom: 0;">
+            <span class="date">2026 · 3 · 15</span>
+            <div class="font-anchor">
+              <button class="font-trigger size-std" aria-label="Reading preferences" aria-expanded="false" type="button"></button>
+              <div class="font-pill" id="fontPillDemo1">
+                <button data-scale="small" aria-label="Small text"></button>
+                <button data-scale="" class="active" aria-label="Standard text"></button>
+                <button data-scale="large" aria-label="Large text"></button>
+                <button data-scale="xlarge" aria-label="Extra large text"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.font-anchor .font-trigger .font-pill</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <p style="margin: 0 0 8px; font-size: 12px; color: #7a7060; font-family: -apple-system, sans-serif;">Click the glyph to expand the pill. Click outside or scroll to dismiss.</p>
+          <div class="date-line" style="margin-bottom: 0;">
+            <span class="date">2026 · 3 · 15</span>
+            <div class="font-anchor">
+              <button class="font-trigger size-std" aria-label="Reading preferences" aria-expanded="false" type="button"></button>
+              <div class="font-pill" id="fontPillDemo2">
+                <button data-scale="small" aria-label="Small text"></button>
+                <button data-scale="" class="active" aria-label="Standard text"></button>
+                <button data-scale="large" aria-label="Large text"></button>
+                <button data-scale="xlarge" aria-label="Extra large text"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Visible Label -->
+    <h2 class="ds-section-title">Visible Label</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-label</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <label class="moss-label">Email Address</label>
+          <input type="text" class="moss-input" placeholder="you@example.com" style="max-width: 300px;">
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-label</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <label class="moss-label">Email Address</label>
+          <input type="text" class="moss-input" placeholder="you@example.com" style="max-width: 300px;">
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer Layout -->
+    <h2 class="ds-section-title">Footer Layout</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.footer-content</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <footer style="width: 100%;">
+            <div class="footer-content" style="flex-direction: column; align-items: flex-start; gap: 16px; max-width: 100%;">
+              <p style="margin: 0; color: var(--moss-text-muted); font-size: var(--moss-font-sm);">A personal site about technology, writing, and open-source software.</p>
+              <div style="display: flex; gap: 12px; align-items: flex-end; width: 100%;">
+                <div style="flex: 1;">
+                  <label class="moss-label">Subscribe</label>
+                  <input type="email" class="moss-input" placeholder="your@email.com">
+                </div>
+                <button class="moss-btn">Subscribe</button>
+              </div>
+            </div>
+          </footer>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.footer-content</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <footer style="width: 100%;">
+            <div class="footer-content" style="flex-direction: column; align-items: flex-start; gap: 16px; max-width: 100%;">
+              <p style="margin: 0; color: var(--moss-text-muted); font-size: var(--moss-font-sm);">A personal site about technology, writing, and open-source software.</p>
+              <div style="display: flex; gap: 12px; align-items: flex-end; width: 100%;">
+                <div style="flex: 1;">
+                  <label class="moss-label">Subscribe</label>
+                  <input type="email" class="moss-input" placeholder="your@email.com">
+                </div>
+                <button class="moss-btn">Subscribe</button>
+              </div>
+            </div>
+          </footer>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =====================================================================
+       APP COMPONENTS TAB
+       ===================================================================== -->
+  <div class="ds-tab-content" id="tab-app">
+
+    <!-- Primary Button -->
+    <h2 class="ds-section-title">Primary Button</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-btn.moss-btn-primary</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn moss-btn-primary">Publish</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn moss-btn-primary" disabled>Publish</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-btn.moss-btn-primary</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn moss-btn-primary">Publish</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn moss-btn-primary" disabled>Publish</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Secondary Button -->
+    <h2 class="ds-section-title">Secondary Button</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-btn.moss-btn-secondary</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn moss-btn-secondary" disabled>Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-btn.moss-btn-secondary</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn moss-btn-secondary" disabled>Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ghost/Icon Button -->
+    <h2 class="ds-section-title">Ghost / Icon Button</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-btn-icon</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With Text</span>
+              <button class="moss-btn-icon" style="gap: 4px;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                <span style="font-size: 13px;">Edit</span>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn-icon" disabled>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-btn-icon</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn-icon" disabled>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Small Button Variant -->
+    <h2 class="ds-section-title">Small Button Variant (.moss-btn--small)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-btn.moss-btn--small</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Primary small</span>
+              <button class="moss-btn moss-btn-primary moss-btn--small">Save</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Secondary small</span>
+              <button class="moss-btn moss-btn-secondary moss-btn--small">Cancel</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Normal (comparison)</span>
+              <button class="moss-btn moss-btn-primary">Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-btn.moss-btn--small</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Primary small</span>
+              <button class="moss-btn moss-btn-primary moss-btn--small">Save</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Secondary small</span>
+              <button class="moss-btn moss-btn-secondary moss-btn--small">Cancel</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Normal (comparison)</span>
+              <button class="moss-btn moss-btn-primary">Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Danger Button -->
+    <h2 class="ds-section-title">Danger Button (.moss-btn-danger)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-btn.moss-btn-danger</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn moss-btn-danger">Delete Site</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Small</span>
+              <button class="moss-btn moss-btn-danger moss-btn--small">Remove</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn moss-btn-danger" disabled>Delete Site</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-btn.moss-btn-danger</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <button class="moss-btn moss-btn-danger">Delete Site</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Small</span>
+              <button class="moss-btn moss-btn-danger moss-btn--small">Remove</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <button class="moss-btn moss-btn-danger" disabled>Delete Site</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Close Button -->
+    <h2 class="ds-section-title">Close Button</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-close-button</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default (28px)</span>
+              <button class="moss-close-button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Small (20px)</span>
+              <button class="moss-close-button moss-close-button--small">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-close-button</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default (28px)</span>
+              <button class="moss-close-button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Small (20px)</span>
+              <button class="moss-close-button moss-close-button--small">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shell Chrome Buttons — the app-shell's own toolbar/nav/settings
+         buttons, not rendered elsewhere in this showcase: the app's own
+         <script> never mounts them here, so tests/render-gates/design-system
+         checks a page that would otherwise never show them. [data-shape-gate]
+         marks the exact cards the capsule-shape render gate scans; the rest
+         of this file carries older, hand-styled examples (e.g. the Toast
+         Notification section above sets its own inline border-radius) that
+         predate the capsule rule and are out of scope here. -->
+    <h2 class="ds-section-title">Shell Chrome Buttons</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-icon-button / .moss-nav-button / .moss-glass-pill / .moss-settings-button</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1" style="background: var(--moss-color-surface); padding: 16px;">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Icon button</span>
+              <button class="moss-icon-button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Nav button</span>
+              <button class="moss-nav-button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Glass pill (icon button)</span>
+              <button class="moss-icon-button moss-glass-pill">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="10" rx="2"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Settings gear</span>
+              <button class="moss-settings-button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 10v6m11-11h-6M7 12H1"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-icon-button / .moss-nav-button / .moss-glass-pill / .moss-settings-button</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" data-shape-gate="1" style="background: var(--moss-color-surface); padding: 16px;">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Icon button</span>
+              <button class="moss-icon-button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Nav button</span>
+              <button class="moss-nav-button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Glass pill (icon button)</span>
+              <button class="moss-icon-button moss-glass-pill">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="10" rx="2"/></svg>
+              </button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Settings gear</span>
+              <button class="moss-settings-button">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 10v6m11-11h-6M7 12H1"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="ds-section-title">Toast Actions &amp; Chip (shell)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-toast-action--primary / --secondary / .moss-toast-close / .moss-subscribers__lang-pill</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Primary action</span>
+              <button class="moss-toast-action moss-toast-action--primary">Update &amp; Restart</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Secondary action</span>
+              <button class="moss-toast-action moss-toast-action--secondary">Release notes</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Close</span>
+              <button class="moss-toast-close">&#10005;</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Chip</span>
+              <button class="moss-subscribers__lang-pill is-active">EN</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-toast-action--primary / --secondary / .moss-toast-close / .moss-subscribers__lang-pill</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" data-shape-gate="1">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Primary action</span>
+              <button class="moss-toast-action moss-toast-action--primary">Update &amp; Restart</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Secondary action</span>
+              <button class="moss-toast-action moss-toast-action--secondary">Release notes</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Close</span>
+              <button class="moss-toast-close">&#10005;</button>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Chip</span>
+              <button class="moss-subscribers__lang-pill is-active">EN</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Modals: alert and sheet anatomy -->
+    <h2 class="ds-section-title">Modal — Alert Anatomy (.moss-modal--confirm)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-modal.moss-modal--confirm</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-modal-backdrop visible" style="position: relative; inset: auto; opacity: 1; pointer-events: auto; width: 100%; height: 220px;">
+            <div class="moss-modal moss-modal--confirm visible" role="dialog" aria-modal="true" aria-labelledby="ds-alert-title" style="position: relative; inset: auto; top: auto; left: auto; transform: none;">
+              <div class="moss-stack">
+                <h2 class="moss-modal-title" id="ds-alert-title">Move &ldquo;Draft&rdquo; to Trash?</h2>
+                <p class="moss-modal-body">It contains 3 items. You can restore it from Trash later.</p>
+                <div class="moss-modal-actions">
+                  <button type="button" class="moss-btn moss-btn-secondary">Cancel</button>
+                  <button type="button" class="moss-btn moss-btn-danger">Move to Trash</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-modal.moss-modal--confirm</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-modal-backdrop visible" style="position: relative; inset: auto; opacity: 1; pointer-events: auto; width: 100%; height: 220px;">
+            <div class="moss-modal moss-modal--confirm visible" role="dialog" aria-modal="true" aria-labelledby="ds-alert-title-dark" style="position: relative; inset: auto; top: auto; left: auto; transform: none;">
+              <div class="moss-stack">
+                <h2 class="moss-modal-title" id="ds-alert-title-dark">Move &ldquo;Draft&rdquo; to Trash?</h2>
+                <p class="moss-modal-body">It contains 3 items. You can restore it from Trash later.</p>
+                <div class="moss-modal-actions">
+                  <button type="button" class="moss-btn moss-btn-secondary">Cancel</button>
+                  <button type="button" class="moss-btn moss-btn-danger">Move to Trash</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="ds-card-note">Footer: default/primary trailing (right), Cancel leading (left), both real buttons — never a text link. One shared radius (<code>var(--moss-window-radius)</code>) and one shape class for every alert/confirm dialog.</p>
+
+    <!-- Modals: sheet anatomy -->
+    <h2 class="ds-section-title">Modal — Sheet Anatomy (a scoped task)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-modal</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-modal-backdrop visible" style="position: relative; inset: auto; opacity: 1; pointer-events: auto; width: 100%; height: 280px;">
+            <div class="moss-modal visible" role="dialog" aria-modal="true" aria-labelledby="ds-sheet-title" style="position: relative; inset: auto; top: auto; left: auto; transform: none; width: min(90%, 420px); padding: var(--moss-space-lg);">
+              <div class="moss-stack">
+                <h2 class="moss-modal-title" id="ds-sheet-title">Connect a deploy target</h2>
+                <p class="moss-modal-body">This plugin needs an API token before it can publish.</p>
+                <div class="moss-field">
+                  <span class="moss-label">API token</span>
+                  <input class="moss-input" type="password" autocomplete="off">
+                </div>
+                <div class="moss-modal-actions">
+                  <button type="button" class="moss-btn moss-btn-secondary">Cancel</button>
+                  <button type="button" class="moss-btn moss-btn-primary">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-modal</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-modal-backdrop visible" style="position: relative; inset: auto; opacity: 1; pointer-events: auto; width: 100%; height: 280px;">
+            <div class="moss-modal visible" role="dialog" aria-modal="true" aria-labelledby="ds-sheet-title-dark" style="position: relative; inset: auto; top: auto; left: auto; transform: none; width: min(90%, 420px); padding: var(--moss-space-lg);">
+              <div class="moss-stack">
+                <h2 class="moss-modal-title" id="ds-sheet-title-dark">Connect a deploy target</h2>
+                <p class="moss-modal-body">This plugin needs an API token before it can publish.</p>
+                <div class="moss-field">
+                  <span class="moss-label">API token</span>
+                  <input class="moss-input" type="password" autocomplete="off">
+                </div>
+                <div class="moss-modal-actions">
+                  <button type="button" class="moss-btn moss-btn-secondary">Cancel</button>
+                  <button type="button" class="moss-btn moss-btn-primary">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="ds-card-note">A sheet is a scoped task (publish, credentials, settings) — same title/body/actions structure as an alert, sized to its content instead of a fixed confirm width.</p>
+
+    <!-- Underline Input -->
+    <h2 class="ds-section-title">Underline Input</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-input</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <input type="text" class="moss-input" placeholder="Enter site title..." style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With Value</span>
+              <input type="text" class="moss-input" value="My Website" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <input type="text" class="moss-input" value="Disabled" disabled style="max-width: 300px;">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-input</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <input type="text" class="moss-input" placeholder="Enter site title..." style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With Value</span>
+              <input type="text" class="moss-input" value="My Website" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <input type="text" class="moss-input" value="Disabled" disabled style="max-width: 300px;">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+
+    <!-- Select Dropdown -->
+    <!-- Boxed Input -->
+    <h2 class="ds-section-title">Pill Input (.moss-pill-input)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-pill-input</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <input type="text" class="moss-pill-input" placeholder="Search..." style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With value</span>
+              <input type="text" class="moss-pill-input" value="my-blog.mosspub.com" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <input type="text" class="moss-pill-input" value="Disabled" disabled style="max-width: 300px;">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-pill-input</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <input type="text" class="moss-pill-input" placeholder="Search..." style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">With value</span>
+              <input type="text" class="moss-pill-input" value="my-blog.mosspub.com" style="max-width: 300px;">
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <input type="text" class="moss-pill-input" value="Disabled" disabled style="max-width: 300px;">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Select Dropdown -->
+    <h2 class="ds-section-title">Select Dropdown (.moss-select--pill)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-select.moss-select--pill</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <select class="moss-select moss-select--pill" style="max-width: 300px;">
+                <option>Select a collection...</option>
+                <option>Blog Posts</option>
+                <option>Photography</option>
+                <option>Notes</option>
+              </select>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <select class="moss-select moss-select--pill" disabled style="max-width: 300px;">
+                <option>Blog Posts</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-select.moss-select--pill</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Default</span>
+              <select class="moss-select moss-select--pill" style="max-width: 300px;">
+                <option>Select a collection...</option>
+                <option>Blog Posts</option>
+                <option>Photography</option>
+                <option>Notes</option>
+              </select>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">Disabled</span>
+              <select class="moss-select moss-select--pill" disabled style="max-width: 300px;">
+                <option>Blog Posts</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Field with Help Text -->
+    <h2 class="ds-section-title">Field — with help text (.moss-field__help)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-field + .moss-field__help</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-field">
+            <label class="moss-label moss-label--small">Custom Domain</label>
+            <input type="text" class="moss-pill-input" placeholder="yourdomain.com" style="max-width: 300px;">
+            <span class="moss-field__help">Connect a domain you own. DNS propagation may take up to 48 hours.</span>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-field + .moss-field__help</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-field">
+            <label class="moss-label moss-label--small">Custom Domain</label>
+            <input type="text" class="moss-pill-input" placeholder="yourdomain.com" style="max-width: 300px;">
+            <span class="moss-field__help">Connect a domain you own. DNS propagation may take up to 48 hours.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Field with Error -->
+    <h2 class="ds-section-title">Field — with error (.moss-field__error)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-field + .moss-field__error</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-field">
+            <label class="moss-label moss-label--small">Email Address</label>
+            <input type="text" class="moss-input" value="not-an-email" style="max-width: 300px;">
+            <span class="moss-field__error">Please enter a valid email address.</span>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-field + .moss-field__error</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-field">
+            <label class="moss-label moss-label--small">Email Address</label>
+            <input type="text" class="moss-input" value="not-an-email" style="max-width: 300px;">
+            <span class="moss-field__error">Please enter a valid email address.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Field Inline -->
+    <h2 class="ds-section-title">Field — inline (.moss-field--inline)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-field.moss-field--inline</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            <div class="moss-field moss-field--inline">
+              <label class="moss-label moss-label--small" style="min-width: 90px;">Site Title</label>
+              <input type="text" class="moss-input" value="My Garden Blog">
+            </div>
+            <div class="moss-field moss-field--inline">
+              <label class="moss-label moss-label--small" style="min-width: 90px;">Language</label>
+              <select class="moss-select moss-select--pill">
+                <option>English</option>
+                <option>Chinese</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-field.moss-field--inline</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            <div class="moss-field moss-field--inline">
+              <label class="moss-label moss-label--small" style="min-width: 90px;">Site Title</label>
+              <input type="text" class="moss-input" value="My Garden Blog">
+            </div>
+            <div class="moss-field moss-field--inline">
+              <label class="moss-label moss-label--small" style="min-width: 90px;">Language</label>
+              <select class="moss-select moss-select--pill">
+                <option>English</option>
+                <option>Chinese</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toggle Switch -->
+    <h2 class="ds-section-title">Toggle Switch</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-toggle</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Off</span>
+              <div class="moss-toggle"><div class="moss-toggle__switch" onclick="this.classList.toggle('active')" style="cursor: pointer;"></div></div>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">On</span>
+              <div class="moss-toggle"><div class="moss-toggle__switch active" onclick="this.classList.toggle('active')" style="cursor: pointer;"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-toggle</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states">
+            <div class="ds-state-item">
+              <span class="ds-state-label">Off</span>
+              <div class="moss-toggle"><div class="moss-toggle__switch" onclick="this.classList.toggle('active')" style="cursor: pointer;"></div></div>
+            </div>
+            <div class="ds-state-item">
+              <span class="ds-state-label">On</span>
+              <div class="moss-toggle"><div class="moss-toggle__switch active" onclick="this.classList.toggle('active')" style="cursor: pointer;"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Checkbox -->
+    <h2 class="ds-section-title">Checkbox</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">input[type="checkbox"]</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer;">
+              <input type="checkbox" style="accent-color: var(--moss-accent); width: 16px; height: 16px;">
+              <span>Unchecked</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer;">
+              <input type="checkbox" checked style="accent-color: var(--moss-accent); width: 16px; height: 16px;">
+              <span>Checked</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer;">
+              <input type="checkbox" disabled style="accent-color: var(--moss-accent); width: 16px; height: 16px;">
+              <span style="opacity: 0.5;">Disabled</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">input[type="checkbox"]</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; color: var(--moss-text-primary);">
+              <input type="checkbox" style="accent-color: var(--moss-accent); width: 16px; height: 16px;">
+              <span>Unchecked</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; color: var(--moss-text-primary);">
+              <input type="checkbox" checked style="accent-color: var(--moss-accent); width: 16px; height: 16px;">
+              <span>Checked</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; color: var(--moss-text-primary);">
+              <input type="checkbox" disabled style="accent-color: var(--moss-accent); width: 16px; height: 16px;">
+              <span style="opacity: 0.5;">Disabled</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Labels -->
+    <h2 class="ds-section-title">Labels</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-label / .moss-label--small</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            <div>
+              <span class="ds-state-label">Standard</span>
+              <label class="moss-label">Site Title</label>
+            </div>
+            <div>
+              <span class="ds-state-label">Small</span>
+              <label class="moss-label moss-label--small">Optional description</label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-label / .moss-label--small</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div style="display: flex; flex-direction: column; gap: 12px;">
+            <div>
+              <span class="ds-state-label">Standard</span>
+              <label class="moss-label">Site Title</label>
+            </div>
+            <div>
+              <span class="ds-state-label">Small</span>
+              <label class="moss-label moss-label--small">Optional description</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Form Field + Form Row -->
+    <h2 class="ds-section-title">Form Field + Form Row</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-field / .moss-row</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div style="display: flex; flex-direction: column; gap: 16px;">
+            <div>
+              <span class="ds-state-label">Single Field</span>
+              <div class="moss-field" style="max-width: 300px;">
+                <label class="moss-label">Site Title</label>
+                <input type="text" class="moss-input" placeholder="My Website">
+              </div>
+            </div>
+            <div>
+              <span class="ds-state-label">Row of Fields</span>
+              <div class="moss-row">
+                <div class="moss-field">
+                  <label class="moss-label">First Name</label>
+                  <input type="text" class="moss-input" placeholder="Jane">
+                </div>
+                <div class="moss-field">
+                  <label class="moss-label">Last Name</label>
+                  <input type="text" class="moss-input" placeholder="Doe">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-field / .moss-row</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div style="display: flex; flex-direction: column; gap: 16px;">
+            <div>
+              <span class="ds-state-label">Single Field</span>
+              <div class="moss-field" style="max-width: 300px;">
+                <label class="moss-label">Site Title</label>
+                <input type="text" class="moss-input" placeholder="My Website">
+              </div>
+            </div>
+            <div>
+              <span class="ds-state-label">Row of Fields</span>
+              <div class="moss-row">
+                <div class="moss-field">
+                  <label class="moss-label">First Name</label>
+                  <input type="text" class="moss-input" placeholder="Jane">
+                </div>
+                <div class="moss-field">
+                  <label class="moss-label">Last Name</label>
+                  <input type="text" class="moss-input" placeholder="Doe">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Plugin Icon -->
+    <h2 class="ds-section-title">Plugin Icon</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.plugin-icon</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="gap: 16px;">
+            <!-- No badge -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">No Badge</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Selected: green ring -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Selected</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                </div>
+                <div class="plugin-icon-badge circle">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--moss-success)" stroke-width="2"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Published: green dot -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Published</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </div>
+                <div class="plugin-icon-badge dot">
+                  <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="var(--moss-success)"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Amber exclamation -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Warning</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                </div>
+                <div class="plugin-icon-badge" style="color: var(--moss-warning);">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="var(--moss-warning)" opacity="0.2"/><path d="M8 5v4M8 11h.01" stroke="var(--moss-warning)" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Managing: green plus -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Install</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+                <div class="plugin-icon-badge action-plus" style="color: var(--moss-success);">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="var(--moss-success)"/><path d="M8 5v6M5 8h6" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Managing: amber minus -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Remove</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+                <div class="plugin-icon-badge action-minus" style="color: var(--moss-warning);">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="var(--moss-warning)"/><path d="M5 8h6" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.plugin-icon</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="gap: 16px;">
+            <!-- No badge -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">No Badge</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Selected -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Selected</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                </div>
+                <div class="plugin-icon-badge circle">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--moss-success)" stroke-width="2"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Published -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Published</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </div>
+                <div class="plugin-icon-badge dot">
+                  <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="var(--moss-success)"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Warning -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Warning</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                </div>
+                <div class="plugin-icon-badge" style="color: var(--moss-warning);">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="var(--moss-warning)" opacity="0.2"/><path d="M8 5v4M8 11h.01" stroke="var(--moss-warning)" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Install -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Install</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+                <div class="plugin-icon-badge action-plus" style="color: var(--moss-success);">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="var(--moss-success)"/><path d="M8 5v6M5 8h6" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </div>
+              </div>
+            </div>
+            <!-- Remove -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Remove</span>
+              <div class="plugin-icon plugin-icon-clickable" style="background: var(--moss-color-surface);">
+                <div class="plugin-icon-content">
+                  <svg class="plugin-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+                </div>
+                <div class="plugin-icon-badge action-minus" style="color: var(--moss-warning);">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" fill="var(--moss-warning)"/><path d="M5 8h6" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Combobox (Searchable Select) -->
+    <h2 class="ds-section-title">Combobox</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-domain-combo</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 16px;">
+            <!-- Collapsed state -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Collapsed</span>
+              <div class="moss-domain-combo" style="max-width: 360px; position: relative;">
+                <div class="moss-domain-combo-input-wrapper" style="display: flex; align-items: center; position: relative;">
+                  <input type="text" class="moss-domain-combo-input" placeholder="Search or select domain..." style="width: 100%; padding: 10px 36px 10px 12px; font-size: 14px; background: var(--moss-background); border: 1px solid var(--moss-border-medium); border-radius: 6px; outline: none; color: var(--moss-text-primary);">
+                  <span class="moss-domain-combo-toggle" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--moss-text-secondary); display: flex;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <!-- With value -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">With Value</span>
+              <div class="moss-domain-combo" style="max-width: 360px; position: relative;">
+                <div class="moss-domain-combo-input-wrapper" style="display: flex; align-items: center; position: relative;">
+                  <input type="text" class="moss-domain-combo-input" value="myblog.com" style="width: 100%; padding: 10px 36px 10px 12px; font-size: 14px; background: var(--moss-background); border: 1px solid var(--moss-border-medium); border-radius: 6px; outline: none; color: var(--moss-text-primary);">
+                  <span class="moss-domain-combo-toggle" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--moss-text-secondary); display: flex;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <!-- Expanded with dropdown -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Expanded (Dropdown)</span>
+              <div class="moss-domain-combo" style="max-width: 360px; position: relative;">
+                <div class="moss-domain-combo-input-wrapper" style="display: flex; align-items: center; position: relative;">
+                  <input type="text" class="moss-domain-combo-input" value="blog" style="width: 100%; padding: 10px 36px 10px 12px; font-size: 14px; background: var(--moss-background); border: 1px solid var(--moss-accent); border-radius: 6px; outline: none; color: var(--moss-text-primary); box-shadow: 0 0 0 3px rgba(45, 90, 45, 0.1);">
+                  <span class="moss-domain-combo-toggle" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--moss-text-primary); display: flex;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-domain-combo</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 16px;">
+            <!-- Collapsed state -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Collapsed</span>
+              <div class="moss-domain-combo" style="max-width: 360px; position: relative;">
+                <div class="moss-domain-combo-input-wrapper" style="display: flex; align-items: center; position: relative;">
+                  <input type="text" class="moss-domain-combo-input" placeholder="Search or select domain..." style="width: 100%; padding: 10px 36px 10px 12px; font-size: 14px; background: var(--moss-background); border: 1px solid var(--moss-border-medium); border-radius: 6px; outline: none; color: var(--moss-text-primary);">
+                  <span class="moss-domain-combo-toggle" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--moss-text-secondary); display: flex;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <!-- Expanded with dropdown -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Expanded (Dropdown)</span>
+              <div class="moss-domain-combo" style="max-width: 360px; position: relative;">
+                <div class="moss-domain-combo-input-wrapper" style="display: flex; align-items: center; position: relative;">
+                  <input type="text" class="moss-domain-combo-input" value="blog" style="width: 100%; padding: 10px 36px 10px 12px; font-size: 14px; background: var(--moss-background); border: 1px solid var(--moss-accent); border-radius: 6px; outline: none; color: var(--moss-text-primary); box-shadow: 0 0 0 3px rgba(74, 124, 74, 0.15);">
+                  <span class="moss-domain-combo-toggle" style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--moss-text-primary); display: flex;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <h2 class="ds-section-title">Toast Notification</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-toast</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <!-- Success with action link -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Success</span>
+              <div class="moss-toast success" style="position: relative; min-width: 280px; max-width: 400px; padding: 16px 20px; border-radius: var(--moss-border-radius); box-shadow: var(--moss-elevation-2); display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; background: var(--moss-accent); color: white;">
+                <span class="moss-toast-icon" style="font-size: 20px; flex-shrink: 0;">&#10003;</span>
+                <span class="moss-toast-message" style="flex: 1; line-height: 1.4;">Deployed! <span class="moss-toast-actions" style="display: inline;">&middot; <a href="#" class="moss-toast-action" style="color: inherit; text-decoration: underline; opacity: 0.9;" onclick="event.preventDefault()">View site</a></span></span>
+                <button class="moss-toast-close" style="background: none; border: none; color: inherit; font-size: 18px; cursor: pointer; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: var(--moss-radius-capsule); flex-shrink: 0; opacity: 0.8;">&#10005;</button>
+              </div>
+            </div>
+            <!-- Error -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Error</span>
+              <div class="moss-toast error" style="position: relative; min-width: 280px; max-width: 400px; padding: 16px 20px; border-radius: var(--moss-border-radius); box-shadow: var(--moss-elevation-2); display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; background: var(--moss-error); color: white;">
+                <span class="moss-toast-message" style="flex: 1; line-height: 1.4;">Build failed: template error on line 42</span>
+                <button class="moss-toast-close" style="background: none; border: none; color: inherit; font-size: 18px; cursor: pointer; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: var(--moss-radius-capsule); flex-shrink: 0; opacity: 0.8;">&#10005;</button>
+              </div>
+            </div>
+            <!-- Warning -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Warning</span>
+              <div class="moss-toast warning" style="position: relative; min-width: 280px; max-width: 400px; padding: 16px 20px; border-radius: var(--moss-border-radius); box-shadow: var(--moss-elevation-2); display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; background: var(--moss-warning); color: white;">
+                <span class="moss-toast-icon" style="font-size: 20px; flex-shrink: 0;">!</span>
+                <span class="moss-toast-message" style="flex: 1; line-height: 1.4;">Domain expires in 14 days</span>
+                <button class="moss-toast-close" style="background: none; border: none; color: inherit; font-size: 18px; cursor: pointer; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: var(--moss-radius-capsule); flex-shrink: 0; opacity: 0.8;">&#10005;</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-toast</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 12px;">
+            <!-- Success with action link -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Success</span>
+              <div class="moss-toast success" style="position: relative; min-width: 280px; max-width: 400px; padding: 16px 20px; border-radius: var(--moss-border-radius); box-shadow: var(--moss-elevation-2); display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; background: var(--moss-accent); color: white;">
+                <span class="moss-toast-icon" style="font-size: 20px; flex-shrink: 0;">&#10003;</span>
+                <span class="moss-toast-message" style="flex: 1; line-height: 1.4;">Deployed! <span class="moss-toast-actions" style="display: inline;">&middot; <a href="#" class="moss-toast-action" style="color: inherit; text-decoration: underline; opacity: 0.9;" onclick="event.preventDefault()">View site</a></span></span>
+                <button class="moss-toast-close" style="background: none; border: none; color: inherit; font-size: 18px; cursor: pointer; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: var(--moss-radius-capsule); flex-shrink: 0; opacity: 0.8;">&#10005;</button>
+              </div>
+            </div>
+            <!-- Error -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Error</span>
+              <div class="moss-toast error" style="position: relative; min-width: 280px; max-width: 400px; padding: 16px 20px; border-radius: var(--moss-border-radius); box-shadow: var(--moss-elevation-2); display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; background: var(--moss-error); color: white;">
+                <span class="moss-toast-message" style="flex: 1; line-height: 1.4;">Build failed: template error on line 42</span>
+                <button class="moss-toast-close" style="background: none; border: none; color: inherit; font-size: 18px; cursor: pointer; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: var(--moss-radius-capsule); flex-shrink: 0; opacity: 0.8;">&#10005;</button>
+              </div>
+            </div>
+            <!-- Warning -->
+            <div class="ds-state-item">
+              <span class="ds-state-label">Warning</span>
+              <div class="moss-toast warning" style="position: relative; min-width: 280px; max-width: 400px; padding: 16px 20px; border-radius: var(--moss-border-radius); box-shadow: var(--moss-elevation-2); display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 500; background: var(--moss-warning); color: white;">
+                <span class="moss-toast-icon" style="font-size: 20px; flex-shrink: 0;">!</span>
+                <span class="moss-toast-message" style="flex: 1; line-height: 1.4;">Domain expires in 14 days</span>
+                <button class="moss-toast-close" style="background: none; border: none; color: inherit; font-size: 18px; cursor: pointer; padding: 0; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: var(--moss-radius-capsule); flex-shrink: 0; opacity: 0.8;">&#10005;</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Preview Surface (pill · hairline · window) -->
+    <h2 class="ds-section-title">Preview Surface (pill · hairline · window)</h2>
+
+    <!-- ── 1. Closed state: pill + hairline + seam dot (both severities) ─── -->
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Closed</span>
+          <code class="ds-card-class">.moss-nav-pill .moss-glass-pill + hairline + .moss-severity-dot</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 20px; align-items: center; padding: 24px 16px;">
+            <!-- Closed — broken dot (red) -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Closed · broken (red)</span>
+              <!-- Simulated pill-cluster: pill + seam hairline + seam dot -->
+              <div style="position: relative; display: inline-flex; flex-direction: column; align-items: center;">
+                <!-- Nav pill -->
+                <div class="moss-nav-pill moss-glass-pill" style="display: flex; align-items: center; justify-content: space-between; padding: 0 10px; gap: 6px; font-size: 13px; color: var(--moss-color-text); border-radius: var(--moss-pill-radius);">
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8249;</span>
+                  <span style="flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;">example.com</span>
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8250;</span>
+                </div>
+                <!-- Hairline seam (quiet) -->
+                <div style="position: absolute; top: 100%; left: var(--moss-pill-radius); right: var(--moss-pill-radius); height: 1.5px; background: var(--moss-color-accent-quiet); border-radius: 1px;"></div>
+                <!-- Seam dot — broken (red); positioned at right end of hairline -->
+                <div class="moss-severity-dot moss-severity-dot--broken" style="position: absolute; top: 100%; left: auto; right: var(--moss-pill-radius); transform: translate(50%, -50%); border: 1.5px solid var(--moss-color-bg); z-index: 4;"></div>
+              </div>
+            </div>
+            <!-- Closed — degraded dot (amber) -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Closed · degraded (amber)</span>
+              <div style="position: relative; display: inline-flex; flex-direction: column; align-items: center;">
+                <div class="moss-nav-pill moss-glass-pill" style="display: flex; align-items: center; justify-content: space-between; padding: 0 10px; gap: 6px; font-size: 13px; color: var(--moss-color-text); border-radius: var(--moss-pill-radius);">
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8249;</span>
+                  <span style="flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;">example.com</span>
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8250;</span>
+                </div>
+                <div style="position: absolute; top: 100%; left: var(--moss-pill-radius); right: var(--moss-pill-radius); height: 1.5px; background: var(--moss-color-accent-quiet); border-radius: 1px;"></div>
+                <div class="moss-severity-dot moss-severity-dot--degraded" style="position: absolute; top: 100%; left: auto; right: var(--moss-pill-radius); transform: translate(50%, -50%); border: 1.5px solid var(--moss-color-bg); z-index: 4;"></div>
+              </div>
+            </div>
+            <!-- Both dots adjacent — discriminability check -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Dot discriminability — broken vs degraded at real size</span>
+              <div style="display: flex; align-items: center; gap: 12px; padding: 8px 0;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <div class="moss-severity-dot moss-severity-dot--broken" style="position: static; flex: none;"></div>
+                  <span style="font-size: 12px; color: var(--moss-color-text);">broken</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <div class="moss-severity-dot moss-severity-dot--degraded" style="position: static; flex: none;"></div>
+                  <span style="font-size: 12px; color: var(--moss-color-text);">degraded</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Closed</span>
+          <code class="ds-card-class">.moss-nav-pill .moss-glass-pill + hairline + .moss-severity-dot</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 20px; align-items: center; padding: 24px 16px;">
+            <!-- Closed — broken dot (red) -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Closed · broken (red)</span>
+              <div style="position: relative; display: inline-flex; flex-direction: column; align-items: center;">
+                <div class="moss-nav-pill moss-glass-pill" style="display: flex; align-items: center; justify-content: space-between; padding: 0 10px; gap: 6px; font-size: 13px; color: var(--moss-color-text); border-radius: var(--moss-pill-radius);">
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8249;</span>
+                  <span style="flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;">example.com</span>
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8250;</span>
+                </div>
+                <div style="position: absolute; top: 100%; left: var(--moss-pill-radius); right: var(--moss-pill-radius); height: 1.5px; background: var(--moss-color-accent-quiet); border-radius: 1px;"></div>
+                <div class="moss-severity-dot moss-severity-dot--broken" style="position: absolute; top: 100%; left: auto; right: var(--moss-pill-radius); transform: translate(50%, -50%); border: 1.5px solid var(--moss-color-bg); z-index: 4;"></div>
+              </div>
+            </div>
+            <!-- Closed — degraded dot (amber) -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Closed · degraded (amber)</span>
+              <div style="position: relative; display: inline-flex; flex-direction: column; align-items: center;">
+                <div class="moss-nav-pill moss-glass-pill" style="display: flex; align-items: center; justify-content: space-between; padding: 0 10px; gap: 6px; font-size: 13px; color: var(--moss-color-text); border-radius: var(--moss-pill-radius);">
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8249;</span>
+                  <span style="flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;">example.com</span>
+                  <span style="color: var(--moss-color-muted); font-size: 11px;">&#8250;</span>
+                </div>
+                <div style="position: absolute; top: 100%; left: var(--moss-pill-radius); right: var(--moss-pill-radius); height: 1.5px; background: var(--moss-color-accent-quiet); border-radius: 1px;"></div>
+                <div class="moss-severity-dot moss-severity-dot--degraded" style="position: absolute; top: 100%; left: auto; right: var(--moss-pill-radius); transform: translate(50%, -50%); border: 1.5px solid var(--moss-color-bg); z-index: 4;"></div>
+              </div>
+            </div>
+            <!-- Both dots adjacent — discriminability check -->
+            <div class="ds-state-item" style="align-items: center;">
+              <span class="ds-state-label">Dot discriminability — broken vs degraded at real size</span>
+              <div style="display: flex; align-items: center; gap: 12px; padding: 8px 0;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <div class="moss-severity-dot moss-severity-dot--broken" style="position: static; flex: none;"></div>
+                  <span style="font-size: 12px; color: var(--moss-color-text);">broken</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <div class="moss-severity-dot moss-severity-dot--degraded" style="position: static; flex: none;"></div>
+                  <span style="font-size: 12px; color: var(--moss-color-text);">degraded</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 2. Open window: status-line variants + notices + handle ────────── -->
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Open window</span>
+          <code class="ds-card-class">.moss-progress-panel + .moss-status-line + .moss-notices + .moss-surface-handle</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="ds-card-states" style="flex-direction: column; gap: 28px; align-items: center; padding: 24px 16px;">
+
+            <!-- Status line — running -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · running</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="running">
+                  <span class="moss-status-line__verb">Generating pages</span>
+                  <span class="moss-status-line__count" aria-hidden="true">24 / 47</span>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Keep open" aria-expanded="false">&#9660;</button>
+              </div>
+            </div>
+
+            <!-- Status line — receipt (Built, clear — green earns meaning) -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · receipt (clear — green)</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="receipt" data-clear="true">
+                  <span class="moss-status-line__verb">Built · 47 pages · 3.2s</span>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Keep open" aria-expanded="false">&#9660;</button>
+              </div>
+            </div>
+
+            <!-- Item 12: Status · receipt + notices (data-clear="false") — receipt recedes to notice register -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · receipt + notices (neutral — green suppressed)</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <!-- Receipt recedes (neutral weight/size/colour) because notices are present -->
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="receipt" data-clear="false">
+                  <span class="moss-status-line__verb">Built · 47 pages · 3.2s</span>
+                </div>
+                <!-- Notices rail — broken notice draws the eye, not the receipt -->
+                <div class="moss-notices">
+                  <div class="moss-notice">
+                    <div class="moss-severity-dot moss-severity-dot--broken" aria-hidden="true"></div>
+                    <span class="moss-notice-reason">Not found</span>
+                     · <span class="moss-notice-files">hero.png</span>
+                  </div>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Collapse" aria-expanded="true">&#9650;</button>
+              </div>
+            </div>
+
+            <!-- Status line — failed (red) -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · failed (persists)</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line moss-status-line--failed" role="alert" data-kind="failed">
+                  <span class="moss-status-line__verb">Publish failed</span>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Collapse" aria-expanded="true">&#9650;</button>
+              </div>
+            </div>
+
+            <!-- Full panel: running + broken notice + degraded notice (+N) + advisory-command + handle -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Full panel · notices (broken + degraded + command field)</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <!-- Status line (running) -->
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="running">
+                  <span class="moss-status-line__verb">Generating pages</span>
+                  <span class="moss-status-line__count" aria-hidden="true">24 / 47</span>
+                </div>
+                <!-- Notices rail -->
+                <div class="moss-notices">
+                  <!-- Broken notice: Not found -->
+                  <div class="moss-notice">
+                    <div class="moss-severity-dot moss-severity-dot--broken"></div>
+                    <span class="moss-notice-reason">Not found</span>
+                    <span class="moss-notice-files">hero.png, about.jpg</span>
+                  </div>
+                  <!-- Degraded notice: Shipped unoptimized + +N button -->
+                  <div class="moss-notice">
+                    <div class="moss-severity-dot moss-severity-dot--degraded"></div>
+                    <span class="moss-notice-reason">Shipped unoptimized</span>
+                    <span class="moss-notice-files">clip.mov, b-roll.mov</span>
+                    <button class="moss-notice-more" type="button">+2</button>
+                  </div>
+                  <!-- Build-wide degraded notice: advisory-command (brew install ffmpeg) -->
+                  <div class="moss-notice" style="flex-direction: column; gap: 6px;">
+                    <div style="display: flex; align-items: flex-start; gap: 8px; width: 100%;">
+                      <div class="moss-severity-dot moss-severity-dot--degraded"></div>
+                      <span class="moss-notice-reason">Videos shipped full-size — FFmpeg isn&#39;t installed</span>
+                    </div>
+                    <div class="moss-advisory-command">
+                      <code class="moss-advisory-command-text">brew install ffmpeg</code>
+                      <!-- Canonical copy button (createCopyButton, icon-only mode). At runtime
+                           the two SVG icons are injected by @symbiosis-lab/moss-ui/ui/shared/ui/copy-button.ts. -->
+                      <button class="moss-copy-btn" type="button" aria-label="Copy: brew install ffmpeg" data-tooltip="Copy: brew install ffmpeg">
+                        <svg class="moss-copy-btn__icon--copy" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="2"></rect><rect x="4.5" y="4.5" width="9" height="9" rx="2"></rect></svg>
+                        <svg class="moss-copy-btn__icon--check" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7l4 4 6-6"></path></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <!-- Handle (pinned) -->
+                <button class="moss-surface-handle" type="button" aria-label="Collapse" aria-expanded="true">&#9650;</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Open window</span>
+          <code class="ds-card-class">.moss-progress-panel + .moss-status-line + .moss-notices + .moss-surface-handle</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="ds-card-states" style="flex-direction: column; gap: 28px; align-items: center; padding: 24px 16px;">
+
+            <!-- Status line — running -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · running</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="running">
+                  <span class="moss-status-line__verb">Generating pages</span>
+                  <span class="moss-status-line__count" aria-hidden="true">24 / 47</span>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Keep open" aria-expanded="false">&#9660;</button>
+              </div>
+            </div>
+
+            <!-- Status line — receipt -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · receipt</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="receipt">
+                  <span class="moss-status-line__verb">Built · 47 pages · 3.2s</span>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Keep open" aria-expanded="false">&#9660;</button>
+              </div>
+            </div>
+
+            <!-- Status line — failed -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Status · failed (persists)</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line moss-status-line--failed" role="alert" data-kind="failed">
+                  <span class="moss-status-line__verb">Publish failed</span>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Collapse" aria-expanded="true">&#9650;</button>
+              </div>
+            </div>
+
+            <!-- Full panel: running + broken + degraded (+N) + advisory-command + handle -->
+            <div class="ds-state-item" style="width: 100%; align-items: center;">
+              <span class="ds-state-label">Full panel · notices (broken + degraded + command field)</span>
+              <div class="moss-progress-panel" style="position: relative; width: var(--moss-surface-width); background: var(--moss-glass-pill-bg); border-radius: 0 0 var(--moss-pill-radius) var(--moss-pill-radius); padding: 0 var(--moss-pill-radius); box-shadow: var(--moss-elevation-2);">
+                <div class="moss-status-line" role="status" aria-live="polite" aria-atomic="true" data-kind="running">
+                  <span class="moss-status-line__verb">Generating pages</span>
+                  <span class="moss-status-line__count" aria-hidden="true">24 / 47</span>
+                </div>
+                <div class="moss-notices">
+                  <div class="moss-notice">
+                    <div class="moss-severity-dot moss-severity-dot--broken"></div>
+                    <span class="moss-notice-reason">Not found</span>
+                    <span class="moss-notice-files">hero.png, about.jpg</span>
+                  </div>
+                  <div class="moss-notice">
+                    <div class="moss-severity-dot moss-severity-dot--degraded"></div>
+                    <span class="moss-notice-reason">Shipped unoptimized</span>
+                    <span class="moss-notice-files">clip.mov, b-roll.mov</span>
+                    <button class="moss-notice-more" type="button">+2</button>
+                  </div>
+                  <div class="moss-notice" style="flex-direction: column; gap: 6px;">
+                    <div style="display: flex; align-items: flex-start; gap: 8px; width: 100%;">
+                      <div class="moss-severity-dot moss-severity-dot--degraded"></div>
+                      <span class="moss-notice-reason">Videos shipped full-size — FFmpeg isn&#39;t installed</span>
+                    </div>
+                    <div class="moss-advisory-command">
+                      <code class="moss-advisory-command-text">brew install ffmpeg</code>
+                      <!-- Canonical copy button (createCopyButton, icon-only mode). At runtime
+                           the two SVG icons are injected by @symbiosis-lab/moss-ui/ui/shared/ui/copy-button.ts. -->
+                      <button class="moss-copy-btn" type="button" aria-label="Copy: brew install ffmpeg" data-tooltip="Copy: brew install ffmpeg">
+                        <svg class="moss-copy-btn__icon--copy" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="2"></rect><rect x="4.5" y="4.5" width="9" height="9" rx="2"></rect></svg>
+                        <svg class="moss-copy-btn__icon--check" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7l4 4 6-6"></path></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <button class="moss-surface-handle" type="button" aria-label="Collapse" aria-expanded="true">&#9650;</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Blueprint Grid Background -->
+    <h2 class="ds-section-title">Blueprint Grid Background</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">&lt;blueprint-grid&gt;</code>
+        </div>
+        <div class="ds-card-body" data-css="app" style="padding: 0; height: 200px; position: relative; overflow: hidden;">
+          <blueprint-grid color="rgb(20,60,130)" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;"></blueprint-grid>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">&lt;blueprint-grid&gt;</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" style="padding: 0; height: 200px; position: relative; overflow: hidden;">
+          <blueprint-grid color="rgb(90,155,255)" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;"></blueprint-grid>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dot Loader -->
+    <h2 class="ds-section-title">Dot Loader</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-dot-loader</code>
+        </div>
+        <div class="ds-card-body" data-css="app" style="padding: 24px;">
+          <div class="moss-dot-loader">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-dot-loader</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" style="padding: 24px;">
+          <div class="moss-dot-loader">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Email Verification Widget -->
+    <h2 class="ds-section-title">Email Verification</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Enter Email</span>
+          <code class="ds-card-class">.moss-email-verify</code>
+        </div>
+        <div class="ds-card-body" data-css="app" style="padding: 16px;">
+          <div class="moss-email-verify">
+            <div class="moss-label">Verify your email</div>
+            <input type="email" class="moss-input" placeholder="you@example.com" disabled />
+            <div class="moss-label--small">We'll send a link to verify your email</div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+              <button class="moss-btn moss-btn-primary">Send verification link</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Enter Email</span>
+          <code class="ds-card-class">.moss-email-verify</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" style="padding: 16px;">
+          <div class="moss-email-verify">
+            <div class="moss-label">Verify your email</div>
+            <input type="email" class="moss-input" placeholder="you@example.com" disabled />
+            <div class="moss-label--small">We'll send a link to verify your email</div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+              <button class="moss-btn moss-btn-primary">Send verification link</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Waiting</span>
+          <code class="ds-card-class">.moss-email-verify + .moss-dot-loader</code>
+        </div>
+        <div class="ds-card-body" data-css="app" style="padding: 16px;">
+          <div class="moss-email-verify" style="text-align: center;">
+            <div class="moss-label" style="margin-bottom: 6px;">Check your email for a login link</div>
+            <div class="moss-label--small">user@example.com</div>
+            <div class="moss-dot-loader" style="margin-bottom: 16px;">
+              <span></span><span></span><span></span>
+            </div>
+            <div style="margin-top: 12px;">
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Waiting</span>
+          <code class="ds-card-class">.moss-email-verify + .moss-dot-loader</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" style="padding: 16px;">
+          <div class="moss-email-verify" style="text-align: center;">
+            <div class="moss-label" style="margin-bottom: 6px;">Check your email for a login link</div>
+            <div class="moss-label--small">user@example.com</div>
+            <div class="moss-dot-loader" style="margin-bottom: 16px;">
+              <span></span><span></span><span></span>
+            </div>
+            <div style="margin-top: 12px;">
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Error</span>
+          <code class="ds-card-class">.moss-email-verify</code>
+        </div>
+        <div class="ds-card-body" data-css="app" style="padding: 16px;">
+          <div class="moss-email-verify">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--moss-error)" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              <span style="font-size: 13px; color: var(--moss-error);">Verification session expired. Please try again.</span>
+            </div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+              <button class="moss-btn moss-btn-primary">Try again</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Error</span>
+          <code class="ds-card-class">.moss-email-verify</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" style="padding: 16px;">
+          <div class="moss-email-verify">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--moss-error)" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              <span style="font-size: 13px; color: var(--moss-error);">Verification session expired. Please try again.</span>
+            </div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end;">
+              <button class="moss-btn moss-btn-secondary">Cancel</button>
+              <button class="moss-btn moss-btn-primary">Try again</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section Primitive — with description -->
+    <h2 class="ds-section-title">Section Primitive — with description (.moss-section)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-section + .moss-section__header</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-section">
+            <div class="moss-section__header">
+              <h2 class="moss-section__title">Site Identity</h2>
+              <p class="moss-section__description">Configure how your site appears to visitors and search engines.</p>
+            </div>
+            <div class="moss-field">
+              <label class="moss-label moss-label--small">Site Title</label>
+              <input type="text" class="moss-input" value="My Garden Blog">
+            </div>
+            <div class="moss-field">
+              <label class="moss-label moss-label--small">Site Description</label>
+              <input type="text" class="moss-input" placeholder="A short description for SEO">
+            </div>
+          </div>
+          <div class="moss-section">
+            <div class="moss-section__header">
+              <h2 class="moss-section__title">Publishing</h2>
+              <p class="moss-section__description">Control where and how your content is published.</p>
+            </div>
+            <div class="moss-field">
+              <label class="moss-label moss-label--small">Domain</label>
+              <input type="text" class="moss-pill-input" placeholder="yourdomain.com">
+              <span class="moss-field__help">Leave blank to use your moss.pub subdomain.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-section + .moss-section__header</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-section">
+            <div class="moss-section__header">
+              <h2 class="moss-section__title">Site Identity</h2>
+              <p class="moss-section__description">Configure how your site appears to visitors and search engines.</p>
+            </div>
+            <div class="moss-field">
+              <label class="moss-label moss-label--small">Site Title</label>
+              <input type="text" class="moss-input" value="My Garden Blog">
+            </div>
+            <div class="moss-field">
+              <label class="moss-label moss-label--small">Site Description</label>
+              <input type="text" class="moss-input" placeholder="A short description for SEO">
+            </div>
+          </div>
+          <div class="moss-section">
+            <div class="moss-section__header">
+              <h2 class="moss-section__title">Publishing</h2>
+              <p class="moss-section__description">Control where and how your content is published.</p>
+            </div>
+            <div class="moss-field">
+              <label class="moss-label moss-label--small">Domain</label>
+              <input type="text" class="moss-pill-input" placeholder="yourdomain.com">
+              <span class="moss-field__help">Leave blank to use your moss.pub subdomain.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section Primitive — without description -->
+    <h2 class="ds-section-title">Section Primitive — title only (no description)</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-section__title (no description)</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-section">
+            <div class="moss-section__header">
+              <h2 class="moss-section__title">Danger Zone</h2>
+            </div>
+            <div class="moss-field">
+              <button class="moss-btn moss-btn-danger">Delete Site</button>
+              <span class="moss-field__help">This action cannot be undone. All files will be permanently removed.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-section__title (no description)</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-section">
+            <div class="moss-section__header">
+              <h2 class="moss-section__title">Danger Zone</h2>
+            </div>
+            <div class="moss-field">
+              <button class="moss-btn moss-btn-danger">Delete Site</button>
+              <span class="moss-field__help">This action cannot be undone. All files will be permanently removed.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Payment Summary Widget -->
+    <h2 class="ds-section-title">Payment Summary</h2>
+    <div class="ds-pair">
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-payment-header + .moss-payment-domain</code>
+        </div>
+        <div class="ds-card-body" data-css="app" style="padding: 16px;">
+          <div style="background: var(--moss-background); border: 1px solid var(--moss-border-medium); border-radius: 8px; padding: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="font-size: 13px; font-weight: 600; color: var(--moss-text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">Payment</span>
+              <span style="font-size: 16px; font-weight: 700; color: var(--moss-accent);">$16.99/yr</span>
+            </div>
+            <div style="font-size: 18px; font-weight: 600; color: var(--moss-text-primary); margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--moss-border-light);">
+              myblog.com
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-payment-header + .moss-payment-domain</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark" style="padding: 16px;">
+          <div style="background: var(--moss-background); border: 1px solid var(--moss-border-medium); border-radius: 8px; padding: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="font-size: 13px; font-weight: 600; color: var(--moss-text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">Payment</span>
+              <span style="font-size: 16px; font-weight: 700; color: var(--moss-accent);">$16.99/yr</span>
+            </div>
+            <div style="font-size: 18px; font-weight: 600; color: var(--moss-text-primary); margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--moss-border-light);">
+              myblog.com
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         Toggle Primitive
+         ================================================================ -->
+    <h2 class="ds-section-title">Toggle (.moss-toggle)</h2>
+
+    <!-- Toggle: default off with description + default on -->
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-toggle</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <!-- Off with description -->
+          <div class="moss-toggle">
+            <div class="moss-toggle__body">
+              <span class="moss-toggle__label">Show word count</span>
+              <span class="moss-toggle__description">Display word count in the editor toolbar.</span>
+            </div>
+            <div class="moss-toggle__switch" role="switch" aria-checked="false" tabindex="0"></div>
+          </div>
+          <!-- On -->
+          <div class="moss-toggle">
+            <div class="moss-toggle__body">
+              <span class="moss-toggle__label">Auto-publish drafts</span>
+            </div>
+            <div class="moss-toggle__switch active" role="switch" aria-checked="true" tabindex="0"></div>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-toggle</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-toggle">
+            <div class="moss-toggle__body">
+              <span class="moss-toggle__label">Show word count</span>
+              <span class="moss-toggle__description">Display word count in the editor toolbar.</span>
+            </div>
+            <div class="moss-toggle__switch" role="switch" aria-checked="false" tabindex="0"></div>
+          </div>
+          <div class="moss-toggle">
+            <div class="moss-toggle__body">
+              <span class="moss-toggle__label">Auto-publish drafts</span>
+            </div>
+            <div class="moss-toggle__switch active" role="switch" aria-checked="true" tabindex="0"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toggle: disabled state -->
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Disabled</span>
+          <code class="ds-card-class">.moss-toggle--disabled</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-toggle moss-toggle--disabled">
+            <div class="moss-toggle__body">
+              <span class="moss-toggle__label">Custom domain SSL</span>
+              <span class="moss-toggle__description">Requires a Pro subscription to enable.</span>
+            </div>
+            <div class="moss-toggle__switch" role="switch" aria-checked="false" aria-disabled="true" tabindex="-1"></div>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Disabled</span>
+          <code class="ds-card-class">.moss-toggle--disabled</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-toggle moss-toggle--disabled">
+            <div class="moss-toggle__body">
+              <span class="moss-toggle__label">Custom domain SSL</span>
+              <span class="moss-toggle__description">Requires a Pro subscription to enable.</span>
+            </div>
+            <div class="moss-toggle__switch" role="switch" aria-checked="false" aria-disabled="true" tabindex="-1"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         Table Primitive
+         ================================================================ -->
+    <h2 class="ds-section-title">Table (.moss-table)</h2>
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-table</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-table">
+            <div class="moss-table__header">
+              <div class="moss-table__cell" style="flex: 2;">Page</div>
+              <div class="moss-table__cell">Source</div>
+              <div class="moss-table__cell moss-table__cell--numeric">Views</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/blog/hello-world</div>
+              <div class="moss-table__cell moss-table__cell--secondary">Direct</div>
+              <div class="moss-table__cell moss-table__cell--numeric">1,284</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/about</div>
+              <div class="moss-table__cell moss-table__cell--secondary">Search</div>
+              <div class="moss-table__cell moss-table__cell--numeric">876</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/newsletter</div>
+              <div class="moss-table__cell moss-table__cell--secondary">Twitter</div>
+              <div class="moss-table__cell moss-table__cell--numeric">542</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/projects</div>
+              <div class="moss-table__cell moss-table__cell--secondary">RSS</div>
+              <div class="moss-table__cell moss-table__cell--numeric">317</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-table</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-table">
+            <div class="moss-table__header">
+              <div class="moss-table__cell" style="flex: 2;">Page</div>
+              <div class="moss-table__cell">Source</div>
+              <div class="moss-table__cell moss-table__cell--numeric">Views</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/blog/hello-world</div>
+              <div class="moss-table__cell moss-table__cell--secondary">Direct</div>
+              <div class="moss-table__cell moss-table__cell--numeric">1,284</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/about</div>
+              <div class="moss-table__cell moss-table__cell--secondary">Search</div>
+              <div class="moss-table__cell moss-table__cell--numeric">876</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/newsletter</div>
+              <div class="moss-table__cell moss-table__cell--secondary">Twitter</div>
+              <div class="moss-table__cell moss-table__cell--numeric">542</div>
+            </div>
+            <div class="moss-table__row">
+              <div class="moss-table__cell moss-table__cell--primary" style="flex: 2;">/projects</div>
+              <div class="moss-table__cell moss-table__cell--secondary">RSS</div>
+              <div class="moss-table__cell moss-table__cell--numeric">317</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         StateMessage Primitive
+         ================================================================ -->
+    <h2 class="ds-section-title">StateMessage (.moss-state)</h2>
+
+    <!-- Empty state -->
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Empty</span>
+          <code class="ds-card-class">.moss-state--empty</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-state moss-state--empty">
+            <div class="moss-state__icon">📭</div>
+            <p class="moss-state__title">No subscribers yet</p>
+            <p class="moss-state__description">Share your newsletter link to start growing your audience. Your first subscriber is just a share away.</p>
+            <div class="moss-state__action">
+              <button class="moss-btn">Copy newsletter link</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Empty</span>
+          <code class="ds-card-class">.moss-state--empty</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-state moss-state--empty">
+            <div class="moss-state__icon">📭</div>
+            <p class="moss-state__title">No subscribers yet</p>
+            <p class="moss-state__description">Share your newsletter link to start growing your audience. Your first subscriber is just a share away.</p>
+            <div class="moss-state__action">
+              <button class="moss-btn">Copy newsletter link</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Loading state -->
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Loading</span>
+          <code class="ds-card-class">.moss-state--loading</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-state moss-state--loading">
+            <div class="moss-state__icon">⏳</div>
+            <p class="moss-state__title">Loading analytics…</p>
+            <p class="moss-state__description">Fetching your site statistics. This usually takes a moment.</p>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Loading</span>
+          <code class="ds-card-class">.moss-state--loading</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-state moss-state--loading">
+            <div class="moss-state__icon">⏳</div>
+            <p class="moss-state__title">Loading analytics…</p>
+            <p class="moss-state__description">Fetching your site statistics. This usually takes a moment.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error state -->
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light — Error</span>
+          <code class="ds-card-class">.moss-state--error</code>
+        </div>
+        <div class="ds-card-body" data-css="app">
+          <div class="moss-state moss-state--error">
+            <div class="moss-state__icon">⚠</div>
+            <p class="moss-state__title">Failed to load data</p>
+            <p class="moss-state__description">Something went wrong while fetching your analytics. Check your connection and try again.</p>
+            <div class="moss-state__action">
+              <button class="moss-btn moss-btn-danger">Retry</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark — Error</span>
+          <code class="ds-card-class">.moss-state--error</code>
+        </div>
+        <div class="ds-card-body" data-css="app" data-theme="dark">
+          <div class="moss-state moss-state--error">
+            <div class="moss-state__icon">⚠</div>
+            <p class="moss-state__title">Failed to load data</p>
+            <p class="moss-state__description">Something went wrong while fetching your analytics. Check your connection and try again.</p>
+            <div class="moss-state__action">
+              <button class="moss-btn moss-btn-danger">Retry</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =====================================================================
+       PREVIEW CARDS TAB
+       ===================================================================== -->
+  <div class="ds-tab-content" id="tab-cards">
+
+    <style>
+      /* Dark-mode token override for .ds-card-body cells used in this tab.
+         site.css scopes dark tokens to :root[data-theme="dark"], which doesn't
+         apply to the isolated .ds-card-body[data-theme="dark"] cells used here.
+         These overrides replicate the relevant tokens at cell scope. */
+      .ds-card-body[data-theme="dark"] {
+        --moss-background: #1a1917;
+        --moss-text-primary: #e8e4de;
+        --moss-text-secondary: #b5ada3;
+        --moss-text-muted: #7a7060;
+        --moss-border-light: rgba(255, 255, 255, 0.08);
+        --moss-accent: #7db88a;
+        --moss-accent-muted: rgba(125, 184, 138, 0.2);
+        --moss-card-bg: #221f1c;
+        --moss-card-hover: #2a2622;
+        --moss-font-serif: "Georgia", "Noto Serif SC", serif;
+        --moss-font-mono: "Menlo", "Monaco", monospace;
+        --moss-font-base: 1.125rem;
+        --moss-font-sm: 1rem;
+        --moss-font-lg: 1.25rem;
+        --moss-space-xs: 0.5rem;
+        --moss-space-sm: 1rem;
+        --moss-space-md: 1.5rem;
+        --moss-space-lg: 2rem;
+        --moss-space-xl: 3rem;
+        --moss-space-2xl: 4rem;
+        --moss-content-width: 65ch;
+      }
+
+      /* Typesetting toggle bar — showcase chrome, not card rules */
+      .ds-typesetting-bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 24px;
+        background: #fff;
+        border-bottom: 1px solid #e0e0e0;
+        font-size: 13px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-weight: 500;
+        color: #555;
+        margin-bottom: 24px;
+      }
+      body[data-ds-dark="true"] .ds-typesetting-bar {
+        background: #222;
+        border-bottom-color: #444;
+        color: #aaa;
+      }
+      .ds-typesetting-toggle {
+        display: flex;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .ds-typesetting-toggle button {
+        padding: 5px 12px;
+        border: none;
+        background: #f5f5f5;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 500;
+        color: #666;
+        transition: background 0.15s, color 0.15s;
+      }
+      .ds-typesetting-toggle button.active {
+        background: #4a7c59;
+        color: #fff;
+      }
+      body[data-ds-dark="true"] .ds-typesetting-toggle button {
+        background: #333;
+        color: #aaa;
+        border-color: #555;
+      }
+      body[data-ds-dark="true"] .ds-typesetting-toggle button.active {
+        background: #4a7c59;
+        color: #fff;
+      }
+
+      /* Show/hide content variants based on typesetting toggle */
+      .ds-content-horizontal { display: block; }
+      .ds-content-vertical   { display: none; }
+      #tab-cards[data-typesetting="vertical"] .ds-content-horizontal { display: none; }
+      #tab-cards[data-typesetting="vertical"] .ds-content-vertical   { display: block; }
+
+      /* Constrain card showcase to a reasonable width */
+      #tab-cards .ds-card-body {
+        padding: 24px;
+        overflow: auto;
+      }
+      #tab-cards .ds-card-body[data-css="site"] {
+        --moss-font-base: 1.125rem;
+        --moss-font-sm: 1rem;
+        --moss-font-lg: 1.25rem;
+        --moss-space-xs: 0.5rem;
+        --moss-space-sm: 1rem;
+        --moss-space-md: 1.5rem;
+        --moss-space-lg: 2rem;
+        --moss-space-xl: 3rem;
+        --moss-space-2xl: 4rem;
+        --moss-content-width: 65ch;
+      }
+    </style>
+
+    <!-- Typesetting toggle -->
+    <div class="ds-typesetting-bar">
+      <span>Typesetting:</span>
+      <div class="ds-typesetting-toggle">
+        <button id="ts-btn-horizontal" class="active" onclick="setTypesetting('horizontal')">Horizontal</button>
+        <button id="ts-btn-vertical" onclick="setTypesetting('vertical')">Vertical</button>
+      </div>
+    </div>
+
+    <!-- Grid cards (.moss-cards-grid) -->
+    <h2 class="ds-section-title">Grid Cards</h2>
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-card-grid</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <div class="moss-cards-grid">
+            <a href="#" class="moss-card-grid">
+              <div class="moss-card-grid-cover moss-card-grid-no-cover"></div>
+              <div class="moss-card-grid-content"><span class="moss-card-grid-kicker">FOLDER</span><span class="moss-card-grid-title">Writing</span><span class="moss-card-grid-meta">12 articles</span></div>
+            </a>
+            <a href="#" class="moss-card-grid">
+              <div class="moss-card-grid-cover" style="background:#b5c4b1;">
+                <img src="" alt="Photography cover" style="display:none;">
+              </div>
+              <div class="moss-card-grid-content" style="background:hsla(120,20%,35%,1);color:#fff;"><span class="moss-card-grid-title">Photography</span><span class="moss-card-grid-meta">8 articles</span></div>
+            </a>
+            <a href="#" class="moss-card-grid">
+              <div class="moss-card-grid-cover moss-card-grid-no-cover"></div>
+              <div class="moss-card-grid-content"><span class="moss-card-grid-title">Notes</span><span class="moss-card-grid-meta">3 articles</span></div>
+            </a>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-card-grid</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <div class="moss-cards-grid">
+            <a href="#" class="moss-card-grid">
+              <div class="moss-card-grid-cover moss-card-grid-no-cover"></div>
+              <div class="moss-card-grid-content"><span class="moss-card-grid-kicker">FOLDER</span><span class="moss-card-grid-title">Writing</span><span class="moss-card-grid-meta">12 articles</span></div>
+            </a>
+            <a href="#" class="moss-card-grid">
+              <div class="moss-card-grid-cover" style="background:#3a4a38;">
+                <img src="" alt="Photography cover" style="display:none;">
+              </div>
+              <div class="moss-card-grid-content" style="background:hsla(120,20%,22%,1);color:#fff;"><span class="moss-card-grid-title">Photography</span><span class="moss-card-grid-meta">8 articles</span></div>
+            </a>
+            <a href="#" class="moss-card-grid">
+              <div class="moss-card-grid-cover moss-card-grid-no-cover"></div>
+              <div class="moss-card-grid-content"><span class="moss-card-grid-title">Notes</span><span class="moss-card-grid-meta">3 articles</span></div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- List cards (.moss-card-list) — horizontal mode -->
+    <h2 class="ds-section-title ds-content-horizontal">List Cards (Horizontal)</h2>
+    <div class="ds-pair ds-content-horizontal">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-card-list</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <div class="moss-cards-list">
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <div class="moss-card-list-kicker">ESSAYS</div>
+                    <div class="moss-card-list-meta">2025 · 04</div>
+                    <h3 class="moss-card-list-title">On Writing in Public</h3>
+                  </div>
+                  <p class="moss-card-list-description">A reflection on sharing unfinished thoughts and why it matters.</p>
+                </div>
+              </div>
+            </a>
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <div class="moss-card-list-meta">2025 · 02</div>
+                    <h3 class="moss-card-list-title">Notes on Simplicity</h3>
+                  </div>
+                </div>
+              </div>
+            </a>
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <div class="moss-card-list-meta">2024 · 11</div>
+                    <h3 class="moss-card-list-title">The Long Road to Static Sites</h3>
+                  </div>
+                  <p class="moss-card-list-description">How I ended up building my own static site generator.</p>
+                </div>
+                <div class="moss-card-list-cover" style="background:#c5b89a;display:flex;align-items:center;justify-content:center;font-size:11px;color:#7a6f5a;">cover</div>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-card-list</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <div class="moss-cards-list">
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <div class="moss-card-list-kicker">ESSAYS</div>
+                    <div class="moss-card-list-meta">2025 · 04</div>
+                    <h3 class="moss-card-list-title">On Writing in Public</h3>
+                  </div>
+                  <p class="moss-card-list-description">A reflection on sharing unfinished thoughts and why it matters.</p>
+                </div>
+              </div>
+            </a>
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <div class="moss-card-list-meta">2025 · 02</div>
+                    <h3 class="moss-card-list-title">Notes on Simplicity</h3>
+                  </div>
+                </div>
+              </div>
+            </a>
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <div class="moss-card-list-meta">2024 · 11</div>
+                    <h3 class="moss-card-list-title">The Long Road to Static Sites</h3>
+                  </div>
+                  <p class="moss-card-list-description">How I ended up building my own static site generator.</p>
+                </div>
+                <div class="moss-card-list-cover" style="background:#3a3028;display:flex;align-items:center;justify-content:center;font-size:11px;color:#7a6f5a;">cover</div>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- List cards (.moss-card-list) — vertical mode -->
+    <h2 class="ds-section-title ds-content-vertical">List Cards (Vertical)</h2>
+    <div class="ds-pair ds-content-vertical">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-card-list</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-typesetting="vertical">
+          <div class="moss-cards-list">
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <h3 class="moss-card-list-title">在湖邊散步寫作</h3>
+                    <div class="moss-card-list-kicker">ESSAYS</div>
+                    <div class="moss-card-list-meta">二〇二五·四</div>
+                  </div>
+                  <p class="moss-card-list-description">關於分享未完成思考的沉思。</p>
+                </div>
+              </div>
+            </a>
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <h3 class="moss-card-list-title">簡單的筆記</h3>
+                    <div class="moss-card-list-meta">二〇二五·二</div>
+                  </div>
+                </div>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-card-list</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark" data-typesetting="vertical">
+          <div class="moss-cards-list">
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <h3 class="moss-card-list-title">在湖邊散步寫作</h3>
+                    <div class="moss-card-list-kicker">ESSAYS</div>
+                    <div class="moss-card-list-meta">二〇二五·四</div>
+                  </div>
+                  <p class="moss-card-list-description">關於分享未完成思考的沉思。</p>
+                </div>
+              </div>
+            </a>
+            <a href="#" class="moss-card-list">
+              <div class="moss-card-list-row">
+                <div class="moss-card-list-body">
+                  <div class="moss-card-list-head">
+                    <h3 class="moss-card-list-title">簡單的筆記</h3>
+                    <div class="moss-card-list-meta">二〇二五·二</div>
+                  </div>
+                </div>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Minimal cards (.moss-cards-minimal-year-group) -->
+    <h2 class="ds-section-title">Minimal Cards (Year Group)</h2>
+    <div class="ds-pair">
+      <!-- Light -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Light</span>
+          <code class="ds-card-class">.moss-cards-minimal-year-group.minimal</code>
+        </div>
+        <div class="ds-card-body" data-css="site">
+          <section class="moss-cards-minimal-year-group minimal">
+            <h2>2025</h2>
+            <p class="moss-card-minimal"><a href="#" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">04</span><span class="moss-prefix-link-title title">On Writing in Public</span></a></p>
+            <p class="moss-card-minimal"><a href="#" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">02</span><span class="moss-prefix-link-title title">Notes on Simplicity</span></a></p>
+          </section>
+          <section class="moss-cards-minimal-year-group minimal">
+            <h2>2024</h2>
+            <p class="moss-card-minimal"><a href="#" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">11</span><span class="moss-prefix-link-title title">The Long Road to Static Sites</span></a></p>
+          </section>
+        </div>
+      </div>
+      <!-- Dark -->
+      <div class="ds-card">
+        <div class="ds-card-header">
+          <span class="ds-card-label">Dark</span>
+          <code class="ds-card-class">.moss-cards-minimal-year-group.minimal</code>
+        </div>
+        <div class="ds-card-body" data-css="site" data-theme="dark">
+          <section class="moss-cards-minimal-year-group minimal">
+            <h2>2025</h2>
+            <p class="moss-card-minimal"><a href="#" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">04</span><span class="moss-prefix-link-title title">On Writing in Public</span></a></p>
+            <p class="moss-card-minimal"><a href="#" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">02</span><span class="moss-prefix-link-title title">Notes on Simplicity</span></a></p>
+          </section>
+          <section class="moss-cards-minimal-year-group minimal">
+            <h2>2024</h2>
+            <p class="moss-card-minimal"><a href="#" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">11</span><span class="moss-prefix-link-title title">The Long Road to Static Sites</span></a></p>
+          </section>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Tab switching
+    function switchTab(tabName) {
+      // Deactivate all tabs and content
+      document.querySelectorAll('.ds-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.ds-tab-content').forEach(c => c.classList.remove('active'));
+
+      // Activate selected
+      document.querySelector(`.ds-tab[data-tab="${tabName}"]`).classList.add('active');
+      document.getElementById(`tab-${tabName}`).classList.add('active');
+    }
+
+    // Page dark mode toggle (for the showcase page chrome itself)
+    function togglePageDark() {
+      const isDark = document.body.getAttribute('data-ds-dark') === 'true';
+      document.body.setAttribute('data-ds-dark', isDark ? 'false' : 'true');
+    }
+
+    // Typesetting toggle — sets [data-typesetting] on #tab-cards and on each
+    // .ds-card-body inside it so bare [data-typesetting] selectors in site.css fire.
+    function setTypesetting(mode) {
+      const tab = document.getElementById('tab-cards');
+      if (mode === 'vertical') {
+        tab.setAttribute('data-typesetting', 'vertical');
+        tab.querySelectorAll('.ds-card-body').forEach(el => el.setAttribute('data-typesetting', 'vertical'));
+      } else {
+        tab.removeAttribute('data-typesetting');
+        tab.querySelectorAll('.ds-card-body').forEach(el => el.removeAttribute('data-typesetting'));
+      }
+      document.getElementById('ts-btn-horizontal').classList.toggle('active', mode !== 'vertical');
+      document.getElementById('ts-btn-vertical').classList.toggle('active', mode === 'vertical');
+    }
+
+    // Font control demo — wires up the morphing font control in the showcase
+    (function() {
+      const SIZE_CLASSES = { small: 'size-small', '': 'size-std', large: 'size-large', xlarge: 'size-xlarge' };
+      const SCALES = ['small', '', 'large', 'xlarge'];
+      const SLIDE_MS = 280, FADE_MS = 150, PILL_PAD = 3;
+
+      document.querySelectorAll('.font-anchor').forEach(anchor => {
+        const trigger = anchor.querySelector('.font-trigger');
+        const pill = anchor.querySelector('.font-pill');
+        if (!trigger || !pill) return;
+
+        let currentScale = '', isOpen = false, animating = false, offsets = null;
+
+        function measure() {
+          offsets = SCALES.map(s => {
+            const btn = pill.querySelector(`[data-scale="${s}"]`);
+            return btn.offsetLeft - PILL_PAD;
+          });
+          offsets[0] = 0;
+        }
+
+        function idx(s) { const i = SCALES.indexOf(s); return i >= 0 ? i : 0; }
+
+        function open() {
+          if (isOpen || animating) return;
+          animating = true; isOpen = true;
+          trigger.setAttribute('aria-expanded', 'true');
+          measure();
+          const dx = offsets[idx(currentScale)];
+          if (dx === 0) {
+            trigger.classList.add('hidden');
+            pill.classList.add('visible');
+            animating = false;
+          } else {
+            trigger.classList.add('sliding');
+            trigger.style.left = (PILL_PAD + dx) + 'px';
+            setTimeout(() => {
+              trigger.classList.add('hidden');
+              pill.classList.add('visible');
+              animating = false;
+            }, SLIDE_MS);
+          }
+        }
+
+        function close() {
+          if (!isOpen || animating) return;
+          animating = true; isOpen = false;
+          trigger.setAttribute('aria-expanded', 'false');
+          const dx = offsets[idx(currentScale)];
+          trigger.classList.remove('sliding');
+          trigger.style.left = (PILL_PAD + dx) + 'px';
+          trigger.offsetHeight;
+          pill.classList.remove('visible');
+          trigger.classList.remove('hidden');
+          if (dx === 0) { animating = false; }
+          else {
+            setTimeout(() => {
+              trigger.classList.add('sliding');
+              trigger.style.left = PILL_PAD + 'px';
+              setTimeout(() => { trigger.classList.remove('sliding'); animating = false; }, SLIDE_MS);
+            }, FADE_MS);
+          }
+        }
+
+        function select(scale) {
+          pill.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+          pill.querySelector(`[data-scale="${scale}"]`).classList.add('active');
+          Object.values(SIZE_CLASSES).forEach(c => trigger.classList.remove(c));
+          trigger.classList.add(SIZE_CLASSES[scale]);
+          currentScale = scale;
+        }
+
+        trigger.addEventListener('click', e => { e.stopPropagation(); isOpen ? close() : open(); });
+        pill.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', e => { e.stopPropagation(); select(btn.dataset.scale); });
+        });
+        document.addEventListener('click', e => { if (!anchor.contains(e.target)) close(); });
+      });
+    })();
+  </script>
+
+  <script src="../node_modules/@symbiosis-lab/moss-blueprint-grid/dist/blueprint-grid.iife.js"></script>
+</body>
+</html>

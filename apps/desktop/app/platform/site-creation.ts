@@ -1,0 +1,89 @@
+/**
+ * Platform seam for starting a site: import an existing source, or choose
+ * a starter from its catalog and apply it to a folder.
+ */
+
+import { commands, type ImportRefusal, type ImportSource, type ImportTarget } from '../bindings';
+import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+
+export type { StarterApplyError } from '../bindings';
+
+export const starterCommands = {
+  starterList: commands.starterList,
+  starterStates: commands.starterStates,
+  starterWant: commands.starterWant,
+  starterRetry: commands.starterRetry,
+  starterPreviewStop: commands.starterPreviewStop,
+  starterApply: commands.starterApply,
+};
+
+export type { ImportTarget, ImportSource };
+
+/** What a door says when the recogniser refuses a source. */
+export const refusalMessage = (refusal: ImportRefusal): string =>
+  refusal.kind === 'fromLink' ? t('launcher.import.from_link') : refusal.message;
+
+/** What to do with readers an earlier Ghost import left waiting in the folder:
+ *  discard them and sign in, import the public site only, or stop (`null`). */
+export type WaitingChoice = 'discard' | 'public' | null;
+
+export interface ImportRequest {
+  source: string;
+  /** The person typed, pasted or edited `source`; false when a link filled it. */
+  typed: boolean;
+  target: ImportTarget;
+  /** What the door showed; recognised here when absent. */
+  recognised?: ImportSource;
+  /** Asked before the folder is prepared. Without it the public site is
+   *  imported and the waiting readers stay. */
+  waiting?: (readers: number) => Promise<WaitingChoice>;
+}
+
+/** A refusal before the import's task exists, which the door shows itself. */
+const refused = (message: string) => ({ status: 'error' as const, error: { message, reported: false } });
+
+/** All import doors preserve the native result and refuse invalid sources before mutation. */
+export async function startImport({ source, typed, target, recognised, waiting }: ImportRequest) {
+  if (!recognised) {
+    const found = await commands.recogniseImportSource(source, typed);
+    if (found.status === 'error') return refused(refusalMessage(found.error));
+    recognised = found.data;
+  }
+  // Settled while the door that asked is still on screen: preparing the
+  // folder opens it in the main window and hides the launcher.
+  let signIn = recognised.kind === 'ghost' && recognised.admin !== null;
+  if (signIn) {
+    const pending = await commands.pendingImportMembers(target.path);
+    if (pending.status === 'error') return refused(pending.error);
+    if (pending.data) {
+      const choice = waiting ? await waiting(pending.data.readers) : 'public';
+      if (choice === null) return refused('Import cancelled.');
+      if (choice === 'discard') {
+        const discarded = await commands.discardImportMembers(target.path, pending.data.id);
+        if (discarded.status === 'error') return refused(discarded.error);
+      }
+      signIn = choice === 'discard';
+    }
+  }
+  if (target.kind === 'newFolder') {
+    const prepared = await commands.prepareImportTarget(source, target);
+    if (prepared.status === 'error') return refused(prepared.error);
+    target = { kind: 'folder', path: prepared.data };
+  }
+  if (!signIn || !recognised.admin) return commands.startNativeImportTask(source, target, false, typed);
+  return commands.startGhostImport(source, target.path, recognised.admin, typed);
+}
+
+export const cancelGhostImport = (publicOnly = false) => commands.cancelGhostImport(publicOnly);
+
+export async function inspectImportSource(source: string, typed: boolean) {
+  const result = await commands.recogniseImportSource(source, typed);
+  if (result.status === 'error') throw refusalMessage(result.error);
+  return result.data;
+}
+export async function pickImportTarget() {
+  const result = await commands.launcherPickImportTarget();
+  if (result.status === 'error') throw result.error;
+  return result.data;
+}
+export const takePendingImport = () => commands.takePendingImport();

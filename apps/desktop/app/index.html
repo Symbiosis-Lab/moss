@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>moss</title>
+    <!-- Apply theme BEFORE CSS parses so the initial paint uses the right
+         custom-property values. WebKit does not fully re-resolve `background:
+         var(...)` shorthand when data-theme changes post-paint, so setting
+         this later (e.g. in main.ts) leaves some pills stuck on the wrong
+         theme's bg/shadow until a hard reload. followTheme() (shared/theme.ts)
+         handles runtime toggles and OS changes. -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("preview-theme");
+          var prefers = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme = saved || (prefers ? "dark" : "light");
+          document.documentElement.setAttribute("data-theme", theme);
+          // Mirror chrome appearance to the intended theme until the preview
+          // reports its backdrop color (NavigationManager then refines
+          // data-chrome-theme). Set pre-paint so the glass-chrome tokens always
+          // resolve and there is no flash. See tokens.css [data-chrome-theme].
+          document.documentElement.setAttribute("data-chrome-theme", theme);
+          // Same pre-paint trick for the device toggle: the mode is persisted,
+          // so a mobile-mode user must not see the desktop-mode glyph flash
+          // before NavigationManager's first updateToggleButton().
+          if (localStorage.getItem("moss-preview-mode") === "mobile")
+            document.documentElement.setAttribute("data-preview-mode", "mobile");
+        } catch (e) { /* localStorage blocked — fall through to defaults */ }
+      })();
+    </script>
+    <script>
+      // First frame this webview draws, and whether it already showed the
+      // waiting screen; read by markStartup in log.ts.
+      requestAnimationFrame(function () {
+        window.__mossFirstFrameUnixMs = Date.now();
+        window.__mossFirstFrameContent = !!document.querySelector(".moss-waiting-screen");
+      });
+    </script>
+    <link rel="stylesheet" href="styles/shared/analytics-geo.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Set before the first paint, for the static "Starting moss" screen
+         below: the platform classes utils/fullscreen-class.ts sets again
+         later (so the Windows caption buttons are there in frame one), and
+         the marker FullWindowScreen owns once the app is up. -->
+    <script>
+      (function () {
+        var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
+        var mac = p.indexOf("mac") >= 0;
+        document.body.classList.toggle("own-titlebar", mac || p.indexOf("win") >= 0);
+        document.body.classList.toggle("controls-trailing", !mac);
+        document.body.classList.add("home-gate-active");
+      })();
+    </script>
+
+    <!-- Main Tauri app container -->
+    <div class="moss-app">
+      <!-- Custom Title Bar (uses native macOS traffic lights).
+           data-tauri-drag-region makes the bare titlebar move the window
+           (allowlist): Tauri matches the exact mousedown target, so the edit
+           button, env chip, and the centered pill cluster are their own targets
+           and stay interactive — no per-element no-drag needed. See window-drag.ts. -->
+      <div class="moss-titlebar moss-glass-surface" id="moss-titlebar" data-tauri-drag-region>
+        <!-- Space for native traffic lights (positioned by Tauri). Draggable:
+             it's a bare child so it needs its own attribute (exact-target). -->
+        <div class="moss-titlebar-traffic-light-space" data-tauri-drag-region></div>
+
+        <!-- Plugin title section (hidden by default, shown when action panel
+             opens). The section AND its plain title span are bare drag surfaces
+             (each is its own mousedown target); the matters bar / login chrome
+             that replace the span carry their own attribute via markDragRegion. -->
+        <div class="moss-titlebar-plugin-section" id="moss-titlebar-plugin-section" style="display: none;" data-tauri-drag-region>
+          <span class="moss-plugin-title" id="moss-plugin-title" data-tauri-drag-region></span>
+        </div>
+        <div class="moss-titlebar-divider" id="moss-titlebar-divider" style="display: none;"></div>
+
+        <!-- Edit button (opens action panel with editor) -->
+        <button class="moss-icon-button moss-edit-button moss-glass-pill" id="moss-edit-button" aria-pressed="false" aria-label="Edit page" data-i18n-aria="toolbar.edit_page" data-tooltip="Edit page" data-i18n-tooltip="toolbar.edit_page" data-tooltip-kbd="⌘E">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+            <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>
+          </svg>
+        </button>
+
+        <!-- Non-production environment badge (STAGING / LOCAL). Hidden when production or no folder. -->
+        <span class="moss-env-chip moss-glass-pill" id="moss-env-chip" hidden></span>
+
+        <!-- Carried plugins that are off. Hidden while none is; clicking reopens
+             the folder-trust dialog (workflows/folder-trust). -->
+        <button type="button" class="moss-plugins-chip moss-glass-pill" id="moss-plugins-chip" data-tooltip-position="bottom" hidden></button>
+
+        <!-- Pill cluster: the ONE anchored container at --moss-safe-center-x.
+             The nav pill is a normal-flow child; the progress seam, advisory
+             dot, rebuild hairline, and progress dropdown mount here (JS) and
+             position by pure CSS relative to the cluster — so a divider
+             change moves them all together with zero measuring. -->
+        <div class="moss-pill-cluster">
+          <div class="moss-nav-pill moss-glass-pill">
+            <button
+              class="moss-nav-button"
+              id="btn-nav-back"
+              aria-label="Go back"
+              data-i18n-aria="action.go_back"
+              disabled
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <span class="moss-url-text" id="moss-url-text">/</span>
+            <button
+              class="moss-nav-button"
+              id="btn-nav-forward"
+              aria-label="Go forward"
+              data-i18n-aria="toolbar.nav_forward"
+              disabled
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path d="M9 18l6-6-6-6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Where moss owns the WHOLE Windows caption
+             (body.own-titlebar.controls-trailing):
+             minimize, maximize, and close, redrawn in the webview because
+             decorations(false) (window_controller.rs ensure_main_shell) drops
+             the native ones. Position:absolute children of .moss-titlebar
+             (itself position:absolute), flush at the window's top-right
+             corner — top:0, not vertically centered in the 48px band — so the
+             visible row lines up pixel-for-pixel with
+             platform::sync_overlay's invisible Snap Layouts overlay HWND,
+             computed from the SAME two tokens
+             (overlay_rect_pins_the_dip_metrics_tokens_css_ships,
+             window_chrome.rs). Close sits rightmost (the universal caption
+             convention), maximize and minimize its trailing-adjacent
+             neighbours in that order — CaptionButton::slots_from_right
+             (window_chrome.rs) — matching the overlay's own ordering. Unlike
+             the launcher (resizable(false), no maximize) this window IS
+             resizable and people maximize it — see utils/fullscreen-class.ts.
+             English-only aria-labels for now, the same compromise as the
+             launcher's pair: a translated string would
+             grow ui-strings.ts past its ratchet baseline with no offsetting
+             deletion in this phase either. -->
+        <button
+          type="button"
+          id="moss-caption-minimize"
+          class="moss-caption-btn moss-caption-btn--minimize"
+          data-window-button="minimize"
+          aria-label="Minimize"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M0 5h10" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+        <button
+          type="button"
+          id="moss-caption-maximize"
+          class="moss-caption-btn moss-caption-btn--maximize"
+          data-window-button="maximize"
+          data-maximized="false"
+          aria-label="Maximize"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <rect class="moss-caption-maximize-icon" x="0.5" y="0.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/>
+            <path class="moss-caption-restore-icon" d="M2.5 0.5h7v7h-2v-5.5h-5zM0.5 2.5h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+        <button
+          type="button"
+          id="moss-caption-close"
+          class="moss-caption-btn moss-caption-btn--close"
+          data-window-button="close"
+          aria-label="Close"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+
+      </div>
+
+      <!-- Device toggle pill (circle). Absolutely positioned in the control column;
+           sibling of the titlebar so it doesn't interact with pill centering. -->
+      <button
+        class="moss-icon-button moss-device-toggle moss-glass-pill"
+        data-action="toggle-preview-mode"
+        aria-label="Toggle desktop/mobile preview"
+        data-i18n-aria="toolbar.device_toggle"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+          <!-- Desktop icon: default hidden via CSS, not inline style, so the
+               html[data-preview-mode] pre-paint override can flip it -->
+          <path
+            class="desktop-icon"
+            d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 12H3V4h18v10z"
+          />
+          <!-- Mobile icon shown by default as call to action -->
+          <path
+            class="mobile-icon"
+            d="M15.5 1h-8C6.12 1 5 2.12 5 3.5v17C5 21.88 6.12 23 7.5 23h8c1.38 0 2.5-1.12 2.5-2.5v-17C18 2.12 16.88 1 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z"
+          />
+        </svg>
+      </button>
+
+      <!-- Preview area with iframe for site content -->
+      <div class="moss-preview-container" id="moss-preview-container">
+        <!-- Site colours behind the titlebar; painted from the preview's own
+             top-strip samples. See .moss-ambient-band in style.css. -->
+        <div class="moss-ambient-band" id="moss-ambient-band" aria-hidden="true"></div>
+        <!-- Not sandboxed: WebKit turns off plugins in any sandboxed frame, so a site's
+             PDF <object> would show its fallback. The preview shows the author's own
+             folder, and moss's IPC is granted only to the app's own origins. -->
+        <iframe
+          id="moss-preview-iframe"
+          name="moss-preview"
+          title=""
+        ></iframe>
+        <!-- The first picture of every launch: FullWindowScreen's "starting"
+             state, written out so it paints before any script runs. The
+             app adopts it in place (PreviewManager). A unit test holds this
+             markup equal to what the renderer produces; vite.config.js puts
+             the title's translations in the script below. -->
+        <div id="moss-preview-overlay" class="moss-preview-overlay visible home-gate-active"><canvas id="blueprint-canvas" aria-hidden="true"></canvas>
+          <div class="moss-waiting-screen">
+            <div class="moss-waiting-screen__crossing" data-crossing aria-hidden="true"><span></span></div>
+            <div class="moss-waiting-screen__stack moss-waiting-screen__stack--above">
+              <p class="moss-waiting-screen__title" data-title>Starting moss</p>
+            </div>
+            <div class="moss-waiting-screen__meter" data-mode="unknown">
+              <div class="moss-waiting-screen__meter-fill" style="width: 0.00%"></div>
+            </div>
+            <div class="moss-waiting-screen__stack moss-waiting-screen__stack--below"></div>
+          </div>
+        </div>
+        <script>
+          (function () {
+            var titles = /*moss:starting-titles*/ {};
+            var title = titles[window.__MOSS_LOCALE__];
+            if (title) document.querySelector("#moss-preview-overlay [data-title]").textContent = title;
+          })();
+        </script>
+        <div id="moss-preview-find"></div>
+        <!-- Fake scrollbar — chrome layer painted by the shell over the iframe.
+             The iframe hides its native scrollbar and reports scroll geometry via
+             postMessage; this element renders the thumb. Track starts below the
+             titlebar so it never enters the glass region. See preview/scrollbar.ts. -->
+        <div id="moss-fake-scrollbar" aria-hidden="true">
+          <div id="moss-fake-scrollbar-thumb"></div>
+        </div>
+      </div>
+
+      <!-- Control Panel Shadow (separate element for z-index layering with tooltips) -->
+      <div class="moss-control-panel-shadow" id="moss-panel-shadow"></div>
+
+      <!-- Right Control Panel — channel pill (matches titlebar glass surface).
+           Order: gear at the TOP (stable
+           chrome anchors the titlebar end), channels in the middle, "+" at the
+           BOTTOM (it appends, so it sits below the list it appends to). -->
+      <div class="moss-control-panel moss-glass-surface" id="moss-panel">
+        <!-- Settings gear (persistent entry; replaces the corner 3-dot) -->
+        <button class="moss-settings-button" id="moss-settings-button"
+                data-tooltip="Settings" aria-label="Settings"
+                data-i18n-tooltip="toolbar.settings" data-i18n-aria="toolbar.settings"
+                data-tooltip-kbd="⌘,">
+          <svg width="18" height="18" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+
+        <!-- Divider between settings and channels -->
+        <div class="moss-channel-divider"></div>
+
+        <!-- Website Button (primary destination).
+             Inner ChannelIcon (globe glyph + status badge) is mounted by
+             publication-manager.ts so the website button shares the same
+             rendering path as syndicator buttons. Right-click opens the
+             deployment settings section (the corner 3-dot is gone). -->
+        <button
+          class="moss-syndication-button moss-syndication-button-primary"
+          data-platform="website"
+          data-tooltip="Website"
+          data-i18n-tooltip="toolbar.website"
+        ></button>
+
+        <!-- Syndication Buttons (secondary channels) -->
+        <div class="moss-syndication-buttons" id="moss-syndication-buttons">
+          <!-- Plugin buttons will be dynamically added here -->
+        </div>
+
+        <!-- Divider between channels and add-channel -->
+        <div class="moss-channel-divider"></div>
+
+        <!-- Add Channel Button (last item: it appends to the list above) -->
+        <button class="moss-add-plugin-button" id="moss-add-plugin-button"
+                data-tooltip="Add channel" aria-label="Add channel"
+                data-i18n-tooltip="toolbar.add_channel" data-i18n-aria="toolbar.add_channel"
+                aria-expanded="false">
+          <svg class="plus-icon" width="20" height="20" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path class="moss-add-glyph__mk" d="M19,12L5,12" />
+            <path class="moss-add-glyph__mk" d="M12,19L12,5" />
+          </svg>
+        </button>
+
+      </div>
+
+      <!-- Publish pill (circle, aligned with channel pill in control panel column) -->
+      <!-- No data-tooltip / data-i18n-tooltip here: DeployHandler owns this
+           button's tooltip and rewrites it from the change set (and from the
+           two blocked-state reasons). A static "Publish" would be re-applied
+           by applyStaticStrings() on every language switch, silently
+           overwriting the live summary. aria-label stays — it is the
+           accessible NAME, which does not change with the change set. -->
+      <!-- `disabled` matches the wired rest state (nothing to publish on a cold
+           boot); DeployHandler's constructor re-evaluates synchronously.
+           Same precedent as the statically-disabled nav back/forward buttons. -->
+      <button class="moss-publish-button moss-glass-pill" data-action="publish-to-github" disabled aria-label="Publish site" data-i18n-aria="toolbar.publish_site">
+        <svg class="moss-publish-icon-send" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/>
+          <path d="m21.854 2.147-10.94 10.939"/>
+        </svg>
+        <svg class="moss-publish-icon-loader" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none">
+          <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+        </svg>
+      </button>
+
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="moss-toast-container" role="status" aria-live="polite"></div>
+
+    <!-- Draggable Divider between action panel and preview (hidden by default) -->
+
+    <!-- Browser-panel loading view: the blueprint grid over the panel zone while
+         the page loads hidden (ActionPanelOpened with is_below_titlebar). -->
+    <div id="moss-panel-loading" aria-hidden="true"></div>
+
+    <div class="moss-webview-divider" id="moss-webview-divider" role="separator" aria-orientation="vertical" aria-label="Resize or close the panel" data-i18n-aria="panel.divider" aria-keyshortcuts="Enter" aria-valuemin="0" aria-valuemax="100" tabindex="0"></div>
+
+    <!-- Collapsed-pane edge affordance, left edge — the reopen accelerator for
+         the collapsed editor pane.
+         Nothing is painted at rest: the 24px strip is invisible and its
+         `cursor: pointer` is the whole resting signal. After the 150ms dwell a
+         2px muted capsule fades in against the edge, marking the place, and
+         with it the chevron below — pointing right, the way the pane unfolds.
+         Two tiers of weight, not two states: the chevron carries no opacity
+         rule of its own, so it appears wherever the capsule does, the
+         collapse-time reveal included. Clicking anywhere in the strip reopens the editor
+         at its last width; the titlebar ✎ and ⌘E remain the primary entry
+         points. Shown by hideDivider(), hidden by showDivider().
+
+         Deliberately NO data-tooltip. moss's portal tooltip has no dwell — it
+         shows on the first `mouseover` — so a tooltip here would paint a solid
+         bubble the instant the pointer crossed the invisible 24px column, on
+         the way to the traffic lights or into the first character of a line,
+         and it would paint it BEFORE the tab it names had begun to fade in.
+         That defeats the whole premise ("nothing at rest", "a pass-through
+         never strobes") using the one thing that IS painted. The chevron says
+         what the bubble said, `aria-label` says it to a screen reader, and the
+         titlebar ✎ — visible whenever this strip is armed — still carries the
+         ⌘E chip. The right edge omits it for the same reason. -->
+    <button class="moss-edge-restore moss-edge-restore--left" id="moss-edge-restore" type="button" hidden
+            aria-label="Open editor" data-i18n-aria="toolbar.open_editor">
+      <span class="moss-edge-restore__tab" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </span>
+    </button>
+
+    <!-- Surface tension bump SVGs — rendered during divider overshoot.
+         The divider bump appears at the divider (left:0) and extends into
+         the preview. The consequence bump appears at the right edge to
+         signal that releasing will collapse the preview. -->
+    <svg class="moss-divider-bump-svg" id="moss-divider-bump-svg" aria-hidden="true">
+      <path id="moss-divider-bump-path" fill="none" stroke-linecap="round"/>
+      <path id="moss-divider-bump-fill" stroke="none"/>
+    </svg>
+    <svg class="moss-divider-consequence-svg" id="moss-divider-consequence-svg" aria-hidden="true">
+      <path id="moss-consequence-bump-path" fill="none" stroke-linecap="round"/>
+      <path id="moss-consequence-bump-fill" stroke="none"/>
+    </svg>
+
+    <script type="module" src="main.ts"></script>
+  </body>
+</html>

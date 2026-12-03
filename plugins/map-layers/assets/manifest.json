@@ -1,0 +1,10 @@
+{
+  "name": "map-layers",
+  "version": "0.1.0",
+  "description": "Fetches the georeferenced map scans a site's historical map layer needs into the site folder, so the site works offline afterwards.",
+  "author": "moss team",
+  "entry": "main.bundle.js",
+  "capabilities": ["process"],
+  "global_name": "MapLayersPlugin",
+  "icon": "icon.svg"
+}

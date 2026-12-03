@@ -128,6 +128,7 @@ mod list_folder_test;
 mod list_without_dates_test;
 mod math_wiring_invariant_test;
 mod missing_marked_picture_test;
+mod nav_island_harness_test;
 mod nav_island_rule_test;
 mod nav_partial_language_test;
 mod nav_themed_test;

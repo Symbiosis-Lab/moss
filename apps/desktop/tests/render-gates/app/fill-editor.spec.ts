@@ -1,0 +1,521 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Render gate for the script moss runs in a network's editor to put an
+ * article there (`../../crates/moss-desktop/src/plugins/runtime/browser/fill/fill_editor.js`).
+ *
+ * The script pastes as the author would: one HTML paste, then each picture
+ * as a file over its own mark. A paste, a selection and an execCommand only
+ * mean something in an engine, so the editor here is a plain contenteditable
+ * whose paste handler does what an editor's does: insert the HTML, or the
+ * file as an <img>, at the selection. No server and no network.
+ *
+ *   npx playwright test -c playwright/fill-editor.config.ts
+ */
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SCRIPT = readFileSync(resolve(HERE, '../../../../../crates/moss-desktop/src/plugins/runtime/browser/fill/fill_editor.js'), 'utf8');
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const MARK = '⟦moss-picture-';
+
+type Editor = { files: boolean; refuses?: boolean };
+
+async function editor(page: Page, { files, refuses = false }: Editor): Promise<void> {
+  await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
+  await page.evaluate(
+    ({ files, refuses, script }) => {
+      const ed = document.getElementById('ed')!;
+      ed.addEventListener('paste', (e) => {
+        e.preventDefault();
+        if (refuses) return;
+        const range = getSelection()!.getRangeAt(0);
+        const file = e.clipboardData!.files[0];
+        if (file) {
+          if (!files) return;
+          const img = document.createElement('img');
+          img.alt = file.name;
+          range.deleteContents();
+          range.insertNode(img);
+          return;
+        }
+        range.deleteContents();
+        range.insertNode(range.createContextualFragment(e.clipboardData!.getData('text/html')));
+      });
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
+    },
+    { files, refuses, script: SCRIPT },
+  );
+}
+
+type Answer = { result: string; placed: number; missing: string[]; url: string; error?: string };
+const fill = async (page: Page, job: object): Promise<Answer> =>
+  JSON.parse(await page.evaluate((job) => (window as unknown as { fill: (job: string) => Promise<string> }).fill(job), JSON.stringify(job)));
+const body = (page: Page) => page.locator('#ed').innerHTML();
+const target = { body: '#ed', title: '#title' };
+const picture = (name: string, base64 = PNG) => ({ picture: { url: `https://site.example/${name}`, name, type: 'image/png', base64 } });
+
+const article = [
+  { html: '<h2>Section</h2><p>See <a href="https://example.org/a">the page</a> and <strong>this</strong>.</p><ul><li>one</li><li>two</li></ul>' },
+  { html: '<h3>Sub</h3><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><pre><code>fn main() {\n    go();\n}\n</code></pre>' },
+];
+
+test('the article goes in as it is, with its title, when the editor needs no reshaping', async ({ page }) => {
+  await editor(page, { files: true });
+  const answer = await fill(page, { editor: target, title: 'My title', parts: article });
+  expect(answer).toMatchObject({ result: 'filled', missing: [] });
+  expect(await page.inputValue('#title')).toBe('My title');
+  const html = await body(page);
+  expect(html).toMatch(/<h2>Section<\/h2>/);
+  expect(html).toContain('href="https://example.org/a"');
+  expect(html).toMatch(/<li>one<\/li><li>two<\/li>/);
+  expect(html).toContain('<table>');
+  expect(html.indexOf('Section')).toBeLessThan(html.indexOf('Sub'));
+});
+
+test('an editor with two heading levels, no tables and no code blocks gets each reshaped', async ({ page }) => {
+  await editor(page, { files: true });
+  await fill(page, { editor: target, parts: article, rules: { headings: 'two-levels', tables: 'rows', code: 'paragraphs' } });
+  const html = await body(page);
+  expect(html).toMatch(/<h1>Section<\/h1>/);
+  expect(html).toMatch(/<h2>Sub<\/h2>/);
+  expect(html).not.toMatch(/<h3|<table|<pre/);
+  const paragraphs = await page.locator('#ed p').allTextContents();
+  expect(paragraphs).toEqual(expect.arrayContaining(['A · B', '1 · 2', 'fn main() {', '}']));
+  expect(paragraphs.some((p) => p.trim() === 'go();')).toBe(true);
+});
+
+test('Chinese and right-to-left text arrive whole', async ({ page }) => {
+  await editor(page, { files: true });
+  const answer = await fill(page, { editor: target, parts: [{ html: '<h2>第一章</h2><p>中文段落，<a href="https://example.org/zh">链接</a>。</p><p dir="rtl">مرحبا بالعالم</p>' }] });
+  expect(answer.result).toBe('filled');
+  const html = await body(page);
+  for (const text of ['第一章', '中文段落，', '链接', 'مرحبا بالعالم', 'https://example.org/zh']) expect(html).toContain(text);
+  expect(html).toContain('dir="rtl"');
+});
+
+test('each picture lands where it was, between the text around it, and no mark is left', async ({ page }) => {
+  await editor(page, { files: true });
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), article[1], picture('b.png')], picture_ms: 2000 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 2, missing: [] });
+  const html = await body(page);
+  expect(html).not.toContain(MARK);
+  expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
+  expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('Sub'));
+  expect(html.indexOf('Sub')).toBeLessThan(html.indexOf('alt="b.png"'));
+});
+
+test('an editor and a contenteditable title holding a previous article are replaced, not appended to', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => {
+    const title = document.createElement('div');
+    title.id = 'title';
+    title.contentEditable = 'true';
+    title.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const range = getSelection()!.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(document.createTextNode(e.clipboardData!.getData('text/plain')));
+    });
+    title.textContent = 'Old title';
+    document.getElementById('title')!.replaceWith(title);
+    document.getElementById('ed')!.innerHTML = '<h2>Old section</h2><p>Old text with <strong>bold</strong>.</p><img alt="old.png">';
+  });
+  const answer = await fill(page, { editor: target, title: 'New title', parts: [article[0], picture('a.png'), { html: '<p>tail</p>' }], picture_ms: 2000 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
+  expect(await page.locator('#title').textContent()).toBe('New title');
+  const html = await body(page);
+  expect(html).not.toContain('Old');
+  expect(html).not.toContain('old.png');
+  expect(html.split('Section').length - 1).toBe(1);
+  expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
+  expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('tail'));
+});
+
+test('an editor holding only a picture is replaced, not appended to', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => {
+    document.getElementById('ed')!.innerHTML = '<figure><img alt="old.png"></figure>';
+  });
+  const answer = await fill(page, { editor: target, parts: [{ html: '<p>new text</p>' }] });
+  expect(answer).toMatchObject({ result: 'filled', missing: [] });
+  const html = await body(page);
+  expect(html).toContain('new text');
+  expect(html).not.toContain('old.png');
+});
+
+test('a picture the editor does not take is named, and its mark removed', async ({ page }) => {
+  await editor(page, { files: false });
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png')], picture_ms: 500 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: ['https://site.example/a.png'] });
+  expect(await body(page)).not.toContain(MARK);
+});
+
+test('a fill that fails halfway leaves no mark in the draft and names the pictures not placed', async ({ page }) => {
+  await editor(page, { files: true });
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('bad.png', '%%not base64%%'), article[1], picture('b.png')], picture_ms: 500 });
+  expect(answer.result).toBe('refused');
+  expect(answer.missing).toEqual(['https://site.example/bad.png', 'https://site.example/b.png']);
+  const html = await body(page);
+  expect(html).not.toContain(MARK);
+  expect(html).toContain('Sub');
+});
+
+test('a picture moss could not read is named, and the text around it goes in', async ({ page }) => {
+  await editor(page, { files: true });
+  const answer = await fill(page, { editor: target, parts: [{ html: '<p>a</p>' }, picture('gone.png', ''), { html: '<p>b</p>' }] });
+  expect(answer).toMatchObject({ result: 'filled', missing: ['https://site.example/gone.png'] });
+  expect(await page.locator('#ed p').allTextContents()).toEqual(['a', 'b']);
+});
+
+test('an editor that ignores the paste is reported as refusing it', async ({ page }) => {
+  await editor(page, { files: true, refuses: true });
+  expect((await fill(page, { editor: target, parts: article })).result).toBe('refused');
+});
+
+type Upload = { multiple?: boolean; opens?: boolean };
+
+// A network whose note starts from pictures: only an upload field, until the
+// field's change event has files; then the title and the editor appear.
+async function uploadPage(page: Page, { multiple = true, opens = true }: Upload = {}): Promise<void> {
+  await editor(page, { files: false });
+  await page.evaluate(
+    ({ multiple, opens }) => {
+      document.getElementById('title')!.remove();
+      const ed = document.getElementById('ed')!;
+      ed.remove();
+      const field = document.createElement('input');
+      field.type = 'file';
+      field.accept = '.jpg,.jpeg,.png,.webp';
+      field.multiple = multiple;
+      field.className = 'upload';
+      const got = document.createElement('ul');
+      got.id = 'got';
+      field.addEventListener('change', () => {
+        for (const f of Array.from(field.files!)) got.insertAdjacentHTML('beforeend', `<li>${f.name}</li>`);
+        if (opens && field.files!.length) {
+          const title = document.createElement('input');
+          title.id = 'title';
+          document.body.append(title, ed);
+        }
+      });
+      document.body.append(field, got);
+    },
+    { multiple, opens },
+  );
+}
+const upload = { upload: 'input.upload', body: '#ed', title: '#title' };
+const got = (page: Page) => page.locator('#got li').allTextContents();
+
+test('pictures go to the upload field first, then the title and the text into the editor it opens', async ({ page }) => {
+  await uploadPage(page);
+  const answer = await fill(page, { editor: upload, title: 'My note', parts: [article[0], picture('a.png'), { html: '<p>after</p>' }, picture('b.png')] });
+  expect(answer).toMatchObject({ result: 'filled', placed: 2, missing: [] });
+  expect(await got(page)).toEqual(['a.png', 'b.png']);
+  expect(await page.inputValue('#title')).toBe('My note');
+  const html = await body(page);
+  expect(html).not.toContain(MARK);
+  expect(html).not.toContain('<img');
+  expect(html.indexOf('two')).toBeLessThan(html.indexOf('after'));
+});
+
+test('a single-picture field takes the first picture and names the rest', async ({ page }) => {
+  await uploadPage(page, { multiple: false });
+  const answer = await fill(page, { editor: upload, parts: [{ html: '<p>a</p>' }, picture('a.png'), picture('b.png')] });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: ['https://site.example/b.png'] });
+  expect(await got(page)).toEqual(['a.png']);
+});
+
+test('a picture the field does not accept is named and the others go in', async ({ page }) => {
+  await uploadPage(page);
+  const gif = { picture: { url: 'https://site.example/c.gif', name: 'c.gif', type: 'image/gif', base64: PNG } };
+  const answer = await fill(page, { editor: upload, parts: [{ html: '<p>a</p>' }, gif, picture('a.png')] });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: ['https://site.example/c.gif'] });
+  expect(await got(page)).toEqual(['a.png']);
+});
+
+test('a field that accepts none of the pictures answers refused at once, naming them', async ({ page }) => {
+  await uploadPage(page);
+  const gif = { picture: { url: 'https://site.example/c.gif', name: 'c.gif', type: 'image/gif', base64: PNG } };
+  const started = Date.now();
+  const answer = await fill(page, { editor: upload, parts: [{ html: '<p>a</p>' }, gif], timeout_ms: 20000 });
+  expect(Date.now() - started).toBeLessThan(5000);
+  expect(answer).toMatchObject({ result: 'refused', placed: 0, missing: ['https://site.example/c.gif'] });
+  expect(await got(page)).toEqual([]);
+});
+
+test('no upload field, as on another tab or a sign-in, answers no-editor after the wait', async ({ page }) => {
+  await editor(page, { files: true });
+  const answer = await fill(page, { editor: { ...upload, upload: 'input.no-such-field' }, parts: [picture('a.png')], timeout_ms: 1000 });
+  expect(answer).toMatchObject({ result: 'no-editor', placed: 0 });
+});
+
+test('pictures handed over with no editor appearing after them answer refused', async ({ page }) => {
+  await uploadPage(page, { opens: false });
+  const answer = await fill(page, { editor: upload, parts: [{ html: '<p>a</p>' }, picture('a.png')], timeout_ms: 1000 });
+  expect(answer.result).toBe('refused');
+  expect(await got(page)).toEqual(['a.png']);
+});
+
+test('no editor on the page, as on a sign-in, answers no-editor after the wait', async ({ page }) => {
+  await editor(page, { files: true });
+  const started = Date.now();
+  const answer = await fill(page, { editor: { body: '.no-such-editor' }, parts: article, timeout_ms: 1000 });
+  expect(answer.result).toBe('no-editor');
+  expect(Date.now() - started).toBeLessThan(4000);
+});
+
+test('an empty fill waits for the element and changes nothing', async ({ page }) => {
+  await page.setContent('<meta charset="utf-8"><input id="other"><a id="link" href="#x">Post</a>');
+  await page.evaluate((script) => {
+    (window as unknown as { clicks: number }).clicks = 0;
+    document.getElementById('link')!.addEventListener('click', () => (window as unknown as { clicks: number }).clicks++);
+    document.getElementById('other')!.focus();
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    (window as unknown as { fill: unknown }).fill = new AsyncFunction('job', script);
+  }, SCRIPT);
+  const before = await page.locator('#link').evaluate((el) => el.outerHTML);
+  const answer = await fill(page, { editor: { body: '#link' }, parts: [], timeout_ms: 1 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: [] });
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('other');
+  expect(await page.locator('#link').evaluate((el) => el.outerHTML)).toBe(before);
+  expect(await page.evaluate(() => (window as unknown as { clicks: number }).clicks)).toBe(0);
+});
+
+// An editor that takes no pasted file, as LinkedIn's: every file paste is ignored.
+test('an editor that ignores a pasted picture costs about 3 s, not the picture wait, and the rest are named without a paste', async ({ page }) => {
+  await editor(page, { files: false });
+  await page.evaluate(() => {
+    (window as unknown as { filePastes: number }).filePastes = 0;
+    document.getElementById('ed')!.addEventListener('paste', (e) => { if (e.clipboardData!.files.length) (window as unknown as { filePastes: number }).filePastes++; });
+  });
+  const started = Date.now();
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), picture('b.png'), picture('c.png')] });
+  expect(Date.now() - started).toBeLessThan(6000);
+  expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: ['https://site.example/a.png', 'https://site.example/b.png', 'https://site.example/c.png'] });
+  expect(await page.evaluate(() => (window as unknown as { filePastes: number }).filePastes)).toBe(1);
+  expect(await body(page)).not.toContain(MARK);
+});
+
+test('an upload that shows its progress at once and lands after 4 s is waited for', async ({ page }) => {
+  await editor(page, { files: false });
+  await page.evaluate(() => {
+    const ed = document.getElementById('ed')!;
+    ed.addEventListener('paste', (e) => {
+      const file = e.clipboardData!.files[0];
+      if (!file) return;
+      const range = getSelection()!.getRangeAt(0).cloneRange();
+      const progress = document.createElement('progress');
+      ed.appendChild(progress);
+      setTimeout(() => { const img = document.createElement('img'); img.alt = file.name; range.deleteContents(); range.insertNode(img); progress.remove(); }, 4000);
+    });
+  });
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('slow.png')] });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
+  expect(await body(page)).toContain('alt="slow.png"');
+});
+
+// An article editor given pictures in the pasted HTML: `then` is what it makes
+// of each of them, after `ms`, as the one at the address its storage gives or none.
+test.describe('pictures in the pasted HTML', () => {
+  const SITE = 'https://site.example/';
+  const html = `<p>One</p><figure><img src="${SITE}a.png"></figure><p>Two</p><figure><img src="${SITE}b.png"></figure>`;
+  const given = async (page: Page, steps: [ms: number, srcs: (string | null)[]][], code = html, rehosts = true): Promise<Answer> => {
+    await editor(page, { files: true });
+    await page.evaluate((steps) => {
+      const ed = document.getElementById('ed')!;
+      ed.addEventListener('paste', () => {
+        for (const [ms, srcs] of steps) {
+          setTimeout(() => {
+            const imgs = [...ed.querySelectorAll('img')];
+            srcs.forEach((src, i) => (src === null ? imgs[i].remove() : imgs[i].setAttribute('src', src)));
+          }, ms);
+        }
+      });
+    }, steps);
+    return fill(page, { editor: { ...target, rehosts }, parts: [{ html: code }] });
+  };
+  const HOSTED = ['https://media.network.example/1', 'https://media.network.example/2'];
+
+  test('re-hosted at once, both are placed', async ({ page }) => {
+    expect(await given(page, [[0, HOSTED]])).toMatchObject({ result: 'filled', placed: 2, missing: [] });
+  });
+
+  test('re-hosted after 8 s, both are placed', async ({ page }) => {
+    expect(await given(page, [[8000, HOSTED]])).toMatchObject({ result: 'filled', placed: 2, missing: [] });
+  });
+
+  for (const [which, gone, srcs] of [['first', 'a.png', [null, HOSTED[1]]], ['second', 'b.png', [HOSTED[0], null]]] as const) {
+    test(`the ${which} dropped 2 s after the paste is the one named`, async ({ page }) => {
+      expect(await given(page, [[0, HOSTED], [2000, [...srcs]]])).toMatchObject({ result: 'filled', placed: 1, missing: [SITE + gone] });
+    });
+  }
+
+  test('one left at the site\'s address is named, the re-hosted one is not', async ({ page }) => {
+    expect(await given(page, [[500, [`${SITE}a.png`, HOSTED[1]]]])).toMatchObject({ result: 'filled', placed: 1, missing: [`${SITE}a.png`] });
+  });
+
+  test('one left at the site\'s address is placed where the network is not known to re-host', async ({ page }) => {
+    const began = Date.now();
+    expect(await given(page, [[500, [`${SITE}a.png`, null]]], html, false)).toMatchObject({ result: 'filled', placed: 1, missing: [`${SITE}b.png`] });
+    expect(Date.now() - began).toBeLessThan(7000);
+  });
+
+  test('previews that never upload are named', async ({ page }) => {
+    expect(await given(page, [[0, ['blob:https://network.example/1', 'blob:https://network.example/2']]])).toMatchObject({ placed: 0, missing: [`${SITE}a.png`, `${SITE}b.png`] });
+  });
+
+  test('an editor that takes none ends in 5 s naming all', async ({ page }) => {
+    const began = Date.now();
+    expect(await given(page, [[0, [null, null]]])).toMatchObject({ result: 'filled', placed: 0, missing: [`${SITE}a.png`, `${SITE}b.png`] });
+    expect(Date.now() - began).toBeLessThan(6000);
+  });
+
+  test('an editor the page draws anew after the paste is the one checked', async ({ page }) => {
+    await editor(page, { files: true });
+    await page.evaluate(() => {
+      const ed = document.getElementById('ed')!;
+      ed.addEventListener('paste', () => setTimeout(() => {
+        const next = document.createElement('div');
+        next.id = 'ed';
+        next.contentEditable = 'true';
+        next.innerHTML = '<p>One</p><p>Two</p>';
+        ed.replaceWith(next);
+      }, 1500));
+    });
+    expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ placed: 0, missing: [`${SITE}a.png`, `${SITE}b.png`] });
+  });
+
+  test('text alone waits for no picture', async ({ page }) => {
+    const began = Date.now();
+    expect(await given(page, [], '<p>One</p>')).toMatchObject({ result: 'filled', placed: 0, missing: [] });
+    expect(Date.now() - began).toBeLessThan(3000);
+  });
+
+  test('the caret and an autosave changing the body do not hold the check open', async ({ page }) => {
+    await editor(page, { files: true });
+    await page.evaluate((hosted) => {
+      const ed = document.getElementById('ed')!;
+      ed.addEventListener('paste', () => {
+        setTimeout(() => ed.querySelectorAll('img').forEach((img, i) => img.setAttribute('src', hosted[i])), 0);
+        setInterval(() => ed.setAttribute('data-saved', String(performance.now())), 200);
+        setInterval(() => ed.firstElementChild!.classList.toggle('caret'), 200);
+      });
+    }, HOSTED);
+    const began = Date.now();
+    expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ placed: 2, missing: [] });
+    expect(Date.now() - began).toBeLessThan(6000);
+  });
+});
+
+for (const [what, page_] of [
+  ['a sign-in form', '<form><input name="user"><input type="password" name="pass"></form>'],
+  ['a challenge', '<iframe src="https://challenges.cloudflare.com/turnstile/v0/x" title="challenge"></iframe>'],
+]) {
+  test(`${what} answers no-editor at once, not after the editor's wait`, async ({ page }) => {
+    await page.setContent(`<meta charset="utf-8">${page_}`);
+    await page.evaluate((script) => {
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      (window as unknown as { fill: unknown }).fill = new AsyncFunction('job', script);
+    }, SCRIPT);
+    const started = Date.now();
+    const answer = await fill(page, { editor: target, parts: article, timeout_ms: 20000 });
+    expect(answer.result).toBe('no-editor');
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+}
+
+// The host steps the app runs around the fill: find a control for its native
+// click, give a file field the cover, and keep the person's input off a page
+// that is out of sight.
+test.describe('host steps', () => {
+  type Step = Record<string, unknown>;
+  const step = (page: Page, job: Step) => fill(page, job) as unknown as Promise<Record<string, unknown>>;
+  const controls = async (page: Page) => {
+    await page.setContent('<meta charset="utf-8"><div style="height:1500px"></div>'
+      + '<button id="up">Upload from computer</button> <a id="next" aria-label="Next" href="#">→</a>'
+      + '<input id="file" type="file"> <div id="ed" contenteditable="true"></div>');
+    await page.evaluate((script) => {
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      const w = window as unknown as { fill: unknown; heard: string[] };
+      w.fill = new AsyncFunction('job', script);
+      w.heard = [];
+      for (const type of ['click', 'keydown', 'change']) document.addEventListener(type, (e) => w.heard.push(`${type}:${(e.target as Element).id}`));
+    }, SCRIPT);
+  };
+  const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0));
+
+  test('a control is found by its words or its label, scrolled into view, at its centre', async ({ page }) => {
+    await controls(page);
+    const at = await step(page, { step: 'locate', target: 'text:Upload from computer', ms: 0 });
+    const box = (await page.locator('#up').boundingBox())!;
+    expect(Math.abs((at.x as number) - (box.x + box.width / 2))).toBeLessThan(1);
+    expect(Math.abs((at.y as number) - (box.y + box.height / 2))).toBeLessThan(1);
+    expect(await step(page, { step: 'locate', target: 'text:Next', ms: 0 })).toHaveProperty('x');
+    expect(await step(page, { step: 'locate', target: 'text:Upload', ms: 300 })).toEqual({});
+  });
+
+  test('a file field takes the cover as if chosen', async ({ page }) => {
+    await controls(page);
+    const answer = await step(page, { step: 'file', target: '#file', ms: 0, picture: { url: 'https://site.example/c.png', name: 'c.png', type: 'image/png', base64: PNG } });
+    expect(answer).toEqual({ placed: true });
+    expect(await page.evaluate(() => (document.getElementById('file') as HTMLInputElement).files![0].name)).toBe('c.png');
+    expect(await heard(page)).toContain('change:file');
+  });
+
+  test('a dialog the cover left open is seen over the editor', async ({ page }) => {
+    await controls(page);
+    const state = () => step(page, { step: 'state', target: '#ed' });
+    const clear = await state();
+    expect(clear.covered).toBe(false);
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="over" style="position:fixed;inset:0"></div>'));
+    expect(await state()).toEqual({ page: clear.page, covered: true });
+    await page.evaluate(() => { document.getElementById('over')!.outerHTML = '<div aria-modal="true" style="position:fixed;top:0;width:9px;height:9px"></div>'; });
+    expect((await state()).covered).toBe(true);
+  });
+
+  test('a file field the page opens itself asks for no file while guarded, and does after', async ({ page }) => {
+    await controls(page);
+    let asked = 0;
+    page.on('filechooser', () => { asked += 1; });
+    await page.evaluate(() => document.getElementById('up')!.addEventListener('click', () => document.getElementById('file')!.click()));
+    const open = async () => {
+      const at = await step(page, { step: 'locate', target: '#up', ms: 0 });
+      await page.mouse.click(at.x as number, at.y as number);
+      await page.waitForTimeout(200);
+    };
+    await step(page, { step: 'guard', on: true });
+    await open();
+    expect(asked).toBe(0);
+    await step(page, { step: 'guard', on: false });
+    await open();
+    expect(asked).toBe(1);
+  });
+
+  test('while guarded, the person\'s clicks and keys never reach the page; the located click and the fill\'s own do', async ({ page }) => {
+    await controls(page);
+    await step(page, { step: 'guard', on: true });
+    await page.locator('#ed').click({ force: true });
+    await page.keyboard.type('x');
+    await page.locator('#next').click({ force: true });
+    expect(await heard(page)).toEqual([]);
+    expect(await page.locator('#ed').textContent()).toBe('');
+    const at = await step(page, { step: 'locate', target: 'text:Upload from computer', ms: 0 });
+    await page.mouse.click(at.x as number, at.y as number);
+    await step(page, { step: 'click', target: '#next', ms: 0 });
+    expect(await heard(page)).toEqual(['click:up', 'click:next']);
+    await step(page, { step: 'guard', on: false });
+    await page.locator('#ed').click();
+    expect(await heard(page)).toEqual(['click:ed']);
+  });
+
+  test('a sign-in is seen within the probe, and a page without one answers when it ends', async ({ page }) => {
+    await controls(page);
+    expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: false });
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input type="password">'));
+    expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: true });
+  });
+});

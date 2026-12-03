@@ -1,0 +1,42 @@
+{
+  "receipt": {
+    "target": "moss",
+    "url": "https://tide.mosspub.com",
+    "host": "tide.mosspub.com",
+    "first_publish": true,
+    "generation_id": "moss-1700000000",
+    "uploaded": {
+      "files_uploaded": 2,
+      "files_removed": 0,
+      "pages_added": 0,
+      "pages_updated": 0,
+      "pages_moved": 0,
+      "pages_removed": 0
+    },
+    "pages": [],
+    "removed_public_addresses": [],
+    "hidden_rows": 0,
+    "live": "checking",
+    "newsletter": null,
+    "domain": null,
+    "addresses": []
+  },
+  "answer": {
+    "status": "success",
+    "url": "https://tide.mosspub.com",
+    "files_uploaded": 2,
+    "files_removed": 0,
+    "generation_id": "moss-1700000000"
+  },
+  "verdict": {
+    "target": "moss",
+    "folder": "/vault/a",
+    "state": "live",
+    "origin": "publish",
+    "generation": "moss-1700000000",
+    "url": "https://tide.mosspub.com/",
+    "http_code": "200",
+    "bootstrap_pct": null,
+    "pages": []
+  }
+}

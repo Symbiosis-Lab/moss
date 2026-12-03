@@ -1,0 +1,608 @@
+// moss's one script for putting an article into a network's editor in the
+// browser panel. WebKit runs it as the body of an async function in a content
+// world of moss's own, apart from the page's scripts, with the argument `job`:
+// where the editor is, the article in parts, and which of moss's fixed
+// reshapings to apply. It returns how the fill went, as JSON.
+var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+// The page asks the person to sign in or prove they are human: a password
+// field or a challenge frame on view. No editor is coming without them.
+var CHALLENGE = /captcha|arkoselabs|funcaptcha|challenges\.cloudflare\.com/i;
+function signIn() {
+  var shown = function (el) { return el.getClientRects().length > 0; };
+  return Array.from(document.querySelectorAll("input[type=password]")).some(shown)
+    || Array.from(document.querySelectorAll("iframe")).some(function (f) { return CHALLENGE.test(f.src) && shown(f); });
+}
+
+// `target` is a control (see `control`); null once `ms` passes or a sign-in shows.
+async function waitFor(target, ms) {
+  var until = Date.now() + (ms || 0);
+  for (;;) {
+    var el = control(target);
+    if (el || Date.now() > until || signIn()) return el;
+    await sleep(200);
+  }
+}
+
+// Pages that enforce Trusted Types refuse a plain string to DOMParser.
+var policy = null;
+try {
+  if (window.trustedTypes) policy = trustedTypes.createPolicy("moss-fill", { createHTML: function (s) { return s; } });
+} catch (e) { /* the page's CSP names its policies; parsing below then throws and the fill answers "refused" */ }
+var parse = function (html) { return new DOMParser().parseFromString(policy ? policy.createHTML(html) : html, "text/html").body; };
+
+var text = function (el) { return (el.textContent || "").replace(/\s+/g, " ").trim(); };
+var rename = function (el, tag) {
+  var next = el.ownerDocument.createElement(tag);
+  while (el.firstChild) next.appendChild(el.firstChild);
+  el.replaceWith(next);
+  return next;
+};
+
+var RESHAPE = {
+  // Two heading levels: the article's top level becomes h1, every deeper one h2.
+  headings: function (body, how, top) {
+    if (how !== "two-levels") return;
+    var all = Array.from(body.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+    all.forEach(function (h) { rename(h, +h.tagName[1] === top ? "h1" : "h2"); });
+  },
+  // One paragraph per row, cells joined by " · "; a header row in bold.
+  tables: function (body, how) {
+    if (how !== "rows") return;
+    body.querySelectorAll("table").forEach(function (table) {
+      var out = body.ownerDocument.createDocumentFragment();
+      table.querySelectorAll("tr").forEach(function (tr) {
+        var cells = Array.from(tr.children).map(text).filter(Boolean);
+        if (!cells.length) return;
+        var p = body.ownerDocument.createElement("p");
+        var line = cells.join(" · ");
+        if (tr.querySelector("th")) { var b = body.ownerDocument.createElement("strong"); b.textContent = line; p.appendChild(b); }
+        else p.textContent = line;
+        out.appendChild(p);
+      });
+      table.replaceWith(out);
+    });
+  },
+  // One paragraph per line of code, for an editor whose paste keeps no code block.
+  code: function (body, how) {
+    if (how !== "paragraphs") return;
+    body.querySelectorAll("pre").forEach(function (pre) {
+      var out = body.ownerDocument.createDocumentFragment();
+      pre.textContent.replace(/\n$/, "").split("\n").forEach(function (line) {
+        var p = body.ownerDocument.createElement("p");
+        // Leading spaces are the code's indentation; an HTML paste would collapse them.
+        p.textContent = line.replace(/^ +/, function (s) { return " ".repeat(s.length); }) || " ";
+        out.appendChild(p);
+      });
+      pre.replaceWith(out);
+    });
+  },
+};
+
+// The article's top heading level, over all its parts: a part's own top may be a subheading.
+function topLevel(parts) {
+  var levels = parts.filter(function (p) { return p.html; }).flatMap(function (p) { return Array.from(parse(p.html).querySelectorAll("h1,h2,h3,h4,h5,h6"), function (h) { return +h.tagName[1]; }); });
+  return levels.length ? Math.min.apply(null, levels) : 1;
+}
+
+function reshape(html, rules, top) {
+  var body = parse(html);
+  Object.keys(RESHAPE).forEach(function (k) { RESHAPE[k](body, rules && rules[k], top); });
+  return { html: body.innerHTML, text: Array.from(body.children, text).filter(Boolean).join("\n\n") };
+}
+
+var toFile = function (p) { return new File([Uint8Array.from(atob(p.base64), function (c) { return c.charCodeAt(0); })], p.name, { type: p.type }); };
+
+function paste(target, data) {
+  var dt = new DataTransfer();
+  if (data.file) {
+    dt.items.add(toFile(data.file));
+  } else {
+    dt.setData("text/html", data.html);
+    dt.setData("text/plain", data.text);
+  }
+  edit(function () { target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); });
+}
+
+// An editing command, moss's or the page's inside moss's paste, sends a trusted
+// beforeinput, which the guard would cancel as the person's.
+function edit(act) {
+  var g = window.__mossGuard || {};
+  g.editing = true;
+  try { act(); } finally { g.editing = false; }
+}
+
+// The caret at the end of the editor's last text, where the next part goes:
+// editors map a selection on their own text nodes to their model.
+function caretAtEnd(el) {
+  el.focus();
+  var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  var last = null;
+  while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) last = walker.currentNode;
+  var range = document.createRange();
+  if (last) range.setStart(last, last.nodeValue.length);
+  else { range.selectNodeContents(el); range.collapse(false); }
+  var sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+// The first paste replaces what the editor already holds, as a retry over an
+// earlier draft must. The range runs over the editor's own text nodes, as
+// caretAtEnd's does; an editor with no text yet just gets the caret.
+function selectAll(el) {
+  var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  var first = null, last = null;
+  while (walker.nextNode()) {
+    if (!walker.currentNode.nodeValue.trim()) continue;
+    first = first || walker.currentNode;
+    last = walker.currentNode;
+  }
+  if (!first && !el.querySelector("img,video,iframe,figure")) return caretAtEnd(el);
+  el.focus();
+  var range = document.createRange();
+  // A text range would leave a picture before or after the text behind.
+  if (el.querySelector("img,video,iframe,figure")) range.selectNodeContents(el);
+  else { range.setStart(first, 0); range.setEnd(last, last.nodeValue.length); }
+  var sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+var TAKE_MS = 3000, HOST_MS = 15000;
+
+// A picture's address the network has not made its own yet.
+var local = function (src) { return /^(blob|data|file|webkit-fake-url):/.test(src); };
+
+// The editor's pictures, found again each time: an editor that loads late is drawn anew.
+var pictureAddresses = function (target) {
+  var el = document.querySelector(target);
+  return el ? Array.from(el.querySelectorAll("img[src]"), function (img) { return img.src; }) : [];
+};
+
+// Waits until the pictures have stopped changing from `now` and none `waits`;
+// `seen` hears each change.
+async function settled(target, now, waits, seen) {
+  for (var since = Date.now(), until = since + HOST_MS; Date.now() < until; await sleep(100)) {
+    var next = pictureAddresses(target);
+    if (next.join("\n") !== now.join("\n")) { if (seen) seen(next); now = next; since = Date.now(); }
+    else if (Date.now() - since >= TAKE_MS && !now.some(waits)) break;
+  }
+  return now;
+}
+
+// Checks the editor's pictures after an HTML paste, once the editor has
+// stopped changing them. A local preview left when the time is up was not taken,
+// nor was one still at the site's address where the network is known to keep
+// pictures at addresses of its own (`editor.rehosts`). A picture is known by its
+// place while all are there, and by its address once some are gone; one whose
+// address changed as another went is counted, and the first gone are named.
+async function pastedPictures(editor, html, answer) {
+  var wanted = Array.from(parse(html).querySelectorAll("img[src]"), function (img) { return img.src; });
+  if (!wanted.length) return;
+  var waits = function (src) { return local(src) || (editor.rehosts && wanted.indexOf(src) >= 0); };
+  var now = wanted, which = wanted.map(function (_, i) { return i; });
+  // Which picture each address in `next` is, -1 where that cannot be told.
+  var tell = function (next) {
+    if (next.length === wanted.length) return next.map(function (_, i) { return i; });
+    var told = [];
+    next.forEach(function (src) {
+      var at = now.findIndex(function (was, i) { return was === src && which[i] >= 0 && told.indexOf(which[i]) < 0; });
+      var i = at >= 0 ? which[at] : wanted.findIndex(function (w, j) { return w === src && told.indexOf(j) < 0; });
+      told.push(i);
+    });
+    return told;
+  };
+  await settled(editor.body, wanted, waits, function (next) { which = tell(next); now = next; });
+  var untold = which.filter(function (i, at) { return i < 0 && !waits(now[at]); }).length;
+  var gone = wanted.filter(function (_, i) { return which.indexOf(i) < 0; });
+  var missing = wanted.filter(function (_, i) { var at = which.indexOf(i); return at >= 0 && waits(now[at]); })
+    .concat(gone.slice(0, Math.max(0, gone.length - untold)));
+  answer.placed += wanted.length - missing.length;
+  missing.forEach(function (src) { answer.missing.push(src); });
+}
+
+async function changed(el, before, ms) {
+  var until = Date.now() + ms;
+  while (Date.now() < until) {
+    await sleep(100);
+    if (el.innerHTML !== before) return true;
+  }
+  return false;
+}
+
+function setTitle(el, value) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    // A framework field keeps its own copy of the value, updated only by the native setter and an input event.
+    var proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return el.value === value;
+  }
+  selectAll(el);
+  paste(el, { html: "", text: value });
+  return text(el) === value.trim();
+}
+
+// Each picture's place in the text paste: a paragraph holding only this mark,
+// which the picture's own paste then replaces. Where the caret would land after
+// a code block, a quote or a picture differs per editor; a selection does not.
+var mark = function (i) { return "⟦moss-picture-" + i + "⟧"; };
+
+function selectText(el, needle) {
+  var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    var at = walker.currentNode.nodeValue.indexOf(needle);
+    if (at < 0) continue;
+    el.focus();
+    var range = document.createRange();
+    range.setStart(walker.currentNode, at);
+    range.setEnd(walker.currentNode, at + needle.length);
+    var sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    // A page without the window's focus sends no selectionchange of its own.
+    document.dispatchEvent(new Event("selectionchange"));
+    return document.activeElement === el;
+  }
+  return false;
+}
+
+function unmark(el, marks) {
+  marks.forEach(function (m) {
+    for (var tries = 0; tries < 3 && selectText(el, m); tries++) edit(function () { document.execCommand("delete"); });
+  });
+}
+
+// Where the host drops a picture: its mark's place, which the mark leaves first,
+// since a drop inside its text would cut it in two. A drop the page itself leaves
+// alone does nothing: WebKit would open the file over the draft.
+function spot(job) {
+  var el = document.querySelector(job.target);
+  if (!el || !selectText(el, job.mark)) return {};
+  getSelection().getRangeAt(0).startContainer.parentElement.scrollIntoView({ block: "center", behavior: "instant" });
+  var r = getSelection().getRangeAt(0).getBoundingClientRect(), x = r.left + 2, y = r.top + r.height / 2;
+  unmark(el, [job.mark]);
+  var hit = document.elementFromPoint(x, y);
+  if (!hit || !el.contains(hit)) return {};
+  var until = Date.now() + PASS_MS;
+  if (window.__mossGuard) window.__mossGuard.pass = { x: x, y: y, until: until };
+  ["dragover", "drop"].forEach(function (type) {
+    var ignored = function (e) { if (Date.now() < until) e.preventDefault(); };
+    window.addEventListener(type, ignored);
+    setTimeout(function () { window.removeEventListener(type, ignored); }, PASS_MS);
+  });
+  return { x: x, y: y, held: pictureAddresses(job.target) };
+}
+
+// Whether the drop since `held` ended in one more picture, at an address of the
+// network's own: an earlier one that gets its address late is no new picture.
+async function took(job) {
+  var hosted = function (all) { return all.filter(function (src) { return !local(src); }).length; };
+  var now = await settled(job.target, job.held, local);
+  return { placed: now.length > job.held.length && hosted(now) > hosted(job.held) };
+}
+
+async function gone(el, needle, ms) {
+  var until = Date.now() + ms;
+  while (Date.now() < until) {
+    await sleep(100);
+    if ((el.textContent || "").indexOf(needle) < 0) return true;
+  }
+  return false;
+}
+
+// Whether a file field's accept list takes this picture: ".png", "image/*" or "image/png".
+function accepts(field, picture) {
+  var kinds = (field.accept || "").split(",").map(function (k) { return k.trim().toLowerCase(); }).filter(Boolean);
+  var ext = "." + picture.name.split(".").pop().toLowerCase(), type = picture.type.toLowerCase();
+  return !kinds.length || kinds.some(function (k) {
+    return k[0] === "." ? k === ext : /\/\*$/.test(k) ? type.indexOf(k.slice(0, -1)) === 0 : k === type;
+  });
+}
+
+// The pictures go to the page's file field at once, as a person choosing them
+// would; the ones it cannot take (kind, count, unread) are named.
+function upload(field, pictures, missing) {
+  var dt = new DataTransfer();
+  pictures.forEach(function (p) {
+    if (!p.picture.base64 || !accepts(field, p.picture) || (dt.files.length && !field.multiple)) missing.push(p.picture.url);
+    else dt.items.add(toFile(p.picture));
+  });
+  if (!dt.files.length) return 0;
+  field.files = dt.files;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+  return field.files.length;
+}
+
+async function fill(job) {
+  var answer = { result: "filled", placed: 0, missing: [], left: [], url: location.href };
+  var body = null, pictures = [], wait = job.timeout_ms || 20000;
+  // With a file field the pictures go there and the editor gets only the text.
+  var shots = [], pasted = [];
+  job.parts.forEach(function (p) { (job.editor.upload && p.html === undefined ? shots : pasted).push(p); });
+  try {
+    if (job.editor.upload) {
+      var field = await waitFor(job.editor.upload, wait);
+      if (!field) { answer.result = "no-editor"; return answer; }
+      answer.placed = upload(field, shots, answer.missing);
+      // Nothing was chosen, so the page has no reason to draw its editor.
+      if (!answer.placed) { answer.result = "refused"; return answer; }
+    }
+    var ready = await waitFor(job.editor.ready || job.editor.body, wait);
+    body = ready && document.querySelector(job.editor.body);
+    // After an upload the field was there, so the page did not take the pictures.
+    if (!body) { answer.result = job.editor.upload ? "refused" : "no-editor"; return answer; }
+    if (job.title && job.editor.title) {
+      var titleEl = document.querySelector(job.editor.title);
+      if (!titleEl || !setTitle(titleEl, job.title)) answer.missing.push("title");
+    }
+    var html = pasted.map(function (p) {
+      if (p.html !== undefined) return p.html;
+      if (!p.picture.base64) { answer.missing.push(p.picture.url); return ""; }
+      pictures.push(p.picture);
+      return "<p>" + mark(pictures.length) + "</p>";
+    }).join("");
+    var shaped = reshape(html, job.rules, topLevel(pasted));
+    if (!shaped.text && !/<img/i.test(shaped.html)) return answer;
+    selectAll(body);
+    var before = body.innerHTML;
+    paste(body, shaped);
+    if (!(await changed(body, before, 3000))) { answer.result = "refused"; return answer; }
+    // An editor that shows no change within this long after a picture's paste
+    // does not take pasted files, so the rest are not pasted.
+    var takes = true;
+    for (var i = 0; i < pictures.length; i++) {
+      var m = mark(i + 1);
+      var picture = pictures[i];
+      if (takes && selectText(body, m)) {
+        // Editors take the selection from the page's selectionchange event, which comes after this task.
+        await sleep(150);
+        var shown = body.innerHTML;
+        paste(body, { file: { name: picture.name, type: picture.type, base64: picture.base64 } });
+        takes = await changed(body, shown, TAKE_MS);
+        // An upload can take a while once the editor has shown it began.
+        if (takes && await gone(body, m, job.picture_ms || 15000)) { answer.placed++; continue; }
+      }
+      // The host drops what a paste leaves, and the rest go to it at once.
+      if (job.drops && (body.textContent || "").indexOf(m) >= 0) {
+        takes = false;
+        answer.left.push({ picture: i + 1, mark: m, url: picture.url });
+        continue;
+      }
+      answer.missing.push(picture.url);
+      unmark(body, [m]);
+    }
+    if (!pictures.length) await pastedPictures(job.editor, shaped.html, answer);
+  } catch (e) {
+    answer.result = "refused";
+    answer.error = String(e && e.message || e);
+  } finally {
+    // A mark left by a throw would stay in the author's draft.
+    if (answer.error) answer.left = [];
+    for (var k = 0; body && k < pictures.length; k++) {
+      if ((body.textContent || "").indexOf(mark(k + 1)) < 0 || answer.left.some(function (l) { return l.picture === k + 1; })) continue;
+      if (answer.missing.indexOf(pictures[k].url) < 0) answer.missing.push(pictures[k].url);
+      unmark(body, [mark(k + 1)]);
+    }
+    answer.url = location.href;
+  }
+  return answer;
+}
+
+// A control is a CSS selector, or "text:<words>" for a button or link whose
+// text or aria-label is those words.
+function control(target) {
+  if (target.indexOf("text:") !== 0) return document.querySelector(target);
+  var words = target.slice(5).trim();
+  return Array.from(document.querySelectorAll("button, a, [role=button]")).find(function (el) {
+    return text(el) === words || (el.getAttribute("aria-label") || "").trim() === words;
+  }) || null;
+}
+
+// While the panel is out of sight, the person's own input never reaches the
+// page: trusted events are cancelled here, in moss's world, where the page
+// cannot remove the listeners. The host's own click or drop is let through once, and a
+// file field it leads to opens no chooser: the host gives the field its file.
+var POINTER = ["mousedown", "mouseup", "pointerdown", "pointerup", "click", "dragenter", "dragover", "drop"];
+var PASS_MS = 5000;
+var GUARDED = POINTER.concat(["keydown", "keypress", "keyup", "beforeinput", "compositionstart", "wheel"]);
+function guard(on) {
+  var g = window.__mossGuard;
+  if (!g) {
+    g = window.__mossGuard = { on: false, pass: null };
+    window.addEventListener("click", function (e) {
+      var el = e.composedPath()[0];
+      if (g.on && el.matches && el.matches("input[type=file]")) e.preventDefault();
+    }, true);
+    GUARDED.forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        if (!g.on || !e.isTrusted) return;
+        var p = g.pass && Date.now() < g.pass.until ? g.pass : null;
+        // The page's editing in answer to moss's drop comes while the pass holds.
+        if (type === "beforeinput" && (g.editing || p)) return;
+        if (p && POINTER.indexOf(type) >= 0
+          && Math.abs(e.clientX - p.x) < 2 && Math.abs(e.clientY - p.y) < 2) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }, true);
+    });
+  }
+  g.on = on;
+  return { on: g.on };
+}
+
+// Whether something the page opened lies over the editor.
+function covered(target) {
+  var el = control(target);
+  if (!el) return false;
+  el.scrollIntoView({ block: "center", behavior: "instant" });
+  var r = el.getBoundingClientRect();
+  var hit = document.elementFromPoint(r.left + r.width / 2, Math.min(r.top + r.height / 2, innerHeight - 1));
+  return !!hit && !el.contains(hit) && !hit.contains(el)
+    || Array.from(document.querySelectorAll("dialog[open], [aria-modal=true]")).some(function (d) { return d.getClientRects().length > 0; });
+}
+
+// The watch over a filled draft's page. The page's world reports on DOM events
+// (`watch_page.js`), which the page can see and fake: this only decides when
+// they may be taken, and holds them for the host's next call.
+var DRAFT_MS = 10000;
+function watch(job) {
+  var w = window.__mossWatch;
+  if (w && job.channel === w.channel) return w;
+  if (w) w.stop();
+  if (job.step !== "watch-start") return null;
+  var taken = 0, second = 0, inSecond = 0, seen = Date.now() - DRAFT_MS + (job.grace || 0);
+  w = window.__mossWatch = { channel: job.channel, on: true, held: [], signIn: false, counted: 0, timed: 0, wake: null };
+  var host = function () {
+    return location.protocol === "https:" && job.domains.some(function (d) {
+      return location.hostname === d || location.hostname.slice(-d.length - 1) === "." + d;
+    });
+  };
+  // The address holds the draft's id, or did a moment ago: a publish often moves the page.
+  w.onDraft = function () {
+    if (location.href.split(/\D+/).indexOf(job.id) >= 0) seen = Date.now();
+    return Date.now() - seen <= DRAFT_MS;
+  };
+  w.seen = function () { return Date.now() - seen; };
+  w.open = function () {
+    if (!w.on) return false;
+    if (signIn()) { w.signIn = true; w.held = []; w.stop(); return false; }
+    return host();
+  };
+  var heard = {
+    "-start": function () { return w.open(); },
+    "-ask": function () { return w.open() && w.onDraft(); },
+    "-count": function () { if (w.on) w.counted++; return false; },
+    "-write": function (detail) {
+      if (typeof detail !== "string" || detail.length > 16384 || !w.open() || !w.onDraft()) return false;
+      var now = Math.floor(Date.now() / 1000);
+      if (now !== second) { second = now; inSecond = 0; }
+      if (++inSecond > 10 || ++taken > 200) return false;
+      w.held.push(detail);
+      return true;
+    },
+  };
+  var listen = function (e) {
+    if (!heard[e.type.slice(job.channel.length)](e.detail)) return;
+    e.preventDefault();
+    if (w.held.length && w.wake) w.wake();
+  };
+  Object.keys(heard).forEach(function (kind) { document.addEventListener(job.channel + kind, listen); });
+  var timing = new PerformanceObserver(function (list) {
+    w.timed += list.getEntries().filter(function (e) { return /^(fetch|xmlhttprequest|beacon)$/.test(e.initiatorType); }).length;
+  });
+  timing.observe({ type: "resource" });
+  w.stop = function () {
+    if (!w.on) return;
+    w.on = false;
+    timing.disconnect();
+    Object.keys(heard).forEach(function (kind) { document.removeEventListener(job.channel + kind, listen); });
+    document.dispatchEvent(new CustomEvent(job.channel + "-stop"));
+    if (w.wake) w.wake();
+  };
+  w.onDraft();
+  return w;
+}
+
+async function watchStart(job) {
+  var until = Date.now() + job.ms;
+  while (document.readyState !== "complete") {
+    if (Date.now() > until) return { open: false };
+    await sleep(200);
+  }
+  return { open: watch(job).open() };
+}
+
+// Answers as soon as something is held, or empty when the time is up.
+async function watchTake(job) {
+  var w = watch(job);
+  if (!w) return { gone: true };
+  for (var until = Date.now() + job.ms; w.on && !w.held.length && Date.now() < until;) {
+    w.onDraft();
+    await new Promise(function (r) { w.wake = r; setTimeout(r, Math.min(1000, job.ms)); });
+  }
+  w.wake = null;
+  w.open();
+  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, seen: w.seen(), missed: Math.max(0, w.timed - w.counted) };
+}
+
+// The lines `watch_page.js` kept of this page's load; null where it is not in.
+function loadLines(panel) {
+  var lines = null;
+  var hear = function (e) {
+    try { if (typeof e.detail === "string" && e.detail.length <= 65536) lines = JSON.parse(e.detail); } catch (_) { /* the page's own event */ }
+  };
+  document.addEventListener(panel + "-lines", hear);
+  document.dispatchEvent(new CustomEvent(panel + "-read", { cancelable: true }));
+  document.removeEventListener(panel + "-lines", hear);
+  return Array.isArray(lines) ? lines : null;
+}
+
+// What the page was answered as it loaded the draft `id`, once its editor is
+// there: an answer still under way then gets `LOADED_MS` more.
+var LOADED_MS = 3000;
+async function loadRead(job) {
+  var editor = !!(await waitFor(job.target, job.ms)), lines = [];
+  var named = function (l) { return l.id === job.id || l.draft === job.id || String(l.path).split("/").indexOf(job.id) >= 0; };
+  for (var until = Date.now() + LOADED_MS; ; await sleep(200)) {
+    lines = loadLines(job.panel) || [];
+    if (!editor || lines.some(named) || Date.now() > until) return { editor: editor, seen: lines, url: location.href };
+  }
+}
+
+// Say `what` to the load reader in the page at `job.url`. The host's word for
+// one document can arrive in the next, which it is not about.
+function loadSay(job, what) {
+  var at = new URL(job.url);
+  if (at.origin !== location.origin || at.pathname !== location.pathname) return { heard: false };
+  return { heard: !document.dispatchEvent(new CustomEvent(job.panel + what, { cancelable: true })) };
+}
+
+// One host step around the fill (the host clicks natively between steps).
+async function step(job) {
+  if (job.step === "guard") return guard(job.on);
+  if (job.step === "spot") return spot(job);
+  if (job.step === "took") return took(job);
+  if (job.step === "unmark") {
+    var body = document.querySelector(job.target);
+    if (body) unmark(body, job.marks);
+    return {};
+  }
+  // `page` tells one document from the next at the same address.
+  if (job.step === "state") return { page: performance.timeOrigin, covered: covered(job.target) };
+  if (job.step === "sign-in") {
+    for (var until = Date.now() + (job.ms || 0); !signIn(); await sleep(200)) if (Date.now() > until) return { signIn: false };
+    return { signIn: true };
+  }
+  if (job.step === "load-hold") return loadSay(job, "-hold");
+  if (job.step === "load-stop") return loadSay(job, "-stop");
+  if (job.step === "load-read") return loadRead(job);
+  if (job.step === "watch-start") return watchStart(job);
+  if (job.step === "watch") return watchTake(job);
+  if (job.step === "watch-stop") { var w = window.__mossWatch; if (w && w.channel === job.channel) w.stop(); return {}; }
+  if (job.step === "locate" && window.__mossGuard) window.__mossGuard.pass = null;
+  var el = await waitFor(job.target, job.ms);
+  if (job.step === "wait") return { found: !!el };
+  if (!el) return {};
+  if (job.step === "locate") {
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (window.__mossGuard) window.__mossGuard.pass = { x: x, y: y, until: Date.now() + 2000 };
+    return { x: x, y: y };
+  }
+  if (job.step === "click") { el.click(); return { clicked: true }; }
+  if (job.step === "file") {
+    var dt = new DataTransfer();
+    dt.items.add(toFile(job.picture));
+    el.files = dt.files;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { placed: el.files.length > 0 };
+  }
+  return {};
+}
+
+job = typeof job === "string" ? JSON.parse(job) : job;
+return JSON.stringify(await (job.step ? step(job) : fill(job)));

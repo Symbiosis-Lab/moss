@@ -117,8 +117,7 @@ fn count_noun(n: u32, singular: &str, plural: &str) -> String {
 /// Trade-off accepted: an out-of-band copy that preserves mtime+size
 /// (e.g. `cp -p` replacing a file with same-sized different content while
 /// also setting mtime older than the cache record) ships a stale hash.
-/// The next real edit corrects it. See the design discussion in the commit
-/// that introduced this cache (perf/asset-cache).
+/// The next real edit corrects it.
 const RACY_MTIME_EPSILON_SECS: u64 = 1;
 
 /// Source-metadata cache hit rule. Returns `Some(cached_oid)` if the cache
@@ -1183,7 +1182,9 @@ pub(crate) fn stage_source_html(
             continue;
         }
         if let Some(entry) = ctx.previous_hashes.files.get(&address) {
-            site_hashes.files.insert(address, entry.clone());
+            if let Ok(address) = crate::build::served_path::ServedPath::from_cached(&address) {
+                site_hashes.insert_file_hash(&address, entry.clone());
+            }
         }
         if let Some(entry) = ctx.previous_hashes.sources.get(&file.path) {
             site_hashes.sources.insert(file.path.clone(), entry.clone());

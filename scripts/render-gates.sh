@@ -13,14 +13,11 @@
 # rather than by name, so a gate wrongly filed in GATES_NOBUILD fails loudly
 # there instead of passing having never opened the binary it needed.
 #
-# This is the public half of the desktop repo's own `scripts/render-gates.sh`:
-# only the gates whose subject is a published page's CSS (site.css +
-# cascade).
-# App/editor/preview gates stay in the private desktop repo, because their
-# subject is the desktop app's own chrome, not anything this repo builds.
+# Only the gates whose subject is a published page's CSS (site.css + cascade).
+# The desktop app's own gates run from `apps/desktop/scripts/render-gates.sh`.
 #
 # `moss-cli build` opens no window, so no display wrapper is needed
-# even on Linux — unlike the desktop repo's app-UI gates. Builds are
+# even on Linux — unlike the desktop app's gates. Builds are
 # content-stamped, so a re-run with unchanged fixtures and an unchanged
 # binary skips straight to the assertions. The no-site gates cost seconds
 # either way.

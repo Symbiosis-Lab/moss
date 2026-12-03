@@ -1,0 +1,6 @@
+/* Finder-Rechtsklick-Menüpunkt unter „Dienste“. Der SCHLÜSSEL ist der
+   NSMenuItem-`default`-Text in Info.plist; der WERT ist die lokalisierte
+   Beschriftung, die macOS anzeigt (Apple QA1605). Der Schlüssel muss mit
+   Info.plist gleichzeitig geändert werden – ein veralteter Schlüssel schlägt
+   nicht fehl, macOS zeigt dann nur den englischen Schlüssel an. */
+"Preview Website" = "Website-Vorschau";

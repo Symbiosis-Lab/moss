@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>moss</title>
+    <script>
+      // Match the main app's pre-paint theme application so the launcher
+      // doesn't flash light → dark on dark-mode systems.
+      (function () {
+        try {
+          var saved = localStorage.getItem("preview-theme");
+          var prefers = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme = saved || (prefers ? "dark" : "light");
+          document.documentElement.setAttribute("data-theme", theme);
+        } catch (e) { /* no-op */ }
+      })();
+    </script>
+    <script>
+      // First frame this webview draws; read by markStartup in log.ts.
+      requestAnimationFrame(function () { window.__mossFirstFrameUnixMs = Date.now(); });
+    </script>
+    <link rel="stylesheet" href="./launcher.css" />
+  </head>
+  <body>
+    <main class="launcher">
+      <canvas id="blueprint-canvas" aria-hidden="true"></canvas>
+      <header class="launcher__bar" data-tauri-drag-region>
+        <!-- Rust hides the native title on every platform (macOS's Overlay,
+             Windows' decorations(false), Linux's empty GTK titlebar), so this
+             pair renders everywhere (body.own-titlebar). -->
+        <span class="launcher__title" data-tauri-drag-region>
+          <!-- moss mark, in the wrapper the site colophon gives it too:
+               `.moss-mark` (mark.css) paints the black group pure ink through
+               currentColor and lifts the green drop on dark; launcher.css sizes
+               it to the name beside it. Source of truth:
+               crates/moss-build/icons/mark-small.svg; mark_sync_test guards this
+               copy. -->
+          <span class="moss-mark" aria-hidden="true"><svg viewBox="0 0 288 288"><path fill="currentColor" d="m127 67-5 3q-3 5-4 2l-12 4c-10 3-10 4-10 6l-1 3-2 3-1 3q-2 0-4 5-4 11-12-1-4-6-6-4-4 0 1 5c2 2 2 2 2 10q-1 11 6 18v2l3 8 4 8 2 3c3 3 6 12 4 12l-12-5-4-1c-3 0-11-4-15-8q-4-5-6-2t-7-1l-5-2q-2 0-3-3-1-6-5 0-2 3 3 7c7 7 9 17 4 18l4 4q14 8 3 21-4 6-8 5-4 1 0 2h8q7-2 11 4 3 3 0 7-4 9 2 14l3 4q-1 1 1 1 3-2 8 5c6 6 3 15-5 17q-9 3-9 5c1 1 8 0 13-2l11-2 9-1h8l8-1 2-1 1 1 1 2 2 3 2 1q4-1-5 12c-2 3-3 14-1 14l4-4q5-6 9-7l6-1 4-2 4-1c2-2 9-3 9-1v5q-1 9 3 6l2-4 2-8q5-10 8-4l8 5c10 4 12 6 17 12q6 8 8 6 3-1-3-8-9-11-9-14c1-2 12-5 17-5 4 0 11-5 13-10l3-4 1-2v-2c3-1 11-8 11-10q3-8 16-5l8 1c2-1-8-4-14-5-4 0-12-3-16-6s2-13 7-13l3-2 4-2 6-5 4-5c7-5 16-15 15-17q-1-3-2 0c-3 3-18 6-19 4-1-3 4-23 7-27q5-9-1-5l-4 1-5 3q-2 3-3 1h-5l-12 6q-10 4-13 7l-11 5 3-4c6-6 18-27 19-34l6-13q6-9 2-11c-1-2-35-17-52-24l-3 2-3 5-2 4-2 6-2 5-1 6-2 7-2 3-3 4-1 5-1 2-1 2q-2-1-3-7l-2-5-1-3-1-13-2-12-2-1q-2 0-1-3l-3-8-1-3q-1-3-5-1"/><path fill="#4f7031" d="m199 4-7 19-2 6-2 6-5 10-5 10-2 5-3 6-4 6 40 16c14 6 14 6 16 3q3-3 3-16l1-11q2-8-3 1-3 8-10 9-4 0 0-4l2-7q1-7-2-2-2 6-8 5t-4-3l1-3 2-4q4-5 1-6-3 1-4 5c0 2-5 7-8 7q-12 0-2-24 5-9 5-16l2-11c2-10 2-11 0-11q-2 0-2 4M39 41l1 3 9 9 4 7 2 7 4 9 3 4 3 7q2 7 5 4 5-2 0-5c-3-2-9-11-9-13l-6-13-2-4-2-4q-3-2-4-6c-2-6-9-10-8-5M23 23l3 6c3 5 4 6 4 12q0 13 8 21l4 5 5 7-4-15-3-3q-3-2-4-8l-1-3q-2 0-2-7 1-6-3-8l-4-5zM0 114l7 5q5 0 11 5l8 5q7 4 7 7t3-1 0-6l-4-3q-4-3-12-5l-5-2c-2-2-15-7-15-5m277-1-3 2-3 3q-4 4-6 3-3-2-7 2l-6 6q-5 3-4 5 1 3 3 1l5-3q7-2 7-6l3-2c7-4 15-9 15-11q1-4-4 0M108 41l1 5c3 14 0 27-7 28q-7 2-6 5c1 1 20-7 21-9l-1-8-2-12q-3-10-6-9M51 81l7 13c0 2 5 7 6 7q1-4-8-14zm178-59-5 15c-1 6 2 0 5-9l2-10zM49 249c-6 0-6 7-1 7 3 0 10-5 10-6q-3-2-9-1m75-199v9c0 9 0 9 3 8q4 0 1-6l-2-5-1-5zm140 109q-6 2-3 5c2 2 9-2 9-5q1-3-6 0"/></svg></span>
+          <!-- English fallback only; launcher.ts swaps in `launcher.wordmark`,
+               which is 青苔 in both Chinese interfaces. An element of its own
+               because the mark is this span's other child, and a textContent
+               write aimed at the name would take the mark with it. -->
+          <span class="moss-wordmark">moss</span>
+        </span>
+        <button
+          type="button"
+          id="launcher-settings-button"
+          class="launcher__gear"
+          data-tooltip="Settings"
+          aria-label="Settings"
+          aria-expanded="false"
+        >
+          <span class="launcher__gear-open" aria-hidden="true">
+            <!-- Lucide `settings` — the same gear the main shell's toolbar
+                 draws, so the two entry points read as one control. -->
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </span>
+          <span class="launcher__gear-close" aria-hidden="true">×</span>
+        </button>
+        <!-- Drawn on Windows and Linux, which have no native caption here. Absolutely
+             positioned siblings of .launcher__gear, not flex children of
+             .launcher__bar, so they do not pull .launcher__title off-center. -->
+        <button
+          type="button"
+          id="launcher-caption-minimize"
+          class="launcher__caption-btn launcher__caption-btn--minimize"
+          data-window-button="minimize"
+          aria-label="Minimize"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M0 5h10" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+        <button
+          type="button"
+          id="launcher-caption-close"
+          class="launcher__caption-btn launcher__caption-btn--close"
+          data-window-button="close"
+          aria-label="Close"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+      </header>
+      <div class="launcher__content" data-tauri-drag-region>
+        <!-- Every site moss has opened here (sites.ts). Hidden until the list
+             loads; an empty list keeps it hidden and the launcher in its
+             first-run layout (.launcher--first). -->
+        <section id="launcher-sites" class="launcher__sites" aria-labelledby="launcher-sites-label" hidden></section>
+        <div class="launcher__home" data-tauri-drag-region>
+          <p class="launcher__tagline">Your folder, your site.</p>
+          <div class="launcher__actions">
+            <button type="button" id="launcher-pick-button" class="launcher__cta">Open folder</button>
+            <button type="button" id="launcher-new-button" class="launcher__cta">New site…</button>
+          </div>
+          <p class="launcher__status" id="launcher-status" aria-live="polite"></p>
+          <!-- Resting text, never hover-revealed: the drop is how a single
+               Markdown file opens from here. -->
+          <div class="launcher__below" data-tauri-drag-region>
+            <p class="launcher__hint">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>
+              </svg>
+              <span id="launcher-hint-text">or drop a folder, a file or a site’s address here</span>
+            </p>
+          </div>
+          <div id="launcher-import"></div>
+        </div>
+        <!-- An update waiting to be installed (update-line.ts). -->
+        <p id="launcher-update" class="launcher__update" aria-live="polite" hidden></p>
+      </div>
+      <div id="launcher-drop" class="launcher__drop" aria-live="polite" hidden></div>
+      <div id="launcher-app-settings" class="launcher__settings" hidden></div>
+    </main>
+    <div id="moss-toast-container" role="status" aria-live="polite"></div>
+    <script type="module" src="./launcher.ts"></script>
+  </body>
+</html>

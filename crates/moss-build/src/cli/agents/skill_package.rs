@@ -17,14 +17,9 @@ use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 /// Precedent: `plugins::bundled` embeds `bundled-plugins/` the same way.
 static SKILL_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/src/assets/skills/moss");
 
-/// Strip a leading YAML frontmatter block (`---\n...\n---\n`) if present.
-fn strip_frontmatter(md: &str) -> &str {
-    match moss_core::frontmatter::frontmatter_span(md) {
-        // Char-aligned: `body` is a line-boundary offset from the splitter.
-        #[allow(clippy::string_slice)]
-        Some(span) => md[span.body..].trim_start_matches('\n'),
-        None => md,
-    }
+/// The skill's prose, without its frontmatter and the blank line under it.
+fn prose(md: &str) -> &str {
+    moss_core::frontmatter::body(md).trim_start_matches('\n')
 }
 
 fn skill_file(path: &str) -> &'static str {
@@ -97,17 +92,14 @@ fn package_sources() -> Vec<(String, &'static str)> {
 /// - **Say that a `moss guide <topic>` cross-reference is already here.** The
 ///   prose sends the reader to `moss guide authoring` and friends; in this
 ///   rendering those are sections below, so an agent that follows them literally
-///   re-runs moss to reread text it is holding. (Until 2026-08-06 this note
-///   warned about relative `references/<name>.md` links instead — the links the
-///   pointer rewrite replaced. It described a convention that no longer existed,
-///   which is the failure mode a comment about other text always has.)
+///   re-runs moss to reread text it is holding.
 pub(crate) fn render_flat() -> String {
     let mut out = String::from(
         "<!-- This is moss's complete agent guidance in one file. Where the text \
          below says to run `moss guide <topic>`, that topic is a section of THIS \
          file, below — you are already holding it. -->\n\n",
     );
-    out.push_str(&strip_frontmatter(skill_file("SKILL.md")));
+    out.push_str(&prose(skill_file("SKILL.md")));
     for (name, body) in package_sources() {
         if name.starts_with("references/") {
             out.push_str("\n\n---\n\n");
@@ -214,7 +206,7 @@ pub fn guide_text(topic: Option<&str>) -> Option<String> {
 }
 
 pub(in crate::cli) fn guide_entry() -> &'static str {
-    strip_frontmatter(skill_file("SKILL.md"))
+    prose(skill_file("SKILL.md"))
 }
 
 pub(in crate::cli) struct GuideSection<'a> {
@@ -574,7 +566,7 @@ mod tests {
     }
 
     /// Scan for hardcoded live contract names — bare classes (`moss-foo`) OR
-    /// tokens (`--moss-foo`). Enforces the prose/reference split (D3): the skill
+    /// tokens (`--moss-foo`). Enforces the prose/reference split: the skill
     /// points at `moss describe --json`, never bakes in versioned names.
     /// NOT flagged: namespace placeholders guarded by a preceding backtick or
     /// slash, or whose `moss-` is not followed by a lowercase letter (`` `moss-*` ``,

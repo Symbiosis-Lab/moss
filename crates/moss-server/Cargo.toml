@@ -1,0 +1,19 @@
+[package]
+name = "moss-server"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Serve a folder's preview and editor to a browser, no desktop shell."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "moss-server"
+path = "src/main.rs"
+
+[dependencies]
+moss-build = { path = "../moss-build" }
+axum = "0.7"

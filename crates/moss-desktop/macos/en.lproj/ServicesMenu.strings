@@ -1,0 +1,5 @@
+/* Finder right-click Services item. The KEY is the NSMenuItem `default` text
+   in Info.plist; the VALUE is the localized label macOS shows (Apple QA1605).
+   The key must be changed here in lockstep with Info.plist — a stale key does
+   not fail loudly, it just makes macOS show the raw key. */
+"Preview Website" = "Preview Website";

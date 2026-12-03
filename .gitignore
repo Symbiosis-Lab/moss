@@ -38,3 +38,26 @@ Icon
 
 # Saved browser sessions and test accounts for the syndication scripts.
 .auth/
+
+# Written by crates/moss-desktop/build.rs: the plugins that build-config.toml pins, and,
+# under --features mcp only, a capability that must not ship.
+/bundled-plugins/
+crates/moss-desktop/gen/
+crates/moss-desktop/capabilities/mcp.json
+
+# The app's bundles, caches and reports.
+apps/desktop/dist-browser/
+apps/desktop/coverage/
+apps/desktop/scripts/bench/results/
+.vite/
+__pycache__/
+
+# Local settings and keys.
+.env
+**/.moss/identity/
+**/.moss/data/
+
+# What a build writes into a fixture site, whose other .moss files are tracked.
+apps/desktop/tests/fixtures/**/.moss/build/
+apps/desktop/tests/fixtures/**/.moss/build.nosync/
+apps/desktop/tests/fixtures/*/input/.claude/

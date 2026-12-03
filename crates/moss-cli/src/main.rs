@@ -50,8 +50,7 @@ fn main() {
     // (the npm wrapper and the Obsidian plugin both install it under that
     // name), and a script matching `^moss ` must not care which of the two
     // binaries answered. The parity test compares the whole line, so the two
-    // versions cannot drift either — the release version bump has to reach
-    // `crates/moss-cli/Cargo.toml`.
+    // versions cannot drift either: both read `[workspace.package] version`.
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("moss {}", env!("CARGO_PKG_VERSION"));
         std::process::exit(0);

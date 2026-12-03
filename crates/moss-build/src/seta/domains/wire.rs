@@ -94,7 +94,7 @@ fn default_active() -> String {
 
 /// Reference to the site a domain is assigned to. Object-shaped for
 /// forward-compatibility with a future `name` field (human-readable display
-/// label, see F5 follow-up). Today `id` is the site_id slug, which is already
+/// label). Today `id` is the site_id slug, which is already
 /// human-readable (e.g. "her-blog", "landing").
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct AssignedSiteRef {
@@ -193,7 +193,7 @@ pub struct DomainAvailabilityResult {
 
 /// ICANN-required registrant contact information.
 ///
-/// New (2026-04-22) minimal shape: the server-side registrant resolver
+/// Minimal shape: the server-side registrant resolver
 /// derives city/state from postal code (US/CA/AU) and pulls postal_code +
 /// country from Stripe billing_details. We only forward fields the server
 /// genuinely needs from the user. Email is server-side (user's verified

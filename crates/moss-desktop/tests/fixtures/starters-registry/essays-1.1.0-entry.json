@@ -1,0 +1,47 @@
+{
+ "type": "starter",
+ "id": "essays",
+ "version": "1.1.0",
+ "display_name": "Essays",
+ "description": "An essay collection.",
+ "credit": "Filled with Virginia Woolf's essays and lectures, 1904–1929.",
+ "language": "en",
+ "order": 10,
+ "min_moss_version": "0.15.4",
+ "tour": [
+  {
+   "label": "Home",
+   "path": "/"
+  },
+  {
+   "label": "An essay with footnotes",
+   "path": "/essays/15-modern-fiction/"
+  },
+  {
+   "label": "An essay with a route map",
+   "path": "/essays/28-to-spain/"
+  },
+  {
+   "label": "A talk in chapters, with previous and next",
+   "path": "/talks/a-room-of-one-s-own/01-but-you-may-say/"
+  },
+  {
+   "label": "Every place on one map",
+   "path": "/places/"
+  }
+ ],
+ "download_url": "https://github.com/Symbiosis-Lab/moss-registry/releases/download/starter-essays-v1.1.0/essays-1.1.0.zip",
+ "sha256": "395ce70d678f1443c8efe4e07a016a278af214c7dba4b4c3e77da329e966b15d",
+ "size_bytes": 396542,
+ "demo_url": "https://virginia-woolf.mosspub.com/",
+ "preview_url": "https://github.com/Symbiosis-Lab/moss-registry/releases/download/starter-essays-v1.1.0/essays-1.1.0-preview.zip",
+ "preview_sha256": "d4c01dcdb96f5b4e3dbcb7e99944b60bdaf2e36e7dadef174ddfbefd8c5d5b56",
+ "preview_size_bytes": 1298738,
+ "preview_moss_version": "0.15.4",
+ "poster_light_url": "https://github.com/Symbiosis-Lab/moss-registry/releases/download/starter-essays-v1.1.0/essays-1.1.0-poster-light.jpg",
+ "poster_light_sha256": "f2f18516514611463c2d3571f5549eab9dbbed0fee15819712bdf2c9e73e46ea",
+ "poster_light_size_bytes": 46552,
+ "poster_dark_url": "https://github.com/Symbiosis-Lab/moss-registry/releases/download/starter-essays-v1.1.0/essays-1.1.0-poster-dark.jpg",
+ "poster_dark_sha256": "7fba83cb00b7c9c8e9e569408d6db137dfeddc7bc3ac68d31171d0a0361ca76a",
+ "poster_dark_size_bytes": 45851
+}

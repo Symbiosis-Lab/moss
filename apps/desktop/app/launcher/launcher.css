@@ -1,0 +1,932 @@
+/**
+ * Launcher window styles.
+ *
+ * Background is the animated blueprint grid from
+ * the `@symbiosis-lab/moss-blueprint-grid` package — the same particle-physics
+ * canvas the preview empty-state uses, with its tuned DEFAULT_CONFIG. The launcher
+ * is the user's first impression of moss, so it gets the grid that's been
+ * iterated on, not a placeholder gradient.
+ *
+ * CTA matches the minimalist action-row pattern from the preview empty-state
+ * (`app/preview/overlay-templates.ts`): transparent fill + subtle
+ * border, accent only at the focus ring. No saturated fill — the grid carries
+ * the visual interest, the button stays quiet.
+ */
+
+/* App Settings (rendered inside this webview) reuses the design-system
+   primitives — pull the shared tokens + primitives so moss-field / moss-input /
+   moss-toggle / moss-section / moss-status-* / moss-settings-description resolve
+   here. @import must precede all rules. */
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/tokens.css";
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/primitives.css";
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/progress.css";
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/toast.css";
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/ctx-menu.css";
+@import "@symbiosis-lab/moss-ui/ui/styles/shared/modal.css";
+/* The mark and the name beside it — ink colour, the green drop's dark lift,
+   the Chinese face, and the proportion rule this file applies below — shared
+   with the site colophon out of the site builder's own assets, the way the
+   woff2 already is. */
+@import "@moss-build-assets/css/mark.css";
+
+:root {
+  --launcher-bar-h: 44px;
+  --launcher-bg: #f5f6f7;
+  --launcher-fg: #1a1f24;
+  --launcher-fg-muted: #5b6470;
+  --launcher-surface: rgba(255, 255, 255, 0.72);
+  --launcher-border: rgba(20, 28, 36, 0.12);
+  --launcher-border-strong: rgba(20, 28, 36, 0.22);
+  --launcher-accent: #2d5a2d;
+  --launcher-card: #fbfbfc;
+  --launcher-row-hover: rgba(20, 28, 36, 0.05);
+  --launcher-overlay: rgba(245, 246, 247, 0.95);
+}
+
+[data-theme="dark"] {
+  --launcher-bg: #16191c;
+  --launcher-fg: #e9ecef;
+  --launcher-fg-muted: #9aa3ad;
+  --launcher-surface: rgba(255, 255, 255, 0.06);
+  --launcher-border: rgba(255, 255, 255, 0.10);
+  --launcher-border-strong: rgba(255, 255, 255, 0.22);
+  --launcher-accent: #4a7c4a;
+  --launcher-card: #1c2024;
+  --launcher-row-hover: rgba(255, 255, 255, 0.05);
+  --launcher-overlay: rgba(22, 25, 28, 0.95);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--moss-font-body);
+  color: var(--launcher-fg);
+  background: var(--launcher-bg);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.launcher {
+  position: relative;
+  height: 100%;
+  background-color: var(--launcher-bg);
+}
+
+/* Animated blueprint grid — full-fill background painted by
+   `startBlueprintGrid` (the `@symbiosis-lab/moss-blueprint-grid` package). Sits below
+   `.launcher__content` so the canvas takes the full window but doesn't trap
+   pointer events away from the drag region or CTA. */
+.launcher #blueprint-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+
+/* Home: the site list on a card only as tall as its rows (it scrolls once
+   the window runs out), and below it the open ground where the actions sit centred —
+   the part of the window that reads as the drop target. With no sites yet
+   (.launcher--first) the card is gone and the ground is the whole window. */
+.launcher__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 46px 20px 16px;
+}
+/* The actions sit at the centre of the open ground, between two slots that
+   share the spare room equally: the upper holds the tagline (first run only)
+   at its foot, the lower the drop hint at its centre. Only the lower has
+   content once there is a list, so with little room the upper one closes. */
+.launcher__home {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.launcher:not(.launcher--first) .launcher__home::before {
+  content: "";
+}
+.launcher__home::before,
+.launcher__tagline,
+.launcher__below {
+  flex: 1 1 0;
+  display: flex;
+}
+.launcher__tagline {
+  align-items: flex-end;
+}
+.launcher__below {
+  align-items: center;
+}
+.launcher:not(.launcher--first) .launcher__tagline {
+  display: none;
+}
+.launcher__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.launcher__hint {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--launcher-fg-muted);
+}
+.launcher__hint svg {
+  flex: none;
+}
+
+/* The site card. Rows are buttons; the ⋯ and Locate… controls sit at rest. */
+/* Opaque, so the blueprint grid shows only around the card, never through it. */
+.launcher__sites {
+  flex: 0 1 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: 8px 6px 6px;
+  background: var(--launcher-card);
+  border: 1px solid var(--launcher-border);
+  border-radius: var(--moss-border-radius);
+  text-align: start;
+}
+.launcher__sites[hidden] {
+  display: none;
+}
+.launcher__sites-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 8px 4px;
+}
+.launcher__sites-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--launcher-fg-muted);
+}
+.launcher__site-filter {
+  margin-inline-start: auto;
+  box-sizing: border-box;
+  flex: none;
+  width: 128px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  background: transparent;
+  border-color: var(--launcher-border-strong);
+  box-shadow: none;
+}
+.launcher__site-filter:focus-visible {
+  box-shadow: 0 0 0 2px var(--moss-accent-light);
+}
+.launcher__site-rows {
+  margin: 0;
+  padding: 0 2px;
+  /* Overlay scrollbars ignore the gutter; keep their thumb off the menus too. */
+  padding-inline-end: 16px;
+  scrollbar-gutter: stable;
+  list-style: none;
+  overflow-y: auto;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 1px;
+}
+.launcher__site {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 24px;
+  align-items: center;
+  column-gap: 8px;
+  border-radius: var(--moss-border-radius);
+}
+@media (hover: hover) {
+  .launcher__site:hover {
+    background: var(--launcher-row-hover);
+  }
+}
+.launcher__site-open {
+  grid-column: 1 / 3;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 1px;
+  min-width: 0;
+  padding: 4px 0 4px 8px;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: var(--moss-border-radius);
+  cursor: pointer;
+}
+.launcher__site-open:focus-visible,
+.launcher__site-more:focus-visible,
+.launcher__site-locate:focus-visible {
+  outline: 2px solid var(--launcher-accent);
+  outline-offset: -2px;
+}
+.launcher__site-name,
+.launcher__site-loc {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launcher__site-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.launcher__site-loc {
+  font-size: 11.5px;
+  color: var(--launcher-fg-muted);
+}
+.launcher__site-when {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  font-size: 11.5px;
+  color: var(--launcher-fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.launcher__site[data-opening] .launcher__site-when {
+  visibility: hidden;
+}
+.launcher__site[data-opening]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 40px;
+  top: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  border-radius: var(--moss-radius-capsule);
+  border: 1.5px solid var(--launcher-border-strong);
+  border-top-color: var(--launcher-fg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launcher__site[data-opening]::after {
+    animation: launcher-spin 0.8s linear infinite;
+  }
+}
+@keyframes launcher-spin {
+  to { transform: rotate(360deg); }
+}
+.launcher__site:not([data-status="ready"]) .launcher__site-name {
+  color: var(--launcher-fg-muted);
+}
+.launcher__site[data-status="missing"] .launcher__site-loc {
+  color: var(--moss-color-danger);
+}
+.launcher__site-locate {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 24px;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--launcher-fg);
+  background: transparent;
+  border: 1px solid var(--launcher-border);
+  border-radius: var(--moss-radius-capsule);
+  cursor: pointer;
+}
+.launcher__site-more {
+  grid-column: 3;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--launcher-fg-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--moss-radius-capsule);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .launcher__site-more:hover {
+    color: var(--launcher-fg);
+    background: var(--launcher-row-hover);
+  }
+}
+.launcher__site-empty {
+  margin: 0;
+  padding: 16px 8px;
+  font-size: 12.5px;
+  color: var(--launcher-fg-muted);
+  text-align: center;
+}
+.launcher__site-empty[hidden] {
+  display: none;
+}
+
+/* Held over the window: what the drop will do, said before it lands. */
+.launcher__drop {
+  position: absolute;
+  inset: var(--launcher-bar-h) 0 0;
+  z-index: var(--z-overlay);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  background: var(--launcher-overlay);
+  pointer-events: none;
+}
+.launcher__drop[hidden] {
+  display: none;
+}
+.launcher__drop::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px 12px;
+  border: 1.5px dashed var(--launcher-accent);
+  border-radius: var(--moss-border-radius);
+}
+.launcher__drop--refused::before {
+  border-style: solid;
+  border-color: var(--moss-color-danger);
+}
+.launcher__drop-glyph {
+  width: 40px;
+  height: 40px;
+  color: var(--launcher-accent);
+}
+.launcher__drop--refused .launcher__drop-glyph {
+  color: var(--moss-color-danger);
+}
+.launcher__drop-title {
+  margin: 0;
+  max-width: 380px;
+  font-size: 16px;
+  font-weight: 600;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.launcher__drop-detail {
+  margin: 0;
+  max-width: 380px;
+  font-size: 12.5px;
+  color: var(--launcher-fg-muted);
+  text-wrap: balance;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launcher__drop:not([hidden]) {
+    animation: launcher-settings-in 140ms ease;
+  }
+  .launcher__drop--dropped .launcher__drop-title,
+  .launcher__drop--dropped .launcher__drop-detail {
+    animation: launcher-refuse 320ms ease-out;
+  }
+}
+@keyframes launcher-refuse {
+  20% { translate: -6px 0; }
+  40% { translate: 5px 0; }
+  60% { translate: -3px 0; }
+  80% { translate: 2px 0; }
+}
+
+.launcher__tagline {
+  margin: 0 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: 0.005em;
+  color: var(--launcher-fg-muted);
+  pointer-events: none;
+}
+
+.launcher__cta {
+  appearance: none;
+  padding: 0.625rem 1.25rem;
+  font: inherit;
+  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--launcher-fg);
+  background: transparent;
+  border: 1px solid var(--launcher-border);
+  border-radius: var(--moss-radius-capsule); /* every button is a capsule */
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.launcher__cta:hover {
+  background: var(--launcher-surface);
+  border-color: var(--launcher-border-strong);
+}
+
+.launcher__cta:active {
+  transform: translateY(1px);
+}
+
+.launcher__cta:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.launcher__cta:focus-visible {
+  outline: 2px solid var(--launcher-accent);
+  outline-offset: 2px;
+}
+
+.launcher__status {
+  margin: 0;
+  min-height: 1.25em;
+  font-size: 0.8125rem;
+  color: var(--launcher-fg-muted);
+  pointer-events: none;
+}
+
+.launcher__status--error {
+  color: var(--moss-color-danger);
+}
+
+/* ── The title bar: [mark] moss centred, settings gear positioned per platform ──
+   Drag-only chrome. The window controls are the platform's own: macOS traffic lights
+   top-left, Windows native caption buttons top-right. The gear moves to the opposite
+   corner of the native controls. */
+.launcher__bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--launcher-bar-h);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The Chinese wordmark's face, Long Cang: the rule that sets 青苔 in it is
+   `.moss-wordmark:lang(zh)` in mark.css, shared with the site colophon, and
+   this is the app's copy of the `@font-face` it names.
+
+   One copy of the bytes, not two. `url()` points at the file the site builder
+   embeds (`build/emit/stylesheet.rs`), so the woff2 stays the single source of
+   its own bytes across both bundles — Vite inlines it here, Rust base64s it
+   there, and neither hand-carries a copy that could rot. The `unicode-range` is
+   the guard that makes a two-glyph face safe to name in a stack: a browser
+   asked for a character the face lacks draws a blank box rather than falling
+   through, so the range confines it to exactly what it has and everything else
+   — the English `moss` included — reaches the UI stack as if it were not
+   declared. mark_sync_test holds the range to the Rust one.
+
+   Unlayered on purpose, like the site's: `@font-face` matches no element and
+   takes no part in the cascade, but declared inside a layer it would lose to a
+   same-named face declared outside one. */
+@font-face {
+  font-family: 'Moss Long Cang';
+  src: url("@moss-build-assets/fonts/LongCang-colophon.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+9752, U+82D4;
+}
+
+/* Drawn under body.own-titlebar: macOS, whose title bar is an Overlay with the
+   title hidden and which puts no app icon in a window title at all, AND
+   Windows, which has no hidden-title option so moss drops the native caption
+   outright (decorations(false), window_controller.rs) and owns the whole bar
+   — see the caption-button rules below. Linux alone keeps its native caption,
+   which already draws the app icon and the word "moss" — the very duplication
+   that made moss drop the Windows frame, and still the reason
+   Linux stays out of own-titlebar rather than repeating it. */
+.launcher__title {
+  display: none;
+  align-items: center;
+  /* 4px of box is 6.5px of ink beside `moss` and 8.5px beside 青苔 — each the
+     height of the mark's drop at that size, the inline gap mark.css states.
+     The old 6px put 8.5px of air beside `moss`, 1.3× the drop. */
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  /* The chrome's own black and white for the NAME, not its muted grey: this is
+     the window saying its name. What keeps the pair quiet is its size, set
+     below; the mark's own colour is `.moss-mark`'s and is not touched here. */
+  color: var(--launcher-fg);
+  user-select: none;
+}
+
+/* The inline arm of the proportion rule in mark.css, in the launcher's numbers.
+   Beside `moss` (12px/600, a 9px ascender band) the mark's box is 14px, which
+   shows 9px of ink. Beside 青苔 (16px in Long Cang, a 15px character body) it
+   is 18px, showing 14.5px. A 14px mark in both languages would show
+   9px against 15 — a third too small — so the mark is sized to the name's
+   height, not its pixel mass. The name keeps its sizes: shrinking 青苔 to a
+   14px mark instead would need a 9.6px body, illegible in a brush face. Face and weight come
+   with the class; only the size is written here.
+
+   Keyed on the TITLE's lang, which launcher.ts writes in the same breath as
+   the name's text and which both children inherit — so the mark's size and
+   the name's face answer to one declaration, and a path that set the window's
+   <html lang> without the string could not size a Latin `moss` for 青苔.
+
+   The 1px nudge: flex centres boxes, and both boxes hold their ink high — the
+   drops sat 1px above the name's ink centre in both languages (1.5–2 device
+   px at 2×). Measured after the nudge: 0 in Latin, −0.5 device px in CJK. */
+.launcher__title .moss-mark svg {
+  width: 14px;
+  height: 14px;
+  transform: translateY(1px);
+}
+
+.launcher__title:lang(zh) .moss-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+.launcher__title:lang(zh) .moss-wordmark {
+  font-size: 16px;
+}
+
+/* Nothing inside the title is its own drag target. Tauri moves the window on
+   the EXACT mousedown target (window-drag.ts), so every child of a marked
+   surface is a hole in it: the mark has been one since it was inlined, and the
+   name would have become the second the moment it got an element to live in.
+   Neither is interactive, so the cheapest fix is to make them invisible to the
+   pointer and let the span underneath take every press. */
+.launcher__title > * {
+  pointer-events: none;
+}
+
+body.own-titlebar .launcher__title {
+  display: inline-flex;
+}
+
+/* ...but not over the open App Settings panel, which centres a title of its own
+   in a band two pixels taller than this one, landing the two a pixel apart. The
+   BAR has to stay on top — it is the window's only drag region once the panel
+   covers everything, and it carries the gear that closes it — so the title
+   alone is what gives way.
+
+   Keyed on the panel's `hidden`, the same state `isAppSettingsOpen()` reads,
+   rather than on the gear's `aria-expanded`, which the panel can be open
+   without (the render gate mounts it that way). `:has()` wants WebKit 15.4
+   (macOS 12.3) against moss's declared 12.0 minimum, where the whole rule is
+   dropped and the two titles overlap as they do today: cosmetic, and nothing
+   becomes unreachable — which is why editor.css, where the same choice would
+   have cost a control, is written the long way instead. */
+.launcher:has(.launcher__settings:not([hidden])) .launcher__title {
+  display: none;
+}
+
+/* No z-index of its own: .launcher__bar is the stacking context, and the gear
+   has to float over the settings panel exactly as the bar does. */
+.launcher__gear {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--moss-radius-capsule); /* square footprint — capsule token resolves to a circle */
+  color: var(--launcher-fg-muted);
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.controls-trailing .launcher__gear {
+  left: 12px;
+  right: auto;
+}
+
+.launcher__gear:hover {
+  opacity: 1;
+  color: var(--launcher-fg);
+}
+
+.launcher__gear:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--launcher-accent, #4a7c59);
+}
+.launcher__gear-close {
+  display: none;
+  font-size: 18px;
+  line-height: 1;
+}
+.launcher__gear[aria-expanded="true"] .launcher__gear-open {
+  display: none;
+}
+.launcher__gear[aria-expanded="true"] .launcher__gear-close {
+  display: inline;
+}
+
+/* ── Where moss owns the WHOLE Windows caption (body.own-titlebar.controls-trailing) ──
+   Minimize and close, redrawn in the webview because decorations(false)
+   (window_controller.rs) drops the native ones. Position:absolute siblings of
+   .launcher__gear, NOT flex children of .launcher__bar — a flex child would
+   widen the bar's flex line and pull .launcher__title off center. No z-index
+   of their own, same reasoning as .launcher__gear above: .launcher__bar is
+   the stacking context and floats the whole strip over the settings panel.
+   No maximize button: the launcher is resizable(false). */
+.launcher__caption-btn {
+  display: none;
+  position: absolute;
+  top: calc((var(--launcher-bar-h) - var(--moss-caption-btn-h)) / 2);
+  width: var(--moss-caption-btn-w);
+  height: var(--moss-caption-btn-h);
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  /* No radius: Windows' own minimize/close caption buttons are square by
+     platform convention, not moss's — exempt from the capsule rule. */
+  border-radius: 0;
+  color: var(--launcher-fg-muted);
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+body.own-titlebar.controls-trailing .launcher__caption-btn {
+  display: grid;
+}
+
+/* Close sits rightmost — the universal caption convention — with minimize its
+   trailing-adjacent neighbour, one button-width further left. */
+.launcher__caption-btn--close {
+  right: 0;
+}
+.launcher__caption-btn--minimize {
+  right: var(--moss-caption-btn-w);
+}
+
+.launcher__caption-btn:hover {
+  background: var(--moss-hover-overlay);
+  color: var(--launcher-fg);
+}
+.launcher__caption-btn:active {
+  background: var(--moss-active-overlay);
+}
+/* Close alone borrows Windows' own semantics (solid red, white glyph) rather
+   than moss's hover/active tokens. */
+.launcher__caption-btn--close:hover {
+  background: var(--moss-caption-close-hover);
+  color: #fff;
+}
+.launcher__caption-btn--close:active {
+  background: var(--moss-caption-close-pressed);
+}
+.launcher__caption-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--launcher-accent, #4a7c59);
+}
+
+/* Linux: primitives.css places and styles the buttons; centre them in this
+   shorter bar. */
+body.own-titlebar.platform-linux .launcher__caption-btn[data-caption-side] {
+  top: calc((var(--launcher-bar-h) - var(--moss-space-md)) / 2);
+}
+
+/* App Settings panel (redesign A): a fixed draggable titlebar over a scrollable
+   body. The titlebar gives the macOS traffic lights a home; descriptions are
+   ALWAYS visible (no hover reveal) so the panel never shifts on hover. */
+.launcher__settings {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--launcher-bg);
+  color: var(--launcher-fg);
+}
+.launcher__settings[hidden] {
+  display: none;
+}
+/* The settings form crossfades in over home in the same window; closing is a
+   jump-cut back (the end state carries everything). */
+.launcher__settings:not([hidden]) {
+  animation: launcher-settings-in 220ms ease;
+}
+@keyframes launcher-settings-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* Reduced motion jump-cuts: the animation is
+   affordance only; the settled settings form is the information. */
+@media (prefers-reduced-motion: reduce) {
+  .launcher__settings:not([hidden]) {
+    animation: none;
+  }
+}
+/* Draggable titlebar — fixed height; centers the title clear of the traffic
+   lights (top-left) and the settings gear (top-right, .launcher__gear floats over
+   it). The body below scrolls if needed. */
+.launcher__settings-titlebar {
+  flex: 0 0 auto;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--launcher-border);
+}
+.launcher__settings-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--launcher-fg);
+}
+/* Scrollable body owns the panel padding + scroll. The bottom pad is the
+   panel's only closing edge — the titlebar's hairline opens the list, nothing
+   closes it — so it matches the side inset rather than the 6px top pad, which
+   only has to clear that hairline. */
+.launcher__settings-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px 24px 24px;
+}
+/* Keep the lean App Settings column from stretching edge-to-edge. Rows touch
+   at hairlines (gap 0); each row owns its own block padding. */
+.launcher__settings .moss-section {
+  max-width: 360px;
+  margin: 0 auto;
+  gap: 0;
+  margin-bottom: 0;
+}
+.launcher__settings .launcher__settings-row {
+  padding-block: 9px;
+}
+/* Hairline between settings rows (rows are .moss-setting-row or .moss-toggle,
+   both tagged with this class by app-settings.ts). */
+.launcher__settings .launcher__settings-row + .launcher__settings-row {
+  border-top: 1px solid var(--moss-border-light, rgba(128, 128, 128, 0.25));
+}
+/* Slightly smaller description than the 0.875rem primitives default — the
+   always-visible hints stay compact so all 3 rows fit the 320px-tall window
+   without scrolling, even when a hint wraps to two lines. */
+.launcher__settings .moss-setting-row__description,
+.launcher__settings .moss-toggle__description {
+  font-size: 12px;
+}
+/* Editor-text-size slider (a size wants a continuum, not a −/+ stepper). The "Aa" left of the track is drawn AT the selected
+   size, so the control shows its own answer.
+
+   Its box is fixed at the largest preset's line box so the ROW's height never
+   moves as the text grows; the track's x stays put because the whole slider is
+   the row's right-aligned control, so the preview grows leftward into the gap
+   beside the label rather than pushing the track.
+
+   `align-items: center`, NOT baseline: with a single item, baseline alignment
+   in a fixed-height box resolves to the TOP, so the glyphs floated above the
+   track — and the smaller the preset the worse, 4.8px off at 11px against
+   2.3px at 18px, i.e. worst exactly where the user is squinting hardest.
+   Centring lands the INK within 0.8px of the track's midline at every preset
+   in both engines, because "Aa" carries no descender and this font's metrics
+   put its ink centre on the line box's: no optical nudge is owed, and one
+   measurably made it worse. Pinned by launcher-settings-geometry.spec.ts. */
+.moss-font-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  flex-shrink: 0;
+}
+.moss-font-slider__preview {
+  width: 3ch;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: visible;
+  line-height: 1;
+  color: var(--moss-color-text);
+  user-select: none;
+}
+.moss-font-slider__range {
+  width: 96px;
+  accent-color: var(--moss-color-accent);
+  cursor: pointer;
+}
+.moss-font-slider__range:focus-visible {
+  outline: 2px solid var(--moss-color-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.moss-font-slider__value {
+  /* Tabular + a fixed box: 11 → 18 must not shift the row while dragging. */
+  min-width: 5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  color: var(--moss-color-text-secondary);
+}
+
+/* Privacy link inside the analytics hint — muted but readable; stays
+   comfortable to click while the row is hovered. */
+.launcher__privacy-link {
+  color: inherit;
+  opacity: 0.65;
+  text-decoration: underline;
+  text-decoration-color: rgba(128, 128, 128, 0.4);
+  cursor: pointer;
+}
+.launcher__privacy-link:hover {
+  opacity: 1;
+  text-decoration-color: currentColor;
+}
+
+/* The quiet update line (update-line.ts): one muted sentence and its button,
+   at the foot of home and under the settings rows. The About section under it
+   (about.ts) shares its type. */
+.launcher__update,
+.launcher__about {
+  margin: 0;
+  font-size: 12px;
+  color: var(--launcher-fg-muted);
+  text-align: center;
+}
+.launcher__settings .launcher__update {
+  margin-top: 14px;
+}
+
+/* The About section (about.ts), off macOS: four quiet actions under the
+   update line, wrapping as a group in the longer languages. */
+.launcher__about {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--moss-space-2xs) var(--moss-space-sm);
+  margin-top: var(--moss-space-xs);
+}
+.launcher__about[hidden] {
+  display: none;
+}
+/* The key rows have to fit the 460px window: read as a table, not a form. */
+.launcher__shortcuts {
+  row-gap: var(--moss-space-2xs);
+  margin: 0;
+}
+.launcher__shortcuts dd {
+  margin: 0;
+}
+.launcher__shortcuts kbd {
+  font: inherit;
+  color: var(--moss-color-text-secondary);
+}
+
+/* ============================================================
+   Toast notification system (shared with the main app shell).
+   The launcher has no action panel so centering is simply 50%
+   of the full window width. All color/border tokens resolve
+   from the shared tokens.css already imported above.
+   KEEP IN SYNC with the toast blocks in style.css and ../editor/editor.css
+   (and vice versa).
+   ============================================================ */
+
+/* --moss-border-radius and the --z-* scale both live in tokens.css (imported
+   above), so the toast rules below need no local restating of either. */
+
+
+/* Import confirmation shares the launcher's controls and stays in normal flow. */
+.launcher__import:not([hidden]) {
+  display: grid;
+  gap: var(--moss-space-sm);
+  max-width: 28rem;
+  margin-inline: auto;
+}
+.launcher__import label {
+  display: grid;
+  gap: var(--moss-space-xs);
+  text-align: start;
+}
+.launcher__import .moss-input { width: 100%; min-width: 0; }
+.launcher__import .launcher__status { overflow-wrap: anywhere; }
+
+/* The open door takes the ground alone, centred by the home's own column. */
+#launcher-import { align-self: stretch; }
+.launcher__home:has(.launcher__import:not([hidden])) { justify-content: center; }
+.launcher__home:has(.launcher__import:not([hidden]))::before { content: none; }
+.launcher__home:has(.launcher__import:not([hidden])) > :not(#launcher-import) { display: none; }
+
+/* The first-open question (first-open-consent.ts). Its title takes focus so
+   that neither answer looks chosen. */
+.first-open-consent .moss-modal-actions { justify-content: flex-end; }
+.first-open-consent .moss-modal-title:focus { outline: none; }
+.first-open-consent .launcher__privacy-link { white-space: nowrap; }

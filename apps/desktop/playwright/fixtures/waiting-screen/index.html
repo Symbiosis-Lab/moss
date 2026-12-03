@@ -1,0 +1,124 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>moss full-window screen — live harness</title>
+
+<!-- The REAL app stylesheet (it @imports shared/tokens.css itself), so the
+     assertions run against the cascade that ships. -->
+<link rel="stylesheet" href="/app/style.css">
+
+<style>
+  html, body { margin: 0; height: 100%; }
+</style>
+</head>
+<body>
+
+<!--
+  The shipped shell: index.html's own body (its scripts stripped) is written in
+  below, so the overlay sits in the real .moss-preview-container beside the real
+  titlebar, caption buttons and control column. The screen is rendered by the
+  REAL FullWindowScreen — never hand-copied markup, because the invariants under
+  test (the meter is a run of a drawn grid line; the screen owns the whole
+  window but not its controls) are contracts between several modules and the
+  shell, and would rot the moment a fixture drifted from any of them.
+-->
+<script type="module">
+  import shellHtml from '/app/index.html?raw';
+  import { GRID_SPACING } from '@symbiosis-lab/moss-blueprint-grid';
+  import { FullWindowScreen } from '@symbiosis-lab/moss-ui/ui/preview/screen/surface';
+  import { OverlaySlot } from '@symbiosis-lab/moss-ui/ui/preview/screen/overlay-slot';
+  import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+  import { PreviewState } from '@symbiosis-lab/moss-ui/ui/preview/preview-state';
+
+  document.body.insertAdjacentHTML(
+    'afterbegin',
+    shellHtml
+      .slice(shellHtml.indexOf('<body>') + 6, shellHtml.indexOf('</body>'))
+      .replace(/<script[\s\S]*?<\/script>/g, ''),
+  );
+  const overlay = document.getElementById('moss-preview-overlay');
+  // The production owner of the grid, not a stand-in: one grid for the whole
+  // stretch the overlay is up, so a content change cannot restart it.
+  const slot = new OverlaySlot(() => {});
+
+  const cancels = [];
+  const screen = new FullWindowScreen({
+    revealFolder: () => {},
+    chooseFolder: () => {},
+    cancelChecking: () => cancels.push('cancel'),
+    retryOpen: () => {},
+    sendLogs: () => {},
+  });
+  window.__screenCancels = cancels;
+
+  const stage = ({ locale = 'en', platform = 'mac', theme = 'light' }) => {
+    setLocale(locale);
+    // The two body classes utils/fullscreen-class.ts sets per platform.
+    document.documentElement.setAttribute('data-theme', theme);
+    document.body.classList.toggle('own-titlebar', platform !== 'linux');
+    document.body.classList.toggle('controls-trailing', platform !== 'mac');
+    screen.drop();
+    slot.clear(overlay);
+    slot.raise(overlay);
+  };
+
+  // A `PreviewServerFailed` event as the app sent it, through the real
+  // PreviewState: the status it reaches when the build then completes with
+  // no port is what the screen shows.
+  window.renderFailure = (event, { folderName = 'my-blog', ...look } = {}) => {
+    stage(look);
+    const state = new PreviewState();
+    state.noteServerFailed(event.payload.message, event.payload.open_in_another_app);
+    const status = state.handleProgressUpdate({ step: 'complete', message: '', percentage: 100, completed: true, port: null, is_empty: false });
+    screen.show(overlay, { kind: 'failed', folderName, detail: status.message, cause: status.cause });
+  };
+
+  // `content` is a real ScreenContent, so a spec names the state the way the
+  // production caller does rather than through a fixture-only vocabulary.
+  window.renderWaiting = ({
+    state = 'downloading', downloaded = 4, total = 12, provider,
+    visited = 128, stageText = '', locale = 'en',
+    folderName, parentDisplay, cloudProviderLabel,
+    platform = 'mac', theme = 'light',
+  } = {}) => {
+    stage({ locale, platform, theme });
+    screen.show(overlay, contentFor({
+      state, downloaded, total, provider, visited, stageText,
+      folderName, parentDisplay, cloudProviderLabel,
+    }));
+  };
+
+  const contentFor = ({
+    state, downloaded, total, provider, visited, stageText,
+    folderName, parentDisplay, cloudProviderLabel,
+  }) => {
+    // The three location fields are only meaningful on the kinds that carry
+    // them (surface.ts's VaultLocationFields) — spread them in uniformly and
+    // let a kind that doesn't declare them simply ignore the extra keys.
+    const location = { folderName, parentDisplay, cloudProviderLabel };
+    if (state === 'checking') return { kind: 'checking', visited, ...location };
+    if (state === 'page-pending') return { kind: state, stageText };
+    if (state === 'building') return { kind: state, stageText, ...location };
+    if (state === 'opening') return { kind: state, ...location };
+    if (state === 'unreachable' || state === 'starting') return { kind: state };
+    if (state === 'failed') return { kind: state, folderName: folderName || 'my-blog', detail: stageText || 'Failed to build: Error: Failed to create .moss directory: File exists (os error 17)' };
+    return { kind: state, downloaded, total, provider, ...location };
+  };
+
+  // The live-tick path: values only, no new markup. Returns whether the real
+  // guard accepted it, so a spec can tell an in-place update from a fallback —
+  // and goes through `show()`, the one door every tick uses in production.
+  window.tickWaiting = (args = {}) => {
+    const screenEl = overlay.querySelector('.moss-waiting-screen');
+    screen.show(overlay, contentFor({ state: 'downloading', ...args }));
+    return { inPlace: overlay.querySelector('.moss-waiting-screen') === screenEl };
+  };
+
+  window.MOSS_GRID_SPACING = GRID_SPACING;
+  window.renderWaiting({ provider: { id: 'icloud', label: 'iCloud' } });
+  window.__harnessReady = true;
+</script>
+
+</body>
+</html>

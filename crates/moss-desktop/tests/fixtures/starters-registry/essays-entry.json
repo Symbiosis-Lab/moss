@@ -1,0 +1,41 @@
+{
+ "type": "starter",
+ "id": "essays",
+ "version": "1.0.0",
+ "display_name": "Essays",
+ "description": "A writer's own site: essays, talks and an about page, in plain Markdown.",
+ "credit": "Filled with Virginia Woolf's essays and lectures, 1904–1929.",
+ "language": "en",
+ "order": 10,
+ "min_moss_version": "0.15.4",
+ "tour": [
+  {
+   "label": "Home",
+   "path": "/"
+  },
+  {
+   "label": "An essay with footnotes",
+   "path": "/essays/15-modern-fiction/"
+  },
+  {
+   "label": "An essay with a route map",
+   "path": "/essays/28-to-spain/"
+  },
+  {
+   "label": "A talk in chapters, with previous and next",
+   "path": "/talks/a-room-of-one-s-own/01-but-you-may-say/"
+  },
+  {
+   "label": "Every place on one map",
+   "path": "/places/"
+  }
+ ],
+ "download_url": "https://github.com/Symbiosis-Lab/moss-registry/releases/download/starter-essays-v1.0.0/essays-1.0.0.zip",
+ "sha256": "14e24962d235954c265f064a1854d2a15150e9e2b41cebd1092f43801ea558e3",
+ "size_bytes": 396580,
+ "demo_url": "https://virginia-woolf.mosspub.com/",
+ "preview_url": "https://github.com/Symbiosis-Lab/moss-registry/releases/download/starter-essays-v1.0.0/essays-1.0.0-preview.zip",
+ "preview_sha256": "9e9979f5e0480390e4254a8a8943c74c5abc5200c4beb0302d996bad02b1f638",
+ "preview_size_bytes": 1298737,
+ "preview_moss_version": "0.15.4"
+}

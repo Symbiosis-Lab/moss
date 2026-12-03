@@ -1,0 +1,98 @@
+{
+  "identifier": "host.moss.publisher",
+  "productName": "moss",
+  "build": {
+    "beforeBuildCommand": "pnpm run frontend:build",
+    "beforeDevCommand": "pnpm run frontend:dev",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../../apps/desktop/dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "fullscreen": false,
+        "resizable": true,
+        "title": "moss",
+        "width": 1600,
+        "height": 1000,
+        "visible": false,
+        "create": false,
+        "center": true,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "transparent": false,
+        "shadow": false,
+        "trafficLightPosition": {
+          "x": 20,
+          "y": 20
+        }
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "moss"
+        ]
+      }
+    },
+    "updater": {
+      "endpoints": [
+        "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK",
+      "requireSignedVersion": true,
+      "allowDowngrades": false
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "category": "DeveloperTool",
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "Markdown Document",
+        "description": "Markdown Document",
+        "mimeType": "text/markdown",
+        "role": "Editor"
+      }
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
+    "longDescription": "Right-click to publish. Keep your content portable.",
+    "shortDescription": "Right-click to publish",
+    "targets": [
+      "app",
+      "dmg",
+      "nsis"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

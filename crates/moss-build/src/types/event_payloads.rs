@@ -1,10 +1,9 @@
-//! The desktop-shaped `MossEvent` payload vocabulary that crossed from the app
-//! crate at S1 of the relocation (2026-08-28, plan decision 4): these
+//! The desktop-shaped `MossEvent` payload vocabulary: these
 //! types ride `MossEvent` variants, and the event contract lives crate-side so
 //! the SSE carrier can publish it. The machinery that PRODUCES each payload —
 //! the login probe, the updater, the publish-verification supervisor, the
-//! nested-site guard's rendezvous — stays app-side; each old home re-exports
-//! its type from here (MIGRATION-STATE shim rows).
+//! nested-site guard's rendezvous — stays app-side; each re-exports
+//! its type from here.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -253,7 +252,7 @@ impl From<&crate::nested_roots::NestedRootsReport> for NestedRootsReport {
     }
 }
 
-/// Amendment 2's guess, wire form: which side the decision layer believes is
+/// The guess on the wire: which side the decision layer believes is
 /// the real site. `Nested` names the candidate by absolute path (the wire has
 /// no index vocabulary — the screen keys cards by path).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -264,7 +263,7 @@ pub enum SuggestedSite {
 }
 
 /// Which question the screen asks — see `seam.ts` for the two cases'
-/// semantics ('unowned' = rows 4/5, 'owned' = the case-(d) double vault).
+/// semantics ('unowned' = no `.moss` here, 'owned' = a double vault).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ThresholdPromptKind {
@@ -288,7 +287,7 @@ pub struct ThresholdPrompt {
 }
 
 impl ThresholdPrompt {
-    /// Rows 4/5: an unowned folder with site(s) inside. No suggestion — the
+    /// An unowned folder with site(s) inside. No suggestion — the
     /// nested site is already the fast lane in the screen's layout.
     pub fn unowned(report: &crate::nested_roots::NestedRootsReport, token: u32) -> Self {
         ThresholdPrompt {
@@ -364,8 +363,8 @@ pub enum PublishTarget {
     Other,
 }
 
-/// File-count summary of what a push moved. `pages_*` stay `0` until step 4
-/// of the publish-receipt plan backfills them from the change summary.
+/// File-count summary of what a push moved. `pages_*` stay `0` until
+/// they are backfilled from the change summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptUploaded {
     pub files_uploaded: u32,
@@ -404,7 +403,7 @@ impl From<crate::deploy::change_record::PageChangeKind> for PublishReceiptPageKi
     }
 }
 
-/// One row of the receipt's page list. Empty until step 4 backfills it —
+/// One row of the receipt's page list. Empty until backfilled —
 /// see `PublishReceipt::from_moss_push`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptPage {
@@ -433,7 +432,7 @@ pub enum PublishReceiptLive {
 }
 
 /// The armed-article newsletter send this publish carries, when the
-/// frontend patched one on (step 5). `None` when no article is armed.
+/// frontend patched one on. `None` when no article is armed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptNewsletter {
     pub armed: bool,
@@ -441,7 +440,7 @@ pub struct PublishReceiptNewsletter {
 }
 
 /// The custom domain this publish is reachable under, when one is
-/// configured and folded in (step 6). `None` otherwise.
+/// configured and folded in. `None` otherwise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PublishReceiptDomain {
     pub host: String,
@@ -449,8 +448,7 @@ pub struct PublishReceiptDomain {
 }
 
 /// The single record a finished publish hands to the frontend, replacing
-/// the `deploy_success_toast`/`announce_deploy_success` pair (step 2 of the
-/// publish-receipt plan).
+/// the `deploy_success_toast`/`announce_deploy_success` pair.
 /// `generation_id` joins the receipt to the publish-history record
 /// so the two never grow a second, competing "what did I just publish"
 /// answer.
@@ -503,8 +501,8 @@ impl PublishReceipt {
     /// at `Checking` (the verification burst always runs after this
     /// commit succeeds, so the receipt never opens on a value the burst is
     /// about to overwrite). `pages`, `newsletter`, `domain` and `addresses`
-    /// start at their not-yet-wired defaults — steps 4-6 of the
-    /// publish-receipt plan backfill them at this same call site.
+    /// start at their not-yet-wired defaults, to be
+    /// backfilled at this same call site.
     pub fn from_moss_push(
         url: &str,
         files_uploaded: u32,

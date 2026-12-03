@@ -1,0 +1,195 @@
+    use super::*;
+
+    #[test]
+    fn the_line_draws_and_listens_to_nothing_inside_a_web_page() {
+        for editor_only in ["__moss_edge", "__moss_divider_input", "relay_divider_pointer"] {
+            assert!(panel_scripts().iter().all(|s| !s.contains(editor_only)), "{editor_only}");
+        }
+    }
+
+    #[test]
+    fn reload_keys_are_cancelled_only_where_webview2_reloads_on_them() {
+        assert!(panel_scripts().contains(&URL_OBSERVER_SCRIPT), "Matters still needs its navigation observer");
+        assert_eq!(panel_scripts().contains(&RELOAD_KEYS_SCRIPT), cfg!(target_os = "windows"));
+    }
+
+    #[test]
+    fn moss_plugin_id_from_url_extracts_id_only_for_plugin_scheme() {
+        let plugin = url::Url::parse("moss-plugin://local/abc123").unwrap();
+        assert_eq!(moss_plugin_id_from_url(&plugin), Some("abc123".to_string()));
+        // Non-plugin URLs (Matters/OAuth login, web) → None.
+        let web = url::Url::parse("https://matters.town/login").unwrap();
+        assert_eq!(moss_plugin_id_from_url(&web), None);
+    }
+
+    #[test]
+    fn derive_panel_title_capitalizes_first_host_label() {
+        assert_eq!(derive_panel_title("https://matters.town/drafts/x", None), "Matters");
+    }
+
+    #[test]
+    fn derive_panel_title_explicit_title_wins() {
+        assert_eq!(
+            derive_panel_title("https://matters.town/", Some("Sign in".to_string())),
+            "Sign in"
+        );
+    }
+
+    #[test]
+    fn derive_panel_title_never_says_local() {
+        // The scheme's host is moss's own HTML store, not a name for anything.
+        assert_eq!(derive_panel_title("moss-plugin://local/abc123", None), "Plugin");
+    }
+
+    #[test]
+    fn derive_panel_title_falls_back_to_plugin() {
+        assert_eq!(derive_panel_title("not a url", None), "Plugin");
+    }
+
+#[test]
+fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
+    let mut record = PanelRecord {
+        load: PanelLoad::Absent, url: None, title: None, login: None, identity: chrome::Identity::new(), watch: 0,
+    };
+    record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
+    let (title, login) = record.chrome();
+    let open = super::super::window::opened_for_browser(400.0, title, login);
+    assert_eq!(open.login, Some(LoginKind::Ghost));
+    // Retry uses the same owned chrome after Ghost navigates to its dashboard.
+    record.url = Some("https://writer.example/ghost/#/dashboard".into());
+    record.load.begin_navigation(2);
+    let (title, login) = record.chrome();
+    let retry = super::super::window::opened_for_browser(400.0, title, login);
+    assert_eq!(retry.login, Some(LoginKind::Ghost));
+    record.open(Some("https://matters.town/login".into()), None, Some(LoginKind::Matters));
+    assert_eq!(record.chrome().1, Some(LoginKind::Matters));
+    record.open(Some("https://example.org/".into()), Some("Example".into()), None);
+    assert_eq!(record.chrome(), ("Example".into(), None));
+    record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
+    record.close();
+    assert_eq!(record.chrome(), ("Plugin".into(), None));
+    assert!(record.url.is_none());
+    record.open(None, Some("Loading".into()), None);
+    assert_eq!(record.chrome(), ("Loading".into(), None));
+}
+
+fn domains(d: &[&str]) -> Vec<String> { d.iter().map(|s| s.to_string()).collect() }
+
+#[test]
+fn a_fill_runs_only_on_an_https_page_of_the_plugins_domains() {
+    let x = domains(&["x.com"]);
+    assert!(on_plugin_domain("https://x.com/compose/articles/edit/1", &x));
+    assert!(on_plugin_domain("https://mobile.x.com/compose/articles", &x));
+    assert!(!on_plugin_domain("https://notx.com/compose", &x), "a lookalike host is not a subdomain");
+    assert!(!on_plugin_domain("https://x.com.example.net/", &x));
+    assert!(!on_plugin_domain("http://x.com/compose", &x), "never over plain http");
+    assert!(!on_plugin_domain("moss-plugin://substack/handoff.html", &x));
+    assert!(!on_plugin_domain("not a url", &x));
+    assert!(on_plugin_domain("https://writer.substack.com/publish/post/9", &domains(&["linkedin.com", "substack.com"])));
+}
+
+#[test]
+fn a_fill_with_no_page_of_the_plugins_put_nothing_in() {
+    let x = domains(&["x.com"]);
+    for page in [None, Some("https://accounts.example.net/login")] {
+        assert_eq!(no_editor(page, &x).expect("no script runs")["result"], "no-editor", "{page:?}");
+    }
+    assert!(no_editor(Some("https://x.com/compose/articles/edit/1"), &x).is_none());
+}
+
+#[test]
+fn a_fill_refused_before_its_script_says_it_never_ran() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().to_str().unwrap();
+    let plugin = dir.path().join(".moss/plugins/zeta");
+    let refused = |here| matches!(fillable_domains(here, project, "zeta"), Err(FillError::NotRun(_)));
+    assert!(refused(true), "a plugin that does not load");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(plugin.join("manifest.json"), r#"{"name":"zeta","version":"1.0.0","domain":"zeta.example.net","entry":"main.js","contributes":{}}"#).unwrap();
+    std::fs::write(plugin.join("main.js"), "").unwrap();
+    assert!(refused(false), "a platform with no fill");
+    assert_eq!(fillable_domains(true, project, "zeta").unwrap(), ["zeta.example.net"]);
+}
+
+#[test]
+fn the_deadline_grows_with_the_pictures_and_has_a_ceiling() {
+    let fill = |parts: serde_json::Value| -> EditorFill { serde_json::from_value(serde_json::json!({ "editor": { "body": ".e" }, "parts": parts })).unwrap() };
+    let picture = serde_json::json!({ "picture": { "url": "u", "name": "n", "type": "image/png", "base64": "" } });
+    let text = fill(serde_json::json!([{ "html": "<p>a</p>" }]));
+    let mut pictures = fill(serde_json::json!([{ "html": "a" }, picture.clone(), picture.clone()]));
+    pictures.picture_ms = Some(1000);
+    pictures.timeout_ms = Some(500);
+    assert_eq!(deadline(&text), std::time::Duration::from_millis(20_000 + 3_000 + 15_000 + 10_000));
+    assert_eq!(deadline(&pictures), std::time::Duration::from_millis(500 + 2 * 1000 + 3 * 3_000 + 15_000 + 10_000));
+    let mut covered = fill(serde_json::json!([{ "html": "<p>a</p>" }]));
+    covered.cover = Some(serde_json::from_value(serde_json::json!({ "open": "#o", "field": "#f", "done": ".d", "picture": picture["picture"] })).unwrap());
+    assert_eq!(deadline(&covered), deadline(&text), "the cover's steps are timed on their own");
+    let huge = fill(serde_json::Value::Array(vec![picture; 500]));
+    assert_eq!(deadline(&huge), std::time::Duration::from_secs(15 * 60));
+}
+
+#[test]
+fn moss_api_s_fill_reads_as_typed_and_goes_to_the_script_as_it_came() {
+    let sent = serde_json::json!({
+        "editor": { "body": ".b", "title": "textarea", "upload": "input[type=file]" },
+        "title": "T",
+        "parts": [{ "html": "<p>a</p>" }, { "picture": { "url": "https://s/p.png", "name": "p.png", "type": "image/png", "base64": "AA==" } }],
+        "rules": { "headings": "two-levels", "tables": "rows", "code": "paragraphs" },
+        "more": true,
+        "cover": { "open": "text:Upload from computer", "field": "#f", "confirm": "text:Next", "done": ".c",
+            "picture": { "url": "https://s/c.png", "name": "c.png", "type": "image/png", "base64": "AA==" } },
+    });
+    let fill: EditorFill = serde_json::from_value(sent.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&fill).unwrap(), sent);
+    assert!(serde_json::from_value::<EditorFill>(serde_json::json!({ "editor": {}, "parts": [] })).is_err(), "an editor needs its body");
+}
+
+/// A fill types into a signed-in editor, so it checks its caller before anything else.
+#[test]
+fn a_fill_checks_its_caller_first() {
+    let src = include_str!("browser.rs");
+    let body = &src[src.find("pub async fn fill_browser_panel(").unwrap()..];
+    let check = body.find("require_plugin_caller(&webview, &plugin_name)?").unwrap_or(usize::MAX);
+    assert!(check < body.find("fill_panel_for_plugin(").unwrap(), "fill_browser_panel must check its caller first");
+}
+
+fn shown_for(plugin: &str, instance: u64) -> PanelRecord {
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0 };
+    let _ = record.hand_to(Some(plugin.into()), Some(plugin), |r| r.open(Some("https://example.social/editor".into()), None, None));
+    record.identity.instance = instance;
+    record
+}
+
+/// A page opened over a channel's waiting page ends that channel's copy; a
+/// plugin navigating its own page keeps its copy.
+#[test]
+fn opening_over_another_channels_page_ends_its_copy() {
+    let mut record = shown_for("substack", 7);
+    let next = |r: &mut PanelRecord| r.open(Some("https://example.social/next".into()), None, None);
+    let left = record.hand_to(Some("linkedin".into()), Some("linkedin"), next);
+    assert_eq!(left.ends(), Some("substack"), "linkedin opened over substack's waiting page");
+    assert_eq!(record.opener_at(7), Some(Some("linkedin".into())), "the panel is linkedin's now");
+    assert_eq!(record.hand_to(Some("linkedin".into()), Some("linkedin"), next).ends(), None, "linkedin navigated its own page");
+    assert_eq!(record.hand_to(None, None, next).ends(), Some("linkedin"), "moss opened a page of its own over it");
+}
+
+/// Skip closes the skipped channel's page only: the next one's may be up already.
+#[test]
+fn a_skip_closes_only_its_own_channels_page() {
+    let mut record = shown_for("substack", 7);
+    assert!(record.close_of("linkedin").is_none());
+    assert_eq!(record.opener().as_deref(), Some("substack"), "substack's page stays");
+    assert_eq!(record.close_of("substack").expect("its page is up").ends(), None, "the run goes on");
+    assert_eq!(record.opener(), None);
+}
+
+/// The sign-in countdown closes its panel as the plugin whose page it is, so
+/// that plugin's copy keeps running.
+#[test]
+fn the_sign_in_countdown_keeps_its_plugins_copy() {
+    let mut record = shown_for("x", 7);
+    let closer = record.opener_at(7).expect("the counted panel is still open");
+    assert_eq!(record.hand_to(None, closer.as_deref(), PanelRecord::close).ends(), None, "x's own sign-in page closed");
+    assert_eq!(shown_for("x", 8).opener_at(7), None, "a panel opened during the count is another one");
+}
+

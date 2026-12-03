@@ -1,0 +1,123 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { commands } from '../../bindings';
+import { inspectImportSource, startImport } from '../site-creation';
+
+vi.mock('../../bindings', () => ({ commands: {
+  recogniseImportSource: vi.fn(),
+  startNativeImportTask: vi.fn(),
+  prepareImportTarget: vi.fn(),
+  startGhostImport: vi.fn(),
+  pendingImportMembers: vi.fn(),
+  discardImportMembers: vi.fn(),
+} }));
+
+beforeEach(() => vi.resetAllMocks());
+
+describe('the desktop import entry', () => {
+
+  it('never creates a destination or starts an import when recognition refuses the source', async () => {
+    const refusal = { status: 'error' as const, error: { kind: 'failed' as const, message: 'Use an address without sign-in details.' } };
+    vi.mocked(commands.recogniseImportSource).mockResolvedValue(refusal);
+    expect(await startImport({
+      source: 'https://user:password@example.com', typed: false, target: { kind: 'newFolder', path: '/sites/new' },
+    })).toEqual({ status: 'error', error: { message: 'Use an address without sign-in details.', reported: false } });
+    expect(commands.recogniseImportSource).toHaveBeenCalledWith('https://user:password@example.com', false);
+    expect(commands.prepareImportTarget).not.toHaveBeenCalled();
+    expect(commands.startNativeImportTask).not.toHaveBeenCalled();
+  });
+
+  it('words a private address a link filled in as the door, not the engine', async () => {
+    vi.mocked(commands.recogniseImportSource).mockResolvedValue({ status: 'error', error: { kind: 'fromLink' } });
+    await expect(inspectImportSource('http://192.168.1.5/', false)).rejects.toBe('This address came from a link. Type it to import it.');
+  });
+
+  it('preserves the native result and existing destination', async () => {
+    vi.mocked(commands.recogniseImportSource).mockResolvedValue({
+      status: 'ok', data: { kind: 'site', host: 'garden.example', title: null, admin: null, local: false },
+    });
+    const failure = { status: 'error' as const, error: { message: 'The site did not answer.', reported: true } };
+    vi.mocked(commands.startNativeImportTask).mockResolvedValue(failure);
+    const target = { kind: 'folder' as const, path: '/sites/garden' };
+    expect(await startImport({ typed: true, source: 'https://garden.example', target })).toBe(failure);
+    expect(commands.startNativeImportTask).toHaveBeenCalledWith('https://garden.example', target, false, true);
+  });
+});
+
+it('waits for guarded creation AND window opening, then imports into the returned folder', async () => {
+  vi.mocked(commands.recogniseImportSource).mockResolvedValue({ status: 'ok', data: { kind: 'site', host: 'example.com', title: null, admin: null, local: false } });
+  let opened!: (value: Awaited<ReturnType<typeof commands.prepareImportTarget>>) => void;
+  vi.mocked(commands.prepareImportTarget).mockReturnValue(new Promise((resolve) => { opened = resolve; }));
+  const task = startImport({ typed: true, source: 'https://example.com', target: { kind: 'newFolder', path: '/sites/proposed' } });
+  await vi.waitFor(() => expect(commands.prepareImportTarget).toHaveBeenCalledWith('https://example.com', { kind: 'newFolder', path: '/sites/proposed' }));
+  expect(commands.startNativeImportTask).not.toHaveBeenCalled();
+  opened({ status: 'ok', data: '/actual/opened/folder' });
+  await task;
+  expect(commands.startNativeImportTask).toHaveBeenCalledExactlyOnceWith('https://example.com', { kind: 'folder', path: '/actual/opened/folder' }, false, true);
+});
+
+it.each(['refused', 'window open failed'])('does not import after preparation %s', async (error) => {
+  vi.mocked(commands.recogniseImportSource).mockResolvedValue({ status: 'ok', data: { kind: 'site', host: 'example.com', title: null, admin: null, local: false } });
+  vi.mocked(commands.prepareImportTarget).mockResolvedValue({ status: 'error', error });
+  expect(await startImport({ typed: true, source: 'https://example.com', target: { kind: 'newFolder', path: '/sites/new' } }))
+    .toEqual({ status: 'error', error: { message: error, reported: false } });
+  expect(commands.startNativeImportTask).not.toHaveBeenCalled();
+});
+
+it('propagates a preparation transport failure without importing', async () => {
+  vi.mocked(commands.recogniseImportSource).mockResolvedValue({ status: 'ok', data: { kind: 'site', host: 'example.com', title: null, admin: null, local: false } });
+  vi.mocked(commands.prepareImportTarget).mockRejectedValue(new Error('window unavailable'));
+  await expect(startImport({ typed: true, source: 'https://example.com', target: { kind: 'newFolder', path: '/sites/new' } })).rejects.toThrow('window unavailable');
+  expect(commands.startNativeImportTask).not.toHaveBeenCalled();
+});
+
+const ghost = { kind: 'ghost' as const, host: 'writer.example', title: null, admin: 'https://writer.ghost.io/ghost/', local: false };
+const folder = { kind: 'folder' as const, path: '/actual/site' };
+
+it('opens Ghost sign-in only after the new folder is ready, at the admin the door showed', async () => {
+  vi.mocked(commands.prepareImportTarget).mockResolvedValue({ status: 'ok', data: '/actual/site' });
+  vi.mocked(commands.pendingImportMembers).mockResolvedValue({ status: 'ok', data: null });
+  const result = { status: 'error' as const, error: { message: 'Import cancelled because the folder changed.', reported: false } };
+  vi.mocked(commands.startGhostImport).mockResolvedValue(result);
+  expect(await startImport({ typed: true, source: 'https://writer.example', target: { kind: 'newFolder', path: '/suggested/site' }, recognised: ghost })).toBe(result);
+  expect(commands.recogniseImportSource).not.toHaveBeenCalled();
+  expect(commands.startGhostImport).toHaveBeenCalledExactlyOnceWith('https://writer.example', '/actual/site', 'https://writer.ghost.io/ghost/', true);
+  expect(commands.startNativeImportTask).not.toHaveBeenCalled();
+  expect(vi.mocked(commands.prepareImportTarget).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(commands.startGhostImport).mock.invocationCallOrder[0]);
+});
+
+describe('readers an earlier import left waiting', () => {
+  beforeEach(() => {
+    vi.mocked(commands.pendingImportMembers).mockResolvedValue({ status: 'ok', data: { id: 'list-1', readers: 12 } });
+    vi.mocked(commands.discardImportMembers).mockResolvedValue({ status: 'ok', data: null });
+  });
+
+  it('are asked about before the folder is prepared, and Discard clears them then signs in', async () => {
+    vi.mocked(commands.prepareImportTarget).mockResolvedValue({ status: 'ok', data: '/actual/site' });
+    const waiting = vi.fn(async () => 'discard' as const);
+    await startImport({ typed: true, source: 'https://writer.example', target: { kind: 'newFolder', path: '/chosen/site' }, recognised: ghost, waiting });
+    expect(commands.pendingImportMembers).toHaveBeenCalledExactlyOnceWith('/chosen/site');
+    expect(waiting).toHaveBeenCalledExactlyOnceWith(12);
+    expect(vi.mocked(waiting).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(commands.prepareImportTarget).mock.invocationCallOrder[0]);
+    expect(commands.discardImportMembers).toHaveBeenCalledExactlyOnceWith('/chosen/site', 'list-1');
+    expect(commands.startGhostImport).toHaveBeenCalledExactlyOnceWith('https://writer.example', '/actual/site', ghost.admin, true);
+    expect(vi.mocked(commands.discardImportMembers).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(commands.startGhostImport).mock.invocationCallOrder[0]);
+  });
+
+  it('stay when the public site is chosen or nobody can be asked', async () => {
+    for (const waiting of [vi.fn(async () => 'public' as const), undefined]) {
+      vi.mocked(commands.startNativeImportTask).mockClear();
+      await startImport({ typed: true, source: 'https://writer.example', target: folder, recognised: ghost, waiting });
+      expect(commands.startNativeImportTask).toHaveBeenCalledExactlyOnceWith('https://writer.example', folder, false, true);
+    }
+    expect(commands.discardImportMembers).not.toHaveBeenCalled();
+    expect(commands.startGhostImport).not.toHaveBeenCalled();
+  });
+
+  it('stop everything when the question is dismissed', async () => {
+    const result = await startImport({ typed: true, source: 'https://writer.example', target: folder, recognised: ghost, waiting: async () => null });
+    expect(result.status).toBe('error');
+    expect(commands.discardImportMembers).not.toHaveBeenCalled();
+    expect(commands.startGhostImport).not.toHaveBeenCalled();
+    expect(commands.startNativeImportTask).not.toHaveBeenCalled();
+  });
+});

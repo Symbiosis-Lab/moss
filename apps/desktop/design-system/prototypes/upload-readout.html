@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<title>moss — upload readout prototype</title>
+<!-- Real app CSS: tokens, .moss-progress-panel, .moss-status-line, .moss-surface-handle -->
+<link rel="stylesheet" href="../../app/styles/shared/analytics-geo.css" />
+    <link rel="stylesheet" href="../../node_modules/@symbiosis-lab/moss-ui/src/ui/style.css">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 24px 64px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #efece7; color: #2b2724;
+  }
+  body[data-theme="dark"] { background: #16181a; color: #d8d4cf; }
+
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 13px; font-weight: 600; margin: 40px 0 4px; letter-spacing: .02em; }
+  p.note { font-size: 12.5px; line-height: 1.55; margin: 0 0 18px; max-width: 62ch; opacity: .72; }
+  .rowlab { font-size: 11px; opacity: .55; margin: 0 0 6px; font-variant: small-caps; letter-spacing: .06em; }
+
+  .strip { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .cell { display: flex; flex-direction: column; gap: 8px; }
+  .cap { font-size: 11.5px; opacity: .6; max-width: 300px; line-height: 1.5; }
+  .cap b { opacity: .95; font-weight: 600; }
+
+  /* Static stand-in for the pill the panel welds to, so proportions read true. */
+  .pillstack { width: var(--moss-surface-width); }
+  .fakepill {
+    height: var(--moss-pill-size); width: 100%;
+    background: var(--moss-chrome-pill-bg, rgba(255,255,255,.9));
+    backdrop-filter: blur(20px);
+    border-radius: var(--moss-pill-radius) var(--moss-pill-radius) 0 0;
+    display: flex; align-items: center; padding: 0 14px; gap: 8px;
+    font-size: 12px; color: var(--moss-color-text-secondary);
+    box-shadow: 0 12px 24px -8px rgba(0,0,0,.12);
+  }
+  .fakepill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--moss-color-accent); }
+  .seam { height: 1.5px; width: calc(100% - 36px); margin: 0 18px;
+          background: var(--moss-color-accent-quiet); }
+  .pillstack .moss-progress-panel[data-anchor="nav-pill"] {
+    position: static; transform: none; translate: none; margin: 0;
+  }
+
+  /* backdrop behind the glass so the blur has something to do */
+  .bg { padding: 22px 18px; border-radius: 14px;
+        background: linear-gradient(135deg,#c9d6c2 0%,#e8e0d2 45%,#d3c9bb 100%); }
+  body[data-theme="dark"] .bg { background: linear-gradient(135deg,#2a3630 0%,#20222a 55%,#2e2822 100%); }
+
+  /* ── PROTOTYPE-ONLY styles (candidates for style.css) ───────────────── */
+
+  /* Two-register status block: a headline row and a detail row. */
+  /* 6 within the pair / 12 below it — a 1:2 proximity ratio is what makes the
+     headline+detail read as one block and the condition as a separate note. */
+  .p-status { display: flex; flex-direction: column; gap: 6px; padding: 0 0 12px; }
+  .p-head {
+    display: flex; align-items: baseline; gap: 8px;
+    font-size: 13px; font-weight: 500; color: var(--moss-color-accent);
+    white-space: nowrap;
+  }
+  .p-head__verb { flex: 0 0 auto; }
+  .p-head__size {
+    flex: 0 0 auto; margin-left: auto; font-size: 11.5px; font-weight: 500;
+    color: var(--moss-color-text-secondary); font-variant-numeric: tabular-nums;
+  }
+  .p-sub {
+    display: flex; align-items: baseline; gap: 8px;
+    font-size: 11px; color: var(--moss-color-muted); white-space: nowrap;
+    min-height: 15px;
+  }
+  .p-sub__file {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+    transition: opacity 110ms ease-out;
+  }
+  .p-sub__file.swap { opacity: 0; }
+  .p-sub__file .dir { opacity: .55; }
+  .p-sub__rate {
+    flex: 0 0 auto; margin-left: auto; font-variant-numeric: tabular-nums;
+  }
+
+  /* Standing-condition chip — the register "Rebuild paused" belongs to. */
+  .p-cond {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--moss-color-muted);
+    padding: 0 0 7px;
+  }
+  .p-cond svg { flex: 0 0 auto; opacity: .8; }
+
+  /* Hairline byte-progress bar (variant B) */
+  .p-bar { height: 2px; border-radius: 1px; background: var(--moss-color-accent-quiet);
+           margin: 3px 0 5px; overflow: hidden; }
+  .p-bar i { display: block; height: 100%; background: var(--moss-color-accent);
+             transition: width 240ms linear; }
+
+  /* Handle size candidates */
+  .h24 { min-height: 24px !important; padding: 4px 12px !important; }
+  .h26 { min-height: 26px !important; padding: 5px 12px !important; }
+  .h28 { min-height: 28px !important; padding: 6px 12px !important; }
+  .hforce:hover { background-color: color-mix(in srgb, var(--moss-color-accent) 8%, transparent); }
+  .ruler { position: relative; }
+  .ruler::after {
+    content: attr(data-h); position: absolute; right: -46px; top: 50%;
+    transform: translateY(-50%); font-size: 10px; opacity: .6;
+  }
+
+  .toolbar { position: sticky; top: 0; z-index: 9; display: flex; gap: 10px;
+             padding: 10px 0 14px; align-items: center;
+             background: inherit; }
+  .toolbar button { font: inherit; font-size: 12px; padding: 5px 11px; border-radius: 7px;
+                    border: 1px solid rgba(128,128,128,.35); background: transparent;
+                    color: inherit; cursor: pointer; }
+  .toolbar button[aria-pressed="true"] { background: rgba(128,128,128,.18); }
+</style>
+</head>
+<body>
+
+<h1>Upload readout — layout prototype</h1>
+<p class="note">
+  Live-simulated deploy: 1.85&nbsp;GB across 340 files (3 large videos, 90 images, the rest
+  markup/CSS), 20 concurrent uploads — the real shape of a moss publish. Every panel below is
+  the shipped <code>.moss-progress-panel</code> at its real 300&nbsp;px width, on real tokens.
+</p>
+
+<div class="toolbar">
+  <button id="theme">Dark</button>
+  <button id="paused" aria-pressed="true">Rebuild paused: on</button>
+  <button id="restart">Restart upload</button>
+  <button id="slow" aria-pressed="false">Slow motion</button>
+</div>
+
+<!-- ────────────────────────────────────────────────────────────────────── -->
+<h2>1 · Layout variants</h2>
+<p class="note">
+  Four pieces of information want the same 264&nbsp;px row today, so the two soft ones lose.
+  Each variant below splits them into registers instead.
+</p>
+
+<div class="strip">
+
+  <div class="cell">
+    <div class="rowlab">Variant 0 — shipped today</div>
+    <div class="bg"><div class="pillstack">
+      <div class="fakepill"><span class="dot"></span> mysite.moss.site</div>
+      <div class="seam"></div>
+      <div class="moss-progress-panel" data-anchor="nav-pill">
+        <div class="moss-status-line" data-kind="running">
+          <span class="moss-status-line__verb">Uploading…</span>
+          <span class="moss-status-line__subject" id="v0sub">rebuild paused</span>
+          <span class="moss-status-line__count" id="v0count">—</span>
+        </div>
+        <button class="moss-surface-handle" type="button"></button>
+      </div>
+    </div></div>
+    <div class="cap"><b>The bug.</b> One nowrap row, three incompressible children.
+      “rebuild paused” is the only flexible one, so it ellipsizes to nothing — and there is
+      no room left to name a file.</div>
+  </div>
+
+  <div class="cell">
+    <div class="rowlab">Variant A — ledger &nbsp;<b>(recommended)</b></div>
+    <div class="bg"><div class="pillstack">
+      <div class="fakepill"><span class="dot"></span> mysite.moss.site</div>
+      <div class="seam"></div>
+      <div class="moss-progress-panel" data-anchor="nav-pill">
+        <div class="p-status" role="status" aria-live="polite">
+          <div class="p-head">
+            <span class="p-head__verb">Uploading…</span>
+            <span class="p-head__size" data-size></span>
+          </div>
+          <div class="p-sub">
+            <span class="p-sub__file" data-file></span>
+            <span class="p-sub__rate" data-rate></span>
+          </div>
+        </div>
+        <div class="p-cond" data-cond>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>
+          </svg>
+          <span>Rebuild paused until upload finishes</span>
+        </div>
+        <button class="moss-surface-handle h26" type="button"></button>
+      </div>
+    </div></div>
+    <div class="cap"><b>Two registers.</b> Headline row = state + how much left. Detail row =
+      what’s moving + how fast. “Rebuild paused” drops to the condition register, where it
+      finally has room to say <i>why</i> it’s paused.</div>
+  </div>
+
+  <div class="cell">
+    <div class="rowlab">Variant B — ledger + byte hairline</div>
+    <div class="bg"><div class="pillstack">
+      <div class="fakepill"><span class="dot"></span> mysite.moss.site</div>
+      <div class="seam"></div>
+      <div class="moss-progress-panel" data-anchor="nav-pill">
+        <div class="p-status" role="status" aria-live="polite">
+          <div class="p-head">
+            <span class="p-head__verb">Uploading…</span>
+            <span class="p-head__size" data-size></span>
+          </div>
+          <div class="p-bar"><i data-bar style="width:0%"></i></div>
+          <div class="p-sub">
+            <span class="p-sub__file" data-file></span>
+            <span class="p-sub__rate" data-rate></span>
+          </div>
+        </div>
+        <div class="p-cond" data-cond>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>
+          </svg>
+          <span>Rebuild paused until upload finishes</span>
+        </div>
+        <button class="moss-surface-handle h26" type="button"></button>
+      </div>
+    </div></div>
+    <div class="cap"><b>Same, plus a bar.</b> Bytes are already known, so the fraction can be
+      shown as well as said. Costs 10&nbsp;px of height and a second thing that moves.</div>
+  </div>
+
+  <div class="cell">
+    <div class="rowlab">Variant C — file in the verb</div>
+    <div class="bg"><div class="pillstack">
+      <div class="fakepill"><span class="dot"></span> mysite.moss.site</div>
+      <div class="seam"></div>
+      <div class="moss-progress-panel" data-anchor="nav-pill">
+        <div class="p-status" role="status" aria-live="polite">
+          <div class="p-head">
+            <span class="p-head__verb">Uploading</span>
+            <span class="p-sub__file" data-file style="font-size:13px;font-weight:400;color:var(--moss-color-text-secondary)"></span>
+          </div>
+          <div class="p-sub">
+            <span data-size style="font-variant-numeric:tabular-nums"></span>
+            <span class="p-sub__rate" data-rate></span>
+          </div>
+        </div>
+        <div class="p-cond" data-cond>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>
+          </svg>
+          <span>Rebuild paused until upload finishes</span>
+        </div>
+        <button class="moss-surface-handle h26" type="button"></button>
+      </div>
+    </div></div>
+    <div class="cap"><b>Filename promoted.</b> Reads well, but the loudest line in the panel is
+      now the one that changes most often — the eye is pulled to the least useful number.</div>
+  </div>
+
+</div>
+
+<!-- ────────────────────────────────────────────────────────────────────── -->
+<h2>2 · Which file? — three sampling rules, same upload</h2>
+<p class="note">
+  20 files are in flight at once, so “the current file” is a choice, not a fact. All three
+  panels below are driven by the identical simulation; only the pick rule differs.
+</p>
+
+<div class="strip">
+  <div class="cell">
+    <div class="rowlab">Rule 1 — last started (raw)</div>
+    <div class="bg"><div class="pillstack">
+      <div class="moss-progress-panel" data-anchor="nav-pill" style="border-radius:var(--moss-pill-radius)">
+        <div class="p-status">
+          <div class="p-head"><span class="p-head__verb">Uploading…</span><span class="p-head__size" data-size></span></div>
+          <div class="p-sub"><span class="p-sub__file" data-file-raw></span><span class="p-sub__rate" data-rate></span></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cap"><b>Unreadable.</b> Names strobe several times a second. It signals
+      “busy” and nothing else — and strobing text is an accessibility problem, not just an
+      aesthetic one.</div>
+  </div>
+
+  <div class="cell">
+    <div class="rowlab">Rule 2 — biggest in flight &nbsp;<b>(recommended)</b></div>
+    <div class="bg"><div class="pillstack">
+      <div class="moss-progress-panel" data-anchor="nav-pill" style="border-radius:var(--moss-pill-radius)">
+        <div class="p-status">
+          <div class="p-head"><span class="p-head__verb">Uploading…</span><span class="p-head__size" data-size></span></div>
+          <div class="p-sub"><span class="p-sub__file" data-file-big></span><span class="p-sub__rate" data-rate></span></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cap"><b>Names what is taking the time.</b> A 40&nbsp;MB video holds the slot for
+      the seconds it actually occupies; the 400 small files that flash past were never worth
+      reading. Plus a 700&nbsp;ms minimum hold and a 110&nbsp;ms crossfade, so it can never
+      strobe even at the tail.</div>
+  </div>
+
+  <div class="cell">
+    <div class="rowlab">Rule 3 — folder, not file</div>
+    <div class="bg"><div class="pillstack">
+      <div class="moss-progress-panel" data-anchor="nav-pill" style="border-radius:var(--moss-pill-radius)">
+        <div class="p-status">
+          <div class="p-head"><span class="p-head__verb">Uploading…</span><span class="p-head__size" data-size></span></div>
+          <div class="p-sub"><span class="p-sub__file" data-file-dir></span><span class="p-sub__rate" data-rate></span></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="cap"><b>Calm but vague.</b> Stable for long stretches, yet “assets/” tells the
+      user nothing they didn’t know. Worth keeping as the fallback when nothing in flight is
+      big enough to name.</div>
+  </div>
+</div>
+
+<!-- ────────────────────────────────────────────────────────────────────── -->
+<h2>3 · The handle — how thick, how low</h2>
+<p class="note">
+  Today: 34&nbsp;px band, padding 8&nbsp;px top / 10&nbsp;px bottom — the heavier bottom pad
+  lifts the chevron off the floor, which is the “too far from the bottom” reading. Candidates
+  use symmetric padding so the glyph sits on the optical centre of a shorter band. All stay
+  above the 24&nbsp;px WCAG&nbsp;2.2 target minimum; at 300&nbsp;px wide the band is a
+  generous target at any of these heights. Hover one to see its click area.
+</p>
+
+<div class="strip" id="handles"></div>
+
+<script type="module">
+// ─── Fake deploy: 340 files, 1.85 GB, 20 concurrent ─────────────────────────
+const DIRS = ['assets/video', 'assets/img', 'posts/2026', 'assets/css', 'assets'];
+const VIDEOS = ['harvest-timelapse.mp4', 'studio-tour-4k.mp4', 'moss-intro-final-cut.mp4'];
+
+function buildQueue() {
+  const q = [];
+  VIDEOS.forEach((n, i) => q.push({ path: `assets/video/${n}`, size: [620e6, 480e6, 410e6][i] }));
+  for (let i = 0; i < 90; i++)
+    q.push({ path: `assets/img/${['hero','portrait','detail','field','wide'][i%5]}-${1000+i}.webp`,
+             size: 180e3 + Math.abs(Math.sin(i)) * 2.6e6 });
+  for (let i = 0; i < 247; i++) {
+    const d = ['posts/2026', 'assets/css', 'assets'][i % 3];
+    const ext = ['html', 'css', 'js'][i % 3];
+    q.push({ path: `${d}/${['notes-on-lichen','a-quiet-week','site','index','feed'][i%5]}-${i}.${ext}`,
+             size: 4e3 + (i % 17) * 3e3 });
+  }
+  // interleave so big files overlap small ones, as a real concurrent sync does
+  const out = [];
+  q.forEach((f, i) => out.splice(Math.floor((i * 7919) % (out.length + 1)), 0, f));
+  return out;
+}
+
+const CONCURRENCY = 20;
+let sim, slow = false, pausedCond = true;
+
+function restart() {
+  const queue = buildQueue();
+  sim = {
+    queue, next: 0, inflight: [], done: 0,
+    total: queue.reduce((a, f) => a + f.size, 0),
+    lastStarted: null, held: null, heldAt: 0,
+  };
+  for (let i = 0; i < CONCURRENCY; i++) start();
+}
+function start() {
+  if (sim.next >= sim.queue.length) return;
+  const f = sim.queue[sim.next++];
+  sim.inflight.push({ ...f, sent: 0 });
+  sim.lastStarted = f.path;
+}
+
+// ~24 MB/s spread over the live slots, with a little jitter
+let tick = 0;
+function step(dt) {
+  tick++;
+  const budget = 24e6 * dt * (slow ? 0.28 : 1) * (0.85 + 0.3 * Math.abs(Math.sin(tick / 9)));
+  const share = budget / Math.max(1, sim.inflight.length);
+  for (const f of sim.inflight) {
+    const d = Math.min(share, f.size - f.sent);
+    f.sent += d; sim.done += d;
+  }
+  const finished = sim.inflight.filter(f => f.sent >= f.size - 1);
+  if (finished.length) {
+    sim.inflight = sim.inflight.filter(f => f.sent < f.size - 1);
+    finished.forEach(start);
+  }
+  if (!sim.inflight.length) restart();
+}
+
+// ─── Formatters (mirror upload-format.ts) ───────────────────────────────────
+const FIG = ' ';
+function scale(t) {
+  return t < 1e6 ? { u: 'kB', d: 1e3, p: 0 } : t < 1e9 ? { u: 'MB', d: 1e6, p: 1 } : { u: 'GB', d: 1e9, p: 2 };
+}
+function sizePair(done, total) {
+  const { u, d, p } = scale(total);
+  const f = 10 ** p, tot = Math.round(total / d * f) / f;
+  const dn = Math.min(Math.max(done, 0) / d, tot);
+  const ts = tot.toFixed(p), ds = dn.toFixed(p);
+  const w = (s) => s.length - (p ? p + 1 : 0);
+  return FIG.repeat(Math.max(0, w(ts) - w(ds))) + ds + ' / ' + ts + ' ' + u;
+}
+function rate(bps) {
+  const s = bps < 1e6 ? { u: 'kB', d: 1e3, p: 0 } : { u: 'MB', d: 1e6, p: 1 };
+  return (bps / s.d).toFixed(s.p) + ' ' + s.u + '/s';
+}
+
+// ─── The three pick rules ───────────────────────────────────────────────────
+const HOLD_MS = 700;
+const NAMEABLE = 2e6; // below this, a filename is noise — fall back to the folder
+
+function pickBiggest(now) {
+  const big = sim.inflight.reduce((a, b) => (b.size > (a?.size ?? -1) ? b : a), null);
+  const want = big && big.size >= NAMEABLE ? big.path : null;
+  if (want !== sim.held && now - sim.heldAt >= HOLD_MS) { sim.held = want; sim.heldAt = now; }
+  return sim.held;
+}
+function folderOf(p) { return p.slice(0, p.lastIndexOf('/') + 1) || './'; }
+
+function splitPath(p) {
+  const i = p.lastIndexOf('/');
+  return { dir: i < 0 ? '' : p.slice(0, i + 1), base: i < 0 ? p : p.slice(i + 1) };
+}
+function paint(el, path) {
+  if (!el) return;
+  const txt = path ?? '';
+  if (el.dataset.cur === txt) return;
+  const first = el.dataset.cur === undefined;
+  el.dataset.cur = txt;
+  const write = () => {
+    if (!path) { el.textContent = ''; return; }
+    const { dir, base } = splitPath(path);
+    el.innerHTML = '';
+    if (dir) { const d = document.createElement('span'); d.className = 'dir'; d.textContent = dir; el.appendChild(d); }
+    el.appendChild(document.createTextNode(base));
+  };
+  if (first) { write(); return; }
+  el.classList.add('swap');
+  setTimeout(() => { write(); el.classList.remove('swap'); }, 110);
+}
+
+// ─── Render loop ────────────────────────────────────────────────────────────
+let lastT = performance.now(), samples = [];
+function frame(now) {
+  const dt = Math.min(0.25, (now - lastT) / 1000); lastT = now;
+  step(dt);
+
+  samples.push([now, sim.done]);
+  while (samples.length > 2 && now - samples[0][0] > 4000) samples.shift();
+  const span = (now - samples[0][0]) / 1000;
+  const bps = span > 0.4 ? (sim.done - samples[0][1]) / span : 0;
+
+  const pair = sizePair(sim.done, sim.total);
+  const rt = bps > 1000 ? rate(bps) : '';
+  document.querySelectorAll('[data-size]').forEach(e => e.textContent = pair);
+  document.querySelectorAll('[data-rate]').forEach(e => e.textContent = rt);
+  document.querySelectorAll('[data-bar]').forEach(e => e.style.width = (sim.done / sim.total * 100).toFixed(1) + '%');
+
+  const big = pickBiggest(now);
+  const shown = big ?? folderOf(sim.lastStarted ?? '');
+  document.querySelectorAll('[data-file]').forEach(e => paint(e, shown));
+  document.querySelectorAll('[data-file-big]').forEach(e => paint(e, shown));
+  document.querySelectorAll('[data-file-raw]').forEach(e => paint(e, sim.lastStarted));
+  document.querySelectorAll('[data-file-dir]').forEach(e => paint(e, folderOf(sim.lastStarted ?? '')));
+
+  // Variant 0 shows today's failure honestly: same three children, one row.
+  document.getElementById('v0count').textContent = pair + (rt ? ' · ' + rt : '');
+  document.getElementById('v0sub').textContent = pausedCond ? 'rebuild paused' : '';
+
+  requestAnimationFrame(frame);
+}
+
+// ─── Handle-size strip ──────────────────────────────────────────────────────
+const CHEV = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>';
+const HANDLES = [
+  ['', '34 px — shipped', 'padding 8 / 10. The extra bottom pad lifts the chevron; the band eats 34 px of a panel whose whole body is often 60.'],
+  ['h28', '28 px', 'Symmetric 6 / 6. Safe, conservative — barely reads as different.'],
+  ['h26', '26 px — recommended', 'Symmetric 5 / 5. Glyph drops ~5 px toward the floor, band gives back 8 px. Still 26 × 300 of click area.'],
+  ['h24', '24 px', 'Symmetric 4 / 4. Exactly the WCAG 2.2 minimum — no margin left for a future 18 px glyph.'],
+];
+document.getElementById('handles').innerHTML = HANDLES.map(([cls, label, cap]) => `
+  <div class="cell">
+    <div class="rowlab">${label}</div>
+    <div class="bg"><div class="pillstack">
+      <div class="moss-progress-panel" data-anchor="nav-pill" style="border-radius:var(--moss-pill-radius)">
+        <div class="p-status"><div class="p-head"><span class="p-head__verb">Uploading…</span>
+          <span class="p-head__size">12.4 / 58.0 MB</span></div>
+          <div class="p-sub"><span class="p-sub__file"><span class="dir">assets/video/</span>studio-tour-4k.mp4</span>
+          <span class="p-sub__rate">9.8 MB/s</span></div></div>
+        <button class="moss-surface-handle hforce ruler ${cls}" data-h="${label.split(' ')[0]}" type="button">${CHEV}</button>
+      </div>
+    </div></div>
+    <div class="cap">${cap}</div>
+  </div>`).join('');
+document.querySelectorAll('.moss-surface-handle:empty').forEach(b => b.innerHTML = CHEV);
+
+// ─── Controls ───────────────────────────────────────────────────────────────
+document.getElementById('theme').onclick = (e) => {
+  const dark = document.documentElement.dataset.theme !== 'dark';
+  document.documentElement.dataset.theme = document.body.dataset.theme = dark ? 'dark' : 'light';
+  e.target.textContent = dark ? 'Light' : 'Dark';
+};
+document.getElementById('paused').onclick = (e) => {
+  pausedCond = !pausedCond;
+  e.target.setAttribute('aria-pressed', String(pausedCond));
+  e.target.textContent = 'Rebuild paused: ' + (pausedCond ? 'on' : 'off');
+  document.querySelectorAll('[data-cond]').forEach(n => n.style.display = pausedCond ? '' : 'none');
+};
+document.getElementById('slow').onclick = (e) => {
+  slow = !slow; e.target.setAttribute('aria-pressed', String(slow));
+};
+document.getElementById('restart').onclick = restart;
+
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

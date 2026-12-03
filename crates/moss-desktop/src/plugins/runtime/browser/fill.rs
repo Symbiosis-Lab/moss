@@ -1,0 +1,380 @@
+//! moss-api `fillEditor`: what a fill puts where, and the host steps around
+//! moss's one fill script (the cover, a native click, the script itself).
+
+use std::time::Duration;
+
+use moss_build::engine::app_host::FillError;
+use tauri::Manager;
+
+pub mod pictures;
+
+use super::park::{self, Line};
+use super::{load, with_panel_load, BROWSER_PANEL_LABEL};
+
+/// moss-api `fillEditor`: moss's fixed fill script, given a plugin's data only.
+pub(super) const FILL_SCRIPT: &str = include_str!("fill/fill_editor.js");
+
+/// Time for a native click to reach the page before the next step looks.
+const CLICK_SETTLE: Duration = Duration::from_millis(300);
+const EDITOR_MS: u32 = 20_000;
+const PICTURE_MS: u32 = 15_000;
+const PASTED_PICTURES_MS: u64 = 15_000;
+/// The click in the editor looks briefly; the fill script does the real wait.
+const BODY_CLICK_MS: u64 = 2_000;
+/// Time for a page that cut a script off to finish loading.
+pub(super) const LOAD_SETTLE: Duration = Duration::from_millis(1_500);
+const RELOAD_MS: u64 = 15_000;
+/// Beyond a step's own wait, for the script call around it.
+const STEP_MARGIN_MS: u64 = 5_000;
+
+/// What `fillEditor` puts where; mirrors moss-api's `EditorFill`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFill {
+    pub editor: EditorFillTarget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub parts: Vec<EditorFillPart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<EditorFillRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_ms: Option<u32>,
+    /// Another fill follows: a panel opened to show after its fill stays out of sight.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<EditorFillCover>,
+}
+
+/// The article's cover, placed through the editor's own control before the
+/// body. A control is a CSS selector or `text:<words>`.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFillCover {
+    pub open: String,
+    pub field: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
+    pub done: String,
+    pub picture: EditorFillPicture,
+}
+
+/// The editor's elements on the network's page, as CSS selectors.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFillTarget {
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready: Option<String>,
+    /// A file field that takes the pictures before the editor appears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<String>,
+    /// The network keeps pasted pictures at addresses of its own, so one left at
+    /// the site's address was not taken.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rehosts: bool,
+}
+
+impl EditorFillTarget {
+    /// What the page shows first when it is ready to be filled.
+    pub(super) fn first(&self) -> &str {
+        self.upload.as_deref().or(self.ready.as_deref()).unwrap_or(&self.body)
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(untagged)]
+pub enum EditorFillPart {
+    Html { html: String },
+    Picture { picture: EditorFillPicture },
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFillPicture {
+    pub url: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub mime: String,
+    pub base64: String,
+}
+
+/// Which of moss's reshapings the editor needs.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFillRules {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headings: Option<HeadingsRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tables: Option<TablesRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeRule>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeadingsRule { TwoLevels }
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum TablesRule { Rows }
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum CodeRule { Paragraphs }
+
+impl EditorFill {
+    pub(super) fn puts_in(&self) -> bool {
+        self.title.is_some() || !self.parts.is_empty() || self.cover.is_some()
+    }
+
+    /// How long the page has to show its editor.
+    pub(super) fn editor_ms(&self) -> u64 {
+        u64::from(self.timeout_ms.unwrap_or(EDITOR_MS))
+    }
+
+    fn pictures(&self) -> usize {
+        self.parts.iter().filter(|p| matches!(p, EditorFillPart::Picture { .. })).count()
+    }
+}
+
+/// The fill script's time: the editor's wait, each picture's, the check of the
+/// pictures after the paste (`HOST_MS` in `fill_editor.js`), and a margin for the
+/// text. The cover's steps before it are timed on their own.
+pub(crate) fn deadline(fill: &EditorFill) -> std::time::Duration {
+    let (pictures, parts) = (fill.pictures() as u64, fill.parts.len() as u64);
+    let ms = fill.editor_ms() + pictures * u64::from(fill.picture_ms.unwrap_or(PICTURE_MS)) + parts * 3_000 + PASTED_PICTURES_MS + 10_000;
+    std::time::Duration::from_millis(ms).min(std::time::Duration::from_secs(15 * 60))
+}
+
+/// Run one script in moss's world of the panel; a parked panel gives the
+/// person's focus back after it, since a script's `focus()` takes it.
+pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    let job = job.to_string();
+    let worker = app.clone();
+    let answer = tauri::async_runtime::spawn_blocking(move || {
+        crate::platform::call_async_script(&worker, BROWSER_PANEL_LABEL, FILL_SCRIPT, &job, Duration::from_millis(timeout_ms))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if with_panel_load(|s| s.is_parked()) {
+        if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
+            park::park(&webview, true);
+        }
+    }
+    serde_json::from_str(&answer?).map_err(|e| format!("the editor's answer is not JSON: {e}"))
+}
+
+/// Click `target` as the person would, once it appears within `ms`.
+async fn click(app: &tauri::AppHandle, target: &str, ms: u64) -> Result<bool, String> {
+    if !crate::platform::webview_parks() {
+        let answer = step(app, serde_json::json!({ "step": "click", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
+        return Ok(answer["clicked"] == true);
+    }
+    let at = step(app, serde_json::json!({ "step": "locate", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
+    let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else { return Ok(false) };
+    let webview = app.get_webview(BROWSER_PANEL_LABEL).ok_or("the panel closed")?;
+    let _ = webview.with_webview(move |native| { crate::platform::click_webview(&native, x, y); });
+    tokio::time::sleep(CLICK_SETTLE).await;
+    Ok(true)
+}
+
+/// The editor's own cover control: open it, give its field the picture,
+/// confirm, and wait until the editor shows the cover.
+async fn place_cover(app: &tauri::AppHandle, cover: &EditorFillCover) -> Result<bool, String> {
+    if !click(app, &cover.open, 10_000).await? {
+        return Ok(false);
+    }
+    let file = serde_json::json!({ "step": "file", "target": cover.field, "ms": 5_000, "picture": cover.picture });
+    if step(app, file, 10_000).await?["placed"] != true {
+        return Ok(false);
+    }
+    if let Some(confirm) = &cover.confirm {
+        if !click(app, confirm, 5_000).await? {
+            return Ok(false);
+        }
+    }
+    Ok(step(app, serde_json::json!({ "step": "wait", "target": cover.done, "ms": 10_000 }), 15_000).await?["found"] == true)
+}
+
+/// A cover that failed can leave its dialog over the editor. Nothing is in the
+/// page yet, so it starts again: no network's dialog has to be known to be closed.
+async fn clear_cover(app: &tauri::AppHandle, body: &str) {
+    let state = || step(app, serde_json::json!({ "step": "state", "target": body }), STEP_MARGIN_MS);
+    let Ok(before) = state().await else { return };
+    if before["covered"] != true {
+        return;
+    }
+    park::note(Line::CoverLeftOpen);
+    if !app.get_webview(BROWSER_PANEL_LABEL).is_some_and(|webview| webview.reload().is_ok()) {
+        return;
+    }
+    let until = tokio::time::Instant::now() + Duration::from_millis(RELOAD_MS);
+    while tokio::time::Instant::now() < until {
+        tokio::time::sleep(CLICK_SETTLE).await;
+        if state().await.is_ok_and(|now| now["page"] != before["page"]) {
+            return;
+        }
+    }
+}
+
+/// The fill's host steps around the one fill script: the cover, a real click
+/// in the editor (some editors ignore a paste after `focus()` alone), then the
+/// script. A fill that puts something in ends the park unless `more` follows
+/// it, or the engine is about to close the page of an article that is out.
+pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, FillError> {
+    if !fill.puts_in() {
+        return run_fill(app, fill, timeout).await.map_err(FillError::CutOff);
+    }
+    park::fill_started();
+    let answer = match load::before_fill(app, fill).await {
+        Ok(None) => {
+            park::note(Line::FillStart { parts: fill.parts.len(), pictures: fill.pictures(), cover: fill.cover.is_some() });
+            let answer = fill_steps(app, fill, timeout).await;
+            park::note(Line::fill_end(&answer));
+            answer.map_err(FillError::CutOff)
+        }
+        Ok(Some(answer)) => Ok(answer),
+        Err(e) => Err(e),
+    };
+    park::fill_ended(app, match &answer {
+        Ok(a) => fill.more && a["result"] == "filled",
+        Err(FillError::Found(standing)) => standing.is_out(),
+        Err(_) => false,
+    });
+    answer
+}
+
+/// Run `attempt`, and once more after `settle` when its script was cut off: a
+/// page that commits while a step runs takes the script down with it, and the
+/// panel must not be shown for that. WebKit answers the same for an exception
+/// in the script, which then takes its time twice.
+pub(super) async fn again_if_cut_off<T, F>(settle: Duration, attempt: impl Fn() -> F) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>>,
+{
+    match attempt().await {
+        Err(e) if e.starts_with(crate::platform::SCRIPT_FAILED) => {
+            log::info!(target: "plugin", "[browser-panel] fill starts again: {e}");
+            tokio::time::sleep(settle).await;
+            attempt().await
+        }
+        answer => answer,
+    }
+}
+
+async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
+    let cover = fill.cover.as_ref().map(|cover| || place_cover(app, cover));
+    let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, &fill.editor.body), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
+    // Outside the steps that start again: a second text would go in over the pictures.
+    Ok(pictures::drop_left(fill, answer, |job, ms| step(app, job, ms), |drag| drag_file(app, drag), |number, result| park::note(Line::Picture { number, result })).await)
+}
+
+async fn drag_file(app: &tauri::AppHandle, drag: crate::platform::FileDrag) {
+    if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
+        let _ = webview.with_webview(move |native| crate::platform::drag_webview(&native, drag));
+    }
+    tokio::time::sleep(pictures::DRAG_SETTLE).await;
+}
+
+/// The cover, then the text; each is tried again on its own, so a cut-off text
+/// never places a second cover. A cover that failed is cleared away first.
+async fn run_steps<C, K, T>(
+    settle: Duration,
+    cover: Option<impl Fn() -> C>,
+    clear: impl Fn() -> K,
+    text: impl Fn() -> T,
+    cut_off: impl Fn(),
+) -> Result<serde_json::Value, String>
+where
+    C: std::future::Future<Output = Result<bool, String>>,
+    K: std::future::Future<Output = ()>,
+    T: std::future::Future<Output = Result<serde_json::Value, String>>,
+{
+    let cover = match cover {
+        Some(place) => Some(match again_if_cut_off(settle, place).await {
+            Ok(true) => "placed",
+            Ok(false) => "missing",
+            Err(_) => {
+                cut_off();
+                "missing"
+            }
+        }),
+        None => None,
+    };
+    if cover == Some("missing") {
+        clear().await;
+    }
+    let mut answer = again_if_cut_off(settle, text).await?;
+    if let Some(cover) = cover {
+        answer["cover"] = serde_json::json!(cover);
+    }
+    Ok(answer)
+}
+
+async fn run_fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
+    if fill.editor.upload.is_none() && !fill.parts.is_empty() {
+        click(app, &fill.editor.body, BODY_CLICK_MS).await?;
+    }
+    let mut job = serde_json::to_value(fill).map_err(|e| e.to_string())?;
+    job["drops"] = serde_json::json!(crate::platform::webview_parks());
+    step(app, job, timeout.as_millis() as u64).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn cut_off() -> String {
+        format!("{}: A JavaScript exception occurred", crate::platform::SCRIPT_FAILED)
+    }
+
+    /// Both steps' run counts, and the answer, when each step's first run ends as given.
+    async fn runs(cover: Option<Result<bool, String>>, text: Result<(), String>) -> (u32, u32, Result<serde_json::Value, String>) {
+        let (covers, texts) = (Cell::new(0), Cell::new(0));
+        let place = cover.map(|first| {
+            let covers = &covers;
+            move || {
+                covers.set(covers.get() + 1);
+                let answer = if covers.get() == 1 { first.clone() } else { Ok(true) };
+                async move { answer }
+            }
+        });
+        let answer = run_steps(Duration::ZERO, place, || async {}, || {
+            texts.set(texts.get() + 1);
+            let answer = if texts.get() == 1 { text.clone() } else { Ok(()) };
+            async move { answer.map(|()| serde_json::json!({ "result": "filled" })) }
+        }, || ()).await;
+        (covers.get(), texts.get(), answer)
+    }
+
+    #[tokio::test]
+    async fn a_text_cut_off_by_the_page_loading_starts_again_without_a_second_cover() {
+        let (covers, texts, answer) = runs(Some(Ok(true)), Err(cut_off())).await;
+        assert_eq!((covers, texts, answer.unwrap()), (1, 2, serde_json::json!({ "result": "filled", "cover": "placed" })));
+    }
+
+    #[tokio::test]
+    async fn a_cover_cut_off_by_the_page_loading_starts_again() {
+        let (covers, texts, answer) = runs(Some(Err(cut_off())), Ok(())).await;
+        assert_eq!((covers, texts, answer.unwrap()["cover"].as_str()), (2, 1, Some("placed")));
+    }
+
+    #[tokio::test]
+    async fn a_failed_cover_is_cleared_away_before_the_text_and_a_placed_one_is_not() {
+        for (cover, steps) in [(Ok(false), "clear text "), (Err("the panel closed".to_string()), "clear text "), (Ok(true), "text ")] {
+            let order = std::cell::RefCell::new(String::new());
+            let place = || async { cover.clone() };
+            let text = || async { order.borrow_mut().push_str("text "); Ok(serde_json::json!({})) };
+            run_steps(Duration::ZERO, Some(place), || async { order.borrow_mut().push_str("clear ") }, text, || ()).await.unwrap();
+            assert_eq!(order.into_inner(), steps);
+        }
+    }
+
+    #[tokio::test]
+    async fn any_other_answer_stands() {
+        let (_, texts, answer) = runs(None, Err("the panel closed".into())).await;
+        assert_eq!((texts, answer), (1, Err("the panel closed".into())));
+        assert_eq!(runs(Some(Ok(false)), Ok(())).await.0, 1);
+    }
+}

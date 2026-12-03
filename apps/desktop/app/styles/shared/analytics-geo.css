@@ -1,0 +1,149 @@
+/* Analytics geography block: choropleth map + ranked list + filter chip. */
+
+.moss-geo-block {
+  background: var(--moss-color-surface);
+  border: 1px solid var(--moss-border-light);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 24px;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.moss-geo-map {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 160px;
+  position: relative;
+  border-right: 1px solid var(--moss-border-light);
+}
+
+.moss-geo-map svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.moss-geo-map path.country {
+  transition: fill var(--moss-transition-base, 120ms ease), stroke-width 120ms ease;
+  cursor: pointer;
+  stroke: var(--moss-color-bg);
+  stroke-width: 0.4;
+}
+.moss-geo-map path.country.lv0 { fill: var(--moss-color-land-neutral); }
+.moss-geo-map path.country.lv1 { fill: rgba(58, 122, 138, 0.18); }
+.moss-geo-map path.country.lv2 { fill: rgba(58, 122, 138, 0.38); }
+.moss-geo-map path.country.lv3 { fill: rgba(58, 122, 138, 0.62); }
+.moss-geo-map path.country.lv4 { fill: rgba(58, 122, 138, 0.85); }
+
+.moss-geo-map path.country.hl,
+.moss-geo-map path.country:hover {
+  stroke: var(--moss-color-accent);
+  stroke-width: 1.2;
+}
+.moss-geo-map path.country.selected {
+  stroke: var(--moss-color-accent);
+  stroke-width: 1.5;
+}
+.moss-geo-map path.country:focus-visible {
+  outline: none;
+  stroke: var(--moss-color-accent);
+  stroke-width: 1.8;
+}
+
+.moss-geo-legend {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  color: var(--moss-color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+.moss-geo-legend .sw {
+  width: 8px;
+  height: 8px;
+  display: inline-block;
+}
+.moss-geo-legend .sw.lv1 { background: rgba(58, 122, 138, 0.18); }
+.moss-geo-legend .sw.lv2 { background: rgba(58, 122, 138, 0.38); }
+.moss-geo-legend .sw.lv3 { background: rgba(58, 122, 138, 0.62); }
+.moss-geo-legend .sw.lv4 { background: rgba(58, 122, 138, 0.85); }
+
+.moss-geo-list { flex: 0 0 180px; padding: 10px 12px; overflow-y: auto; }
+
+.moss-geo-row {
+  position: relative;
+  padding: 4px 8px;
+  border-radius: 3px;
+  margin-bottom: 2px;
+  overflow: hidden;
+  font-size: 11px;
+  cursor: pointer;
+}
+.moss-geo-row.hl,
+.moss-geo-row:hover { background: rgba(58, 122, 138, 0.08); }
+.moss-geo-row.selected { background: rgba(58, 122, 138, 0.14); }
+
+.moss-geo-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: var(--moss-accent-light, rgba(58, 122, 138, 0.15));
+  border-radius: 3px;
+  transition: width var(--moss-transition-base, 200ms ease);
+}
+
+.moss-geo-content {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.moss-geo-label {
+  color: var(--moss-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  margin-right: 8px;
+}
+.moss-geo-value {
+  color: var(--moss-color-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.moss-geo-empty {
+  padding: 16px;
+  font-size: 11px;
+  color: var(--moss-color-muted);
+  text-align: center;
+}
+
+/* --- Filter chip --- */
+.moss-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--moss-color-muted);
+  padding: 4px 0 10px;
+}
+.moss-filter-chip .country-name { color: var(--moss-color-accent); }
+.moss-filter-chip button {
+  background: none;
+  border: 0;
+  color: var(--moss-color-muted);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+.moss-filter-chip button:hover { color: var(--moss-color-text); }

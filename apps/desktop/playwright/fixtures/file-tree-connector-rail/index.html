@@ -1,0 +1,90 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>file-tree connector rail harness</title>
+<!-- The REAL stylesheets under test (absolute file:// so opening as a file works) -->
+  <link rel="stylesheet" href="../../../node_modules/@symbiosis-lab/moss-ui/src/ui/editor/editor.css">
+<link rel="stylesheet" href="../../../node_modules/@symbiosis-lab/moss-ui/src/ui/editor/file-tree.css">
+<style>
+  /* Representative light-theme design tokens (normally emitted from tokens.json). */
+  :root {
+    --moss-color-bg: #ffffff;
+    --moss-color-surface: #ffffff;      /* opaque → masks the rail behind icons */
+    --moss-color-text: #1a1a1a;
+    --moss-color-text-secondary: #3f4a3f;
+    --moss-color-muted: #8a938a;
+    --moss-color-accent: #2d5a2d;
+    --moss-accent: #2d5a2d;
+    --moss-border-light: #d8ddd8;        /* the RAIL color */
+    --moss-border-medium: #b9c1b9;
+    --moss-hover-overlay: rgba(45,90,45,0.06);
+    --moss-titlebar-height: 40px;
+    /* Shrink the traffic-light inset for a compact harness (real value is 76px). */
+    --moss-traffic-light-inset: 18px;
+    background: #ffffff;
+  }
+  body { margin: 0; background: #ffffff; font-family: -apple-system, system-ui, sans-serif; }
+  .frame { width: 320px; margin: 24px; border: 1px solid #e6e6e6; border-radius: 8px; overflow: hidden; }
+  .label { font: 12px -apple-system; color: #666; margin: 24px 24px 4px; }
+  /* Give the harness tree a bounded, non-flex host so .nav-grid/.nav-body behave. */
+  .host { display: flex; flex-direction: column; height: 360px; }
+</style>
+</head>
+<body>
+<div class="label">moss editor file-tree — connector rail (real file-tree.css)</div>
+<div class="frame">
+  <div class="nav-grid host">
+    <!-- Breadcrumb strip = "row 0" (its hairline is what the top rail must sit below) -->
+    <div class="nav-bc-strip">
+      <div class="seg bc" style="--ft-offset:0"><span class="chev" style="transform:rotate(90deg)">CHEV</span><span>my-blog</span></div>
+      <span style="color:var(--moss-color-muted);margin:0 2px">›</span>
+      <div class="seg bc"><span class="chev" style="transform:rotate(90deg)">CHEV</span><span>posts</span></div>
+    </div>
+
+    <div class="nav-body" role="tree">
+      <!-- TOP-LEVEL sibling group (parent 'my-blog' is on the breadcrumb).
+           Rail must emerge just BELOW the breadcrumb hairline, at depth-1 column. -->
+      <div role="group" style="--ft-rail-offset:0px">
+        <div class="seg leaf" data-depth="1" style="--ft-offset:0px"><span class="dot"></span><span>readme.txt</span></div>
+
+        <!-- expanded folder 'posts' -->
+        <div class="seg open" data-depth="1" style="--ft-offset:0px"><span class="chev">CHEV</span><span>posts</span></div>
+        <!-- posts' children: rail at depth-2 column; must run BEHIND the nested 'drafts' group -->
+        <div role="group" style="--ft-rail-offset:24px">
+          <div class="seg leaf" data-depth="2" style="--ft-offset:24px"><span class="dot"></span><span>article-one.md</span></div>
+
+          <!-- expanded nested folder 'drafts' -->
+          <div class="seg open" data-depth="2" style="--ft-offset:24px"><span class="chev">CHEV</span><span>drafts</span></div>
+          <div role="group" style="--ft-rail-offset:48px">
+            <div class="seg leaf" data-depth="3" style="--ft-offset:48px"><span class="dot"></span><span>wip-one.md</span></div>
+            <div class="seg leaf" data-depth="3" style="--ft-offset:48px"><span class="dot"></span><span>wip-two.md</span></div>
+          </div>
+
+          <!-- sibling AFTER the nested group — depth-2 rail must stay continuous behind drafts -->
+          <div class="seg leaf" data-depth="2" style="--ft-offset:24px"><span class="dot"></span><span>article-two.md</span></div>
+        </div>
+
+        <!-- home-pair row 'docs · index' + its children (shifted column via --ft-offset+delta) -->
+        <div class="seg-pair">
+          <div class="seg open" data-depth="1" style="--ft-offset:0px"><span class="chev">CHEV</span><span>docs</span></div>
+          <div class="seg leaf home-inline"><span class="dot"></span><span>index</span></div>
+        </div>
+        <div role="group" style="--ft-rail-offset:40px">
+          <div class="seg leaf" data-depth="2" style="--ft-offset:40px"><span class="dot"></span><span>guide.md</span></div>
+          <div class="seg leaf" data-depth="2" style="--ft-offset:40px"><span class="dot"></span><span>faq.md</span></div>
+        </div>
+
+        <div class="seg leaf" data-depth="1" style="--ft-offset:0px"><span class="dot"></span><span>index.md</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // mkSeg puts the chevron SVG inside .chev; inject it into every placeholder.
+  var CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
+  document.querySelectorAll('.chev').forEach(function(c){ c.textContent=''; c.innerHTML = CHEV; });
+</script>
+</body>
+</html>

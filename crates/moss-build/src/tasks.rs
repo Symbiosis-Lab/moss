@@ -54,9 +54,9 @@ use crate::plugins::types::{PluginHook, TriggerContext};
 
 /// The past-tense outcome a Job reports: "Built", "Published", "Deployed",
 /// "Connected", "Sent", "Synced", "Prepared", or a plugin-supplied verb.
-/// A `Verb(String)` newtype (§12b R2) — core constants below, open tail for
-/// plugins — never a closed per-producer enum. moss normalizes plugin verbs
-/// (R13): a plugin proposes the word, moss owns capitalization/length/glyphs.
+/// A `Verb(String)` newtype — core constants below, open tail for
+/// plugins — never a closed per-producer enum. moss normalizes plugin verbs:
+/// a plugin proposes the word, moss owns capitalization/length/glyphs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Verb(pub String);
 
@@ -70,7 +70,7 @@ impl Verb {
     pub const PREPARED: &'static str = "Prepared";
     /// The pre-verification publish terminal: bytes committed, live verdict
     /// pending. A receipt may only say [`Verb::PUBLISHED`] once the site is
-    /// verified serving this publish (publish-verified-live §2.6).
+    /// verified serving this publish.
     pub const UPLOADED: &'static str = "Uploaded";
 
     /// A core verb from a `&'static str` constant above.
@@ -78,7 +78,7 @@ impl Verb {
         Verb(s.to_string())
     }
 
-    /// Normalize a plugin-supplied verb (R13): strip leading AND trailing
+    /// Normalize a plugin-supplied verb: strip leading AND trailing
     /// non-alphanumerics (emoji/punctuation — e.g. a "🚀 syndicated!!!" spoof),
     /// trim, capitalize the first letter, clamp to 24 chars. moss reserves
     /// accent/amber/glyphs for core — a plugin contributes only the word, never
@@ -388,7 +388,7 @@ pub enum TaskScope {
 }
 
 /// Which renderer subscribes to this task, of the four UI
-/// surfaces. `Receipt` was merged into `Inline` per round-3 review —
+/// surfaces. `Receipt` was merged into `Inline` —
 /// the behavior split is the per-task `fade_after` field, not a separate
 /// tone variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -519,7 +519,7 @@ impl PanelTask {
         self.amount.as_ref()
     }
 
-    /// Read the frozen terminal span (R-a). The only writer is the terminal
+    /// Read the frozen terminal span. The only writer is the terminal
     /// transition; the renderer formats this into the receipt.
     pub fn elapsed(&self) -> Option<Duration> {
         self.elapsed
@@ -674,11 +674,11 @@ pub fn route_plugin_task(signal: PluginTaskSignal) -> (TaskScope, TaskKind, Task
 
         (Syndicate, OnboardingFlow) => (TaskScope::ActionPanel, TaskTone::Inline),
         (Syndicate, SettingsManual) => (TaskScope::ActionPanel, TaskTone::Inline),
-        // Gap 2 (R12 — Workspace+Ambient success-advisory surface): a
+        // Workspace+Ambient success-advisory surface: a
         // (Syndicate, Background) SUCCESS Job that carries a non-blocking
         // `ShippedDegraded` advisory ("N posts couldn't syndicate") routes HERE,
         // to (Workspace, Ambient) — the progress panel only renders Preview-scope,
-        // so this Job has no panel row. Per R12 a non-actionable ShippedDegraded
+        // so this Job has no panel row. A non-actionable ShippedDegraded
         // is a QUIET signal (not a panel-pop), so moss STORES the clamped advisory
         // on the Job's terminal `Succeeded.advisories` (proven by
         // `lifecycle_descriptor_success_advisory_is_stored_not_lost` in
@@ -741,7 +741,7 @@ pub struct PanelTaskWire {
     /// The success quantity; present iff terminal `Succeeded`, since only a
     /// finished run has a count to report.
     pub amount: Option<Amount>,
-    /// The frozen terminal span in millis (R-a) — the receipt's elapsed,
+    /// The frozen terminal span in millis — the receipt's elapsed,
     /// NOT the live-ticking `started_at_ms`. `None` until terminal.
     pub elapsed_ms: Option<u64>,
     /// Parent Job id for sub-jobs (media under Build).
@@ -1090,7 +1090,7 @@ impl TaskRegistry {
         self.with_task(&key, task_id, |task| {
             task.verb = Some(verb);
             task.state = TaskState::done(receipt, advisories);
-            // #4 + C2: amount attaches ONLY if the run truly succeeded.
+            // Amount attaches ONLY if the run truly succeeded.
             task.amount = if matches!(task.state, TaskState::Succeeded { .. }) {
                 amount
             } else {
@@ -1315,7 +1315,7 @@ impl TaskHandle {
         self.registry.with_task(&self.key, self.id, |task| {
             task.verb = Some(verb);
             task.state = TaskState::done(receipt, advisories);
-            // #4 + C2: amount attaches ONLY if the run truly succeeded.
+            // Amount attaches ONLY if the run truly succeeded.
             task.amount = if matches!(task.state, TaskState::Succeeded { .. }) {
                 amount
             } else {
@@ -1338,7 +1338,7 @@ impl TaskHandle {
     /// lifecycle store yields `&TaskHandle` (its `HashMap<TaskId, TaskHandle>`
     /// gives shared refs), so the descriptor-driven plugin Job path cannot use
     /// the `&mut self` `done_with`. The `verb` is moss's OWN normalized verb
-    /// (R13 already applied at descriptor resolution — see
+    /// (already applied at descriptor resolution — see
     /// `plugins::runtime::ResolvedJobDescriptor`); `amount` is
     /// `Amount { count, noun }` built from the plugin's reported count + the
     /// descriptor's noun. moss renders "Syndicated · N posts" from these value
@@ -1358,7 +1358,7 @@ impl TaskHandle {
         self.registry.with_task(&self.key, self.id, |task| {
             task.verb = Some(verb);
             task.state = TaskState::done(receipt, advisories);
-            // #4 + C2: amount attaches ONLY if the run truly succeeded.
+            // Amount attaches ONLY if the run truly succeeded.
             task.amount = if matches!(task.state, TaskState::Succeeded { .. }) {
                 amount
             } else {

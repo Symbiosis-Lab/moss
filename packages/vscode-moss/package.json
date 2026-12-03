@@ -1,0 +1,179 @@
+{
+  "name": "vscode-moss",
+  "displayName": "moss Markdown and Site Preview",
+  "description": "Edit Markdown with moss source styling and preview a document or moss site.",
+  "publisher": "symbiosis-lab",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/.moss/config.toml"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "moss.preview",
+        "title": "Preview Folder",
+        "category": "moss",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "moss.stopPreview",
+        "title": "Stop Preview",
+        "category": "moss"
+      },
+      {
+        "command": "moss.publishInApp",
+        "title": "Publish Folder…",
+        "category": "moss"
+      },
+      {
+        "command": "moss.previewDocument",
+        "title": "Preview This Page Only",
+        "category": "moss"
+      },
+      {
+        "command": "moss.openEditor",
+        "title": "Open Markdown Editor",
+        "category": "moss"
+      },
+      {
+        "command": "moss.useAsCover",
+        "title": "Use as Cover",
+        "category": "moss"
+      },
+      {
+        "command": "moss.copyAddress",
+        "title": "Copy Page Address",
+        "category": "moss"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "moss.preview",
+          "when": "resourceLangId == markdown",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "moss.preview",
+          "when": "explorerResourceIsFolder",
+          "group": "2_workspace"
+        },
+        {
+          "command": "moss.useAsCover",
+          "when": "resourceExtname =~ /\\.(png|jpe?g|gif|webp|svg|avif)$/i && moss.pageActive",
+          "group": "2_workspace"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "moss.stopPreview",
+          "when": "moss.previewing"
+        },
+        {
+          "command": "moss.publishInApp",
+          "when": "moss.inSite"
+        },
+        {
+          "command": "moss.previewDocument",
+          "when": "false"
+        },
+        {
+          "command": "moss.useAsCover",
+          "when": "false"
+        },
+        {
+          "command": "moss.copyAddress",
+          "when": "false"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "moss.documentEditor",
+        "displayName": "moss Markdown",
+        "selector": [
+          {
+            "filenamePattern": "**/*.md"
+          },
+          {
+            "filenamePattern": "**/*.markdown"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "configuration": {
+      "title": "moss",
+      "properties": {
+        "moss.enginePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to a moss native executable. Defaults to the extension's packaged bin/moss."
+        }
+      }
+    },
+    "grammars": [
+      {
+        "scopeName": "moss.fence.injection",
+        "path": "./syntaxes/moss-fence.json",
+        "injectTo": [
+          "text.html.markdown"
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && TSX_TSCONFIG_PATH=test/tsconfig.json node --import tsx --test test/*.test.ts",
+    "test:graph": "node scripts/test-webview-graph.mjs",
+    "test:host": "node ../../apps/desktop/scripts/vscode-moss-acceptance/run.mjs --extension-root .",
+    "package": "npm run build && node scripts/require-engine.mjs && vsce package --target darwin-arm64 --no-dependencies"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.10.4",
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/state": "^6.7.1",
+    "@codemirror/view": "^6.43.6",
+    "@lezer/highlight": "^1.2.3",
+    "@lezer/markdown": "^1.7.2",
+    "sanitize-html": "^2.17.0"
+  },
+  "devDependencies": {
+    "@symbiosis-lab/moss-ui": "workspace:*",
+    "@types/node": "^24.13.3",
+    "@types/sanitize-html": "^2.16.0",
+    "@types/vscode": "^1.110.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.12",
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "files": [
+    "dist/**",
+    "syntaxes/**",
+    "media/**",
+    "bin/moss",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "vscode:prepublish": "npm run build",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Symbiosis-Lab/moss.git",
+    "directory": "packages/vscode-moss"
+  }
+}

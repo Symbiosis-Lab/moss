@@ -208,8 +208,7 @@ pub struct ScanComplete {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The typed moss→frontend event bus — crossed from the desktop app's events
-// module at S1 of the relocation (2026-08-28, plan decision 4): the SSE event
+// The typed moss→frontend event bus: the SSE event
 // carrier (`crate::ops::serve::events`) publishes `MossEvent`s, so the contract
 // TYPES live crate-side while the Tauri emitters (`emit_moss_event*`) stay
 // app-side. Desktop-only variants (toast, fullscreen, panel, updater) ride
@@ -236,8 +235,8 @@ pub const MOSS_EVENT_CHANNEL: &str = "moss-event";
 /// the browser's counterpart of the app's build channel.
 pub const BUILD_PROGRESS_CHANNEL: &str = "build-progress";
 
-// The S1-crossed payload vocabulary lives in the sibling
-// `types/event_payloads.rs` (row-(a) length budget); re-exported here so the
+// The desktop payload vocabulary lives in the sibling
+// `types/event_payloads.rs`; re-exported here so the
 // enum stays a thin tag and every consumer spells `types::events::X`.
 pub use crate::types::event_payloads::{
     host_from_url, ActionPanelOpened, CredentialRequest, LoginFailureReason, LoginKind,
@@ -278,7 +277,7 @@ pub enum MossEvent {
     /// every seal and once more when a deploy discovers there is no local
     /// record to classify against.
     ///
-    /// On the bus rather than a `Channel<T>` (ownership row 21's chooser)
+    /// On the bus rather than a `Channel<T>`
     /// because it has several independent subscribers — the publish button's
     /// composition ring, its tooltip, the progress panel, and later the globe
     /// badge — which are three renderings of ONE change set. It is also a
@@ -379,7 +378,7 @@ pub enum MossEvent {
     /// editor webview never reaches the main webview's listener, so a
     /// `CustomEvent` would silently no-op.
     /// `app.emit_to("main", …)` is the supported cross-webview path.
-    /// See project memory: "NEVER use `app.emit()` broadcast".
+    /// Never use `app.emit()` broadcast.
     OpenPluginsView {
         /// Absolute folder path the user is onboarding — surfaced so the
         /// catalog UI can pre-fill any "install into this site" affordance
@@ -401,8 +400,6 @@ pub enum MossEvent {
     /// On receipt the shell HIDES the browser-panel webview (exposing the shell
     /// region) and renders the failure overlay.  Retry re-shows the webview and
     /// triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
-    ///
-    /// Design: C3.
     LoginBrowserFailed { reason: LoginFailureReason },
 
     /// A sign-in worked; `panel` names the panel showing it. The page stays in
@@ -450,8 +447,8 @@ pub enum MossEvent {
     /// newest pass it has seen. Routed via `emit_to("preview", …)` — NOT
     /// broadcast.
     ThresholdChecking { token: u32 },
-    /// The guard's one question (nested-site threshold screen, cases
-    /// (a)/(b)/(d)). The transport acks receipt
+    /// The guard's one question, on the screen a folder inside or around a
+    /// site opens with. The transport acks receipt
     /// (`acknowledge_threshold_prompt`) and the guard then awaits exactly
     /// one `submit_threshold_decision` quoting the prompt's token; a closed
     /// window resolves the wait to Cancel, and an un-acked prompt falls back
@@ -476,8 +473,7 @@ pub enum MossEvent {
     /// (`submit_credential_prompt`).
     CredentialRequest(CredentialRequest),
 
-    /// The open folder's health verdicts, surfaced (phase 3 of the
-    /// watcher-reliability design). Re-judged by the folder's sweep every
+    /// The open folder's health verdicts, surfaced. Re-judged by the folder's sweep every
     /// tick (~2s) and emitted on TRANSITIONS ONLY — a healthy folder is
     /// silent, and both flags going quiet is itself a transition, so the
     /// surfaces always hear the all-clear.
@@ -495,8 +491,7 @@ pub enum MossEvent {
     FolderHealthChanged { folder: String, unavailable: bool, degraded: bool },
 
     /// Windows only: the invisible `HTMAXBUTTON` Snap Layouts overlay
-    /// (`platform/windows/snap_overlay.rs`, Tasks 6-7 of the windows custom
-    /// caption design) was entered
+    /// (`platform/windows/snap_overlay.rs`) was entered
     /// or left. The overlay covers the HTML maximize button and answers
     /// non-client hit-testing itself, so ordinary CSS `:hover` never fires on
     /// that button; this is the substitute signal. `hovering: true` on

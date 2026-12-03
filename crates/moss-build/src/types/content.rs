@@ -4,8 +4,7 @@
 //! consume: the hash-manifest entry helpers, scan results, media metadata,
 //! and the build hash manifest. No Tauri, no server, no process handles.
 //!
-//! Split out of `types.rs` 2026-08-10 (M5a); `types.rs` re-exports every
-//! item at its old path, so consumers are unchanged.
+//! `types.rs` re-exports every item here.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -43,7 +42,7 @@ pub fn symlink_entry(target: &str) -> String {
 ///   unknown mode as a regular file.
 /// - bare hash (no 6-digit-octal-then-colon prefix) — treated as
 ///   `(MODE_FILE, hash)` for back-compat with `.moss/hashes.json` written
-///   before 2026-04-28.
+///   without modes.
 pub fn parse_entry(value: &str) -> (&str, &str) {
     // Boundary safety: index byte 6 only after asserting the value is long
     // enough AND ASCII through that position. The narrow check `is_ascii`
@@ -202,13 +201,11 @@ pub struct MediaMetadata {
     /// an ANIM chunk). Sniffed from the file header at scan time (bounded
     /// ≤4 KB read, gif/webp extensions only — every other extension is
     /// `false` without touching the file). Animated sources must never be
-    /// resized/re-encoded, so this flag gates the responsive ladder
-    /// (Phase B of the responsive image variants plan).
+    /// resized/re-encoded, so this flag gates the responsive ladder.
     #[serde(default)]
     pub is_animated: bool,
-    // `webp_variant` field deleted 2026-05-20.
-    // The snapshot mechanism was the parallel-oracle root cause of the
-    // broken-hero bug. Synthesizer now always emits <picture>, AssetRegistry
+    // No `webp_variant` field: a snapshot would be a second oracle.
+    // The synthesizer always emits <picture>, AssetRegistry
     // handles placeholder lifecycle at request time.
 }
 
@@ -432,7 +429,7 @@ pub struct SiteHashes {
     ///   - `120000:<hash>` — symlink, hash of the target path string
     ///
     /// Legacy bare-hash values (no colon) deserialize as `100644:<hash>`
-    /// for back-compat with `.moss/hashes.json` written before 2026-04-28.
+    /// for back-compat with `.moss/hashes.json` written without modes.
     ///
     /// Use the helpers `file_entry()` / `symlink_entry()` to construct
     /// values; use `parse_entry()` to read them. The diff algorithm is

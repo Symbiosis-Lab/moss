@@ -12,10 +12,7 @@
  * of identical scaffolding; the `ui-accent-seam` fixture had additionally been
  * pasted a second time into its config, and the two copies had already drifted.
  *
- * Ported set: only the gates whose spec lives under `tests/render-gates/site/`
- * or `tests/render-gates/cascade/` and is actually wired into
- * `scripts/render-gates.sh`. The app/editor/preview gates, and a few site
- * gates not yet wired anywhere, stay in the private desktop repo.
+ * Only for gates wired into `scripts/render-gates.sh`.
  */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

@@ -83,8 +83,8 @@ impl Action {
 }
 
 /// The recovery affordance for an advisory, expressed as data (no rendering
-/// logic on the model — the frontend maps each variant to a control). Per
-/// §12b R1 there is intentionally **no** `display` field.
+/// logic on the model — the frontend maps each variant to a control). There
+/// is intentionally **no** `display` field.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[derive(specta::Type)]
 pub enum Action {
@@ -115,9 +115,9 @@ pub enum Action {
     /// the panel clears the lot at build-start; this one describes an *act*,
     /// which a rebuild does not answer and cannot repeat. So an `Acknowledge`
     /// advisory is sticky: it survives the build-start clear and leaves only
-    /// by being acknowledged. Without that, a notice asking her to check
-    /// something disappears the moment she saves a file — possibly before she
-    /// has read it, and with no way to bring it back (2026-08-30).
+    /// by being acknowledged. Without that, a notice asking the
+    /// author to check something disappears the moment they save a file — possibly
+    /// before they have read it, and with no way to bring it back.
     Acknowledge {
         /// Label for the affordance.
         label: String,

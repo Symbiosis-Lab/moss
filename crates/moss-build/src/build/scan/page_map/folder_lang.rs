@@ -152,7 +152,7 @@ pub(super) fn resolve_folder_languages_with(
                 match stat_then(&abs_path, |p| std::fs::read_to_string(p)) {
                     (Some(stat), Ok(c)) => {
                         stats.push((f.path.clone(), stat));
-                        bodies.push(detect::strip_frontmatter(&declarations.members_policy.public_source(&f.path, &c)));
+                        bodies.push(moss_core::frontmatter::body(&declarations.members_policy.public_source(&f.path, &c)).to_string());
                     }
                     _ => read_whole = false,
                 }
@@ -476,8 +476,7 @@ mod tests {
     /// A translation named by filename suffix (index.zh-hans.md) must not
     /// vote in its folder's inference: its language is already answered by
     /// rung 2, and its body voting here tipped a partially-translated
-    /// English site monolingual Chinese (caught by the nav-toggle-cluster
-    /// render gate on the v0.11.6 cut).
+    /// English site monolingual Chinese.
     #[test]
     fn a_suffix_named_translation_does_not_vote_in_folder_inference() {
         let dir = tempfile::tempdir().unwrap();

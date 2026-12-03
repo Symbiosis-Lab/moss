@@ -1,10 +1,7 @@
 //! Build-local types: parsed document model, series metadata, and source file metadata.
 //!
 //! These types are consumed exclusively within the build pipeline and are co-located
-//! here as part of an earlier codebase restructure plan.
-//!
-//! Consumers import these directly from `crate::build::types` — the old
-//! `crate::types` back-compat re-exports were removed 2026-08-12 (M5a landing 3).
+//! here. Consumers import these directly from `crate::build::types`.
 
 use serde::{Deserialize, Serialize};
 use moss_core::page::site_page::SitePage;
@@ -86,7 +83,7 @@ pub struct ParsedDocument {
     ///
     /// For INDEX/folder pages: frontmatter `title:` if non-empty, else the
     /// filename/folder name (`filename_text`). NEVER sourced from body content
-    /// (Obsidian-match, 2026-05-30). A no-`title:` index.md therefore feeds
+    /// (as Obsidian does). A no-`title:` index.md therefore feeds
     /// `homepage_title` with the folder name (or, for the root home where the
     /// stem is an index-stem, `homepage_title` is filtered to None and
     /// `LayoutConfig::site_name` falls back to the folder name).
@@ -469,8 +466,7 @@ pub struct ParsedDocument {
     ///
     /// Wrapped in [`moss_core::Resolved`] so the renderer can tell
     /// author intent apart from auto-detected defaults — explicit
-    /// `children_group: year` survives a non-Date sort axis (the
-    /// regression on a real site). Only auto-detected values are overridden.
+    /// `children_group: year` survives a non-Date sort axis. Only auto-detected values are overridden.
     pub children_group: Option<moss_core::Resolved<String>>,
     /// What children to include: "direct" (default), "all" descendants
     pub children_depth: Option<String>,
@@ -602,8 +598,7 @@ pub struct ParsedDocument {
     /// (post-resolution, ready to use as `<img src>`). Captured at
     /// parse time by `transform_events`. Feeds the body-image rung of
     /// `cover.rs::resolve_cover_chain` so the cover fallback no longer
-    /// requires a regex post-pass over rendered HTML (Step 5 of the
-    /// structural-html-emission migration).
+    /// requires a regex post-pass over rendered HTML.
     ///
     /// Intentionally excludes raw HTML `<img>` tags embedded in markdown
     /// source (pulldown-cmark passes them as `Event::Html`, not
@@ -1014,8 +1009,8 @@ pub(crate) fn mark_hidden_folders(docs: &mut [ParsedDocument]) {
 ///
 /// Set during markdown processing as shortcodes/blocks fire. Aggregated by
 /// the build feature pass to decide which feature-CSS modules and JS
-/// bundles to embed. This is the prototype for the eventual `SiteFeatures`
-/// registry (a later roadmap step). When that lands, `PageFeatures` becomes a typed enum-set or
+/// bundles to embed. This is a precursor of a `SiteFeatures`
+/// registry, where `PageFeatures` would be a typed enum-set or
 /// bitset; today it's a struct of `bool`s for legibility.
 ///
 /// **Adding a new feature flag:** add a field here, set it where the feature
@@ -1578,8 +1573,7 @@ mod tests {
 
         // `appendix_note` is `appendix`'s own child, not a direct child of
         // `journal/` — it plays no part in the sort below; it just gives
-        // `appendix` the shape the bug report names ("a subfolder that has
-        // children of its own"), the reason its home file is `index.md`
+        // `appendix` children of its own, the reason its home file is `index.md`
         // rather than a self-named one in the first place.
         let _ = &appendix_note;
 

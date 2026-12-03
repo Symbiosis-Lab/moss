@@ -350,32 +350,13 @@ fn detect_project_language(
             }
             let content = std::fs::read_to_string(abs_path).ok()?;
             // Strip frontmatter to avoid YAML polluting detection
-            Some(strip_frontmatter(&policy.public_source(&f.path, &content)))
+            Some(moss_core::frontmatter::body(&policy.public_source(&f.path, &content)).to_string())
         })
         .take(20)
         .collect();
 
     let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
     site_language_vote(&refs)
-}
-
-/// Strip YAML frontmatter (--- delimited) from markdown content.
-///
-/// `pub(crate)` so folder-level language inference
-/// (`build::scan::page_map::folder_lang`) can sample the same
-/// frontmatter-free prose this module's own site-level detectors sample,
-/// rather than re-deriving the split.
-pub(crate) fn strip_frontmatter(content: &str) -> String {
-    // Language is detected from BODY text. Leaked field lines skew the vote, so
-    // the boundary is `frontmatter_span`'s call for both dialects — this used to
-    // see the YAML dialect only, and match the first `\n---` anywhere in the
-    // file rather than a standalone delimiter line.
-    match moss_core::frontmatter::frontmatter_span(content) {
-        #[allow(clippy::string_slice)]
-        // Char-aligned: `body` is a line-boundary offset from the splitter.
-        Some(span) => content[span.body..].to_string(),
-        None => content.to_string(),
-    }
 }
 
 /// The language of `text`, if any, and how much prose the question rests on.
@@ -392,7 +373,7 @@ pub(crate) fn classify(text: &str) -> (Option<Language>, usize) {
 /// What a host with this detector gives core's folder vote for one page:
 /// its language and prose weight, read without its frontmatter.
 pub fn detected(text: &str) -> moss_core::i18n::vote::Detected {
-    let (lang, weight) = classify(&strip_frontmatter(text));
+    let (lang, weight) = classify(moss_core::frontmatter::body(text));
     moss_core::i18n::vote::Detected { lang: lang.map(|l| l.code().to_string()), weight }
 }
 
@@ -815,29 +796,6 @@ mod tests {
     fn nothing_to_go_on_is_no_answer_rather_than_english() {
         assert_eq!(site_language_vote(&[]), None, "no documents at all");
         assert_eq!(site_language_vote(&["hi", "ok", ""]), None, "documents with no prose in them");
-    }
-
-    #[test]
-    fn test_strip_frontmatter_removes_yaml() {
-        // The body starts AFTER the closing delimiter's newline. The old local
-        // scan split on the first `\n---` anywhere and handed back a stray
-        // leading newline with it.
-        let content = "---\ntitle: Hello\nlang: en\n---\nThis is the body text.";
-        assert_eq!(strip_frontmatter(content), "This is the body text.");
-    }
-
-    #[test]
-    fn strip_frontmatter_removes_the_simplified_dialect_too() {
-        // Language is a majority vote over body text. These field lines used to
-        // survive into it and skew the count.
-        let content = "nav\ntitle: Hello\n---\nThis is the body text.";
-        assert_eq!(strip_frontmatter(content), "This is the body text.");
-    }
-
-    #[test]
-    fn test_strip_frontmatter_no_frontmatter() {
-        let content = "Just plain text with no frontmatter.";
-        assert_eq!(strip_frontmatter(content), content);
     }
 
     #[test]

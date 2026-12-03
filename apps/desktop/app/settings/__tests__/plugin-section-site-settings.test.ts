@@ -1,0 +1,121 @@
+/**
+ * A plugin's site settings in its tab: drawn from the plugin's own table of
+ * the site's config, written back one key path per commit, translated from
+ * the manifest, and an action that opens only the https address its signed
+ * answer names.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+const { commands, openExternal, showToast } = vi.hoisted(() => ({
+  showToast: vi.fn(),
+  commands: {
+    getChannelIcon: vi.fn().mockResolvedValue({ status: "error", error: "missing" }),
+    getAvailableChannels: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
+    getPluginState: vi.fn().mockResolvedValue({ status: "ok", data: { config: "{}" } }),
+    readPluginFile: vi.fn().mockResolvedValue({ status: "error", error: "not found" }),
+    readPluginSiteSettings: vi.fn(),
+    savePluginSiteSettings: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    callPluginAction: vi.fn(),
+  },
+  openExternal: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("../../bindings", () => ({ commands }));
+vi.mock("@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager", async (actual) => ({ ...(await actual<object>()), showToast }));
+vi.mock("@symbiosis-lab/moss-ui/ui/utils/open-external", () => ({ openExternal }));
+
+import { PluginSection } from "../sections/plugin";
+import { setLocale, t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
+import type { PluginConfigInfo } from "../../bindings";
+
+const SITE = {
+  settings: [
+    { key: "currency", type: "string", label: "Currency", group: "Bookings" },
+    { key: "fee", type: "number", label: "Fee", scale: 100 },
+  ],
+  actions: [{ id: "connect", label: "Connect payments", group: "Payments", service: "commerce", method: "POST", path: "/sites/{site}/x" }],
+};
+
+function config(): PluginConfigInfo {
+  return {
+    plugin_id: "shop",
+    plugin_name: "Shop",
+    account: null, provider: [],
+    contributions: [],
+    settings: [],
+    config_values: {},
+    declared_credentials: [],
+    login_capable: false,
+    runs_binaries: [],
+    runs_any_binary: false,
+    site_settings: SITE as unknown as PluginConfigInfo["site_settings"],
+    translations: { zh: { Shop: "商店", Currency: "币种", Bookings: "预约", "Connect payments": "连接付款" } },
+  };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+async function mount(): Promise<HTMLElement> {
+  const host = document.createElement("div");
+  document.body.replaceChildren(host);
+  await new PluginSection(config()).mount(host);
+  return host;
+}
+
+describe("plugin tab: site settings", () => {
+  beforeEach(() => {
+    commands.readPluginSiteSettings.mockResolvedValue({ status: "ok", data: { currency: "usd", fee: 250 } });
+    commands.savePluginSiteSettings.mockClear();
+    openExternal.mockClear();
+  });
+  afterEach(() => setLocale("en"));
+
+  it("draws the plugin's table as the file holds it and writes a change by its key path", async () => {
+    const host = await mount();
+    const fee = host.querySelector<HTMLInputElement>('[data-field="fee"] input')!;
+    expect(fee.value).toBe("2.50");
+    expect(host.querySelector<HTMLInputElement>('[data-field="currency"] input')!.value).toBe("usd");
+    fee.value = "3";
+    fee.dispatchEvent(new Event("blur"));
+    await flush();
+    expect(commands.savePluginSiteSettings).toHaveBeenCalledWith("shop", [[["fee"], 300]]);
+  });
+
+  it("shows the manifest's own words in the reader's language", async () => {
+    setLocale("zh-hans");
+    const host = await mount();
+    expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("商店");
+    expect(host.querySelector('[data-field="currency"] .moss-label')!.textContent).toBe("币种");
+    expect(host.querySelector('[data-action="connect"]')!.textContent).toBe("连接付款");
+  });
+
+  it.each([
+    ["not_listed", () => t("plugin.call.not_listed", { name: "Shop" })],
+    ["no_list", () => t("plugin.call.no_list")],
+    ["not_published", () => t("plugin.call.not_published")],
+    ["the service said no", () => "the service said no"],
+  ])("says a refused action (%s) in words the person can act on", async (error, said) => {
+    const host = await mount();
+    commands.callPluginAction.mockResolvedValueOnce({ status: "error", error });
+    host.querySelector<HTMLButtonElement>('[data-action="connect"]')!.click();
+    await flush();
+    await flush();
+    expect(JSON.stringify(showToast.mock.lastCall)).toContain(said());
+  });
+
+  it("opens the address the host hands back for an action, and nothing when there is none", async () => {
+    const host = await mount();
+    const button = host.querySelector<HTMLButtonElement>('[data-action="connect"]')!;
+    commands.callPluginAction.mockResolvedValueOnce({ status: "ok", data: "https://connect.example/onboard" });
+    button.click();
+    await flush();
+    await flush();
+    expect(commands.callPluginAction).toHaveBeenCalledWith("shop", "connect");
+    expect(openExternal).toHaveBeenCalledWith("https://connect.example/onboard");
+    openExternal.mockClear();
+    commands.callPluginAction.mockResolvedValueOnce({ status: "ok", data: null });
+    button.click();
+    await flush();
+    await flush();
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+});

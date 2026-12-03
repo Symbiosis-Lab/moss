@@ -139,7 +139,7 @@ pub struct DomainObservation {
 ///
 /// `deploy_method` is DERIVED on read, never stored: see
 /// [`DeploymentState::deploy_method`]. `domain` and the
-/// `dns_*` fields follow the same pattern since 2026-08-31: `domain` is
+/// `dns_*` fields follow the same pattern: `domain` is
 /// the host of the address authored in config.toml (`[site].url`), the `dns_*` trio derives from
 /// [`DomainObservation`], and all four are dropped at write time — an
 /// authored fact must not live in a file moss rewrites wholesale, and a
@@ -184,7 +184,7 @@ pub struct DomainDeploymentConfig {
     pub site_url: Option<String>,
     /// The OnionPress name claimed for this project (e.g. "her-blog", without
     /// the `.onion` suffix), if the user chose to claim one. `None` when the
-    /// user skipped naming (moss#optional-name) — the site still publishes at
+    /// user skipped naming — the site still publishes at
     /// its raw onion address (`site_url`), just without a friendly name.
     /// Set by `set_onion_name` at claim time; nothing clears it on skip, since
     /// skip never sets it in the first place. Additive + serde-default so
@@ -532,7 +532,7 @@ impl DeploymentState {
     /// Lift the scattered legacy DNS fields into ONE [`DomainObservation`].
     ///
     /// Sources, in trust order: the flat legacy `dns_target` (pre-targets
-    /// schema), then any per-target record's copy (the 2026-06 → 2026-08
+    /// schema), then any per-target record's copy (an earlier
     /// schema; project-scoped data misfiled per-target, so the first one
     /// found is the only one there ever was in practice). All copies are
     /// cleared either way — after this, the observation is the single home

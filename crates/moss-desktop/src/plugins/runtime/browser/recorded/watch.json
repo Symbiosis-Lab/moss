@@ -1,0 +1,5 @@
+[
+  { "m": "PUT", "h": "www.news.example", "p": "/api/v1/drafts/123456789", "i": [true, false, true, true], "n": ["id", "draft_title", "audience", "handle", "status"], "v": [], "s": 200 },
+  { "m": "POST", "h": "www.news.example", "p": "/api/v1/drafts/123456789/publish", "i": [true, true, true, true], "n": ["123456789", "body", "id", "slug", "is_published", "status", "post", "title"], "v": [["is_published", true], ["status", "published"]], "s": 200 },
+  { "m": "POST", "h": "www.news.example", "p": "/api/v1/firehose/activity", "i": [false, false, false, false], "n": [], "v": [], "s": 204 }
+]

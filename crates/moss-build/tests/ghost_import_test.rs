@@ -120,8 +120,8 @@ fn collision_links_follow_the_shared_reserved_destination() {
 /// moss below it, or from before the floor existed, refuses to publish.
 #[test]
 fn an_import_with_members_pages_sets_the_folder_floor() {
-    let cli = include_str!("../../moss-cli/Cargo.toml");
-    let version = cli.lines().find_map(|l| l.strip_prefix("version = ")).unwrap().trim_matches('"');
+    let workspace = include_str!("../../../Cargo.toml");
+    let version = workspace.lines().find_map(|l| l.strip_prefix("version = ")).unwrap().trim_matches('"');
     assert_eq!(moss_build::system::floor_met(MEMBERS_MOSS, version), Some(true), "the floor names a released or current moss");
     for (existing, floor) in [
         (None, MEMBERS_MOSS),
