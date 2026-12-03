@@ -51,7 +51,7 @@
 
 import type { DomainPanel, Step, Tone, RecordsModel, CaptionModel } from './types';
 import { freshnessLabel } from './stamp';
-import { andList, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { andList, formatDate, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 
 /**
  * The record verdicts, as the probe reports them. Mirrors the Rust enum.
@@ -538,5 +538,5 @@ function shortDate(iso?: string | null): string | undefined {
   if (!iso) return undefined;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return undefined;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDate(d, { month: 'short', day: 'numeric' });
 }

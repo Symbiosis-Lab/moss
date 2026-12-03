@@ -1050,6 +1050,7 @@ pub(super) async fn assign_to_folder(client: &MossSetaClient, folder: &std::path
     let site_id = moss_build::build::site_config::site_id_for_folder(folder)?;
     client.assign_domain(host, &site_id).await.map_err(|e| e.to_string())?;
     moss_build::seta::connect::record_domain(&folder.to_string_lossy(), host)
+        .map_err(|e| moss_build::seta::connect::linked_not_recorded(&e))
 }
 
 /// Get DNS and TLS certificate status for an owned domain from the backend.

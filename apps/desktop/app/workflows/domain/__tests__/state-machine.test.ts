@@ -282,9 +282,9 @@ describe('the panel in another language', () => {
       for (const p of readings) for (const cdnStatus of [null, 'disabled', 'pending_dcv', 'validating', 'active'] as const)
         for (const watchedItSettle of [true, false]) for (const patienceExhausted of [true, false])
           for (const deployMethod of ['moss', 'github']) {
-            const panel = derivePanel(input({ probe: p, cdnStatus, watchedItSettle, patienceExhausted, deployMethod }));
+            const panel = derivePanel(input({ probe: p, cdnStatus, watchedItSettle, patienceExhausted, deployMethod, linkedAt: '2026-12-09T12:00:00Z' }));
             out.push(...[panel.state?.label, panel.hover, panel.stamp, panel.caption?.text, panel.quietLink,
-              ...(panel.ledger?.steps ?? []).flatMap((s) => [s.label, s.detail])].filter((x): x is string => !!x));
+              ...(panel.ledger?.steps ?? []).flatMap((s) => [s.label, s.detail, s.at])].filter((x): x is string => !!x));
           }
       const rows = [{ type: 'A' as const, name: '@', value: '203.0.113.9' }];
       for (const at of [{}, { provider: 'Acme DNS', providerUrl: 'https://dns.example/' }, { nameservers: ['ns1.dns.example'] }, { provider: 'Acme DNS', autoSetupUrl: 'https://dns.example/apply' }]) {

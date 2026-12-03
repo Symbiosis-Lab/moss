@@ -154,6 +154,24 @@ async fn a_folder_another_host_publishes_asks_moss_server_for_nothing() {
     assert_eq!(address(&dir).as_deref(), Some(HOST));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn only_a_domain_the_server_linked_is_called_linked_when_the_folder_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = seta_with("external", PENDING).await;
+    let client = signed_in(&server)().unwrap();
+    let said = |r: Result<(), String>| r.unwrap_err().starts_with("domain linked, but failed to record it locally: ");
+    for (host, linked) in [("moss", true), ("github", false)] {
+        let dir = folder_on(host, None);
+        let locked = |mode| std::fs::set_permissions(dir.path().join(".moss"), std::fs::Permissions::from_mode(mode)).unwrap();
+        locked(0o555);
+        let connected = connect_folder(&client, dir.path(), HOST).await.map(drop);
+        let assigned = crate::domain::commands::assign_to_folder(&client, dir.path(), HOST).await;
+        locked(0o755);
+        assert_eq!((said(connected), said(assigned)), (linked, true), "{host}");
+    }
+}
+
 #[tokio::test]
 async fn the_owner_of_the_dns_gets_the_whole_table_and_a_bought_domain_none() {
     for (source, managed, names) in [("external", false, vec!["@", "www"]), ("moss", true, vec![])] {

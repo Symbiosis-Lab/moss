@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { openSettings } from './harness/stable-layout-page';
 
 /**
@@ -20,6 +20,21 @@ const answers = {
   get_domain_status: { domain: null, dns_configured: false, deploy_method: 'moss', site_id: 'gate', dns_target: null },
 };
 
+/** What reaches past the page's edge, and what is cut inside its own box. */
+async function misfits(page: Page): Promise<{ past: string[]; cut: string[] }> {
+  const past = await page.locator('.moss-settings-content').evaluate((el) => {
+    const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+    return [...el.querySelectorAll<HTMLElement>('*')]
+      .filter((c) => c.checkVisibility({ visibilityProperty: true }) && c.getBoundingClientRect().right > edge + 1)
+      .map((c) => `${c.tagName.toLowerCase()}.${c.className} +${Math.round(c.getBoundingClientRect().right - edge)}`);
+  });
+  const cut = await page.locator('.moss-modal--settings').evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')]
+      .filter((c) => c.clientWidth > 1 && c.checkVisibility({ visibilityProperty: true }) && getComputedStyle(c).overflowX !== 'visible' && c.scrollWidth > c.clientWidth + 1)
+      .map((c) => `${c.tagName.toLowerCase()}.${c.className} cut by ${c.scrollWidth - c.clientWidth}: ${c.textContent?.trim().slice(0, 40)}`));
+  return { past, cut };
+}
+
 // The last two stand on either side of the step where the rail leaves the page's side.
 for (const [region, band] of [['the narrowest preview', 390], ['the default split', 532], ['a wider split', 701], ['the widest band with the rail above', 920], ['the narrowest with it beside', 921]] as const)
   for (const locale of LOCALES)
@@ -33,17 +48,46 @@ for (const [region, band] of [['the narrowest preview', 390], ['the default spli
           mkdirSync(process.env.SETTINGS_SHOTS, { recursive: true });
           await page.screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-${band}-${section}-${locale}.png`) });
         }
-        const past = await content.evaluate((el) => {
-          const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
-          return [...el.querySelectorAll<HTMLElement>('*')]
-            .filter((c) => c.checkVisibility({ visibilityProperty: true }) && c.getBoundingClientRect().right > edge + 1)
-            .map((c) => `${c.tagName.toLowerCase()}.${c.className} +${Math.round(c.getBoundingClientRect().right - edge)}`);
-        });
-        const cut = await page.locator('.moss-modal--settings').evaluate((el) =>
-          [...el.querySelectorAll<HTMLElement>('*')]
-            .filter((c) => c.clientWidth > 1 && c.checkVisibility({ visibilityProperty: true }) && getComputedStyle(c).overflowX !== 'visible' && c.scrollWidth > c.clientWidth + 1)
-            .map((c) => `${c.tagName.toLowerCase()}.${c.className} cut by ${c.scrollWidth - c.clientWidth}: ${c.textContent?.trim().slice(0, 40)}`));
+        const { past, cut } = await misfits(page);
         expect(cut).toEqual([]);
         expect(await content.evaluate((el) => el.childElementCount)).toBeGreaterThan(0);
         expect(past).toEqual([]);
       });
+
+const DOMAIN = 'example.com';
+const records = [
+  { record_type: 'A', name: '@', value: '203.0.113.24', ttl: null },
+  { record_type: 'CNAME', name: 'www', value: 'sites.mosspub.com', ttl: null },
+  { record_type: 'CNAME', name: '_acme-challenge.www', value: 'a7f3c9e1b2.dcv.cloudflare.com', ttl: null },
+];
+const domainAnswers = (found: boolean) => ({
+  ...answers,
+  get_domain_status: { domain: DOMAIN, dns_configured: found, dns_configured_at: '2026-12-03T07:00:00Z', deploy_method: 'moss', site_id: 'gate', dns_target: null },
+  probe_domain: {
+    host: DOMAIN, checked_at: Math.floor(Date.now() / 1000) - 30,
+    records: records.map(({ ttl: _, ...expected }) => ({ status: found ? 'found' : 'missing', expected })),
+    https: found ? { kind: 'answered', status: 200 } : { kind: 'silent', reason: 'connection refused' },
+  },
+  get_domain_cdn: { cdn_status: found ? 'disabled' : 'pending_dcv', managed: false, records },
+  get_domain_setup_link: found ? null : 'https://dash.cloudflare.com/apply?domain=example.com',
+  link_custom_domain: { acceleration_failed: true },
+});
+
+for (const [state, found] of [['the records to add', false], ['a refused acceleration', true]] as const)
+  test(`the domain panel in de fits the narrowest preview with ${state}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 780, height: 760 });
+    await openSettings(page, 'deployment', { locale: 'de', inset: 390, answers: domainAnswers(found) });
+    await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
+    if (found) {
+      await page.locator('[data-domain-action="quiet"]').click();
+      await expect(page.locator('.moss-domain-quiet .moss-caption-warn')).toBeVisible();
+    } else {
+      await expect(page.locator('.moss-domain-dns-row')).toHaveCount(3);
+      await expect(page.locator('[data-domain-action="auto-setup"]')).toBeVisible();
+    }
+    if (process.env.SETTINGS_SHOTS) {
+      mkdirSync(process.env.SETTINGS_SHOTS, { recursive: true });
+      await page.locator('[data-field="domain"]').screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-domain-${found ? 'refused' : 'records'}-de.png`) });
+    }
+    expect(await misfits(page)).toEqual({ past: [], cut: [] });
+  });

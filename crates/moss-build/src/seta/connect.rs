@@ -115,7 +115,7 @@ pub async fn connect_domain(client: &MossSetaClient, folder: &Path, input: &str)
     }
 
     let folder = folder.to_string_lossy();
-    record_domain(&folder, &apex).map_err(ConnectError::Failed)?;
+    record_domain(&folder, &apex).map_err(|e| ConnectError::Failed(linked_not_recorded(&e)))?;
     let edge = if host.managed {
         crate::vault::deployment_state::observe_and_record_cdn(client, &apex, &folder).await;
         None
@@ -129,14 +129,16 @@ pub async fn connect_domain(client: &MossSetaClient, folder: &Path, input: &str)
 /// names it already, with or without `www.`, keeps its own spelling.
 pub fn record_domain(folder: &str, domain: &str) -> Result<(), String> {
     let bare = |d: &str| d.strip_prefix("www.").unwrap_or(d).to_string();
-    let written = || {
-        let now = crate::build::site_config::get_domain_config(folder)?.domain;
-        if now.is_some_and(|d| bare(&d) == bare(domain)) {
-            return Ok(());
-        }
-        crate::vault::config::set_domain_in_config(folder, domain)
-    };
-    written().map_err(|e: String| format!("domain linked, but failed to record it locally: {e}"))
+    let now = crate::build::site_config::get_domain_config(folder)?.domain;
+    if now.is_some_and(|d| bare(&d) == bare(domain)) {
+        return Ok(());
+    }
+    crate::vault::config::set_domain_in_config(folder, domain)
+}
+
+/// What a caller that had already linked the domain says when [`record_domain`] fails.
+pub fn linked_not_recorded(why: &str) -> String {
+    format!("domain linked, but failed to record it locally: {why}")
 }
 
 /// Starting replaces the hostname the site is served from, spends a quota
