@@ -60,6 +60,7 @@ All notable changes to moss will be documented here.
 - A folder that holds its own `index.html`, or that `[build] passthrough` names, publishes its JPEG and PNG pictures byte for byte, as it already did its videos. They were re-encoded, and scaled down to 1200 pixels when larger. Their metadata, such as the place a camera recorded, is now published too; re-encoding dropped it.
 - A second copy of the shared cache that a sync client made (`cache 2`) stays in the folder after moss takes what only it holds, and the build output an older moss kept in the folder stays where it is. The first build after updating from before 0.15.29 makes the whole site again.
 - A save that changes only a page not on screen ends the preview's "Updating…" on "Updated" at once, as a save of the page shown does. The line used to stay a second and a half longer and then go blank.
+- Leaving for another page while the preview is still refreshing no longer leaves "Updating…" and the progress bar up until the next save.
 
 ## [0.15.32] - 2026-12-02
 

@@ -2052,6 +2052,44 @@ describe('PreviewManager', () => {
       );
     });
 
+    const leaveDuring = async (step: 'morph' | 'reload', meanwhile: (tick: (percentage: number, completed: boolean) => void) => void = () => {}) => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const tick = (percentage: number, completed: boolean) => (previewManager as any).handleProgressUpdate({
+        step: 'building', message: '', percentage, completed, port: 3000, is_empty: false,
+      });
+      const nav = (previewManager as any).navigationManager;
+      const leave = () => { nav.beginNavigation('http://localhost:3000/about/'); meanwhile(tick); };
+      vi.spyOn(nav, 'morph').mockImplementation(async () => { if (step === 'morph') leave(); return step === 'morph' ? 'applied' : 'failed'; });
+      vi.spyOn(nav, 'reload').mockImplementation(async () => { leave(); return true; });
+      const complete = vi.spyOn((previewManager as any).hairline, 'complete').mockImplementation(() => {});
+      vi.useFakeTimers();
+      try {
+        tick(100, true);
+        await previewManager.refresh('file-changed');
+        vi.advanceTimersByTime(1500);
+      } finally { vi.useRealTimers(); }
+      return { complete };
+    };
+
+    test.each(['morph', 'reload'] as const)('a refresh the person leaves during its %s still ends the line and the bar', async (step) => {
+      const { complete } = await leaveDuring(step);
+      expect(mockProgressPanel.buildSettled).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['morph', 'reload'] as const)("a refresh left during its %s does not end the next save's build", async (step) => {
+      const { complete } = await leaveDuring(step, (tick) => tick(30, false));
+      expect(mockProgressPanel.buildSettled).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    });
+
+    test('a refresh left before a build that then fails never fills the bar', async () => {
+      const { complete } = await leaveDuring('morph', (tick) => { tick(30, false); tick(40, true); });
+      expect(mockProgressPanel.buildSettled).toHaveBeenCalledTimes(1); // the failure's own
+      expect(complete).not.toHaveBeenCalled();
+    });
+
     test('a FileChanged NOT affecting the current page → outcome=none(page unaffected), no refresh', () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       const refreshSpy = vi.spyOn(previewManager, 'refresh');
