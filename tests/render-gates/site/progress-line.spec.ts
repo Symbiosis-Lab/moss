@@ -89,8 +89,9 @@ async function settle(shell: Frame, from: number, since: number, opts: { serverD
   const ends = opts.ends ?? /^Updated/;
   await expect.poll(async () => {
     const log = serve.output.slice(from);
-    const began = count(log, /Rebuild triggered by/g);
-    if (began === 0 || count(log, /build\.summary outcome=/g) < began) return 'building';
+    // A trigger for a save an earlier build already read is gated and logs no summary.
+    const began = count(log, /Rebuild triggered by/g) - count(log, /Gated (at admission|inline):/g);
+    if (began <= 0 || count(log, /build\.summary outcome=/g) < began) return 'building';
     if (opts.serverDone && !opts.serverDone(log)) return 'server busy';
     const said = (await lines(shell)).slice(since).filter((l) => l.text);
     return said.at(-1)?.text ?? '';
