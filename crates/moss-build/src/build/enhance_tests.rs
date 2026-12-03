@@ -1204,3 +1204,35 @@ fn a_batch_cancelled_mid_run_leaves_the_pages_it_did_not_reach_owed() {
         assert_eq!(staged.vouched_oid(&page.receipt.page_path).is_some(), stored, "{} link", page.receipt.page_path);
     }
 }
+
+fn footer_with_end_slot(form: &str) -> ResolvedSlots {
+    let mut slots = ResolvedSlots::empty();
+    slots.merge(
+        &EnhanceResult {
+            success: true,
+            slots: HashMap::from([("footer-end".to_string(), EnhanceContent::Static { html: form.to_string() })]),
+        },
+        0,
+        "native",
+    );
+    slots
+}
+
+const FOOTER_SHELL: &str = "<!-- moss:footer --><footer class=\"container\">\n        <!-- slot:footer-left -->\n        <!-- slot:footer-end -->\n</footer><!-- /moss:footer -->";
+
+#[test]
+fn the_footer_subscribe_form_answers_to_the_subscribe_anchor() {
+    let slots = footer_with_end_slot("<div class=\"moss-subscribe\" data-state=\"idle\"><form></form></div>");
+    let body = "<main><div class=\"moss-subscribe\" data-state=\"idle\"><form></form></div></main>";
+    let out = inject_slots(&format!("{body}{FOOTER_SHELL}"), &slots, "index.html");
+    let footer = &out[out.find("<footer").unwrap()..];
+    assert!(footer.contains(r#"<div class="moss-subscribe" id="subscribe" data-state="idle">"#), "got: {out}");
+    assert_eq!(out.matches(r#"id="subscribe""#).count(), 1, "only the footer's form takes the anchor: {out}");
+}
+
+#[test]
+fn an_authored_subscribe_id_keeps_the_anchor() {
+    let slots = footer_with_end_slot("<div class=\"moss-subscribe\" data-state=\"idle\"><form></form></div>");
+    let out = inject_slots(&format!("<h2 id=\"subscribe\">Join</h2>{FOOTER_SHELL}"), &slots, "index.html");
+    assert_eq!(out.matches(r#"id="subscribe""#).count(), 1, "got: {out}");
+}

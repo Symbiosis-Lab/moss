@@ -124,6 +124,11 @@ pub fn strip_empty_footer(html: String, footer_left_has_content: bool, footer_en
     if let (Some(path), Some(tail)) = (source, kept.strip_prefix("<footer data-source-none")) {
         kept = format!("<footer{}{tail}", crate::page::card::source_file_attr(Some(path)));
     }
+    // `#subscribe` is the documented anchor of the footer's sign-up form; an author's own id wins.
+    const FORM: &str = r#"<div class="moss-subscribe""#;
+    if !html.contains(r#"id="subscribe""#) {
+        kept = kept.replacen(FORM, &format!(r#"{FORM} id="subscribe""#), 1);
+    }
     let mut rest = rest.to_string();
     let colophon = rest.split_once(COLOPHON_OPEN).and_then(|(gap, after)| after.split_once(COLOPHON_CLOSE).map(|(mark, after)| (gap, mark, after)));
     if let (Some((gap, mark, after)), Some(at)) = (colophon, kept.rfind("</footer>")) {
