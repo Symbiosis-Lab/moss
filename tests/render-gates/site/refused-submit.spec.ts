@@ -7,6 +7,7 @@ import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
 
 const base = `http://localhost:${gatePort('refused-submit')}`;
+const subscribeOnly = `http://localhost:${gatePort('refused-submit-subscribe-only')}`;
 
 const FORMS = [
   { kind: 'request form', path: '/', form: 'form[data-moss-form]', first: 'your_name', missing: /Your name.*Phone.*Session/ },
@@ -74,6 +75,50 @@ for (const width of [390, 1280]) {
         expect((await answer(page, f.form)).statusInView).toBe(true);
         expect(sent()).toBe(0);
         await page.screenshot({ path: `target/test-tmp/refused-submit-${f.path.replace(/\W+/g, '-')}-${width}.png` });
+      });
+    }
+
+    for (const { where, scope } of [{ where: 'the page', scope: 'main' }, { where: 'the footer', scope: 'footer.container' }]) {
+      test(`a site with only a subscribe form draws its refusal in ${where}, and nothing before it`, async ({ page }) => {
+        await holdPosts(page);
+        await page.goto(subscribeOnly + '/', { waitUntil: 'load' });
+        const form = page.locator(`${scope} form.moss-subscribe-form[data-position="inline"]`);
+        const button = form.locator('button[type=submit]');
+        const status = form.locator('.moss-form__status');
+        const size = () => form.evaluate((f) => [f.getBoundingClientRect().width, f.getBoundingClientRect().height]);
+        const atRest = await size();
+        // The button ends where its form does, and a footer's where the footer does.
+        const short = await button.evaluate((b, footer) => {
+          const right = (el: Element) => el.getBoundingClientRect().right;
+          const box = footer ? b.closest('footer')! : b.closest('form')!;
+          return right(box) - parseFloat(getComputedStyle(box).paddingInlineEnd) - right(b);
+        }, scope !== 'main');
+        expect(Math.abs(short)).toBeLessThan(1);
+        await status.evaluate((el) => el.style.setProperty('display', 'none', 'important'));
+        expect(await size()).toEqual(atRest);
+        await status.evaluate((el) => el.style.removeProperty('display'));
+
+        await button.click();
+        await expect(status).toHaveText(/Email address/);
+        // Focus has an edge colour of its own, so the refusal's is read once focus has left.
+        const input = form.locator('.moss-input');
+        await input.blur();
+        await expect(input).toHaveCSS('border-block-end-color', await form.evaluate((f) => {
+          const probe = f.appendChild(document.createElement('i'));
+          probe.style.color = 'var(--moss-error, #c85450)';
+          const color = getComputedStyle(probe).color;
+          probe.remove();
+          return color;
+        }));
+        const drawn = await status.evaluate((el) => {
+          const cs = getComputedStyle(el);
+          const ink = document.createElement('canvas').getContext('2d')!;
+          ink.fillStyle = cs.color;
+          ink.fillRect(0, 0, 1, 1);
+          const [r, g, b] = ink.getImageData(0, 0, 1, 1).data;
+          return { margin: cs.marginBlock, red: r - Math.max(g, b) > 40, linkSame: getComputedStyle(el.querySelector('a')!).color === cs.color };
+        });
+        expect(drawn).toEqual({ margin: '0px', red: true, linkSame: true });
       });
     }
 

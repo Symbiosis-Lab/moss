@@ -76,3 +76,29 @@ Hello world.
 `,
   },
 };
+
+/** A site whose only forms are one-line subscribe forms, in a page and in the footer, so it ships no forms.css. */
+export const SUBSCRIBE_ONLY_GATE: ScratchSiteSpec = {
+  name: "refused-submit-subscribe-only-gate",
+  files: {
+    ".moss/config.toml": `schema_version = 5
+
+[site]
+lang = "en"
+`,
+    ".moss/state.toml": REFUSED_SUBMIT_GATE.files[".moss/state.toml"],
+    "index.md": `---
+title: Letters
+uid: "rsub0006"
+---
+
+:::subscribe
+:::
+`,
+    "footer.md": `[Letters](/)
+
+:::subscribe
+:::
+`,
+  },
+};

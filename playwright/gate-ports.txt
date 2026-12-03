@@ -147,3 +147,4 @@ path-menu:mount
 places-explorer-region
 margin-notes
 grid-one-beside
+refused-submit-subscribe-only

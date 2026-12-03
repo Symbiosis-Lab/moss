@@ -7,11 +7,14 @@
  */
 import './localhost-no-proxy';
 import { buildScratchSite } from '../tests/e2e/helpers/scratch-site';
-import { REFUSED_SUBMIT_GATE } from '../tests/e2e/helpers/refused-submit-site';
+import { REFUSED_SUBMIT_GATE, SUBSCRIBE_ONLY_GATE } from '../tests/e2e/helpers/refused-submit-site';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
 export default defineGateConfig({
   gate: 'refused-submit',
-  webServer: [{ serveDir: buildScratchSite(REFUSED_SUBMIT_GATE), port: gatePort('refused-submit') }],
+  webServer: [
+    { serveDir: buildScratchSite(REFUSED_SUBMIT_GATE), port: gatePort('refused-submit') },
+    { serveDir: buildScratchSite(SUBSCRIBE_ONLY_GATE), port: gatePort('refused-submit-subscribe-only') },
+  ],
 });
