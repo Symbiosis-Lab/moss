@@ -37,7 +37,7 @@ In moss
 The host is **seta**, moss's own, until you pick another. Your next **Publish** goes to the new one, and the old one keeps the last copy you sent until you take it down.
 
 - **Add a host…** has GitHub Pages, IPFS and OnionPress, which puts a site on the Tor network.[^onion] It's there once **Preview features** is on, under **App Settings** at the side of Settings.
-- **Your own server** is one you sign in to over SSH. Type the sign-in, such as deploy@example.com, and moss checks it.
+- **Your own server** is one you sign in to over SSH. Type the sign-in, such as deploy@example.com, and moss checks it. Press **Trust** if it asks about a server it hasn't seen, and **Connect** to add moss's key to the server.
 
 On another host, the [[Subscribers|subscribe box]], [[Members-only pages]] and [[Analytics|visit counts]] don't work, and [[Forms]] need a service of their own.
 
