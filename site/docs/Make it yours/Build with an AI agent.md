@@ -22,8 +22,9 @@ Everything the agent makes is a file in your folder, so you can change it yourse
 In moss
 : The site's name, at the top of the editor › right-click › Versions… › +
 
-Save a version first. If you don't like what the agent did, open **Versions…** again and restore it: your pages and the look go back to how they were.
+Save a version first. If you don't like what the agent did, open **Versions…** again and restore it: your pages go back to how they were, and so does the look.[^theme]
 
+[^theme]: If your site had no theme before, the one the agent made stays. Ask the agent to remove it.
 [^chat]: An agent in a browser or a chat app usually can't reach your folder.
 
 Details: [[Command line]]
