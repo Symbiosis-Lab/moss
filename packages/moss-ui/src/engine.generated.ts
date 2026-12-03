@@ -230,7 +230,7 @@ export type AppOp =
 
 /**
  * One condition under which a field takes effect.
- * Serialized as `{"position": "folder"}` or `{"set": "start"}`.
+ * Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
  */
 export type AppliesWhen = 
 /**
@@ -240,7 +240,11 @@ export type AppliesWhen =
 /**
  * The page's frontmatter sets this other field to a non-empty value.
  */
-{ set: string }
+{ set: string } | 
+/**
+ * The page is in this folder, one of [`crate::fields::folders_of`] its path.
+ */
+{ in: string }
 
 export type AssetProvenance = "literal" | "bare-fuzzy" | "separator-fallback" | "case-mismatch"
 
@@ -1717,7 +1721,12 @@ export type PageFacts = {
 /**
  * `None` for a slot, which is not a page.
  */
-position: PagePosition | null; auto: { [key in string]: JsonValue } }
+position: PagePosition | null; auto: { [key in string]: JsonValue }; 
+/**
+ * The page's [`folders_of`](moss_core::fields::folders_of), which decide
+ * the fields declared `in` a folder. Known from its path, built or not.
+ */
+folders: string[] }
 
 /**
  * One page of the served build.

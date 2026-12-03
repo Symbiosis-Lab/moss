@@ -295,13 +295,18 @@ pub struct PageFacts {
     /// `None` for a slot, which is not a page.
     pub position: Option<moss_core::schema::PagePosition>,
     pub auto: BTreeMap<String, serde_json::Value>,
+    /// The page's [`folders_of`](moss_core::fields::folders_of), which decide
+    /// the fields declared `in` a folder. Known from its path, built or not.
+    pub folders: Vec<String>,
 }
 
 /// The [`PageFacts`] of the source at `rel_path` inside the site. A file no
-/// build has reached yet, or a missing or unreadable inventory, gives none:
-/// they are hints, and the next build supplies them.
+/// build has reached yet, or a missing or unreadable inventory, gives only its
+/// folders: the rest are hints, and the next build supplies them.
 pub fn page_facts_for_source(project_root: &Path, rel_path: &str) -> PageFacts {
-    row_for_source(project_root, rel_path).map(|r| PageFacts { position: r.position, auto: r.resolved }).unwrap_or_default()
+    let folders = moss_core::fields::folders_of(rel_path).into_iter().map(str::to_string).collect();
+    let (position, auto) = row_for_source(project_root, rel_path).map(|r| (r.position, r.resolved)).unwrap_or_default();
+    PageFacts { position, auto, folders }
 }
 
 /// The uid the last build gave the source at `rel_path`, which keys its comments.
@@ -537,8 +542,9 @@ mod tests {
         let facts = page_facts_for_source(tmp.path(), "works/The Tyger.md");
         assert_eq!(facts.auto["url"], "the-tyger");
         assert_eq!(facts.position, Some(PagePosition::Page));
-        let unbuilt = page_facts_for_source(tmp.path(), "new.md");
+        let unbuilt = page_facts_for_source(tmp.path(), "de/works/new.md");
         assert!(unbuilt.auto.is_empty() && unbuilt.position.is_none());
+        assert_eq!(unbuilt.folders, ["de", "de/works", "de/works/new.md", "works", "works/new.md"], "a page no build has seen");
     }
 
     /// A language tree's root index is a home like the site's own, and a slot

@@ -2631,7 +2631,7 @@ export class ChipBar {
       // Only absent keys are addable (`key: null` renders an "Empty" chip), and only
       // those that can change this page.
       if (currentValues[key] === undefined && !suggestionFor(key, currentValues, this.suggestions)
-        && appliesHere(def, this.pageFacts.position, currentValues)) {
+        && appliesHere(def, this.pageFacts, currentValues)) {
         result.push({ key, def, value: null });
       }
     }

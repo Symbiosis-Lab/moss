@@ -1,18 +1,21 @@
 import { getLocale, t } from "../i18n/index";
-import type { FieldDefinition, PageFacts, PagePosition } from '@symbiosis-lab/moss-ui';
+import type { FieldDefinition, PageFacts } from '@symbiosis-lab/moss-ui';
 
-export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {} };
+export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {}, folders: [] };
 
-/** A field with no `applies_when` applies everywhere. */
+/** A field with no `applies_when` applies everywhere, and a fact not known yet rules nothing out. */
 export function appliesHere(
   def: Pick<FieldDefinition, 'applies_when'> | null,
-  position: PagePosition | null,
+  { position, folders }: PageFacts,
   values: Record<string, unknown>,
 ): boolean {
   const when = def?.applies_when;
-  if (!when || !position) return true;
-  return when.some((c) =>
-    'position' in c ? c.position === position : values[c.set] != null && values[c.set] !== '');
+  if (!when) return true;
+  return when.some((c) => {
+    if ('in' in c) return !folders.length || folders.includes(c.in);
+    if (!position) return true;
+    return 'position' in c ? c.position === position : values[c.set] != null && values[c.set] !== '';
+  });
 }
 
 /**

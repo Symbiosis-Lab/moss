@@ -140,7 +140,7 @@ pub enum PagePosition {
 }
 
 /// One condition under which a field takes effect.
-/// Serialized as `{"position": "folder"}` or `{"set": "start"}`.
+/// Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "lowercase")]
@@ -149,6 +149,8 @@ pub enum AppliesWhen {
     Position(PagePosition),
     /// The page's frontmatter sets this other field to a non-empty value.
     Set(String),
+    /// The page is in this folder, one of [`crate::fields::folders_of`] its path.
+    In(String),
 }
 
 /// Supported field types.
@@ -409,7 +411,7 @@ impl crate::fields::FieldDecl {
             source: None,
             group: None,
             file_kinds: None,
-            applies_when: None,
+            applies_when: crate::fields::scope_folders(&self.scope).map(|folders| folders.into_iter().map(|f| AppliesWhen::In(f.to_string())).collect()),
         })
     }
 }
@@ -460,6 +462,18 @@ mod tests {
         assert_eq!(fm["isbn"].label.as_deref(), Some("ISBN"));
         assert_eq!(fm["title"].widget, title_widget);
         assert!(!fm.contains_key("credits"), "a group holds no value");
+    }
+
+    #[test]
+    fn a_field_limited_to_folders_applies_only_there() {
+        use crate::fields::FieldDecl;
+        let applies = |scope: &[&str]| {
+            let decl = FieldDecl { name: "kind".into(), scope: scope.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+            serde_json::to_value(decl.definition().unwrap()).unwrap()["applies_when"].take()
+        };
+        assert_eq!(applies(&["/Articles/", "Notes/Long"]), serde_json::json!([{ "in": "Articles" }, { "in": "Notes/Long" }]));
+        assert!(applies(&[]).is_null());
+        assert!(applies(&["Articles", "/"]).is_null(), "the root holds every page");
     }
 
     #[test]

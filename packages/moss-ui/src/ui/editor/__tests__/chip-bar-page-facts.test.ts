@@ -23,6 +23,7 @@ const SCHEMA: any = {
       start: { widget: 'text-input', type: 'string', group: 'Common' },
       end: { widget: 'text-input', type: 'string', group: 'Common', applies_when: [{ set: 'start' }] },
       listed: { widget: 'checkbox', type: 'boolean', group: 'Common' },
+      階段: { widget: 'select', type: 'string', enum_values: ['徵件預告', '開放徵件'], group: 'Common', applies_when: [{ in: '獎項' }, { in: '社群/活動' }] },
     },
   },
 };
@@ -30,11 +31,11 @@ const SCHEMA: any = {
 const mounted: ChipBar[] = [];
 afterEach(() => { mounted.splice(0).forEach((b) => b.destroy()); });
 
-function addRows(initial: Record<string, unknown>, position?: PagePosition, auto?: PageFacts['auto'], suggestions?: Record<string, string>): Map<string, HTMLElement> {
+function addRows(initial: Record<string, unknown>, position?: PagePosition, auto?: PageFacts['auto'], suggestions?: Record<string, string>, folders: string[] = []): Map<string, HTMLElement> {
   document.body.innerHTML = '';
   const store = new FrontmatterStore({ initial, requestSave: async () => {} });
   const bar = new ChipBar(SCHEMA, store, {});
-  bar.setPageFacts({ position: position ?? null, auto: auto ?? {} });
+  bar.setPageFacts({ position: position ?? null, auto: auto ?? {}, folders });
   if (suggestions) bar.setSuggestions(suggestions);
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -50,7 +51,7 @@ function addRows(initial: Record<string, unknown>, position?: PagePosition, auto
 
 describe('add list with page facts', () => {
   it('offers every field when the page facts are unknown', () => {
-    expect([...addRows({}).keys()]).toEqual(['Title', 'Layout', 'Sort', 'Start', 'End', 'Listed']);
+    expect([...addRows({}).keys()]).toEqual(['Title', 'Layout', 'Sort', 'Start', 'End', 'Listed', '階段']);
   });
 
   it('leaves out a field that cannot change a page in this position', () => {
@@ -62,6 +63,19 @@ describe('add list with page facts', () => {
     expect(addRows({}, 'page', {}).has('End')).toBe(false);
     expect(addRows({ start: '2026-11-01' }, 'page', {}).has('End')).toBe(true);
     expect(addRows({ start: '' }, 'page', {}).has('End')).toBe(false);
+  });
+
+  it('offers a field declared in a folder only on the pages in it, a new page too', () => {
+    const offered = (...folders: string[]) => addRows({}, undefined, {}, undefined, folders).has('階段');
+    expect(offered('獎項', '獎項/漫畫獎', '獎項/漫畫獎/漫畫獎.md')).toBe(true);
+    expect(offered('社群', '社群/活動', '社群/活動/真實電影院.md')).toBe(true);
+    expect(offered('社群', '社群/社群.md')).toBe(false);
+  });
+
+  it('keeps a field declared in a folder on a page outside it that already has it', () => {
+    addRows({ 階段: '開放徵件' }, 'page', {}, undefined, ['社群', '社群/社群.md']);
+    document.querySelector<HTMLElement>('.chip[data-key="階段"]')!.click();
+    expect(document.querySelector<HTMLSelectElement>('.pop select')!.value).toBe('開放徵件');
   });
 
   it('shows the automatic value on its row, and only there', () => {
