@@ -69,13 +69,13 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "找到「{name}」移到的位置",
             AppLanguage::De => "Wähle, wohin „{name}“ verschoben wurde",
         },
-        // The save panel behind the launcher's From a template: its message
+        // The save panel behind the launcher's From a starter folder: its message
         // line, and the name it suggests.
         "new_site_panel_message" => match lang {
-            AppLanguage::En => "Name your new site. moss makes this folder and lets you choose a template.",
-            AppLanguage::ZhHans => "为新站点命名。青苔会创建这个文件夹，然后让你选择模板。",
-            AppLanguage::ZhHant => "為新網站命名。青苔會建立這個資料夾，然後讓你選擇範本。",
-            AppLanguage::De => "Gib deiner neuen Website einen Namen. moss legt diesen Ordner an und lässt dich eine Vorlage wählen.",
+            AppLanguage::En => "Name your new site. moss makes this folder and lets you choose a starter folder.",
+            AppLanguage::ZhHans => "为新站点命名。青苔会创建这个文件夹，然后让你选择起始文件夹。",
+            AppLanguage::ZhHant => "為新網站命名。青苔會建立這個資料夾，然後讓你選擇起始資料夾。",
+            AppLanguage::De => "Gib deiner neuen Website einen Namen. moss legt diesen Ordner an und lässt dich einen Startordner wählen.",
         },
         // The toast after Remove from list in the launcher; `{name}` is the site.
         "site_removed" => match lang {

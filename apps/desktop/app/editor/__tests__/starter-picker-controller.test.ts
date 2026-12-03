@@ -473,7 +473,7 @@ describe("openStarterPicker", () => {
     const deps = pickerDeps(host);
     await openStarterPicker(deps);
 
-    expect(host.querySelector("[data-starter-empty]")!.textContent).toBe("Connect to see templates");
+    expect(host.querySelector("[data-starter-empty]")!.textContent).toBe("Connect to see starter folders");
     expect(host.querySelectorAll("[data-starter-card]")).toHaveLength(0);
     expect(host.querySelector<HTMLButtonElement>("[data-starter-use]")).toBeNull();
     expect(commands.starterWant).not.toHaveBeenCalled();
@@ -492,7 +492,7 @@ describe("openStarterPicker", () => {
     expect(deps.back).toHaveBeenCalledOnce();
   });
 
-  describe("Use this template", () => {
+  describe("Use this starter folder", () => {
     it("starts disabled, and is enabled by selecting an available starter", async () => {
       const commands = mockCommands();
       (commands.starterList as any).mockResolvedValue([ESSAYS]);
@@ -533,7 +533,7 @@ describe("openStarterPicker", () => {
 
       use.click();
       await vi.waitFor(() => expect(toastSpy).toHaveBeenCalledTimes(1));
-      expect(toastSpy.mock.calls[0][0].what).toBe("Couldn't use this template");
+      expect(toastSpy.mock.calls[0][0].what).toBe("Couldn't use this starter folder");
       expect(warnSpy.mock.calls[0][0]).toContain("is not empty");
       expect(loadHome).not.toHaveBeenCalled();
       await vi.waitFor(() => expect(use.disabled).toBe(false));
@@ -542,7 +542,7 @@ describe("openStarterPicker", () => {
 
     it.each([
       ["disk", "Not enough space on this disk"],
-      ["connection", "Using a template needs a connection"],
+      ["connection", "Using a starter folder needs a connection"],
     ])("a %s failure has its own hint", async (kind, words) => {
       const commands = mockCommands();
       (commands.starterList as any).mockResolvedValue([ESSAYS]);
@@ -599,13 +599,13 @@ describe("openStarterPicker", () => {
       expect(use.disabled).toBe(false);
       expect(use.getAttribute("aria-disabled")).toBe("true");
       expect(use.getAttribute("aria-busy")).toBe("true");
-      expect(use.textContent).toBe("Using this template…");
+      expect(use.textContent).toBe("Using this starter folder…");
       expect(document.activeElement).toBe(use);
       use.click();
       expect(commands.starterApply).toHaveBeenCalledTimes(1);
       finish({ status: "error", error: { kind: "other", detail: "x" } });
       await vi.waitFor(() => expect(use.hasAttribute("aria-disabled")).toBe(false));
-      expect(use.textContent).toBe("Use this template");
+      expect(use.textContent).toBe("Use this starter folder");
     });
   });
 
@@ -712,11 +712,11 @@ describe("openStarterPicker", () => {
       expect(bar.getAttribute("aria-valuetext")).toBe("Preparing");
     });
 
-    it("while Use this template copies, shows the copy's progress over whatever the preview is doing, then the preview's status again", async () => {
+    it("while Use this starter folder copies, shows the copy's progress over whatever the preview is doing, then the preview's status again", async () => {
       const { host } = await open();
       stateEvents.emit({ id: "essays", rev: ++rev, state: { kind: "ready" }, applying: { done: 1, total: 4 } });
       const bar = statusOf(host).querySelector('[role="progressbar"]')!;
-      expect(bar.getAttribute("aria-label")).toBe("Copying the template into your folder");
+      expect(bar.getAttribute("aria-label")).toBe("Copying the starter folder into your folder");
       expect(bar.getAttribute("aria-valuenow")).toBe("25");
       stateEvents.emit({ id: "essays", rev: ++rev, state: { kind: "ready" }, applying: null });
       expect(statusOf(host).innerHTML).toBe("");

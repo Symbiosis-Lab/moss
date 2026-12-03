@@ -49,7 +49,7 @@ test("with no starters the picker says to connect, shows no card, and Back retur
     h.mountEmpty();
   });
   await page.locator('[data-folder-mode-card="try-example"]').click();
-  await expect(page.locator("[data-starter-empty]")).toHaveText("Connect to see templates");
+  await expect(page.locator("[data-starter-empty]")).toHaveText("Connect to see starter folders");
   await expect(page.locator("[data-starter-card]")).toHaveCount(0);
   await expect(page.locator("[data-starter-back]")).toBeVisible();
   await page.locator("[data-starter-back]").click();
