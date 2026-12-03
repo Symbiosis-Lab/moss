@@ -1,6 +1,6 @@
 ---
 title: 在网上
 order: 3
-description: "点击发布。第一次要验证邮箱，起一个名字：测试期间 name.mosspub.page 免费。想用自己的域名，随时可以。"
+description: "点“发布”，网站就上线了，地址是 name.mosspub.page，也可以用你自己的域名。"
 series: true
 ---
