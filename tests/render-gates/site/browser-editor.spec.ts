@@ -1911,23 +1911,25 @@ test.describe(REACH, () => {
     return { styles, theme, adopted: document.adoptedStyleSheets.length, styleAttrs: document.querySelectorAll('[style]').length, html: document.documentElement.getAttribute('style'), animations: document.getAnimations().length };
   });
 
-  /** The outlines' boxes in the shell, and the boxes of the elements they should be around, each set off by the outset. */
+  /** The outlines' boxes in the shell, and the boxes of the elements they should be around, each set off by the outset. The shell redraws the outlines whole, so a read across two draws is taken again. */
   async function outlinedMatch(shell: Frame, preview: Frame, selectors: string[]) {
-    const outlines = shell.locator('.moss-reach-outline');
-    const drawn = await Promise.all(Array.from({ length: await outlines.count() }, async (_, i) => (await outlines.nth(i).boundingBox())!));
-    const want = await Promise.all(selectors.map(async (sel) => {
-      const b = (await preview.locator(sel).boundingBox())!;
-      return { x: b.x - OUTSET, y: b.y - OUTSET, width: b.width + 2 * OUTSET, height: b.height + 2 * OUTSET };
-    }));
-    const byTop = (a: { y: number }, b: { y: number }) => a.y - b.y;
-    drawn.sort(byTop);
-    want.sort(byTop);
-    expect(drawn.length, 'one outline per element reached').toBe(want.length);
-    // A full-width element's outline stays inside the frame, so only the tops and heights are compared.
-    drawn.forEach((d, i) => {
-      expect(Math.abs(d.y - want[i].y), `outline ${i}'s top`).toBeLessThan(1.5);
-      expect(Math.abs(d.height - want[i].height), `outline ${i}'s height`).toBeLessThan(1.5);
-    });
+    await expect(async () => {
+      const outlines = shell.locator('.moss-reach-outline');
+      const drawn = await Promise.all(Array.from({ length: await outlines.count() }, async (_, i) => (await outlines.nth(i).boundingBox())!));
+      const want = await Promise.all(selectors.map(async (sel) => {
+        const b = (await preview.locator(sel).boundingBox())!;
+        return { x: b.x - OUTSET, y: b.y - OUTSET, width: b.width + 2 * OUTSET, height: b.height + 2 * OUTSET };
+      }));
+      const byTop = (a: { y: number }, b: { y: number }) => a.y - b.y;
+      drawn.sort(byTop);
+      want.sort(byTop);
+      expect(drawn.length, 'one outline per element reached').toBe(want.length);
+      // A full-width element's outline stays inside the frame, so only the tops and heights are compared.
+      drawn.forEach((d, i) => {
+        expect(Math.abs(d.y - want[i].y), `outline ${i}'s top`).toBeLessThan(1.5);
+        expect(Math.abs(d.height - want[i].height), `outline ${i}'s height`).toBeLessThan(1.5);
+      });
+    }).toPass({ timeout: 10_000 });
   }
 
   for (const width of [840, 1280]) {
@@ -1988,7 +1990,7 @@ test.describe(REACH, () => {
       await expect.poll(pad, { timeout: 5_000 }).toBe('16px');
       expect(onDisk(), 'the file mid-drag').toBe(source);
       await expect(label(shell)).toHaveText('--fixture-pad · style.css:21 · 1 here');
-      await expect(() => outlinedMatch(shell, preview, ['blockquote'])).toPass({ timeout: 5_000 });
+      await outlinedMatch(shell, preview, ['blockquote']);
 
       // Escape mid-drag puts the page's own value back, and the rest of the drag writes nothing.
       await page.keyboard.press('Escape');
@@ -2044,7 +2046,7 @@ test.describe(REACH, () => {
       });
       await expect.poll(inks, { timeout: 5_000 }).toEqual(['rgb(170, 51, 17)', 'rgb(196, 213, 230)']);
       expect(onDisk(), 'the file mid-pick').toBe(source);
-      await expect(() => outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'])).toPass({ timeout: 5_000 });
+      await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
 
       if (browserName === 'chromium' && width === 1280) {
         // From a value moving to the frame that paints it, across the editor's frame and the preview's, on one clock.
@@ -2090,7 +2092,7 @@ test.describe(REACH, () => {
 
     await preview.evaluate(() => window.scrollTo(0, 200));
     expect(await preview.evaluate(() => window.scrollY)).toBe(200);
-    await expect(() => outlinedMatch(shell, preview, four)).toPass({ timeout: 5_000 });
+    await outlinedMatch(shell, preview, four);
 
     // A saved value is measured again once the rebuild lands: the heading it pads grows, and its outline with it.
     const padding = () => preview.locator('h3').evaluate((el) => getComputedStyle(el).paddingBlockStart);
@@ -2103,7 +2105,7 @@ test.describe(REACH, () => {
       await page.keyboard.type(`${to};`);
       await expect.poll(padding, { timeout: 30_000 }).not.toBe(was);
       await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
-      await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+      await outlinedMatch(shell, preview, ['h3']);
     };
     const kept = () => preview.evaluate(() => (window as { kept?: true }).kept === true);
     await preview.evaluate(() => { (window as { kept?: true }).kept = true; });
@@ -2113,7 +2115,7 @@ test.describe(REACH, () => {
     await preview.evaluate(() => location.reload());
     await expect.poll(() => preview.evaluate(() => !(window as { kept?: true }).kept && document.readyState === 'complete').catch(() => false), { timeout: 30_000 }).toBe(true);
     await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
-    await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+    await outlinedMatch(shell, preview, ['h3']);
   });
 
   test("under the dark theme, the light line reaches nothing and the dark line's rule is the one probed", async ({ page }) => {
