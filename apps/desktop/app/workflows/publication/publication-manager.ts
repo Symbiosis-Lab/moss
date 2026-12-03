@@ -22,6 +22,9 @@ import {
 } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
+import { channelMark, channelQuestion, type ChannelAsk, type ChannelMark } from './channel-mark';
+import { mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
+import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
 import { postAudience } from '../email/composer-context';
 import {
@@ -49,7 +52,12 @@ export interface PublicationState {
   [pluginName: string]: boolean;
 }
 
-// PluginState no longer has enabled field - syndicator state is in hooks config
+/** What a question's answer sets going at once. */
+export interface PublishNow {
+  publish(): void;
+  /** Send this post's copy on one network, and nothing else. */
+  sendOnly(channel: string): void;
+}
 
 export class PublicationManager {
   /**
@@ -70,6 +78,7 @@ export class PublicationManager {
   private container: HTMLElement;
   private websiteButton: HTMLElement | null = null;
   private onSettingsClick: ((platform: string) => void) | null = null;
+  private now: PublishNow | null = null;
 
   // Track whether the current preview is on a syndicatable article
   private isOnArticle: boolean = false;
@@ -99,25 +108,19 @@ export class PublicationManager {
    */
   private channelInstallDefault: Record<string, boolean> = {};
 
-  /**
-   * Lamp overrides from the deploy handler, for states this manager cannot
-   * derive — chiefly the website's current/pending verdict, which is the
-   * change set, which only that handler holds. Absent = derive from the
-   * channel's own record.
-   */
-  private conductorLamps: Map<string, ChannelLampState> = new Map();
-  /**
-   * Channels whose last publish attempt failed → the amber lamp. Not wiped on
-   * navigation; only `clearChannelError` (publishing there again) takes it off.
-   */
-  private channelErrors: Set<string> = new Set();
-  /** Email's resolved lamp, so its audience tooltip can name the state too. */
-  private emailLamp: ChannelLampState = 'off';
-  /** Backend answers per article-id, so navigating back to a seen article
-   * paints its real lamp at once instead of blinking hollow for the IPC
-   * round-trip. Keyed per article because sent-status IS per-article — a
-   * neighbour's lamp would be a lie, so a first visit still waits. */
-  private emailLampByArticle: Map<string, ChannelLampState> = new Map();
+  /** What the last publish left, from the change set only the deploy handler holds: `changed` lists the pages edited since, null while that is unknown. */
+  private site: { current: boolean; changed: ReadonlySet<string> | null } = { current: false, changed: null };
+  /** Publish again was answered for a site with nothing new. */
+  private siteAgain = false;
+  /** The website or newsletter whose last send failed. Not wiped on navigation: a failure you can navigate away from is one nobody fixes. */
+  private channelErrors: Map<string, 'failed' | 'unreachable'> = new Map();
+  /** Whether each network's account is signed out, as last answered. */
+  private signedOut: Map<string, boolean> = new Map();
+  /** The networks asked since an account could last have changed. */
+  private accountsAsked: Set<string> = new Set();
+  /** Whether each post's newsletter went out, so a seen post paints its mark
+   * at once instead of blinking for the IPC round-trip. */
+  private emailSent: Map<string, boolean> = new Map();
   private unsubscribeUrlChanged: (() => void) | null = null;
   private unsubscribeEmailSubscribersChanged: (() => void) | null = null;
 
@@ -129,6 +132,7 @@ export class PublicationManager {
   private currentArticleId: string | null = null;
   private unsubscribeEmailSendResult: (() => void) | null = null;
   private unsubscribeLocale: (() => void) | null = null;
+  private unsubscribeSettings: (() => void) | null = null;
   private unsubscribeTrust: (() => void) | null = null;
   private loading: Promise<void> = Promise.resolve();
 
@@ -161,6 +165,10 @@ export class PublicationManager {
     this.onSettingsClick = handler;
   }
 
+  setPublishNow(now: PublishNow): void {
+    this.now = now;
+  }
+
   /**
    * Initialize publication manager
    * Sets up event listeners and loads plugin buttons
@@ -181,6 +189,11 @@ export class PublicationManager {
 
     // Load plugin buttons dynamically
     await this.loadPluginButtons();
+
+    this.unsubscribeSettings = eventBus.on(Events.SETTINGS_MODAL_CLOSED, () => {
+      this.accountsAsked = new Set();
+      this.applyStates();
+    });
 
     // An Allow anywhere changes which channels the loader refuses.
     this.unsubscribeTrust = onTrustChange(() => void this.repaintChannels());
@@ -210,8 +223,9 @@ export class PublicationManager {
         this.isOnArticle = data.isArticle;
         // Capture the source resolved at the navigation boundary so downstream
         // consumers read it instead of re-deriving from the URL. Null off-article.
-        this.currentSourcePath = data.isArticle ? data.sourcePath : null;
-        if (!data.isArticle) this.currentArticleId = null;
+        const source = data.isArticle ? data.sourcePath : null;
+        if (source !== this.currentSourcePath) this.currentArticleId = null;
+        this.currentSourcePath = source;
         this.updateSyndicatorDisabledState();
         // Re-derive the email icon's armed/disarmed UI state from the
         // per-article map BEFORE applyStates paints the button. Without this
@@ -225,19 +239,6 @@ export class PublicationManager {
         // `false` at button creation because only website is selected by
         // default; see channels.md).
         void this.syncEmailIconStateForCurrentArticle();
-        // A new page is not the page a prior ship syndicated — drop any
-        // conductor lamp override so a stale `current` from the last publish
-        // doesn't bleed onto this article's chips. (The conductor clears its
-        // own when the ship settles; this covers navigating away mid-ship.)
-        //
-        // The WEBSITE override is exempt: it is a fact about the site, not the
-        // page, and nothing re-runs `syncWebsiteLamp` on navigation — clearing
-        // it dropped a published site back to the ring on the first preview
-        // click. `channelErrors` is exempt too: a failure you can navigate
-        // away from is one nobody fixes.
-        for (const p of [...this.conductorLamps.keys()]) {
-          if (p !== 'website') this.conductorLamps.delete(p);
-        }
         this.applyStates();
         void this.choices.refresh();
       }
@@ -258,6 +259,7 @@ export class PublicationManager {
 
   /** Repaint this page's channels; a send or a receipt fix can change them without a navigation. */
   refreshChannels(): void {
+    this.accountsAsked = new Set();
     void this.choices.refresh();
   }
 
@@ -340,18 +342,16 @@ export class PublicationManager {
    * refresh on folder switch or page navigation.
    */
   private subscribeToEmailStateChanges(): void {
-    // After a send completes, flip the email lamp to sent ✓. A
-    // delivered send updates the cache first, so refreshEmailLamp's pre-IPC
-    // paint cannot replay the pre-send 'pending' it now knows to be stale; a
-    // send with no deliveries drops the entry and lets the backend re-answer.
+    // A delivered send is known before the backend is asked again; one with
+    // no deliveries lets the backend answer.
     this.unsubscribeEmailSendResult = eventBus.on<EmailSendResultEvent>(
       Events.EMAIL_SEND_RESULT,
       (result) => {
         if (this.currentArticleId) {
-          if (result.sent > 0) this.emailLampByArticle.set(this.currentArticleId, 'current');
-          else this.emailLampByArticle.delete(this.currentArticleId);
+          if (result.sent > 0) this.emailSent.set(this.currentArticleId, true);
+          else this.emailSent.delete(this.currentArticleId);
         }
-        void this.refreshEmailLamp();
+        this.applyStates();
       },
     );
     this.unsubscribeEmailSubscribersChanged = eventBus.on<EmailSubscribersChangedEvent>(
@@ -369,7 +369,11 @@ export class PublicationManager {
    * (folder switch).
    */
   setFolderPath(folderPath: string): void {
-    if (this.folderPath !== folderPath) this.emailLampByArticle.clear();
+    if (this.folderPath !== folderPath) {
+      this.emailSent.clear();
+      this.signedOut.clear();
+      this.accountsAsked = new Set();
+    }
     this.folderPath = folderPath;
     void this.refreshEmailButtonTooltip();
   }
@@ -385,7 +389,7 @@ export class PublicationManager {
     if (!button) return;
     if (!this.folderPath) return;
     if (button.classList.contains('syndicator-disabled')) return;
-    await updateEmailButtonTooltip(button, this.folderPath, this.currentArticleId, this.emailLamp);
+    await updateEmailButtonTooltip(button, this.folderPath, this.currentArticleId, this.markOf('email').lamp);
   }
 
   /**
@@ -437,7 +441,7 @@ export class PublicationManager {
         button.setAttribute('data-tooltip-style', 'muted');
       } else if (this.isOnArticle) {
         button.classList.remove('syndicator-disabled');
-        const lamp = this.deriveLamp(platform, this.state[platform] ?? false);
+        const { lamp } = this.markOf(platform);
         const name = this.getPluginDisplayName(platform);
         setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
         button.removeAttribute('data-tooltip-style');
@@ -529,16 +533,36 @@ export class PublicationManager {
   }
 
   /**
-   * A channel button's click. A copy channel's choice lives in the post's own
+   * A channel button's click. A gray or amber channel answers with a question,
+   * and a second post waiting to go is taken back. Otherwise it turns on or
+   * off: a copy channel's choice lives in the post's own
    * file, its `syndicate:`. The website and email stay a per-publish choice in
    * memory.
    */
   togglePlatform(platform: string): void {
-    if (this.isCopyChannel(platform)) {
-      void this.choices.toggle(platform, !this.state[platform]);
+    if (this.isCopyChannel(platform) && !this.choices.settled) {
+      // The mark still on screen is the last page's: read this one's first.
+      void this.choices.refresh().then(() => { if (this.choices.settled) this.togglePlatform(platform); });
       return;
     }
-    const newState = !this.state[platform];
+    const { ask, second } = this.markOf(platform);
+    if (ask) {
+      void this.ask(platform, ask);
+    } else if (second && platform === 'website') {
+      this.siteAgain = false;
+      this.applyStates();
+    } else if (second) {
+      void this.choices.again(platform, false);
+    } else {
+      this.turn(platform, !this.state[platform]);
+    }
+  }
+
+  private turn(platform: string, newState: boolean): void {
+    if (this.isCopyChannel(platform)) {
+      void this.choices.toggle(platform, newState);
+      return;
+    }
     this.state[platform] = newState;
 
     // The email channel button IS the per-publish toggle for
@@ -554,6 +578,77 @@ export class PublicationManager {
       void this.armEmailIconForCurrentArticle(newState);
     }
 
+    this.applyStates();
+  }
+
+  private async ask(platform: string, asked: ChannelAsk): Promise<void> {
+    const source = this.currentSourcePath;
+    const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
+    const { title, body, choices } = channelQuestion(await this.dated(asked), name);
+    const act = choices[await mossChoose(title, choices.map(([label]) => label), body)]?.[1] ?? 'cancel';
+    if (typeof act === 'object') return openExternal(act.open).catch((e) => warn(`[publication] not opened: ${e}`));
+    // The answer was about the page it was asked on.
+    if (act === 'cancel' || source !== this.currentSourcePath) return;
+    if (act === 'leave-out') return this.turn(platform, false);
+    if (act === 'sign-in') return this.signIn(platform, source, asked.about === 'signed-out' && asked.failed);
+    if (platform === 'website') {
+      if (act === 'try-again') return this.now?.publish();
+      this.state.website = true;
+      this.siteAgain = true;
+      return this.applyStates();
+    }
+    if (platform === 'email') {
+      this.clearChannelError('email');
+      return this.now?.publish();
+    }
+    if (act === 'again') {
+      await this.choices.again(platform, true);
+      // A send cut off partway is not started over, only sent again.
+      if (this.markOf(platform).ask?.about !== 'unsure') return;
+    }
+    this.now?.sendOnly(platform);
+  }
+
+  /** When and where it went out, for the two channels whose record is not in the page's choices. */
+  private async dated(ask: ChannelAsk): Promise<ChannelAsk> {
+    if (!this.folderPath) return ask;
+    try {
+      if (ask.about === 'site') {
+        const res = await commands.getDeploymentStatus(this.folderPath);
+        if (res.status === 'ok') return { ...ask, url: res.data.url, since: res.data.deployed_at };
+      } else if (ask.about === 'mail' && this.currentArticleId) {
+        const res = await commands.emailGetSendRecord(this.folderPath, this.currentArticleId);
+        if (res.status === 'ok' && res.data) return { ...ask, since: res.data.sent_at };
+      }
+    } catch (e) {
+      warn(`[publication] no date for the question: ${e}`);
+    }
+    return ask;
+  }
+
+  /** A copy that failed for want of the sign-in goes out after it; one that only waited turns green. */
+  private async signIn(platform: string, source: string | null, failed: boolean): Promise<void> {
+    const res = await commands.connectAccount(platform, {}).catch(() => null);
+    // Some networks ask for a server or a key first, which their settings hold.
+    if (res?.status !== 'ok') return this.openChannelSettings(platform);
+    this.signedOut.set(platform, false);
+    this.applyStates();
+    if (failed && source === this.currentSourcePath && this.markOf(platform).ask?.about === 'failed') this.now?.sendOnly(platform);
+  }
+
+  /** Ask a network's account once, where a sign-in is all that stands between its copy and the next publish. */
+  private async readAccount(platform: string): Promise<void> {
+    if (!this.rows.get(platform)?.login_capable || this.accountsAsked.has(platform)) return;
+    const { lamp, ask } = this.markOf(platform);
+    if (lamp !== 'pending' && ask?.about !== 'signed-out') return;
+    const asked = this.accountsAsked.add(platform);
+    const res = await commands.channelAccount(platform).catch(() => null);
+    if (asked !== this.accountsAsked || res?.status !== 'ok') return;
+    const { state } = res.data;
+    const out = state === 'signed-out' || state === 'no-account';
+    if (!out && state !== 'signed-in') return;
+    if (this.signedOut.get(platform) === out) return;
+    this.signedOut.set(platform, out);
     this.applyStates();
   }
 
@@ -623,69 +718,65 @@ export class PublicationManager {
     button.classList.toggle('enabled', isEnabled);
     button.setAttribute('aria-pressed', isEnabled.toString());
 
-    if (channelIcon) {
-      if (platform === 'email') {
-        // The email rail lamp needs a backend answer, so it is queried async
-        // and paints itself (tooltip included) when it lands.
-        void this.refreshEmailLamp();
-      } else {
-        const lamp = this.deriveLamp(platform, isEnabled);
-        updateChannelIconBadge(channelIcon, channelBadge(lamp));
-        // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
-        if (!button.classList.contains('syndicator-disabled')) {
-          const name = platform === 'website'
-            ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
-          setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
-        }
-      }
+    if (!channelIcon) return;
+    const { lamp } = this.markOf(platform);
+    updateChannelIconBadge(channelIcon, channelBadge(lamp));
+    button.classList.toggle('already-out', lamp === 'current');
+    if (platform === 'email') {
+      void this.refreshEmailButtonTooltip();
+      void this.readEmailSent();
+      return;
+    }
+    if (this.isCopyChannel(platform)) void this.readAccount(platform);
+    // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
+    if (!button.classList.contains('syndicator-disabled')) {
+      const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
+      setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
     }
   }
 
-  /**
-   * Resolve a channel's lamp. Selection is the OUTERMOST gate, deliberately: a
-   * chip the user switched off shows no badge whatever its history says.
-   * Consulting the override first is how an unchecked website button ended up
-   * wearing a filled "published" dot. Then amber-until-republished, then the
-   * override, then the channel's own record (`syndicated:` frontmatter; for
-   * the website, `syncWebsiteLamp`'s change-set verdict).
-   */
-  private deriveLamp(platform: string, isEnabled: boolean): ChannelLampState {
-    if (!isEnabled) return 'off';
-    if (this.channelErrors.has(platform)) return 'attention';
-    return this.conductorLamps.get(platform)
-      ?? (this.choices.isCopied(platform) ? 'current' : 'pending');
-  }
-
-  /**
-   * Override a channel's lamp from the deploy handler; `null` clears it.
-   * In-flight progress is deliberately NOT expressible: a chip flickering through four glyphs
-   * would only echo the ship ring beside it. The ring owns
-   * progress; the chip answers one question at rest — would publishing here do
-   * anything. Routed through `applyButtonState` so one paint path renders every
-   * state; public because the conductor reaches in via the app-shell global.
-   */
-  setSyndicatorLamp(platform: string, lamp: ChannelLampState | null): void {
-    if (lamp === null) {
-      this.conductorLamps.delete(platform);
-    } else {
-      this.conductorLamps.set(platform, lamp);
+  /** A channel's mark and what its click asks, from its own record. */
+  private markOf(platform: string): ChannelMark {
+    const on = this.state[platform] ?? false;
+    const failed = on ? this.channelErrors.get(platform) : undefined;
+    if (platform === 'website') {
+      if (failed) return { lamp: 'attention', ask: { about: 'site-failed', unreachable: failed === 'unreachable' } };
+      if (on && (!this.site.current || this.siteAgain)) return { lamp: 'pending', second: this.siteAgain };
+      return this.site.current ? { lamp: 'current', ask: { about: 'site', url: null, since: null } } : { lamp: 'off' };
     }
-    const button = this.buttonFor(platform);
-    if (button) this.applyButtonState(button, platform);
+    // A channel that can't take this page has no mark.
+    if (!this.isOnArticle || this.rows.get(platform)?.refusal) return { lamp: 'off' };
+    if (platform === 'email') {
+      if (this.currentArticleId && this.emailSent.get(this.currentArticleId)) return { lamp: 'current', ask: { about: 'mail', since: null } };
+      if (failed) return { lamp: 'attention', ask: { about: 'mail-failed' } };
+      return { lamp: on ? 'pending' : 'off' };
+    }
+    const choice = this.choices.of(platform);
+    return choice ? channelMark(choice, this.pageEdited(), this.signedOut.get(platform)) : { lamp: 'off' };
   }
 
-  /** Mark a channel as needing attention — its last publish attempt failed. */
-  setChannelError(platform: string): void {
-    this.channelErrors.add(platform);
-    const button = this.buttonFor(platform);
-    if (button) this.applyButtonState(button, platform);
+  private pageEdited(): boolean | null {
+    const page = this.choicePage();
+    return page && this.site.changed ? this.site.changed.has(page.source) : null;
   }
 
-  /** Clear the amber lamp. Called when a channel is published to again. */
+  /** The deploy handler's word on what the last publish left. The same `changed` object means the same set. */
+  setSite(current: boolean, changed: ReadonlySet<string> | null): void {
+    if (current === this.site.current && changed === this.site.changed) return;
+    this.site = { current, changed };
+    if (!current) this.siteAgain = false;
+    this.paintChannels();
+  }
+
+  /** The website's or newsletter's last send failed, or the site stopped answering. */
+  setChannelError(platform: string, why: 'failed' | 'unreachable'): void {
+    this.channelErrors.set(platform, why);
+    this.applyStates();
+  }
+
+  /** Taken off when the channel is published to again. */
   clearChannelError(platform: string): void {
-    if (!this.channelErrors.delete(platform)) return;
-    const button = this.buttonFor(platform);
-    if (button) this.applyButtonState(button, platform);
+    if (this.channelErrors.delete(platform)) this.applyStates();
   }
 
   /**
@@ -702,46 +793,17 @@ export class PublicationManager {
     );
   }
 
-  /**
-   * Refresh the email channel's rail lamp — the same four states in the same
-   * order as everywhere else. Email is the one channel that cannot use
-   * `deriveLamp`: its "did this article go out" answer is behind an IPC call,
-   * so it resolves here and re-finds the icon after the await, which a
-   * concurrent rebuild would otherwise strand on a stale node.
-   */
-  private async refreshEmailLamp(): Promise<void> {
-    const apply = (lamp: ChannelLampState) => {
-      const changed = lamp !== this.emailLamp;
-      this.emailLamp = lamp;
-      if (changed) this.notifyDeployHandler();
-      const icon = this.buttonFor('email')?.querySelector<HTMLElement>('.channel-icon');
-      if (icon) updateChannelIconBadge(icon, channelBadge(lamp));
-      // The audience tooltip is written elsewhere and asynchronously; re-run
-      // it so the words behind an amber dot are never the previous state's.
-      void this.refreshEmailButtonTooltip();
-    };
-    // Selection first, without waiting on the backend: an unselected channel
-    // has no badge whatever its send history says.
-    if (!this.state.email) return apply('off');
-    if (this.channelErrors.has('email')) return apply('attention');
-    if (!this.folderPath || !this.currentArticleId) return apply('pending');
-    const captured = this.currentArticleId;
-    // Last answer for THIS article paints while the fresh one is fetched.
-    apply(this.emailLampByArticle.get(captured) ?? 'pending');
+  /** Whether this post's newsletter went out is behind an IPC call; a new answer repaints. */
+  private async readEmailSent(): Promise<void> {
+    const article = this.currentArticleId;
+    if (!this.folderPath || !article) return;
     try {
-      const res = await commands.emailArticleLamp(this.folderPath, captured);
-      // The article may have switched during the IPC round-trip, or the user
-      // may have unchecked the channel — drop a stale result rather than paint
-      // article A's lamp onto article B, or any lamp onto an unselected chip.
-      if (this.currentArticleId !== captured || !this.state.email) return;
-      if (res.status !== 'ok') return;
-      // `has_draft` no longer drives a badge — selection is the outermost gate
-      // for email too — but it still shows in the button's own tooltip.
-      const lamp = res.data.sent ? 'current' : 'pending';
-      this.emailLampByArticle.set(captured, lamp);
-      apply(lamp);
+      const res = await commands.emailArticleLamp(this.folderPath, article);
+      if (res.status !== 'ok' || this.emailSent.get(article) === res.data.sent) return;
+      this.emailSent.set(article, res.data.sent);
+      this.applyStates();
     } catch {
-      /* leave the current lamp */
+      /* leave the current mark */
     }
   }
 
@@ -749,24 +811,21 @@ export class PublicationManager {
    * Notify deploy handler to update its disabled state via EventBus
    */
   private notifyDeployHandler(): void {
+    const going = this.goesOut();
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
-      enabledPlatforms: this.getEnabledPlatforms(),
+      enabledPlatforms: going,
       isOnArticle: this.isOnArticle,
       // Forward the navigation-resolved source so the deploy-handler's email
       // send consumes it directly (no url→source re-derivation at publish).
       articleSourcePath: this.currentSourcePath,
-      copiesDue: this.copiesDue(),
+      copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
+      byName: this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
     });
   }
 
-  /** The post's chosen places, other than the site, whose lamp says a publish would send there. */
-  private copiesDue(): string[] {
-    if (!this.isOnArticle) return [];
-    return this.getEnabledPlatforms().filter((p) => {
-      if (p === 'website') return false;
-      const lamp = p === 'email' ? this.emailLamp : this.deriveLamp(p, true);
-      return lamp === 'pending' || lamp === 'attention';
-    });
+  /** What the next publish is for: the green channels, and the website whenever it is on, since every copy links to it. */
+  private goesOut(): string[] {
+    return this.getEnabledPlatforms().filter((p) => p === 'website' || this.markOf(p).lamp === 'pending');
   }
 
   /**
@@ -1018,6 +1077,8 @@ export class PublicationManager {
   destroy(): void {
     this.unsubscribeLocale?.();
     this.unsubscribeLocale = null;
+    this.unsubscribeSettings?.();
+    this.unsubscribeSettings = null;
     this.unsubscribeTrust?.();
     this.unsubscribeTrust = null;
     this.unsubscribeUrlChanged?.();

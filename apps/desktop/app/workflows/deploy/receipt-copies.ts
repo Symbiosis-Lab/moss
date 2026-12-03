@@ -439,9 +439,7 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
     case 'left_as_it_was':
       return { state: 'left-as-it-was', url: s.open_url ?? undefined };
     case 'refused':
-      // Auth and content refusals carry the network's own words about the post;
-      // every other cause's reason is transport or plugin detail, said plainly.
-      return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: s.cause === 'auth' || s.cause === 'content' ? s.reason : t(REFUSED_WORDS[s.cause as keyof typeof REFUSED_WORDS] ?? 'copies.state.refused', { name }) };
+      return { state: 'failed', cause: s.cause === 'auth' || s.cause === 'content' ? s.cause : 'network', message: refusalWords(s.cause, s.reason ?? '', name) };
     case 'unconfirmed':
       return { state: 'uncertain' };
     case 'held':
@@ -459,6 +457,15 @@ function missingName(what: string): string {
 }
 
 const REFUSED_WORDS = { network: 'copies.state.unreachable', rate: 'copies.state.rate' } as const;
+
+/**
+ * Why nothing was posted. Auth and content refusals carry the network's own
+ * words about the post; every other cause's reason is transport or plugin
+ * detail, said plainly.
+ */
+export function refusalWords(cause: string | undefined, reason: string, name: string): string {
+  return (cause === 'auth' || cause === 'content') && reason ? reason : t(REFUSED_WORDS[cause as keyof typeof REFUSED_WORDS] ?? 'copies.state.refused', { name });
+}
 
 const HELD_WORDS = {
   not_published: 'copies.held.not_published',
@@ -585,7 +592,10 @@ function resend(channel: string, retry: string[], ctx: CopyFixContext): void {
   void sendCopies(ctx.folder, ctx.siteUrl, true, request, (s) => {
     told.push(s);
     paint(told);
-  }).then(paint);
+  }).then((sent) => {
+    paint(sent);
+    window.mossPublicationManager?.refreshChannels();
+  });
 }
 
 /**

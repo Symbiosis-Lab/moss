@@ -1918,9 +1918,8 @@ body.divider-dragging * {
 }
 
 /* Badge — pinned to bottom-left of the nearest positioned ancestor.
-   Morph-family variants (circle/dot/plus/minus/check) are poses of one disc
-   + two strokes styled below; the standalone kinds (spinner, draft, sent,
-   failed) set their own fill/stroke directly in the SVG markup. */
+   The lamp poses are styled below; the spinner sets its own stroke in the
+   SVG markup. */
 .channel-icon-badge {
   position: absolute;
   bottom: 2px;
@@ -1960,28 +1959,15 @@ body.divider-dragging * {
   opacity: .45;
 }
 
-/* ── The publish rail's lamp badge (circle / dot) ─────────────────────────
-   One persistent element: a disc plus two stroke lines drawn centered at the
-   origin in channel-icon.ts. Both lamp poses retract the strokes, so armed →
-   published is the ring FILLING IN — paint properties only, no node swap.
-   The tween is affordance: the end states are fully described by data-shape,
-   which is what makes the reduced-motion jump-cut below lossless.
-
-   The strokes survive because they are the skeleton this badge was built on
-   but they no longer pose as a plus,
-   a minus or a check. That family moved to `shared/icon-morph.ts`, which
-   rewrites `d` per frame instead of transforming a line — a line cannot
-   become an arc under any affine map, and the CSS-transform technique is
-   superseded. Nothing here should
-   grow a new pose; add it there. */
+/* ── The lamp badge ───────────────────────────────────────────────────────
+   One persistent element (channel-icon.ts) whose pose is `data-shape`: a
+   ring, a disc, a disc with "!", or a check without the disc. A pose changes
+   paint properties only, which is what makes the reduced-motion jump-cut
+   below lossless. */
 
 .channel-icon-badge--morph {
-  /* Ink for the two stroke lines. It is a custom property on the BADGE (not
-     on the lines) so it can be re-pointed per pose the same way the disc's
-     fill is, and so the strokes keep one `stroke:` declaration.
-     WCAG 1.4.11 asks for 3:1 against the disc the glyph sits on. The default
-     disc is --moss-success, which is green in BOTH themes, so its ink is the
-     fixed deep --moss-success-ink rather than a theme-flipping text token. */
+  /* Ink for the "!", re-pointed with the disc's fill. WCAG 1.4.11 asks for 3:1
+     against the disc it sits on. */
   --icon-morph-ink: var(--moss-success-ink, #022c22);
   transition: transform .2s cubic-bezier(.4, 0, .2, 1), opacity .2s ease;
 }
@@ -1990,16 +1976,12 @@ body.divider-dragging * {
   fill: var(--moss-success, #4a8c4a);
   stroke: var(--moss-success, #4a8c4a);
   stroke-width: 0;
-  /* Paint lands slightly before the strokes arrive (icon-morph rule 7).
-     fill-opacity (not fill: transparent) empties the circle pose so the
-     tween stays in-hue instead of passing through black-tinted alpha. */
+  /* fill-opacity (not fill: transparent) empties the ring, so the tween stays
+     in-hue instead of passing through black-tinted alpha. */
   transition: fill .18s ease, fill-opacity .18s ease, stroke-width .18s ease;
 }
 
-/* attention: the channel rail's "this needs you" lamp. A tone, not a pose —
-   it only repaints the disc, so ring → amber dot morphs on `fill` exactly as
-   ring → green dot does. Amber is the same hue in both themes, so the ink
-   below is fixed rather than theme-flipping (as with --moss-success). */
+/* Amber is the same hue in both themes, so its ink is fixed too. */
 .channel-icon-badge--morph.channel-icon-badge--attention .icon-morph-disc {
   fill: var(--moss-warning-amber, #c07200);
   stroke: var(--moss-warning-amber, #c07200);
@@ -2009,43 +1991,72 @@ body.divider-dragging * {
   --icon-morph-ink: var(--moss-color-bg);
 }
 
-/* circle: the armed/selected outline ring — the disc unfilled, rim stroked.
-   dot (published) is the SAME disc with the fill morphed in, so armed →
-   published reads as the ring filling, entirely on paint properties. */
 .channel-icon-badge--morph[data-shape="circle"] .icon-morph-disc {
   fill-opacity: 0;
   stroke-width: 3;
 }
 
-/* circle/dot are pure disc poses: both strokes retract into the center
-   (same canonical transform list as every other pose). */
-.channel-icon-badge--morph[data-shape="circle"] .icon-morph-a,
-.channel-icon-badge--morph[data-shape="dot"] .icon-morph-a {
-  transform: translate(12px, 12px) rotate(0deg) scaleX(0);
-  opacity: 0;
-}
-.channel-icon-badge--morph[data-shape="circle"] .icon-morph-b,
-.channel-icon-badge--morph[data-shape="dot"] .icon-morph-b {
-  transform: translate(12px, 12px) rotate(90deg) scaleX(0);
-  opacity: 0;
+.icon-morph-check,
+.icon-morph-cut,
+.icon-morph-bang {
+  display: none;
+  fill: none;
+  stroke: var(--icon-morph-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.channel-icon-badge--morph .icon-morph-a,
-.channel-icon-badge--morph .icon-morph-b {
-  stroke: var(--icon-morph-ink);
-  /* Stroke color tweens shorter than the transform, so the ink has landed
-     before the shape arrives in it (icon-morph rule 7) — the same
-     relationship the disc's fill already has. */
-  transition: transform .24s cubic-bezier(.4, 0, .2, 1), opacity .18s ease,
-    stroke .18s ease;
+/* Told from green by shape as well as by colour. */
+[data-shape="bang"] .icon-morph-bang,
+[data-shape="check"] :is(.icon-morph-check, .icon-morph-cut) {
+  display: block;
+}
+
+[data-shape="check"] .icon-morph-disc {
+  display: none;
+}
+
+.icon-morph-check,
+.icon-morph-cut {
+  transform-origin: 12px 12px;
+  transform: translate(-2px, 2px) scale(1.2);
+}
+
+.icon-morph-check {
+  stroke: var(--moss-chrome-icon-color);
+}
+
+.icon-morph-cut {
+  stroke: var(--moss-chrome-pill-bg);
+  stroke-width: 8;
+}
+
+/* The check stands on no plate: its own cut keeps the logo off it. */
+.moss-control-panel .channel-icon-badge[data-shape="check"] {
+  background: none;
+  box-shadow: none;
+}
+
+.channel-icon-badge--morph svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Already out: the logo steps back, on the rail only. */
+.moss-control-panel .channel-icon-glyph {
+  transition: filter .2s;
+}
+
+.moss-control-panel .already-out .channel-icon-glyph {
+  filter: var(--moss-chrome-logo-out);
 }
 
 /* Reduced motion: morphs become jump-cuts — end states carry everything. */
 @media (prefers-reduced-motion: reduce) {
   .channel-icon-badge--morph,
   .channel-icon-badge--morph .icon-morph-disc,
-  .channel-icon-badge--morph .icon-morph-a,
-  .channel-icon-badge--morph .icon-morph-b {
+  .moss-control-panel .channel-icon-glyph {
     transition: none;
   }
 }

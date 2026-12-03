@@ -1790,6 +1790,11 @@ export class MossApp {
         this.openSettings(section);
       });
 
+      this.publicationManager.setPublishNow({
+        publish: () => this.deployHandler?.publish(),
+        sendOnly: (channel) => this.deployHandler?.sendOnly(channel),
+      });
+
       await this.publicationManager.initialize();
     } catch (err) {
       error(`❌ [App] Publication system initialization failed: ${err instanceof Error ? err.message : String(err)}`);

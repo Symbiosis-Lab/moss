@@ -423,6 +423,18 @@ async setPostChannel(folderPath: string, source: string, channel: string, on: bo
 }
 },
 /**
+ * Make a post's copy go out a second time with the next publish, or take that
+ * back. Returns what its buttons show after.
+ */
+async postAgain(folderPath: string, source: string, channel: string, again: boolean) : Promise<Result<ChannelChoice[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("post_again", { folderPath, source, channel, again }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The panel bar's Skip: the channel is off for this post, its copy ends, and
  * the send goes on. The page closes as its opener's own change, since a close
  * by anyone else stops the send.
@@ -4453,7 +4465,15 @@ pages: ChangedPage[];
  */
 removed: RemovedAddress[] }
 export type ChangedPage = { source_path: string; verb: PageVerb }
-export type ChannelChoice = { channel: string; on: boolean; origin: ChoiceOrigin; reason?: string | null }
+export type ChannelChoice = { channel: string; on: boolean; origin: ChoiceOrigin; reason?: string | null; 
+/**
+ * How its copy stands, on or off, as the page was last published.
+ */
+rest: Rest; 
+/**
+ * Whether the next publish sends it once the page has been edited since.
+ */
+edit_goes: boolean }
 /**
  * Where a channel comes from — invisible to the user, used internally
  * to route install/uninstall/icon operations.
@@ -8545,6 +8565,23 @@ export type ResolvedSort = { axis: SortAxis; explicit_order: string[] | null }
 /**
  * What became of a response's answers on the way to the newsletter.
  */
+export type Rest = 
+/**
+ * The next publish sends it. `second`: as a second post, which can still be
+ * taken back.
+ */
+{ at: "goes"; second: boolean } | 
+/**
+ * On the network, with nothing to send. `since`: when moss last heard of it.
+ * `scheduled`: the network publishes it later. `gone`: the network says it
+ * was deleted.
+ */
+{ at: "out"; url: string | null; since: string | null; scheduled: boolean; gone: boolean } | 
+/**
+ * No publish sends it; the author decides. `failed`: nothing was posted.
+ * Otherwise it may be out, and moss can't tell.
+ */
+{ at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null }
 export type ResponseDelivery = "sent" | "sending" | "failed" | "replaced" | "unconfirmed"
 /**
  * String-shape classification of the opened root, wire form. Mirrors

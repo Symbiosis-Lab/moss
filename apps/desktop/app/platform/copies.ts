@@ -2,14 +2,15 @@
  * The platform seam for sending a post's copies to other networks: one call,
  * each copy streamed as it starts and as it ends.
  */
-import { commands, type AdoptRefusal, type ChannelChoice, type HeldWhy, type Sent, type SendRequest } from "../bindings";
+import { commands, type AdoptRefusal, type Cause, type ChannelChoice, type HeldWhy, type Sent, type SendRequest } from "../bindings";
 import { Channel } from "./invoke";
 import { info, error } from "@symbiosis-lab/moss-ui/ui/log";
 
-export type { AdoptRefusal, ChannelChoice, HeldWhy, Sent, SendRequest };
+export type { AdoptRefusal, Cause, ChannelChoice, HeldWhy, Sent, SendRequest };
 
 export const readPostChannels = (folder: string, source: string) => commands.readPostChannels(folder, source);
 export const setPostChannel = (folder: string, source: string, channel: string, on: boolean) => commands.setPostChannel(folder, source, channel, on);
+export const postAgain = (folder: string, source: string, channel: string, again: boolean) => commands.postAgain(folder, source, channel, again);
 export const skipCopy = (folder: string, source: string, channel: string) => commands.skipCopy(folder, source, channel);
 export const stopCopies = () => commands.stopCopies();
 export const adoptCopyAt = (folder: string, source: string, channel: string, url: string) => commands.adoptCopy(folder, source, channel, url);

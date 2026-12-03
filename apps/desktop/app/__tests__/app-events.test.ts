@@ -133,6 +133,7 @@ vi.mock("../workflows/deploy/deploy-handler", () => ({
 vi.mock("../workflows/publication/publication-manager", () => ({
   PublicationManager: vi.fn().mockImplementation(() => ({
     setSettingsClickHandler: vi.fn(),
+    setPublishNow: vi.fn(),
     setFolderPath: vi.fn(),
     loadPluginButtons: vi.fn().mockResolvedValue(undefined),
     reloadPlugins: mockReloadPlugins,

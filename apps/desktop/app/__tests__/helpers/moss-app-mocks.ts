@@ -93,6 +93,7 @@ const publicationManager = () => ({
     initialize: vi.fn().mockResolvedValue(undefined),
     setFolderPath: vi.fn(),
     setSettingsClickHandler: vi.fn(),
+    setPublishNow: vi.fn(),
     loadPluginButtons: vi.fn().mockResolvedValue(undefined),
     reloadPlugins: vi.fn().mockResolvedValue(undefined),
   })),

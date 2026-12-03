@@ -25,7 +25,11 @@ initFolderTrust(() => "/Users/a/Sites/Notes");
 // the backend list (pill morph), so a fixture button for a channel the
 // backend doesn't report would be scaled out and detached mid-test.
 const { chosen } = vi.hoisted(() => ({ chosen: new Map<string, string>() }));
-const choices = () => [...chosen].map(([channel, origin]) => ({ channel, origin, on: !["left-out", "live-before", "not-included", "unknown"].includes(origin) }));
+const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false, gone: false };
+const choices = () => [...chosen].map(([channel, origin]) => ({
+  channel, origin, on: !["left-out", "live-before", "not-included", "unknown"].includes(origin),
+  rest: origin === "copied" ? OUT : { at: "goes", second: false }, edit_goes: origin !== "copied",
+}));
 
 vi.mock("../../../platform/invoke", () => ({
   invoke: vi.fn().mockImplementation((cmd: string, args?: Record<string, unknown>) => {
@@ -211,10 +215,8 @@ describe("PublicationManager", () => {
     });
   });
 
-  // The lamp is four states and no more: no badge / hollow ring / filled dot /
-  // amber dot. These cover the two seams the deploy handler calls — the
-  // override (the website's "nothing to publish" verdict) and the error set —
-  // plus the precedence between them and the user's own selection.
+  // A network's mark is its own record's (see "networks" below); these cover
+  // what the deploy handler tells the rail of the website.
   describe("Channel lamp", () => {
     const badgeIn = (button: Element | null): HTMLElement | null =>
       button?.querySelector<HTMLElement>(".channel-icon-badge") ?? null;
@@ -229,127 +231,59 @@ describe("PublicationManager", () => {
       (publicationManager as unknown as { paintChoices(c: unknown[]): void }).paintChoices(choices());
     };
 
-    test("an unselected channel shows no badge, whatever override is parked on it", async () => {
+    const website = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="website"]')!;
+    const answer = async (n: number) => {
+      const button = () => document.querySelector<HTMLButtonElement>(`.moss-modal--confirm [data-action="choice-${n}"]`);
+      await vi.waitFor(() => expect(button()).not.toBeNull());
+      button()!.click();
+      await vi.waitFor(() => expect(button()).toBeNull());
+    };
+
+    test("the website is gray with its check once nothing waits, on or off, and green after an edit", async () => {
       await publicationManager.initialize();
-      // syncWebsiteLamp leaves 'current' in the override map,
-      // and the chip would then wear a filled green dot AFTER the user switched the
-      // channel off — because the override was consulted before selection.
-      publicationManager.setSyndicatorLamp("test-syndicator", "current");
-      expect(badge("test-syndicator")).toBeNull();
+      expect(badgeIn(website())?.dataset.shape).toBe("dot");
+      publicationManager.setSite(true, new Set());
+      expect(badgeIn(website())?.dataset.shape).toBe("check");
+      expect(website().classList.contains("already-out")).toBe(true);
 
-      flip("test-syndicator");
-      expect(shape("test-syndicator")).toBe("dot");
-
-      flip("test-syndicator");
-      expect(badge("test-syndicator")).toBeNull();
+      publicationManager.setSite(false, new Set(["a.md"]));
+      expect(badgeIn(website())?.dataset.shape).toBe("dot");
+      expect(website().classList.contains("already-out")).toBe(false);
+      website().click();
+      expect(badgeIn(website())).toBeNull();
+      publicationManager.setSite(true, new Set());
+      expect(badgeIn(website())?.dataset.shape).toBe("check");
     });
 
-    test("an error outranks the override but not the user's selection", async () => {
+    test("Publish again turns the website green, and a click takes that back", async () => {
       await publicationManager.initialize();
-      flip("test-syndicator");
-      publicationManager.setSyndicatorLamp("test-syndicator", "current");
-      publicationManager.setChannelError("test-syndicator");
-
-      expect(shape("test-syndicator")).toBe("dot");
-      expect(badge("test-syndicator")?.classList.contains("channel-icon-badge--attention")).toBe(true);
-
-      flip("test-syndicator");
-      expect(badge("test-syndicator")).toBeNull();
+      publicationManager.setSite(true, new Set());
+      website().click();
+      expect(publicationManager.isEnabled("website")).toBe(true);
+      await answer(1);
+      await vi.waitFor(() => expect(badgeIn(website())?.dataset.shape).toBe("dot"));
+      website().click();
+      expect(badgeIn(website())?.dataset.shape).toBe("check");
     });
 
-    test("clearing the error returns the chip to its derived lamp", async () => {
+    test("a failed website asks, and Try again publishes", async () => {
       await publicationManager.initialize();
-      flip("test-syndicator");
-      publicationManager.setChannelError("test-syndicator");
-      expect(badge("test-syndicator")?.classList.contains("channel-icon-badge--attention")).toBe(true);
-
-      publicationManager.clearChannelError("test-syndicator");
-      expect(badge("test-syndicator")?.classList.contains("channel-icon-badge--attention")).toBe(false);
-      expect(shape("test-syndicator")).toBe("circle");
-    });
-
-    test("an error survives navigating to another article", async () => {
-      await publicationManager.initialize();
-      flip("test-syndicator");
-      publicationManager.setChannelError("test-syndicator");
-
-      // Navigation wipes conductor overrides — a stale verdict about the page
-      // you just left. It must NOT wipe the amber: a broken channel is broken
-      // whichever article you are looking at, and a failure you can navigate
-      // away from is a failure nobody fixes.
-      eventBus.emit(Events.PREVIEW_URL_CHANGED, {
-        pending: null,
-        urlPath: "/another/",
-        isArticle: true,
-        sourcePath: "/tmp/another.md",
-        syndicated: [],
-      });
-      await Promise.resolve();
-
-      expect(badge("test-syndicator")?.classList.contains("channel-icon-badge--attention")).toBe(true);
-    });
-
-    test("the website's verdict survives navigation; a syndicator's does not", async () => {
-      await publicationManager.initialize();
-      const websiteButton = document.querySelector('.moss-syndication-button[data-platform="website"]');
-      flip("test-syndicator");
-      publicationManager.setSyndicatorLamp("website", "current");
-      publicationManager.setSyndicatorLamp("test-syndicator", "current");
-
-      eventBus.emit(Events.PREVIEW_URL_CHANGED, {
-        pending: null,
-        urlPath: "/another/",
-        isArticle: true,
-        sourcePath: "/tmp/another.md",
-        syndicated: [],
-      });
-      await Promise.resolve();
-
-      // "Is anything waiting to publish" is a question about the SITE, and
-      // nothing recomputes it on navigation — wiping it here dropped a fully
-      // published site back to the ring on the first click in the preview.
-      expect(badgeIn(websiteButton)?.dataset.shape).toBe("dot");
-      // A syndicator's verdict really was about the page you just left.
-      expect(shape("test-syndicator")).toBe("circle");
-    });
-
-    test("a lamp change repaints the chip's words, not just its badge", async () => {
-      await publicationManager.initialize();
-      // Syndicator tooltips written only by the navigation handler would let
-      // setChannelError repaint the dot amber and leave the sentence
-      // beside it describing the previous state until the user navigated.
-      flip("test-syndicator");
-      const chip = document.querySelector('.moss-syndication-button[data-platform="test-syndicator"]');
-      const before = chip?.getAttribute("data-tooltip");
-
-      publicationManager.setChannelError("test-syndicator");
-      expect(chip?.getAttribute("data-tooltip")).not.toBe(before);
-      expect(chip?.getAttribute("data-tooltip")).toContain(" · ");
-    });
-
-    // The website button is a SIBLING of the syndicator container, so a
-    // container-scoped querySelector silently returns null for it. That is
-    // exactly what setSyndicatorLamp used to do: the map was updated and the
-    // chip was never repainted, leaving the website lamp a full interaction
-    // behind — a ring on a fully published site, a dot on a channel the user
-    // had just switched off.
-    test("setSyndicatorLamp repaints the WEBSITE chip, which lives outside the container", async () => {
-      await publicationManager.initialize();
-      const websiteButton = document.querySelector('.moss-syndication-button[data-platform="website"]');
-      expect(websiteButton?.closest("#moss-syndication-buttons")).toBeNull();
-
-      publicationManager.setSyndicatorLamp("website", "current");
-      expect(badgeIn(websiteButton)?.dataset.shape).toBe("dot");
-
-      publicationManager.setSyndicatorLamp("website", null);
-      expect(badgeIn(websiteButton)?.dataset.shape).toBe("circle");
+      const now = { publish: vi.fn(), sendOnly: vi.fn() };
+      publicationManager.setPublishNow(now);
+      publicationManager.setChannelError("website", "failed");
+      website().click();
+      await answer(1);
+      await vi.waitFor(() => expect(now.publish).toHaveBeenCalledTimes(1));
+      website().click();
+      await answer(0);
+      await vi.waitFor(() => expect(badgeIn(website())).toBeNull());
     });
 
     test("setChannelError repaints the website chip too", async () => {
       await publicationManager.initialize();
       const websiteButton = document.querySelector('.moss-syndication-button[data-platform="website"]');
 
-      publicationManager.setChannelError("website");
+      publicationManager.setChannelError("website", "failed");
       expect(badgeIn(websiteButton)?.classList.contains("channel-icon-badge--attention")).toBe(true);
 
       publicationManager.clearChannelError("website");
@@ -360,19 +294,15 @@ describe("PublicationManager", () => {
       await publicationManager.initialize();
       const websiteButton = document.querySelector('.moss-syndication-button[data-platform="website"]');
 
-      // `current` and `attention` are one disc in two hues at 14px. The
-      // sentence is what carries the state for a reader who cannot resolve
-      // that difference.
-      publicationManager.setSyndicatorLamp("website", "current");
+      publicationManager.setSite(true, new Set());
       const uptodate = websiteButton?.getAttribute("data-tooltip");
-      publicationManager.setSyndicatorLamp("website", null);
+      publicationManager.setSite(false, new Set());
       const waiting = websiteButton?.getAttribute("data-tooltip");
-      publicationManager.setChannelError("website");
+      publicationManager.setChannelError("website", "failed");
       const broken = websiteButton?.getAttribute("data-tooltip");
 
       expect(new Set([uptodate, waiting, broken]).size).toBe(3);
       for (const text of [uptodate, waiting, broken]) expect(text).toContain("Website");
-      // The two same-shaped states are the ones that have to say which they are.
       expect(uptodate).toContain(" · ");
       expect(broken).toContain(" · ");
     });
@@ -381,14 +311,13 @@ describe("PublicationManager", () => {
       await publicationManager.initialize();
       const websiteButton = document.querySelector<HTMLElement>('.moss-syndication-button[data-platform="website"]');
 
-      publicationManager.setSyndicatorLamp("website", null);
       expect(websiteButton?.getAttribute("aria-label")).toBe(websiteButton?.getAttribute("data-tooltip"));
-      expect(websiteButton?.getAttribute("aria-label")).toContain("changes waiting to publish");
+      expect(websiteButton?.getAttribute("aria-label")).toContain("goes out with the next publish");
 
       setLocale("zh-hans");
       try {
         expect(websiteButton?.getAttribute("aria-label")).toBe(websiteButton?.getAttribute("data-tooltip"));
-        expect(websiteButton?.getAttribute("aria-label")).toContain("有改动待发布");
+        expect(websiteButton?.getAttribute("aria-label")).toContain("随下次发布发出");
       } finally {
         setLocale("en");
       }
@@ -523,19 +452,139 @@ describe("PublicationManager", () => {
     const onFolder = () => eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/', sourcePath: '/site/posts/index.md', isArticle: false, syndicated: [], takeover: null });
     const callsOf = (cmd: string) => invokeMock.mock.calls.filter(([c]) => c === cmd).map(([, a]) => a);
 
-    test("a post's channel reads as its record says: a copy is a dot, named is a ring, off has none", async () => {
+    test("a post's channel reads as its record says: a copy is a check, named is a dot, off has none", async () => {
       chosen.set('matters', 'copied');
       onPost();
-      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--check')).not.toBeNull());
       expect(button().getAttribute('data-tooltip')).toContain('up to date');
 
       chosen.set('matters', 'post');
       onPost();
-      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--circle')).not.toBeNull());
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
 
       chosen.set('matters', 'left-out');
       onPost();
       await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge')).toBeNull());
+    });
+
+    describe("a gray or amber network", () => {
+      const now = { publish: vi.fn(), sendOnly: vi.fn() };
+      let account: unknown;
+      let state: { on: boolean; rest: Record<string, unknown>; edit_goes: boolean };
+      let sent: Array<{ enabledPlatforms: string[]; copiesDue?: string[]; byName?: boolean }>;
+      let off: () => void;
+      const FAILED = { at: 'needs', failed: true, url: null, reason: 'x', cause: 'network' };
+
+      beforeEach(async () => {
+        now.publish.mockClear(); now.sendOnly.mockClear();
+        account = { state: 'signed-in', name: null };
+        state = { on: true, rest: OUT, edit_goes: false };
+        const answer = () => Promise.resolve([{ channel: 'matters', origin: 'post', ...state }]);
+        const base = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+          if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'matters', login_capable: true }]);
+          if (cmd === 'read_post_channels') return answer();
+          if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return answer(); }
+          if (cmd === 'post_again') { state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
+          if (cmd === 'channel_account') return account ? Promise.resolve(account) : Promise.reject(new Error('offline'));
+          if (cmd === 'connect_account') { account = { state: 'signed-in', name: null }; return Promise.resolve(null); }
+          return base(cmd, args);
+        });
+        await manager.reloadPlugins();
+        manager.setPublishNow(now);
+        sent = [];
+        off = eventBus.on(Events.SYNDICATION_STATE_CHANGED, (e) => { sent.push(e as never); });
+      });
+      afterEach(() => { off(); document.querySelectorAll('.moss-modal, .moss-modal-backdrop').forEach((e) => e.remove()); });
+
+      const shape = () => button().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape;
+      const shows = (s: string | undefined) => vi.waitFor(() => expect(shape()).toBe(s));
+      const pick = async (label: string) => {
+        const find = () => [...document.querySelectorAll<HTMLButtonElement>('.moss-modal--confirm button')].find((b) => b.textContent === label);
+        await vi.waitFor(() => expect(find()).toBeDefined());
+        find()!.click();
+      };
+
+      test("a posted article is gray, no publish is for it, and Post again makes it go until a click takes that back", async () => {
+        onPost();
+        await shows('check');
+        expect(button().classList.contains('already-out')).toBe(true);
+        expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], copiesDue: [] });
+
+        button().click();
+        await pick('Post again');
+        await shows('dot');
+        expect(callsOf('set_post_channel')).toEqual([]);
+        expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website', 'matters'], copiesDue: ['matters'] });
+
+        button().click();
+        await shows('check');
+        expect(now.sendOnly).not.toHaveBeenCalled();
+      });
+
+      test("an edit of this page, not of another, turns a posted article green", async () => {
+        state.edit_goes = true;
+        manager.setSite(false, new Set(['posts/other.md']));
+        onPost();
+        await shows('check');
+        manager.setSite(false, new Set(['posts/hello.md']));
+        expect(shape()).toBe('dot');
+      });
+
+      test("a failed copy waits for its answer: Try again sends it alone, Leave out turns it off", async () => {
+        state.rest = FAILED;
+        onPost();
+        await shows('bang');
+        expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'] });
+        button().click();
+        await pick('Try again');
+        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+        button().click();
+        await pick('Leave out');
+        await shows(undefined);
+      });
+
+      test("signed out, a copy that is due turns amber, and green after the sign-in, sending nothing", async () => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await shows('bang');
+        expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: true });
+        button().click();
+        await pick('Sign in');
+        await shows('dot');
+        expect(now.sendOnly).not.toHaveBeenCalled();
+      });
+
+      test("a copy refused for want of the sign-in goes out after it", async () => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { ...FAILED, cause: 'auth' };
+        onPost();
+        await shows('bang');
+        button().click();
+        await pick('Sign in');
+        await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+      });
+
+      test.each([[null], [{ state: 'unread', name: null, bound: true, why: null }]])("an account that could not be read is not amber: %j", async (answer) => {
+        account = answer;
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(callsOf('channel_account')).toHaveLength(1));
+        await shows('dot');
+      });
+
+      test("the account is asked again once settings close, and never where nothing is to send", async () => {
+        onPost();
+        await shows('check');
+        expect(callsOf('channel_account')).toEqual([]);
+        state.rest = { at: 'goes', second: false };
+        manager.refreshChannels();
+        await shows('dot');
+        account = { state: 'no-account' };
+        eventBus.emit(Events.SETTINGS_MODAL_CLOSED, {});
+        await shows('bang');
+      });
     });
 
     test("a channel that cannot take the page says the engine's reason and offers no toggle", async () => {
@@ -543,7 +592,7 @@ describe("PublicationManager", () => {
       const readChannels = invokeMock.getMockImplementation()!;
       invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
         cmd === 'read_post_channels'
-          ? Promise.resolve([{ channel: 'matters', on: false, origin: 'unavailable', reason }])
+          ? Promise.resolve([{ channel: 'matters', on: false, origin: 'unavailable', reason, rest: OUT, edit_goes: false }])
           : readChannels(cmd, args));
       onPost();
       await vi.waitFor(() => expect(button().classList.contains('syndicator-disabled')).toBe(true));
@@ -767,14 +816,14 @@ describe("PublicationManager", () => {
       expect(publicationManager.isEnabled('website')).toBe(true);
     });
 
-    test("website button shows a circle badge when enabled with syndicators", async () => {
+    test("website button shows a dot when enabled with syndicators", async () => {
       await publicationManager.initialize();
 
       const websiteButton = document.querySelector('.moss-syndication-button[data-platform="website"]') as HTMLButtonElement;
 
       // Website defaults to enabled — badge mounted in the channel icon
       expect(websiteButton.classList.contains('enabled')).toBe(true);
-      expect(websiteButton.querySelector('.channel-icon-badge--circle')).not.toBeNull();
+      expect(websiteButton.querySelector('.channel-icon-badge--dot')).not.toBeNull();
     });
 
     test("website tooltip names the channel (not 'Website settings') with syndicators", async () => {
@@ -865,7 +914,7 @@ describe("PublicationManager", () => {
       // Should be able to toggle now
       (publicationManager as unknown as { folderPath: string }).folderPath = '/path/to';
       const { invoke } = await import("../../../platform/invoke");
-      vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => Promise.resolve(cmd === 'set_post_channel' ? [{ channel: args!.channel, on: args!.on, origin: 'post' }] : []) as never);
+      vi.mocked(invoke).mockImplementation((cmd: string, args?: Record<string, unknown>) => Promise.resolve(cmd === 'set_post_channel' ? [{ channel: args!.channel, on: args!.on, origin: 'post', rest: { at: 'goes', second: false }, edit_goes: true }] : []) as never);
       const stateBefore = publicationManager.isEnabled('test-syndicator');
       syndicatorButton.click();
       await vi.waitFor(() => expect(publicationManager.isEnabled('test-syndicator')).toBe(!stateBefore));
@@ -1032,16 +1081,11 @@ describe("PublicationManager", () => {
       ) as HTMLButtonElement;
       const badge = emailButton.querySelector('.channel-icon-badge');
       expect(badge).not.toBeNull();
-      // Armed == outline ring, identical to a selected, un-syndicated URL channel.
-      expect(badge!.classList.contains('channel-icon-badge--circle')).toBe(true);
-      // NOT the old divergent filled dot / one-off accent "armed" glyph.
-      expect(badge!.classList.contains('channel-icon-badge--dot')).toBe(false);
+      // As a network that goes out is marked.
+      expect(badge!.classList.contains('channel-icon-badge--dot')).toBe(true);
     });
 
-    // Email is the ONE channel that cannot use deriveLamp — its answer is
-    // behind an IPC call, so refreshEmailLamp reimplements the precedence by
-    // hand. That is exactly where the website's bug came from, so each rung
-    // gets its own test rather than trusting the shape of the code.
+    // Whether the newsletter went out is behind an IPC call.
     describe('the same four states, resolved through IPC', () => {
       const emailBadge = () =>
         document
@@ -1080,7 +1124,7 @@ describe("PublicationManager", () => {
         await navigate('/posts/a.html');
         emailManager.togglePlatform('email');
         await settle();
-        expect(emailBadge()?.dataset.shape).toBe('circle');
+        expect(emailBadge()?.dataset.shape).toBe('dot');
 
         // Same channel, an article the backend says already went out.
         vi.mocked(invoke).mockImplementation((cmd: string, payload?: any) =>
@@ -1090,7 +1134,7 @@ describe("PublicationManager", () => {
         await navigate('/posts/b.html');
         emailManager.togglePlatform('email');
         await settle();
-        expect(emailBadge()?.dataset.shape).toBe('dot');
+        expect(emailBadge()?.dataset.shape).toBe('check');
       });
 
       test('returning to a seen article paints its cached lamp before the IPC answers', async () => {
@@ -1113,7 +1157,7 @@ describe("PublicationManager", () => {
         await navigate('/posts/a.html');
         emailManager.togglePlatform('email');
         await settle();
-        expect(emailBadge()?.dataset.shape).toBe('dot');
+        expect(emailBadge()?.dataset.shape).toBe('check');
 
         // Return with the lamp query hanging: the cache must answer — a blink
         // to the hollow ring here is the bug this cache exists to prevent.
@@ -1121,7 +1165,7 @@ describe("PublicationManager", () => {
           cmd === 'email_article_lamp' ? new Promise(() => {}) : base(cmd, payload));
         await navigate('/posts/b.html');
         await navigate('/posts/a.html');
-        expect(emailBadge()?.dataset.shape).toBe('dot');
+        expect(emailBadge()?.dataset.shape).toBe('check');
       });
 
       test("the chip counts the readers a send of this post reaches, as the receipt does", async () => {
@@ -1147,13 +1191,15 @@ describe("PublicationManager", () => {
       });
 
       test('a failed send turns the email chip amber, and says so in words', async () => {
+        eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: '/posts/a.html', sourcePath: '/path/to/posts/a.md', isArticle: true, syndicated: [] });
+        await settle();
         emailManager.togglePlatform('email');
         await settle();
 
-        emailManager.setChannelError('email');
+        emailManager.setChannelError('email', 'failed');
         await settle();
         const badge = emailBadge();
-        expect(badge?.dataset.shape).toBe('dot');
+        expect(badge?.dataset.shape).toBe('bang');
         expect(badge?.classList.contains('channel-icon-badge--attention')).toBe(true);
         // The audience tooltip is written by a different, async path. It must
         // not be the last writer, or an amber dot ends up captioned "0

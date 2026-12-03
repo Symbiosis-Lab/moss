@@ -734,6 +734,10 @@ export interface PublishScope {
   readonly copiesDue: readonly string[];
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;
+  /** Send to each channel by name: another one the post is set for waits for the author. */
+  readonly byName?: boolean;
+  /** The channels whose refused or uncertain copy the author said to send again. */
+  readonly retry?: readonly string[];
 }
 
 /** What a publish's receipt reads from its run: its page, its email if one was armed, and its pictures found gone. */

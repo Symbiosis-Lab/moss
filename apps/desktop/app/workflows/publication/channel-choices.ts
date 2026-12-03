@@ -3,7 +3,7 @@
  * are in the engine; this only carries a page across the seam.
  */
 
-import { readPostChannels, setPostChannel, type ChannelChoice } from '../../platform/copies';
+import { postAgain, readPostChannels, setPostChannel, type ChannelChoice } from '../../platform/copies';
 import { postInFolder } from '../deploy/receipt-copies';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
@@ -21,44 +21,36 @@ export async function readChoices(page: ChoicePage): Promise<ChannelChoice[]> {
   return (res.status === 'ok' && res.data) || [];
 }
 
-/** Set one channel on the post. Resolves to its choices after the write, or throws why not. */
-export async function writeChoice(page: ChoicePage, channel: string, on: boolean): Promise<ChannelChoice[]> {
-  const res = await setPostChannel(page.folder, page.source, channel, on);
-  if (res.status === 'ok') return res.data;
-  throw new Error(res.error);
-}
-
 /** One page's channel buttons: the latest answer from its files, and the writes. */
 export class ChannelChoices {
   private seq = 0;
-  private origins = new Map<string, ChannelOrigin>();
-  private copied = new Set<string>();
-  private unavailable = new Map<string, string>();
+  private choices = new Map<string, ChannelChoice>();
+  private readFrom: string | null = null;
 
   constructor(private readonly deps: { page(): ChoicePage | null; paint(choices: ChannelChoice[]): void }) {}
 
-  originOf(channel: string): ChannelOrigin | undefined {
-    return this.origins.get(channel);
+  /** Whether the answer held is the page on screen's, not the one before it. */
+  get settled(): boolean {
+    return this.readFrom === (this.deps.page()?.source ?? null);
   }
 
-  isCopied(channel: string): boolean {
-    return this.copied.has(channel);
+  of(channel: string): ChannelChoice | undefined {
+    return this.choices.get(channel);
+  }
+
+  originOf(channel: string): ChannelOrigin | undefined {
+    const origin = this.choices.get(channel)?.origin;
+    return origin === 'folder' || origin === 'post' || origin === 'left-out' || origin === 'live-before' ? origin : undefined;
   }
 
   /** Why the channel cannot take this page, as the engine says it; undefined when it can. */
   reasonOf(channel: string): string | undefined {
-    return this.unavailable.get(channel);
+    const choice = this.choices.get(channel);
+    return choice?.origin === 'unavailable' ? (choice.reason ?? '') : undefined;
   }
 
   note(choices: ChannelChoice[]): void {
-    this.origins.clear();
-    this.copied.clear();
-    this.unavailable.clear();
-    for (const { channel, origin, reason } of choices) {
-      if (origin === 'copied') this.copied.add(channel);
-      else if (origin === 'unavailable') this.unavailable.set(channel, reason ?? '');
-      else if (origin !== 'not-included' && origin !== 'unknown') this.origins.set(channel, origin);
-    }
+    this.choices = new Map(choices.map((c) => [c.channel, c]));
   }
 
   /** Read the page's channels and paint them; a slower read is dropped. */
@@ -66,17 +58,32 @@ export class ChannelChoices {
     const seq = ++this.seq;
     const page = this.deps.page();
     const choices = page ? await readChoices(page) : [];
-    if (seq === this.seq) this.deps.paint(choices);
+    if (seq === this.seq) this.paint(page, choices);
   }
 
-  /** A channel button's click: write the choice to the page's file. */
-  async toggle(channel: string, on: boolean): Promise<void> {
+  private paint(page: ChoicePage | null, choices: ChannelChoice[]): void {
+    this.readFrom = page?.source ?? null;
+    this.deps.paint(choices);
+  }
+
+  /** Turn the channel on or off: its choice is written to the page's file. */
+  toggle(channel: string, on: boolean): Promise<void> {
+    return this.write((p) => setPostChannel(p.folder, p.source, channel, on));
+  }
+
+  /** Make its copy go out a second time with the next publish, or take that back. */
+  again(channel: string, again: boolean): Promise<void> {
+    return this.write((p) => postAgain(p.folder, p.source, channel, again));
+  }
+
+  private async write(send: (page: ChoicePage) => ReturnType<typeof setPostChannel>): Promise<void> {
     const page = this.deps.page();
     if (!page) return;
     const seq = ++this.seq;
     try {
-      const choices = await writeChoice(page, channel, on);
-      if (seq === this.seq) this.deps.paint(choices);
+      const res = await send(page);
+      if (res.status !== 'ok') throw new Error(res.error);
+      if (seq === this.seq) this.paint(page, res.data);
     } catch (e) {
       warn(`[ChannelChoices] not written: ${e}`);
       showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
