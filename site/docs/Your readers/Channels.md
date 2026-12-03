@@ -39,11 +39,13 @@ On some networks moss posts for you. On others it fills in the network's own edi
 | Mastodon | Posts up to 500 characters, or a thread. Longer: title, description and link. | Nothing |
 | Threads | Posts up to 500 characters, or a thread. Longer: title, description and link. | Nothing |
 | Matters | Posts up to 240 characters as a moment. Longer: publishes an article. | Nothing |
-| LinkedIn | Opens LinkedIn with the post filled in, up to 3,000 characters. Longer: title, description and link.[^articles] | Press **Post** |
-| X | Opens X with the post filled in, up to 280 characters. Longer: opens it as an article.[^x] | Press **Post**, or check the article and publish |
+| LinkedIn | Opens LinkedIn with the post filled in, up to 3,000 characters. Longer: title, description and link. | Press **Post** |
+| X | Opens X with the post filled in, up to 280 characters. Longer: opens it as an article. | Press **Post**, or check the article and publish |
 | Substack | Opens Substack's editor with the post filled in, as an article | Check it and publish |
 
-To write a thread, put a line with only `---` between its parts, with an empty line above and below.
+To write a thread, put a line with only `---` between its parts, with an empty line above and below. On X, the first part opens, and moss shows the rest for you to add as replies.
+
+X counts a Chinese, Japanese or Korean character as two. If your X account has no Articles, a longer post goes out as its title, description and link. On LinkedIn, turn on **Articles** in its settings under **Channels** to have a longer post open as an article, for you to check and publish.
 
 ## When you change a post
 
@@ -58,8 +60,5 @@ Adding a network doesn't send the posts already on your site. To send one, open 
 ## Replies
 
 Comments on your Matters articles come back to your folder. Replies on the other networks stay there.
-
-[^articles]: With **Articles** on in LinkedIn's settings under **Channels**, a longer post opens in LinkedIn's article editor instead, for you to check and publish.
-[^x]: On X, a Chinese, Japanese or Korean character counts as two. If your X account has no Articles, the post goes out as its title, description and link. For a thread, X opens with the first part, and moss shows the rest for you to add as replies.
 
 Details: [[Writing syntax]], [[Configuration]], [[Data files]]

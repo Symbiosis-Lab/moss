@@ -186,22 +186,27 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
         --docs-note: min(16rem, .75 * var(--docs-frame) - 2rem - var(--docs-measure));
         inline-size: var(--docs-note); margin-inline: calc(-1 * var(--docs-note)) 0;
       }
-      /* A table runs to that edge itself, so a note in a cell stays under the cell's words. */
-      & td .moss-sidenote { float: none; inline-size: auto; margin: 0; }
+      /* Two ways to one thing are two lines here. */
+      & > dl:not([class]) dd + dd { margin-block-start: .35em; &::before { content: none; } }
+    }
+
+    /* Beside a demo or inside a table a note has no margin to stand in, so the page's notes are a list at its end. */
+    &:has(moss-demo-marker, a[href^="#scene="], td .moss-sidenote) {
+      & .moss-sidenote { display: none; }
+      & .moss-footnotes-cloned { display: block; &.moss-footnotes-lifted { display: flex; } }
     }
 
     & > moss-editor-demo { margin-block-end: var(--docs-gutter); }
-    /* A page with a demo: the demo holds the frame's right half and stays in view, the text keeps to the left, so nothing can wrap under the demo and a note is a footnote. The page is known by its scene links, before the script brings the demo, so the text never moves. */
+    /* A page with a demo: the demo holds the frame's right half and stays in view, the text keeps to the left, so nothing can wrap under the demo. The page is known by its scene links, before the script brings the demo, so the text never moves. */
     @media (min-width: 1100px) and (scripting: enabled) {
       &:has(moss-demo-marker, a[href^="#scene="]) {
         --docs-measure: calc(50% - 2rem); --docs-side: 0px; --docs-label: auto; --docs-hang: none;
         & > * { clear: none; }
         & > :is(.moss-table-scroll, .moss-field-end, [data-width]) { max-inline-size: var(--docs-measure); }
         & > dl:not([class]), & > .moss-facts > div { display: flex; }
+        & > dl:not([class]) dd + dd { margin: 0; &::before { content: "· "; } }
         /* 5rem clears the returning bar. */
         & > moss-editor-demo { float: inline-end; position: sticky; inset-block-start: 5rem; inline-size: 50%; max-inline-size: none; }
-        & .moss-sidenote { display: none; }
-        & .moss-footnotes-cloned { display: block; &.moss-footnotes-lifted { display: flex; } }
       }
     }
   }

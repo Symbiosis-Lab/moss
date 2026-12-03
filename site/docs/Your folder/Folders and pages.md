@@ -16,7 +16,7 @@ Arrange the folder and you've arranged the site, addresses included.
 In moss
 : The site's name, at the top of the editor › right-click a folder › New Page or New Folder
 
-Or press **＋**, at the top right of the editor, to start a page in the folder you're looking at. Type its title: that names the page.
+**＋**, at the top right of the editor, starts a page in the folder you're looking at. Type its title: that names the page.
 
 To move a page, drag it onto another folder, or right-click it and choose **Move to…**. **Rename** is in the same menu. Links to the page are updated, and if it was already online, its old address forwards to the new one.
 
