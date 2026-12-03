@@ -32,9 +32,9 @@ export interface ThresholdPassDeps {
   setStage(stage: PreviewStage): void;
   /** Forget the shared full-window screen before the prompt takes the slot. */
   dropWaitingScreen(): void;
-  /** Paint the walk's live count on the shared full-window screen — the one
-   *  surface that owns waiting, so this pass owns only the question. */
-  showChecking(dirsVisited: number): void;
+  /** Paint the walk on the shared full-window screen — the one surface that
+   *  owns waiting, so this pass owns only the question. */
+  showChecking(): void;
   /** Checking-narration echo for the hairline advisory (null = ended). */
   narrate(text: string | null): void;
   onError(message: string): void;
@@ -68,9 +68,9 @@ export class ThresholdPass {
   constructor(private readonly deps: ThresholdPassDeps) {
     this.transport = createThresholdTransport(
       {
-        showChecking: (dirs, token) => {
+        showChecking: (token) => {
           if (!this.adopt(token)) return;
-          this.showChecking(dirs, { guard: true });
+          this.showChecking({ guard: true });
         },
         showPrompt: (prompt) => {
           if (!this.adopt(prompt.token)) return;
@@ -151,9 +151,8 @@ export class ThresholdPass {
     return true;
   }
 
-  /** Detection narration: live folder count on the overlay, mirrored to the
-   *  hairline advisory. Safe to call on every progress tick. */
-  showChecking(dirsVisited: number, opts: { guard?: boolean } = {}): void {
+  /** Detection narration on the overlay, mirrored to the hairline advisory. */
+  showChecking(opts: { guard?: boolean } = {}): void {
     // The gate FIRST: raising the overlay puts a canvas up and starts the
     // grid, so asking it before `beginsPass` would let a straggler tick paint
     // over a live site with the very screen it is being refused. This also
@@ -167,8 +166,8 @@ export class ThresholdPass {
     // The prompt surface must let go of the slot: waiting and asking are two
     // screens, and only one of them is up at a time.
     this.screen.drop();
-    this.deps.showChecking(dirsVisited);
-    this.deps.narrate(t('threshold.checking', { count: String(dirsVisited) }));
+    this.deps.showChecking();
+    this.deps.narrate(t('threshold.checking'));
   }
 
   /** The threshold question — cases (a)/(b)/(d). `stillChecking` keeps the

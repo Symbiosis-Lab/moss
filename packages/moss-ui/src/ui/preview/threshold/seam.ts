@@ -39,7 +39,7 @@ export interface NestedRootsReport {
   nested: NestedRootInfo[];
   /** A depth/dir/report cap was hit — the walk may have missed sites. */
   truncated: boolean;
-  /** Telemetry, and the live count the checking narration shows. */
+  /** Telemetry. */
   dirs_visited: number;
 }
 
@@ -87,7 +87,7 @@ export function rootFolderName(report: NestedRootsReport): string {
  *  plain object. */
 export interface ThresholdUi {
   /** Detection narration: the guard pass named by `token` is scanning. */
-  showChecking(dirsVisited: number, token: number): void;
+  showChecking(token: number): void;
   /** The guard's one question — cases (a)/(b)/(d). `prompt.token` names the
    *  pass; the transport has already acked it. */
   showPrompt(prompt: ThresholdPrompt): void;
@@ -146,9 +146,7 @@ export function createThresholdTransport(
     },
     async start(): Promise<() => void> {
       const unlisteners = await Promise.all([
-        onMossEvent('ThresholdChecking', (msg) =>
-          ui.showChecking(msg.payload.dirs_visited, msg.payload.token),
-        ),
+        onMossEvent('ThresholdChecking', (msg) => ui.showChecking(msg.payload.token)),
         onMossEvent('ThresholdPrompt', (msg) => {
           // Ack first: the guard holds a bounded wait for this before it
           // trusts the screen with the question (webview-exists is not

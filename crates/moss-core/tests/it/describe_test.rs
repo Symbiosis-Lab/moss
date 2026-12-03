@@ -287,6 +287,8 @@ fn describe_lists_each_retired_name_with_its_migration_or_null_when_gone() {
     assert_eq!(row("moss-cards-grid")["migration"], serde_json::json!({ "id": "class:moss-cards-grid", "keeps_look": false }));
     assert_eq!(row("--moss-font-size")["migration"]["id"], "property:--moss-font-size");
     assert_eq!(row("moss-visual")["migration"], serde_json::Value::Null);
+    assert_eq!(row("deploy")["replaced_by"], "publish");
+    assert_eq!(row("deploy")["migration"], serde_json::Value::Null, "no file in a folder holds a command");
 }
 
 #[test]

@@ -17,7 +17,7 @@ Your folder stays on your computer, and wherever you sync it. This page lists wh
 **Crash reports.** When moss hits an error it sends us a report: the error, what moss was doing just before, the moss version, and your kind of computer and system. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in. Your IP address isn't stored.
 
 In moss
-: Settings, from the moss menu › Crash reporting
+: Settings, from the moss menu › Crash reports and logs
 
 Turn it off and moss sends none.
 

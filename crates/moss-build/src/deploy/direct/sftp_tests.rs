@@ -460,7 +460,7 @@ async fn a_seal_a_later_build_replaced_is_refused_before_upload() {
     assert!(!sshd.www.join("index.html").exists());
 }
 
-/// What `moss deploy` runs: a real build of a folder, through the gates every
+/// What `moss publish` runs: a real build of a folder, through the gates every
 /// upload passes, onto the server; then one changed page sends one file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_built_and_published_to_its_server_sends_only_what_changed_the_second_time() {

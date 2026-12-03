@@ -28,22 +28,8 @@ pub(crate) fn html_reader<'h>(settings: lol_html::Settings<'h, '_>) -> lol_html:
     lol_html::HtmlRewriter::new(settings, discard)
 }
 
-/// Decodes the common HTML entities (`&lt;`, `&gt;`, `&quot;`, `&#39;`,
-/// `&nbsp;` as U+00A0, `&amp;`) in one pass. `&amp;` goes last: decoding it
-/// first would turn `&amp;lt;` into `<` rather than the text `&lt;`. The one
-/// entity decoder: [`strip_html_tags`] and the importer's escaped-HTML builder
-/// fields both use it.
-pub fn decode_html_entities(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", "\u{a0}")
-        .replace("&amp;", "&")
-}
-
 /// Strips HTML tags from a string, keeping only the text content, decoded with
-/// [`decode_html_entities`]. A block-level tag (`p`, `br`, `div`, `li`,
+/// [`moss_core::html_entities::decode`]. A block-level tag (`p`, `br`, `div`, `li`,
 /// headings, `blockquote`) becomes a space so adjacent paragraphs do not run
 /// together; inline tags leave no gap. Runs of whitespace (a decoded `&nbsp;`
 /// included) collapse to one space and the ends are trimmed.
@@ -77,7 +63,7 @@ pub fn strip_html_tags(html: &str) -> String {
         }
     }
 
-    let decoded = decode_html_entities(&text);
+    let decoded = moss_core::html_entities::decode(&text);
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

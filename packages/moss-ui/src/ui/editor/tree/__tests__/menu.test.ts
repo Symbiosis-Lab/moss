@@ -104,7 +104,7 @@ function defaultTree() {
   // The backend emits the home DECISION per node (`TreeNode.is_home`, elected
   // in list_tree_inner_cached) and sorts the elected home first; the frontend
   // only consumes the flag. So in this mock payload the flag IS the contract:
-  // the root's `index.md` carries is_home → no "Create home file" item for the
+  // the root's `index.md` carries is_home → no "Create home page" item for the
   // root. `posts/` is depicted HOME-LESS (no flagged child) to exercise the
   // no-home branch — a real backend would alpha-fallback-elect alpha.md;
   // election realism is covered by the Rust is_home_* tests and
@@ -559,7 +559,7 @@ describe('file-tree context menu — N-aware', () => {
     rightClick(rootSeg!);
 
     // The root HAS a home file (index.md carries the backend's is_home flag)
-    // → no "Create home file"; it is the OS-owned workspace folder → no
+    // → no "Create home page"; it is the OS-owned workspace folder → no
     // Rename/Duplicate/Move to…/Delete. "Versions…" is the View group's
     // first item (the root has no Organize group of its own) — one label
     // for every scope
@@ -572,7 +572,7 @@ describe('file-tree context menu — N-aware', () => {
     expect(['Show internal files', 'Hide internal files']).toContain(rows[8]);
   });
 
-  test('non-root folder menu: Add content (with Create home file), Organize, Filesystem, Delete', async () => {
+  test('non-root folder menu: Add content (with Create home page), Organize, Filesystem, Delete', async () => {
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/index.md`);
     enterDirMode(fileTree);
@@ -582,14 +582,14 @@ describe('file-tree context menu — N-aware', () => {
     expect(postsSeg).not.toBeNull();
     rightClick(postsSeg!);
 
-    // posts/ is home-less, so "Create home file" lands INSIDE Add content.
+    // posts/ is home-less, so "Create home page" lands INSIDE Add content.
     // "Versions…" is the Organize group's last item — the same label the
     // root's View group and a file's Organize group use
     // Scope is already fully determined by what was clicked,
     // so the label no longer repeats it back ("Folder versions…" here,
     // before).
     expect(ctxMenuRows()).toEqual([
-      'New Page', 'New Folder', 'Import from URL', 'Create home file', '—',
+      'New Page', 'New Folder', 'Import from URL', 'Create home page', '—',
       'Rename', 'Duplicate', 'Move to…', 'Versions…', '—',
       reveal(), 'Copy path', '—',
       'Delete',
@@ -893,7 +893,7 @@ function node(name: string, path: string, is_dir: boolean, children: unknown[] |
   return { name, path, is_dir, modified: null, publish_date: null, date_source: 'None', is_home, children };
 }
 
-describe('folder context menu — "Create home file" item', () => {
+describe('folder context menu — "Create home page" item', () => {
   let fileTree: FileTree;
   let registry: EntryRegistry;
   let container: HTMLElement;
@@ -946,7 +946,7 @@ describe('folder context menu — "Create home file" item', () => {
   test('home-less subfolder shows the item and dispatches editor:create-home with its abs path + name', async () => {
     await rightClickFolder(PROJECT_ROOT, defaultTree(), 'posts', 'index.md');
 
-    const item = findMenuItem('Create home file');
+    const item = findMenuItem('Create home page');
     expect(item).not.toBeNull();
 
     const events = clickAndCapture(item!);
@@ -966,7 +966,7 @@ describe('folder context menu — "Create home file" item', () => {
     await rightClickFolder(PROJECT_ROOT, tree, 'docs', 'index.md');
 
     expect(findMenuItem('New Page')).not.toBeNull();      // sanity: folder menu shown
-    expect(findMenuItem('Create home file')).toBeNull();  // has a home → no item
+    expect(findMenuItem('Create home page')).toBeNull();  // has a home → no item
   });
 
   test('root with a SELF-NAMED home note does NOT show the item (root home parity)', async () => {
@@ -974,7 +974,7 @@ describe('folder context menu — "Create home file" item', () => {
     // (NOT index.md). The backend's election runs with the real root basename
     // and emits is_home on it — the frontend just consumes the flag (the old
     // homeRank mirror once derived folderName='' here and missed it, wrongly
-    // offering "Create home file").
+    // offering "Create home page").
     const ROOT = '/sites/William Blake';
     const tree = node('William Blake', ROOT, true, [
       node('William Blake.md', `${ROOT}/William Blake.md`, false, null, true),
@@ -983,7 +983,7 @@ describe('folder context menu — "Create home file" item', () => {
     await rightClickRoot(ROOT, tree);
 
     expect(findMenuItem('New Page')).not.toBeNull();      // sanity: root folder menu shown
-    expect(findMenuItem('Create home file')).toBeNull();  // self-named root home → no item
+    expect(findMenuItem('Create home page')).toBeNull();  // self-named root home → no item
   });
 
   test('home-less root shows the item and dispatches with the project-root basename', async () => {
@@ -997,7 +997,7 @@ describe('folder context menu — "Create home file" item', () => {
     ]);
     await rightClickRoot(ROOT, tree);
 
-    const item = findMenuItem('Create home file');
+    const item = findMenuItem('Create home page');
     expect(item).not.toBeNull();
 
     const events = clickAndCapture(item!);

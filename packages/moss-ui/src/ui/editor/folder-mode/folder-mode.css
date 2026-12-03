@@ -456,7 +456,7 @@
 
 /* ── Starter picker ──────────────────────────────────────────────────────
    Replaces the cards-grid with a one-column list of starter cards when the
-   "Starter" card is clicked in the host starter picker, laid
+   "Template" card is clicked in the host starter picker, laid
    out like moss's own summary cards in list layout
    (`.moss-cards[data-layout="list"]`, `crates/moss-build/src/assets/css/
    site.css`): a fixed-width cover on the left, title/description/meta on
@@ -472,8 +472,8 @@
    `--moss-border-light`, previewed (`--previewed`, hovered/arrow-key-
    focused) `--moss-border-medium`, selected (`[aria-selected]`, once
    clicked, persistent) `--moss-border-strong` — no accent on any border
-   here; accent stays reserved for the enabled "Use this starter" button and
-   the keyboard focus ring. "Use this starter" and "Back to options" reuse
+   here; accent stays reserved for the enabled "Use this template" button and
+   the keyboard focus ring. "Use this template" and "Back to options" reuse
    `.moss-btn`/`.moss-btn-primary` (styles/shared/modal.css) and
    `.moss-link--subtle` (primitives.css) rather than bespoke button chrome —
    both are already imported into this webview (editor.css). */

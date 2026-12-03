@@ -631,7 +631,7 @@ fn run_list(project_path: &str, json: bool) -> i32 {
     if !owners.is_empty() {
         for key in super::moderation::untrusted_signers(&load_mod_events(project_path), &owners) {
             eprintln!(
-                "Moderation signed by {key} does not apply: it is not one of this folder's keys. If it was this site's earlier key, run `moss comments adopt-key {project_path} {key}`; a new key also has to be signed in again (`moss deploy {project_path} --email <address>`)."
+                "Moderation signed by {key} does not apply: it is not one of this folder's keys. If it was this site's earlier key, run `moss comments adopt-key {project_path} {key}`; a new key also has to be signed in again (`moss publish {project_path} --email <address>`)."
             );
         }
     }

@@ -14,6 +14,7 @@ All notable changes to moss will be documented here.
 - A theme rule that styles a block by where it sits among the page's blocks, so that moving a section changes how it looks, is reported. The build warns where the selector alone shows it, such as `article.container > p:first-of-type { font-size: 2rem }`, and `moss doctor --surface` matches the rest against the built pages, with each rule's line. A rule that sets only the space or the line between two blocks (`p + p { margin-block-start: … }`) is not reported. The build's warning adds to the problem count, so `moss build --strict` fails on such a theme.
 - `sharing_cards = false` under `[site]` turns sharing cards off: moss draws none, a page shares its own picture whatever its shape, and a page with no picture names none. The next publish removes the cards already online, so a link shared earlier can lose its preview picture. On by default.
 - A plugin's settings are drawn with controls for what they hold: a time zone and a currency chosen from a list, opening hours as times, a price in its currency's own decimals, suggested numbers, and services listed by name, closed, in an order you set, with their ids made by moss. Every plugin gets them; a manifest names them with `format`, `suggest`, `summary`, `key_from`, `order_in`, `names_in` and `fold` (see the plugin guide).
+- A folder of hand-made pages, each with its own `index.html`, is listed like any other: each page is a row in the folder above it, with the title, description and picture from the page's head and the date from its folder's name. `listed: false` in an `index.md` beside a page leaves it out.
 
 ### Changed
 
@@ -34,6 +35,8 @@ All notable changes to moss will be documented here.
 - A page whose tall or square cover cannot be decoded shares a sharing card with the page's title alone. It used to share the broken picture file.
 - `moss history` is now `moss versions`, the app's word. `moss history` keeps working and prints the same; versions stay in `.moss/history/`. `moss describe --json` lists moss's own blocks under `blocks`, beside `shortcodes`, which stays.
 - `moss describe` and `moss --help` list `moss data pull`, which brings a hosted site's records into its folder.
+- The app uses the documentation's words in every language: what you add to a page is a **setting** (was property or field), the Settings tab is **Publishing** (was Deployment), a folder's first page is its **home page** (was home file) and a site to start from is a **template** (was starter). Nothing in your folder changes.
+- `moss deploy` is now `moss publish`, the app's word, with the same flags, output and exit codes. `moss deploy` keeps working until at least December 2027 and prints one line on stderr naming the new command. Plugin hooks and the `deploy` keys in `.moss/config.toml` keep their names.
 
 ### Fixed
 
@@ -60,6 +63,8 @@ All notable changes to moss will be documented here.
 - A folder that holds its own `index.html`, or that `[build] passthrough` names, publishes its JPEG and PNG pictures byte for byte, as it already did its videos. They were re-encoded, and scaled down to 1200 pixels when larger. Their metadata, such as the place a camera recorded, is now published too; re-encoding dropped it.
 - A second copy of the shared cache that a sync client made (`cache 2`) stays in the folder after moss takes what only it holds, and the build output an older moss kept in the folder stays where it is. The first build after updating from before 0.15.29 makes the whole site again.
 - A save that changes only a page not on screen ends the preview's "Updating…" on "Updated" at once, as a save of the page shown does. The line used to stay a second and a half longer and then go blank.
+- Leaving for another page while the preview is still refreshing no longer leaves "Updating…" and the progress bar up until the next save.
+- Opening a second folder while a site is open: the wait screen no longer says “Opening” with the name and path of the site that was open before, and no longer counts “0 folders looked at”.
 
 ## [0.15.32] - 2026-12-02
 

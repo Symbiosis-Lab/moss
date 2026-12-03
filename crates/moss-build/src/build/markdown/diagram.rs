@@ -231,7 +231,7 @@ fn link_notes(svg: &str, notes: NoteLinks<'_>, unresolved: &mut Vec<String>) -> 
             out.push_str(&rest[at..]);
             return out;
         };
-        let name = unescape_xml(&after[..quote]);
+        let name = moss_core::html_entities::decode(&after[..quote]);
         let body = &after[tag_end + 1..];
         match notes.and_then(|resolve| resolve(&name)) {
             Some(href) => {
@@ -253,10 +253,6 @@ fn link_notes(svg: &str, notes: NoteLinks<'_>, unresolved: &mut Vec<String>) -> 
     }
     out.push_str(rest);
     out
-}
-
-fn unescape_xml(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
 }
 
 fn font_sizes(svg: &str) -> impl Iterator<Item = f64> + '_ {

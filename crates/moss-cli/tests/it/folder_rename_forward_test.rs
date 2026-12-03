@@ -24,7 +24,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 
 fn deploy(root: &Path, home: &Path, extra: &[&str]) -> String {
     let out = Command::new(MOSS)
-        .args(["deploy", root.to_str().unwrap(), "--allow-plugins"])
+        .args(["publish", root.to_str().unwrap(), "--allow-plugins"])
         .args(extra)
         .env("MOSS_HOME", home)
         .env("HOME", home)

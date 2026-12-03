@@ -19,6 +19,7 @@ mod build_json_output_test;
 mod build_summary_line_test;
 mod closed_output_pipe_test;
 mod comment_refresh_test;
+mod command_names_test;
 mod comments_cli_test;
 mod data_file_list_test;
 mod dead_link_list_test;

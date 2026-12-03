@@ -230,14 +230,14 @@ Each part of a site can be served by moss, by another service, or by a plugin. "
 | Your own server | Built in | A server you can reach over SSH or SFTP |
 | Any other host | Any service | Upload the folder `moss build` writes |
 
-The host is chosen under **Deployment** in the site's settings, or by `[hooks] deploy`:
+The host is chosen under **Publishing** in the site's settings, or by `[hooks] deploy`:
 
 ```toml
 [hooks]
 deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
 ```
 
-Your own server is set with `moss deploy <folder> --to deploy@example.com:/var/www/html`, which writes `[deploy.server]` and `deploy = "server"`.
+Your own server is set with `moss publish <folder> --to deploy@example.com:/var/www/html`, which writes `[deploy.server]` and `deploy = "server"`.
 
 The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the gear button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, the subscribe box, visit counts and members-only pages don't work, and forms need a service of their own.
 
@@ -461,14 +461,14 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 
 | Key | Meaning |
 |---|---|
-| `deploy` | Where `moss deploy` publishes: `"moss"`, `"server"` (your own server over SSH, which `moss deploy --to` sets up) or the name of a deploy plugin (see Hosting under Providers). |
+| `deploy` | Where `moss publish` sends the site: `"moss"`, `"server"` (your own server over SSH, which `moss publish --to` sets up) or the name of a deploy plugin (see Hosting under Providers). |
 | `process` | The plugins whose `process` hook runs before each build, in order. |
 
 ## Written by moss
 
 Some tables are kept by moss commands. Leave them to the command:
 
-- `[deploy]` and `[deploy.server]`: written by `moss deploy`.
+- `[deploy]` and `[deploy.server]`: written by `moss publish`.
 - `[site] url`: written by `moss domain link`.
 - `environment`: written by `moss env`.
 - `[channels.email] provider` and the `[services.*]` providers: written by `moss provider connect`.

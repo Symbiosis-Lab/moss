@@ -1,6 +1,6 @@
 //! Pre-built static-site deploy path.
 //!
-//! `moss deploy --prebuilt <dir>` (or `[deployment].prebuilt_output` in
+//! `moss publish --prebuilt <dir>` (or `[deployment].prebuilt_output` in
 //! `.moss/state.toml`) routes through here instead of through moss's
 //! markdown build pipeline. The directory is walked, hashed, and uploaded
 //! to seta using the same sync → upload → commit contract as a moss-format
@@ -18,7 +18,7 @@
 //!
 //! Everything that IS still done: identity load, manifest hash, sync diff,
 //! HTTP/2 parallel upload (20 concurrent), commit, save deployment URL, and
-//! the publish record `moss deploy`'s stale-copy check reads.
+//! the publish record `moss publish`'s stale-copy check reads.
 
 use crate::build::manifest::change_set::PublishedSnapshot;
 use crate::deploy::{progress, PushResult};
@@ -123,10 +123,10 @@ pub fn resolve_prebuilt_dir(
 ///   before the first deploy of a new site_id)
 ///
 /// Single-flight: this path runs its OWN full upload loop, so it takes the same
-/// latch `push_site` takes rather than a private one. `moss deploy --prebuilt`
+/// latch `push_site` takes rather than a private one. `moss publish --prebuilt`
 /// and a Publish from the window are the same act to the user and to the
 /// network; whichever arrives second is rejected, not queued. The latch is an
-/// in-process atomic, so it does NOT cover two concurrent `moss deploy` OS
+/// in-process atomic, so it does NOT cover two concurrent `moss publish` OS
 /// processes — serializing those would take a filesystem lock, which we do not
 /// take. Everything routed through one running moss IS covered.
 pub async fn push_prebuilt(
@@ -140,7 +140,7 @@ pub async fn push_prebuilt(
 ) -> Result<PushResult, crate::deploy::PublishError> {
     super::profile::record(project_folder, "prebuilt", false, async {
     // Under the same stall watchdog as the interactive publish. This path had
-    // NO outer bound at all, so `moss deploy --prebuilt` against a wedged
+    // NO outer bound at all, so `moss publish --prebuilt` against a wedged
     // socket hung forever with no error; it now fails after
     // `activity::STALL_TIMEOUT` of nothing happening, while a slow-but-moving
     // upload runs as long as the link needs (I1).
@@ -286,7 +286,7 @@ async fn push_prebuilt_inner(
     let deployed_at = commit_result.timestamp.and_then(|t| chrono::DateTime::from_timestamp(t as i64, 0))
         .unwrap_or_else(chrono::Utc::now)
         .to_rfc3339();
-    // The record a later `moss deploy` compares the live site against, from
+    // The record a later `moss publish` compares the live site against, from
     // either route: without it, a folder that alternates the two routes reads
     // its own prebuilt publish as someone else's and is refused.
     if let Some(target) = crate::config::deployment::slot_for("moss", Some(site_id)) {
@@ -324,7 +324,7 @@ async fn push_prebuilt_inner(
 mod tests;
 
 /// One prebuilt publish, from a resolved directory to a result — the whole of
-/// what `moss deploy --prebuilt` does, shared by both binaries.
+/// what `moss publish --prebuilt` does, shared by both binaries.
 ///
 /// The app and the CLI differ in exactly one value, the [`DeploySink`], so
 /// they call this rather than each assembling the same four steps. Before

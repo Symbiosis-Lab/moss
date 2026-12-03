@@ -1,7 +1,7 @@
 //! Every contract name moss has released and no longer writes: classes,
 //! `data-*` values and `--moss-*` properties a theme selects, and the
 //! shortcodes, attributes, front-matter fields, config keys and syntax a
-//! folder's pages are written in.
+//! folder's pages are written in, and the commands a script runs.
 //!
 //! A theme selects these names, so one going away changes how a site looks
 //! with no error anywhere; a page written in an old spelling must keep
@@ -37,6 +37,9 @@ pub enum RetiredKind {
     Syntax,
     /// One value of a field or option, written `<key>: <value>`.
     Value,
+    /// A `moss <name>` command. It is typed, not kept in a folder, so
+    /// `moss migrate` has nothing to rewrite.
+    Command,
 }
 
 /// What replaces a retired name, and how `moss migrate` rewrites a folder
@@ -84,6 +87,7 @@ impl RetiredKind {
             RetiredKind::ConfigKey => "config-key",
             RetiredKind::Syntax => "syntax",
             RetiredKind::Value => "value",
+            RetiredKind::Command => "command",
         }
     }
 }
@@ -241,6 +245,7 @@ pub const RETIRED: &[Retired] = &[
     ordering(RetiredKind::ConfigKey, "terms.<key>.weight", "terms.<key>.order", "a term kind's place in the nav is `order`"),
     ordering(RetiredKind::Value, "sort: weight", "sort: order", "the hand-ordered axis is `order`"),
     ordering(RetiredKind::Value, "order: [list]", "sort: [list]", "a folder's list of its pages is `sort:`; `order:` is a page's own place"),
+    Retired { deprecated_on: Some("2026-12-03"), ..renamed(RetiredKind::Command, "deploy", "0.15.33", "publish", "the command has the app's word") },
     removed_block("apply", "0.15.13", APPLY),
     removed_block("toc", "0.6.5", "the :::toc block was removed"),
 ];

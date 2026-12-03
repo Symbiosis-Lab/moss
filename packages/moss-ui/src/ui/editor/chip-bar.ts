@@ -443,7 +443,7 @@ export class ChipBar {
   // Set for exactly one closePop(): right-clicking a provisional ghost closes
   // its edit popover to make room for the context menu, and that close must
   // NOT be read as the user dismissing the ghost (onOverlayClosed's usual
-  // rule). The ctx menu then owns the ghost's fate: "Remove field" dismisses,
+  // rule). The ctx menu then owns the ghost's fate: "Remove setting" dismisses,
   // anything else re-arms the document-level dismissal.
   private retainProvisionalOnClose = false;
 
@@ -1386,7 +1386,7 @@ export class ChipBar {
    */
   /** Drop a provisional ghost: nothing was ever written, the file never
    *  changed. The one dismissal path shared by click-away/Escape (via
-   *  armProvisionalDismiss) and the ghost's context-menu "Remove field". */
+   *  armProvisionalDismiss) and the ghost's context-menu "Remove setting". */
   private dismissProvisional(): void {
     this.disarmProvisionalDismiss();
     if (!this.provisional) return;
@@ -2141,10 +2141,10 @@ export class ChipBar {
     void runSearch(inp.value);
   }
 
-  // ── Context Menu (Copy value / Reset to default / Remove field) ─────
+  // ── Context Menu (Copy value / Reset to default / Remove setting) ─────
 
   private showChipCtx(e: MouseEvent, key: string): void {
-    // A provisional ghost gets a one-item menu: "Remove field" = dismiss.
+    // A provisional ghost gets a one-item menu: "Remove setting" = dismiss.
     // Closing the ghost's own edit popover to make room for the menu must
     // not count as the user dismissing it (retainProvisionalOnClose).
     const isGhost = this.provisional?.key === key;

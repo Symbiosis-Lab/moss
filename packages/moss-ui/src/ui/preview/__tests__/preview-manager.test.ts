@@ -2052,6 +2052,44 @@ describe('PreviewManager', () => {
       );
     });
 
+    const leaveDuring = async (step: 'morph' | 'reload', meanwhile: (tick: (percentage: number, completed: boolean) => void) => void = () => {}) => {
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      const tick = (percentage: number, completed: boolean) => (previewManager as any).handleProgressUpdate({
+        step: 'building', message: '', percentage, completed, port: 3000, is_empty: false,
+      });
+      const nav = (previewManager as any).navigationManager;
+      const leave = () => { nav.beginNavigation('http://localhost:3000/about/'); meanwhile(tick); };
+      vi.spyOn(nav, 'morph').mockImplementation(async () => { if (step === 'morph') leave(); return step === 'morph' ? 'applied' : 'failed'; });
+      vi.spyOn(nav, 'reload').mockImplementation(async () => { leave(); return true; });
+      const complete = vi.spyOn((previewManager as any).hairline, 'complete').mockImplementation(() => {});
+      vi.useFakeTimers();
+      try {
+        tick(100, true);
+        await previewManager.refresh('file-changed');
+        vi.advanceTimersByTime(1500);
+      } finally { vi.useRealTimers(); }
+      return { complete };
+    };
+
+    test.each(['morph', 'reload'] as const)('a refresh the person leaves during its %s still ends the line and the bar', async (step) => {
+      const { complete } = await leaveDuring(step);
+      expect(mockProgressPanel.buildSettled).toHaveBeenCalledTimes(1);
+      expect(complete).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['morph', 'reload'] as const)("a refresh left during its %s does not end the next save's build", async (step) => {
+      const { complete } = await leaveDuring(step, (tick) => tick(30, false));
+      expect(mockProgressPanel.buildSettled).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    });
+
+    test('a refresh left before a build that then fails never fills the bar', async () => {
+      const { complete } = await leaveDuring('morph', (tick) => { tick(30, false); tick(40, true); });
+      expect(mockProgressPanel.buildSettled).toHaveBeenCalledTimes(1); // the failure's own
+      expect(complete).not.toHaveBeenCalled();
+    });
+
     test('a FileChanged NOT affecting the current page → outcome=none(page unaffected), no refresh', () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       const refreshSpy = vi.spyOn(previewManager, 'refresh');
@@ -3721,12 +3759,11 @@ describe('PreviewManager', () => {
     });
 
     test('before the build, checking and prompt render and advance the stage', () => {
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       expect(previewManager.getState().getStage()).toBe('checking');
       // The walk is a WAIT, so it draws on the one surface that owns waiting;
       // only the question that follows is the threshold screen's own markup.
-      expect(overlayEl.querySelector('[data-meta]')).not.toBeNull();
-      expect(overlayEl.innerHTML).toContain('42');
+      expect(overlayEl.querySelector('[data-meta]')!.textContent).toBe('Checking this folder…');
 
       previewManager.showThresholdPrompt(prompt);
       expect(previewManager.getState().getStage()).toBe('threshold');
@@ -3735,7 +3772,7 @@ describe('PreviewManager', () => {
 
     test('a straggler detection tick after the build starts paints nothing', () => {
       previewManager.getState().setStage('compiling');
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       previewManager.showThresholdPrompt(prompt);
       expect(overlayEl.innerHTML).toBe('');
       // And the stage was not rewound.
@@ -3761,7 +3798,7 @@ describe('PreviewManager', () => {
 
     test('a committed pass leaves the screen up for the next open to paint over', () => {
       previewManager.getState().setStage('ready');
-      previewManager.showThresholdChecking(3, { guard: true });
+      previewManager.showThresholdChecking({ guard: true });
       expect(overlayEl.querySelector('[data-meta]')).not.toBeNull();
 
       // ThresholdResolved(cancelled: false): no interstitial flash — the new
@@ -3771,13 +3808,22 @@ describe('PreviewManager', () => {
       expect(previewManager.getState().getStage()).toBe('checking');
     });
 
+    test('the walk of a new folder does not name the site that was open before it', () => {
+      previewManager.getState().setStage('ready');
+      Object.assign(previewManager, { folderPath: '/sites/input', folderName: 'input', parentDisplay: '~/sites' });
+      previewManager.showThresholdChecking({ guard: true });
+      expect(overlayEl.textContent).toContain('Preparing your site');
+      expect(overlayEl.textContent).not.toContain('input');
+      expect(overlayEl.textContent).not.toContain('~/sites');
+    });
+
     test('the walk and the question it becomes share one grid', () => {
       // These are two surfaces writing into one overlay, and the grid used to
       // be started and stopped by whichever rendered last through a SHARED
       // cleanup handle — so the handoff either restarted the grid (the
       // background jumps) or leaked the old loop. It belongs to the overlay
       // now, so the handoff cannot touch it.
-      previewManager.showThresholdChecking(42);
+      previewManager.showThresholdChecking();
       const canvas = overlayEl.querySelector('#blueprint-canvas');
       expect(canvas).not.toBeNull();
       vi.mocked(startBlueprintGrid).mockClear();

@@ -7,7 +7,8 @@
  * Cases: a save with search on, a save that adds a video, a second save
  * inside 2.5 s of the first, a save no paint follows and then one whose build
  * spans the bar's 1.5 s fallback, a save that changes only a page not on
- * screen, a save whose build changes no output (the
+ * screen, a refresh the person leaves for another page before it lands, a save
+ * whose build changes no output (the
  * preview is not reloaded, yet the line still ends on "Updated"), and a save
  * whose rebuild fails, which must end on the failure and not on "Updating…",
  * then the save that fixes it, which ends on "Updated". Each case's record is
@@ -196,6 +197,25 @@ test.describe('progress line', () => {
     const seen = (await settle(shell, from, mark + 1)).slice(mark);
     await testInfo.attach('lines.json', { body: JSON.stringify(seen, null, 1), contentType: 'application/json' });
     expectUpdatingThenUpdated(seen);
+  });
+
+  test('a refresh left for another page before it lands does not leave the line on Updating…', async ({ page }, testInfo) => {
+    const { shell, preview } = await openShell(page, serve, 'Hello garden.');
+    const mark = await ready(shell);
+    const from = serve.output.length;
+    // The refresh fetches the page it shows; that answer never comes.
+    let asked!: () => void;
+    const refreshing = new Promise<void>((done) => { asked = done; });
+    await page.route(preview.url(), () => asked());
+    writeFileSync(join(serve.site, 'index.md'), '---\ntitle: Garden\n---\nHello garden, in spring.\n\n[Beds](beds.md)\n');
+    await refreshing;
+    await expect.poll(() => count(serve.output.slice(from), /build\.summary outcome=/g), { timeout: 60_000 }).toBeGreaterThan(0);
+    await preview.click('article a:has-text("Beds")');
+    await preview.waitForFunction(() => document.body?.innerText.includes('dug in March'), null, { timeout: 30_000 });
+    await expect.poll(async () => (await lines(shell)).at(-1)!.text ?? '', { timeout: 30_000 }).not.toMatch(/^Updating/);
+    const seen = (await lines(shell)).slice(mark);
+    await testInfo.attach('lines.json', { body: JSON.stringify(seen, null, 1), contentType: 'application/json' });
+    expect(seen.some((l) => /^Updating/.test(l.text ?? '')), JSON.stringify(seen)).toBe(true);
   });
 
   test('a save whose build changes no output still ends on Updated', async ({ page }, testInfo) => {

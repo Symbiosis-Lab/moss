@@ -57,7 +57,7 @@ pub mod push;
 pub mod remote_pictures;
 // Cross-process exclusion for the machine-scoped OnionPress stack: the install
 // lock the app takes, and the publish lease a terminal publish writes. Here
-// rather than app-side because `moss deploy` is the second process the
+// rather than app-side because `moss publish` is the second process the
 // exclusion exists for, and it cannot see the desktop app.
 pub mod stack_activity;
 pub mod progress;
@@ -113,7 +113,7 @@ impl PushResult {
     }
 }
 
-/// What a finished `moss deploy` gives the terminal.
+/// What a finished `moss publish` gives the terminal.
 ///
 /// Wider than [`PushResult`] — the frontend's contract for `push_site` —
 /// because the two kinds of publish moss can run know different things about
@@ -410,7 +410,7 @@ mod view_site_url_tests {
 /// cloud question. Only "present, but the bytes are elsewhere" stops here.
 ///
 /// Crossed here at C4f, from the app's own deploy module, because it had become
-/// the app's private answer to a question every publish asks. `moss deploy
+/// the app's private answer to a question every publish asks. `moss publish
 /// --prebuilt` had never asked it — that path loads the same key with a plain
 /// read and would have reported the raw `EDEADLK` the identity-file bug was
 /// closed for. It now calls this, as does the hosted route the terminal
@@ -460,7 +460,7 @@ pub struct Refusal {
     pub text: String,
 }
 
-/// Which rule refused a publish; `moss deploy --dry-run --json` prints it in
+/// Which rule refused a publish; `moss publish --dry-run --json` prints it in
 /// snake case, and this list is the whole vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -548,7 +548,7 @@ impl Refusal {
 /// served, and not because the author deleted its source —
 /// `removal_gate`. An address is a promise to every link and subscription
 /// stored elsewhere; the author keeps it working or accepts losing it
-/// (`moss deploy --accept-removals`), and the same set never asks twice.
+/// (`moss publish --accept-removals`), and the same set never asks twice.
 pub fn publish_refusal(folder_path: &str) -> Option<Refusal> {
     use crate::system::build_records::BuildEnd;
     let records = crate::system::build_records::records();
@@ -917,7 +917,7 @@ mod stale_copy_tests {
 ///
 /// The base it returns is how both routes refuse a copy behind the live site,
 /// unless `overwrite_newer` (`--overwrite-newer`) is set. Both callers are
-/// `moss deploy` routes; the app's own publish does not come through here, and
+/// `moss publish` routes; the app's own publish does not come through here, and
 /// does not refuse yet, because a refusal in a window needs a designed way to
 /// explain itself.
 /// Whether moss may mint a site for a folder that has never published.
@@ -1031,7 +1031,7 @@ pub async fn resolve_publish_inputs(
     preflight_publish_inputs(folder).await?;
 
     // A first publish mints the folder's key here, before the build, so a
-    // `moss deploy` refused later (a broken file, say) still leaves
+    // `moss publish` refused later (a broken file, say) still leaves
     // `.moss/identity/` in a first-time vault: failing after a multi-minute
     // build to say something knowable at t=0 is the worse trade.
     let mut service = crate::identity::service::IdentityService::new(folder);
@@ -1062,7 +1062,7 @@ pub async fn resolve_publish_inputs(
     Ok(Some(PublishInputs { site_id, identity, base }))
 }
 
-/// What a `moss deploy` route to moss hosting publishes as.
+/// What a `moss publish` route to moss hosting publishes as.
 #[derive(Debug)]
 pub struct PublishInputs {
     pub site_id: String,

@@ -109,7 +109,7 @@ where
 /// The flat view is split, not stored: project-scoped fields overwrite in
 /// place, per-target fields land in the ACTIVE target's
 /// `[deployment.targets.<slot>]` record, and every other target's record is
-/// carried through untouched — so a moss deploy structurally cannot reach
+/// carried through untouched — so a moss publish structurally cannot reach
 /// what moss knows about an onion, and vice versa. The derived
 /// `deploy_method` on the view is dropped here: `[hooks] deploy` in
 /// config.toml is the selector's only home.

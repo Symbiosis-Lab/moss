@@ -60,7 +60,7 @@ pub(crate) fn read_head(mut page: impl std::io::Read) -> HeadFacts {
                 if head_over.get() {
                     return Ok(());
                 }
-                let content = el.get_attribute("content").map(|c| crate::build::markdown::html_post::decode_html_entities(&c));
+                let content = el.get_attribute("content").map(|c| moss_core::html_entities::decode(&c));
                 let mut f = facts.borrow_mut();
                 if let Some(name) = el.get_attribute("name") {
                     let for_crawlers = name.eq_ignore_ascii_case("robots") || name.eq_ignore_ascii_case("googlebot");
@@ -118,7 +118,7 @@ pub(crate) fn read_head(mut page: impl std::io::Read) -> HeadFacts {
     drop(rewriter);
     let mut facts = facts.into_inner();
     let title = title.into_inner().split_whitespace().collect::<Vec<_>>().join(" ");
-    let title = crate::build::markdown::html_post::decode_html_entities(&title);
+    let title = moss_core::html_entities::decode(&title);
     facts.title = (!title.is_empty()).then_some(title);
     facts
 }

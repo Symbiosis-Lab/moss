@@ -45,6 +45,9 @@ import { count as diagCount } from "../lib/diag";
 import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
 import { engine } from '../engine';
 
+/** How long a finished build waits for a paint before the bar and the line end without one. */
+const UNPAINTED_MS = 1500;
+
 /** What a guard command answers in a host with no nested-site guard; nothing asks one there. */
 const NO_GUARD: Promise<EngineResult<null>> = Promise.resolve({ status: 'error', error: 'this host has no nested-site guard' });
 
@@ -285,15 +288,9 @@ export class PreviewManager {
     getStage: () => this.state.getStage(),
     setStage: (stage) => this.state.setStage(stage),
     dropWaitingScreen: () => this.waitingScreen.drop(),
-    showChecking: (dirsVisited) => {
+    showChecking: () => {
       const overlay = this.raiseOverlay();
-      if (overlay) {
-        this.waitingScreen.show(overlay, {
-          kind: 'checking',
-          visited: dirsVisited,
-          ...this.vaultLocationFields(),
-        });
-      }
+      if (overlay) this.waitingScreen.show(overlay, { kind: 'checking' });
     },
     onError: (message) => error(`❌ [PreviewManager] ${message}`),
     // Only a host with a nested-site guard sends the events that ask these.
@@ -453,10 +450,8 @@ export class PreviewManager {
   //    live in threshold/threshold-pass.ts; these delegates keep the public
   //    surface where callers and tests already look. ──
 
-  /** Detection narration: live folder count on the overlay, mirrored to the
-   *  hairline advisory. Safe to call on every progress tick. */
-  showThresholdChecking(dirsVisited: number, opts: { guard?: boolean } = {}): void {
-    this.threshold.showChecking(dirsVisited, opts);
+  showThresholdChecking(opts: { guard?: boolean } = {}): void {
+    this.threshold.showChecking(opts);
   }
 
   /** The threshold question — cases (a)/(b)/(d). */
@@ -1524,7 +1519,7 @@ export class PreviewManager {
     } else if (buildDone && update.reloads === false) {
       this.onRefreshApplied();
     } else if (buildDone) {
-      this.hairline.dissolveAfter(1500, settleLine);
+      this.hairline.dissolveAfter(UNPAINTED_MS, settleLine);
     } else {
       // A build tick preempts any borrowed download pass (site work wins);
       // the download producer re-acquires after the build completes.
@@ -1837,7 +1832,7 @@ export class PreviewManager {
       diagCount('preview.morph');
       morph = await this.navigationManager.morph();
       if (morph === 'applied') outcome = 'morph-applied';
-      if (!isCurrent()) return;
+      if (!isCurrent()) return this.hairline.paintLeft(UNPAINTED_MS);
     }
 
     // Try in-place reload (preserves scroll position) if morph didn't land.
@@ -1847,7 +1842,7 @@ export class PreviewManager {
         ? 'skipped(navigation pending)'
         : morph === 'failed' ? 'morph-failed→reload' : 'reload';
     }
-    if (!isCurrent()) return;
+    if (!isCurrent()) return this.hairline.paintLeft(UNPAINTED_MS);
 
     // Fallback: cache-busting navigation (for non-HTML content without bridge)
     if (!outcome) {

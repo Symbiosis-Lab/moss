@@ -19,7 +19,7 @@ fn the_plain_words_name_the_address_and_no_command_in_every_language() {
         for refusal in refusals() {
             let text = refusal.plain_text_in(lang);
             assert!(text.contains(HOST), "{lang:?} {refusal:?}: {text}");
-            for plumbing in ["moss deploy", "--", "mosspub.com", "not_signed_in", "name_taken"] {
+            for plumbing in ["moss publish", "--", "mosspub.com", "not_signed_in", "name_taken"] {
                 assert!(!text.contains(plumbing), "{lang:?} {refusal:?} says {plumbing:?}: {text}");
             }
         }
@@ -35,7 +35,7 @@ fn the_stale_copy_words_name_when_and_no_command_in_every_language() {
     for lang in AppLanguage::ALL {
         let text = refusal.plain_text_in(lang);
         assert!(text.contains(&local), "{lang:?}: {text}");
-        for plumbing in ["moss deploy", "--", "git", "stale_copy", "{when}", "UTC"] {
+        for plumbing in ["moss publish", "--", "git", "stale_copy", "{when}", "UTC"] {
             assert!(!text.contains(plumbing), "{lang:?} says {plumbing:?}: {text}");
         }
     }
@@ -46,8 +46,8 @@ fn the_stale_copy_words_name_when_and_no_command_in_every_language() {
 fn the_terminal_words_name_the_flag_that_lifts_each_refusal() {
     let folder = Path::new("/sites/her-blog");
     let [signed_out, taken] = refusals();
-    assert!(signed_out.cli_text(folder).ends_with("moss deploy /sites/her-blog --email <address>"));
-    assert!(taken.cli_text(folder).ends_with("moss deploy /sites/her-blog --site-id=<name>"));
+    assert!(signed_out.cli_text(folder).ends_with("moss publish /sites/her-blog --email <address>"));
+    assert!(taken.cli_text(folder).ends_with("moss publish /sites/her-blog --site-id=<name>"));
 }
 
 #[tokio::test]

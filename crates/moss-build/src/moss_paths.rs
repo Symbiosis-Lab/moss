@@ -965,8 +965,8 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // — gitignored, in .moss/.gitignore order —
     // Not watched (no edit here rebuilds anything) but materialized: these are
     // the site's cryptographic identity, and publish signs with them.
-    r(".moss/identity/", by("moss deploy"), true, CloudPolicy::Synced, false, true),
-    r(".moss/keys/", by("moss deploy"), true, CloudPolicy::Synced, false, true),
+    r(".moss/identity/", by("moss publish"), true, CloudPolicy::Synced, false, true),
+    r(".moss/keys/", by("moss publish"), true, CloudPolicy::Synced, false, true),
     // `data/` holds non-regenerable user state moss reads and WRITES BACK —
     // reading an evicted one as empty turns a merge into an erase
     // (`feeds::redirects`).
@@ -990,7 +990,7 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // showed the blank costs more, and every reader already treats the record
     // as advisory: unreadable is never "nothing published". The v6
     // gitignore migration prunes the old `deploy/` line from existing projects.
-    r(".moss/deploy/", by("moss deploy"), false, CloudPolicy::Synced, false, true),
+    r(".moss/deploy/", by("moss publish"), false, CloudPolicy::Synced, false, true),
     // Where an older moss kept the build output. This one writes nothing
     // there, but an older moss on another computer sharing the folder still
     // can, so the rows stay (`kept_output_rules_wait_for_the_update_floor`).
@@ -1023,10 +1023,10 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     r(".moss/maps/", by("moss map"), true, CloudPolicy::Synced, true, true),
     // What moss did while sending copies to other networks: synced so a failed
     // send can be read from another computer, and capped in size.
-    r(".moss/logs/", by("moss deploy"), true, CloudPolicy::Synced, false, false),
+    r(".moss/logs/", by("moss publish"), true, CloudPolicy::Synced, false, false),
     // The record of where this site is published. Read as empty, a deployed
     // site looks undeployed and the build bakes localhost into every page.
-    r(".moss/state.toml", by("moss deploy"), false, CloudPolicy::Synced, false, true),
+    r(".moss/state.toml", by("moss publish"), false, CloudPolicy::Synced, false, true),
     r(".moss/redirects.json", by("moss build"), false, CloudPolicy::Synced, false, true),
     // Root agent-instruction files — tooling, not content, whoever wrote them.
     // Kept in step with the app crate's `build::scan::classify::ROOT_AGENT_CONFIG_FILES`

@@ -444,7 +444,7 @@ pub fn site_id_for_folder(folder: &Path) -> Result<String, String> {
         .map_err(|e| format!("failed to read .moss/state.toml: {}", e))?;
     config
         .site_id
-        .ok_or_else(|| "no site_id — deploy this folder first (moss deploy <folder>)".to_string())
+        .ok_or_else(|| "no site_id — publish this folder first (moss publish <folder>)".to_string())
 }
 
 /// The seta a build's forms post to, and the site's id there when it has one.

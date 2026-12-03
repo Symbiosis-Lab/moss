@@ -371,7 +371,7 @@ impl BuildRecords {
         crate::build::manifest::change_set::pending_removals(r.removed.as_deref().unwrap_or(&[]), Some(&r.accepted))
     }
 
-    /// Accept every removal pending now: what `moss deploy --accept-removals`
+    /// Accept every removal pending now: what `moss publish --accept-removals`
     /// does, in a single run where nothing can change between the build and
     /// this call. Crate-private: a caller that shows a person a list must
     /// accept that list with [`accept_unexplained_removals`](Self::accept_unexplained_removals).

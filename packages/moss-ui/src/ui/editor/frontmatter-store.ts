@@ -78,7 +78,7 @@ export class FrontmatterStore {
 
   /**
    * Remove a frontmatter field entirely (YAML key deletion). Equivalent to
-   * assigning undefined to the key — used by ChipBar's "Remove field" context
+   * assigning undefined to the key — used by ChipBar's "Remove setting" context
    * menu and the unified "add field → undo" path.
    *
    * Distinct from `setField(key, null)` which keeps the key with a null value.

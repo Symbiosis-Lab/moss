@@ -3,7 +3,7 @@
 //! folder to the server's `~/.ssh/authorized_keys`. Publishing then signs in
 //! with moss's key, and the check that follows is the proof the line took.
 //!
-//! Only the app's own Connect command and `moss deploy --connect` run this,
+//! Only the app's own Connect command and `moss publish --connect` run this,
 //! never a hook. Agent forwarding is never asked for.
 
 use std::path::{Path, PathBuf};

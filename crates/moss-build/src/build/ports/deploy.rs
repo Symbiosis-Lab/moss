@@ -27,7 +27,7 @@
 //! host-surface ratchet was added after. The whole directory moves to the crate
 //! root in the pipeline move; it moves as one.
 //!
-//! Crossed here 2026-09-09 ahead of track C4d, which gives `moss deploy` a
+//! Crossed here 2026-09-09 ahead of track C4d, which gives `moss publish` a
 //! headless route. Two implementors since: the app (`deploy::app_seam::AppPorts`)
 //! and the empty one every windowless publish takes
 //! (`deploy::one_shot::HeadlessDeployPorts`).

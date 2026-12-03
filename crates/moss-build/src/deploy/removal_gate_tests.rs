@@ -102,7 +102,7 @@ fn the_refusal_for_a_moved_page_names_the_redirect_and_both_ways_out() {
         text,
         "Nothing published — 1 page would go offline, and you did not remove it:\n\
          \x20 /old/ now lives at /new/. To keep the old link working, add \"/old/\" = \"/new/\" under [redirects] in .moss/config.toml.\n\
-         Either keep the page working (for a moved page, add the redirect shown), or accept losing it and publish with `moss deploy --accept-removals`."
+         Either keep the page working (for a moved page, add the redirect shown), or accept losing it and publish with `moss publish --accept-removals`."
     );
 }
 
@@ -129,7 +129,7 @@ fn the_list_is_capped_at_twenty_with_the_rest_counted() {
     let text = refusal_text(&many);
     assert!(text.contains("23 pages"), "{text}");
     assert!(text.contains("/f19.html") && !text.contains("/f20.html"), "{text}");
-    assert!(text.contains("  and 3 more; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+    assert!(text.contains("  and 3 more; `moss publish --dry-run --json` lists every one\n"), "{text}");
 }
 
 /// Only an `index.html` is served at its directory. Every other output keeps

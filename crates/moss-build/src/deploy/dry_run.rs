@@ -1,4 +1,4 @@
-//! `moss deploy --dry-run`: what a deploy would do, as far as can be known
+//! `moss publish --dry-run`: what a deploy would do, as far as can be known
 //! without doing it.
 //!
 //! The build runs exactly as a deploy's build runs, plugins the flags allow
@@ -95,7 +95,7 @@ pub struct DryRun {
 }
 
 impl DryRun {
-    /// What `moss deploy --dry-run --json` prints: every list in full. A field
+    /// What `moss publish --dry-run --json` prints: every list in full. A field
     /// named `output_path` is a file of the build output (`a/index.html`); one
     /// named `address`, `moved_to` or a move's `to` is what a visitor asks for
     /// (`/a/`); one named `source_path` is a file in the site folder.
@@ -661,7 +661,7 @@ mod tests {
         let text = dry.render();
 
         assert!(text.contains("Pages: 0 added, 1 edited, 0 deleted, 79 restyled\n  edited   z-edited.md\n  restyled a-00.md\n"), "{text}");
-        assert!(text.contains("  and 60 more restyled; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+        assert!(text.contains("  and 60 more restyled; `moss publish --dry-run --json` lists every one\n"), "{text}");
     }
 
     fn listing(pages: &[(PageVerb, usize)]) -> String {
@@ -681,12 +681,12 @@ mod tests {
         let text = listing(&[(PageVerb::Added, 18), (PageVerb::Edited, 4), (PageVerb::Deleted, 3), (PageVerb::Restyled, 5)]);
         assert!(text.contains("  edited   Edited-01.md\n"), "{text}");
         assert!(!text.contains("Edited-02") && !text.contains("  restyled "), "{text}");
-        assert!(text.ends_with("  and 10 more: 2 edited, 3 deleted, 5 restyled; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+        assert!(text.ends_with("  and 10 more: 2 edited, 3 deleted, 5 restyled; `moss publish --dry-run --json` lists every one\n"), "{text}");
     }
 
     #[test]
     fn a_cut_of_one_verb_names_just_that_verb() {
-        assert!(listing(&[(PageVerb::Added, 25)]).ends_with("  and 5 more added; `moss deploy --dry-run --json` lists every one\n"));
+        assert!(listing(&[(PageVerb::Added, 25)]).ends_with("  and 5 more added; `moss publish --dry-run --json` lists every one\n"));
     }
 
     #[test]

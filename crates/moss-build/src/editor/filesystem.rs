@@ -774,7 +774,7 @@ mod tests {
         // detect_root_home_source (commands.rs) — the root editor surface
         // deliberately shows the "create home page" CTA instead of silently
         // adopting a random article as the SITE home, and the tree's
-        // "Create home file" context item must agree with it. A marker,
+        // "Create home page" context item must agree with it. A marker,
         // index stem, or self-named note at the root still elects (covered
         // by the other is_home_* tests).
         let dir = tempfile::tempdir().unwrap();
@@ -793,7 +793,7 @@ mod tests {
     fn is_home_flags_lang_suffixed_index() {
         // A lang-suffixed index (`index.zh-hans.md`, election priority 2) is
         // the folder's home — the old frontend mirror gave it rank 1 (≠ 0)
-        // and wrongly offered "Create home file" for such folders.
+        // and wrongly offered "Create home page" for such folders.
         let dir = tempfile::tempdir().unwrap();
         let proj = dir.path().join("docs");
         std::fs::create_dir(&proj).unwrap();

@@ -50,7 +50,7 @@ pub mod import;
 pub mod import_folder;
 // `moss expand`: write embeds out as text.
 pub mod expand;
-// `moss deploy --prebuilt` over the shared driver in `deploy::prebuilt`; the
+// `moss publish --prebuilt` over the shared driver in `deploy::prebuilt`; the
 // app's own deploy mode calls the same one with a Tauri sink instead of a
 // printing one (track C4c).
 pub mod deploy;

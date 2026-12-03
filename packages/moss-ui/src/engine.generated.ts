@@ -1586,13 +1586,12 @@ folder_path: string } } |
 /**
  * The nested-site guard is scanning the folder the user just opened —
  * the threshold screen's checking narration. Emitted once before a scan
- * starts (the bounded walk is synchronous and reports no live count
- * yet), and only when a preview webview exists to render it. `token`
+ * starts, and only when a preview webview exists to render it. `token`
  * names the guard pass; the frontend ignores events older than the
  * newest pass it has seen. Routed via `emit_to("preview", …)` — NOT
  * broadcast.
  */
-{ kind: "ThresholdChecking"; payload: { token: number; dirs_visited: number } } | 
+{ kind: "ThresholdChecking"; payload: { token: number } } | 
 /**
  * The guard's one question (nested-site threshold screen, cases
  * (a)/(b)/(d)). The transport acks receipt
@@ -2859,7 +2858,7 @@ export type StarterState =
  */
 export type StarterStateRow = { id: string; rev: number; state: StarterState; 
 /**
- * "Use this starter" is copying this starter into a folder: its source
+ * "Use this template" is copying it into a folder: its source
  * download's progress, `done == total` while it unpacks. Kept apart from
  * `state`, which goes on saying what the preview is doing.
  */

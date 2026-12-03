@@ -524,7 +524,7 @@ impl PublishOverrides {
 /// One moss-hosted publish, from a folder to a result — the build included.
 ///
 /// The twin of [`super::prebuilt::run_prebuilt_deploy`] for the route that
-/// needs moss's own build, and the whole of what `moss deploy <folder>` does in
+/// needs moss's own build, and the whole of what `moss publish <folder>` does in
 /// a process with no window. The app does not call this: it publishes from a
 /// manifest a watcher already sealed, which is the resolution
 /// the app's own deploy module keeps.
@@ -544,7 +544,7 @@ impl PublishOverrides {
 /// and they are not `Clone`.
 ///
 /// Warnings do not stop the publish, and that is deliberate parity rather than
-/// leniency: the app's own `moss deploy` builds and publishes whatever the
+/// leniency: the app's own `moss publish` builds and publishes whatever the
 /// build produced, and the one hard refusal on both sides is
 /// [`crate::deploy::refuse_publish`]. A binary that refused here on a problem
 /// count the app publishes through would diverge from it. `--strict` belongs to `build`, where the caller decides.
@@ -1178,7 +1178,7 @@ mod tests {
 
     // ── a copy behind the live site ────────────────────────────────────────
     //
-    // Both `moss deploy` routes to moss hosting are here, prebuilt included:
+    // Both `moss publish` routes to moss hosting are here, prebuilt included:
     // the guard is one call in `deploy::resolve_publish_inputs`, which both
     // reach, and they share these fixtures.
 
@@ -1209,7 +1209,7 @@ mod tests {
         tmp
     }
 
-    /// `run_hosted_deploy` exactly as `moss deploy` calls it, minus plugins.
+    /// `run_hosted_deploy` exactly as `moss publish` calls it, minus plugins.
     async fn cli_deploy(folder: &Path, overwrite_newer: bool) -> Result<PushResult, String> {
         cli_deploy_accepting(folder, PublishOverrides { overwrite_newer, ..Default::default() }).await
     }

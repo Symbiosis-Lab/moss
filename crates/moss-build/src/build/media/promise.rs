@@ -7,7 +7,7 @@
 //! thumbnail, poster and ladder a page could not name at render time. A page
 //! names them from what the render could see, and the render runs before the
 //! encode, so a build that settles one has to render once more. A watch loop does
-//! that by enqueueing a rebuild; a one-shot build (`moss build`, `moss deploy`) has
+//! that by enqueueing a rebuild; a one-shot build (`moss build`, `moss publish`) has
 //! no worker, so `run_pipeline` runs a second pass when
 //! [`trigger_media_settle_rerender`] says yes. Both ask it, so there is one answer
 //! to "does this build owe a re-render".
@@ -195,7 +195,7 @@ pub(crate) struct PassOutcome {
 /// A page links a video's ladder and a hero's full-size poster only when the
 /// file is already on disk at render time, and the render runs before the
 /// encode that makes it. A long-lived host heals this by re-rendering when the
-/// media settles (`media::promise`); `moss build` and `moss deploy` exit instead,
+/// media settles (`media::promise`); `moss build` and `moss publish` exit instead,
 /// so without this pass the first publish of a site shipped the progressive
 /// file and the small still. The second pass is an ordinary incremental build:
 /// it registers what is now on disk (`register_existing_ladders`/`posters`),
@@ -348,7 +348,7 @@ pub(crate) fn keep_settle_promise(folder_path: &str) {
     }
 }
 
-/// A one-shot build (`moss build`, `moss deploy`) renders its pages once more
+/// A one-shot build (`moss build`, `moss publish`) renders its pages once more
 /// only for what a page could not name the first time round: a video still or a
 /// streaming master that the previous manifest did not hold. Those are the files
 /// a render links only if they are already on disk. A re-encode of one already

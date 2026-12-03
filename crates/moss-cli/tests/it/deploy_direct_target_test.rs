@@ -1,4 +1,4 @@
-//! `moss deploy` to your own server before moss may publish there: refused
+//! `moss publish` to your own server before moss may publish there: refused
 //! with the next step named, before anything is built.
 
 use moss_build::moss_paths::MossPaths;
@@ -22,7 +22,7 @@ fn deploy(config: &str, extra: &[&str], says: &str) {
     write(&root, ".moss/config.toml", config);
 
     let out = Command::new(MOSS)
-        .arg("deploy")
+        .arg("publish")
         .arg(&root)
         .args(extra)
         .env("MOSS_HOME", &home)

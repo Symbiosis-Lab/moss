@@ -1004,6 +1004,7 @@ mod tests {
     /// one left waiting, for each shape a channel's login takes.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_press_after_the_browser_tab_closed_starts_a_fresh_sign_in() {
+        use crate::plugins::runtime::browser_sign_in::tests::stops_listening;
         // One test with its own plugin name: a waiting sign-in is kept per plugin
         // name for the whole process, so any other test's press would end it.
         let shapes = [
@@ -1098,8 +1099,7 @@ mod tests {
             let id = match shape { "mastodon" => "social.example.net/again".to_string(), "bluesky" => "did:again".to_string(), _ => format!("{shape}/again") };
             assert_eq!(second.unwrap().outcome, completed(&id, None), "{shape}");
             assert!(!matches!(first.map(|s| s.outcome), Ok(LoginOutcome::Completed(_))), "{shape}: the abandoned sign-in finishes nothing");
-            let port = abandoned.trim_start_matches("http://").split('/').next().unwrap().to_string();
-            assert!(tokio::net::TcpStream::connect(&port).await.is_err(), "{shape}: the abandoned sign-in stopped listening");
+            assert!(stops_listening(&abandoned).await, "{shape}: the abandoned sign-in stopped listening");
             assert_eq!(account_binding(&project, "browsing").and_then(|b| b.id), Some(id), "{shape}");
         }
     }

@@ -15,6 +15,7 @@
 //! decides what it answers.
 
 use moss_core::contract::describe::CliCommandInfo;
+use moss_core::contract::retired::{RetiredKind, RETIRED};
 
 /// CLI command table.
 ///
@@ -31,9 +32,9 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
             description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss versions` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and --watch, which only works with --serve, rebuilds on every file change and refreshes the preview. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
         },
         CliCommandInfo {
-            name: "deploy",
+            name: "publish",
             args: "<folder> [--prebuilt=<dir>] [--site-id=<name>] [--email <address>] [--allow-plugins] [--overwrite-newer] [--dry-run [--json]] [--accept-removals] [--accept-stale-content] [--retry-copies=<channel>] [--copies-of=<file>] [--to <server>] [--check [--trust <fingerprint>] [--json]] [--connect [--json]] [--take-over]",
-            description: "Build the folder and publish it: a prebuilt directory if one is set (--prebuilt=<dir>), else through a `[hooks] deploy` plugin, else to the moss host. A first publish to the moss host: `moss env <staging|production|local> <folder>`, then `moss deploy <folder> --site-id=<name> --email <address>`, which emails a link that signs the folder in, waits up to 15 minutes for it to be opened, and publishes the site as <name>. A site name can't be given back, and no email is sent without --email. A folder that isn't signed in is refused with the command that signs it in. Other refusals and their ways out: a plugin that came with the folder and was never allowed on this computer (--allow-plugins); a live site published from another copy of this folder since this copy last published (bring this folder up to date, or --overwrite-newer); an address the site would stop serving that you didn't delete (add the printed line under [redirects] in .moss/config.toml, or --accept-removals); changed pages older than what is published (restore them, or --accept-stale-content); two sources with one address (no override: give each its own). --dry-run builds as a deploy does, sends and records nothing, prints what would change and whether a deploy would be refused (exit 1), and asks the server once whether this folder's key may publish its site and whether another copy published since (no answer refuses nothing and says why). --dry-run --json prints the whole report: `refusal` is {kind, text}, kind one of unresolved_inputs, missing_references, drafts_linked, links_in_cloud, links_in_flight, pending_derivations, build_unfinished, removals, stale_content, output_collision, no_environment, foreign_inputs, not_signed_in, not_owner, stale_copy; `owner` is {state: answered, site, access: authorized, not_owner, not_signed_in or not_found} or {state: unchecked, reason}; `pending_removals` lists each refused address with its cause (none with --prebuilt, whose refused files are `transfer.removed_output_paths`); `redirects_to_add` holds the [redirects] lines; `remote_pictures` is {gone, unchecked, offline}, where `gone` lists each picture from another site whose host answers 404 or 410 (source_path, source_span.line, reference, status), and refuses nothing; a failure prints {\"error\"}. An `output_path` is a file of the build output, an `address` or `moved_to` is what a visitor asks for, a `source_path` is a file in the folder. After a publish, moss prints a line for each picture from another site that is gone, and posts each new page to the channels its `syndicate:` names (at most ten per channel per run, never twice) and adds each copy's address to the page's `syndicated:`; --retry-copies=<channel> resends copies whose send was cut off; with --copies-of=<file>, which sends only that page's copies, it also hands over again a copy you post yourself. Your own server: `moss deploy <folder> --to deploy@example.com:/var/www/html` (or `sftp://deploy@example.com:2222/var/www/html`) publishes the folder there over SFTP from now on. `--check` runs four steps (reach, trust, sign in, write) and publishes nothing (exit 1 if a step fails; --json prints the steps); a new or changed server key is printed, and `--check --trust <fingerprint>` trusts it, and a refused sign-in prints the line to add to the server's ~/.ssh/authorized_keys (moss makes the key; it never leaves this computer). moss deletes only files it published there, recorded in .moss-published.json in that folder; a folder another site published to is refused (--take-over publishes there anyway and leaves that site's files).",
+            description: "Build the folder and publish it: a prebuilt directory if one is set (--prebuilt=<dir>), else through a `[hooks] deploy` plugin, else to the moss host. A first publish to the moss host: `moss env <staging|production|local> <folder>`, then `moss publish <folder> --site-id=<name> --email <address>`, which emails a link that signs the folder in, waits up to 15 minutes for it to be opened, and publishes the site as <name>. A site name can't be given back, and no email is sent without --email. A folder that isn't signed in is refused with the command that signs it in. Other refusals and their ways out: a plugin that came with the folder and was never allowed on this computer (--allow-plugins); a live site published from another copy of this folder since this copy last published (bring this folder up to date, or --overwrite-newer); an address the site would stop serving that you didn't delete (add the printed line under [redirects] in .moss/config.toml, or --accept-removals); changed pages older than what is published (restore them, or --accept-stale-content); two sources with one address (no override: give each its own). --dry-run builds as a publish does, sends and records nothing, prints what would change and whether a publish would be refused (exit 1), and asks the server once whether this folder's key may publish its site and whether another copy published since (no answer refuses nothing and says why). --dry-run --json prints the whole report: `refusal` is {kind, text}, kind one of unresolved_inputs, missing_references, drafts_linked, links_in_cloud, links_in_flight, pending_derivations, build_unfinished, removals, stale_content, output_collision, no_environment, foreign_inputs, not_signed_in, not_owner, stale_copy; `owner` is {state: answered, site, access: authorized, not_owner, not_signed_in or not_found} or {state: unchecked, reason}; `pending_removals` lists each refused address with its cause (none with --prebuilt, whose refused files are `transfer.removed_output_paths`); `redirects_to_add` holds the [redirects] lines; `remote_pictures` is {gone, unchecked, offline}, where `gone` lists each picture from another site whose host answers 404 or 410 (source_path, source_span.line, reference, status), and refuses nothing; a failure prints {\"error\"}. An `output_path` is a file of the build output, an `address` or `moved_to` is what a visitor asks for, a `source_path` is a file in the folder. After a publish, moss prints a line for each picture from another site that is gone, and posts each new page to the channels its `syndicate:` names (at most ten per channel per run, never twice) and adds each copy's address to the page's `syndicated:`; --retry-copies=<channel> resends copies whose send was cut off; with --copies-of=<file>, which sends only that page's copies, it also hands over again a copy you post yourself. Your own server: `moss publish <folder> --to deploy@example.com:/var/www/html` (or `sftp://deploy@example.com:2222/var/www/html`) publishes the folder there over SFTP from now on. `--check` runs four steps (reach, trust, sign in, write) and publishes nothing (exit 1 if a step fails; --json prints the steps); a new or changed server key is printed, and `--check --trust <fingerprint>` trusts it, and a refused sign-in prints the line to add to the server's ~/.ssh/authorized_keys (moss makes the key; it never leaves this computer). moss deletes only files it published there, recorded in .moss-published.json in that folder; a folder another site published to is refused (--take-over publishes there anyway and leaves that site's files).",
         },
         CliCommandInfo {
             name: "preview",
@@ -225,10 +226,10 @@ const EXAMPLE_LINES: &[(&str, &str)] = &[
     ("build", "moss build ~/blog/ --strict          # Fail (exit 1) if the build reported problems"),
     ("list", "moss list ~/blog/                    # Inventory every page: kind, URL, title, lang"),
     ("list", "moss list ~/blog/ --json             # Same inventory, machine-readable"),
-    ("deploy", "moss deploy ~/blog/ --dry-run        # See what a deploy would change, send nothing"),
-    ("deploy", "moss deploy ~/blog/                  # Build and publish the site"),
-    ("deploy", "moss deploy ~/site/ --prebuilt=_site # Upload _site/ as the site, skipping the build"),
-    ("deploy", "moss deploy ~/blog/ --site-id=my-blog --email you@example.com  # First publish: sign the folder in"),
+    ("publish", "moss publish ~/blog/ --dry-run       # See what a publish would change, send nothing"),
+    ("publish", "moss publish ~/blog/                 # Build and publish the site"),
+    ("publish", "moss publish ~/site/ --prebuilt=_site # Upload _site/ as the site, skipping the build"),
+    ("publish", "moss publish ~/blog/ --site-id=my-blog --email you@example.com  # First publish: sign the folder in"),
     ("preview", "moss preview ~/blog/                 # Open a preview window"),
     ("preview", "moss preview ~/blog/posts/article.md # Preview and navigate to the article"),
     ("edit", "moss edit ~/blog/posts/article.md    # Preview, then open the article in the editor"),
@@ -426,7 +427,7 @@ pub fn top_level_help(version: &str, answers: &dyn Fn(&str) -> bool) -> String {
 // ---- the verbs both binaries dispatch by name ----
 //
 // Each binary keeps only its own arms (`build`, `preview`, `edit`, `desktop`,
-// and the app's `deploy`, matched before this table) and looks every other
+// and the app's `publish`, matched before this table) and looks every other
 // verb up here, so moss and the app cannot answer different sets.
 
 pub type Run = fn(&[String]) -> i32;
@@ -450,7 +451,7 @@ const VERBS: &[(&str, Run)] = &[
     ("site", super::site::run),
     ("map", super::map::run),
     ("import", super::import::run),
-    ("deploy", super::deploy::run),
+    ("publish", super::deploy::run),
     ("rename", super::rename::run),
     ("new", super::new::run),
     ("expand", super::expand::run),
@@ -461,11 +462,32 @@ const VERBS: &[(&str, Run)] = &[
     ("data", crate::vault::read_back::cli::run),
 ];
 
-/// Second names that keep working, each beside the name the table lists.
+/// Second names that keep working, each beside the name the table lists. A
+/// name that will stop working is a row in [`RETIRED`] instead.
 const ALIASES: &[(&str, &str)] = &[("mv", "rename"), ("history", "versions")];
 
-fn canonical(typed: &str) -> &str {
-    ALIASES.iter().find(|(alias, _)| *alias == typed).map_or(typed, |(_, name)| name)
+/// Retired names that still run, each beside the name that replaces it.
+fn retired_names() -> impl Iterator<Item = (&'static str, &'static str)> {
+    RETIRED.iter().filter(|r| r.kind == RetiredKind::Command && r.aliased).filter_map(|r| Some((r.name, r.replaced_by()?)))
+}
+
+/// Every name that is not in the table but runs, beside the one that is.
+fn other_names() -> impl Iterator<Item = (&'static str, &'static str)> {
+    ALIASES.iter().copied().chain(retired_names())
+}
+
+/// The name the table lists for what was typed. A binary with an arm of its
+/// own for a verb matches on this, so every name reaches that arm.
+pub fn canonical(typed: &str) -> &str {
+    other_names().find(|(old, _)| *old == typed).map_or(typed, |(_, name)| name)
+}
+
+/// One stderr line when the name typed will stop working. Both binaries call
+/// it once, before dispatch.
+pub fn note_retired_name(typed: &str) {
+    if let Some((_, now)) = retired_names().find(|(old, _)| *old == typed) {
+        crate::cli_eprintln!("`moss {typed}` is now `moss {now}`.");
+    }
 }
 
 pub fn verb(typed: &str) -> Option<Run> {
@@ -473,9 +495,9 @@ pub fn verb(typed: &str) -> Option<Run> {
     VERBS.iter().find(|(name, _)| *name == typed).map(|(_, run)| *run)
 }
 
-/// Every name [`verb`] answers, second names included.
+/// Every name [`verb`] answers, second and retired names included.
 pub fn verb_names() -> impl Iterator<Item = &'static str> {
-    VERBS.iter().map(|(name, _)| *name).chain(ALIASES.iter().map(|(alias, _)| *alias))
+    VERBS.iter().map(|(name, _)| *name).chain(other_names().map(|(old, _)| old))
 }
 
 #[cfg(test)]
@@ -516,14 +538,19 @@ mod tests {
         }
     }
 
-    /// A second name runs the same command and asks the same `--help` route
-    /// as the name the table lists.
+    /// A second or retired name runs the same command and asks the same
+    /// `--help` route as the name the table lists.
     #[test]
     fn a_second_name_answers_as_the_listed_one() {
-        for (alias, name) in ALIASES {
-            assert!(VERBS.iter().any(|(verb, _)| verb == name), "`{alias}` points at `{name}`, which is no verb");
-            assert!(VERBS.iter().all(|(verb, _)| verb != alias), "`{alias}` is a verb of its own");
-            assert_eq!(canonical(alias), *name);
+        for (alias, _) in ALIASES {
+            assert!(retired_names().all(|(old, _)| old != *alias), "`{alias}` is both an alias and retired");
+        }
+        assert_eq!(canonical("deploy"), "publish");
+        for (alias, name) in other_names() {
+            assert!(VERBS.iter().any(|(verb, _)| *verb == name), "`{alias}` points at `{name}`, which is no verb");
+            assert!(VERBS.iter().all(|(verb, _)| *verb != alias), "`{alias}` is a verb of its own");
+            assert_eq!(canonical(alias), name);
+            assert!(verb_names().any(|n| n == alias), "`{alias}` is missing from verb_names");
             assert!(verb(alias).is_some(), "`moss {alias}` is no command");
             assert_eq!(help_for(alias), help_for(name), "`{alias} --help` differs from `{name} --help`");
         }

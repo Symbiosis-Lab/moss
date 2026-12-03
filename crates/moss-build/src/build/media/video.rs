@@ -2231,7 +2231,7 @@ pub(crate) fn dispatch_video_conversions(
             // including the first. Only a host that supplies a spawner gets
             // this far: a headless build, `moss build --serve --watch`
             // included, has none and takes the synchronous branch below, so
-            // its seal waits for the encode. A one-shot `moss build`, `moss deploy`, or a plugin
+            // its seal waits for the encode. A one-shot `moss build`, `moss publish`, or a plugin
             // install has no such worker and will exit the moment this
             // function returns — there is nobody left to pick up a later
             // "enqueue a rebuild", so a manifest sealed without this video
@@ -4137,7 +4137,7 @@ pub(crate) mod tests {
     // ── The seal/video split: an in-flight encode must not hold the seal ──
 
     /// When no rebuild worker is registered for the folder — a one-shot
-    /// `moss build`, `moss deploy`, or a plugin install, none of which stick
+    /// `moss build`, `moss publish`, or a plugin install, none of which stick
     /// around to pick up a later "enqueue a rebuild" — the split must not
     /// apply: the seal waits for the video exactly as it did before this
     /// change, because nothing else will ever converge it. Without this

@@ -2,7 +2,7 @@
 //!
 //! moss publishes two ways — [`super::push`] for moss hosting and
 //! [`super::plugin_push`] for a deploy plugin (an OnionPress publish takes the
-//! second; both the app and `moss deploy` enter the same two bodies). Both owe
+//! second; both the app and `moss publish` enter the same two bodies). Both owe
 //! the same two things afterwards, and they live here rather than twice
 //! because the copies had already drifted:
 //! the plugin one gated its change-set clear on having a seal, the seta one

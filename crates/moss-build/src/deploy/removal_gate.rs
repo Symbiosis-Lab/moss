@@ -163,9 +163,9 @@ pub(crate) fn redirect_lines(pending: &[PendingRemoval]) -> Vec<String> {
 }
 
 /// Where a capped list is given in full.
-pub(crate) const JSON_LISTS_ALL: &str = "`moss deploy --dry-run --json` lists every one";
+pub(crate) const JSON_LISTS_ALL: &str = "`moss publish --dry-run --json` lists every one";
 
-/// The cut line of a list `moss deploy --dry-run --json` gives in full.
+/// The cut line of a list `moss publish --dry-run --json` gives in full.
 pub(crate) fn more_in_json<T>(rest: &[T]) -> String {
     format!("and {} more; {JSON_LISTS_ALL}", rest.len())
 }
@@ -200,7 +200,7 @@ pub(crate) fn refusal_text(pending: &[PendingRemoval]) -> String {
     }
     let text = format!(
         "Nothing published — {}:\n{}Either keep {} for members (`members:` on the page, or `cascade:` on its folder's home), \
-         or accept that and publish with `moss deploy --accept-removals`.",
+         or accept that and publish with `moss publish --accept-removals`.",
         if opened.len() == 1 { "1 address that was for members only would be open to everyone".to_string() }
         else { format!("{} addresses that were for members only would be open to everyone", opened.len()) },
         capped_lines_cut(&opened, pending_line, more_in_json),
@@ -217,7 +217,7 @@ fn lost_refusal_text(pending: &[PendingRemoval]) -> String {
     };
     format!(
         "Nothing published — {head}:\n{}Either keep {} working (for a moved page, add the redirect shown), \
-         or accept losing {them} and publish with `moss deploy --accept-removals`.",
+         or accept losing {them} and publish with `moss publish --accept-removals`.",
         capped_lines_cut(&grouped_lines(pending), String::clone, more_in_json),
         if pending.len() == 1 { "the page" } else { "the pages" },
     )
@@ -323,7 +323,7 @@ fn stale_refusal_text(pages: &[String]) -> Option<String> {
     if pages.is_empty() { return None; }
     Some(format!(
         "Nothing published — these pages would roll back to older source content:\n{}\nRestore the current files and rebuild. \
-         If this is a deliberate revert, accept it with `moss deploy --accept-stale-content`.",
+         If this is a deliberate revert, accept it with `moss publish --accept-stale-content`.",
         pages.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n"),
     ))
 }
@@ -364,7 +364,7 @@ mod tests {
              /map/rows.csv was for members only and would be open to everyone.\n  \
              /post/ was for members only and would be open to everyone.\n\
              Either keep them for members (`members:` on the page, or `cascade:` on its folder's home), \
-             or accept that and publish with `moss deploy --accept-removals`."
+             or accept that and publish with `moss publish --accept-removals`."
         );
         let accepted = opened.into_iter().collect();
         let removed = [RemovedAddress { path: "post/index.html".into(), reason: RemovalReason::Opened, moved_to: None, source: None }];

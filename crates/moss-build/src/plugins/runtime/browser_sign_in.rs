@@ -302,7 +302,7 @@ pub(crate) mod tests {
     }
 
     /// Whether the listener at `redirect` is gone, within a second.
-    async fn stops_listening(redirect: &str) -> bool {
+    pub(crate) async fn stops_listening(redirect: &str) -> bool {
         let addr = redirect.trim_start_matches("http://").split('/').next().unwrap().to_string();
         for _ in 0..50 {
             if tokio::net::TcpStream::connect(&addr).await.is_err() {
