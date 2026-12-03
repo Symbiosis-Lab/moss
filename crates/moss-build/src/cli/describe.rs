@@ -242,6 +242,46 @@ fn manifest_fields() -> Vec<ManifestFieldInfo> {
             required: false,
             description: "Contributions (deploy targets, frontmatter fields, embed renderers, job descriptors, stack declarations, derivations, blocks, public data, site settings, identity proofs, listing styles), VS Code style. Each contribution may carry a setup block — needs (host-checked preconditions like \"stack\"), settings (fields moss draws, the Field vocabulary), credentials, and check (the plugin implements the check_setup hook). A stack contribution carries its own artifact pin (id, version, sources) instead of a setup block. A derivation (contributes.derivations[id]) names the file extensions it accepts, the fragments it produces, and a pinned one-shot binary that turns a file into markdown fragments an author embeds as ![[file.ext#fragment]]. A listing style (contributes.listing_styles[id] = {label, description, content_width}) is a way of listing a folder that the plugin's `listing` export draws; authors choose it with `children_style: <id>` on the folder's home page.",
         },
+    ];
+    fields.extend(syndication_fields());
+    fields.extend([
+        ManifestFieldInfo {
+            name: "min_moss_version",
+            r#type: "string",
+            required: false,
+            description: "Minimum moss version this plugin supports (semver). The registry client checks it at install and load; older moss ignores the field.",
+        },
+        ManifestFieldInfo {
+            name: "repository",
+            r#type: "string",
+            required: false,
+            description: "Source repository URL. Display and provenance only.",
+        },
+        ManifestFieldInfo {
+            name: "homepage",
+            r#type: "string",
+            required: false,
+            description: "Homepage URL. Display only.",
+        },
+        ManifestFieldInfo {
+            name: "requires_stack",
+            r#type: "boolean",
+            required: false,
+            description: "Legacy alias: parses as needs: [\"stack\"] on every contribution. New manifests declare the need inside the contribution's setup block.",
+        },
+        ManifestFieldInfo {
+            name: "requires",
+            r#type: "array",
+            required: false,
+            description: "Declared host-capability requirements, named per binary: \"execute_binary:<basename>\" grants exactly one executable (e.g. \"execute_binary:git\"). The bare \"execute_binary\" blanket is a deprecated alias that still grants every binary, with a warning per run.",
+        },
+    ]);
+    fields.extend(network_fields());
+    fields
+}
+
+fn syndication_fields() -> Vec<ManifestFieldInfo> {
+    vec![
         ManifestFieldInfo {
             name: "contributes.channel.syndication.forms",
             r#type: "string[]",
@@ -297,38 +337,18 @@ fn manifest_fields() -> Vec<ManifestFieldInfo> {
             description: "The longest article the \"long\" form holds, as plain text counted as `counting` says; a longer page goes as a teaser, where the channel takes one.",
         },
         ManifestFieldInfo {
-            name: "min_moss_version",
-            r#type: "string",
+            name: "contributes.channel.syndication.editor",
+            r#type: "string[]",
             required: false,
-            description: "Minimum moss version this plugin supports (semver). The registry client checks it at install and load; older moss ignores the field.",
+            description: "The forms whose copy opens the network's editor in the panel for the author to finish. moss opens these one after another, in the order the post names its channels. A copy of such a form whose page is shut before the plugin filled it or sent any request but GET and HEAD is sent again by the next publish. An older moss refuses the key: set `min_moss_version`.",
         },
         ManifestFieldInfo {
-            name: "repository",
-            r#type: "string",
+            name: "contributes.channel.syndication.signals",
+            r#type: "object",
             required: false,
-            description: "Source repository URL. Display and provenance only.",
+            description: "How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), `answers` (which of the page's own answers to read as a draft loads, each with `on` as \"load\", its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). moss reads a waiting draft before it fills it again, and leaves a published one alone. Nothing is in force until the plugin's `recordings.json` proves it can tell the cases apart.",
         },
-        ManifestFieldInfo {
-            name: "homepage",
-            r#type: "string",
-            required: false,
-            description: "Homepage URL. Display only.",
-        },
-        ManifestFieldInfo {
-            name: "requires_stack",
-            r#type: "boolean",
-            required: false,
-            description: "Legacy alias: parses as needs: [\"stack\"] on every contribution. New manifests declare the need inside the contribution's setup block.",
-        },
-        ManifestFieldInfo {
-            name: "requires",
-            r#type: "array",
-            required: false,
-            description: "Declared host-capability requirements, named per binary: \"execute_binary:<basename>\" grants exactly one executable (e.g. \"execute_binary:git\"). The bare \"execute_binary\" blanket is a deprecated alias that still grants every binary, with a warning per run.",
-        },
-    ];
-    fields.extend(network_fields());
-    fields
+    ]
 }
 
 fn network_fields() -> [ManifestFieldInfo; 3] {

@@ -15,6 +15,7 @@ All notable changes to moss will be documented here.
 - `sharing_cards = false` under `[site]` turns sharing cards off: moss draws none, a page shares its own picture whatever its shape, and a page with no picture names none. The next publish removes the cards already online, so a link shared earlier can lose its preview picture. On by default.
 - A plugin's settings are drawn with controls for what they hold: a time zone and a currency chosen from a list, opening hours as times, a price in its currency's own decimals, suggested numbers, and services listed by name, closed, in an order you set, with their ids made by moss. Every plugin gets them; a manifest names them with `format`, `suggest`, `summary`, `key_from`, `order_in`, `names_in` and `fold` (see the plugin guide).
 - A folder of hand-made pages, each with its own `index.html`, is listed like any other: each page is a row in the folder above it, with the title, description and picture from the page's head and the date from its folder's name. `listed: false` in an `index.md` beside a page leaves it out.
+- A channel plugin can say how its network's editor shows that an article is published or scheduled (`signals` in its `syndication` block, proven by a `recordings.json` beside the manifest), so moss leaves an article alone that was published since it filled the draft.
 
 ### Changed
 

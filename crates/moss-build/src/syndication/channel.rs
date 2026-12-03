@@ -84,6 +84,14 @@ pub struct ChannelSpec {
     /// next form declared.
     #[serde(default)]
     pub max_article_chars: Option<u32>,
+    /// The forms whose copy opens the network's editor for the author. A send
+    /// opens such editors one after another, and a person may stop it.
+    #[serde(default)]
+    pub editor: Vec<Form>,
+    /// How the network's editor says where an article stands; read here, only
+    /// what the plugin's recordings prove.
+    #[serde(default)]
+    pub signals: Option<super::signals::Signals>,
 }
 
 impl ChannelSpec {

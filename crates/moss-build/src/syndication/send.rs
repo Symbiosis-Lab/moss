@@ -8,9 +8,11 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::job::{site_icon, CopyJob, Op, PostRef, Previous, SiteRef};
-use super::record::{Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
+use super::record::{handoffs_to_look_up, Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
+use super::send_lines::{job_summary, outcome_summary};
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
+use super::signals::DraftCheck;
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::plugins::manager::copies::{Account, CopyCall, CopyChannel};
@@ -22,10 +24,6 @@ use crate::plugins::registry::listed_name;
 pub const PER_RUN: usize = 10;
 
 const INTERRUPTED: &str = "the last send stopped before the network answered";
-
-/// How long after it was handed off a copy is looked up on its own; later, it
-/// is adopted when the author lists its address.
-const HANDOFF_LOOKUP_DAYS: i64 = 30;
 
 /// What a copy with no `update_copy` carries as its reason: set when the
 /// page change is said, cleared by the next one.
@@ -100,33 +98,17 @@ fn bind(record: &mut CopyRecord, account: &Account) -> Result<(), Outcome> {
     }
 }
 
-/// The handed-off copies this run looks up: per channel, the `cap` newest
-/// handed off within [`HANDOFF_LOOKUP_DAYS`]. A lookup that changes nothing
-/// does not rewrite the record, so `updated_at` is when it was handed off, and
-/// older ones age out rather than crowd the newest.
-fn handoffs_to_look_up(records: &[CopyRecord], cap: usize) -> HashSet<(String, String)> {
-    let since = chrono::Utc::now() - chrono::Duration::days(HANDOFF_LOOKUP_DAYS);
-    let mut recent: Vec<(&CopyRecord, chrono::DateTime<chrono::FixedOffset>)> = records
-        .iter()
-        .filter(|r| r.state == State::HandedOff)
-        .filter_map(|r| Some((r, chrono::DateTime::parse_from_rfc3339(&r.updated_at).ok().filter(|at| *at > since)?)))
-        .collect();
-    recent.sort_by(|a, b| b.1.cmp(&a.1));
-    let mut per_channel: BTreeMap<&str, usize> = BTreeMap::new();
-    recent
-        .into_iter()
-        .filter(|(r, _)| {
-            let n = per_channel.entry(r.channel.as_str()).or_default();
-            *n += 1;
-            *n <= cap
-        })
-        .map(|(r, _)| (r.uid.clone(), r.channel.clone()))
-        .collect()
-}
-
 impl Outcome {
-    fn handed_off(h: super::record::Handoff) -> Self {
-        Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing }
+    /// A copy left as it was: its send was stopped, or the author skipped it.
+    fn not_opened(stopped: bool) -> Self {
+        match stopped {
+            true => Outcome::Held { why: HeldWhy::Stopped, reason: "publishing was stopped before anything was sent".into() },
+            false => Outcome::Held { why: HeldWhy::NotNamed, reason: "skipped before anything was sent".into() },
+        }
+    }
+
+    pub(super) fn handed_off(h: super::record::Handoff) -> Self {
+        Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing, scheduled: h.scheduled }
     }
 }
 
@@ -135,6 +117,8 @@ impl Outcome {
 pub enum Outcome {
     /// About to call the network.
     Sending,
+    /// Its page is in the panel, for the author to finish there.
+    Open,
     Posted { url: String },
     Updated { url: String },
     /// The page changed but its copy would not.
@@ -145,7 +129,15 @@ pub enum Outcome {
     /// The page changed and the copy was deleted on the network.
     Deleted { url: String },
     /// `missing`: what the network's editor did not take (picture addresses, "title").
-    HandedOff { text: String, open_url: Option<String>, #[serde(default, skip_serializing_if = "Vec::is_empty")] missing: Vec<String> },
+    /// `scheduled`: the network publishes it later, by itself.
+    HandedOff {
+        text: String,
+        open_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missing: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        scheduled: bool,
+    },
     /// Nothing was posted; tried again next run.
     Refused { cause: Cause, reason: String },
     /// Whether a copy exists is unknown; not retried until the author says so.
@@ -174,7 +166,9 @@ pub enum HeldWhy {
     OtherAccount,
     /// The channel has no usable session; it waits for someone to sign in.
     SignedOut,
-    /// The page no longer names the channel; it waits for the page to name it again.
+    /// The author stopped the send before this copy's editor held anything.
+    Stopped,
+    /// The page no longer names the channel, or the author skipped it; it waits for the page to name it again.
     NotNamed,
 }
 
@@ -298,7 +292,9 @@ pub async fn send_due(folder: &Path, manager: &PluginManager, articles: &Article
 /// lock on it from this process would be refused, and nothing sent.
 ///
 /// Each channel sends in its own task, so a copy waiting on a person (a
-/// sign-in, an editor in the action panel) holds back only its own channel.
+/// sign-in) holds back only its own channel. The channels that open an editor
+/// share one task and open them one after another, in post order; stopping
+/// the send opens no more of them and leaves their copies due.
 /// The result keeps post order, each post's channels as its `syndicate:`
 /// names them; `opts.emit` hears each channel's copies in that order, the
 /// channels interleaved.
@@ -336,13 +332,22 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
     if icon.is_none() && !queues.is_empty() {
         log::warn!(target: "syndication", "this site has no icon of its own at 256 px or more (assets/favicon.svg, or a PNG of at least 256 px), so channels that show one get none");
     }
-    let run = Run { folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, articles, config: &config, handoffs: &handoffs, opts, icon };
+    let send = manager.begin_send();
+    let run = Run { stop: &send.stop, folder, manager, records: &records, choices: &choices, channels: &channels, by_uid: &by_uid, articles, config: &config, handoffs: &handoffs, opts, icon };
     let out = std::sync::Mutex::new(Vec::new());
     let push = |place: usize, s: Sent| {
         (opts.emit)(&s);
         out.lock().unwrap_or_else(|e| e.into_inner()).push((place, s));
     };
-    futures::future::join_all(queues.into_iter().map(|(channel, queue)| run.channel(channel, queue, &push))).await;
+    let opens_editor = |channel: &str| channels.get(channel).is_some_and(|c| !c.spec.editor.is_empty());
+    let (mut editors, silent): (Vec<_>, Vec<_>) = queues.into_iter().partition(|(channel, _)| opens_editor(channel));
+    editors.sort_by_key(|(_, queue)| queue.first().map(|(place, _)| *place));
+    let editors = async {
+        for (channel, queue) in editors {
+            run.channel(channel, queue, &push).await;
+        }
+    };
+    futures::future::join(editors, futures::future::join_all(silent.into_iter().map(|(channel, queue)| run.channel(channel, queue, &push)))).await;
     let mut out = out.into_inner().unwrap_or_else(|e| e.into_inner());
     out.sort_by_key(|(place, _)| *place);
     out.into_iter().map(|(_, s)| s).collect()
@@ -350,6 +355,8 @@ async fn send_in_turn(folder: &Path, manager: &PluginManager, articles: &Article
 
 /// What every channel's task in one send reads.
 struct Run<'a> {
+    /// Cancelled when the author stops the send.
+    stop: &'a tokio_util::sync::CancellationToken,
     folder: &'a Path,
     manager: &'a PluginManager,
     records: &'a Records,
@@ -426,6 +433,11 @@ impl Run<'_> {
             if rests && !reopen && !handoffs.contains(&(record.uid.clone(), record.channel.clone())) {
                 continue;
             }
+            let stopped = || self.stop.is_cancelled() && !channel.spec.editor.is_empty();
+            if stopped() {
+                push(sent(&record, Outcome::not_opened(true)));
+                continue;
+            }
             match accounts.check(manager, &mut record).await {
                 // Said once for each time the copy is held.
                 Err(held @ Outcome::Held { why: HeldWhy::OtherAccount, .. }) => {
@@ -463,6 +475,7 @@ impl Run<'_> {
             };
             let post = &published.article;
             let shape = ShapeOptions::new(&config, folder, articles, post, &record.channel, published.lang.as_deref());
+            let scheduled = record.handoff.as_ref().is_some_and(|h| h.scheduled);
             // An uncertain copy is looked up before anything is sent again.
             let op = if op == Op::Find {
                 match reconcile(manager, &record, channel, post, &shape, opts).await {
@@ -497,7 +510,8 @@ impl Run<'_> {
                     }
                     // A draft still waiting for the author is reported when it
                     // first becomes one, and whenever the author asks about its post.
-                    Found::Waiting(handoff) => {
+                    Found::Waiting(mut handoff) => {
+                        handoff.scheduled |= scheduled;
                         if record.handoff.as_ref() != Some(&handoff) || opts.only_source.is_some() {
                             record.state = State::HandedOff;
                             record.handoff = Some(handoff.clone());
@@ -545,6 +559,15 @@ impl Run<'_> {
             } else {
                 op
             };
+            if let (Op::Update, true, Some(h)) = (op, scheduled, record.handoff.clone()) {
+                record.update_due = false;
+                push(settle(&records, record, Outcome::handed_off(h)));
+                continue;
+            }
+            if stopped() {
+                push(sent(&record, Outcome::not_opened(true)));
+                continue;
+            }
             if op == Op::Publish {
                 if sent_here >= opts.cap {
                     push(sent(&record, Outcome::Held { why: HeldWhy::OverLimit, reason: format!("over this run's limit of {} new copies on {}", opts.cap, record.channel) }));
@@ -569,7 +592,7 @@ impl Run<'_> {
                 step = send_one(folder, manager, &records, fresh, channel, post, &shape, Op::Publish, opts, icon).await;
             }
             if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = &step {
-                log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), super::send_lines::outcome_summary(&s.outcome));
+                log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), outcome_summary(&s.outcome));
             }
             match step {
                 Step::Done(s) => s.map(&push),
@@ -626,7 +649,8 @@ async fn send_one(
         Err(reason) if record.remote.is_some() => return Step::Done(Some(sent(&record, Outcome::Refused { cause: Cause::Content, reason }))),
         Err(reason) => return Step::Done(Some(settle(records, record, Outcome::Refused { cause: Cause::Content, reason }))),
     };
-    log::info!(target: "copy", "{} job {}", listed_name(&record.channel), super::send_lines::job_summary(&job));
+    log::info!(target: "copy", "{} job {}", listed_name(&record.channel), job_summary(&job));
+    let before = record.clone();
     let press = opts.presses(&record);
     let had_uncertain_attempt = record.handoff.is_some()
         || matches!(record.state, State::Sending | State::Unconfirmed)
@@ -645,6 +669,8 @@ async fn send_one(
         record.part_count = (record.remote.is_none() && copy.form == super::channel::Form::Thread).then_some(copy.parts.len());
     }
     (opts.emit)(&sent(&record, Outcome::Sending));
+    let check = if op == Op::Update { DraftCheck::of(&record, channel) } else { None };
+    let copying = manager.begin_copy(&record.channel, check);
     if op == Op::Publish {
         record.state = State::Sending;
         record.touch();
@@ -668,7 +694,40 @@ async fn send_one(
         }
     };
 
-    Step::Done(Some(match manager.send_copy(&job).await {
+    let call = {
+        let mut call = std::pin::pin!(manager.send_copy(&job));
+        loop {
+            tokio::select! {
+                biased;
+                answer = &mut call => break answer,
+                _ = copying.news() => if copying.found().is_some_and(|s| s.is_out()) {
+                    manager.end_hook(&record.channel);
+                } else {
+                    (opts.emit)(&sent(&record, Outcome::Open));
+                },
+            }
+        }
+    };
+    if let Some(standing) = copying.found() {
+        return Step::Done(Some(super::signals::settle_found(folder, records, before, standing)));
+    }
+    let facts = copying.facts();
+    let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.is_some());
+    if !answered && facts.untouched(job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form))) {
+        return Step::Done(Some(settle(records, before, Outcome::not_opened(copying.stopped()))));
+    }
+    // Whatever the author left in the editor is a draft, named or not.
+    if !answered && facts.shut && facts.filled && record.state != State::Posted {
+        let draft = record.handoff.clone().unwrap_or_default();
+        record.update_due = false;
+        record.state = State::HandedOff;
+        record.hash = Some(hash);
+        record.handoff = Some(draft.clone());
+        record.reason = None;
+        return Step::Done(Some(settle(records, record, Outcome::handed_off(draft))));
+    }
+
+    Step::Done(Some(match call {
         CopyCall::Answered(result) if !result.success => {
             let refusal = result.copy.and_then(|c| c.refused);
             let cause = refusal.as_ref().map(|r| r.cause).unwrap_or_default();
@@ -872,7 +931,7 @@ fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &ArticleInfo, opt
     Ok((job, hash))
 }
 
-fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome) -> Sent {
+pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome) -> Sent {
     if let Outcome::Refused { reason, .. } = &outcome {
         record.reason = Some(reason.clone());
     }
@@ -911,7 +970,7 @@ pub fn render(sent: &[Sent]) -> String {
     let mut out = String::new();
     for s in sent {
         let line = match &s.outcome {
-            Outcome::Sending | Outcome::Unchanged => continue,
+            Outcome::Sending | Outcome::Open | Outcome::Unchanged => continue,
             Outcome::AlreadyPosted { url } => format!("already posted to {}, which cannot edit it: {url}", s.channel),
             Outcome::Deleted { url } => format!("deleted on {}: {url}", s.channel),
             Outcome::Posted { url } => format!("posted to {}: {url}", s.channel),
@@ -955,6 +1014,13 @@ mod state_tests;
 #[cfg(test)]
 #[path = "send_turn_tests.rs"]
 mod turn_tests;
+
+#[cfg(test)]
+#[path = "send_load_tests.rs"]
+mod load_tests;
+#[cfg(test)]
+#[path = "send_stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1494,7 +1560,7 @@ mod tests {
             r.state = *state;
             r.form = Some(super::super::channel::Form::Short);
             if *state == State::HandedOff {
-                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None, missing: vec![] });
+                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None, missing: vec![], scheduled: false });
             }
             r.updated_at = (chrono::Utc::now() - chrono::Duration::days(i as i64)).to_rfc3339();
             records.save(&r).unwrap();
@@ -1804,7 +1870,7 @@ mod tests {
         // Ages run against the order the run walks the records in.
         for i in 0..6 {
             let mut r = records.get(&format!("aaaa000{i}"), "social").unwrap();
-            let days = if i == 0 { HANDOFF_LOOKUP_DAYS + 1 } else { 6 - i as i64 };
+            let days = if i == 0 { super::super::record::HANDOFF_LOOKUP_DAYS + 1 } else { 6 - i as i64 };
             r.updated_at = (chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339();
             records.save(&r).unwrap();
         }
@@ -1859,7 +1925,7 @@ mod tests {
         let s = Sent {
             source_path: "essays/a.md".into(),
             channel: "substack".into(),
-            outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![] },
+            outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![], scheduled: false },
             write_back: None,
         };
         let text = render(&[s]);
@@ -1872,7 +1938,7 @@ mod tests {
         let s = Sent {
             source_path: "essays/a.md".into(),
             channel: "matters".into(),
-            outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![] },
+            outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![], scheduled: false },
             write_back: None,
         };
         assert_eq!(render(&[s]), "essays/a.md — waiting for you to publish it on matters: https://articles.example.net/draft/d-1\n");

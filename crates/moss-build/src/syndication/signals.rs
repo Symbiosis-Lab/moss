@@ -1,0 +1,298 @@
+//! How a plugin tells moss where an article stands on its network: which of
+//! the editor page's own answers say so, and in which words. The declaration
+//! is the manifest's `syndication.signals`; what it reads is in force only
+//! where the plugin's recordings show that it can tell the cases apart.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::plan::on_host;
+use super::record::{CopyOutcome, CopyRecord, Records};
+use super::send::{adopt, settle, Outcome, Sent};
+use crate::plugins::manager::copies::CopyChannel;
+
+/// What a plugin's `recordings.json` is named, beside its manifest.
+const RECORDINGS: &str = "recordings.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Signals {
+    /// The editor's address with the draft's id in it as `{id}`, and the
+    /// author's own host as `{host}`: `https://social.example/edit/{id}`.
+    pub address: String,
+    pub answers: Vec<Answer>,
+    pub states: States,
+}
+
+/// When an answer is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum On {
+    /// As the editor opens a draft.
+    Load,
+    /// After the author presses Publish.
+    Publish,
+}
+
+/// One of the page's answers, and where in it the facts are: dotted JSON paths
+/// (`data.article.id`, an array's place as a number).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    pub on: On,
+    pub method: String,
+    /// The request's path: `{id}` stands for the draft's id, `*` for any one segment.
+    pub path: String,
+    /// Left out where the id is in `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The draft's own id, where publishing gives the article another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// The network's words for each state; a yes or no reads as `true` or `false`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct States {
+    #[serde(default)]
+    pub draft: Vec<String>,
+    #[serde(default)]
+    pub published: Vec<String>,
+    #[serde(default)]
+    pub scheduled: Vec<String>,
+}
+
+/// One answer the page got, as the page's script reports it and as a recording
+/// keeps it. The page can fake it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seen {
+    pub method: String,
+    pub path: String,
+    pub status: u16,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub draft: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// What a plugin saw its network answer, all of one article.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recordings {
+    id: String,
+    /// The editor opening a draft, and the same article once published.
+    draft_load: Option<Vec<Seen>>,
+    published_load: Option<Vec<Seen>>,
+    /// A publish, a schedule, a refused click, and an edit of the live article.
+    publish: Option<Vec<Seen>>,
+    schedule: Option<Vec<Seen>>,
+    refused: Option<Vec<Seen>>,
+    edit: Option<Vec<Seen>>,
+}
+
+/// Where an article stands, as its network's answers say it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    Draft,
+    Scheduled,
+    Published { url: String },
+    /// Never "not published": how many answers were read, how many named the
+    /// draft, and what the nearest one lacked.
+    NotSeen { read: usize, named: usize, missing: &'static str },
+}
+
+impl Standing {
+    /// The article is out of the author's hands here: nothing goes into its
+    /// draft, and its copy has no more to do.
+    pub fn is_out(&self) -> bool {
+        matches!(self, Self::Published { .. } | Self::Scheduled)
+    }
+}
+
+/// For the log, which may leave the computer: fixed words and counts.
+impl std::fmt::Display for Standing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Draft => write!(f, "draft"),
+            Self::Scheduled => write!(f, "scheduled"),
+            Self::Published { .. } => write!(f, "published"),
+            Self::NotSeen { read, named, missing } => write!(f, "not-seen read={read} named={named} missing={missing}"),
+        }
+    }
+}
+
+/// What a candidate answer can lack, nearest to a match last.
+const LACKS: [&str; 5] = ["answer", "id", "success", "state", "url"];
+
+impl Signals {
+    /// What of this is in force for the plugin in `plugin`, with `{host}` as
+    /// its setting gives it. An answer its recordings do not prove is dropped.
+    pub(crate) fn in_force(mut self, plugin: &Path, host: Option<&str>, domains: &[String]) -> Option<Self> {
+        if let Some(host) = host.filter(|h| is_bare_host(h)) {
+            self.address = self.address.replace("{host}", host);
+        }
+        let (host, path) = self.editor()?;
+        if !is_bare_host(host) || !on_host(&self.address, domains) || path.split('/').filter(|s| *s == "{id}").count() != 1 {
+            return None;
+        }
+        let recordings: Recordings = serde_json::from_slice(&std::fs::read(plugin.join(RECORDINGS)).ok()?).ok()?;
+        let (load, publish) = (self.proven(On::Load, &recordings, domains), self.proven(On::Publish, &recordings, domains));
+        self.answers.retain(|a| match a.on { On::Load => load, On::Publish => publish });
+        (!self.answers.is_empty()).then_some(self)
+    }
+
+    fn proven(&self, on: On, r: &Recordings, domains: &[String]) -> bool {
+        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().map(|s| self.standing(on, s, &r.id, domains));
+        match on {
+            On::Load => matches!((reads(&r.draft_load), reads(&r.published_load)), (Some(Standing::Draft), Some(Standing::Published { .. }))),
+            On::Publish => {
+                matches!((reads(&r.publish), reads(&r.schedule)), (Some(Standing::Published { .. }), Some(Standing::Scheduled)))
+                    && [&r.refused, &r.edit].into_iter().all(|s| matches!(reads(s), Some(Standing::NotSeen { .. })))
+            }
+        }
+    }
+
+    pub fn reads(&self, on: On) -> bool {
+        self.answers.iter().any(|a| a.on == on)
+    }
+
+    /// The editor's host, and the path `{id}` is in.
+    pub fn editor(&self) -> Option<(&str, &str)> {
+        let rest = self.address.strip_prefix("https://")?;
+        rest.find('/').map(|at| rest.split_at(at))
+    }
+
+    /// Whether `url` is the editor open on the draft `id`.
+    fn is_at(&self, url: &str, id: &str) -> bool {
+        let (Some((host, path)), Ok(url)) = (self.editor(), url::Url::parse(url)) else { return false };
+        url.scheme() == "https" && url.port().is_none() && url.host_str() == Some(host) && id_in(path, url.path()) == Some(id)
+    }
+
+    /// What `seen` says of the draft `id`. Published is said by one answer
+    /// whole; two answers that disagree say nothing.
+    fn standing(&self, on: On, seen: &[Seen], id: &str, domains: &[String]) -> Standing {
+        let (mut read, mut named, mut lacks) = (0, 0, 0);
+        let mut said: Option<Standing> = None;
+        for s in seen {
+            let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
+            read += 1;
+            let names = match (&answer.draft, &answer.id) {
+                (Some(_), _) => s.draft.as_deref(),
+                (None, Some(_)) => s.id.as_deref(),
+                (None, None) => Some(in_path),
+            };
+            if names != Some(id) {
+                lacks = lacks.max(1);
+                continue;
+            }
+            named += 1;
+            match self.one(s, domains) {
+                Err(lack) => lacks = lacks.max(lack),
+                Ok(standing) if said.as_ref().is_some_and(|was| *was != standing) => return Standing::NotSeen { read, named, missing: "agreement" },
+                Ok(standing) => said = Some(standing),
+            }
+        }
+        said.unwrap_or(Standing::NotSeen { read, named, missing: LACKS[lacks] })
+    }
+
+    /// What one answer that names the draft says, or which of [`LACKS`] it lacks.
+    fn one(&self, s: &Seen, domains: &[String]) -> Result<Standing, usize> {
+        if !(200..300).contains(&s.status) {
+            return Err(2);
+        }
+        let word = s.state.as_deref().ok_or(3usize)?;
+        let is = |words: &[String]| words.iter().any(|w| w == word);
+        if is(&self.states.published) {
+            let url = s.url.as_deref().filter(|u| u.starts_with("https://") && on_host(u, domains)).ok_or(4usize)?;
+            return Ok(Standing::Published { url: url.to_string() });
+        }
+        if is(&self.states.scheduled) {
+            return Ok(Standing::Scheduled);
+        }
+        if is(&self.states.draft) { Ok(Standing::Draft) } else { Err(3) }
+    }
+}
+
+/// The id `path` has where `template` says `{id}`, empty where it says none;
+/// `None` when the two are different addresses.
+fn id_in<'a>(template: &str, path: &'a str) -> Option<&'a str> {
+    let (wanted, given) = (template.trim_matches('/').split('/'), path.trim_matches('/').split('/'));
+    if wanted.clone().count() != given.clone().count() {
+        return None;
+    }
+    let mut id = "";
+    for (want, has) in wanted.zip(given) {
+        match want {
+            "{id}" if !has.is_empty() && has.bytes().all(|b| b.is_ascii_digit()) => id = has,
+            "*" if !has.is_empty() => {}
+            _ if want == has => {}
+            _ => return None,
+        }
+    }
+    Some(id)
+}
+
+/// A host name and nothing else, so a setting cannot widen an address.
+fn is_bare_host(host: &str) -> bool {
+    // A URL's host may hold a `*`, which a host name cannot.
+    host.contains('.') && !host.contains('*') && matches!(url::Host::parse(host), Ok(url::Host::Domain(d)) if d == host)
+}
+
+/// A waiting draft whose network tells where it stands as the editor opens it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftCheck {
+    pub id: String,
+    /// Where the draft is open to its author.
+    pub url: String,
+    signals: Signals,
+    domains: Vec<String>,
+}
+
+impl DraftCheck {
+    /// `None` for a copy with no draft, and for a network that cannot tell.
+    pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
+        let signals = channel.spec.signals.clone().filter(|s| s.reads(On::Load))?;
+        let draft = record.draft()?;
+        Some(Self { id: draft.id, url: draft.url, signals, domains: channel.domains.clone() })
+    }
+
+    pub fn is_at(&self, url: &str) -> bool {
+        self.signals.is_at(url, &self.id)
+    }
+
+    /// What the answers the editor got as it loaded say.
+    pub fn standing(&self, seen: &[Seen]) -> Standing {
+        self.signals.standing(On::Load, seen, &self.id, &self.domains)
+    }
+}
+
+/// Record a waiting draft that was opened and not filled, as the network said it stands.
+pub(super) fn settle_found(folder: &Path, records: &Records, mut record: CopyRecord, standing: Standing) -> Sent {
+    let mut draft = record.handoff.clone().unwrap_or_default();
+    match standing {
+        Standing::Published { url } => {
+            record.update_due = false;
+            return adopt(folder, records, record, CopyOutcome { id: draft.id, url: Some(url), ..Default::default() });
+        }
+        Standing::Scheduled => {
+            draft.scheduled = true;
+            record.handoff = Some(draft.clone());
+            record.update_due = false;
+        }
+        Standing::Draft | Standing::NotSeen { .. } => {}
+    }
+    settle(records, record, Outcome::handed_off(draft))
+}
+
+#[cfg(test)]
+#[path = "signals_tests.rs"]
+pub(crate) mod tests;

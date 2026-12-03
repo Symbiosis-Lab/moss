@@ -43,7 +43,7 @@ pub struct RemoteRef {
 
 /// A copy the author posts by hand: the text to paste and where, or a draft
 /// the network holds for the author to finish there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Handoff {
     /// Empty for a draft on the network, which already holds the copy.
     pub text: String,
@@ -56,6 +56,9 @@ pub struct Handoff {
     /// What the network's editor did not take: picture addresses, and "title".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    /// The author set the network to publish it later, so no send opens it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scheduled: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -519,6 +522,34 @@ impl Records {
     }
 }
 
+/// How long after it was handed off a copy is looked up on its own; later, it
+/// is adopted when the author lists its address.
+pub(super) const HANDOFF_LOOKUP_DAYS: i64 = 30;
+
+/// The handed-off copies this run looks up: per channel, the `cap` newest
+/// handed off within [`HANDOFF_LOOKUP_DAYS`]. A lookup that changes nothing
+/// does not rewrite the record, so `updated_at` is when it was handed off, and
+/// older ones age out rather than crowd the newest.
+pub(super) fn handoffs_to_look_up(records: &[CopyRecord], cap: usize) -> std::collections::HashSet<(String, String)> {
+    let since = chrono::Utc::now() - chrono::Duration::days(HANDOFF_LOOKUP_DAYS);
+    let mut recent: Vec<(&CopyRecord, chrono::DateTime<chrono::FixedOffset>)> = records
+        .iter()
+        .filter(|r| r.state == State::HandedOff)
+        .filter_map(|r| Some((r, chrono::DateTime::parse_from_rfc3339(&r.updated_at).ok().filter(|at| *at > since)?)))
+        .collect();
+    recent.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut per_channel: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    recent
+        .into_iter()
+        .filter(|(r, _)| {
+            let n = per_channel.entry(r.channel.as_str()).or_default();
+            *n += 1;
+            *n <= cap
+        })
+        .map(|(r, _)| (r.uid.clone(), r.channel.clone()))
+        .collect()
+}
+
 pub(super) fn plain_id(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
@@ -671,7 +702,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![] });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

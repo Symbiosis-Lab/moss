@@ -1,0 +1,210 @@
+//! One send of a folder's copies, which a person may stop, and what each copy
+//! under way has done that decides how it is recorded if its page is shut.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+
+use super::signals::{DraftCheck, Standing};
+use crate::engine::app_host::Holder;
+
+/// What a copy under way has done so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// A page of its showed.
+    pub shown: bool,
+    /// It asked for a page and was refused, its send having been stopped.
+    pub refused: bool,
+    /// Its page was shut by anyone but its plugin.
+    pub shut: bool,
+    /// It issued a request that may have changed something.
+    pub wrote: bool,
+    /// It filled an editor, in whole or in part.
+    pub filled: bool,
+}
+
+impl Facts {
+    /// Nothing can have reached the network, so the copy is as it was before
+    /// its send. `editor`: its channel declares that this form opens an editor.
+    pub fn untouched(self, editor: bool) -> bool {
+        !self.wrote && !self.filled && (self.refused && !self.shown || editor && self.shut)
+    }
+}
+
+struct Copy {
+    stop: CancellationToken,
+    shown: Arc<Notify>,
+    facts: Facts,
+    draft: Option<Arc<DraftCheck>>,
+    found: Option<Standing>,
+}
+
+#[derive(Default)]
+struct Inner {
+    /// By folder, with a number telling one run from the next.
+    runs: Vec<(u64, String, CancellationToken)>,
+    last: u64,
+    copies: Vec<(Holder, Copy)>,
+}
+
+#[derive(Clone, Default)]
+pub struct CopyRuns(Arc<Mutex<Inner>>);
+
+impl CopyRuns {
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn begin_run(&self, folder: &str) -> RunHeld {
+        let mut inner = self.inner();
+        inner.last += 1;
+        let (id, stop) = (inner.last, CancellationToken::new());
+        inner.runs.push((id, folder.to_string(), stop.clone()));
+        RunHeld { runs: self.clone(), id, stop }
+    }
+
+    /// Stop `folder`'s send: no editor opens after this.
+    pub fn stop(&self, folder: &str) {
+        for (_, _, stop) in self.inner().runs.iter().filter(|(_, f, _)| f == folder) {
+            stop.cancel();
+        }
+    }
+
+    /// `folder` has a send that was stopped and has not ended yet.
+    pub fn stopping(&self, folder: &str) -> bool {
+        self.inner().runs.iter().any(|(_, f, stop)| f == folder && stop.is_cancelled())
+    }
+
+    /// `draft`: the waiting draft it goes to, where the network can say how it stands.
+    pub fn begin_copy(&self, holder: Holder, draft: Option<DraftCheck>) -> CopyHeld {
+        let mut inner = self.inner();
+        let stop = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(_, _, stop)| stop.clone()).unwrap_or_default();
+        let shown = Arc::new(Notify::new());
+        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), found: None }));
+        CopyHeld { runs: self.clone(), holder, shown }
+    }
+
+    fn with_copy<T>(&self, holder: &Holder, f: impl FnOnce(&mut Copy) -> T) -> Option<T> {
+        self.inner().copies.iter_mut().find(|(h, _)| h == holder).map(|(_, c)| f(c))
+    }
+
+    /// The stop of the send `holder`'s copy belongs to.
+    pub fn stop_of(&self, holder: &Holder) -> Option<CancellationToken> {
+        self.with_copy(holder, |c| c.stop.clone())
+    }
+
+    /// Whether `holder`'s copy may show a page now.
+    pub fn may_show(&self, holder: &Holder) -> Result<(), String> {
+        self.with_copy(holder, |c| {
+            if !c.facts.shut && !c.stop.is_cancelled() {
+                return Ok(());
+            }
+            c.facts.refused = true;
+            Err("publishing was stopped".to_string())
+        }).unwrap_or(Ok(()))
+    }
+
+    pub fn page_shown(&self, holder: &Holder) {
+        self.with_copy(holder, |c| {
+            c.facts.shown = true;
+            c.shown.notify_one();
+        });
+    }
+
+    /// `holder`'s page was shut by anyone but its plugin.
+    pub fn page_shut(&self, holder: &Holder) {
+        self.with_copy(holder, |c| c.facts.shut = true);
+    }
+
+    /// Before `holder`'s copy sends a request that may change something.
+    pub fn begin_write(&self, holder: &Holder) -> Result<(), String> {
+        self.begin(holder, |f| f.wrote = true)
+    }
+
+    /// Before `holder`'s copy puts something in an editor, since a shut can cut
+    /// the fill in the middle. Returns whether an earlier fill had.
+    pub fn begin_fill(&self, holder: &Holder) -> Result<bool, String> {
+        let mut before = false;
+        self.begin(holder, |f| before = std::mem::replace(&mut f.filled, true))?;
+        Ok(before)
+    }
+
+    /// That fill put nothing in.
+    pub fn undo_fill(&self, holder: &Holder, before: bool) {
+        self.with_copy(holder, |c| c.facts.filled = before);
+    }
+
+    pub fn waiting_draft(&self, holder: &Holder) -> Option<Arc<DraftCheck>> {
+        self.with_copy(holder, |c| c.draft.clone()).flatten()
+    }
+
+    /// `holder`'s draft stands as `found`, so nothing was put in it. One that is
+    /// published or scheduled ends its copy: it shows and sends nothing more.
+    pub fn found_standing(&self, holder: &Holder, found: Standing) {
+        self.with_copy(holder, |c| {
+            if found.is_out() {
+                c.facts.shut = true;
+                c.shown.notify_one();
+            }
+            c.found = Some(found);
+        });
+    }
+
+    fn begin(&self, holder: &Holder, mark: impl FnOnce(&mut Facts)) -> Result<(), String> {
+        self.with_copy(holder, |c| {
+            if c.facts.shut {
+                return Err("its page was closed, so nothing more is sent".to_string());
+            }
+            mark(&mut c.facts);
+            Ok(())
+        }).unwrap_or(Ok(()))
+    }
+}
+
+/// One send under way, until dropped.
+pub struct RunHeld {
+    runs: CopyRuns,
+    id: u64,
+    pub stop: CancellationToken,
+}
+
+impl Drop for RunHeld {
+    fn drop(&mut self) {
+        self.runs.inner().runs.retain(|(id, _, _)| *id != self.id);
+    }
+}
+
+/// One copy under way, until dropped.
+pub struct CopyHeld {
+    runs: CopyRuns,
+    holder: Holder,
+    shown: Arc<Notify>,
+}
+
+impl CopyHeld {
+    /// Resolves each time the copy shows a page, and when its draft needs nothing from it.
+    pub async fn news(&self) {
+        self.shown.notified().await;
+    }
+
+    /// How the network said the copy's draft stands, where that kept moss from filling it.
+    pub fn found(&self) -> Option<Standing> {
+        self.runs.with_copy(&self.holder, |c| c.found.clone()).flatten()
+    }
+
+    /// The send this copy belongs to was stopped.
+    pub fn stopped(&self) -> bool {
+        self.runs.stop_of(&self.holder).is_some_and(|stop| stop.is_cancelled())
+    }
+
+    pub fn facts(&self) -> Facts {
+        self.runs.with_copy(&self.holder, |c| c.facts).unwrap_or_default()
+    }
+}
+
+impl Drop for CopyHeld {
+    fn drop(&mut self) {
+        self.runs.inner().copies.retain(|(h, _)| h != &self.holder);
+    }
+}

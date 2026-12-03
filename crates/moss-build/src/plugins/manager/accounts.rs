@@ -868,7 +868,7 @@ mod tests {
             Ok(())
         }
         async fn return_to_editor(&self) -> Result<(), String> { unreachable!() }
-        async fn fill_browser_panel(&self, _: &str, _: &str, _: Value) -> Result<Value, String> { unreachable!() }
+        async fn fill_browser_panel(&self, _: &str, _: &str, _: Value) -> Result<Value, crate::engine::app_host::FillError> { unreachable!() }
         async fn prompt_credential(&self, _: &str, _: &str, _: &str, _: Option<String>) -> Result<Option<String>, String> { unreachable!() }
         fn listen(&self, name: String, handler: Box<dyn Fn(&str) + Send + Sync + 'static>) -> crate::engine::app_host::ListenerId {
             let mut listeners = self.listeners.lock().unwrap();

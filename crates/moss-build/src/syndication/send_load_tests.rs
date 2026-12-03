@@ -1,0 +1,150 @@
+//! A waiting draft is opened again: what its network's answers to the editor
+//! say of it decides whether it is filled.
+
+use super::turn_tests::*;
+use super::*;
+use crate::syndication::signals::tests::{declared, recorded};
+
+const DRAFT: &str = "https://ada.social.example/edit/77";
+
+/// One waiting draft on `social`, then a due copy on `quiet`. `update_copy`
+/// fills the draft while the editor gets `loaded`, runs `then`, and answers.
+struct Site {
+    dir: tempfile::TempDir,
+    desk: std::sync::Arc<PanelDesk>,
+    articles: ArticleMap,
+    before: CopyRecord,
+}
+
+impl Site {
+    fn new(loaded: serde_json::Value, recordings: Option<serde_json::Value>) -> Self {
+        Self::that(loaded, recordings, "")
+    }
+
+    fn that(loaded: serde_json::Value, recordings: Option<serde_json::Value>, then: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let js = format!("({{ update_copy: async function () {{ const invoke = globalThis.__TAURI__.core.invoke; \
+            await invoke('set_action_panel_html', {{ html: '<p>editor</p>' }}); \
+            let filled; try {{ filled = await invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled' }}, loaded: {loaded} }} }}); }} catch (e) {{ return {{ success: false, message: String(e) }}; }} {then} \
+            return {{ success: true, copy: {{ handoff: {{ text: '', open_url: filled.url || 'refilled', id: '77' }} }} }}; }} }})");
+        super::super::test_channel(root, "social", &js);
+        let plugin = root.join(".moss/plugins/social");
+        let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(plugin.join("manifest.json")).unwrap()).unwrap();
+        manifest["domains"] = serde_json::json!(["social.example"]);
+        let syndication = &mut manifest["contributes"]["channel"]["syndication"];
+        syndication["editor"] = serde_json::json!(["short", "teaser"]);
+        syndication["host_setting"] = "host".into();
+        syndication["signals"] = declared();
+        std::fs::write(plugin.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(plugin.join("config.json"), r#"{"host": "ada.social.example"}"#).unwrap();
+        if let Some(recordings) = recordings {
+            std::fs::write(plugin.join("recordings.json"), recordings.to_string()).unwrap();
+        }
+        posting_after(root, "quiet", 0);
+        let articles = site(root, &["social", "quiet"]);
+        let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
+        let mut record = records.get(UID, "social").unwrap();
+        record.state = State::HandedOff;
+        record.update_due = true;
+        record.handoff = Some(super::super::record::Handoff { id: Some("77".into()), open_url: Some(DRAFT.into()), ..Default::default() });
+        records.save(&record).unwrap();
+        Self { desk: Default::default(), articles, before: records.get(UID, "social").unwrap(), dir }
+    }
+
+    async fn publish(&self) -> Vec<Sent> {
+        let (manager, emit) = (manager_at(self.dir.path(), &self.desk), |_: &Sent| {});
+        let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
+        let send = send_due(self.dir.path(), &manager, &self.articles, &opts);
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends");
+        assert_eq!(posted(&sent).last(), Some(&("quiet", "https://quiet.example.net/1")), "the send goes on: {sent:?}");
+        sent
+    }
+
+    /// Publish once more: `social` says the same, and no page opens.
+    async fn publish_again(&self) -> Vec<Sent> {
+        let pages = self.desk.log.lock().unwrap().len();
+        let (manager, emit) = (manager_at(self.dir.path(), &self.desk), |_: &Sent| {});
+        let opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
+        let sent = send_due(self.dir.path(), &manager, &self.articles, &opts).await;
+        assert_eq!(self.desk.log.lock().unwrap().len(), pages, "no page opens");
+        sent
+    }
+
+    fn record(&self) -> CopyRecord {
+        Records::in_vault(&crate::moss_paths::MossPaths::new(self.dir.path())).get(UID, "social").unwrap()
+    }
+
+    fn filled(&self) -> bool {
+        self.desk.log.lock().unwrap().iter().any(|l| l == "filled social")
+    }
+
+    fn closed(&self) -> bool {
+        self.desk.log.lock().unwrap().iter().any(|l| l == "close social")
+    }
+}
+
+fn loads(state: &str) -> serde_json::Value {
+    serde_json::json!([{ "method": "GET", "path": "/api/v1/articles/77", "status": 200, "state": state, "url": "https://ada.social.example/p/77" }])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_published_draft_is_recorded_with_its_address_and_not_opened_again() {
+    let site = Site::new(loads("live"), Some(recorded()));
+    let sent = site.publish().await;
+    assert_eq!(posted(&sent)[0], ("social", "https://ada.social.example/p/77"));
+    assert!(!site.filled() && site.closed());
+    let record = site.record();
+    assert_eq!((record.state, record.remote.unwrap().id, record.handoff), (State::Posted, "77".to_string(), None));
+    assert!(std::fs::read_to_string(site.dir.path().join("a.md")).unwrap().contains("https://ada.social.example/p/77"), "written to syndicated:");
+    site.publish_again().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scheduled_draft_is_not_filled_and_the_next_publish_does_not_open_it() {
+    let site = Site::new(loads("timed"), Some(recorded()));
+    let sent = site.publish().await;
+    assert!(sent.iter().any(|s| matches!(&s.outcome, Outcome::HandedOff { scheduled: true, open_url: Some(url), .. } if url == DRAFT)), "{sent:?}");
+    assert!(!site.filled() && site.closed());
+    assert_eq!(site.record().state, State::HandedOff);
+    let sent = site.publish_again().await;
+    assert!(matches!(&sent[0].outcome, Outcome::HandedOff { scheduled: true, .. }), "{sent:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_that_is_still_one_is_filled_again() {
+    let site = Site::new(loads("draft"), Some(recorded()));
+    site.publish().await;
+    assert!(site.filled());
+    assert_eq!(site.record().handoff.unwrap().open_url.as_deref(), Some("refilled"));
+}
+
+/// The page is left open on the draft as it was, and its record with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_moss_cannot_place_is_left_as_it_was() {
+    for loaded in [serde_json::json!([]), loads("in_review")] {
+        let site = Site::new(loaded.clone(), Some(recorded()));
+        site.publish().await;
+        assert!(!site.filled() && !site.closed(), "{loaded}");
+        let record = site.record();
+        assert_eq!((record.state, record.handoff, record.hash, record.update_due), (State::HandedOff, site.before.handoff.clone(), site.before.hash.clone(), true), "{loaded}");
+    }
+}
+
+/// The author is at work in that page, so one the plugin shows next does not end its hook.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_moss_cannot_place_keeps_its_hook_past_a_second_page() {
+    let grace = crate::plugins::manager::copies::CLOSED_PAGE_GRACE.as_millis() + 500;
+    let page = "await invoke('set_action_panel_html', { html: '<p>next</p>' });";
+    let site = Site::that(loads("in_review"), Some(recorded()), &format!("{page} await new Promise(r => setTimeout(r, {grace})); {page}"));
+    site.publish().await;
+    assert_eq!(site.desk.log.lock().unwrap().iter().filter(|l| *l == "page social").count(), 3);
+}
+
+/// A network that cannot say where a draft stands has it filled, as before there were signals.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_is_filled_where_no_recording_proves_the_signals() {
+    let site = Site::new(loads("live"), None);
+    site.publish().await;
+    assert!(site.filled());
+}
