@@ -31,7 +31,7 @@ Drag the bottom right corner of a picture in the editor to resize it. Double-cli
 In moss
 : Right-click the picture in the preview › Set focus point
 
-A grid or a hero can crop a picture to fit.[^crop] Drag the dot to the part that should stay in view.
+A grid or a hero can crop a picture to fit.[^crop] A dot appears on the picture in the editor: drag it to the part that should stay in view.
 
 ## Captions and descriptions
 

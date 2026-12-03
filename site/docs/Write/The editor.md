@@ -27,9 +27,9 @@ Press **+** in the margin of an empty line for lists, pictures and [[Page blocks
 
 Click the site's name at the top to open your folder's file tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
 
-Click the new-page button at the top right to add a page beside the one you're on. [▶](#scene=create-page) Open its menu and choose **New Folder** to add a section. [▶](#scene=new-folder)
+Click **＋** at the top right to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
 
-Right-click a page or folder and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) It's then in the same menu, under **From template**. **Manage Templates…** renames or deletes it.
+Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) It's then in the same menu, under **From template**. **Manage Templates…** renames or deletes it.
 
 ## Title and settings
 
@@ -39,7 +39,7 @@ The chips above the page are its [[Page settings|settings]]. Click one to change
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…**. Press **Save a version**, name it if you like, and confirm. Open a version to see what changed and restore it. [▶](#scene=versions)
+Right-click a page, a folder or the site's name and choose **Versions…**. Press **+** to save one, name it if you like, and press **✓**. Open a version to see what changed and restore it. [▶](#scene=versions)
 
 moss also saves a version each time you publish, and before a restore, so you can undo it.
 

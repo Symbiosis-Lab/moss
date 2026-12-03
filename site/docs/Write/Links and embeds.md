@@ -30,7 +30,7 @@ A `!` in front shows the thing itself: `![[harbour.jpg]]`. The menu writes it fo
 - **Picture or file**: a picture, video, sound or PDF ([[Media and files]]), or a table from a spreadsheet saved as CSV or TSV.[^csv]
 - **Page or folder**: all of another page, so you write it once.
 - **Part of a page**: one section of another page. Type the page's name and the heading.
-- **A folder's pages**: the pages in a folder, as cards.
+- **A folder's pages**: a list of the pages in a folder.
 - **Latest from a folder**: only the first three. Change the 3 for more.
 
 For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's address, on a line of its own.
