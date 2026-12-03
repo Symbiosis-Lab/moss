@@ -18,7 +18,7 @@ In moss
 
 The page with a plus, at the top right of the editor, starts a page in the folder you're looking at. Type its title: that names the page.
 
-To move a page, drag it onto a folder. [▶](#scene=move-page) You can also right-click it and choose **Move to…**. **Rename** is in the same menu. Links to the page are updated, and if it was already online, its old address forwards to the new one.
+To move a page, drag it onto a folder. [▶](#scene=move-page) You can also right-click it: **Move to…** and **Rename** are in the menu. Links to the page are updated, and if it was already online, its old address forwards to the new one.
 
 ## A folder's home page
 
