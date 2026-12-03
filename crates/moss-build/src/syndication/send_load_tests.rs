@@ -47,6 +47,7 @@ impl Site {
         let mut record = records.get(UID, "social").unwrap();
         record.state = State::HandedOff;
         record.update_due = true;
+        (record.form, record.hash) = (Some(crate::syndication::channel::Form::Short), Some("the post before its last edit".into()));
         record.handoff = Some(super::super::record::Handoff { id: Some("77".into()), open_url: Some(DRAFT.into()), ..Default::default() });
         records.save(&record).unwrap();
         Self { desk: Default::default(), articles, before: records.get(UID, "social").unwrap(), dir }
@@ -95,9 +96,9 @@ async fn a_published_draft_is_recorded_with_its_address_and_not_opened_again() {
     assert_eq!(posted(&sent)[0], ("social", "https://ada.social.example/p/77"));
     assert!(!site.filled() && site.closed());
     let record = site.record();
-    assert_eq!((record.state, record.remote.unwrap().id, record.handoff), (State::Posted, "77".to_string(), None));
+    assert_eq!((record.state, record.remote.unwrap().id, record.handoff, record.update_due), (State::Posted, "77".to_string(), None, false));
     assert!(std::fs::read_to_string(site.dir.path().join("a.md")).unwrap().contains("https://ada.social.example/p/77"), "written to syndicated:");
-    site.publish_again().await;
+    assert_eq!(site.publish_again().await.len(), 0, "nothing more to say of it");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -106,7 +107,8 @@ async fn a_scheduled_draft_is_not_filled_and_the_next_publish_does_not_open_it()
     let sent = site.publish().await;
     assert!(sent.iter().any(|s| matches!(&s.outcome, Outcome::HandedOff { scheduled: true, open_url: Some(url), .. } if url == DRAFT)), "{sent:?}");
     assert!(!site.filled() && site.closed());
-    assert_eq!(site.record().state, State::HandedOff);
+    let record = site.record();
+    assert_eq!((record.state, record.update_due), (State::HandedOff, false));
     let sent = site.publish_again().await;
     assert!(matches!(&sent[0].outcome, Outcome::HandedOff { scheduled: true, .. }), "{sent:?}");
 }

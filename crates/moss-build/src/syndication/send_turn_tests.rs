@@ -208,7 +208,10 @@ async fn a_sends_lines_are_fixed_words_and_counts() {
     install_capture();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let articles = site(root, &["miravale", "refuses"]);
+    let mut articles = site(root, &["miravale", "refuses"]);
+    for post in articles.articles.values_mut() {
+        (post.title, post.content) = ("planted-7f3 title".into(), "planted-7f3 body\n".into());
+    }
     let missing: Vec<String> = (0..37).map(|n| format!("https://planted-7f3.example/{n}.png")).collect();
     super::super::test_channel(root, "miravale", &format!("{{ publish_copy: async function () {{ return {{ success: true, copy: {{ handoff: \
         {{ text: 'planted-7f3 draft words', open_url: 'https://social.example.net/planted-7f3/123456789', missing: {} }} }} }}; }} }}", serde_json::json!(missing)));
