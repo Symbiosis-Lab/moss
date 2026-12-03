@@ -7,6 +7,74 @@ page, the article in parts, and which of moss's reshapings the editor needs.
 
 ## Properties
 
+### cover?
+
+```ts
+optional cover?: object;
+```
+
+The article's cover, placed before the body through the editor's own
+control: moss clicks `open` as the person would, gives `field` (an
+`input[type=file]`) the picture, clicks `confirm` if given, and waits for
+`done`. A control is a CSS selector or `text:<words>`, a button or link
+whose text or label is those words.
+
+#### confirm?
+
+```ts
+optional confirm?: string;
+```
+
+#### done
+
+```ts
+done: string;
+```
+
+#### field
+
+```ts
+field: string;
+```
+
+#### open
+
+```ts
+open: string;
+```
+
+#### picture
+
+```ts
+picture: object;
+```
+
+##### picture.base64
+
+```ts
+base64: string;
+```
+
+##### picture.name
+
+```ts
+name: string;
+```
+
+##### picture.type
+
+```ts
+type: string;
+```
+
+##### picture.url
+
+```ts
+url: string;
+```
+
+***
+
 ### editor
 
 ```ts
@@ -29,14 +97,6 @@ optional ready?: string;
 
 Present once the editor has loaded; `body` when absent.
 
-#### title?
-
-```ts
-optional title?: string;
-```
-
-The title field, an input, a textarea or an editable element.
-
 #### rehosts?
 
 ```ts
@@ -45,6 +105,14 @@ optional rehosts?: boolean;
 
 The network keeps pasted pictures at addresses of its own, so one left at
 the site's address is answered as `missing`.
+
+#### title?
+
+```ts
+optional title?: string;
+```
+
+The title field, an input, a textarea or an editable element.
 
 #### upload?
 
@@ -58,6 +126,16 @@ kinds it accepts, then the editor is filled once it appears. Picture parts go
 to the field, not the editor. No such field answers `no-editor`; a field
 that takes none of them, or an editor that never appears after them,
 `refused`.
+
+***
+
+### more?
+
+```ts
+optional more?: boolean;
+```
+
+Another fill follows, so a panel opened with `reveal: "after-fill"` stays out of sight for it.
 
 ***
 
@@ -75,7 +153,7 @@ parts: EditorFillPart[];
 optional picture_ms?: number;
 ```
 
-How long each picture may take to appear. Default 15 s.
+How long each picture may take to appear once the editor shows it began. Default 15 s.
 
 ***
 

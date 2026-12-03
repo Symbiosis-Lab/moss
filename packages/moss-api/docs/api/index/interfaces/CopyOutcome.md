@@ -70,6 +70,8 @@ text: string;
 optional id?: string;
 ```
 
+What the copy is edited by. An id equal to `url` says it can't be: moss leaves such a posted copy as it is.
+
 ***
 
 ### name?

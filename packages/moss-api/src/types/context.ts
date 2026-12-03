@@ -254,6 +254,7 @@ export interface CopyJob {
  * @category Copies
  */
 export interface CopyOutcome {
+  /** What the copy is edited by. An id equal to `url` says it can't be: moss leaves such a posted copy as it is. */
   id?: string;
   url?: string;
   /** A thread's later parts, in order. */
