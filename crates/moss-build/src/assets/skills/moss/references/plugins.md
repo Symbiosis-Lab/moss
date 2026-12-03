@@ -55,7 +55,49 @@ A hook is a JS function the bundle exports, and moss calls it when the manifest 
 moss describe --json | jq '.plugin_hooks'
 ```
 
-A `process` hook's context carries `site_config`: the site's `.moss/config.toml` as a plain JSON object, read-only (`{}` when there is none). A plugin reads its own documented tables from it, such as `[map.layers.<name>]`. Withheld: the `[plugins]` table (a plugin's own settings arrive as `config`) and any key, at any depth, named like a credential (`token`, `secret`, `password`, `api_key`, `credential`, `private_key`). `.moss/` paths stay closed to `readFile`/`writeFile`, so this is the only way to read the config.
+## A process plugin: code that runs before the pages are made
+
+A `process` hook reads the site's files and writes one of its own. This plugin collects the lines marked TODO, page by page. `.moss/plugins/todo/manifest.json`:
+
+```json
+{ "name": "todo", "version": "1.0.0", "entry": "main.js", "global_name": "TodoPlugin",
+  "contributes": { "processor": {} } }
+```
+
+`.moss/plugins/todo/main.js`:
+
+```js
+var TodoPlugin = {
+  async process(ctx) {
+    const { invoke } = __TAURI__.core;
+    const files = await invoke("list_project_files", {});
+    const todos = {};
+    for (const path of files.filter((file) => file.endsWith(".md")).sort()) {
+      const text = await invoke("read_project_file", { relativePath: path });
+      const lines = text.split("\n").filter((line) => line.includes("TODO"));
+      if (lines.length) todos[path] = lines;
+    }
+    await invoke("write_plugin_file", { relativePath: "todos.json", content: JSON.stringify(todos, null, 2) });
+    console.info(`${Object.keys(todos).length} pages of ${ctx.project_info.site_name} have a TODO`);
+    return { success: true };
+  },
+};
+```
+
+`moss build <site> --allow-plugins` runs it, prints `[plugin todo] process done` and leaves the lines in `.moss/plugins/todo/todos.json`. `read_project_file` gives a page as it is written, front matter included. `console.info` shows on the command line only under `MOSS_LOG_LEVEL=info`. Paths are relative to the site folder; the list holds the files a build sees: not hidden files or folders, `node_modules`, a folder that is a site of its own, or an agent file such as `CLAUDE.md` at the root. `list_project_tree` gives the same files as `{ path, is_home }`, where `is_home` marks the home page of each folder. With `moss-api` the same calls are `listFiles()`, `listProjectTree()`, `readFile(path)` and `writePluginFile(path, text)`; `readPluginFile(path)` (`read_plugin_file`) reads the plugin's own file back on the next run.
+
+The hook's context:
+
+- `project_info`: `site_name`, `folder_name` and `homepage_file` (each may be null), `lang` and `total_files`.
+- `config`: the plugin's own settings, by key. They are declared inside the contribution, `"processor": { "setup": { "settings": [{ "key": "marker", "type": "string", "label": "Marker", "default": "TODO" }] } }`, and set in `.moss/plugins/todo/config.toml` (`marker = "FIXME"`); a key the person has not set holds its `default`.
+- `site_config`: the site's `.moss/config.toml` as a plain JSON object, read-only (`{}` when there is none). A plugin reads its own documented tables from it, such as `[map.layers.<name>]`. Withheld: the `[plugins]` table and any key, at any depth, named like a credential (`token`, `secret`, `password`, `api_key`, `credential`, `private_key`). This is the only way to read the config, since `.moss/` paths are closed to `readFile` and `writeFile`.
+- `trigger`: `"background"` in a build and when a live preview opens the site, `"settings_manual"` under `moss sync`, `"onboarding_flow"` right after the person installs the plugin in the app (`project_info` then holds only `folder_name`).
+
+It returns `{ success: true }`, or `{ success: false, message }` when it could not do its work; throwing is the same as the second. A failure is reported and the build goes on, unless it runs with `--strict`.
+
+What it may do depends on who started it. In a build it reaches no network and writes only its own storage (`write_plugin_file`) and `.moss/data/social/<plugin>.json`. When a person starts it (`moss sync <site> --allow-plugins`, which runs the process hooks without building, a live preview opening the site, or an install in the app) it may also fetch from the hosts its manifest names under `network` and write pages and files into the site folder; the next build reads them.
+
+A plugin cannot add text to an article while the site is built, and no slot in the page is open to it. To show something on a page, contribute a block or a listing style (below).
 
 To save binary files into the site folder, `writeFileBinary(path, bytes)` writes exact bytes under the same rules as `writeFile` (inside the project, never `.moss/`). `downloadAsset(url, dir, { filename, headers })` saves a download under a name you choose; without `filename` it is named from the URL's last segment, so URLs that all end in `default.jpg` overwrite each other. Every plugin HTTP request carries moss's `User-Agent` unless the plugin sets its own header.
 
@@ -285,14 +327,12 @@ An OAuth sign-in runs in the person's own browser with `startBrowserSignIn()`: r
 ## The data contract (verified paths)
 
 - Plugins that fetch external data write JSON to **`.moss/data/social/<plugin>.json`**.
-  Enhance hooks and other plugins read it — and so does core, for the built-in
+  Other plugins read it, and so does core, for the built-in
   comment and review features, which load every `.moss/data/social/*.json`
   during the build. Do not assume a file there is inert.
 - The source→output map (paths + uids), for correlating plugin data with
   generated pages, is `article-map.json` in the build output's root, the
   second folder above the `output` path `moss build --json` prints.
-- Core emits standard HTML5 landmarks (`<article>`, `<main>`, `<h1>`) and
-  `data-*` attributes; enhance hooks target these.
 
 > Note: older moss documentation says `.moss/social/`,
 > `.moss/article-map.json` or `.moss/build.nosync/article-map.json`. Those

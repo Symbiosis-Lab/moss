@@ -1,8 +1,7 @@
-//! Content slots system for plugin content injection.
-//!
-//! Replaces the enhance hook system with structured, named injection points.
-//! Plugins declare what content to inject and where; Rust handles insertion
-//! during template rendering.
+//! Content slots: named places in a page that moss's own features fill.
+//! A feature declares what goes where; the insertion happens here, over the
+//! written pages. From a plugin come only the stylesheets and scripts of its
+//! listing styles and blocks, which moss puts in `head-end`.
 //!
 //! Design references:
 //! - Gatsby SSR: `setHeadComponents()`, `setPostBodyComponents()` — named slot setters
@@ -22,7 +21,7 @@ use moss_core::page::nav::footer::strip_empty_footer;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Slot content declaration from a plugin.
+/// What one producer puts in a slot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum EnhanceContent {
@@ -36,8 +35,7 @@ pub enum EnhanceContent {
     /// page's path. `default` applies to pages outside any language tree (the
     /// root / site-default language) and to languages absent from `by_lang`;
     /// `by_lang` maps a language-tree folder name (e.g. `"zh-hans"`) to its
-    /// HTML. Native-only today (used for per-language `footer.md`); plugins
-    /// continue to emit `static`/`per-page`.
+    /// HTML. Used for per-language `footer.md`.
     #[serde(rename = "per-language")]
     PerLanguage {
         default: Option<String>,
@@ -45,7 +43,7 @@ pub enum EnhanceContent {
     },
 }
 
-/// Result from a plugin's `enhance()` call (structured slot declarations).
+/// One producer's slot declarations.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnhanceResult {
     pub success: bool,
@@ -173,7 +171,7 @@ impl ResolvedSlots {
         self.entries.is_empty() && self.listings.is_empty() && self.listings_off.is_empty()
     }
 
-    /// Merge a plugin's slot result into the resolved slots.
+    /// Merge one producer's slot result into the resolved slots.
     /// `priority` controls ordering: lower values are inserted first.
     /// `plugin_name` is used for deterministic tie-breaking (alphabetical).
     pub fn merge(&mut self, result: &EnhanceResult, priority: u32, plugin_name: &str) {

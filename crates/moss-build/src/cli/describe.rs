@@ -73,7 +73,7 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
     vec![
         PluginHookInfo {
             name: "process",
-            description: "Pre-process source files before generation (e.g. download remote assets, transform markdown).",
+            description: "Runs before the pages are made. In a build it reads the site's files and writes only the plugin's own storage and `.moss/data/social/<plugin>.json`, with no network; under `moss sync`, or when a live preview opens the site, it may also fetch and write into the site folder (e.g. import posts).",
             arity: "multiple",
             context: "ProcessContext",
             capability: "contributes.processor",
