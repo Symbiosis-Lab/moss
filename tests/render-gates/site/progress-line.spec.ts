@@ -6,7 +6,8 @@
  *
  * Cases: a save with search on, a save that adds a video, a second save
  * inside 2.5 s of the first, a save no paint follows and then one whose build
- * spans the bar's 1.5 s fallback, a save whose build changes no output (the
+ * spans the bar's 1.5 s fallback, a save that changes only a page not on
+ * screen, a save whose build changes no output (the
  * preview is not reloaded, yet the line still ends on "Updated"), and a save
  * whose rebuild fails, which must end on the failure and not on "Updating…",
  * then the save that fixes it, which ends on "Updated". Each case's record is
@@ -180,6 +181,17 @@ test.describe('progress line', () => {
     writeFileSync(join(serve.site, 'index.md'), '---\ntitle: Garden\n---\nHello garden, on film.\n\n![[clip.mp4]]\n\n[Beds](beds.md)\n');
     await preview.waitForFunction(() => document.body?.innerText.includes('on film'), null, { timeout: 30_000 });
     const seen = (await settle(shell, from, mark + 1, { serverDone: videoSettled })).slice(mark);
+    await testInfo.attach('lines.json', { body: JSON.stringify(seen, null, 1), contentType: 'application/json' });
+    expectUpdatingThenUpdated(seen);
+  });
+
+  test('a save that changes only a page not on screen ends on Updated', async ({ page }, testInfo) => {
+    const { shell } = await openShell(page, serve, 'Hello garden.');
+    const mark = await ready(shell);
+    const from = serve.output.length;
+    // Below the excerpt the home page shows.
+    writeFileSync(join(serve.site, 'beds.md'), '---\ntitle: Beds\n---\nBeds are dug in March, by hand (1).\n\n## Later\n\nAnd in May.\n');
+    const seen = (await settle(shell, from, mark + 1)).slice(mark);
     await testInfo.attach('lines.json', { body: JSON.stringify(seen, null, 1), contentType: 'application/json' });
     expectUpdatingThenUpdated(seen);
   });

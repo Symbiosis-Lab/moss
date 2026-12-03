@@ -1869,6 +1869,12 @@ export class PreviewManager {
     this.onRefreshApplied();
   }
 
+  /** The build changed nothing the page on screen shows, so no paint will say "Updated". */
+  private pageUnaffected(ctx: RefreshDecisionContext): void {
+    this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    this.progressPanel?.changedElsewhere();
+  }
+
   /**
    * The morph/reload landed: complete the rebuild hairline to full length, and
    * flash the whole nav pill moss-green to confirm "updated" — the flash fires
@@ -1956,7 +1962,7 @@ export class PreviewManager {
       void this.reloadIfLinked(nonPages, ctx, action.type === 'refresh');
       return;
     }
-    if (action.type === 'none') this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    if (action.type === 'none') this.pageUnaffected(ctx);
 
     // Execute the action
     this.executeFileChangeAction(action, ctx);
@@ -1985,7 +1991,7 @@ export class PreviewManager {
     const linked = pageUrl ? linkedPaths(elements, pageUrl) : new Set<string>();
     if (!changed.some((path) => linked.has(path))) {
       if (pageChanged) void this.refresh('file-changed', ctx);
-      else this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+      else this.pageUnaffected(ctx);
       return;
     }
     void this.refresh('file-changed', { ...ctx, action: 'reload-linked' }, true);

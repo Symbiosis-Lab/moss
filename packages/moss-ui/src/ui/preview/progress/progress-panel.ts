@@ -539,6 +539,14 @@ export class ProgressPanel {
   }
 
   /**
+   * A build changed only what is not on screen: "Updating…" ends on "Updated",
+   * as it does after a paint. A rebuild that never said "Updating…" stays silent.
+   */
+  changedElsewhere(): void {
+    if (this.stageContext.pages) this.showUpdated();
+  }
+
+  /**
    * This folder's site has been served at least once. From then on the
    * person is looking at a preview, and a cloud download is part of it
    * updating, never a line of its own.

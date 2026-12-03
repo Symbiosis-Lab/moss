@@ -38,6 +38,7 @@ const mockProgressPanel = vi.hoisted(() => ({
   hasActiveTasks: vi.fn().mockReturnValue(false),
   noteSiteServed: vi.fn(),
   buildSettled: vi.fn(),
+  changedElsewhere: vi.fn(),
   showUpdated: vi.fn(),
   setStage: vi.fn(),
   // Folder-health scope: re-scoped on every startBuild.
@@ -277,6 +278,7 @@ describe('PreviewManager', () => {
     mockProgressPanel.hasActiveTasks = vi.fn().mockReturnValue(false);
     mockProgressPanel.noteSiteServed = vi.fn();
     mockProgressPanel.buildSettled = vi.fn();
+    mockProgressPanel.changedElsewhere = vi.fn();
     mockProgressPanel.showUpdated = vi.fn();
     mockProgressPanel.show = vi.fn();
     mockProgressPanel.hide = vi.fn();
@@ -2060,6 +2062,7 @@ describe('PreviewManager', () => {
       expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=none path=blog/post.html changed=1 outcome=none(page unaffected)',
       );
+      expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
     });
 
     test('a FileChanged naming a stylesheet the page links reloads it, with no morph → action=reload-linked', async () => {
@@ -2095,6 +2098,7 @@ describe('PreviewManager', () => {
       await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=none path=blog/post.html changed=2 outcome=none(page unaffected)',
       ));
+      expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
       expect(callBridge).toHaveBeenCalled();
       expect(refreshSpy).not.toHaveBeenCalled();
     });
