@@ -18,7 +18,7 @@ import { t, chipLabel, chipDetail, fieldHint, formatDate, onLocaleChange, type U
 import { sourceAssetUrl } from './source-asset-url';
 import { browseButton, canBrowse } from './asset-picker/browse-button';
 import { deepEqual as chipValuesEqual } from './document-history';
-import { appliesHere, autoHint, NO_PAGE_FACTS } from './field-applies';
+import { appliesHere, autoHint, choiceText, NO_PAGE_FACTS } from './field-applies';
 import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
@@ -259,7 +259,7 @@ const WIDGET_EDITORS: Record<string, WidgetEditorSpec> = {
       for (const opt of def?.enum_values ?? []) {
         const o = document.createElement('option');
         o.value = opt;
-        o.textContent = opt;
+        o.textContent = choiceText(def, opt);
         if (opt === cur) o.selected = true;
         el.appendChild(o);
       }
@@ -1187,7 +1187,7 @@ export class ChipBar {
     // Union chips (children, series) are standard chips whose popover holds
     // the three-way choice; the pill states the value once, in words.
     if (widget === 'union') this.renderUnionValue(v, def, value);
-    else this.renderChipValue(v, widget, value);
+    else this.renderChipValue(v, widget, choiceText(def, value));
     c.appendChild(v);
 
     c.addEventListener('click', (e) => {
@@ -1435,7 +1435,7 @@ export class ChipBar {
     const valueSpan = entry.el.querySelector('.chip-value') as HTMLElement | null;
     if (!valueSpan) return;
     if (widget === 'union') this.renderUnionValue(valueSpan, def, value);
-    else this.renderChipValue(valueSpan, widget, value);
+    else this.renderChipValue(valueSpan, widget, choiceText(def, value));
     const suggestion = suggestionFor(key, this.store.getValues(), this.suggestions);
     if (suggestion) paintSuggestion(entry.el, valueSpan, suggestion);
   }
@@ -2317,7 +2317,7 @@ export class ChipBar {
             row.appendChild(label);
             const val = document.createElement('span');
             val.className = 'ov';
-            this.renderOverflowValue(val, widget, f.value);
+            this.renderOverflowValue(val, widget, choiceText(f.def, f.value));
             row.appendChild(val);
             row.addEventListener('click', () => this.promoteAndEdit(f, widget));
             row.addEventListener('mouseenter', () => {

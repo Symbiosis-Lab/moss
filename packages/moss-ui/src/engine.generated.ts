@@ -931,6 +931,11 @@ format?: string | null;
  */
 enum_values?: string[] | null; 
 /**
+ * What an editor shows for a value in `enum_values`: value → language tag
+ * → label. A value without an entry is shown as it is.
+ */
+enum_labels?: { [key in string]: { [key in string]: string } } | null; 
+/**
  * Item definition for array fields.
  */
 items?: JsonValue | null; 

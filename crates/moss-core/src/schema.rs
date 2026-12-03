@@ -9,7 +9,7 @@
 //! Tauri command boundary.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::schema_fields::{BuiltinField, When, BUILTIN_FIELDS};
 
@@ -71,6 +71,10 @@ pub struct FieldDefinition {
     /// Allowed values for select/enum fields.
     #[serde(default)]
     pub enum_values: Option<Vec<String>>,
+    /// What an editor shows for a value in `enum_values`: value → language tag
+    /// → label. A value without an entry is shown as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enum_labels: Option<BTreeMap<String, BTreeMap<String, String>>>,
     /// Item definition for array fields.
     #[serde(default)]
     #[cfg_attr(feature = "specta", specta(type = Option<serde_json::Value>))]
@@ -242,6 +246,7 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
             default: None,
             format: None,
             enum_values: None,
+            enum_labels: None,
             items: None,
             one_of: None,
             description: None,
@@ -275,6 +280,7 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
         default,
         format: bf.format.map(|s| s.to_string()),
         enum_values,
+        enum_labels: None,
         items,
         one_of,
         description: if bf.description.is_empty() {
@@ -393,6 +399,7 @@ impl crate::fields::FieldDecl {
             default: None,
             format,
             enum_values: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| c.value.clone()).collect()),
+            enum_labels: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| (c.value.clone(), c.labels.iter().cloned().collect())).collect()),
             items: None,
             one_of: None,
             description: None,
@@ -453,6 +460,24 @@ mod tests {
         assert_eq!(fm["isbn"].label.as_deref(), Some("ISBN"));
         assert_eq!(fm["title"].widget, title_widget);
         assert!(!fm.contains_key("credits"), "a group holds no value");
+    }
+
+    #[test]
+    fn a_choice_carries_its_labels_beside_the_values_a_page_writes() {
+        use crate::fields::{Choice, FieldDecl, FieldKind};
+        let choice = |value: &str, labels: &[(&str, &str)]| Choice {
+            value: value.into(),
+            labels: labels.iter().map(|(tag, label)| (tag.to_string(), label.to_string())).collect(),
+        };
+        let decl = FieldDecl {
+            name: "kind".into(),
+            kind: FieldKind::Choice,
+            choices: vec![choice("report", &[("en", "Field report"), ("de", "Reportage")]), choice("note", &[("en", "note")])],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(decl.definition().unwrap()).unwrap();
+        assert_eq!(json["enum_values"], serde_json::json!(["report", "note"]));
+        assert_eq!(json["enum_labels"], serde_json::json!({ "note": { "en": "note" }, "report": { "de": "Reportage", "en": "Field report" } }));
     }
 
     #[test]

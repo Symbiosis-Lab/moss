@@ -1,4 +1,4 @@
-import { t } from "../i18n/index";
+import { getLocale, t } from "../i18n/index";
 import type { FieldDefinition, PageFacts, PagePosition } from '@symbiosis-lab/moss-ui';
 
 export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {} };
@@ -13,6 +13,17 @@ export function appliesHere(
   if (!when || !position) return true;
   return when.some((c) =>
     'position' in c ? c.position === position : values[c.set] != null && values[c.set] !== '');
+}
+
+/**
+ * What a choice's value reads as: its label in the interface language, else the
+ * English one, else any it has. A value without a label is returned as it is.
+ */
+export function choiceText<T>(def: Pick<FieldDefinition, 'enum_labels'> | null | undefined, value: T): T | string {
+  const labels = typeof value === 'string' ? def?.enum_labels?.[value] : undefined;
+  if (!labels) return value;
+  const inLang = (lang: string) => Object.entries(labels).find(([tag]) => tag.toLowerCase() === lang)?.[1];
+  return inLang(getLocale()) ?? inLang('en') ?? Object.values(labels)[0] ?? value;
 }
 
 /** The trailing "auto: …" on an add-list row, or null when the build picks nothing. */
