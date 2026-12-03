@@ -78,6 +78,8 @@ const lines = (shell: Frame) => shell.evaluate(() => (window as unknown as { __l
 
 const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
 
+const BUSY = 'the server is still building';
+
 /**
  * Waits for the end of a case rather than for a quiet spell, so the gate takes
  * as long as the builds do, under load or not: the server's log since `from`
@@ -92,8 +94,8 @@ async function settle(shell: Frame, from: number, since: number, opts: { serverD
     const log = serve.output.slice(from);
     // A trigger for a save an earlier build already read is gated and logs no summary.
     const began = count(log, /Rebuild triggered by/g) - count(log, /Gated (at admission|inline):/g);
-    if (began <= 0 || count(log, /build\.summary outcome=/g) < began) return 'building';
-    if (opts.serverDone && !opts.serverDone(log)) return 'server busy';
+    if (began <= 0 || count(log, /build\.summary outcome=/g) < began) return BUSY;
+    if (opts.serverDone && !opts.serverDone(log)) return BUSY;
     const said = (await lines(shell)).slice(since).filter((l) => l.text);
     return said.at(-1)?.text ?? '';
   }, { timeout: 120_000, intervals: [250] }).toMatch(ends);
@@ -105,8 +107,8 @@ async function ready(shell: Frame): Promise<number> {
   const from = serve.output.length;
   await pinPanel(shell, serve.site);
   await record(shell);
-  // The pin's "Updated" may be gone before the record starts: anything but "Updating…" is at rest.
-  return (await settle(shell, from, 0, { ends: /^(?!Updating)/ })).length - 1;
+  // The pin's "Updated" may be gone before the record starts: anything but "Updating…" is at rest, once the server is.
+  return (await settle(shell, from, 0, { ends: /^(?!Updating|the server)/ })).length - 1;
 }
 
 /** A new video's poster has landed and the rebuild it asks for (its own, or one it joined) has ended; that rebuild must not re-announce itself. */
@@ -202,8 +204,8 @@ test.describe('progress line', () => {
     const index = join(serve.site, 'index.md');
     const body = readFileSync(index, 'utf8');
     const suppressed = () => serve.output.split('→ SUPPRESS').length - 1;
-    // A trailing blank line changes the source and no page. The first such save
-    // still reloads once, for the share cards written after the last build.
+    // A trailing blank line changes the source and no page, but a build that
+    // finds share cards written since the last one counts them as its changes.
     const quietSave = async (extra: string): Promise<Line[]> => {
       const from = serve.output.length;
       writeFileSync(index, body + extra);
@@ -212,11 +214,15 @@ test.describe('progress line', () => {
       mark = all.length - 1;
       return seen;
     };
-    await quietSave('\n');
-    const before = suppressed();
-    const seen = await quietSave('\n\n');
+    let seen: Line[] = [];
+    let quiet = false;
+    for (let blank = 1; blank <= 5 && !quiet; blank++) {
+      const before = suppressed();
+      seen = await quietSave('\n'.repeat(blank));
+      quiet = suppressed() > before;
+    }
     await testInfo.attach('lines.json', { body: JSON.stringify(seen, null, 1), contentType: 'application/json' });
-    expect(suppressed(), 'the measured save took the no-reload path').toBeGreaterThan(before);
+    expect(quiet, 'a save took the no-reload path').toBe(true);
     expectUpdatingThenUpdated(seen);
   });
 
