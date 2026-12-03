@@ -8,12 +8,24 @@ builds_on:
   - "[[How moss works]]"
 ---
 
-Your data is what your readers do on a site published with moss: the visits, the people on your [[Subscribers|email list]], form entries ([[Forms]]), comments ([[Comments]]). moss copies it into your folder as plain files, which open in a text editor or a spreadsheet, with or without moss.
+On a site published with moss, your readers leave visits, sign-ups, answers to forms and comments. moss copies them all into your folder.
 
-The lists copy in when you publish, or when you open **Analytics** or **Subscribers**. Open your folder in the file browser to find them; to bring them all up to date at any time, ask your AI agent.
+## When they arrive
 
-These files include your readers' emails. They're never published and are left out of git, but a folder synced with iCloud or Google Drive carries them along, so keep that folder private. What moss itself collects, and why, is in [[Privacy]].
+Each publish brings in what's new. Opening **Analytics** or **Subscribers** in settings brings in that list.
 
-Where each post was sent on other networks is kept beside it in your folder and travels with it (see [[Channels]]).
+## Open them
+
+In moss
+: Settings (the gear) › Subscribers › Export CSV
+: Settings (the gear) › Forms › a form › Export all
+
+Both files open as spreadsheets. The copies in your folder are in `.moss/data`, a folder your computer may hide: [[Data files]] lists them.
+
+## Keep the folder private
+
+These files hold your readers' names and email addresses. moss never publishes them and keeps them out of git, but a folder in iCloud or Google Drive carries them along: anyone you share it with can read them.
+
+[[Privacy]] says what moss keeps on its own server.
 
 Details: [[Data files]]
