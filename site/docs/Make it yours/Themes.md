@@ -27,8 +27,8 @@ The editor opens the theme at the line that sets it.[^none] Click the small squa
 - The layout of a single page, such as a front page that is one large picture.
 - The dark version of the site, which visitors get from their device's setting or the button in the header.
 
-The app has no controls for the rest of these. A theme is written as files, by hand ([[Theme reference]]) or by an AI agent ([[Build with an AI agent]]).
+The app has no controls for a layout, or for anything your theme doesn't set yet. A theme is written as files, by hand ([[Theme reference]]) or by an AI agent ([[Build with an AI agent]]).
 
-[^none]: Only what your site's theme sets is there to change. Where the look is still moss's own, the menu doesn't have these.
+[^none]: The menu has these only where your theme styles what you clicked. Where the look is still moss's own, or set once for the whole page, they aren't there.
 
 Details: [[Theme reference]]
