@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `contract::retired::RetiredKind::Command`, a `moss <name>` command that was renamed; its first row is `deploy`, now `publish`. `moss describe --json` gives it a null `migration`, since no file in a folder holds it.
 - `fields::field_key` makes a field name from the words a person typed: lower case, each run of anything but letters and digits one `_` (`Catalogue Number` → `catalogue_number`); `name_label` reads it back. `FieldDecl::definition` gives the editor's `FieldDefinition` for a `[fields.<name>]` declaration, on the widgets moss already has, and `None` for a group.
 - `contract::describe::token_table` gives the token table by group. `tokens::TokenEntry` derives `Serialize` and `Deserialize` (and, with the `specta` feature, `specta::Type`) in the shape `moss describe` lists, so the editor's boot payload carries it. **BREAKING:** `DescribePayload` loses its lifetime parameter and `describe::TokenJson` is gone, replaced by `TokenEntry`.
 - `ast::shortcode_extract::stray_closer_lines` gives the lines of the bare `:::` closers that close nothing, the ones the extractor warns about; the warning now ends by naming `moss migrate --apply`.

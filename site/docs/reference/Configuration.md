@@ -459,14 +459,14 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 
 | Key | Meaning |
 |---|---|
-| `deploy` | Where `moss deploy` publishes: `"moss"`, `"server"` (your own server over SSH, which `moss deploy --to` sets up) or the name of a deploy plugin (see Hosting under Providers). |
+| `deploy` | Where `moss publish` sends the site: `"moss"`, `"server"` (your own server over SSH, which `moss publish --to` sets up) or the name of a deploy plugin (see Hosting under Providers). |
 | `process` | The plugins whose `process` hook runs before each build, in order. |
 
 ## Written by moss
 
 Some tables are kept by moss commands. Leave them to the command:
 
-- `[deploy]` and `[deploy.server]`: written by `moss deploy`.
+- `[deploy]` and `[deploy.server]`: written by `moss publish`.
 - `[site] url`: written by `moss domain link`.
 - `environment`: written by `moss env`.
 - `[channels.email] provider` and the `[services.*]` providers: written by `moss provider connect`.

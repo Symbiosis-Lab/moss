@@ -2,7 +2,7 @@
 //!
 //! The render runs before the encode, so a page can only link a video's
 //! adaptive-streaming ladder and a hero's full-size poster once the encode has
-//! made them. One-shot builds (`moss build`, `moss deploy`) used to leave them
+//! made them. One-shot builds (`moss build`, `moss publish`) used to leave them
 //! unlinked until a second run. These drive `run_pipeline` the way the CLI does,
 //! with real ffmpeg, from an empty directory.
 //!

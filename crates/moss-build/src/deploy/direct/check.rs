@@ -284,7 +284,7 @@ async fn shows(address: &str, name: &str, token: &str) -> bool {
 
 /// Publish a sealed build to the folder's server, after the gates every
 /// upload passes. Both binaries enter here: the app with the seal its watcher
-/// made, `moss deploy` through [`build_and_publish`]. Records the landing as
+/// made, `moss publish` through [`build_and_publish`]. Records the landing as
 /// every publish does, and returns it with what changed there; its address is
 /// the one the check fetches.
 pub async fn publish_sealed(
@@ -320,14 +320,14 @@ pub async fn publish_sealed(
 /// trusted. Asked before the build too, so a refusal costs no build.
 fn publishable(folder: &Path) -> Result<Settings, String> {
     let settings = server::settings(folder)?
-        .ok_or("Set the server first: moss deploy --to deploy@example.com:/var/www/html")?;
+        .ok_or("Set the server first: moss publish --to deploy@example.com:/var/www/html")?;
     if settings.host_key.is_none() {
-        return Err(format!("Check {} first, to trust its key: moss deploy --check", settings.server.host));
+        return Err(format!("Check {} first, to trust its key: moss publish --check", settings.server.host));
     }
     Ok(settings)
 }
 
-/// `moss deploy` to your own server: build the folder, then
+/// `moss publish` to your own server: build the folder, then
 /// [`publish_sealed`].
 pub async fn build_and_publish(
     folder: &Path,

@@ -1,6 +1,6 @@
 //! The window-free half of the plugin deploy route: the context a deploy hook
 //! receives, the copy of the site it publishes from, and the one guard that
-//! can refuse a publish before it runs. Shared by the app and `moss deploy`.
+//! can refuse a publish before it runs. Shared by the app and `moss publish`.
 
 use crate::plugins::types::{
     DeployContext, DeployResult, HookResult, ProjectInfo, Toast, ToastOutcome,

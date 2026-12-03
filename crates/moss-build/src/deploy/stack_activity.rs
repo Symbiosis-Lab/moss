@@ -1,7 +1,7 @@
 //! Who is touching the OnionPress stack right now — asked across PROCESSES.
 //!
 //! Two moss binaries reach the same machine-scoped stack. The app installs it,
-//! rotates its bundle, starts it and supervises it; `moss deploy` in a terminal
+//! rotates its bundle, starts it and supervises it; `moss publish` in a terminal
 //! publishes to it. They are separate processes, so the only exclusion either
 //! can trust is one the kernel keeps. This module is that exclusion, and it is
 //! deliberately the whole of it: one object, one place, both questions.

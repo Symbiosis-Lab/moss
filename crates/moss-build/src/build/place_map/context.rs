@@ -686,7 +686,7 @@ impl PlaceMapContext {
     /// This build's pack: the installed one the site asks for, else moss's
     /// own. A pack still in the cloud is asked for and holds the generation
     /// until it arrives; one that is missing or fails its check is a counted
-    /// problem, so `--strict` fails (and `moss deploy` stops on the same text).
+    /// problem, so `--strict` fails (and `moss publish` stops on the same text).
     pub fn load(
         paths: &crate::moss_paths::MossPaths,
         wanted: Option<&str>,

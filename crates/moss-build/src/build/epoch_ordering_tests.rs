@@ -215,7 +215,7 @@ fn folder_lock_is_free(folder: &std::path::Path) -> bool {
 }
 
 /// A second moss process that starts building a folder while a one-shot build
-/// of it (`moss build`, `moss deploy`) is between its render and its
+/// of it (`moss build`, `moss publish`) is between its render and its
 /// promotion must wait for that promotion.
 ///
 /// The stylesheet is named by its content hash, so two builds with different

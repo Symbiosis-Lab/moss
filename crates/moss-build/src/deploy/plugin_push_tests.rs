@@ -62,7 +62,7 @@ fn a_published_address_becomes_the_line_stdout_prints() {
 }
 
 /// A plugin reports its own failure INSIDE an `Ok` — `success: false` with the
-/// message it wants shown. Left unmapped, `moss deploy` would exit 0 on a
+/// message it wants shown. Left unmapped, `moss publish` would exit 0 on a
 /// publish that did not happen.
 #[test]
 fn a_plugin_reported_failure_is_an_error_not_a_zero_exit() {

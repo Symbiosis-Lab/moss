@@ -1808,7 +1808,7 @@ mod removed_addresses_advisory_tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].what.contains("/feed.xml"), "{}", found[0].what);
         assert!(!found[0].what.contains("/gone/"), "an address the author removed is not news: {}", found[0].what);
-        assert!(found[0].what.contains("moss deploy --dry-run"), "{}", found[0].what);
+        assert!(found[0].what.contains("moss publish --dry-run"), "{}", found[0].what);
     }
 
     /// Nothing to say still says so, so a fixed condition clears.

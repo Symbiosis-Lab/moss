@@ -232,7 +232,7 @@ How much of a build waits for plugins:
 
 | Build | Plugins |
 |---|---|
-| `moss build`, `moss deploy` | waits for the process hooks |
+| `moss build`, `moss publish` | waits for the process hooks |
 | the preview's first build | starts the process hooks without waiting |
 | the preview's rebuilds on each save | skips the process hooks |
 | `moss build --no-plugins` | runs no hooks at all |

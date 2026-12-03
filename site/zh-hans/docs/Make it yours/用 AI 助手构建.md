@@ -39,7 +39,7 @@ goes_on_to: ["[[主题]]", "[[When moss changes]]", "[[Command line]]"]
 - `.moss/assets/`；
 - `.moss/AGENTS.md`，这个网站自己的约定。
 
-`.moss/` 的其余部分属于青苔，只通过它的命令来改，比如 `moss build`、`moss deploy`、`moss versions` 和 `moss plugin`。`moss describe --json` 在 `paths` 下列出每个路径以及谁来写它，助手写之前可以查一查。
+`.moss/` 的其余部分属于青苔，只通过它的命令来改，比如 `moss build`、`moss publish`、`moss versions` 和 `moss plugin`。`moss describe --json` 在 `paths` 下列出每个路径以及谁来写它，助手写之前可以查一查。
 
 ## `moss guide`：助手的手册
 

@@ -1,4 +1,4 @@
-//! `moss deploy` posting copies through a channel plugin, end to end: a real
+//! `moss publish` posting copies through a channel plugin, end to end: a real
 //! build and publish (through a deploy plugin that only reports an address),
 //! then the copies, against a small HTTP server standing in for a network.
 //! All names and addresses are invented.
@@ -159,7 +159,7 @@ fn notes_note(names_channel: bool) -> String {
 }
 
 fn deploy(s: &Site, extra: &[&str]) -> Output {
-    let mut args = vec!["deploy", s.root.to_str().unwrap(), "--allow-plugins"];
+    let mut args = vec!["publish", s.root.to_str().unwrap(), "--allow-plugins"];
     args.extend_from_slice(extra);
     let o = Command::new(MOSS)
         .args(&args)

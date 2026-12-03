@@ -204,7 +204,7 @@ pub struct DomainDeploymentConfig {
     #[serde(default)]
     pub site_id: Option<String>,
     /// Optional path to a pre-built static site directory (relative to the
-    /// project folder, or absolute). When set, `moss deploy` skips its own
+    /// project folder, or absolute). When set, `moss publish` skips its own
     /// build pipeline and uploads this directory as-is. Use for projects
     /// built by an external SSG (Quire, Hugo, Jekyll, Astro, etc.).
     #[serde(default)]
@@ -314,7 +314,7 @@ pub fn is_direct_target(id: &str) -> bool {
 /// so URL-as-identity orphans the record it just wrote).
 ///
 /// The surviving `match` arm encodes a real distinction: moss hosting
-/// multiplexes sites per folder (`moss deploy --site-id=<name>` can register
+/// multiplexes sites per folder (`moss publish --site-id=<name>` can register
 /// a second site over the folder's lifetime), so the id half is load-bearing
 /// there and half a target is no target. A plugin target does not multiplex;
 /// if one ever needs to, it supplies its own durable id — nothing today does.

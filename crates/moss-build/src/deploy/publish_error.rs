@@ -33,7 +33,7 @@ impl PublishError {
         match self {
             Self::NotSignedIn { host } => crate::identity::verify_email::not_signed_in(folder, host),
             Self::NameTaken { address } => format!(
-                "{address} is taken, or this folder can't claim it. Choose another name: moss deploy {} --site-id=<name>",
+                "{address} is taken, or this folder can't claim it. Choose another name: moss publish {} --site-id=<name>",
                 folder.display()
             ),
             Self::StaleCopy { deployed_at } => crate::deploy::stale_copy_text(*deployed_at),

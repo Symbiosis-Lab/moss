@@ -46,7 +46,7 @@ fn a_site_floor_above_this_moss_builds_with_a_notice_and_refuses_to_deploy() {
     let strict = moss(site.path(), &["build", "--no-plugins", "--strict"]);
     assert!(!strict.status.success(), "--strict must fail on it:\n{}", stderr(&strict));
 
-    let deploy = moss(site.path(), &["deploy", "--dry-run"]);
+    let deploy = moss(site.path(), &["publish", "--dry-run"]);
     assert!(!deploy.status.success(), "a deploy must be refused:\n{}", stderr(&deploy));
     assert!(stderr(&deploy).contains("needs moss 99.0.0"), "stderr:\n{}", stderr(&deploy));
 }
@@ -77,6 +77,6 @@ fn a_site_stamped_seven_still_builds_and_deploys() {
     let site = site("schema_version = 7\n", None);
     let strict = moss(site.path(), &["build", "--no-plugins", "--strict"]);
     assert!(strict.status.success(), "stderr:\n{}", stderr(&strict));
-    let deploy = moss(site.path(), &["deploy", "--dry-run"]);
+    let deploy = moss(site.path(), &["publish", "--dry-run"]);
     assert!(!stderr(&deploy).contains("newer than"), "stderr:\n{}", stderr(&deploy));
 }

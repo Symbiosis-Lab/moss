@@ -26,7 +26,7 @@ pub const PUBLISH_IN_PROGRESS_MSG: &str =
 
 /// Single-flight latch AND build freeze for THIS PROCESS — not per-folder (a
 /// publish saturates network and CPU). Shared by both in-process entry points,
-/// `push_site` and `push_prebuilt`. A separate `moss deploy` OS process is NOT
+/// `push_site` and `push_prebuilt`. A separate `moss publish` OS process is NOT
 /// serialized.
 ///
 /// Holding it also FREEZES the build. The rebuild

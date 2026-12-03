@@ -12,7 +12,7 @@
 //! made, and a driver that interleaved its resolution with its work could not
 //! be entered twice. Below
 //! [`run_plugin_deploy_inner`] there is one plugin publish in moss, and the
-//! only difference between clicking Publish and typing `moss deploy` is which
+//! only difference between clicking Publish and typing `moss publish` is which
 //! preamble got the folder built.
 //!
 //! **What this route does NOT do.** It brings no stack up. The app preflights
@@ -75,7 +75,7 @@ pub fn report_for(result: &DeployResult) -> Result<DeployReport, String> {
             // publish this command can report: stdout is the site address and
             // there is no address. The app's own body treats the same case as
             // success-with-nothing-to-record, which is the right answer for a
-            // toast and the wrong one for `$(moss deploy .)`.
+            // toast and the wrong one for `$(moss publish .)`.
             None => Err("the deploy plugin reported success but named no published address"
                 .to_string()),
         },
@@ -169,7 +169,7 @@ pub struct PluginDeployContext<'a> {
 /// The gates every route that uploads a sealed build passes, after the build
 /// and before any byte moves. Here, not in each caller, because "after the
 /// build, before any bytes move" is where both binaries meet: the app's
-/// publish arrives with a seal a watcher made, `moss deploy` with the one it
+/// publish arrives with a seal a watcher made, `moss publish` with the one it
 /// just made, and without a sealed manifest there is no generation to check
 /// `current` against. The seal's materialize phase is debounced, so `current`
 /// can lag the manifest; `settle` materializes it first.
@@ -210,7 +210,7 @@ pub async fn run_plugin_deploy_inner(
     cx: &PluginDeployContext<'_>,
 ) -> Result<DeployResult, String> {
     let folder_str = cx.folder.to_string_lossy().to_string();
-    // The door guard is here, not in `with_publish_guard`: `moss deploy`'s
+    // The door guard is here, not in `with_publish_guard`: `moss publish`'s
     // plugin route reaches this function without that guard, which only the
     // app's long-lived process needs.
     let sealed = sealed_for_upload(cx.folder, cx.sealed).await?;
@@ -263,7 +263,7 @@ pub async fn run_plugin_deploy_inner(
     //
     // The app's supervisor restarts a stack it judges un-served, and a
     // terminal publish is invisible to it: the lease it used to consult lived
-    // in the app's own memory, so `moss deploy` had nothing to write to and a
+    // in the app's own memory, so `moss publish` had nothing to write to and a
     // moss window left open would bounce the stack mid-upload. The lease is a
     // file now, so this one line covers the route that could not reach it.
     onionpress_publish_lease(&folder_str);

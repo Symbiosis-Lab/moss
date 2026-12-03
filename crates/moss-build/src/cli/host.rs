@@ -1,7 +1,7 @@
 //! The open binary's side of the pipeline's host seam: [`HostPorts::headless`]
 //! with the store a terminal answers for.
 //!
-//! Lived in `moss-cli/src/host.rs` until C4f, where `moss deploy` gained a
+//! Lived in `moss-cli/src/host.rs` until C4f, where `moss publish` gained a
 //! route that builds. That route is `cli::deploy`, inside this crate, so the
 //! store had to be reachable from here — and the alternative was a second
 //! `HostStore` for the same binary, differing from this one by nothing.

@@ -87,7 +87,7 @@ fn prebuilt_generation_id_is_deterministic() {
 // ---- single-flight: prebuilt shares ONE latch with the normal publish ----
 //
 // `push_prebuilt` runs its own full upload loop. If it doesn't take the same
-// latch `push_site` takes, `moss deploy --prebuilt` can run a second complete
+// latch `push_site` takes, `moss publish --prebuilt` can run a second complete
 // deploy on top of an in-flight one — the exact double-deploy these tests exist
 // to prevent. Both directions are asserted: prebuilt must be refused while a
 // normal publish holds the latch, and must itself hold it while it runs.

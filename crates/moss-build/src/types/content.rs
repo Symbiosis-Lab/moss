@@ -428,7 +428,7 @@ pub struct SiteHashes {
     /// Wire format:
     ///   `<octal-mode>:<hash>`
     ///   - `100644:<hash>` — regular file, xxh3_64 of the bytes (16 hex chars); the
-    ///     manifest `moss deploy --prebuilt` builds uses the same
+    ///     manifest `moss publish --prebuilt` builds uses the same
     ///   - `120000:<hash>` — symlink, hash of the target path string
     ///
     /// Legacy bare-hash values (no colon) deserialize as `100644:<hash>`

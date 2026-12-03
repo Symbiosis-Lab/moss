@@ -552,7 +552,7 @@ fn flat(need: usize, remove: usize) -> ChangeSet {
 /// `sources`/`source_to_output` a verb needs are not in a file set.
 ///
 /// [`super::backfill`] reconstructs `previous` by re-hashing the last deployed
-/// generation; `moss deploy --dry-run` takes the two halves separately
+/// generation; `moss publish --dry-run` takes the two halves separately
 /// ([`upload_count`], [`removed_files`]) because it also names the removals.
 pub fn flat_against(previous: &HashMap<String, String>, current: &SiteHashes) -> ChangeSet {
     flat(upload_count_of(previous, &current.files()), removed_files(previous, current).len())

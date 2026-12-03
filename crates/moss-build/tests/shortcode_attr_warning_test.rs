@@ -107,10 +107,10 @@ fn deprecated_spellings_that_still_render_are_not_problems() {
         ("value:sort: weight", "---\ntitle: Home\nsort: weight\n---\n\nText.\n", URL),
         ("value:order: [list]", "---\ntitle: Home\norder: [a, b]\n---\n\nText.\n", URL),
     ];
-    let theme = [RetiredKind::Class, RetiredKind::Data, RetiredKind::Property];
+    let elsewhere = [RetiredKind::Class, RetiredKind::Data, RetiredKind::Property, RetiredKind::Command];
     let uncovered: Vec<String> = RETIRED
         .iter()
-        .filter(|r| r.aliased && !theme.contains(&r.kind))
+        .filter(|r| r.aliased && !elsewhere.contains(&r.kind))
         .map(|r| r.id())
         .filter(|id| !cases.iter().any(|(case, _, _)| case == id))
         .collect();

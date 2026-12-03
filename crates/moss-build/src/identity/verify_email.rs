@@ -2,7 +2,7 @@
 //!
 //! Registering a site is refused until the folder's key is linked to an email
 //! the person has confirmed. The desktop app does that with a magic link; this
-//! is the same exchange for a terminal, run only when `moss deploy` was given
+//! is the same exchange for a terminal, run only when `moss publish` was given
 //! `--email`, because sending a message to an address is something the caller
 //! must ask for.
 
@@ -22,7 +22,7 @@ pub const WAIT_LIMIT: Duration = Duration::from_secs(15 * 60);
 pub fn not_signed_in(folder: &Path, host: &str) -> String {
     let root = crate::vault::paths::VaultRoot::resolve(folder);
     let name = root.name();
-    format!("{name} isn't signed in to {host}. Sign it in: moss deploy {} --email <address>", folder.display())
+    format!("{name} isn't signed in to {host}. Sign it in: moss publish {} --email <address>", folder.display())
 }
 
 /// A shape check, not a deliverability check: one `@`, something either side,

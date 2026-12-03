@@ -136,7 +136,7 @@ async fn list_upload_sessions_parses_the_server_shape() {
 }
 
 /// 200 with a real generation_id → the id, and when it went live in the
-/// server's Unix seconds (what `moss deploy`'s stale-copy check compares).
+/// server's Unix seconds (what `moss publish`'s stale-copy check compares).
 #[tokio::test]
 async fn test_live_generation_200_carries_id_and_deployed_at() {
     let server = StandIn::json(200, r#"{"generation_id":"abc123def456abcd","deployed_at":1718000000}"#).await;

@@ -235,7 +235,7 @@ impl MossSetaClient {
     }
 
     /// The generation the site serves and the time it went live,
-    /// which `moss deploy` compares with this folder's last publish. 404 is
+    /// which `moss publish` compares with this folder's last publish. 404 is
     /// `LiveGeneration::default()` — nothing known, for the same reason.
     pub async fn live_generation(&self, site_id: &str) -> Result<LiveGeneration, SetaError> {
         match self.generation(site_id, None).await? {

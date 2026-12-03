@@ -287,7 +287,7 @@ pub struct MigrationJson {
 }
 
 fn retired_rows() -> Vec<RetiredJson> {
-    use crate::contract::retired::{Migrate, RETIRED};
+    use crate::contract::retired::{Migrate, RetiredKind, RETIRED};
     RETIRED
         .iter()
         .map(|r| RetiredJson {
@@ -298,7 +298,7 @@ fn retired_rows() -> Vec<RetiredJson> {
             aliased: r.aliased,
             note: r.note,
             deprecated_on: r.deprecated_on,
-            migration: (r.migrate != Migrate::Gone).then(|| MigrationJson { id: r.id(), keeps_look: r.keeps_look() }),
+            migration: (r.migrate != Migrate::Gone && r.kind != RetiredKind::Command).then(|| MigrationJson { id: r.id(), keeps_look: r.keeps_look() }),
         })
         .collect()
 }

@@ -36,6 +36,7 @@ All notable changes to moss will be documented here.
 - `moss history` is now `moss versions`, the app's word. `moss history` keeps working and prints the same; versions stay in `.moss/history/`. `moss describe --json` lists moss's own blocks under `blocks`, beside `shortcodes`, which stays.
 - `moss describe` and `moss --help` list `moss data pull`, which brings a hosted site's records into its folder.
 - The app uses the documentation's words in every language: what you add to a page is a **setting** (was property or field), the Settings tab is **Publishing** (was Deployment), a folder's first page is its **home page** (was home file) and a site to start from is a **template** (was starter). Nothing in your folder changes.
+- `moss deploy` is now `moss publish`, the app's word, with the same flags, output and exit codes. `moss deploy` keeps working until at least December 2027 and prints one line on stderr naming the new command. Plugin hooks and the `deploy` keys in `.moss/config.toml` keep their names.
 
 ### Fixed
 
