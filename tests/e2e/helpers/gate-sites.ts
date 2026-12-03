@@ -5996,6 +5996,7 @@ export const PATH_MENU_GATE: ScratchSiteSpec = {
     "guide/hosting.md": pathMenuPage("title: Hosting\norder: 3", `## Servers\n\n${SCROLLS}`),
     "guide/long.md": pathMenuPage("title: Two sections\norder: 4", `## One\n\n${SCROLLS}\n## Two\n\n${SCROLLS}`),
     "guide/bare.md": pathMenuPage("title: Bare\norder: 5\nchrome: none", SCROLLS),
+    "guide/dated.md": pathMenuPage("title: Dated\nlisted: false\ndate: 2025-12-03", SCROLLS),
     "guide/unlisted.md": pathMenuPage("title: Unlisted\nlisted: false", `A claim[^1].\n\n${SCROLLS}\n[^1]: A margin note, which moves the column.\n`),
   },
 };

@@ -4586,7 +4586,7 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-breadcrumb-menu {
   position: absolute;
   top: calc(100% + 6px);
-  z-index: 2;
+  z-index: 50; /* over the page's own controls, as .moss-nav-sub is */
   min-width: 12rem;
   max-width: min(22rem, 78vw);
   max-height: 60vh;
