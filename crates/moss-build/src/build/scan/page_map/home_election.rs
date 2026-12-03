@@ -39,7 +39,9 @@ pub(crate) fn elect_homes_with_evicted(
         .collect();
     displaced.sort();
     displaced.dedup();
-    for path in displaced {
+    // An `index.md` beside a folder's own `index.html` is that page's settings
+    // (`policy::page_settings_dirs`), not a displaced home.
+    for path in displaced.into_iter().filter(|p| !moss_core::source_edit::policy::is_folder_settings(p)) {
         let dir = parent_dir(&path);
         log::warn!(
             "`{path}` would be the home page of `{dir}/`, but `{dir}/index.html` is copied as-is, so `{path}` is published at its own address instead"

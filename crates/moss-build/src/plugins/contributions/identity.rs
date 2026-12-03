@@ -140,8 +140,9 @@ pub fn validate(plugin: &str, proofs: &[Proof], declared: &[Field]) -> Result<()
 /// up, and is skipped without a word; a value that cannot be written is
 /// skipped with a sentence.
 ///
-/// An `acct` setting the manifest marks `from: "account"` reads the folder's
-/// signed-in account while its table has no value of its own.
+/// A setting the manifest marks `from: "account"` reads the folder's signed-in
+/// account (its address for an `acct`, its id for a `string`) while its table
+/// has no value of its own.
 pub fn supplied(plugins: &[Plugin], config: &ConfigFile, project_path: &str) -> (Vec<Supplied>, Vec<String>) {
     let mut out = Vec::new();
     let mut problems = Vec::new();
@@ -160,8 +161,11 @@ pub fn supplied(plugins: &[Plugin], config: &ConfigFile, project_path: &str) -> 
             let raw = match written {
                 Some(raw) => raw,
                 None if field.is_some_and(|f| f.from == Some(FieldSource::Account)) => {
-                    signed_in = match signed_in_acct(project_path, name)? {
-                        Some(acct) => acct,
+                    let binding = crate::plugins::manager::accounts::recorded(project_path, name)?;
+                    let acct = field.is_some_and(|f| f.field_type == FieldType::Acct);
+                    let value = if acct { acct_of(binding)? } else { Some(binding.id) };
+                    signed_in = match value {
+                        Some(value) => value,
                         None => {
                             bad.push(key.name.clone());
                             return None;
@@ -210,10 +214,9 @@ pub fn supplied(plugins: &[Plugin], config: &ConfigFile, project_path: &str) -> 
     (out, problems)
 }
 
-/// The folder's signed-in account as `@name@host`. Outer `None`: no account, or
-/// signed out. Inner `None`: the account's name is not an address on its own server.
-fn signed_in_acct(project_path: &str, plugin: &str) -> Option<Option<String>> {
-    let binding = crate::plugins::manager::accounts::recorded(project_path, plugin)?;
+/// A signed-in account as `@name@host`. Outer `None`: it has no name. Inner
+/// `None`: its name is not an address on its own server.
+fn acct_of(binding: crate::plugins::manager::accounts::AccountBinding) -> Option<Option<String>> {
     let name = binding.name?;
     Some(split_acct(&name).filter(|(_, host)| Some(*host) == binding.host.as_deref()).map(|(user, host)| format!("@{user}@{host}")))
 }

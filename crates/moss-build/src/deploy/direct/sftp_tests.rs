@@ -478,17 +478,17 @@ async fn a_folder_built_and_published_to_its_server_sends_only_what_changed_the_
         &sink,
     );
 
-    let (landed, first) = publish().await.unwrap();
-    assert_eq!(landed.url, sshd.server().web_address());
+    let crate::deploy::PushResult::Success { url, files_uploaded: first, .. } = publish().await.unwrap() else { panic!("not published") };
+    assert_eq!(url, sshd.server().web_address());
     let state = crate::build::site_config::read_deployment_state(&folder.path().to_string_lossy()).unwrap();
-    assert_eq!(state.targets["server"].last_deployment_url.as_deref(), Some(landed.url.as_str()), "the landing is recorded");
-    assert!(first.uploaded > 2, "{first:?}");
+    assert_eq!(state.targets["server"].last_deployment_url.as_deref(), Some(url.as_str()), "the landing is recorded");
+    assert!(first > 2, "{first}");
     assert!(std::fs::read_to_string(sshd.www.join("about/index.html")).unwrap().contains("About."));
 
     std::fs::write(folder.path().join("about.md"), "---\ntitle: About\n---\n\nAbout, changed.\n").unwrap();
-    let (_, second) = publish().await.unwrap();
+    let crate::deploy::PushResult::Success { files_uploaded: second, .. } = publish().await.unwrap() else { panic!("not published") };
     assert!(std::fs::read_to_string(sshd.www.join("about/index.html")).unwrap().contains("About, changed."));
-    assert!(second.uploaded < first.uploaded, "only the change goes: {second:?} after {first:?}");
+    assert!(second < first, "only the change goes: {second} after {first}");
 }
 
 /// A plugin's secrets and moss's server keys share the app's data folder;

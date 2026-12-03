@@ -1596,6 +1596,11 @@ interface EditorFill {
      * `refused`.
      */
     upload?: string;
+    /**
+     * The network keeps pasted pictures at addresses of its own, so one left at
+     * the site's address is answered as `missing`.
+     */
+    rehosts?: boolean;
   };
   title?: string;
   parts: EditorFillPart[];

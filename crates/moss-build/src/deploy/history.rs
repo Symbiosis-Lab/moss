@@ -10,7 +10,7 @@
 //! Slice 1 covers
 //! item 1: the store ([`store`]), the record and its three writers
 //! ([`record`]), page and site restore ([`restore`]), and the page/site
-//! timeline folds ([`timeline`]). Slice 2 adds the `moss history` CLI verb
+//! timeline folds ([`timeline`]). Slice 2 adds the `moss versions` CLI verb
 //! ([`cli`]) over the same facade, and slice 3 the Versions surface's five
 //! command bodies ([`panel`]) — which the desktop app and the HTTP command
 //! carrier both wrap, one line each.

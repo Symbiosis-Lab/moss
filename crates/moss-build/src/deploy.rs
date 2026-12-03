@@ -24,7 +24,7 @@ pub mod mass_remove;
 pub mod landed;
 // The bytes and one record behind every landed publish, read from
 // the same sealed-manifest pass `landed::record_landed` already makes. No CLI
-// verb yet — `moss history` and restore are later slices.
+// verb yet — `moss versions` and restore are later slices.
 pub mod history;
 // The Added/Moved/Removed page rows a publish receipt shows, merged from a
 // completion's change set, its detected renames, and the article maps.
@@ -91,6 +91,10 @@ pub enum PushResult {
         /// hosting server asked for, not the size of the site.
         files_uploaded: u32,
         files_removed: u32,
+        /// The generation the live check asks the hosting server about. Not the
+        /// sealed id, which covers drafts too; your own server names none, so
+        /// there it is the sealed id.
+        generation_id: String,
     },
     /// No site_id configured — user needs to run setup first.
     NeedsSetup,
@@ -754,7 +758,7 @@ pub(crate) fn stale_copy_refusal(
     record: &crate::build::manifest::change_set::PublishedSnapshot,
     live: &crate::seta::sites::LiveGeneration,
 ) -> Option<String> {
-    if live.generation_id.as_deref()? == record.generation_id {
+    if live.generation_id.as_deref()? == record.live_generation_id() {
         return None;
     }
     let deployed_at = live.deployed_at?;
@@ -799,7 +803,7 @@ pub(crate) fn stale_copy_against(
     stale_copy_refusal(&publish_record_for(folder, site_id)?, live)
 }
 
-pub(crate) fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
+pub fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
     crate::config::deployment::slot_for("moss", Some(site_id)).and_then(|target| {
         crate::build::manifest::published_record::load_for(
             &crate::moss_paths::MossPaths::new(folder),
@@ -839,9 +843,11 @@ mod stale_copy_tests {
     use crate::seta::sites::LiveGeneration;
 
     /// This folder last published generation `ours` at 2026-09-20 09:12 UTC.
+    /// Sealed with a draft, so the build's own id is another.
     fn record() -> PublishedSnapshot {
         PublishedSnapshot {
-            generation_id: "ours".to_string(),
+            generation_id: "ours-with-draft".to_string(),
+            server_generation_id: Some("ours".to_string()),
             target: "moss:blog".to_string(),
             published_at: "2026-09-20T09:12:30.123456+00:00".to_string(),
             ..Default::default()

@@ -1326,12 +1326,12 @@ fn copy_asset_entry(
         return;
     }
 
-    // The video worker owns videos outside configured passthrough roots.
-    let configured_passthrough = crate::build::scan::classify::is_in_passthrough(
+    // The video worker owns videos outside passthrough roots.
+    let in_passthrough = crate::build::scan::classify::is_in_passthrough(
         &relative_path,
         &ctx.passthrough_roots,
     );
-    if video_exts.contains(&ext.as_str()) && !configured_passthrough {
+    if video_exts.contains(&ext.as_str()) && !in_passthrough {
         register_lane_source(lane_index, prev_sources.get(&relative_path), prev_hashes_mtime_secs,
             (file_path, &relative_path, true), None, site_hashes, run);
         return;
@@ -1390,9 +1390,9 @@ fn copy_asset_entry(
         Ok(None) => return,
         Ok(Some((oid, src_stat))) => {
             // Raster originals retain their format at the optimized size.
-            // Unsupported or unavailable inputs use the verbatim CAS blob;
-            // warm transform records can be reused without reading the source.
-            let raster = crate::build::media::fallback_raster::is_resized_raster(&ext);
+            // Passthrough, unsupported or unavailable inputs use the verbatim
+            // CAS blob; warm transform records can be reused without reading the source.
+            let raster = !in_passthrough && crate::build::media::fallback_raster::is_resized_raster(&ext);
             if raster && run.defer_cloud_held_raster(transforms, file_path, &oid) {
                 return;
             }
@@ -1434,7 +1434,7 @@ fn copy_asset_entry(
             // Inject defaults only into bundled SPA indexes outside passthrough
             // roots, preserving author metadata. Track the post-injection CAS
             // object so deployment reads the same bytes as staging.
-            let wants_spa = !configured_passthrough && matches!(ext.as_str(), "html" | "htm") && is_bundled_spa_index_path(&address);
+            let wants_spa = !in_passthrough && matches!(ext.as_str(), "html" | "htm") && is_bundled_spa_index_path(&address);
             let spa_post_oid = ctx.spa_defaults.as_ref().filter(|_| wants_spa).and_then(|defaults| {
                 let canonical_url_for_folder = derive_canonical_url(defaults, &address);
                 let borrowed = defaults.as_borrowed(canonical_url_for_folder.as_deref());

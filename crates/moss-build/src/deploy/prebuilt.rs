@@ -272,6 +272,7 @@ async fn push_prebuilt_inner(
             url: crate::deploy::view_site_url(&folder_str, site_id, env.clone()),
             files_uploaded: 0,
             files_removed: 0,
+            generation_id: opened.live_generation.unwrap_or(opened.deploy),
         });
     }
     let total = opened.needed.len() as u32;
@@ -314,6 +315,7 @@ async fn push_prebuilt_inner(
         url: crate::deploy::view_site_url(&folder_path_str, site_id, env),
         files_uploaded: total,
         files_removed: commit_result.files_removed.unwrap_or(0),
+        generation_id,
     })
 }
 

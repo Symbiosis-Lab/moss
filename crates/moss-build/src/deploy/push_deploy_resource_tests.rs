@@ -498,6 +498,8 @@ async fn a_server_that_cannot_gate_is_opened_again_with_the_public_files_only() 
     assert_eq!(public.as_object().unwrap().keys().collect::<Vec<_>>(), ["index.html"]);
     let gated_entry = seta.opened()["files"]["_gated/map/rows.csv"].as_str().unwrap().to_string();
     assert!(seen.iter().flat_map(part_entries).all(|e| e != gated_entry), "a members-only file was sent");
+    let Ok(PushResult::Success { generation_id, .. }) = result else { unreachable!() };
+    assert_eq!(crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id(), generation_id, "the record names what was sent");
 
     let live = DeployStandIn::serve(Seta { already_live: true, ..Seta::default() }, Box::new(refuse_gated)).await;
     let (result, _) = publish(dir.path(), &sealed, &live.url).await;
@@ -792,6 +794,7 @@ async fn a_rendition_encoded_again_under_its_published_key_is_not_sent() {
     assert_eq!(last_opened(&seen)["clip.mp4"], served.as_str());
     assert!(seen.iter().flat_map(part_entries).all(|e| e != encoded[0]), "the new encode was sent");
     assert_eq!(recorded_rendition(dir.path(), "clip.mp4"), (served, "k1".to_string()));
+    assert_eq!(crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id(), "kept");
 }
 
 /// The host lost the renditions the record names: each goes with its own

@@ -148,8 +148,9 @@ fn a_handed_off_copy_is_adopted_once_the_author_lists_its_address() {
     let records = Records::at(dir.path().into());
     let mut handed = CopyRecord::due("aa11aa11", "mastodon", "notes/a.md", "notes/a/");
     handed.state = State::HandedOff;
-    records.save(&handed).unwrap();
     let before = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["mastodon"], serde_json::json!({"uid": "aa11aa11"}))]);
+    handed.post = Some(Box::new(PublishedPost::new(&before.articles["notes/a/"], &before)));
+    records.save(&handed).unwrap();
     let (none, chans, choices) = (HashSet::new(), channels(), Default::default());
     let config = crate::config::ConfigFile::parse("").unwrap();
     let inputs = |m| PlanInputs { folder: std::path::Path::new("."), config: &config, site_url: Some("https://example.org"), articles: m, previously_live: None, edited_sources: &none, channels: &chans, choices: &choices };
@@ -420,4 +421,36 @@ fn a_name_two_channels_go_by_is_unavailable_and_says_both() {
     let Action::Unavailable { reason } = &got[1].2 else { panic!("{got:?}") };
     assert!(got[1].1 == "x" && reason.contains("xcom") && reason.contains("xmirror"), "{got:?}");
     assert_eq!(got.len(), 2);
+}
+
+/// A draft handed off before its page gained a cover was never told: the page
+/// did not name the channel at the publish that added it.
+#[test]
+fn a_waiting_draft_the_live_page_left_behind_is_updated_though_this_publish_changed_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let records = Records::at(dir.path().into());
+    let page = |front| post("a.md", "a/", "u", &["bluesky"], front);
+    let live = map(vec![page(serde_json::json!({"cover": "new.jpg", "syndicated": ["https://example.net/1"]}))]);
+    let (none, chans, choices) = (HashSet::new(), channels(), Default::default());
+    let config = crate::config::ConfigFile::parse("").unwrap();
+    let inputs = PlanInputs { folder: std::path::Path::new("."), config: &config, site_url: Some("https://example.org"), articles: &live, previously_live: None, edited_sources: &none, channels: &chans, choices: &choices };
+    let hand_off = |state, saved: Option<ArticleInfo>| {
+        let mut r = CopyRecord::due("u", "bluesky", "a.md", "a/");
+        r.state = state;
+        r.post = saved.map(|article| Box::new(PublishedPost { article, lang: None }));
+        records.save(&r).unwrap();
+        actions(&decide(&inputs, &records)).pop().map(|a| a.2)
+    };
+    assert_eq!(hand_off(State::HandedOff, Some(page(serde_json::json!({"cover": "new.jpg"})))), None, "a send's own `syndicated:` line is not a change");
+    assert_eq!(hand_off(State::Posted, Some(page(serde_json::json!({})))), None, "a posted copy is edited only by a publish that changed its page");
+    assert_eq!(hand_off(State::HandedOff, None), None, "with no saved post nothing says it differs");
+    let mut rendered = page(serde_json::json!({"cover": "new.jpg"}));
+    rendered.html_content = Some("<p class=\"older\">Hello.</p>".into());
+    assert_eq!(hand_off(State::HandedOff, Some(rendered)), None, "a new rendering of the same page is not a change");
+    assert_eq!(hand_off(State::HandedOff, Some(page(serde_json::json!({})))), Some(Action::Update));
+    apply(decide(&inputs, &records), &records, Some("https://example.org"), Some(&live), &HashMap::new());
+    let saved = records.get("u", "bluesky").unwrap();
+    assert!(saved.update_due);
+    assert_eq!(saved.post.unwrap().article.frontmatter["cover"], "new.jpg");
+    assert!(decide(&inputs, &records).is_empty(), "and rests once it holds the live page");
 }

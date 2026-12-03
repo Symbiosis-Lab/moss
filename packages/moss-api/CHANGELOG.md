@@ -13,6 +13,10 @@ release heading.
 
 ## [Unreleased]
 
+### Added
+
+- `EditorFill.editor.rehosts`: the network keeps pasted pictures at addresses of its own. Pictures pasted in the text are checked once the editor settles; with it set, one left at the site's address is named in `missing`.
+
 ## [0.23.0] - 2026-11-27
 
 ### Added

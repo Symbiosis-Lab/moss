@@ -223,7 +223,7 @@ body {
 
 .moss-control-panel .moss-icon-button:hover,
 .moss-control-panel button:hover {
-  color: var(--moss-color-accent);
+  color: var(--moss-chrome-panel-accent);
   background: none; /* no square hover background */
 }
 
@@ -232,13 +232,11 @@ body {
   outline: none;
 }
 
-/* Channel pill internal divider — in-pane subdivision, so 1px
-   --moss-border-light (a border token; --moss-hover-overlay is an
-   interaction tint, not a hairline color). */
+/* Channel pill internal divider. */
 .moss-channel-divider {
   width: 24px;
   height: 1px;
-  background: var(--moss-border-light);
+  background: var(--moss-chrome-panel-border);
   margin: 0 auto;
   flex-shrink: 0;
 }
@@ -1864,7 +1862,6 @@ body.divider-dragging * {
   border-radius: var(--moss-radius-capsule);
   aspect-ratio: 1 / 1;
   cursor: pointer;
-  color: var(--moss-color-text-secondary);
   /* Explicit property list: `all` captures implicit composite-layer changes
      that visibly shift absolutely-positioned children (the channel-icon badge)
      at transition-start. height/transform/opacity carry the pill morph: a new
@@ -1907,15 +1904,6 @@ body.divider-dragging * {
   }
 }
 
-/* Main icon in syndication buttons - ensures proper sizing and color inheritance */
-.moss-syndication-icon {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  /* Explicit stroke color for SVG icons using stroke="currentColor" */
-  stroke: var(--moss-chrome-icon-color);
-}
-
 /* Publish button icon — sized smaller than the pill diameter (36px)
    so it reads as an action glyph, not a flood-fill.
 
@@ -1931,16 +1919,6 @@ body.divider-dragging * {
   width: 16px;
   height: 16px;
   transform: translate(-0.5px, 0.5px);
-}
-
-.moss-syndication-button:hover {
-  color: var(--moss-color-accent);
-  background: var(--moss-color-surface);
-}
-
-.moss-syndication-button:focus {
-  outline: 2px solid var(--moss-color-accent);
-  outline-offset: 2px;
 }
 
 /* ============================================
@@ -1965,10 +1943,10 @@ body.divider-dragging * {
   justify-content: center;
 }
 
+/* No `stroke` here: it is inherited, and outlines a logo that is all fill. */
 .channel-icon-glyph svg.channel-icon-svg {
   width: 18px;
   height: 18px;
-  stroke: var(--moss-chrome-icon-color);
 }
 
 .channel-icon-fallback {
@@ -2002,6 +1980,15 @@ body.divider-dragging * {
 .channel-icon-badge svg {
   width: 100%;
   height: 100%;
+}
+
+/* In the rail a badge stands on a plate of the rail's colour, wider than its
+   ring, so the logo under it does not run through it. */
+.moss-control-panel .channel-icon-badge {
+  border-radius: 50%;
+  background: var(--moss-chrome-pill-bg);
+  box-shadow: 0 0 0 1.75px var(--moss-chrome-pill-bg);
+  filter: none;
 }
 
 /* Spinner SVG uses currentColor; the other variants set fill/stroke inline. */
@@ -2119,7 +2106,7 @@ body.divider-dragging * {
 }
 
 .moss-syndication-button.syndicator-disabled:hover {
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-chrome-icon-color);
   background: transparent;
 }
 
@@ -3919,23 +3906,10 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
      The capsule radius on a square footprint produces a circle. */
   border-radius: var(--moss-radius-capsule);
   cursor: pointer;
-  color: var(--moss-color-muted);
   transition: all 0.2s ease;
   border: none;
   background: none;
   position: relative;
-}
-
-.moss-settings-button:hover,
-.moss-add-plugin-button:hover {
-  color: var(--moss-color-accent);
-  background: var(--moss-color-surface);
-}
-
-.moss-settings-button:focus,
-.moss-add-plugin-button:focus {
-  outline: 2px solid var(--moss-color-accent);
-  outline-offset: 2px;
 }
 
 /* Inactive state when settings panel is open (dimmed) */
@@ -6379,103 +6353,14 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   border-bottom: none; /* three-row list — no dangling trailing rule */
 }
 
-/* Search & AI tab: the switches beside the files they publish. The side panel
-   takes the column's full height and scrolls inside itself, so the longest
-   robots.txt never makes the tab scroll. */
-.moss-search-ai {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 18.75rem);
-  gap: var(--moss-space-md);
-  height: 100%;
-}
-.moss-search-ai__intro,
-.moss-search-ai__note {
-  margin: 0 0 var(--moss-space-xs);
-  font-size: 0.8125rem;
-  color: var(--moss-color-text-secondary);
-  line-height: 1.4;
-}
-.moss-search-ai__note {
-  margin-top: calc(-1 * var(--moss-space-xs));
-  padding-left: var(--moss-space-xs);
-  border-left: 2px solid var(--moss-warning-amber);
-}
-.moss-search-ai__state {
-  margin-left: var(--moss-space-xs);
-  font-size: 0.8125rem;
-  color: var(--moss-color-muted);
-}
-.moss-search-ai__named {
-  display: flex;
-  align-items: baseline;
-  gap: var(--moss-space-sm);
-  padding-top: var(--moss-space-sm);
-  font-size: 0.875rem;
-}
-.moss-search-ai__who {
-  margin-top: var(--moss-space-xs);
-}
-.moss-search-ai__side {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--moss-space-sm);
-  border: 1px solid var(--moss-border-light);
-  border-radius: var(--moss-border-radius);
-  background: var(--moss-color-surface);
-}
-.moss-search-ai__tabs {
+.moss-search-ai__foot {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--moss-space-2xs);
-  margin-bottom: var(--moss-space-xs);
-}
-.moss-search-ai__tab {
-  border: none;
-  background: none;
-  border-radius: var(--moss-radius-capsule);
-  padding: 2px var(--moss-space-xs);
-  font: 0.75rem/1.5 var(--moss-font-mono, ui-monospace, monospace);
-  color: var(--moss-color-text-secondary);
-  cursor: pointer;
-}
-.moss-search-ai__tab[aria-selected="true"] {
-  background: var(--moss-color-accent-quiet);
-  color: var(--moss-color-text);
-}
-.moss-search-ai__tab:focus-visible {
-  outline: 2px solid var(--moss-color-accent);
-  outline-offset: -2px;
-}
-.moss-search-ai__code {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 0.71875rem/1.5 var(--moss-font-mono, ui-monospace, monospace);
-}
-.moss-search-ai__absent,
-.moss-search-ai__readers {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  color: var(--moss-color-text-secondary);
-}
-.moss-search-ai__readers dt {
-  margin-top: var(--moss-space-xs);
-  font-weight: 600;
-  color: var(--moss-color-text);
-}
-.moss-search-ai__readers dd {
-  margin: 0;
-}
-@media (max-width: 760px) {
-  .moss-search-ai {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-  }
+  gap: var(--moss-space-2xs) var(--moss-space-sm);
+  align-items: baseline;
+  padding-top: var(--moss-space-sm);
+  font-size: 0.875rem;
+  color: var(--moss-color-muted);
 }
 
 .moss-services-row__helper {
@@ -7126,11 +7011,6 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 @keyframes moss-point-flash {
   from { opacity: 0.9; }
   to { opacity: 0; }
-}
-/* The pointing toggle in any title bar, pressed while pointing stays on. */
-.moss-point-button[aria-pressed="true"] {
-  color: var(--moss-color-accent);
-  background: var(--moss-accent-light);
 }
 .moss-point-label {
   position: absolute;

@@ -3503,6 +3503,17 @@ describe("ProgressPanel", () => {
       expect(headerText()).not.toBe("Updated");
     });
 
+    it("a rebuild of a page not on screen ends on 'Updated', and one that never said 'Updating…' says nothing", () => {
+      panel.setStage("ready");
+      firePages(3, BLOCKING);
+      panel.changedElsewhere();
+      expect(headerText()).toBe("Updated");
+      vi.advanceTimersByTime(ProgressPanel.RECEIPT_DWELL_MS);
+      expect(headerText()).not.toBe("Updated");
+      panel.changedElsewhere(); // a media rebuild, which fires no page ticks
+      expect(headerText()).not.toBe("Updated");
+    });
+
     it("a build receipt does NOT hold the glass open the way a publish receipt does", () => {
       // The deliberate asymmetry, locked so it cannot be "fixed" into symmetry:
       // a build is ambient, so its receipt paints only into an already-open

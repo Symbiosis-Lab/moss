@@ -39,7 +39,7 @@ import {
 } from '@symbiosis-lab/moss-syntax';
 import { assetCompletionInfo } from './asset-preview.js';
 import { SHORTCODE_CATALOG, applyShortcodeTemplate, ts } from './cm-shortcode-catalog.js';
-import { commitPending, pendingCreateHook, pendingOf, pendingQuery } from './cm/pending-insert.js';
+import { commitPending, pendingCreateDestination, pendingCreateHook, pendingOf, pendingQuery } from './cm/pending-insert.js';
 
 /** Kinds offered for a bare inline `![](…)` target (the 'image' phase). */
 const IMAGE_PHASE_KINDS: ExtKind[] = ['Image', 'Video'];
@@ -297,17 +297,26 @@ async function searchTargets(
   } catch {
     items = [];
   }
-  const options = [...items.map((it) => completionRow(it, ctx, opts)), ...createRows(state)];
+  const options = [...items.map((it) => completionRow(it, ctx, opts)), ...await createRows(state)];
   return options.length ? { from, options, filter: false } : null;
 }
 
-/** The Create rows of a pending insert; none until the host installs the create hook. */
-function createRows(state: EditorState): Completion[] {
+/**
+ * The Create rows of a pending insert; none until the host installs the create
+ * hook. The host puts the entry in one folder, so a typed folder is offered
+ * only when it is that one.
+ */
+async function createRows(state: EditorState): Promise<Completion[]> {
   const hook = state.facet(pendingCreateHook);
   const typed = pendingQuery(state).trim();
   if (!hook || !pendingOf(state) || !typed) return [];
   const slash = typed.lastIndexOf('/');
   const folder = typed.slice(0, slash + 1);
+  if (folder) {
+    const into = (await state.facet(pendingCreateDestination)?.()) ?? null;
+    const typedDir = folder.slice(0, -1);
+    if (into === null || (into !== typedDir && !into.endsWith(`/${typedDir}`))) return [];
+  }
   const name = typed.slice(slash + 1);
   const rows: Completion[] = [];
   if (name) {

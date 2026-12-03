@@ -2929,7 +2929,7 @@ fn a_site_store_keeps_local_cas_bytes_when_the_shared_cache_refuses_writes() {
     assert!(!crate::build::io_utils::output_present(&store.blob_path(&oid)));
     let local = paths.cache_local_objects().join(&oid[..2]).join(&oid[2..4]).join(&oid);
     assert_eq!(fs::read(&local).unwrap(), bytes);
-    crate::build::lifecycle::tree_migration::migrate_build_tree(&paths);
+    crate::build::lifecycle::tree_migration::fold_store_copies(&paths);
     assert_eq!(fs::read(&local).unwrap(), bytes, "startup migration must leave local working CAS in place");
     let rebuilt = ObjectStore::for_site(&paths);
     let target = dir.join("site/output.bin");

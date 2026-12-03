@@ -221,7 +221,7 @@ pub fn read_post_with(folder: &Path, source: &str, channels: &BTreeMap<String, C
             return view.choice(id, Verdict::Unavailable { reason: HIDDEN.into() });
         }
         let opts = super::shape::ShapeOptions::new(&config, folder, &map, post, id, None);
-        let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false);
+        let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false, None);
         view.choice(id, plan::assess_verdict(verdict, post, info, &view.records, id, config.site_str("url"), &opts))
     }).collect())
 }

@@ -28,7 +28,7 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         CliCommandInfo {
             name: "build",
             args: "[<folder>] [--serve [--watch]] [--no-plugins] [--allow-plugins] [--wait-plugins] [--strict] [--json] [--site-url=<url>]",
-            description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss history` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and --watch, which only works with --serve, rebuilds on every file change and refreshes the preview. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
+            description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss versions` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and --watch, which only works with --serve, rebuilds on every file change and refreshes the preview. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
         },
         CliCommandInfo {
             name: "deploy",
@@ -143,12 +143,12 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         CliCommandInfo {
             name: "doctor",
             args: "--math [<folder>] | --surface [<folder>] [--json]",
-            description: "Audit a folder without changing it. --math reports every $-span moss would parse as math (these render as their LaTeX source; moss does not typeset math yet), so an imported corpus can be checked before publishing. Escape false positives as \\$. --surface lists markdown constructs a cleaner form could replace: every classed div, even on one page (a layout choice the page cannot show, or a fact a frontmatter field could hold), theme rules that match no element on any page of the last build, theme rules that style a block by its place among the page's blocks (`:first-of-type`, `h2 + p`), so moving content changes its look, theme selectors keyed on a page address or a folder name (they break when the page or folder is renamed), and the class names the theme invents that moss does not write, each marked as used in pages or nowhere (`theme_own_classes` in --json). --all lists every classed div, even one on a single page, to check that a migration left none. --json prints the surface report as JSON.",
+            description: "Audit a folder without changing it. --math reports every $-span moss reads as an equation, so an imported corpus can be checked before publishing. Escape false positives as \\$. --surface lists markdown constructs a cleaner form could replace: every classed div, even on one page (a layout choice the page cannot show, or a fact a frontmatter field could hold), theme rules that match no element on any page of the last build, theme rules that style a block by its place among the page's blocks (`:first-of-type`, `h2 + p`), so moving content changes its look, theme selectors keyed on a page address or a folder name (they break when the page or folder is renamed), and the class names the theme invents that moss does not write, each marked as used in pages or nowhere (`theme_own_classes` in --json). --all lists every classed div, even one on a single page, to check that a migration left none. --json prints the surface report as JSON.",
         },
         CliCommandInfo {
             name: "migrate",
             args: crate::cli::doctor::migrate::ARGS,
-            description: "Rewrite what `moss doctor --surface` finds, and list what an older moss left behind. --list prints the retired names the folder still uses (with --json: each one's id, replaced_by, whether moss migrate renames it or nothing replaces it, the files and the count); it reads files only. Without --apply it prints the change as a diff and writes nothing; with --apply it first saves a version of the site (undo with `moss history --restore`), then writes, changing only the frontmatter lines it names. With no --lift it removes a `translationKey` the page's path already implies, and only when a scratch copy of the site builds to the same output with and without it; it also adds `series: true` to each folder home a build of that copy finds with no series: and its pages ordered by order: or a sort: list, a cascaded one included (before 0.15.30 that order alone drew previous and next links), and deletes each bare `:::` line that closes nothing. --lift <class> --as <field> --place <place> moves each `::: {.class}` div holding one paragraph of plain text into its page's frontmatter as <field> and declares the field in .moss/config.toml; --place says where moss draws it instead of the div (eyebrow, subtitle, key-figure or facts), or none to keep it in the frontmatter only (it sets the field's place for the whole site, so none also removes a place the field already has); a page whose div holds more than plain text, holds it twice, or whose frontmatter already gives <field> a different value is left as written and listed. --json prints the changes, skipped pages and saved version as JSON.",
+            description: "Rewrite what `moss doctor --surface` finds, and list what an older moss left behind. --list prints the retired names the folder still uses (with --json: each one's id, replaced_by, whether moss migrate renames it or nothing replaces it, the files and the count); it reads files only. Without --apply it prints the change as a diff and writes nothing; with --apply it first saves a version of the site (undo with `moss versions --restore`), then writes, changing only the frontmatter lines it names. With no --lift it removes a `translationKey` the page's path already implies, and only when a scratch copy of the site builds to the same output with and without it; it also adds `series: true` to each folder home a build of that copy finds with no series: and its pages ordered by order: or a sort: list, a cascaded one included (before 0.15.30 that order alone drew previous and next links), and deletes each bare `:::` line that closes nothing. --lift <class> --as <field> --place <place> moves each `::: {.class}` div holding one paragraph of plain text into its page's frontmatter as <field> and declares the field in .moss/config.toml; --place says where moss draws it instead of the div (eyebrow, subtitle, key-figure or facts), or none to keep it in the frontmatter only (it sets the field's place for the whole site, so none also removes a place the field already has); a page whose div holds more than plain text, holds it twice, or whose frontmatter already gives <field> a different value is left as written and listed. --json prints the changes, skipped pages and saved version as JSON.",
         },
         CliCommandInfo {
             name: "list",
@@ -156,9 +156,9 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
             description: "List every document the last build parsed: source file, the URL it publishes at, the BCP-47 tag it will carry in `<html lang>`, kind, date, title, and — in the HIDDEN column — why it is absent from generated listings (draft, unlisted, nav-item, slot). The LANG column is how you confirm a new language tree registered: an unrecognized folder name is treated as ordinary content and the build succeeds either way (`moss describe --json` lists the recognized codes under `languages`). Reports the last build, so run `moss build` first. Use --json to filter the same rows programmatically.",
         },
         CliCommandInfo {
-            name: "history",
+            name: "versions",
             args: "[<folder>] [<path>] [--json] | [<folder>] --save [<name>] [--json] | [<folder>] <path> --restore --at <id> [--copy] | [<folder>] --restore --at <id> --yes",
-            description: "moss's own version history, kept inside the site at `.moss/history` (not git — a git user already has their own history, and this store never adds commits): every landed publish gets a snapshot, and `--save` takes one on demand. With no path, lists the site's timeline newest first: when, whether it was a publish or a named save, a `live` marker on the version currently published, and what changed. With a path, lists that one page's timeline instead, noting when its content was not kept (over the size ceiling, or unreadable at publish time). A page's timeline also lists each outside edit kept when the editor saved the person's text over lines another writer had changed (`\"trigger\": \"displaced\"` in --json); restore one with `<path> --restore --at <id>`. `--save [<name>]` saves the files currently on disk without running a build, ending with one line naming the version saved; `--save --json` prints that one version as a single JSON object on stdout instead (diagnostics go to stderr), so a script can read the saved id directly. `--restore --at <id>` restores that version — a path restores just that page (`--copy` writes it beside the current file instead of overwriting it); with no path it restores the whole site, which needs `--yes` since it can move pages added since that version to the Trash. `<id>` is a version's id from the timeline, or an unambiguous prefix of one. With no folder, this command operates on the site containing the current directory; pass `<folder>` — a directory that already contains `.moss` — to act on a site from outside it, the same as `moss build <folder>`.",
+            description: "The site's saved versions, kept inside the site at `.moss/history` (not git — a git user already has their own history, and this store never adds commits): every landed publish gets a snapshot, and `--save` takes one on demand. With no path, lists the site's timeline newest first: when, whether it was a publish or a named save, a `live` marker on the version currently published, and what changed. With a path, lists that one page's timeline instead, noting when its content was not kept (over the size ceiling, or unreadable at publish time). A page's timeline also lists each outside edit kept when the editor saved the person's text over lines another writer had changed (`\"trigger\": \"displaced\"` in --json); restore one with `<path> --restore --at <id>`. `--save [<name>]` saves the files currently on disk without running a build, ending with one line naming the version saved; `--save --json` prints that one version as a single JSON object on stdout instead (diagnostics go to stderr), so a script can read the saved id directly. `--restore --at <id>` restores that version — a path restores just that page (`--copy` writes it beside the current file instead of overwriting it); with no path it restores the whole site, which needs `--yes` since it can move pages added since that version to the Trash. `<id>` is a version's id from the timeline, or an unambiguous prefix of one. With no folder, this command operates on the site containing the current directory; pass `<folder>` — a directory that already contains `.moss` — to act on a site from outside it, the same as `moss build <folder>`. `history` is its older name.",
         },
         CliCommandInfo {
             name: "map",
@@ -170,12 +170,17 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
             args: "list [<folder>] [--json] | hide [<folder>] <id>... [--source <name>] [--json] | unhide [<folder>] <id>... [--source <name>] [--json] | adopt-key [<folder>] <pubkey> [--json]",
             description: "Review and hide a site's comments. `list` prints every comment, newest first: id, source, the page it is on (address and title once a build has run, otherwise the page uid), author, time, the first 60 characters of its text, and whether it is hidden; it needs no build. `hide` takes one or more ids from `list` and removes those comments, and the replies under them, from the site at the next publish; `unhide` reverses it. Nothing is erased and nothing is sent anywhere: a hide is a signed event in `.moss/data/social/moderation.jsonl`, signed with the site's own key in `.moss/identity`, which moss never creates for this (no key, no hide). A call validates every id first, so an unknown id changes nothing; an id that exists under two sources needs `--source <name>`; an already-hidden comment is left alone. Nothing reviews new comments before they go live, so list them before publishing and hide the spam. `--json` prints rows, or `{\"changed\": [...], \"unchanged\": [...]}` for hide and unhide, and failures as `{\"error\": ...}`. A hide keeps applying when the folder gets a new key: the key it replaced is remembered in `.moss/identity/previous-keys.jsonl`. When that file was lost with the key, `list` names the earlier key and `adopt-key <pubkey>` trusts it again; it refuses a key that signed nothing here or signed for another site. With no folder, this command operates on the site containing the current directory.",
         },
+        CliCommandInfo {
+            name: "data",
+            args: "pull [<folder>] [<part>]...",
+            description: "Bring the hosted site's records into <folder>/.moss/data/. Parts are newsletter, forms, comments, bookings and analytics; name one or more to bring only those. Prints one JSON object with the number of records each part added, or its error, and exits 1 when a part failed. With no folder, it acts on the current directory.",
+        },
     ]
 }
 
 /// The subcommands that parse `--help` themselves; [`help_for`] declines
 /// them so their per-mode usage stays authoritative.
-const OWN_HELP: [&str; 12] = ["list", "doctor", "migrate", "rename", "new", "expand", "domain", "provider", "site", "env", "import", "history"];
+const OWN_HELP: [&str; 12] = ["list", "doctor", "migrate", "rename", "new", "expand", "domain", "provider", "site", "env", "import", "versions"];
 
 /// Render `moss <cmd> --help` from the table `moss describe` already publishes.
 ///
@@ -195,6 +200,7 @@ const OWN_HELP: [&str; 12] = ["list", "doctor", "migrate", "rename", "new", "exp
 /// (`list`, `doctor`, `rename`, `domain`, `env`, `import`) — each prints
 /// per-mode usage this one-line table cannot carry, so it stays authoritative.
 pub fn help_for(cmd: &str) -> Option<String> {
+    let cmd = canonical(cmd);
     if OWN_HELP.contains(&cmd) {
         return None;
     }
@@ -446,22 +452,30 @@ const VERBS: &[(&str, Run)] = &[
     ("import", super::import::run),
     ("deploy", super::deploy::run),
     ("rename", super::rename::run),
-    ("mv", super::rename::run),
     ("new", super::new::run),
     ("expand", super::expand::run),
     ("fetch", crate::build::cloud_readiness::fetch::run),
     ("sync", crate::build::process_hooks::sync),
-    ("history", crate::deploy::history::cli::run),
+    ("versions", crate::deploy::history::cli::run),
     ("comments", crate::build::features::comment::cli::run),
     ("data", crate::vault::read_back::cli::run),
 ];
 
-pub fn verb(verb: &str) -> Option<Run> {
-    VERBS.iter().find(|(name, _)| *name == verb).map(|(_, run)| *run)
+/// Second names that keep working, each beside the name the table lists.
+const ALIASES: &[(&str, &str)] = &[("mv", "rename"), ("history", "versions")];
+
+fn canonical(typed: &str) -> &str {
+    ALIASES.iter().find(|(alias, _)| *alias == typed).map_or(typed, |(_, name)| name)
 }
 
+pub fn verb(typed: &str) -> Option<Run> {
+    let typed = canonical(typed);
+    VERBS.iter().find(|(name, _)| *name == typed).map(|(_, run)| *run)
+}
+
+/// Every name [`verb`] answers, second names included.
 pub fn verb_names() -> impl Iterator<Item = &'static str> {
-    VERBS.iter().map(|(name, _)| *name)
+    VERBS.iter().map(|(name, _)| *name).chain(ALIASES.iter().map(|(alias, _)| *alias))
 }
 
 #[cfg(test)]
@@ -483,6 +497,39 @@ mod tests {
                  list, and help_for could not render it",
                 cmd.name
             );
+        }
+    }
+
+    #[test]
+    fn every_verb_is_in_the_command_table() {
+        let listed: Vec<&str> = cli_commands().iter().map(|c| c.name).collect();
+        for (name, _) in VERBS {
+            assert!(listed.contains(name), "`moss {name}` runs and `moss describe` does not list it");
+        }
+    }
+
+    #[test]
+    fn data_names_every_part_it_can_pull() {
+        let help = help_for("data").expect("data renders from the table");
+        for part in crate::vault::read_back::Part::ALL {
+            assert!(help.contains(part.name()), "`{}` is missing from: {help}", part.name());
+        }
+    }
+
+    /// A second name runs the same command and asks the same `--help` route
+    /// as the name the table lists.
+    #[test]
+    fn a_second_name_answers_as_the_listed_one() {
+        for (alias, name) in ALIASES {
+            assert!(VERBS.iter().any(|(verb, _)| verb == name), "`{alias}` points at `{name}`, which is no verb");
+            assert!(VERBS.iter().all(|(verb, _)| verb != alias), "`{alias}` is a verb of its own");
+            assert_eq!(canonical(alias), *name);
+            assert!(verb(alias).is_some(), "`moss {alias}` is no command");
+            assert_eq!(help_for(alias), help_for(name), "`{alias} --help` differs from `{name} --help`");
+        }
+        for name in ["versions", "history"] {
+            let run = verb(name).unwrap_or_else(|| panic!("`moss {name}` is no command"));
+            assert_eq!(run(&["--help".to_string()]), 0, "`moss {name} --help`");
         }
     }
 
@@ -581,21 +628,21 @@ mod tests {
     }
 
     /// The store lives inside the site, at `.moss/history` — the store's own
-    /// `store_dir()`, which `moss history`'s plain-text timeline prints at the
+    /// `store_dir()`, which `moss versions`'s plain-text timeline prints at the
     /// end of its own output ("Versions are kept at …"). The help text used to
     /// say the opposite ("kept outside the site folder"), which sent an agent
     /// looking for a version store that was never there.
     #[test]
-    fn history_help_says_versions_live_inside_the_site() {
-        let cmd = cli_commands().into_iter().find(|c| c.name == "history").expect("history is a command");
+    fn versions_help_says_versions_live_inside_the_site() {
+        let cmd = cli_commands().into_iter().find(|c| c.name == "versions").expect("versions is a command");
         assert!(
             cmd.description.contains(".moss/history"),
-            "history's --help does not say where versions actually live: {}",
+            "`moss versions --help` does not say where versions actually live: {}",
             cmd.description
         );
         assert!(
             !cmd.description.contains("outside the site folder"),
-            "history's --help still claims versions are kept outside the site: {}",
+            "`moss versions --help` still claims versions are kept outside the site: {}",
             cmd.description
         );
     }

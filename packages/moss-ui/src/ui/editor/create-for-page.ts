@@ -101,6 +101,6 @@ export async function createForPage(
     if (r.status !== 'ok') throw new Error(r.error);
     await deps.refreshTree();
   }
-  const { path, reference } = made as unknown as CreatedForPage;
-  return { path, reference };
+  if (!made) throw new Error('The page was not created');
+  return { path: made.path, reference: made.reference };
 }

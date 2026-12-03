@@ -30,6 +30,7 @@
 
 mod maps;
 pub(crate) use maps::ListPlacement;
+pub(crate) mod folder_rows;
 pub(crate) mod hero_from;
 pub(crate) mod inline_body;
 pub(crate) mod members;
@@ -238,6 +239,36 @@ fn resolve_folder_id(path: &str, from: &str) -> String {
         }
     }
     parts.join("/")
+}
+
+/// What a folder embed's `path` names, read from the page at `from`, and the
+/// folder's source path.
+fn resolve_folder_embed(
+    path: &str,
+    from: &str,
+    folders: &crate::build::folder_index::BuildFolderIndex,
+) -> (moss_core::resolve::reference::ReferenceVerdict, String) {
+    let no_assets = moss_core::content_graph::ContentGraph::from_paths(&[]);
+    let no_urls = crate::build::folder_index::NoUrlIndex;
+    let ctx = moss_core::resolve::reference::ReferenceContext { assets: &no_assets, folders, urls: &no_urls };
+    let verdict = moss_core::resolve::reference::classify_reference_verdict(path, from, true, &ctx);
+    // `from` is always the page hosting the embed. Only the target is read
+    // from a different anchor when a folder note embeds its own folder by name.
+    let folder_id = resolve_folder_id(path, verdict.anchored_from.as_deref().unwrap_or(from));
+    (verdict, folder_id)
+}
+
+/// The folders (source paths) the unexpanded folder embeds of a page at `from`
+/// name, whether the embed lists the folder or frames it.
+fn embedded_folders(html: &str, from: &str, folders: &crate::build::folder_index::BuildFolderIndex) -> Vec<String> {
+    html.split(MARKER_FOLDER_LIST)
+        .skip(1)
+        .filter_map(|rest| parse_marker_body(rest.split_once(MARKER_END)?.0))
+        .map(|marker| {
+            let from = if marker.from.is_empty() { from } else { marker.from };
+            resolve_folder_embed(marker.path, from, folders).1
+        })
+        .collect()
 }
 
 /// Auto-detect children rendering style and grouping.
@@ -885,18 +916,7 @@ fn list_pages<'a>(
         html_files: &project.html_files,
         dir_overrides,
     };
-    let no_assets = moss_core::content_graph::ContentGraph::from_paths(&[]);
-    let no_urls = crate::build::folder_index::NoUrlIndex;
-    let ctx = moss_core::resolve::reference::ReferenceContext {
-        assets: &no_assets,
-        folders: &folder_idx,
-        urls: &no_urls,
-    };
-    let verdict = moss_core::resolve::reference::classify_reference_verdict(parsed.path, from, true, &ctx);
-    // `from` is always the page hosting the embed. Only the target is read
-    // from a different anchor when a folder note embeds its own folder by name.
-    let resolve_from = verdict.anchored_from.as_deref().unwrap_or(from);
-    let folder_id = resolve_folder_id(parsed.path, resolve_from);
+    let (verdict, folder_id) = resolve_folder_embed(parsed.path, from, &folder_idx);
     // `folder_id` is case-preserving (e.g. "Resources/harbor-tide-map-app"),
     // while `ParsedDocument.url_path` is slugified — lowercased and
     // punctuation-rewritten via `moss_core::slug::slugify_path_segments`

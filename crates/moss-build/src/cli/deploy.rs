@@ -516,8 +516,7 @@ async fn server_route(
         accept_stale_content: flags.accept_stale_content,
         ..Default::default()
     };
-    let (landed, published) = check::build_and_publish(folder, host_ports, plugins, overrides, flags.take_over, &keys, sink).await?;
-    Ok(DeployReport::Push(PushResult::Success { url: landed.url, files_uploaded: published.uploaded, files_removed: published.removed }))
+    check::build_and_publish(folder, host_ports, plugins, overrides, flags.take_over, &keys, sink).await.map(DeployReport::Push)
 }
 
 /// A check as the terminal shows it: the key line to add first (a refused
@@ -551,7 +550,7 @@ pub fn report(result: Result<DeployReport, String>, folder_display: &str, json: 
         return code;
     }
     match result {
-        Ok(DeployReport::Push(PushResult::Success { url, files_uploaded, files_removed })) => {
+        Ok(DeployReport::Push(PushResult::Success { url, files_uploaded, files_removed, .. })) => {
             println!("{}", url);
             eprintln!("{}", published_line(folder_display, &url, files_uploaded, files_removed));
             eprint!("{}", removed_by_author(folder_display));

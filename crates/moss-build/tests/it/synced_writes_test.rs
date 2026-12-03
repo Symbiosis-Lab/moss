@@ -282,16 +282,8 @@ fn outside_synced_dirs(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-#[cfg(unix)]
-fn current_inode(paths: &MossPaths) -> u64 {
-    fs::metadata(paths.generation_dir(&paths.current_generation_id().unwrap())).unwrap().ino()
-}
-
 /// The build output lives on this computer, not in the folder: after a first
-/// build, and after the first open by this moss of a folder an older moss
-/// built (its output in `.moss/build.nosync/`), the folder's `.moss/` holds
-/// nothing else. On one volume the older output is renamed, so the last build
-/// arrives whole: the same generation directory, served, no cold build.
+/// build the folder's `.moss/` holds nothing else.
 #[test]
 fn the_build_output_stays_out_of_the_folder() {
     let dir = site("output_out");
@@ -299,12 +291,6 @@ fn the_build_output_stays_out_of_the_folder() {
     assert_eq!(outside_synced_dirs(&dir), Vec::<String>::new(), "after a first build");
     let paths = MossPaths::new(&dir);
     assert!(paths.has_servable_generation());
-
-    let generation = current_inode(&paths);
-    fs::rename(paths.build_dir(), paths.legacy_build_dir()).unwrap();
-    build(&dir, true);
-    assert_eq!(outside_synced_dirs(&dir), Vec::<String>::new(), "after an upgrade open");
-    assert_eq!(current_inode(&paths), generation, "the older output moved warm");
     let _ = fs::remove_dir_all(&dir);
 }
 

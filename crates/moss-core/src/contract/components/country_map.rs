@@ -117,7 +117,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
             default: "",
             description: "Emitted under `as_of: today`: the stamp's words with `{date}` standing for the day, which the site script fills with the visitor's date in the page's language.",
         }],
-        example_html: r#"<p class="moss-country-stamp"><time datetime="2026-11-03">As of November 3, 2026</time></p>"#,
+        example_html: r#"<p class="moss-country-stamp"><time datetime="2026-11-03">As of Nov 3, 2026</time></p>"#,
         example_markdown: "",
         status: Status::Emerging,
         since: "1",

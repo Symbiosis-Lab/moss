@@ -62,7 +62,7 @@ const {
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
     setHeld: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     getView: vi.fn().mockReturnValue({
       scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
       state: { selection: { main: { head: 0 } }, doc: { length: 99 }, field: () => undefined },
@@ -221,7 +221,7 @@ function resetMocks(): void {
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
     setHeld: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     getView: vi.fn().mockReturnValue({
       scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
       state: { selection: { main: { head: 0 } }, doc: { length: DOC_LEN }, field: () => undefined },
@@ -751,7 +751,7 @@ describe('handleEditorFileDrop', () => {
   test('a drop onto the editor hands it the lead, so the preview follows the embed', async () => {
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: {
@@ -835,7 +835,7 @@ describe('handleEditorFileDrop', () => {
     let capturedOnChange: (() => void) | null = null;
     MockCmEditor.mockImplementation((opts: { onChange: () => void }) => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('# Hello'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello'),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: { selection: { main: { head: 0 } }, doc: { length: DOC_LEN }, field: () => undefined },
@@ -1057,7 +1057,7 @@ describe('internal tree→editor drop routing (Flow 3)', () => {
     const dispatches: Array<{ changes?: { from?: number; insert?: string } }> = [];
     MockCmEditor.mockImplementation((opts: { onChange: () => void }) => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('# Hello'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello'),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         state: { selection: { main: { head: 0 } }, doc: { length: DOC_LEN }, field: () => undefined },

@@ -228,7 +228,7 @@ struct Parsed {
 }
 
 /// `Ok(None)` is `--help`. A folder is only ever the FIRST positional, and only
-/// when it is a directory that already owns a `.moss/`, the way `moss history`
+/// when it is a directory that already owns a `.moss/`, the way `moss versions`
 /// and `moss build` recognize one.
 fn parse(args: &[String]) -> Result<Option<Parsed>, String> {
     let mut positionals = Vec::new();

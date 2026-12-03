@@ -1,7 +1,7 @@
 # Installs the moss command-line tool for this user, no administrator needed:
 #   irm https://mosspub.com/install.ps1 | iex
 #
-# $env:MOSS_VERSION = '0.15.31'   install that version instead of the latest
+# $env:MOSS_VERSION = '0.15.30'   install that version instead of the latest
 # $env:MOSS_INSTALL_DIR = '<dir>' install there instead of %LOCALAPPDATA%\Programs\moss
 # $env:MOSS_NO_MODIFY_PATH = '1'  never add the folder to the user's Path
 #

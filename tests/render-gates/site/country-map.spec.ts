@@ -69,7 +69,7 @@ test("a tap and a list row from the keyboard open the panel; Esc closes it", asy
 
 test("as_of: today stamps the reader's own date; without script the page's date stands", async ({ page }) => {
   const html = await (await page.request.get("/living/")).text();
-  expect(html).toContain("As of November 3, 2026</time>");
+  expect(html).toContain("As of Nov 3, 2026</time>");
   await page.clock.setFixedTime(new Date(2030, 4, 20, 12));
   await page.goto("/living/");
   const stamp = page.locator(".moss-country-map > .moss-country-stamp time");

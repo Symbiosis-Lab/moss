@@ -105,6 +105,9 @@ pub enum Account {
     Unknown(String),
 }
 
+/// How long a copy has to answer once the page it waits on has closed.
+const CLOSED_PAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl PluginManager {
     /// Installed channels whose manifest declares a `syndication` block,
     /// keyed by channel id.
@@ -118,11 +121,12 @@ impl PluginManager {
     }
 
     /// End `channel`'s running copy hook, as when the person closes the panel
-    /// it waits on. Its send answers at once, so the copy is recorded as
+    /// it waits on. The hook hears of the close too, and one that answers in
+    /// the grace keeps its answer (a draft's address). Otherwise its send ends, so the copy is recorded as
     /// unconfirmed and the next channel's turn starts.
     pub fn cancel_copy(&self, channel: &str) {
         for op in Op::ALL {
-            self.engine.cancel_hook(channel, op.hook());
+            self.engine.cancel_hook(channel, op.hook(), CLOSED_PAGE_GRACE);
         }
     }
 

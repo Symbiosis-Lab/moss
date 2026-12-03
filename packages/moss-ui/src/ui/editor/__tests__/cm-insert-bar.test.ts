@@ -26,7 +26,7 @@ describe('insertBarVisible', () => {
 
   test('hidden while the insert menu is open', () => {
     const state = makeState('/', 1).update({
-      effects: setSlashMenu.of({ active: true, query: '', triggerFrom: 0, selectedIndex: 0 }),
+      effects: setSlashMenu.of({ active: true, selectedIndex: 0 }),
     }).state;
     expect(insertBarVisible(state, true)).toBe(false);
   });
@@ -91,7 +91,7 @@ describe('InsertBar controller', () => {
   test('hides while the slash menu is open', () => {
     bar.sync(true);
     view.dispatch({
-      effects: setSlashMenu.of({ active: true, query: '', triggerFrom: 0, selectedIndex: 0 }),
+      effects: setSlashMenu.of({ active: true, selectedIndex: 0 }),
     });
     bar.sync(true);
     expect(bar.dom.classList.contains('visible')).toBe(false);

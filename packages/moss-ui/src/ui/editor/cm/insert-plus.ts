@@ -1,14 +1,14 @@
 // The `+` in the margin of an empty line: the visible door to the insert menu
 // (cm-slash-menu.ts). It sits in the column of the hung `#` and `:::`, found by
-// cm-hangs.ts. At rest it shows on the caret's empty line; hovering any empty
-// line reveals it (CSS). Pressing it types the provisional `/` the menu filters on.
-// The widget holds no text node: the glyph is an SVG, so the line's text, a
+// cm-hangs.ts, on the caret's empty line only and on the line whose menu is
+// open. Pressing it opens the menu and writes nothing. The widget holds no text node: the glyph is an SVG, so the line's text, a
 // copy and a screen reader never meet a `+`.
 
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state';
 import { emptyLinesIn } from '../cm-hangs';
-import { openSlashMenu, removeTriggerAndClose, slashMenuField } from '../cm-slash-menu';
+import { slashMenuField, toggleInsertMenu } from '../cm-slash-menu';
+import { pendingOf } from './pending-insert';
 import { t } from '../../i18n/index';
 import { kbdLabel, INSERT_KEY } from '../../utils/kbd-label';
 
@@ -29,12 +29,12 @@ function plusGlyph(): SVGElement {
 }
 
 class PlusWidget extends WidgetType {
-  constructor(private caret: boolean, private open: boolean) { super(); }
-  eq(other: PlusWidget): boolean { return other.caret === this.caret && other.open === this.open; }
+  constructor(private open: boolean) { super(); }
+  eq(other: PlusWidget): boolean { return other.open === this.open; }
   ignoreEvent(): boolean { return true; }
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement('span');
-    el.className = 'cm-plus' + (this.caret ? ' cm-plus--caret' : '') + (this.open ? ' cm-plus--open' : '');
+    el.className = 'cm-plus' + (this.open ? ' cm-plus--open' : '');
     el.append(plusGlyph());
     el.setAttribute('role', 'button');
     el.setAttribute('aria-label', t('insert.title'));
@@ -45,9 +45,7 @@ class PlusWidget extends WidgetType {
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, release);
     el.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      const line = view.state.doc.lineAt(view.posAtDOM(el));
-      if (this.open) removeTriggerAndClose(view);
-      else openSlashMenu(view, line.to);
+      toggleInsertMenu(view);
     });
     return el;
   }
@@ -55,27 +53,23 @@ class PlusWidget extends WidgetType {
 
 const LINE = Decoration.line({ class: 'cm-hung' });
 
-/** The line the menu is open on, whose only text is its `/query` trigger: it still counts as the empty line it was. */
+/** The line whose menu is open: it keeps its `+` while the typed filter makes it a text line. */
 function menuLine(state: EditorState): number | null {
-  const menu = state.field(slashMenuField, false);
-  if (!menu?.active) return null;
-  const line = state.doc.lineAt(menu.triggerFrom);
-  return line.text.trim() === '/' + menu.query ? line.from : null;
+  const pending = state.field(slashMenuField, false)?.active ? pendingOf(state) : null;
+  return pending ? state.doc.lineAt(pending.from + pending.open.length).from : null;
 }
 
 function plusDecorations(view: EditorView): DecorationSet {
   const { state } = view;
-  const caretLine = state.doc.lineAt(state.selection.main.head).from;
+  const { head, empty } = state.selection.main;
+  const caretLine = state.doc.lineAt(head);
   const open = menuLine(state);
-  const starts = new Set<number>();
-  const { from: vFrom, to: vTo } = view.viewport;
-  for (const from of emptyLinesIn(state, state.doc.lineAt(vFrom).from, state.doc.lineAt(vTo).to)) starts.add(from);
-  if (open !== null && open >= vFrom && open <= vTo) starts.add(open);
+  const starts = new Set<number>(empty ? emptyLinesIn(state, caretLine.from, caretLine.to) : []);
+  if (open !== null) starts.add(open);
   const builder = new RangeSetBuilder<Decoration>();
   for (const from of [...starts].sort((a, b) => a - b)) {
     builder.add(from, from, LINE);
-    const isCaret = from === caretLine && state.selection.main.empty;
-    builder.add(from, from, Decoration.widget({ widget: new PlusWidget(isCaret, from === open), side: -1 }));
+    builder.add(from, from, Decoration.widget({ widget: new PlusWidget(from === open), side: -1 }));
   }
   return builder.finish();
 }

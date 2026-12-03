@@ -1,4 +1,4 @@
-//! Title-only sharing cards settle after preview HTML is available.
+//! Sharing cards settle after preview HTML is available.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -9,8 +9,7 @@ use crate::build::coordinator::EmitMessage;
 use crate::build::manifest::HashBucket;
 use crate::build::served_path::ServedPath;
 
-/// Owned inputs for a title-only card. Plated covers retain their synchronous
-/// decode and original-cover fallback in the page renderer.
+/// Owned inputs for a card the build draws after the page that names it.
 #[derive(Debug, Clone)]
 pub struct CardRequest {
     pub(super) served_path: ServedPath,
@@ -21,6 +20,7 @@ pub struct CardRequest {
     accent_color: String,
     lang: crate::i18n::Language,
     vertical: bool,
+    plate: Option<super::CardPlate>,
     theme: Option<std::sync::Arc<super::theme::CardTheme>>,
 }
 
@@ -35,6 +35,7 @@ impl CardRequest {
             accent_color: inputs.accent_color.into(),
             lang: inputs.lang,
             vertical: inputs.vertical,
+            plate: inputs.plate.cloned(),
             theme: inputs.theme.clone(),
         }
     }
@@ -44,7 +45,7 @@ impl CardRequest {
             title: &self.title, site_name: &self.site_name,
             bg_color: &self.bg_color, fg_color: &self.fg_color,
             accent_color: &self.accent_color, lang: self.lang,
-            vertical: self.vertical, plate: None, theme: self.theme.clone(),
+            vertical: self.vertical, plate: self.plate.as_ref(), theme: self.theme.clone(),
         }
     }
 }
@@ -77,15 +78,12 @@ pub(crate) fn render_requests(
         if cancelled() {
             return Err(cancel());
         }
-        let card = super::render_card(&request.inputs(), output_root, &HashMap::new())
+        let card = super::render_card(&request.inputs(), output_root)
             .map_err(|error| BuildError::Worker(format!("sharing card failed: {error}")))?;
-        let hash = match &card {
-            CardOutput::Rendered { bytes, .. } => crate::build::assets::paths::compute_binary_hash(bytes),
-            CardOutput::Carried { entry, .. } => entry.clone(),
-        };
         tx.blocking_send(EmitMessage::File {
-            rel_path: card.served_path().as_str().into(),
-            hash, bucket: HashBucket::ImageOutputs, oid: None,
+            rel_path: card.served_path.as_str().into(),
+            hash: crate::build::assets::paths::compute_binary_hash(&card.bytes),
+            bucket: card.bucket(), oid: None,
         }).map_err(|_| BuildError::Worker("sharing card coordinator closed".into()))
     }))?;
     if cancelled() {
@@ -113,7 +111,7 @@ mod tests {
     fn planned(root: &Path) -> (ServedPath, Vec<CardRequest>) {
         let previous = HashMap::new();
         let covers = crate::build::page::cover::FilenameCovers::default();
-        let mut sink = super::super::OgSink::for_build(true, &previous, &covers, Default::default());
+        let mut sink = super::super::OgSink::for_build(true, &previous, &covers, Some(Default::default()));
         let path = sink.render(&inputs(), root).unwrap().clone();
         let (cards, requests) = sink.into_parts();
         assert!(cards.is_empty(), "foreground must not render PNG bytes");
@@ -164,8 +162,8 @@ mod tests {
             },
         );
         let (sealed, _) = handle.await_completion().await.unwrap();
-        let expected = super::super::render_card(&inputs(), synchronous.path(), &HashMap::new()).unwrap();
-        assert_eq!(expected.served_path(), &path);
+        let expected = super::super::render_card(&inputs(), synchronous.path()).unwrap();
+        assert_eq!(expected.served_path, path);
         let actual = std::fs::read(path.to_disk(deferred.path())).unwrap();
         assert_eq!(actual, std::fs::read(path.to_disk(synchronous.path())).unwrap());
         assert!(sealed.image_outputs().contains(path.as_str()));

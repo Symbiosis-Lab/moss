@@ -5,13 +5,7 @@ use std::path::Path;
 use super::{pull, Part, Sources};
 
 fn usage() -> String {
-    let parts: Vec<&str> = Part::ALL.iter().map(|p| p.name()).collect();
-    format!(
-        "usage: moss data pull [<folder>] [{}]...\n\n\
-         Pulls the hosted site's records into <folder>/.moss/data/, every part unless some are named,\n\
-         and prints the records each part added as JSON. A part that fails is named with its error.",
-        parts.join("|")
-    )
+    crate::cli::commands::help_for("data").expect("data is in the command table")
 }
 
 pub fn run(args: &[String]) -> i32 {

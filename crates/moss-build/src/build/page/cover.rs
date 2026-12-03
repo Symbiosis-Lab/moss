@@ -866,24 +866,32 @@ mod tests {
 pub const PASSTHROUGH_MIN_AR: f32 = 1.25;
 pub const PASSTHROUGH_MAX_AR: f32 = 2.4;
 
-/// `[site].share_cover`: whether a cover outside the passthrough band is
-/// shared as itself or drawn into the generated card.
+/// What moss draws for a link preview, from `[site].share_cover` and
+/// `[site].sharing_cards`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShareCover {
     #[default]
     Auto,
+    /// A cover of any shape is shared as itself; only a page with no picture gets a card.
     AsIs,
+    /// [`AsIs`](Self::AsIs), and a page with no picture shares none.
+    NoCard,
 }
 
 impl ShareCover {
     /// An unknown value is an error, not a fallback: a site that asked for its
     /// poster to be shared as it is must not quietly get the card.
-    pub fn from_config(value: Option<&str>) -> Result<Self, String> {
-        match value {
-            None | Some("auto") => Ok(Self::Auto),
-            Some("as-is") => Ok(Self::AsIs),
-            Some(other) => Err(format!("[site].share_cover must be \"auto\" or \"as-is\", not \"{other}\"")),
-        }
+    pub fn from_config(share_cover: Option<&str>, sharing_cards: bool) -> Result<Self, String> {
+        let named = match share_cover {
+            None | Some("auto") => Self::Auto,
+            Some("as-is") => Self::AsIs,
+            Some(other) => return Err(format!("[site].share_cover must be \"auto\" or \"as-is\", not \"{other}\"")),
+        };
+        Ok(if sharing_cards { named } else { Self::NoCard })
+    }
+
+    pub fn draws_cards(self) -> bool {
+        self != Self::NoCard
     }
 }
 
@@ -914,45 +922,14 @@ pub fn served_cover_dims(
     }
 }
 
-/// Is this cover's shape one a platform's centre crop would gut? Under
-/// [`ShareCover::AsIs`] no shape is.
+/// Is this cover's shape one a platform's centre crop would gut? Outside
+/// [`ShareCover::Auto`] no shape is.
 pub fn needs_plate(width: u32, height: u32, share_cover: ShareCover) -> bool {
-    if share_cover == ShareCover::AsIs || width == 0 || height == 0 {
+    if share_cover != ShareCover::Auto || width == 0 || height == 0 {
         return false;
     }
     let ar = width as f32 / height as f32;
     !(PASSTHROUGH_MIN_AR..=PASSTHROUGH_MAX_AR).contains(&ar)
-}
-
-/// A cover moss will draw into the card rather than hand over, with the
-/// SHA-256 of its bytes that keys the rendered card. Owned, because [`CardPlate`] borrows
-/// the path and the caller needs somewhere for it to live.
-///
-/// [`CardPlate`]: crate::build::page::og_card::CardPlate
-pub struct PlateSource {
-    file: std::path::PathBuf,
-    /// `file`, relative to `source_root` — `meta.path` already IS this,
-    /// since `file` is where `meta.path` sits under `source_root`.
-    /// This is what `content_hash` keys on instead of `file` itself: the
-    /// same vault built from two different absolute locations (a
-    /// re-checkout, or build_parity_test's two temp-dir copies) must get
-    /// the same OG-card hash, and `file`'s absolute form does not.
-    relative_path: String,
-    width: u32,
-    height: u32,
-    digest: [u8; 32],
-}
-
-impl PlateSource {
-    pub fn as_plate(&self) -> crate::build::page::og_card::CardPlate<'_> {
-        crate::build::page::og_card::CardPlate {
-            source: &self.file,
-            relative_path: &self.relative_path,
-            width: self.width,
-            height: self.height,
-            digest: self.digest,
-        }
-    }
 }
 
 /// The dimensions moss scanned for this cover, if it scanned it at all.
@@ -980,7 +957,7 @@ pub fn plate_source(
     dir_overrides: &std::collections::HashMap<String, String>,
     source_root: &Path,
     share_cover: ShareCover,
-) -> Option<PlateSource> {
+) -> Option<crate::build::page::og_card::CardPlate> {
     let CoverRef::Local(sp) = cover else {
         return None;
     };
@@ -988,19 +965,9 @@ pub fn plate_source(
     if !needs_plate(width, height, share_cover) {
         return None;
     }
-    use sha2::{Digest, Sha256};
-    let file = crate::build::scan::path_collision::on_disk(source_root, &meta.path);
-    // Streamed, not read whole: a plate is up to ~20 MB and this runs once per page that names it.
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut std::fs::File::open(&file).ok()?, &mut hasher).ok()?;
-    let digest: [u8; 32] = hasher.finalize().into();
-    Some(PlateSource {
-        file,
-        relative_path: meta.path.clone(),
-        width,
-        height,
-        digest,
-    })
+    let source = crate::build::scan::path_collision::on_disk(source_root, &meta.path);
+    let digest = crate::build::page::og_card::source_digest(&source).ok()?;
+    Some(crate::build::page::og_card::CardPlate { source, relative_path: meta.path.clone(), width, height, digest })
 }
 
 /// The scanned source file behind a resolved cover URL, with its dimensions.
@@ -1070,15 +1037,20 @@ mod plate_tests {
     fn as_is_needs_no_plate_for_any_shape() {
         for (w, h) in [(2290, 4000), (3400, 447), (480, 480), (1080, 1350)] {
             assert!(!needs_plate(w, h, ShareCover::AsIs), "{w}x{h}");
+            assert!(!needs_plate(w, h, ShareCover::NoCard), "{w}x{h}");
         }
     }
 
     #[test]
     fn share_cover_names_two_values_and_refuses_the_rest() {
-        assert_eq!(ShareCover::from_config(None), Ok(ShareCover::Auto));
-        assert_eq!(ShareCover::from_config(Some("auto")), Ok(ShareCover::Auto));
-        assert_eq!(ShareCover::from_config(Some("as-is")), Ok(ShareCover::AsIs));
-        assert!(ShareCover::from_config(Some("asis")).unwrap_err().contains("share_cover"));
+        assert_eq!(ShareCover::from_config(None, true), Ok(ShareCover::Auto));
+        assert_eq!(ShareCover::from_config(Some("auto"), true), Ok(ShareCover::Auto));
+        assert_eq!(ShareCover::from_config(Some("as-is"), true), Ok(ShareCover::AsIs));
+        for named in [None, Some("auto"), Some("as-is")] {
+            assert_eq!(ShareCover::from_config(named, false), Ok(ShareCover::NoCard));
+        }
+        assert!(ShareCover::from_config(Some("asis"), false).is_err(), "off does not hide a wrong value");
+        assert!(ShareCover::from_config(Some("asis"), true).unwrap_err().contains("share_cover"));
     }
 
     #[test]

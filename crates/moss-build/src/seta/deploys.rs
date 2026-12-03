@@ -94,7 +94,7 @@ fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, al
         json["allow_removal"] = serde_json::json!(true);
     }
     if let Some(base) = base {
-        json["base"] = serde_json::json!({ "generation_id": base.generation_id, "published_at": base.published_at });
+        json["base"] = serde_json::json!({ "generation_id": base.live_generation_id(), "published_at": base.published_at });
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(json.to_string().as_bytes()).and_then(|()| gz.finish()).map_err(|e| SetaError::Io(e.to_string()))

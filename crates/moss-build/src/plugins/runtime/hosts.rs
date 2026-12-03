@@ -34,12 +34,12 @@ pub enum Refusal {
 
 impl AllowedHosts {
     /// What `plugin` may reach: its snapshotted declaration, the host of each
-    /// named setting's current value (`setting`), and the site's own host.
+    /// named setting's current value (`setting`), and the site's own hosts.
     pub fn for_plugin(
         plugin: &str,
         network: Option<&NetworkDecl>,
         setting: impl Fn(&str) -> Option<String>,
-        site_host: impl FnOnce() -> Option<String>,
+        site_hosts: impl FnOnce() -> Vec<String>,
     ) -> Self {
         let Some(network) = network else {
             return Self::refused(Refusal::Undeclared(plugin.to_string()));
@@ -47,7 +47,7 @@ impl AllowedHosts {
         let mut patterns: Vec<Pattern> = network.hosts.iter().map(|h| entry(h)).collect();
         patterns.extend(network.setting_hosts.iter().filter_map(|key| setting(key)).filter_map(|v| typed(&v)));
         if network.site {
-            patterns.extend(site_host().and_then(|h| typed(&h)));
+            patterns.extend(site_hosts().iter().filter_map(|h| typed(h)));
         }
         patterns.retain(|p| p.port.is_some() || !loopback(&p.host));
         Self(Allow::Hosts { plugin: plugin.to_string(), patterns })
@@ -176,7 +176,7 @@ mod tests {
             "social",
             Some(&decl(&["api.example.com"], &["server"], true)),
             |key| (key == "server").then(|| "https://Social.Example.org/".to_string()),
-            || Some("blog.example.net".to_string()),
+            || vec!["blog.example.net".to_string()],
         );
         for ok in ["https://api.example.com/v1", "http://api.example.com:8080/", "https://social.example.org/api", "https://blog.example.net/"] {
             assert!(allowed.check(&url(ok)).is_ok(), "{ok}");
@@ -201,7 +201,7 @@ mod tests {
             "node",
             Some(&decl(&["127.0.0.1", "127.0.0.1:5001", "localhost", "*.ipfs.localhost:8080", "[::1]:5001", "api.example.com:8443", "0.0.0.0", "::", "::ffff:7f00:1"], &[], false)),
             |_| None,
-            || None,
+            Vec::new,
         );
         for ok in ["http://127.0.0.1:5001/api/v0/add", "http://bafy.ipfs.localhost:8080/", "http://[::1]:5001/", "https://api.example.com:8443/"] {
             assert!(allowed.check(&url(ok)).is_ok(), "{ok}");
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn a_plugin_with_no_declaration_reaches_nothing() {
-        let none = AllowedHosts::for_plugin("old", None, |_| None, || None);
+        let none = AllowedHosts::for_plugin("old", None, |_| None, Vec::new);
         assert!(none.check(&url("https://api.example.com/")).unwrap_err().contains("does not list the hosts"));
     }
 }

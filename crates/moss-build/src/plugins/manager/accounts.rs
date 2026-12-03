@@ -347,7 +347,7 @@ impl PluginManager {
         // answer to the cancel must reach the old run, and its teardown (which
         // closes the panel) must finish, before the new run registers.
         if self.host.state.hooks.sign_ins.end_wait(name) {
-            self.engine.cancel_hook(name, "login");
+            self.engine.cancel_hook(name, "login", std::time::Duration::ZERO);
             self.host.state.hooks.in_flight_hooks.settled(&super::singleflight_key(name, "login", super::AskedBy::Person)).await;
         }
         let (_, returned) = self.execute_plugin_javascript(plugin, "login", context_json, super::AskedBy::Person).await?;

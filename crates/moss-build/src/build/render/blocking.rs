@@ -375,8 +375,9 @@ pub fn generate_blocking_content_for_build(
     // 1. Video conversion caching (sources) — needed by BackgroundContext
     // 2. Carry-forward is already in `pending.inner` (seeded by caller via PendingManifest::new)
     let hashes_path = paths.hashes();
-    let previous_hashes: SiteHashes =
+    let mut previous_hashes: SiteHashes =
         fs::read_to_string(&hashes_path).ok().and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
+    let unsettled_cards = previous_hashes.take_unsettled_cards();
     // Note: the carry-forward of files/video_outputs/image_outputs/notebook_outputs is now
     // implicit in `pending` (caller seeded it with PendingManifest::new(previous_hashes)).
     // We still need `previous_hashes` for BackgroundContext.previous_hashes.
@@ -1163,6 +1164,16 @@ pub fn generate_blocking_content_for_build(
         documents.push(doc);
     }
 
+    let folder_rows = crate::build::folder_embed::folder_rows::add(
+        &mut documents,
+        source_path_buf,
+        &project_structure.html_files,
+        &crate::build::site_config::get_build_passthrough(source_path).unwrap_or_default(),
+        &dir_overrides,
+        &input_evidence,
+        |folder| synthetic_folder_lang(folder, &folder_languages, site_lang),
+    );
+
     // Resolve slugs, build translation links, layout config.
     // `site_lang` was computed eagerly before the markdown loop (above) so that
     // per-document language resolution and slug deduplication agree on the same
@@ -1195,6 +1206,7 @@ pub fn generate_blocking_content_for_build(
             doc.edition = editions.of(&doc.url_path);
         }
         crate::build::types::mark_hidden_folders(&mut documents);
+        crate::build::folder_embed::folder_rows::hide_noindex(&mut documents, &folder_rows);
         log::debug!(target: "timing", "[reduce] slug_dedup ({} docs): {:?}", documents.len(), reduce_start.elapsed());
 
         if documents.iter().any(|d| d.slot_only && d.html_content.contains("moss-hero-closing")) {
@@ -1577,7 +1589,7 @@ pub fn generate_blocking_content_for_build(
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
-    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, std::sync::Arc::clone(&card_theme));
+    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
     let user_css_version = user_css_content.as_ref().zip(theme_css.as_ref()).map(|(content, themed)| {
         // Non-fatal: a theme problem never fails a build.
         for warning in crate::build::theme_lint::lint_theme_css(content, site_config.color_scheme) {
@@ -1761,6 +1773,7 @@ pub fn generate_blocking_content_for_build(
             staged_render_id: staged_render.as_deref(),
             graph: Some(&content_graph),
             site_assets: &site_assets,
+            unsettled_cards: &unsettled_cards,
         },
     );
     // The carry machinery's own price, and on a real vault the largest single
@@ -2175,7 +2188,7 @@ pub fn generate_blocking_content_for_build(
             // A page's auto-generated OG card is written and registered by
             // the SAME render call the carry above skipped, so the cards of
             // every carried page have to be re-registered too.
-            if !to_carry.is_empty() || homepage_carried {
+            if layout_config.share_cover.draws_cards() && (!to_carry.is_empty() || homepage_carried) {
                 crate::build::page::og_card::carry_previous_cards(
                     &previous_hashes,
                     output_dir,

@@ -833,6 +833,45 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
   await expect.poll(file, { timeout: 15_000, message: 'one undo restores the sections' }).toBe(DRAG);
 });
 
+// A build's results re-render the file tree. A browser drops a click whose pressed element leaves the document before the release, even when the same element comes back.
+test('a click on a file-tree row still opens the file when a build lands between the press and the release', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
+
+  // Each build's results reach the tree through this read; it is answered only once the row is pressed,
+  // and the row is pressed only once the read waits, so the press stays as short as a click.
+  let press!: () => void;
+  const pressed = new Promise<void>((resolve) => (press = resolve));
+  let asked = 0;
+  let answered = 0;
+  await page.route((url) => url.pathname === '/__moss/read/get_publish_preflight', async (route) => {
+    asked += 1;
+    await pressed;
+    await route.fulfill({ response: await route.fetch() });
+    answered += 1;
+  });
+  await editor.evaluate(() => {
+    const w = window as unknown as { treeRenders: number };
+    w.treeRenders = 0;
+    new MutationObserver(() => (w.treeRenders += 1)).observe(document.querySelector('.nav-body')!, { childList: true });
+  });
+
+  const row = (await editor.locator('.seg[data-path="drag.md"]').boundingBox())!;
+  await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+  writeFileSync(join(serve.site, 'index.md'), readFileSync(join(serve.site, 'index.md'), 'utf8') + '\nA line while a row is pressed.\n');
+  await expect.poll(() => asked, { timeout: 30_000, message: 'the build asked for its results' }).toBeGreaterThan(0);
+  await page.mouse.down();
+  press();
+  await expect.poll(() => answered, { timeout: 30_000, message: 'the build answered the tree' }).toBeGreaterThan(0);
+  await editor.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await page.mouse.up();
+
+  await expect(editor.locator('.cm-content')).toContainText('two text', { timeout: 15_000 });
+  await expect.poll(() => editor.evaluate(() => (window as unknown as { treeRenders: number }).treeRenders), { message: "the build's results re-rendered the tree" }).toBeGreaterThan(0);
+});
+
 test("an event's start and end open date and time controls that write what the build reads", async ({ page }, testInfo) => {
   const { editor, preview } = await openEditor(page);
   const pop = editor.locator('.pop');
@@ -959,7 +998,7 @@ test("a folder's own page listing its folder by name is not marked missing", asy
   await expect(marked('meetings')).toHaveCount(0);
 });
 
-test('the margin + of an empty line stands in the column of the hung #, at rest, hovered and with its menu open', async ({ page, browserName }) => {
+test('the margin + of the empty line at the caret stands in the column of the hung #, at rest, hovered and with its menu open; no other line has one', async ({ page, browserName }) => {
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -969,6 +1008,9 @@ test('the margin + of an empty line stands in the column of the hung #, at rest,
   await empty.click();
   const plus = empty.locator('.cm-plus');
   await expect(plus).toHaveCSS('opacity', '1');
+  await expect(editor.locator('.cm-plus')).toHaveCount(1);
+  await editor.locator('.cm-line:has-text("A paragraph.")').hover();
+  await expect(editor.locator('.cm-plus')).toHaveCount(1);
   const centre = (loc: typeof plus) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   const hash = editor.locator('.cm-line:has-text("# Heading") .cm-hang');
   const [p, h] = [await centre(plus), await centre(hash)];
@@ -978,7 +1020,64 @@ test('the margin + of an empty line stands in the column of the hung #, at rest,
   await shots(page, 'plus-hover', browserName);
   await plus.click();
   await expect(editor.locator('.cm-slash-menu')).toBeVisible();
+  // The + put the same pending `/` a typed one is: it is on the line, and the caret is after it.
+  expect(await empty.innerText()).toContain('/');
   await shots(page, 'plus-menu', browserName);
+});
+
+/** The `/` door, in both engines: where focus and the caret are, what the file holds meanwhile, and a composition. */
+async function emptyLineAfterHeading(page: Page) {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="fences.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
+  await editor.locator('.cm-line:has-text("# Heading") + .cm-line').click();
+  return editor;
+}
+const fencesFile = () => readFileSync(join(serve.site, 'fences.md'), 'utf8');
+/** The caret's offset in the current line and whether the editor holds focus. */
+const caretInLine = (editor: Frame) => editor.evaluate(() => {
+  const sel = window.getSelection();
+  const line = sel?.anchorNode?.parentElement?.closest('.cm-line');
+  return { focused: !!document.activeElement?.closest('.cm-content'), text: line?.textContent ?? '', offset: sel?.anchorOffset ?? -1 };
+});
+
+test('a typed / on an empty line opens the menu with focus and the caret after the /, and the file never holds it until a row is chosen', async ({ page }) => {
+  const editor = await emptyLineAfterHeading(page);
+  await page.keyboard.type('/');
+  await expect(editor.locator('.cm-slash-menu')).toBeVisible();
+  expect(await caretInLine(editor)).toEqual({ focused: true, text: '/', offset: 1 });
+  await page.keyboard.type('gri');
+  expect(await caretInLine(editor)).toEqual({ focused: true, text: '/gri', offset: 4 });
+  await expect(editor.locator('.cm-slash-menu-item.is-active')).toHaveAttribute('data-name', 'grid');
+  await page.waitForTimeout(1500);
+  expect(fencesFile()).not.toContain('/gri');
+  await page.keyboard.press('Enter');
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain(':::grid');
+  expect(fencesFile()).not.toContain('/gri');
+  expect((await caretInLine(editor)).focused).toBe(true);
+});
+
+test('Escape on a typed / keeps the slash and the words as text', async ({ page }) => {
+  const editor = await emptyLineAfterHeading(page);
+  await page.keyboard.type('/usr');
+  await page.keyboard.press('Escape');
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain('/usr');
+  expect((await caretInLine(editor)).focused).toBe(true);
+});
+
+test('a / typed while an input method composes is a character, not a door', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the input-method protocol Playwright exposes is Chromium\'s; WebKit has no equivalent');
+  const editor = await emptyLineAfterHeading(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: '/', selectionStart: 1, selectionEnd: 1 });
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  await cdp.send('Input.insertText', { text: '/' });
+  await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
+  expect((await caretInLine(editor)).focused).toBe(true);
 });
 
 /** Follow the home page's link to the page two folders down, so the breadcrumb
@@ -1255,7 +1354,8 @@ for (const [what, leave] of LEAVINGS) test(`a build landing while ${what} loads 
   await expect(preview.locator('body')).toContainText('你好，花园。', { timeout: 15_000 });
 });
 
-// The editor opens the file of the page on screen and asks the preview to show that page; the request must not undo a load started since.
+const soon = (p: Promise<void>) => Promise.race([p, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+// The editor opens the file of the page on screen; a request to show that page, were it sent, must not undo a load started since.
 for (const [what, leave] of LEAVINGS) test(`the editor opening the page on screen as ${what} loads does not send the preview back`, async ({ page }) => {
   // The editor's request lands while the next page is in flight: its address is answered only once that load has begun, which waits for the answer.
   let left!: () => void;
@@ -1270,7 +1370,7 @@ for (const [what, leave] of LEAVINGS) test(`the editor opening the page on scree
   await page.route('**/zh-hans/**', async (route) => {
     if (route.request().isNavigationRequest()) {
       left();
-      await answer;
+      await soon(answer);
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     await route.continue().catch(() => {}); // a navigation the frame cancelled has nothing to continue
@@ -1278,6 +1378,40 @@ for (const [what, leave] of LEAVINGS) test(`the editor opening the page on scree
   const { preview } = await openEditor(page);
   await leave(preview);
   await expect(preview.locator('body')).toContainText('你好，花园。', { timeout: 15_000 });
+  expect(new URL(preview.url()).pathname).toBe('/zh-hans/');
+});
+
+test('the editor opening a page the preview has already left does not send the preview back', async ({ page }) => {
+  // A request would be answered once the next page is on screen, before the shell can name that page's file.
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  let answered!: () => void;
+  const answer = new Promise<void>((resolve) => (answered = resolve));
+  let asked!: () => void;
+  const asking = new Promise<void>((resolve) => (asked = resolve));
+  let tell!: () => void;
+  const told = new Promise<void>((resolve) => (tell = resolve));
+  await page.route((url) => url.pathname === '/__moss/read/resolve_url_for_file', async (route) => {
+    const response = await route.fetch();
+    asked();
+    await arrived;
+    await route.fulfill({ response }).catch(() => {});
+    answered();
+  });
+  await page.route((url) => url.pathname === '/__moss/read/resolve_page_source', async (route) => {
+    if ((route.request().postData() ?? '').includes('zh-hans')) {
+      arrive(); // the shell asks once the page has reported in
+      await told;
+    }
+    await route.continue().catch(() => {});
+  });
+  const { preview } = await openEditor(page);
+  await soon(asking);
+  await preview.evaluate(() => location.assign('/zh-hans/'));
+  await soon(answer);
+  await page.waitForTimeout(1_000); // a page sent back would have started loading
+  tell();
+  await expect(preview.locator('body')).toContainText('你好，花园。');
   expect(new URL(preview.url()).pathname).toBe('/zh-hans/');
 });
 
@@ -1393,7 +1527,7 @@ test(PICTURE_GATE, async ({ page }) => {
     await page.keyboard.press('Enter');
     await expect.poll(() => readFileSync(join(serve.site, 'album.md'), 'utf8'), { timeout: 15_000 }).toMatch(/Last line\.\n\n/);
     const chooser = page.waitForEvent('filechooser', { timeout: 10_000 });
-    await editor.click('.cm-plus--caret');
+    await editor.click('.cm-plus');
     await editor.click('.cm-slash-menu-item[data-name="media"]');
     await (await chooser).setFiles({ name: 'harbour.png', mimeType: 'image/png', buffer: gradient(3600, 2400, 120) });
     await shown('harbour');
@@ -1746,48 +1880,13 @@ test.describe(POINT, () => {
     await page.keyboard.up('Alt');
   });
 
-  test('at 420px the point button stays clear of the address pill', async ({ page }) => {
+  test('at 420px the edit button stays clear of the address pill', async ({ page }) => {
     const { shell } = await openShell(page, serve, 'Hello garden', { width: 420, height: 900 });
-    const button = (await shell.locator('#moss-point-button').boundingBox())!;
+    const button = (await shell.locator('#moss-edit-button').boundingBox())!;
     const pill = (await shell.locator('.moss-pill-cluster').boundingBox())!;
     const apart = button.x + button.width <= pill.x || pill.x + pill.width <= button.x
       || button.y + button.height <= pill.y || pill.y + pill.height <= button.y;
     expect(apart, `button ${JSON.stringify(button)}, pill ${JSON.stringify(pill)}`).toBe(true);
-  });
-
-  test('the title-bar toggle keeps pointing on without a key, across a page change', async ({ page }) => {
-    const { shell, editor, preview } = await onPoint(page, 1280);
-    await shell.click('#moss-point-button');
-    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'true');
-    await moveTo(page, preview, 'h2');
-    await expect(label(shell)).toHaveText('Heading · point.md:4');
-    await preview.click(BODY_LINK);
-    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
-    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
-
-    // A new document asks for the toggle again.
-    await preview.evaluate(() => { (window as { stale?: true }).stale = true; location.reload(); });
-    await preview.waitForFunction(() => !(window as { stale?: true }).stale && document.querySelector('.moss-grid'), null, { timeout: 30_000 });
-    await moveTo(page, preview, '.moss-grid-card p');
-    await expect(label(shell)).toHaveText(/point\.md:9$/);
-
-    await shell.click('#moss-point-button');
-    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
-    await preview.click(BODY_LINK);
-    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
-  });
-
-  test('turning the title-bar toggle off clears the outlines and ends a held Alt', async ({ page }) => {
-    const { shell, preview } = await onPoint(page, 1280);
-    await shell.click('#moss-point-button');
-    await page.keyboard.down('Alt');
-    await moveTo(page, preview, 'h2');
-    await expect(outline(shell)).toHaveCount(1);
-    await shell.click('#moss-point-button');
-    await expect(shell.locator('#moss-point-button')).toHaveAttribute('aria-pressed', 'false');
-    await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
-    await expect.poll(() => pageMarks(preview)).toBe('');
-    await page.keyboard.up('Alt');
   });
 
   test("the footer is outlined, named by the file that fills it, and a click goes to that file", async ({ page }) => {
@@ -1872,23 +1971,25 @@ test.describe(REACH, () => {
     return { styles, theme, adopted: document.adoptedStyleSheets.length, styleAttrs: document.querySelectorAll('[style]').length, html: document.documentElement.getAttribute('style'), animations: document.getAnimations().length };
   });
 
-  /** The outlines' boxes in the shell, and the boxes of the elements they should be around, each set off by the outset. */
+  /** The outlines' boxes in the shell, and the boxes of the elements they should be around, each set off by the outset. The shell redraws the outlines whole, so a read across two draws is taken again. */
   async function outlinedMatch(shell: Frame, preview: Frame, selectors: string[]) {
-    const outlines = shell.locator('.moss-reach-outline');
-    const drawn = await Promise.all(Array.from({ length: await outlines.count() }, async (_, i) => (await outlines.nth(i).boundingBox())!));
-    const want = await Promise.all(selectors.map(async (sel) => {
-      const b = (await preview.locator(sel).boundingBox())!;
-      return { x: b.x - OUTSET, y: b.y - OUTSET, width: b.width + 2 * OUTSET, height: b.height + 2 * OUTSET };
-    }));
-    const byTop = (a: { y: number }, b: { y: number }) => a.y - b.y;
-    drawn.sort(byTop);
-    want.sort(byTop);
-    expect(drawn.length, 'one outline per element reached').toBe(want.length);
-    // A full-width element's outline stays inside the frame, so only the tops and heights are compared.
-    drawn.forEach((d, i) => {
-      expect(Math.abs(d.y - want[i].y), `outline ${i}'s top`).toBeLessThan(1.5);
-      expect(Math.abs(d.height - want[i].height), `outline ${i}'s height`).toBeLessThan(1.5);
-    });
+    await expect(async () => {
+      const outlines = shell.locator('.moss-reach-outline');
+      const drawn = await Promise.all(Array.from({ length: await outlines.count() }, async (_, i) => (await outlines.nth(i).boundingBox())!));
+      const want = await Promise.all(selectors.map(async (sel) => {
+        const b = (await preview.locator(sel).boundingBox())!;
+        return { x: b.x - OUTSET, y: b.y - OUTSET, width: b.width + 2 * OUTSET, height: b.height + 2 * OUTSET };
+      }));
+      const byTop = (a: { y: number }, b: { y: number }) => a.y - b.y;
+      drawn.sort(byTop);
+      want.sort(byTop);
+      expect(drawn.length, 'one outline per element reached').toBe(want.length);
+      // A full-width element's outline stays inside the frame, so only the tops and heights are compared.
+      drawn.forEach((d, i) => {
+        expect(Math.abs(d.y - want[i].y), `outline ${i}'s top`).toBeLessThan(1.5);
+        expect(Math.abs(d.height - want[i].height), `outline ${i}'s height`).toBeLessThan(1.5);
+      });
+    }).toPass({ timeout: 10_000 });
   }
 
   for (const width of [840, 1280]) {
@@ -1949,7 +2050,7 @@ test.describe(REACH, () => {
       await expect.poll(pad, { timeout: 5_000 }).toBe('16px');
       expect(onDisk(), 'the file mid-drag').toBe(source);
       await expect(label(shell)).toHaveText('--fixture-pad · style.css:21 · 1 here');
-      await expect(() => outlinedMatch(shell, preview, ['blockquote'])).toPass({ timeout: 5_000 });
+      await outlinedMatch(shell, preview, ['blockquote']);
 
       // Escape mid-drag puts the page's own value back, and the rest of the drag writes nothing.
       await page.keyboard.press('Escape');
@@ -2005,7 +2106,7 @@ test.describe(REACH, () => {
       });
       await expect.poll(inks, { timeout: 5_000 }).toEqual(['rgb(170, 51, 17)', 'rgb(196, 213, 230)']);
       expect(onDisk(), 'the file mid-pick').toBe(source);
-      await expect(() => outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'])).toPass({ timeout: 5_000 });
+      await outlinedMatch(shell, preview, ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote']);
 
       if (browserName === 'chromium' && width === 1280) {
         // From a value moving to the frame that paints it, across the editor's frame and the preview's, on one clock.
@@ -2051,7 +2152,7 @@ test.describe(REACH, () => {
 
     await preview.evaluate(() => window.scrollTo(0, 200));
     expect(await preview.evaluate(() => window.scrollY)).toBe(200);
-    await expect(() => outlinedMatch(shell, preview, four)).toPass({ timeout: 5_000 });
+    await outlinedMatch(shell, preview, four);
 
     // A saved value is measured again once the rebuild lands: the heading it pads grows, and its outline with it.
     const padding = () => preview.locator('h3').evaluate((el) => getComputedStyle(el).paddingBlockStart);
@@ -2064,7 +2165,7 @@ test.describe(REACH, () => {
       await page.keyboard.type(`${to};`);
       await expect.poll(padding, { timeout: 30_000 }).not.toBe(was);
       await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
-      await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+      await outlinedMatch(shell, preview, ['h3']);
     };
     const kept = () => preview.evaluate(() => (window as { kept?: true }).kept === true);
     await preview.evaluate(() => { (window as { kept?: true }).kept = true; });
@@ -2074,7 +2175,7 @@ test.describe(REACH, () => {
     await preview.evaluate(() => location.reload());
     await expect.poll(() => preview.evaluate(() => !(window as { kept?: true }).kept && document.readyState === 'complete').catch(() => false), { timeout: 30_000 }).toBe(true);
     await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
-    await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+    await outlinedMatch(shell, preview, ['h3']);
   });
 
   test("under the dark theme, the light line reaches nothing and the dark line's rule is the one probed", async ({ page }) => {
@@ -2135,4 +2236,76 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Qu');
   expect(file()).toContain('Added elsewhere.');
   expect(file()).not.toContain('[[');
+});
+
+test('an open link menu stays on screen when a folder card above the caret draws late', async ({ page }) => {
+  let draw!: () => void;
+  const drawn = new Promise<void>((resolve) => (draw = resolve));
+  await page.route((url) => url.pathname === '/__moss/invoke/editor_resolve_references', async (route) => {
+    await drawn;
+    await route.continue();
+  });
+  // Text below the caret: scrolled to its very end, the editor would keep its bottom lines in place by itself.
+  writeFileSync(join(serve.site, 'late.md'), `---\ntitle: Late\n---\n![[meetings/|style:summary]]\n\nGone:\n\n${'More.\n\n'.repeat(20)}`);
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="late.md"]');
+  await editor.locator('.cm-line', { hasText: 'Gone:' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' See [[First');
+  const menu = editor.locator('.cm-tooltip-autocomplete');
+  await expect(menu).toBeInViewport();
+  // A second update in the frame the card is drawn in, as the link's own answer makes: CodeMirror then does not scroll by the card's height.
+  await editor.evaluate(() => {
+    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { dispatch(spec: object): void } } };
+    const view = content.cmTile?.view;
+    if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
+    new MutationObserver((_, seen) => {
+      if (!content.textContent!.includes('1 page')) return;
+      seen.disconnect();
+      view.dispatch({});
+    }).observe(content, { childList: true, subtree: true, characterData: true });
+  });
+  draw();
+  await expect(editor.locator('.cm-content')).toContainText('1 page', { timeout: 15_000 });
+  // The menu is placed again in the frames after the card's.
+  await editor.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
+  await expect(menu).toBeInViewport();
+});
+
+test('the Create row of a pending [[ makes the page in the tree and writes the link', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="meetings"]:not(.bc)');
+  await editor.click('.seg[data-path="meetings/meetings.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Gone:', { timeout: 15_000 });
+  await editor.locator('.cm-line', { hasText: 'Gone:' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' See [[');
+  await expect(editor.locator('.cm-pending-insert').first()).toBeVisible();
+  await page.keyboard.type('meetings/Teaching');
+  await editor.locator('.moss-menu-row', { hasText: 'Create page "Teaching" in meetings/' }).click();
+  await expect.poll(() => existsSync(join(serve.site, 'meetings', 'Teaching.md')), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => readFileSync(join(serve.site, 'meetings', 'meetings.md'), 'utf8'), { timeout: 15_000 }).toContain('Gone: See [[Teaching]]');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+  await expect(editor.locator('.seg[data-path="meetings/Teaching.md"]')).toBeVisible({ timeout: 15_000 });
+});
+
+test('the Create row on a page that is not its folder\'s own page makes it a folder and writes the link in the moved page', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="blocks.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('After the block.', { timeout: 15_000 });
+  await editor.locator('.cm-line', { hasText: 'After the block.' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' See [[Teaching');
+  await editor.locator('.moss-menu-row', { hasText: 'Create page "Teaching"' }).click();
+  const moved = join(serve.site, 'blocks', 'blocks.md');
+  await expect.poll(() => existsSync(join(serve.site, 'blocks', 'Teaching.md')), { timeout: 20_000 }).toBe(true);
+  expect(existsSync(join(serve.site, 'blocks.md'))).toBe(false);
+  await expect.poll(() => readFileSync(moved, 'utf8'), { timeout: 15_000 }).toContain('After the block. See [[Teaching]]');
+  await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
 });

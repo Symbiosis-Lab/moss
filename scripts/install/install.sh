@@ -2,7 +2,7 @@
 # Installs the moss command-line tool for this user, no sudo needed:
 #   curl -fsSL https://mosspub.com/install.sh | sh
 #
-# MOSS_VERSION=0.15.31     install that version instead of the latest
+# MOSS_VERSION=0.15.30     install that version instead of the latest
 # MOSS_INSTALL_DIR=<dir>   install there instead of ~/.local/bin
 # MOSS_NO_MODIFY_PATH=1    never add the folder to a shell profile
 #

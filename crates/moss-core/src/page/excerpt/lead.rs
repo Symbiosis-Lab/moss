@@ -65,20 +65,6 @@ pub(super) fn classify(paragraph: &str, stripped: &str, math: bool) -> Lead {
     }
 }
 
-/// Whether `paragraph` (pre-strip, so its markers survive) is a list rather
-/// than prose.
-pub(super) fn starts_a_list(paragraph: &str) -> bool {
-    let text = paragraph.trim_start();
-    ["- ", "* ", "+ "].iter().any(|m| text.starts_with(m))
-        || text
-            .split_once(['.', ')'])
-            .is_some_and(|(head, rest)| {
-                !head.is_empty()
-                    && head.chars().all(|c| c.is_ascii_digit())
-                    && rest.starts_with(' ')
-            })
-}
-
 /// Longest an opening that doesn't end like a sentence may be before the
 /// excerpt accepts it anyway. Past this there is enough text to summarise
 /// with, whatever its punctuation.

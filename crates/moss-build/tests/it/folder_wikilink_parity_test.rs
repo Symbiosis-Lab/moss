@@ -73,6 +73,7 @@ fn write_fixture(root: &Path) {
 
 #[test]
 fn editor_and_build_agree_on_folder_wikilinks() {
+    let _turn = crate::site::turn();
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("test-tmp");
     fs::create_dir_all(&base).expect("create test-tmp base");
     let tmp = tempfile::Builder::new()

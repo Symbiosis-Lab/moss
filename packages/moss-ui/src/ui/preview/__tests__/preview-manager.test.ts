@@ -9,9 +9,9 @@
 // - path-matcher.test.ts - Path utility tests
 //
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { bindPreviewPoint } from '../marks/preview-point';
 import { PreviewManager } from '../preview-manager';
 import { nearestSnap } from '../preview-instruments';
-import { isPointSticky, setPointSticky } from '../marks/preview-point';
 import { type RefreshDecisionContext } from '../preview-refresh-decision';
 import type { ProgressUpdate } from '@symbiosis-lab/moss-ui';
 import { engine } from '../../engine';
@@ -38,6 +38,7 @@ const mockProgressPanel = vi.hoisted(() => ({
   hasActiveTasks: vi.fn().mockReturnValue(false),
   noteSiteServed: vi.fn(),
   buildSettled: vi.fn(),
+  changedElsewhere: vi.fn(),
   showUpdated: vi.fn(),
   setStage: vi.fn(),
   // Folder-health scope: re-scoped on every startBuild.
@@ -277,6 +278,7 @@ describe('PreviewManager', () => {
     mockProgressPanel.hasActiveTasks = vi.fn().mockReturnValue(false);
     mockProgressPanel.noteSiteServed = vi.fn();
     mockProgressPanel.buildSettled = vi.fn();
+    mockProgressPanel.changedElsewhere = vi.fn();
     mockProgressPanel.showUpdated = vi.fn();
     mockProgressPanel.show = vi.fn();
     mockProgressPanel.hide = vi.fn();
@@ -303,17 +305,18 @@ describe('PreviewManager', () => {
     vi.restoreAllMocks();
   });
 
-  test('the preview-features setting read as off ends pointing and refuses the toggle, even on a fresh preview', () => {
+  test('the preview-features setting read as off is what a frame hears when it asks whether it can point', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
+    const point = bindPreviewPoint(iframe, () => null, async () => 0);
     previewManager = new PreviewManager('moss-preview-iframe');
-    setPointSticky(true);
     previewManager.setEditsOnPreview(false);
-    expect(isPointSticky()).toBe(false);
-    setPointSticky(true);
-    expect(isPointSticky()).toBe(false);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: false }, '*');
     previewManager.setEditsOnPreview(true);
-    setPointSticky(true);
-    expect(isPointSticky()).toBe(true);
-    setPointSticky(false);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
+    point.destroy();
+    iframe.remove();
   });
 
   describe('Editing instruments', () => {
@@ -2059,6 +2062,7 @@ describe('PreviewManager', () => {
       expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=none path=blog/post.html changed=1 outcome=none(page unaffected)',
       );
+      expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
     });
 
     test('a FileChanged naming a stylesheet the page links reloads it, with no morph → action=reload-linked', async () => {
@@ -2094,6 +2098,7 @@ describe('PreviewManager', () => {
       await vi.waitFor(() => expect(vi.mocked(info)).toHaveBeenCalledWith(
         '[preview-refresh] trigger=file-changed action=none path=blog/post.html changed=2 outcome=none(page unaffected)',
       ));
+      expect(mockProgressPanel.changedElsewhere).toHaveBeenCalledTimes(1);
       expect(callBridge).toHaveBeenCalled();
       expect(refreshSpy).not.toHaveBeenCalled();
     });

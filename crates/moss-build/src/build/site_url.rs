@@ -86,6 +86,18 @@ impl SiteUrl {
         host.split(':').next().unwrap_or(host)
     }
 
+    /// Where an authored address is served. The canonical host follows what
+    /// verification observed: `www.` once the CDN hostname is active, the bare
+    /// apex otherwise. See `ResolveInputs::cdn_active`. The CDN serves a whole
+    /// host, so a site under a path keeps the host it was given.
+    pub fn served(self, cdn_active: bool) -> Result<Self, SiteUrlError> {
+        let at_root = crate::build::site_meta::mount::Mount::of_site_url(self.as_str()).is_root();
+        if cdn_active && at_root && !self.host().starts_with("www.") {
+            return Self::parse(&format!("{}://www.{}", self.scheme(), self.host()));
+        }
+        Ok(self)
+    }
+
     /// The scheme this site is served over — `"http"` or `"https"`.
     ///
     /// Almost every site is https, but onion sites are served over plain http
@@ -198,16 +210,7 @@ pub fn resolve_site_url(inputs: &ResolveInputs) -> Result<SiteUrl, SiteUrlError>
         return SiteUrl::parse(raw);
     }
     if let Some(url) = inputs.url.as_deref() {
-        let url = SiteUrl::parse(url)?;
-        // The canonical host follows what verification observed: `www.` once
-        // the CDN hostname is active, the bare apex otherwise. See
-        // `ResolveInputs::cdn_active`. The CDN serves a whole host, so a site
-        // under a path keeps the host it was given.
-        let at_root = crate::build::site_meta::mount::Mount::of_site_url(url.as_str()).is_root();
-        if inputs.cdn_active && at_root && !url.host().starts_with("www.") {
-            return SiteUrl::parse(&format!("{}://www.{}", url.scheme(), url.host()));
-        }
-        return Ok(url);
+        return SiteUrl::parse(url)?.served(inputs.cdn_active);
     }
     // The address the last publish reported (an OnionPress onion address, or
     // moss hosting's). Ranked after `url` and before `site_id`, and parsed as-is

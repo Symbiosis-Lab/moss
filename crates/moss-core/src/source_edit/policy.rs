@@ -276,9 +276,23 @@ pub fn special_file_kind(rel_path: &str, page_settings_dirs: &HashSet<String>) -
             return Some(SpecialFileKind::NotFound);
         }
     }
-    let is_index_page = is_page_path(Path::new(name))
-        && Path::new(name).file_stem().and_then(|s| s.to_str()).is_some_and(crate::home::is_index_stem);
-    (is_index_page && page_settings_dirs.contains(dir)).then_some(SpecialFileKind::PageSettings)
+    // A root or language-tree home may use any index name; its election decides.
+    let is_settings = if dir.is_empty() || crate::home::is_known_language_code(dir) {
+        is_page_path(Path::new(name))
+            && Path::new(name).file_stem().and_then(|s| s.to_str()).is_some_and(crate::home::is_index_stem)
+    } else {
+        is_folder_settings(rel_path)
+    };
+    (is_settings && page_settings_dirs.contains(dir)).then_some(SpecialFileKind::PageSettings)
+}
+
+/// Whether a file is named as the settings of the `index.html` beside it, in a
+/// folder that is neither the project root nor a language tree's. Only
+/// `index.md`: a README beside an app is a page about it.
+pub fn is_folder_settings(rel_path: &str) -> bool {
+    rel_path.rsplit_once('/').is_some_and(|(dir, name)| {
+        !crate::home::is_known_language_code(dir) && name.eq_ignore_ascii_case("index.md")
+    })
 }
 
 
@@ -336,11 +350,21 @@ pub fn slot_from_filename(rel_path: &str) -> Option<&'static str> {
 /// Welcome mail source at a language-tree root.
 pub const WELCOME_EMAIL_FILE: &str = "welcome-email.md";
 
-/// Index pages that supply settings for an explicitly copied HTML file.
-/// Only the project root and language-tree roots keep their markdown home
-/// beside a verbatim index. Config entries apply in order, including negation;
-/// directory passthrough alone does not declare an exact HTML file.
+/// Folders whose `index.md` holds the settings of the `index.html` beside it,
+/// which is copied as written. At the project root and a language-tree root
+/// that takes an exact `[build].passthrough` entry (config entries apply in
+/// order, including negation), and there the `index.md` stays the home. Any
+/// other folder holding its own `index.html` qualifies by that alone: its
+/// `index.md` is the settings of the folder's row in its parent's listing.
 pub fn page_settings_dirs(config: &[String], existing_files: &[&str]) -> HashSet<String> {
+    let mut dirs = exact_page_settings_dirs(config, existing_files);
+    let html: Vec<&str> = existing_files.iter().copied().filter(|p| p.ends_with("/index.html")).collect();
+    let roots = compute_passthrough_roots(&html, config);
+    dirs.extend(verbatim_index_dirs(html, &roots).into_iter().filter(|d| !crate::home::is_known_language_code(d)));
+    dirs
+}
+
+fn exact_page_settings_dirs(config: &[String], existing_files: &[&str]) -> HashSet<String> {
     let mut exact = HashSet::new();
     for entry in config {
         let (negated, path) = match entry.strip_prefix('!') {

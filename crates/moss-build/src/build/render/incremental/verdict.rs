@@ -259,6 +259,8 @@ pub struct VerdictInputs<'a> {
     /// The content graph rendering resolves page links with, so the verdict
     /// finds the cards a page draws the way rendering does.
     pub graph: Option<&'a moss_core::content_graph::ContentGraph>,
+    /// Sharing cards the previous manifest owes again.
+    pub unsettled_cards: &'a [String],
     /// The sheets and scripts every page's shell links this build.
     pub site_assets: &'a crate::build::types::SiteAssets,
 }
@@ -656,6 +658,8 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
                 let n = shows_one.len(); render_set.extend(shows_one); (n, 0)
             };
 
+            render_set.extend(pages_naming(inputs.unsettled_cards, documents, &render_set, inputs));
+
             // `hashes.json` does not describe a page a newer render left on the
             // stage. When that render's slot pass finished, the stage holds its
             // final bytes and the next pass re-reads them for the entry;
@@ -755,14 +759,21 @@ fn card_answers(reads: &[(&ParsedDocument, Vec<Option<&ParsedDocument>>)]) -> st
         .collect()
 }
 
+/// The tracked pages outside `render_set` whose previous output names one of `outputs`.
+fn pages_naming(outputs: &[String], documents: &[ParsedDocument], render_set: &HashSet<String>, inputs: &VerdictInputs<'_>) -> Vec<String> {
+    if outputs.is_empty() {
+        return Vec::new();
+    }
+    pages_whose_output(documents, render_set, inputs, |html, _| outputs.iter().any(|path| html.contains(path.as_str())))
+}
+
 /// The tracked pages outside `render_set` whose previous output shows one of
 /// `images` (source paths, as `image_files` keys them).
 ///
 /// The previous output is the only complete record of which page shows which
 /// image: a body image, a listing card's cover and a hero reach HTML
 /// through different code, but each decorates an element that carries
-/// the image's own URL. A page whose output cannot be read is counted as
-/// showing one — the fail-safe direction. Reads nothing when `images` is
+/// the image's own URL. Reads nothing when `images` is
 /// empty, which is every build but the one after the encoder fills in
 /// placeholders.
 fn pages_showing(
@@ -771,7 +782,6 @@ fn pages_showing(
     render_set: &HashSet<String>,
     inputs: &VerdictInputs<'_>,
 ) -> Vec<String> {
-    use rayon::prelude::*;
     if images.is_empty() {
         return Vec::new();
     }
@@ -786,6 +796,19 @@ fn pages_showing(
             [path.clone(), served, webp]
         })
         .collect();
+    pages_whose_output(documents, render_set, inputs, |html, doc| {
+        crate::build::media::orphan_prune::references_in(html, &doc.url_path).iter().any(|r| keys.contains(r))
+    })
+}
+
+/// A page whose output cannot be read counts as one, the fail-safe direction.
+fn pages_whose_output(
+    documents: &[ParsedDocument],
+    render_set: &HashSet<String>,
+    inputs: &VerdictInputs<'_>,
+    matches: impl Fn(&str, &ParsedDocument) -> bool + Sync,
+) -> Vec<String> {
+    use rayon::prelude::*;
     documents
         .par_iter()
         .filter_map(|doc| {
@@ -793,13 +816,8 @@ fn pages_showing(
             if render_set.contains(&page_key) {
                 return None;
             }
-            let shows = match std::fs::read_to_string(inputs.output_dir.join(&doc.url_path)) {
-                Ok(html) => crate::build::media::orphan_prune::references_in(&html, &doc.url_path)
-                    .iter()
-                    .any(|r| keys.contains(r)),
-                Err(_) => true,
-            };
-            shows.then_some(page_key)
+            let html = std::fs::read_to_string(inputs.output_dir.join(&doc.url_path));
+            html.map_or(true, |html| matches(&html, doc)).then_some(page_key)
         })
         .collect()
 }

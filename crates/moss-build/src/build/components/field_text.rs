@@ -3,7 +3,7 @@
 //! The frontmatter holds the fact; this module decides how it reads for a
 //! language and precision, so an author never writes a format. Pure: no I/O.
 
-use moss_core::i18n::dates::format_display_date;
+use moss_core::i18n::dates::{format_display_date, month_name};
 use crate::i18n::{t, Language};
 use moss_core::date::{EdtfDate, Precision, Qualifier};
 use moss_core::fields::{DecimalMark, TypedValue};
@@ -68,7 +68,7 @@ pub fn period_text(
             return date_text(start, lang, typesetting);
         }
         if plain {
-            let name = t(lang, &format!("month_{month}"));
+            let name = month_name(month, lang);
             return match lang {
                 Language::De => format!("{sd}.–{ed}. {name} {}", s.year),
                 _ => format!("{name} {sd}–{ed}, {}", s.year),

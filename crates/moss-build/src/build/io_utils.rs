@@ -149,10 +149,23 @@ pub(crate) fn append_output(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Note `src` is still *read*: this defends against an evicted **destination**,
 /// not an evicted source.
 pub fn copy_output(src: &Path, dst: &Path) -> io::Result<()> {
+    commit(&copy_to_temp(src, dst)?, dst)
+}
+
+/// [`copy_output`] for a `dst` that must not be replaced: `AlreadyExists`,
+/// decided by the rename itself, when a file is there by then.
+pub fn copy_output_new(src: &Path, dst: &Path) -> io::Result<()> {
+    let tmp = copy_to_temp(src, dst)?;
+    crate::platform::rename_exclusive(&tmp, dst).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+fn copy_to_temp(src: &Path, dst: &Path) -> io::Result<PathBuf> {
     ensure_parent(dst)?;
     let tmp = pending_sibling(dst);
     match fs::copy(src, &tmp) {  // allow:raw_write the temp is freshly minted by this call — never dataless
-        Ok(_) => commit(&tmp, dst),
+        Ok(_) => Ok(tmp),
         Err(e) => {
             let _ = fs::remove_file(&tmp);
             Err(e)

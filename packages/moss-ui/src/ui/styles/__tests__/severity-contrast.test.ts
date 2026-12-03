@@ -3,12 +3,11 @@
  *
  * Light backing:  --moss-glass-pill-bg rgba(255,255,255,0.90) composited over
  *                 --moss-color-bg #faf8f5  → ~#fefefe
- * Dark backing:   --moss-chrome-pill-bg rgba(255,255,255,0.14) composited over
- *                 --moss-color-bg #1a1816  → ~#3a3837
+ * Dark backing:   --moss-chrome-pill-bg rgba(36,32,24,0.94) composited over
+ *                 --moss-color-bg #1a1816  → ~#232018
  *
  * WCAG 2.1 minimum contrast for UI components (3:1, SC 1.4.11).
- * Verified reference values: broken-dark #d96960 ≈ 4.18:1; degraded-dark
- * around #e6a93a ≈ 6.9:1.
+ * On the dark backing: broken #d96960 ≈ 4.8:1, degraded #e6a93a ≈ 7.8:1.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -69,7 +68,7 @@ function contrast(fg: [number, number, number], bg: [number, number, number]): n
 const SEVERITY_BROKEN_LIGHT  = '#c85450'; // --moss-color-danger (light)
 const SEVERITY_BROKEN_DARK   = '#d96960'; // --moss-color-danger (dark)
 const SEVERITY_DEGRADED_LIGHT = '#c97a00'; // --moss-severity-degraded (light)
-// Dark amber pinned by this test. Adjust until ≥ 3:1 on #3a3837.
+// Dark amber pinned by this test. Adjust until ≥ 3:1 on #232018.
 const SEVERITY_DEGRADED_DARK  = '#e6a93a'; // --moss-severity-degraded (dark)
 
 // Glass pill bg in light mode: rgba(255,255,255,0.90) over #faf8f5
@@ -77,11 +76,11 @@ const LIGHT_PAGE_BG: [number, number, number] = parseHex('#faf8f5');
 const LIGHT_GLASS_OVERLAY: [number, number, number, number] = [255, 255, 255, 0.9];
 const LIGHT_BACKING = composite(LIGHT_GLASS_OVERLAY, LIGHT_PAGE_BG);
 
-// Glass pill bg in dark mode: --moss-chrome-pill-bg rgba(255,255,255,0.14)
+// Glass pill bg in dark mode: --moss-chrome-pill-bg rgba(36,32,24,0.94)
 // over #1a1816. This restates the token's value, which is the drift risk:
 // panel-contrast.test.ts parses tokens.css instead.
 const DARK_PAGE_BG: [number, number, number] = parseHex('#1a1816');
-const DARK_GLASS_OVERLAY: [number, number, number, number] = [255, 255, 255, 0.14];
+const DARK_GLASS_OVERLAY: [number, number, number, number] = [36, 32, 24, 0.94];
 const DARK_BACKING = composite(DARK_GLASS_OVERLAY, DARK_PAGE_BG);
 
 const WCAG_MIN = 3.0; // SC 1.4.11 UI component minimum
@@ -113,13 +112,9 @@ describe('severity token WCAG contrast on real glass backing', () => {
     });
   });
 
-  it('dark backing is ~#3a3837 (sanity check for the composition)', () => {
-    // rgba(255,255,255,0.14) over #1a1816:
-    // r = 255*0.14 + 26*0.86 = 35.7 + 22.36 = 58.06 → 58
-    // g = 255*0.14 + 24*0.86 = 35.7 + 20.64 = 56.34 → 56
-    // b = 255*0.14 + 22*0.86 = 35.7 + 18.92 = 54.62 → 55
-    // #3a3837 = (58, 56, 55) — close enough (rounding ±1 per channel)
-    expect(DARK_BACKING[0]).toBeGreaterThanOrEqual(57);
-    expect(DARK_BACKING[0]).toBeLessThanOrEqual(59);
+  it('dark backing is ~#232018 (sanity check for the composition)', () => {
+    // 36*0.94 + 26*0.06 = 35.4
+    expect(DARK_BACKING[0]).toBeGreaterThanOrEqual(34);
+    expect(DARK_BACKING[0]).toBeLessThanOrEqual(36);
   });
 });

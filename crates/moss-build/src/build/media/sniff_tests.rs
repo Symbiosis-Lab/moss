@@ -113,8 +113,8 @@ fn ftyp(major: &[u8; 4], compatible: &[&[u8; 4]]) -> Vec<u8> {
 
 #[test]
 fn a_heic_is_heif_by_its_brands_whatever_its_name() {
-    assert!(heif_brands(&ftyp(b"heic", &[b"mif1", b"heic"])));
-    assert!(heif_brands(&ftyp(b"mif1", &[b"heic"])));
+    assert!(is_heif_head(&ftyp(b"heic", &[b"mif1", b"heic"])));
+    assert!(is_heif_head(&ftyp(b"mif1", &[b"heic"])));
     let tmp = tempfile::tempdir().unwrap();
     let named_jpg = tmp.path().join("photo.jpg");
     fs::write(&named_jpg, include_bytes!("../../../tests/fixtures/images/heic/quadrants-64x48.heic")).unwrap();
@@ -123,9 +123,9 @@ fn a_heic_is_heif_by_its_brands_whatever_its_name() {
 
 #[test]
 fn an_avif_listing_mif1_is_not_heif() {
-    assert!(!heif_brands(&ftyp(b"mif1", &[b"avif", b"mif1", b"miaf"])));
-    assert!(!heif_brands(&ftyp(b"avif", &[b"mif1", b"msf1"])));
-    assert!(!heif_brands(&ftyp(b"msf1", &[b"avis"])));
+    assert!(!is_heif_head(&ftyp(b"mif1", &[b"avif", b"mif1", b"miaf"])));
+    assert!(!is_heif_head(&ftyp(b"avif", &[b"mif1", b"msf1"])));
+    assert!(!is_heif_head(&ftyp(b"msf1", &[b"avis"])));
 }
 
 #[test]

@@ -1,21 +1,9 @@
 /**
- * Audit reproductions for the Point feature: the toggle that will not turn
- * off, a footer that is chrome, and outlines that go stale when the frame
- * resizes. Each test fails until its cause is fixed.
+ * Audit reproductions for the Point feature: a footer that is chrome, and
+ * outlines that go stale when the frame resizes. Each test fails until its cause is fixed.
  */
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { installPoint, nextMode, ownerNode, pointing } from "../point";
-
-describe("the toggle turns pointing off", () => {
-  it("even when an Alt release went to another webview and the frame never saw it", () => {
-    // Alt down over the frame, toggle on, Alt released while the editor webview had the keyboard.
-    let m = nextMode({ sticky: false, available: true, held: false }, { kind: "pointer", alt: true });
-    m = nextMode(m, { kind: "shell", sticky: true, available: true });
-    // The click on the toggle happens in the shell: the pointer is not over the frame, Alt is not down.
-    m = nextMode(m, { kind: "shell", sticky: false, available: true });
-    expect(pointing(m)).toBe(false);
-  });
-});
+import { installPoint, ownerNode } from "../point";
 
 describe("installPoint after a lost Alt release", () => {
   const posted: { type: string; [k: string]: unknown }[] = [];
@@ -27,8 +15,7 @@ describe("installPoint after a lost Alt release", () => {
 
   it("the shell's off message ends the point and its marks", () => {
     document.getElementById("h")!.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, altKey: true }));
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-point-sticky", on: true }, source: window.parent }));
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-point-sticky", on: false }, source: window.parent }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-point-available", on: false }, source: window.parent }));
     expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
     expect(document.documentElement.className).toBe("");
   });
@@ -53,6 +40,7 @@ describe("the frame resizing under a resting pointer", () => {
     const p = document.getElementById("p")!;
     let width = 600;
     p.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 20, right: width, bottom: 20, x: 0, y: 0, toJSON() {} });
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-point-available", on: true }, source: window.parent }));
     p.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, altKey: true }));
     const before = posted.filter((m) => m.type === "moss-point-hover").length;
     width = 300; // the editor pane opened and the page reflowed

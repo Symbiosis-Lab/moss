@@ -207,6 +207,17 @@
   border-inline-start: 3px solid var(--moss-error, #c85450);
 }
 
+/* The one-line subscribe form says what is missing on its own line under the row. */
+.moss-subscribe-form[data-position="inline"] .moss-form__status {
+  flex-basis: 100%;
+}
+.moss-subscribe-form[data-position="inline"] .moss-form__status:empty {
+  display: none;
+}
+.moss-subscribe-form .moss-input[aria-invalid="true"] {
+  border-color: var(--moss-error, #c85450);
+}
+
 .moss-form__status a {
   color: inherit;
   text-decoration-thickness: 1px;

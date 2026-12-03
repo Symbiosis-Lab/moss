@@ -37,6 +37,15 @@ optional title?: string;
 
 The title field, an input, a textarea or an editable element.
 
+#### rehosts?
+
+```ts
+optional rehosts?: boolean;
+```
+
+The network keeps pasted pictures at addresses of its own, so one left at
+the site's address is answered as `missing`.
+
 #### upload?
 
 ```ts

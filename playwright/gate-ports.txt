@@ -139,3 +139,4 @@ nav-themed:compact
 embed-height
 search-link
 reorder-invariance
+refused-submit

@@ -41,7 +41,7 @@
     
     
     <script>var t=null;try{t=localStorage.getItem("moss-theme")}catch(e){}document.documentElement.setAttribute("data-theme",t||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"));</script>
-    <link rel="stylesheet" href="/_moss/style.fc4adb29aa6656ea.css">
+    <link rel="stylesheet" href="/_moss/style.058e365c28b1c039.css">
     <link rel="stylesheet" href="/_moss/css/email.aa72b05621856f3b.css"><script class="moss-subscribe-script">"use strict";(()=>{var c="__Host-moss_subscribed=1",d="/_moss/account/session",r=()=>document.cookie.split("; ").includes(c);function t(e){let i=document.documentElement;i.hasAttribute("data-moss-subscribed")!==e&&(i.toggleAttribute("data-moss-subscribed",e),document.dispatchEvent(new CustomEvent("moss:subscribed",{detail:{subscribed:e}})))}var o=null;function n(){return r()?(t(!0),o??=fetch(d,{headers:{Accept:"application/json"}}).then(e=>{e.status===401&&t(!1)},()=>{}).finally(()=>{o=null}),o):(t(!1),Promise.resolve())}function s(){typeof document>"u"||(n(),document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&n()}))}s();})();
 </script>
 </head>
@@ -112,8 +112,8 @@
       <span class="moss-btn__check" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     </button>
   </span>
-  <p class="moss-form__status" aria-live="polite"></p>
-  <div hidden><span data-copy="required">This field is required.</span><span data-copy="format">Check this value.</span><span data-copy="invalid">Some fields need another look. They are marked below.</span><span data-copy="rate_limited">Too many requests. Please try again in a little while.</span><span data-copy="unknown_form">This form is not available right now.</span><span data-copy="network">Could not send. Check your connection and try again.</span></div>
+  <p class="moss-form__status" id="booking-status" aria-live="polite"></p>
+  <div hidden><span data-copy="required">Fill this in.</span><span data-copy="format">Check this value.</span><span data-copy="email">Enter an email address like name@example.com.</span><span data-copy="pick_one">Select at least one.</span><span data-copy="left">Still to fill in:</span><span data-copy="sep">, </span><span data-copy="invalid">Some fields need another look. They are marked below.</span><span data-copy="rate_limited">Too many requests. Please try again in a little while.</span><span data-copy="unknown_form">This form is not available right now.</span><span data-copy="network">Could not send. Check your connection and try again.</span></div>
 </form>
 </div>
 
@@ -136,7 +136,7 @@
     <script src="/_moss/js/preview.0355dab2d231ccb4.js"></script>
     <script src="/_moss/js/heading-anchor.5575c94ff5c45b79.js"></script>
     <script src="/_moss/js/math-copy.a0631cefced34dd8.js"></script>
-    <script src="/_moss/js/forms.25f120e52e63c595.js"></script>
+    <script src="/_moss/js/forms.31f21c6bada50035.js"></script>
     
 </body>
 </html>

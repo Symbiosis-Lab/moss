@@ -133,7 +133,7 @@ fn plugin_hooks() -> Vec<PluginHookInfo> {
 /// Manifest field table — mirrors `PluginManifest` in
 /// `plugins/types.rs` field by field.
 fn manifest_fields() -> Vec<ManifestFieldInfo> {
-    vec![
+    let mut fields = vec![
         ManifestFieldInfo {
             name: "name",
             r#type: "string",
@@ -156,7 +156,7 @@ fn manifest_fields() -> Vec<ManifestFieldInfo> {
             name: "capabilities",
             r#type: "string[]",
             required: false,
-            description: "Hook names this plugin implements (e.g. [\"process\", \"syndicate\"]). Each must be a valid hook name. An empty or omitted capabilities field is valid (plugin implements no hooks).",
+            description: "Capability names: `process`, `deploy`, `syndicate`, `login`.",
         },
         ManifestFieldInfo {
             name: "description",
@@ -326,6 +326,31 @@ fn manifest_fields() -> Vec<ManifestFieldInfo> {
             required: false,
             description: "Declared host-capability requirements, named per binary: \"execute_binary:<basename>\" grants exactly one executable (e.g. \"execute_binary:git\"). The bare \"execute_binary\" blanket is a deprecated alias that still grants every binary, with a warning per run.",
         },
+    ];
+    fields.extend(network_fields());
+    fields
+}
+
+fn network_fields() -> [ManifestFieldInfo; 3] {
+    [
+        ManifestFieldInfo {
+            name: "network.hosts",
+            r#type: "array",
+            required: false,
+            description: "Hosts the plugin's code may reach: exact, or \"*.domain\", each optionally \":<port>\"; a loopback host needs its port. Without network, every request is refused.",
+        },
+        ManifestFieldInfo {
+            name: "network.setting_hosts",
+            r#type: "array",
+            required: false,
+            description: "Settings whose value is an address the person typed; its host may be reached.",
+        },
+        ManifestFieldInfo {
+            name: "network.site",
+            r#type: "boolean",
+            required: false,
+            description: "Allows the site's own address: [site] url, or the one moss hosting gave it.",
+        },
     ]
 }
 
@@ -453,7 +478,7 @@ fn print_human(payload: &DescribePayload) {
     for c in &payload.components {
         let mut suffix = String::new();
         if c.authorable {
-            suffix.push_str(" [shortcode]");
+            suffix.push_str(" [block]");
         }
         println!("  .{} ({}){}", c.class, c.kind, suffix);
     }
@@ -598,7 +623,7 @@ mod tests {
             paths["rules"].as_array().unwrap().iter().find(|r| r["path"] == path).unwrap_or_else(|| panic!("no {path}: {paths}")).clone()
         };
         assert_eq!(rule(".moss/theme/"), serde_json::json!({ "path": ".moss/theme/", "writer": "author", "changed_by": null }));
-        assert_eq!(rule(".moss/history/")["changed_by"], "moss history");
+        assert_eq!(rule(".moss/history/")["changed_by"], "moss versions");
         assert_eq!(rule(".moss/build.nosync/"), serde_json::json!({ "path": ".moss/build.nosync/", "writer": "moss", "changed_by": null }));
         assert_eq!(rule(".claude/skills/moss/")["writer"], "moss");
     }
@@ -653,6 +678,17 @@ mod tests {
         assert!(!fields.is_empty());
         for field in fields {
             let name = format!("contributes.channel.syndication.{field}");
+            assert!(listed.contains(&name.as_str()), "manifest_fields() is missing {name}");
+        }
+    }
+
+    #[test]
+    fn manifest_fields_list_every_network_field() {
+        let listed: Vec<&str> = manifest_fields().iter().map(|f| f.name).collect();
+        let fields = crate::plugins::contributions::field_names_of::<crate::plugins::types::NetworkDecl>();
+        assert!(!fields.is_empty());
+        for field in fields {
+            let name = format!("network.{field}");
             assert!(listed.contains(&name.as_str()), "manifest_fields() is missing {name}");
         }
     }

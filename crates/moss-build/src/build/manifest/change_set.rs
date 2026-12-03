@@ -55,6 +55,8 @@ use crate::build::served_path::{is_public_address, ServedPath, GATED_PREFIX};
 /// for an OnionPress publish.
 #[derive(Clone, Debug, Serialize, Deserialize, specta::Type, Default, PartialEq)]
 pub struct PublishedSnapshot {
+    /// The sealed build this publish came from, drafts included: the name of
+    /// its folder here. The host's own name for it is [`Self::live_generation_id`].
     pub generation_id: String,
     /// Where this went live, as `<method>:<id>` — `moss:<site_id>`,
     /// `onionpress:<onion host>`. A label for diagnostics: nothing reads it,
@@ -135,6 +137,20 @@ pub struct PublishedSnapshot {
     /// alone, so the key is a plain hash of the source.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub derivations: HashMap<String, String>,
+    /// The id moss hosting gave this publish: a hash of the files it was sent,
+    /// which `files` need not equal (a members-only file it would not take, an
+    /// entry corrected during the upload). Read [`Self::live_generation_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_generation_id: Option<String>,
+}
+
+impl PublishedSnapshot {
+    /// The id the host knows this publish by, for anything asked of or compared
+    /// with it. A record without the host's answer falls back to the host's own
+    /// hash over `files`.
+    pub fn live_generation_id(&self) -> String {
+        self.server_generation_id.clone().unwrap_or_else(|| crate::build::assets::paths::compute_manifest_generation_id(&self.files))
+    }
 }
 
 /// Point each rendition whose derivation key matches the one `published`
@@ -266,6 +282,7 @@ impl PublishedSnapshot {
             asset_source_to_output: Some(asset_sources_to_outputs(sealed.site_hashes_view())),
             page_stubs: sealed.page_stubs().iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             derivations: sealed.derivations().clone(),
+            server_generation_id: None,
         }
     }
 }

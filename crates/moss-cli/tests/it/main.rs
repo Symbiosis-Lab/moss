@@ -70,6 +70,7 @@ mod root_cli_test;
 mod save_asks_rebuild_test;
 mod self_contained_test;
 mod served_child;
+mod sharing_cards_off_test;
 mod sign_in_names_command_line_test;
 mod site_settings_warning_test;
 mod syndication_cli_test;

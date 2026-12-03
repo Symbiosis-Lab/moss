@@ -115,20 +115,20 @@ fn a_page_line_with_nothing_under_the_new_page_reports_nothing() {
 }
 
 /// A picture's old address gives the picture the build serves, which moss has
-/// processed (a picture in a hand-made page's folder is re-encoded in place,
-/// here as a palette PNG), not the raw file in the folder.
+/// processed (here re-encoded in place as a palette PNG), not the raw file in
+/// the folder.
 #[test]
 fn a_file_redirect_serves_the_processed_picture() {
     let site = Site::with_config(
-        "domain = \"example.org\"\n\n[redirects]\n\"/old.png\" = \"/review/new/pic.png\"\n",
-        &[("index.md", "---\ntitle: Home\n---\n\nText.\n"), ("review/new/index.html", ROUND)],
+        "domain = \"example.org\"\n\n[redirects]\n\"/old.png\" = \"/posts/pic.png\"\n",
+        &[("index.md", "---\ntitle: Home\n---\n\nText.\n"), ("posts/first.md", "# First\n")],
     );
     image::RgbImage::from_fn(400, 300, |x, _| if x < 200 { image::Rgb([200, 40, 40]) } else { image::Rgb([20, 90, 160]) })
-        .save(site.root.join("review/new/pic.png"))
+        .save(site.root.join("posts/pic.png"))
         .unwrap();
     let logged = site.rebuild_logged().logged;
-    let served = std::fs::read(site.output("review/new/pic.png")).unwrap();
-    let raw = std::fs::read(site.root.join("review/new/pic.png")).unwrap();
+    let served = std::fs::read(site.output("posts/pic.png")).unwrap();
+    let raw = std::fs::read(site.root.join("posts/pic.png")).unwrap();
     assert!(served != raw, "premise: moss serves a processed picture");
     assert!(std::fs::read(site.output("old.png")).unwrap() == served, "the old address must give the served bytes");
     assert!(redirect_lines(&logged).is_empty(), "{logged:?}");

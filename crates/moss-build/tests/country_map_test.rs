@@ -42,7 +42,7 @@ fn fifty_countries_build_without_a_problem_and_the_figure_legend_and_stamp_agree
     let coloured = html.matches("class=\"moss-country\" data-slug=").count();
     assert!(coloured > 200, "every country is a path, got {coloured}");
     assert_eq!(html.matches(" data-level=\"").count() - html.matches("moss-country-swatch").count(), 50, "50 coloured countries");
-    assert!(html.contains("As of November 3, 2026</time>"), "the stamp shows the page's date");
+    assert!(html.contains("As of Nov 3, 2026</time>"), "the stamp shows the page's date");
     assert!(html.contains("datetime=\"2026-11-03\""));
     for level in ["Low", "Guarded", "High"] {
         assert_eq!(html.matches(&format!("</span>{level}</li>")).count(), 1, "legend names {level}");

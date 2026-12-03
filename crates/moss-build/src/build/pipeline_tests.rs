@@ -586,6 +586,100 @@ async fn title_cards_do_not_block_preview_and_settle_in_pipeline_seal() {
     assert!(stage.join(cards[0]).exists());
 }
 
+/// A portrait cover's card is planned like a title card: the preview names it before the picture is decoded,
+/// and one that will not decode still gets a card at that address instead of withholding the seal.
+#[tokio::test]
+async fn cover_cards_do_not_block_preview_and_a_corrupt_picture_still_seals() {
+    let folder = TempDir::new().unwrap();
+    for (name, whole) in [("whole", true), ("broken", false)] {
+        fs::write(folder.path().join(format!("{name}.md")), format!("---\ntitle: {name}\ncover: {name}.png\n---\n\nWords.\n")).unwrap();
+        let picture = folder.path().join(format!("{name}.png"));
+        image::RgbImage::from_fn(400, 1200, |x, y| image::Rgb([x as u8, y as u8, 90])).save(&picture).unwrap();
+        if !whole {
+            let bytes = fs::read(&picture).unwrap();
+            fs::write(&picture, &bytes[..bytes.len() / 3]).unwrap();
+        }
+    }
+    fs::write(folder.path().join("index.md"), "# Home\n").unwrap();
+    let root = crate::vault::paths::VaultRoot::resolve(folder.path());
+    let project = scan_folder(root.as_str()).unwrap();
+    let port = crate::build::ports::port_of_this_build(None, None);
+    let result = run(&root, None, None, &port, None, None, &project, None,
+        crate::build::render::IncrementalGates::default(),
+        crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys()).unwrap();
+    let stage = crate::moss_paths::MossPaths::new(root.path()).staging_dir();
+    for name in ["whole", "broken"] {
+        let html = fs::read_to_string(stage.join(name).join("index.html")).unwrap();
+        assert!(html.contains("_moss/og/"), "{name}: the preview names its sharing card");
+    }
+    assert!(!stage.join("_moss/og").exists(), "the preview must precede every card");
+    let (sealed, _) = result.bg_handle.unwrap().await_completion().await.unwrap();
+    let cards: Vec<_> = sealed.image_outputs().iter().filter(|path| path.starts_with("_moss/og/")).collect();
+    assert_eq!(cards.len(), 3, "home, whole and broken: {cards:?}");
+    assert!(cards.iter().all(|card| stage.join(card).exists()));
+}
+
+/// Builds `root`, with `before_draw` run once the preview is shown and no card is drawn yet,
+/// and answers the sealed manifest with the card `page` names.
+async fn seal_with_card(root: &crate::vault::paths::VaultRoot, page: &str, before_draw: impl FnOnce()) -> (crate::build::manifest::SealedManifest, String) {
+    let project = scan_folder(root.as_str()).unwrap();
+    let port = crate::build::ports::port_of_this_build(None, None);
+    let gates = crate::build::render::IncrementalGates { render_skip: true, parse_cache: true, defer_image_placeholders: false };
+    let result = run(root, None, None, &port, None, None, &project, None, gates,
+        crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys()).unwrap();
+    before_draw();
+    let (sealed, _) = result.bg_handle.unwrap().await_completion().await.unwrap();
+    let paths = crate::moss_paths::MossPaths::new(root.path());
+    sealed.write_to_disk(&paths.hashes()).unwrap();
+    let html = fs::read_to_string(paths.staging_dir().join(page)).unwrap();
+    let at = html.find("_moss/og/").expect("the page names a drawn card");
+    (sealed, html[at..].split('"').next().unwrap().to_string())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_card_drawn_without_a_file_its_address_names_is_drawn_again() {
+    let site = || {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir(folder.path().join("garden")).unwrap();
+        let root = crate::vault::paths::VaultRoot::resolve(folder.path().join("garden"));
+        let at = |rel: &str| root.path().join(rel);
+        fs::create_dir_all(at(".moss/theme")).unwrap();
+        fs::write(at(".moss/config.toml"), "schema_version = 6\n\n[site]\nlang = \"en\"\ntitle = \"Garden\"\n").unwrap();
+        fs::write(at(".moss/theme/style.css"), ":root { --moss-share-card-picture: url(\"strip.png\"); }\n").unwrap();
+        image::RgbImage::from_pixel(300, 630, image::Rgb([200, 40, 30])).save(at(".moss/theme/strip.png")).unwrap();
+        image::RgbImage::from_fn(400, 1200, |x, y| image::Rgb([x as u8, y as u8, 90])).save(at("scroll.png")).unwrap();
+        fs::write(at("index.md"), "# Home\n").unwrap();
+        fs::write(at("plated.md"), "---\ntitle: Plated\ncover: scroll.png\n---\n\nWords.\n").unwrap();
+        fs::write(at("plain.md"), "---\ntitle: Plain\n---\n\nWords.\n").unwrap();
+        (folder, root)
+    };
+    for (page, file) in [("plated/index.html", "scroll.png"), ("plain/index.html", ".moss/theme/strip.png")] {
+        let (_kept, whole) = site();
+        let (whole, card) = seal_with_card(&whole, page, || ()).await;
+        assert!(whole.image_outputs().contains(&card));
+        let hash = |sealed: &crate::build::manifest::SealedManifest| sealed.site_hashes_view().files[&card].clone();
+        for in_cloud in [true, false] {
+            let case = format!("{file}, {}", if in_cloud { "in the cloud" } else { "replaced" });
+            let (_folder, root) = site();
+            let path = root.path().join(file);
+            let bytes = fs::read(&path).unwrap();
+            let mut cloud = None;
+            let (first, named) = seal_with_card(&root, page, || match in_cloud {
+                true => cloud = Some(crate::build::icloud::pretend::evicted(&path)),
+                false => image::RgbImage::from_pixel(400, 1200, image::Rgb([1, 2, 3])).save(&path).unwrap(),
+            }).await;
+            assert_eq!(named, card, "{case}: the address is the picture's");
+            assert_ne!(hash(&first), hash(&whole), "{case}: drawn without it, or the test proves nothing");
+            drop(cloud);
+            fs::write(&path, &bytes).unwrap();
+            let (second, named) = seal_with_card(&root, page, || ()).await;
+            assert_eq!(named, card, "{case}");
+            assert_eq!(hash(&second), hash(&whole), "{case}: the second build drew the true card");
+            assert!(second.image_outputs().contains(&card), "{case}: which a third build carries");
+        }
+    }
+}
+
 /// A build whose site has no picture left still sweeps the advisory the last one
 /// left in this process.
 #[tokio::test]
@@ -6689,7 +6783,7 @@ fn publish_to(dir: &Path, sealed: &crate::build::manifest::SealedManifest, targe
     tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(
         dir,
         sealed,
-        &std::collections::HashMap::new(),
+        &Default::default(),
         target,
         &crate::deploy::one_shot::HeadlessDeployPorts,
         &history,
@@ -6909,7 +7003,7 @@ fn a_page_builds_under_the_uid_its_publish_recorded() {
         triples: Some(vec![live]),
         asset_source_to_output: None,
         page_stubs: Default::default(),
-        derivations: Default::default(),
+        ..Default::default()
     };
     crate::build::manifest::published_record::save(&paths, &record).unwrap();
     build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
@@ -7108,7 +7202,7 @@ fn a_published_page_holds_its_uid_and_the_next_build_has_nothing_to_publish() {
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, &std::collections::HashMap::new(), "moss:site-1", &ports, &history));
+    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, &Default::default(), "moss:site-1", &ports, &history));
     for page in ["index.md", "note.md"] {
         let text = fs::read_to_string(dir.join(page)).unwrap();
         assert_eq!(text.lines().filter(|line| line.starts_with("uid:")).count(), 1, "{page}: {text}");
@@ -7137,7 +7231,7 @@ fn the_build_after_a_publish_renders_the_published_generation() {
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let publish = |sealed: &crate::build::manifest::SealedManifest| {
         let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &std::collections::HashMap::new(), "moss:site-1", &ports, &history));
+        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &Default::default(), "moss:site-1", &ports, &history));
         crate::vault::deployment_state::record_publish(folder_path, crate::vault::deployment_state::PublishOutcome {
             url: "https://site-1.example.org".to_string(),
             deployed_at: chrono::Utc::now().to_rfc3339(),

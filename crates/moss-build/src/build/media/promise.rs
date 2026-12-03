@@ -279,9 +279,9 @@ where
 ///   folder_embed.rs, child_summary.rs — for a condition this rare), "newly
 ///   added" is the closest correlate this function's two existing inputs
 ///   (the settle diff and the previous manifest) can compute. A share card
-///   under `_moss/og/` never counts: it is drawn by the render of the page it
-///   belongs to, from that page's own text, so no page baked anything from it
-///   before it existed. Its path is a content hash, so every `title:` edit
+///   under `_moss/og/` never counts: the page that names it holds only its
+///   address, which the page's render computed, so drawing it later changes
+///   no page. Its path is a content hash, so every `title:` edit
 ///   produces a "new" one, and counting it cost a full re-render per edit.
 ///
 /// Returns whether the calling build itself owes a second pass. With a watcher

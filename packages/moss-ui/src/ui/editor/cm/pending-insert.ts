@@ -12,11 +12,51 @@ import {
 } from '@codemirror/state';
 import { completionStatus } from '@codemirror/autocomplete';
 
+export type PendingKind = 'wikilink' | 'slash';
+
+/** The keys that end a range. */
+const LEAVE = /[[\]\n]/;
+
+/**
+ * What differs between the ranges: whether `]` at the
+ * end confirms, who owns Escape and Enter, and what stays in the file for each
+ * of the three ways out: a row chosen (`chosen`), words left (`words`, given
+ * the typed query) and nothing typed (`words` with an empty query).
+ */
+interface KindRule {
+  confirms: boolean;
+  ownsKeys: boolean;
+  chosen: (p: Pending) => string;
+  words: (p: Pending, query: string) => string;
+}
+const KINDS: Record<PendingKind, KindRule> = {
+  wikilink: { confirms: true, ownsKeys: true, chosen: () => '', words: (_p, query) => query },
+  // The `/` is kept with words, and alone only when the person typed it; the newline a `+` press added stays only for a chosen row.
+  slash: {
+    confirms: false, ownsKeys: false,
+    chosen: (p) => p.lead,
+    words: (p, query) => (query ? p.open + query : p.typed ? '/' : ''),
+  },
+};
+
 export interface Pending {
+  /** Names this insert for as long as it lasts, wherever other writers move it. */
+  id: number;
   from: number;
   to: number;
   open: string;
   close: string;
+  kind: PendingKind;
+  /** The newline a `slash` range added ahead of its `/` (the menu opened from a text line); part of `open`. */
+  lead: string;
+  /** Whether the person typed the `/`, rather than a `+` or the shortcut writing it. */
+  typed: boolean;
+}
+
+/** What stays in the file when a row is chosen: a new line's newline, else nothing. */
+export function pendingKept(state: EditorState): string {
+  const p = pendingOf(state);
+  return p ? KINDS[p.kind].chosen(p) : '';
 }
 
 /** What the Create row asks for: a page or a folder named by the typed path. */
@@ -28,6 +68,33 @@ export const pendingCreateHook = Facet.define<PendingCreateHook, PendingCreateHo
   combine: (all) => all[0] ?? null,
 });
 
+/** The folder the host's create puts a new entry in (project-relative, '' the site folder), or null when unknown. */
+export const pendingCreateDestination = Facet.define<() => Promise<string | null>, (() => Promise<string | null>) | null>({
+  combine: (all) => all[0] ?? null,
+});
+
+/**
+ * The hook for a host whose `create` makes the entry for the open page and
+ * returns its reference. One choice makes one entry: a second choice for the
+ * same insert while the first is in flight does nothing. The confirmed
+ * reference replaces the insert unless the person has left it meanwhile.
+ */
+export function pendingCreateFrom(
+  create: (name: string, kind: PendingCreateRequest['kind']) => Promise<string | null | void>,
+): PendingCreateHook {
+  const inFlight = new Set<number>();
+  return (view, { kind, target }) => {
+    const id = pendingOf(view.state)?.id;
+    if (id === undefined || inFlight.has(id)) return;
+    inFlight.add(id);
+    const path = target.replace(/\/+$/, '');
+    void create(path.slice(path.lastIndexOf('/') + 1), kind)
+      .then((reference) => { if (reference && pendingOf(view.state)?.id === id) commitPending(view, reference); })
+      .finally(() => inFlight.delete(id));
+  };
+}
+
+let lastPendingId = 0;
 const setPending = StateEffect.define<Pending | null>();
 const OUTSIDE_HISTORY = Transaction.addToHistory.of(false);
 
@@ -36,8 +103,10 @@ export const pendingField = StateField.define<Pending | null>({
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setPending)) return e.value;
     if (!value || !tr.docChanged) return value;
+    // Without a closing delimiter, text typed at the end belongs to the range; an outside change there stays outside it.
+    const typing = tr.isUserEvent('input.type') || tr.isUserEvent('input.paste');
     const from = tr.changes.mapPos(value.from, 1);
-    const to = tr.changes.mapPos(value.to, -1);
+    const to = Math.max(from, tr.changes.mapPos(value.to, value.close || !typing ? -1 : 1));
     const intact = to - from >= value.open.length + value.close.length
       && tr.state.sliceDoc(from, from + value.open.length) === value.open
       && tr.state.sliceDoc(to - value.close.length, to) === value.close;
@@ -45,7 +114,7 @@ export const pendingField = StateField.define<Pending | null>({
   },
   provide: (f) => EditorView.decorations.compute([f], (state) => {
     const p = state.field(f);
-    return p ? Decoration.set([Decoration.mark({ class: 'cm-pending-insert' }).range(p.from, p.to)]) : Decoration.none;
+    return p && p.to > p.from ? Decoration.set([Decoration.mark({ class: 'cm-pending-insert' }).range(p.from, p.to)]) : Decoration.none;
   }),
 });
 
@@ -95,7 +164,10 @@ export function committedChangesToDoc(state: EditorState, changes: ChangeSet): C
 }
 
 /** Replaces `[from, to)` with `open + close` and puts the caret between them. A pending insert already open is cancelled first. */
-export function beginPending(view: EditorView, from: number, to: number, open: string, close: string): boolean {
+export function beginPending(
+  view: EditorView, from: number, to: number, open: string, close: string, kind: PendingKind = 'wikilink',
+  { lead = '', typed = false }: Partial<Pick<Pending, 'lead' | 'typed'>> = {},
+): boolean {
   if (view.state.field(pendingField, false) === undefined) return false;
   const trs: Tr[] = [];
   let state = view.state;
@@ -107,7 +179,7 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
   trs.push(state.update({
     changes: { from, to, insert: open + close },
     selection: { anchor: from + open.length },
-    effects: setPending.of({ from, to: from + open.length + close.length, open, close }),
+    effects: setPending.of({ id: ++lastPendingId, from, to: from + open.length + close.length, open, close, kind, lead, typed }),
     annotations: [OUTSIDE_HISTORY],
     userEvent: 'input.type',
   }));
@@ -115,10 +187,10 @@ export function beginPending(view: EditorView, from: number, to: number, open: s
   return true;
 }
 
-/** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does). */
-function cancelTrs(state: EditorState): Tr[] {
+/** The transactions that drop the syntax (outside the history) and put the typed words back as ordinary text (inside it, as commit does); with `drop`, nothing is put back. */
+function cancelTrs(state: EditorState, drop = false): Tr[] {
   const p = pendingOf(state)!;
-  const words = pendingQuery(state);
+  const words = drop ? '' : KINDS[p.kind].words(p, pendingQuery(state));
   const removed = state.update({
     changes: { from: p.from, to: p.to },
     selection: { anchor: p.from },
@@ -146,6 +218,13 @@ export function cancelPending(view: EditorView, then = ''): boolean {
     }));
   }
   view.dispatch(trs);
+  return true;
+}
+
+/** Removes the whole range, typed words included: Backspace on an insert with nothing typed. */
+export function dropPending(view: EditorView): boolean {
+  if (!pendingOf(view.state)) return false;
+  view.dispatch(cancelTrs(view.state, true));
   return true;
 }
 
@@ -189,26 +268,28 @@ const nameKeys = EditorView.inputHandler.of((view, from, to, text) => {
   if (!p || view.composing) return false;
   const [lo, hi] = interior(p);
   if (from < lo || to > hi) return false;
-  if (text === ']' && to === hi) {
+  if (text === ']' && KINDS[p.kind].confirms && to === hi) {
     return commitPending(view, p.open + pendingQuery(view.state) + p.close);
   }
-  if (/[[\]\n]/.test(text)) return cancelPending(view, text);
+  if (LEAVE.test(text)) return cancelPending(view, text);
   return false;
 });
 
+// The insert menu's range leaves Escape and Enter to the menu.
+const owns = (view: EditorView) => { const p = pendingOf(view.state); return !!p && KINDS[p.kind].ownsKeys; };
 const pendingKeys = Prec.highest(keymap.of([
-  { key: 'Escape', run: (view) => !view.composing && cancelPending(view) },
+  { key: 'Escape', run: (view) => owns(view) && !view.composing && cancelPending(view) },
   {
     key: 'Backspace',
     run: (view) => {
       const p = pendingOf(view.state);
-      return !!p && !view.composing && pendingQuery(view.state) === '' && cancelPending(view);
+      return !!p && !view.composing && pendingQuery(view.state) === '' && dropPending(view);
     },
   },
   {
     // A row commits through its own accept; with none highlighted Enter does nothing.
     key: 'Enter',
-    run: (view) => !!pendingOf(view.state) && !view.composing && completionStatus(view.state) !== 'active',
+    run: (view) => owns(view) && !view.composing && completionStatus(view.state) !== 'active',
   },
 ]));
 
@@ -222,7 +303,7 @@ const caretLeaves = ViewPlugin.fromClass(class {
     if (anchor >= lo && head <= hi && anchor <= hi && head >= lo) return;
     queueMicrotask(() => {
       const now = pendingOf(update.view.state);
-      if (now && now.from === p.from) cancelPending(update.view);
+      if (now?.id === p.id) cancelPending(update.view);
     });
   }
 });

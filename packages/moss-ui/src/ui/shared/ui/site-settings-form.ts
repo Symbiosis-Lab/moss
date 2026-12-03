@@ -8,10 +8,13 @@
  * updated only after a write lands, so `when` reads what the file holds.
  */
 
-import { createFieldRow, drawFieldInput, whenMatches, type FieldInput, type SiteSettingField as SettingField, type SettingValue } from "./setting-field-input";
+import { createFieldRow, currencyAmong, drawFieldInput, whenMatches, type FieldInput, type SiteSettingField as SettingField, type SettingValue } from "./setting-field-input";
 import { createPillInput } from "./pill-select";
 import { createToggle } from "./toggle";
 import { bindAction } from "./run-action";
+import { createDisclosureRow, type DisclosureRow } from "../settings-controls/disclosure-row";
+import { storedProblem, summaryLine } from "../settings-controls/setting-summary";
+import { areTimeRanges, createTimeRanges } from "../settings-controls/time-ranges";
 import { t } from "../../i18n/index";
 
 export type SettingTable = { [key: string]: SettingValue };
@@ -46,6 +49,12 @@ export interface SiteSecretState {
 export interface SiteSettingsFormOptions {
   /** Write every change in one save; resolves false when it failed and nothing was written. */
   write(changes: SettingChange[]): Promise<boolean>;
+  /**
+   * Add `entry` to the map at `path` under a name; the host makes the id,
+   * keeps the name where the manifest says, and answers the id in one save.
+   * Without it, or for a map the manifest names no member for, an id is typed.
+   */
+  add?(path: string[], name: string, entry: SettingValue): Promise<string>;
   actions?: SiteSettingAction[];
   /** Run an action's call; a rejection or an error result is shown by the button. */
   run?(action: SiteSettingAction): Promise<unknown>;
@@ -68,21 +77,60 @@ export function drawSiteSettings(
 ): void {
   container.classList.add("moss-info-grid");
   // A choice that adds or removes keys redraws from the live table, so every
-  // input shows what was just written.
+  // input shows what was just written; what was open stays open, and the
+  // control in use keeps the keyboard.
   const draw = () => {
+    const at = document.activeElement?.closest<HTMLElement>("[data-path]")?.dataset.path;
     container.replaceChildren();
-    drawTable(container, fields, values, [], ctx).refresh(true);
-    drawActions(container, options);
-    drawSecrets(container, options);
+    drawTable(container, fields, values, [], ctx, () => {
+      drawActions(container, options);
+      drawSecrets(container, options);
+    }).refresh(true);
+    if (at !== undefined) focusIn(container, at);
   };
-  const ctx: Ctx = { write: options.write, redraw: draw };
+  // The one place a landed save reaches `values`, before any caller hears of it.
+  const landed = (changes: SettingChange[]) => changes.forEach(([path, value]) => setAt(values, path, value));
+  const write: Ctx["write"] = async (changes) => {
+    const ok = await options.write(changes).catch(() => false);
+    if (ok) landed(changes);
+    return ok;
+  };
+  const add = options.add;
+  const addEntry: Ctx["add"] = add && (async (path, name, entry) => {
+    const id = await add(path, name, entry);
+    landed([[[...path, id], entry]]);
+    return id;
+  });
+  const ctx: Ctx = { write, add: addEntry, redraw: draw, open: new Set(), currency: null };
   draw();
+}
+
+function focusIn(container: HTMLElement, path: string): void {
+  const row = container.querySelector(`[data-path="${CSS.escape(path)}"]`);
+  const control = row?.matches("button") ? (row as HTMLElement) : row?.querySelector<HTMLElement>('[tabindex="0"], input, select, button');
+  control?.focus();
 }
 
 interface Ctx {
   write(changes: SettingChange[]): Promise<boolean>;
+  add: SiteSettingsFormOptions["add"];
   redraw(): void;
+  /** The paths of the rows that are open. */
+  open: Set<string>;
+  /** The nearest currency chosen above the table being drawn. */
+  currency: string | null;
 }
+
+/** Put `value` at `path`, making the tables on the way; `null` takes the key out. */
+function setAt(values: SettingTable, path: string[], value: SettingValue | null): void {
+  let table = values;
+  for (const key of path.slice(0, -1)) table = asTable(table[key]) ?? ((table[key] = {}) as SettingTable);
+  const key = path[path.length - 1]!;
+  if (value === null) delete table[key];
+  else table[key] = value;
+}
+
+const pathId = (path: string[]) => path.join("/");
 
 /**
  * A manifest's strings in the reader's language. `translations` is keyed by
@@ -103,6 +151,7 @@ export function translateFields(
     pattern_message: tr(f.pattern_message),
     unit: tr(f.unit),
     add_label: tr(f.add_label),
+    suggest: f.suggest?.map((v) => ({ ...v, label: tr(v.label) })),
     options: f.options?.map((o) => ({ ...o, label: tr(o.label) ?? o.label, description: tr(o.description) })),
     fields: f.fields?.map(one),
     items: f.items ? one(f.items) : f.items,
@@ -201,7 +250,9 @@ interface Member {
   inner?: Drawn;
 }
 
-function drawTable(host: HTMLElement, fields: SettingField[], table: SettingTable, path: string[], ctx: Ctx): Drawn {
+/** `between` draws after the fields that stand open and before the folded ones. */
+function drawTable(host: HTMLElement, fields: SettingField[], table: SettingTable, path: string[], outer: Ctx, between?: () => void): Drawn {
+  const ctx: Ctx = { ...outer, currency: currencyAmong(fields, table) ?? outer.currency };
   const members: Member[] = [];
   let shown = true;
   const drawn: Drawn = {
@@ -217,8 +268,7 @@ function drawTable(host: HTMLElement, fields: SettingField[], table: SettingTabl
   const refresh = () => drawn.refresh(shown);
 
   let previousGroup: string | null = null;
-  for (const field of fields) {
-    if (field.from) continue;
+  const draw = (field: SettingField) => {
     const els: HTMLElement[] = [];
     const group = field.group || null;
     // Each element goes in once, in drawing order: an object draws its rows after its own heading.
@@ -229,12 +279,23 @@ function drawTable(host: HTMLElement, fields: SettingField[], table: SettingTabl
     previousGroup = group;
     const member: Member = { field, els };
     const at = [...path, field.key];
-    if (field.type === "object") drawObject(host, member, table, at, ctx, place);
-    else if (field.type === "map") drawMap(host, member, table, at, ctx, place);
-    else if (field.type === "array") place(drawArray(field, table, at, ctx));
-    else place(drawScalar(field, fields, table, at, ctx, refresh));
+    const map = field.type === "map";
+    if (field.fold || (map && path.length > 0)) place(drawFolded(field, fields, table, at, ctx));
+    else if (isLine(field)) place(drawLine(field, table, at, ctx));
+    else if (field.type === "object") drawObject(host, member, table, at, ctx, place);
+    else if (map) {
+      place(heading(field.label ?? field.key));
+      place(drawMap(field, fields, table, at, ctx));
+    } else if (field.type === "array") place(drawArray(field, table, at, ctx));
+    else place(drawScalar(field, fields, table, at, ctx, refresh).el);
     members.push(member);
-  }
+  };
+  const named = new Set(fields.map((f) => f.names_in).filter(Boolean));
+  const drawnHere = fields.filter((f) => !f.from && !named.has(f.key));
+  drawnHere.filter((f) => !f.fold).forEach(draw);
+  between?.();
+  previousGroup = null;
+  drawnHere.filter((f) => f.fold).forEach(draw);
   return drawn;
 }
 
@@ -256,16 +317,7 @@ async function saveScalar(
   const next: SettingTable = { ...table };
   if (value === null) delete next[key];
   else next[key] = value;
-  const changes: SettingChange[] = [[path, value], ...also(next)];
-  const parent = path.slice(0, -1);
-  const ok = await ctx.write(changes).catch(() => false);
-  if (ok) {
-    for (const [p, v] of changes) {
-      const k = p[parent.length]!;
-      if (v === null) delete table[k];
-      else table[k] = v;
-    }
-  }
+  const ok = await ctx.write([[path, value], ...also(next)]);
   report(slotIn(input.el, key), ok);
   return ok;
 }
@@ -277,11 +329,12 @@ function drawScalar(
   path: string[],
   ctx: Ctx,
   refresh: () => void,
-): HTMLElement {
+): FieldInput {
   const key = field.key;
   const dependents = fields.filter((f) => f.when && key in f.when);
   const initial = dependents.length > 0 ? effective(fields, table)[key] : table[key];
-  const input = drawFieldInput(field, initial, { onCommit: () => void save() });
+  const input = drawFieldInput(field, initial, { onCommit: () => void save(), among: fields, values: table, currency: ctx.currency });
+  input.el.dataset.path = pathId(path);
   const parent = path.slice(0, -1);
   // A choice that reveals other fields removes the keys of the fields it now
   // hides and starts the ones it shows at their defaults, in the same write,
@@ -298,10 +351,26 @@ function drawScalar(
   };
   const save = async () => {
     if (!(await saveScalar(input, table, key, path, ctx, consequences))) return;
-    if (dependents.length > 0) ctx.redraw();
+    // An amount is drawn in its currency's decimals, so a new one redraws it.
+    if (dependents.length > 0 || field.format === "currency") ctx.redraw();
     else refresh();
   };
-  return input.el;
+  return input;
+}
+
+/** The switch that makes a table, at its starting values, or takes it out. */
+function optionalToggle(field: SettingField, table: SettingTable, path: string[], ctx: Ctx, row: HTMLElement): HTMLElement {
+  const key = field.key;
+  return createToggle({
+    checked: table[key] !== undefined,
+    ariaLabel: field.label ?? key,
+    onChange: async (on) => {
+      const value = on ? seed(field.fields ?? []) : null;
+      const ok = await ctx.write([[path, value]]);
+      report(slotIn(row, key), ok);
+      if (ok) ctx.redraw();
+    },
+  });
 }
 
 function drawObject(host: HTMLElement, member: Member, table: SettingTable, path: string[], ctx: Ctx, place: Place): void {
@@ -309,21 +378,8 @@ function drawObject(host: HTMLElement, member: Member, table: SettingTable, path
   const key = field.key;
   const inner = asTable(table[key]) ?? {};
   if (field.optional) {
-    const { row, body } = createFieldRow({ label: field.label ?? key, switch: true, dataset: { field: key } });
-    const toggle = createToggle({
-      checked: table[key] !== undefined,
-      ariaLabel: field.label ?? key,
-      onChange: async (on) => {
-        const value = on ? seed(field.fields ?? []) : null;
-        const ok = await ctx.write([[path, value]]).catch(() => false);
-        report(slotIn(row, key), ok);
-        if (!ok) return;
-        if (value) table[key] = value;
-        else delete table[key];
-        ctx.redraw();
-      },
-    });
-    body.append(toggle, feedbackSlot(key));
+    const { row, body } = createFieldRow({ label: field.label ?? key, switch: true, dataset: { field: key, path: pathId(path) } });
+    body.append(optionalToggle(field, table, path, ctx, row), feedbackSlot(key));
     place(row);
   } else {
     place(heading(field.label ?? key));
@@ -333,45 +389,206 @@ function drawObject(host: HTMLElement, member: Member, table: SettingTable, path
   member.inner = drawTable(host, field.fields ?? [], inner, path, ctx);
 }
 
-function drawMap(host: HTMLElement, member: Member, table: SettingTable, path: string[], ctx: Ctx, place: Place): void {
-  const { field, els } = member;
-  const items = field.items;
-  if (!items) return;
-  place(heading(field.label ?? field.key));
-  const entries: SettingTable = asTable(table[field.key]) ?? (table[field.key] = {});
+const isScalar = (f: SettingField) => f.type !== "object" && f.type !== "map" && f.type !== "array";
 
+/** A small object of plain values reads as one line under its own label. */
+function isLine(field: SettingField): boolean {
+  const members = field.fields ?? [];
+  return field.type === "object" && members.length > 0 && members.length <= 3 && members.every((f) => isScalar(f) && !f.from && Object.keys(f.when ?? {}).length === 0);
+}
+
+function drawLine(field: SettingField, table: SettingTable, path: string[], ctx: Ctx): HTMLElement {
+  const members = field.fields ?? [];
+  const { row, body } = createFieldRow({ label: field.label ?? field.key, dataset: { field: field.key, path: pathId(path) } });
+  const line = document.createElement("div");
+  line.className = "moss-setting-line";
+  const on = table[field.key] !== undefined;
+  if (field.optional) line.appendChild(optionalToggle(field, table, path, ctx, row));
+  if (on || !field.optional) {
+    const inner = asTable(table[field.key]) ?? (table[field.key] = {});
+    const own: Ctx = { ...ctx, currency: currencyAmong(members, inner) ?? ctx.currency };
+    for (const member of members) {
+      // Each control keeps its own label and feedback, so nothing joins them into a sentence no language shares.
+      const drawn = drawScalar(member, members, inner, [...path, member.key], own, () => {}).el;
+      drawn.className = "moss-setting-part";
+      line.appendChild(drawn);
+    }
+  }
+  body.append(line, feedbackSlot(field.key));
+  return row;
+}
+
+/** A list inside an entry, or a field the manifest folds: its label, how many, and the rest on demand. */
+function drawFolded(field: SettingField, fields: SettingField[], table: SettingTable, path: string[], ctx: Ctx): HTMLElement {
+  const count = () => {
+    const held = Object.values(asTable(table[field.key]) ?? {}).filter((v) => filled(v)).length;
+    return field.type === "map" || field.type === "object" && held > 0 ? String(held) : "";
+  };
+  const own = after(ctx, () => row.set({ summary: count() }));
+  const row: DisclosureRow = createDisclosureRow({
+    name: field.label ?? field.key,
+    summary: count(),
+    open: ctx.open.has(pathId(path)),
+    problem: () => (shows(field, fields, table) ? storedProblem([field], table, shows) : null),
+    onToggle: (open) => remember(ctx, path, open),
+    draw: (body) => {
+      if (field.type === "map") return void body.appendChild(drawMap(field, fields, table, path, own));
+      const grid = body.appendChild(document.createElement("div"));
+      grid.className = "moss-info-grid";
+      if (field.type !== "object") drawTable(grid, [{ ...field, fold: false }], table, path.slice(0, -1), own).refresh(true);
+      else drawTable(grid, field.fields ?? [], asTable(table[field.key]) ?? (table[field.key] = {}), path, own).refresh(true);
+    },
+  });
+  row.el.classList.add("moss-disclosure--group");
+  row.el.dataset.field = field.key;
+  row.el.dataset.path = pathId(path);
+  return row.el;
+}
+
+function remember(ctx: Ctx, path: string[], open: boolean): void {
+  if (open) ctx.open.add(pathId(path));
+  else ctx.open.delete(pathId(path));
+}
+
+/** `ctx` with `then` run once a save has landed. */
+function after(ctx: Ctx, then: () => void): Ctx {
+  const landed = async <T>(work: Promise<T>) => {
+    const answer = await work;
+    then();
+    return answer;
+  };
+  const add = ctx.add;
+  return { ...ctx, write: (changes) => landed(ctx.write(changes)), add: add && ((path, name, entry) => landed(add(path, name, entry))) };
+}
+
+/** A map's ids in the order its manifest keeps, the ones it does not list last. */
+function inOrder(field: SettingField, entries: SettingTable, table: SettingTable): string[] {
+  const order = field.order_in ? table[field.order_in] : null;
+  const listed = (Array.isArray(order) ? order : []).filter((id): id is string => typeof id === "string" && id in entries);
+  return [...new Set([...listed, ...Object.keys(entries)])];
+}
+
+/** One map: where it is kept, and what its rows share. */
+interface MapView {
+  field: SettingField;
+  items: SettingField;
+  table: SettingTable;
+  path: string[];
+  ctx: Ctx;
+  /** Each drawn entry's row, by id. */
+  rows: Map<string, DisclosureRow>;
+}
+
+function drawMap(field: SettingField, fields: SettingField[], table: SettingTable, path: string[], ctx: Ctx): HTMLElement {
+  const host = document.createElement("div");
+  host.className = "moss-site-settings-map";
+  host.dataset.map = field.key;
+  const items = field.items;
+  if (!items) return host;
+  const view: MapView = { field, items, table, path, ctx, rows: new Map() };
+  const entries: SettingTable = asTable(table[field.key]) ?? (table[field.key] = {});
+  // A map of plain values keeps the label column its rows had.
+  if (items.type !== "object") host.classList.add("moss-info-grid");
+  for (const id of inOrder(field, entries, table)) host.appendChild(drawMapEntry(view, entries, id));
+  const start = (): SettingValue => (items.type === "object" ? seed(items.fields ?? []) : (items.default ?? items.options?.[0]?.value ?? ""));
+  const named = ctx.add && (field.key_from || field.names_in);
+  const placed = (id: string, entry: SettingValue, name?: string) => {
+    if (name !== undefined && field.names_in) (asTable(table[field.names_in]) ?? (table[field.names_in] = {}) as SettingTable)[id] = name;
+    if (name !== undefined && field.key_from) (entry as SettingTable)[field.key_from] = name;
+    const order = field.order_in ? table[field.order_in] : null;
+    if (Array.isArray(order)) order.push(id);
+    const el = drawMapEntry(view, entries, id);
+    host.insertBefore(el, host.lastElementChild);
+    view.rows.get(id)?.setOpen(true);
+    openOnly(view, id);
+    const next = items.type === "object" ? items.fields?.find((f) => f.key !== field.key_from && !f.from && !f.fold) : undefined;
+    focusIn(host, pathId([...path, id, ...(next ? [next.key] : [])]));
+  };
+  host.appendChild(named ? nameToAdd(view, start, placed) : idToAdd(view, entries, start, placed));
+  return host;
+}
+
+/** One entry open at a time: the others close, what was typed in them kept. */
+function openOnly(view: MapView, id: string): void {
+  remember(view.ctx, [...view.path, id], true);
+  for (const [other, its] of view.rows) {
+    if (other === id) continue;
+    its.setOpen(false);
+    remember(view.ctx, [...view.path, other], false);
+  }
+}
+
+function addButtonFor(field: SettingField): HTMLButtonElement {
+  return linkButton(field.add_label ?? t("site_settings.add"), "add");
+}
+
+/** Add an entry by what it is called; the host makes its id. */
+function nameToAdd(view: MapView, start: () => SettingValue, placed: (id: string, entry: SettingValue, name: string) => void): HTMLElement {
+  const { field, items, path, ctx } = view;
   const add = document.createElement("div");
   add.className = "moss-site-settings-add";
-  const idInput = createPillInput({ type: "text", value: "", placeholder: field.placeholder ?? undefined });
-  idInput.setAttribute("aria-label", field.add_label ?? t("site_settings.add"));
-  const addButton = document.createElement("button");
-  addButton.type = "button";
-  addButton.className = "moss-link";
-  addButton.textContent = field.add_label ?? t("site_settings.add");
+  const button = addButtonFor(field);
+  const slot = feedbackSlot(`${field.key}:add`);
+  const label = items.fields?.find((f) => f.key === field.key_from)?.label ?? field.add_label ?? t("site_settings.add");
+  const rest = () => add.replaceChildren(button, slot);
+  button.addEventListener("click", () => {
+    const input = createPillInput({ type: "text", value: "", placeholder: label, ariaLabel: label });
+    let sent = false;
+    const commit = async () => {
+      if (sent) return;
+      const name = input.value.trim();
+      if (name === "") return rest();
+      sent = true;
+      const entry = start();
+      try {
+        const id = await ctx.add!(path, name, entry);
+        slot.textContent = "";
+        rest();
+        placed(id, entry, name);
+      } catch (err) {
+        sent = false;
+        report(slot, false, err instanceof Error ? err.message : undefined);
+      }
+    };
+    input.addEventListener("blur", () => void commit());
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void commit();
+      } else if (e.key === "Escape") {
+        e.stopPropagation();
+        input.value = "";
+        rest();
+        button.focus();
+      }
+    });
+    add.replaceChildren(input, slot);
+    input.focus();
+  });
+  rest();
+  return add;
+}
+
+/** Add an entry under an id the person types. */
+function idToAdd(view: MapView, entries: SettingTable, start: () => SettingValue, placed: (id: string, entry: SettingValue) => void): HTMLElement {
+  const { field, path, ctx } = view;
+  const add = document.createElement("div");
+  add.className = "moss-site-settings-add";
+  const idInput = createPillInput({ type: "text", value: "", placeholder: field.placeholder ?? undefined, ariaLabel: field.add_label ?? t("site_settings.add") });
+  const addButton = addButtonFor(field);
   const addSlot = feedbackSlot(`${field.key}:add`);
   add.append(idInput, addButton, addSlot);
-
-  const drawEntry = (id: string) => {
-    const el = drawMapEntry(field, items, entries, id, [...path, id], ctx, () => {
-      els.splice(els.indexOf(el), 1);
-      el.remove();
-    });
-    host.insertBefore(el, add);
-    els.push(el);
-  };
-
   // The manifest reader gives every map its `key_pattern`.
   const pattern = new RegExp(field.key_pattern ?? "^$");
   const tryAdd = async () => {
     const id = idInput.value.trim();
     const problem = !pattern.test(id) ? t("site_settings.id_invalid") : id in entries ? t("site_settings.id_taken", { id }) : null;
     if (problem) return report(addSlot, false, problem);
-    const start: SettingValue = items.type === "object" ? seed(items.fields ?? []) : (items.default ?? items.options?.[0]?.value ?? "");
-    if (!(await ctx.write([[[...path, id], start]]).catch(() => false))) return report(addSlot, false);
+    const entry = start();
+    if (!(await ctx.write([[[...path, id], entry]]))) return report(addSlot, false);
     addSlot.textContent = "";
-    entries[id] = start;
     idInput.value = "";
-    drawEntry(id);
+    placed(id, entry);
   };
   addButton.addEventListener("click", () => void tryAdd());
   idInput.addEventListener("keydown", (e) => {
@@ -380,68 +597,138 @@ function drawMap(host: HTMLElement, member: Member, table: SettingTable, path: s
       void tryAdd();
     }
   });
-
-  place(add);
-  for (const id of Object.keys(entries)) drawEntry(id);
+  return add;
 }
 
-function drawMapEntry(
-  map: SettingField,
-  items: SettingField,
-  entries: SettingTable,
-  id: string,
-  path: string[],
-  ctx: Ctx,
-  removed: () => void,
-): HTMLElement {
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "moss-link";
-  remove.textContent = t("site_settings.remove");
+function drawMapEntry(view: MapView, entries: SettingTable, id: string): HTMLElement {
+  const { field, items, table, ctx } = view;
+  const path = [...view.path, id];
+  const marked = (drawn: HTMLElement) => {
+    drawn.dataset.entry = `${field.key}:${id}`;
+    return drawn;
+  };
+  let el: HTMLElement;
+  const remove = linkButton(t("site_settings.remove"), "remove");
   remove.addEventListener("click", async () => {
-    if (!(await ctx.write([[path, null]]).catch(() => false))) return;
-    delete entries[id];
-    removed();
+    if (!(await ctx.write([[path, null]]))) return;
+    // The host takes the id out of the order and the names in the same save.
+    if (field.names_in) delete asTable(table[field.names_in])?.[id];
+    const order = field.order_in ? table[field.order_in] : null;
+    if (field.order_in && Array.isArray(order)) table[field.order_in] = order.filter((other) => other !== id);
+    view.rows.delete(id);
+    el.remove();
   });
 
   if (items.type !== "object") {
-    const input = drawFieldInput({ ...items, key: id, label: id }, entries[id], {
-      // A blank entry keeps its value: removing one is the Remove button.
-      onCommit: () => void (input.value() !== null && saveScalar(input, entries, id, path, ctx)),
-    });
-    input.el.dataset.entry = `${map.key}:${id}`;
-    input.el.querySelector(".moss-field-body")?.appendChild(remove);
-    return input.el;
+    el = drawPlainEntry(view, entries, id, path, remove);
+    return marked(el);
   }
 
-  const card = document.createElement("div");
-  card.className = "moss-site-settings-entry";
-  card.dataset.entry = `${map.key}:${id}`;
-  const head = document.createElement("div");
-  head.className = "moss-site-settings-entry__head";
-  const title = document.createElement("span");
-  title.className = "moss-site-settings-entry__id";
-  title.textContent = id;
-  head.append(title, remove);
-  const grid = document.createElement("div");
-  grid.className = "moss-info-grid";
-  card.append(head, grid);
   const entry = asTable(entries[id]) ?? (entries[id] = {});
-  drawTable(grid, items.fields ?? [], entry, path, ctx).refresh(true);
-  return card;
+  const members = items.fields ?? [];
+  const line = () => {
+    const name = entry[field.key_from ?? "name"];
+    return {
+      name: typeof name === "string" && name !== "" ? name : id,
+      summary: summaryLine(field.summary ?? [], members, entry, currencyAmong(members, entry) ?? ctx.currency, shows),
+    };
+  };
+  const own = after(ctx, () => row.set(line()));
+  const row: DisclosureRow = createDisclosureRow({
+    ...line(),
+    open: ctx.open.has(pathId(path)),
+    problem: () => storedProblem(members, entry, shows),
+    onToggle: (open) => (open ? openOnly(view, id) : remember(ctx, path, false)),
+    draw: (body) => {
+      const grid = body.appendChild(document.createElement("div"));
+      grid.className = "moss-info-grid";
+      drawTable(grid, members, entry, path, own).refresh(true);
+      const foot = body.appendChild(document.createElement("div"));
+      foot.className = "moss-site-settings-entry__foot";
+      if (field.order_in) foot.append(moveButton(view, entries, id, -1), moveButton(view, entries, id, 1));
+      foot.append(remove);
+    },
+  });
+  view.rows.set(id, row);
+  el = row.el;
+  return marked(el);
+}
+
+function moveButton(view: MapView, entries: SettingTable, id: string, by: -1 | 1): HTMLButtonElement {
+  const { field, table, path, ctx } = view;
+  const action = by < 0 ? "move_up" : "move_down";
+  const button = linkButton(t(`site_settings.${action}`), action);
+  button.dataset.path = pathId([...path, id, action]);
+  const ids = inOrder(field, entries, table);
+  const at = ids.indexOf(id) + by;
+  button.disabled = at < 0 || at >= ids.length;
+  button.addEventListener("click", async () => {
+    const next = inOrder(field, entries, table);
+    const from = next.indexOf(id);
+    if (from + by < 0 || from + by >= next.length) return;
+    next.splice(from + by, 0, next.splice(from, 1)[0]!);
+    if (!(await ctx.write([[[...path.slice(0, -1), field.order_in!], next]]))) return;
+    ctx.redraw();
+  });
+  return button;
+}
+
+/** An entry that is one value: under its id, or under a name the person writes. */
+function drawPlainEntry(view: MapView, entries: SettingTable, id: string, path: string[], remove: HTMLElement): HTMLElement {
+  const { field, items, table, ctx } = view;
+  const names = field.names_in ? (asTable(table[field.names_in]) ?? ((table[field.names_in] = {}) as SettingTable)) : null;
+  const name = names?.[id];
+  const label = typeof name === "string" && name !== "" ? name : id;
+  // A blank entry keeps its value: removing one is the Remove button.
+  const save = (input: FieldInput, held: SettingTable, at: string[]) => void (input.value() !== null && saveScalar(input, held, id, at, ctx));
+  const value = drawFieldInput({ ...items, key: id, label }, entries[id], { onCommit: () => save(value, entries, path), currency: ctx.currency });
+  if (!names) {
+    value.el.dataset.path = pathId(path);
+    value.el.querySelector(".moss-field-body")?.appendChild(remove);
+    return value.el;
+  }
+  const at = [...view.path.slice(0, -1), field.names_in!, id];
+  const question = drawFieldInput({ key: id, type: "string", label: field.label ?? id }, label, { onCommit: () => save(question, names, at) });
+  const row = document.createElement("div");
+  row.className = "moss-setting-line moss-setting-named";
+  row.dataset.path = pathId(path);
+  for (const part of [question, value]) {
+    part.el.className = "moss-setting-part";
+    part.el.querySelector(".moss-label")?.remove();
+    row.appendChild(part.el);
+  }
+  row.appendChild(remove);
+  return row;
 }
 
 function drawArray(field: SettingField, table: SettingTable, path: string[], ctx: Ctx): HTMLElement {
   const key = field.key;
-  const { row, body } = createFieldRow({ label: field.label ?? key, dataset: { field: key } });
+  const { row, body } = createFieldRow({ label: field.label ?? key, dataset: { field: key, path: pathId(path) } });
   const current = Array.isArray(table[key]) ? (table[key] as SettingValue[]) : [];
-  const input = createPillInput({ type: "text", value: current.join(", "), placeholder: field.placeholder ?? undefined });
-  input.setAttribute("aria-label", field.label ?? key);
+  const slot = feedbackSlot(key);
+  const item = field.items;
+  const store = async (next: SettingValue[]) => {
+    const ok = await ctx.write([[path, next]]);
+    report(slot, ok);
+    return ok;
+  };
+  if (item?.format === "time-range" && areTimeRanges(current)) {
+    row.classList.add("moss-field--switch");
+    const ranges = createTimeRanges({
+      ranges: current,
+      label: field.label ?? key,
+      save: async (next, problem) => {
+        if (problem) report(slot, false, problem);
+        return !problem && store(next);
+      },
+    });
+    body.append(ranges, slot);
+    return row;
+  }
+  const input = createPillInput({ type: "text", value: current.join(", "), placeholder: field.placeholder ?? undefined, ariaLabel: field.label ?? key });
   // Wide enough for every value it holds; the grid caps it at the column.
   input.size = Math.max(20, input.value.length + 2);
-  const slot = feedbackSlot(key);
   body.append(input, slot);
-  const item = field.items;
   const pattern = item?.pattern ? new RegExp(item.pattern) : null;
 
   const save = async () => {
@@ -452,10 +739,7 @@ function drawArray(field: SettingField, table: SettingTable, path: string[], ctx
     }
     input.removeAttribute("aria-invalid");
     const next: SettingValue[] = item?.type === "number" ? parts.map(Number) : parts;
-    if (JSON.stringify(next) === JSON.stringify(table[key] ?? [])) return;
-    const ok = await ctx.write([[path, next]]).catch(() => false);
-    if (ok) table[key] = next;
-    report(slot, ok);
+    if (JSON.stringify(next) !== JSON.stringify(table[key] ?? [])) await store(next);
   };
   input.addEventListener("blur", () => void save());
   input.addEventListener("keydown", (e) => {
@@ -478,7 +762,7 @@ function drawActions(host: HTMLElement, options: SiteSettingsFormOptions): void 
     previousGroup = group;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "moss-link";
+    button.className = "moss-btn moss-btn-secondary";
     button.dataset.action = action.id;
     button.textContent = action.label;
     bindAction(button, { run: () => run(action) });

@@ -581,6 +581,7 @@ pub fn merge_plugin_config_values(
     // The file is hand-editable like the vault's, so the edit is rendered over
     // the bytes it was read from, and an absent file is only ever stood in for
     // one proven absent: an evicted one must not be rewritten from an empty table.
+    let _held = crate::vault::config::hold_config();
     let crate::vault::config::ManagedToml { original, root: mut table } = crate::vault::config::load_managed_toml(&path)?;
     for (key, value) in values {
         if value.is_null() {

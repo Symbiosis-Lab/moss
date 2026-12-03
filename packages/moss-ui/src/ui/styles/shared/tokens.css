@@ -561,7 +561,8 @@ body.fullscreen-mode {
    "light"-resolved bar). */
 [data-chrome-theme="dark"] {
   --moss-chrome-surface-bg: rgba(26, 24, 22, 0.88);
-  --moss-chrome-pill-bg: rgba(255, 255, 255, 0.14); /* floor: up from 0.08 */
+  /* The pills are the menus' surface: a white wash made a mid grey that no logo colour could clear. */
+  --moss-chrome-pill-bg: var(--moss-chrome-menu-bg);
   --moss-chrome-panel-bg: rgba(26, 24, 22, 0.94);
   /* --moss-color-surface's dark value, at the panel's opacity. */
   --moss-chrome-menu-bg: rgba(36, 32, 24, 0.94);
@@ -579,9 +580,9 @@ body.fullscreen-mode {
   --moss-chrome-shadow-color: #000000;
   --moss-chrome-shadow-strength: 0.8;
   --moss-chrome-edge-light: rgba(255, 255, 255, 0.07);
-  --moss-chrome-elevation-1: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -6.8px) calc(var(--moss-light-y) * -6.8px) 4.8px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(32% * var(--moss-chrome-shadow-strength)), transparent);
+  --moss-chrome-elevation-1: inset 0 0 0 1px var(--moss-chrome-panel-border), inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -6.8px) calc(var(--moss-light-y) * -6.8px) 4.8px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(32% * var(--moss-chrome-shadow-strength)), transparent);
   --moss-chrome-elevation-2: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -13.6px) calc(var(--moss-light-y) * -13.6px) 9.6px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(24% * var(--moss-chrome-shadow-strength)), transparent);
-  --moss-chrome-icon-color: #a8a39c;
+  --moss-chrome-icon-color: var(--moss-chrome-panel-fg);
   /* Ink inverts to bone over a dark page — same contrast job, opposite pole. */
   --moss-chrome-publish-bg: #ece7e0;
   --moss-chrome-publish-fg: #1a1816;

@@ -168,7 +168,7 @@ pub fn version_row_from_record(id: String, record: &PublishRecord) -> VersionRow
 /// one resolver behind the Host row), not [`super::cli`]'s `current_target`,
 /// which asks `DomainDeploymentConfig::publish_target` and so answers with the
 /// `moss:<site_id>` *slot*. The two disagree for any site that has published,
-/// which is a real divergence between `moss history --save` and the app's Save
+/// which is a real divergence between `moss versions --save` and the app's Save
 /// — but it predates this module, it decides what a record on disk says, and
 /// fixing it is not a transport change. One resolver here means the app and
 /// the HTTP carrier cannot add a third disagreement.

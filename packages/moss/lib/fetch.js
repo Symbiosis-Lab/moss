@@ -77,7 +77,7 @@ function resolveVersion() {
 // CLI_NAMES_SINCE named the same binaries without the `cli` word.
 const CLI_NAMES_SINCE = [0, 15, 28];
 // The first release with a Linux arm64 binary.
-const LINUX_ARM64_SINCE = [0, 15, 32];
+const LINUX_ARM64_SINCE = [0, 15, 33];
 
 function resolveAsset(version) {
   const { platform, arch } = process;

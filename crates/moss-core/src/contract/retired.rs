@@ -139,7 +139,7 @@ const fn renamed(kind: RetiredKind, name: &'static str, retired_in: &'static str
 
 /// The rows `order` replaced `weight` by, announced on one day.
 const fn ordering(kind: RetiredKind, name: &'static str, now: &'static str, note: &'static str) -> Retired {
-    Retired { deprecated_on: Some("2026-11-30"), ..renamed(kind, name, "0.15.31", now, note) }
+    Retired { deprecated_on: Some("2026-11-30"), ..renamed(kind, name, "0.15.33", now, note) }
 }
 
 const fn removed_block(name: &'static str, retired_in: &'static str, note: &'static str) -> Retired {

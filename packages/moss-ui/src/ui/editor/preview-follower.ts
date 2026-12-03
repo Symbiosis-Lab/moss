@@ -63,8 +63,6 @@ type DescribeSourceRole = (filePath: string) => Promise<EngineResult<SourceRole>
 type EmitFn = (event: string, payload: unknown) => Promise<void>;
 type RebuildHandler = (msg: { kind: 'FileChanged' }) => void;
 type OnMossEvent = (kind: 'FileChanged', handler: RebuildHandler) => Promise<() => void>;
-/** A follow's payload; `echo` only when set, so an ordinary follow says what it always did. */
-const follow = (urlPath: string, echo: boolean) => (echo ? { urlPath, echo } : { urlPath });
 
 export interface PreviewFollowerOptions {
   registry: EntryRegistry;
@@ -99,10 +97,8 @@ export class PreviewFollower {
   private readonly gen: GenerationToken = createGenerationToken();
   /** Cleanup for any in-flight FileChanged subscription. */
   private pendingBuildUnsub: (() => void) | null = null;
-  /** The file the editor is opening, as the registry names it, and how the preview treats it. */
-  private openingFile: { path: string; follow: 'echo' | 'stay' } | null = null;
-  /** The generation of the follow that answers that load. */
-  private echoGen: number | null = null;
+  /** The file being opened without a follow, as the registry names it. */
+  private openingFile: { path: string } | null = null;
 
   constructor(opts: PreviewFollowerOptions) {
     this.registry = opts.registry;
@@ -187,13 +183,13 @@ export class PreviewFollower {
   }
 
   /**
-   * Run the editor's load of `sourcePath`. `echo`: it is the file of the page the
-   * preview shows, so following it only answers the preview and its navigation is
-   * marked `echo`, which the shell must not let override a load the preview
-   * started since. `stay`: a point pick opened it, and the preview does not follow.
+   * Run the editor's load of `sourcePath` without the preview following it: it
+   * is the file of the page the preview shows, or a point pick opened it. A
+   * request to show the page already on screen can only send the preview back
+   * from a page it has moved to since.
    */
-  async opening<T>(sourcePath: string, follow: 'echo' | 'stay', load: () => Promise<T>): Promise<T> {
-    const opening = { path: normalizePath(toRelative(sourcePath, this.projectRoot)), follow };
+  async opening<T>(sourcePath: string, load: () => Promise<T>): Promise<T> {
+    const opening = { path: normalizePath(toRelative(sourcePath, this.projectRoot)) };
     this.openingFile = opening;
     try {
       return await load();
@@ -205,15 +201,12 @@ export class PreviewFollower {
   private onPathChanged(newPath: string | null): void {
     const gen = this.bumpGeneration(newPath);
     if (newPath === null) return;
-    const opening = this.openingFile?.path === normalizePath(newPath) ? this.openingFile.follow : null;
-    if (opening === 'stay') return;
     // Selecting an asset is not opening it ("Show in file list" selects a picture
     // and must leave the page on screen): only navigate() follows one.
-    if (previewProspect(newPath, null) === 'asset') {
+    if (this.openingFile?.path === normalizePath(newPath) || previewProspect(newPath, null) === 'asset') {
       this.setNote(null);
       return;
     }
-    if (opening === 'echo') this.echoGen = gen;
     void this.attempt('path change', () => this.resolveAndEmit(gen, newPath));
   }
 
@@ -331,7 +324,7 @@ export class PreviewFollower {
         unsub();
         this.pendingBuildUnsub = null;
       }
-      await this.emit('editor:navigate-preview', follow(result.data, gen === this.echoGen));
+      await this.emit('editor:navigate-preview', { urlPath: result.data });
       return;
     }
     // New pages may navigate before a build, but the canonical answer owns
@@ -368,6 +361,6 @@ export class PreviewFollower {
     // Got URL. Unsubscribe from FileChanged (we're done) and emit.
     this.pendingBuildUnsub?.();
     this.pendingBuildUnsub = null;
-    await this.emit('editor:navigate-preview', follow(result.data, gen === this.echoGen));
+    await this.emit('editor:navigate-preview', { urlPath: result.data });
   }
 }

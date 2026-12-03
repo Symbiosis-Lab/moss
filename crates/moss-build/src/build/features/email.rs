@@ -280,10 +280,12 @@ fn subscribe_form_inner(
         _ => c.placeholder.to_string(),
     };
     format!(
-        r#"<input type="email" name="email" autocomplete="email" class="moss-input" placeholder="{placeholder}" aria-label="{input_label}" required>
-{tail}"#,
+        r#"<input type="email" name="email" autocomplete="email" class="moss-input" placeholder="{placeholder}" aria-label="{input_label}" required data-field="email">
+{tail}
+{copy}"#,
         input_label = c.input_label,
-        tail = subscribe_tail(&c, button_override, ""),
+        tail = subscribe_tail(&c, button_override, "\n  <p class=\"moss-form__status\" aria-live=\"polite\"></p>"),
+        copy = super::forms::refusal_copy(lang),
     )
 }
 
@@ -457,7 +459,7 @@ fn render_subscribe_with_questions(
         parts.insert(0, email_field);
     }
     let questions = parts.join("\n");
-    let copy = super::forms::copy_block(lang, &[("required", "form_required"), ("format", "form_format"), ("email", "form_email"), ("pick_one", "form_pick_one"), ("left", "form_left"), ("sep", "name_separator")]);
+    let copy = super::forms::refusal_copy(lang);
     format!(
         r#"<div class="moss-subscribe moss-form" data-state="idle">
 <form class="moss-subscribe-form" data-position="stacked" data-moss-hosted="true"{pending_attr}{override_attr} method="post" action="{action}">
@@ -468,7 +470,7 @@ fn render_subscribe_with_questions(
 </form>
 </div>"#,
         scope = html_escape(scope),
-        tail = subscribe_tail(&c, args.button.as_deref(), "\n  <p class=\"moss-form__status\" aria-live=\"polite\"></p>"),
+        tail = subscribe_tail(&c, args.button.as_deref(), &format!("\n  <p class=\"moss-form__status\" id=\"{id}-status\" aria-live=\"polite\"></p>")),
     )
 }
 

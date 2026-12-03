@@ -49,7 +49,7 @@ export interface ProblemInputs {
   refForPath?: (absolutePath: string) => Promise<string | null>;
   /** Creates the page a missing link names, for the open page, by the same rule
    *  as every other new page. A host without one gets no "Create page" fix. */
-  createPage?: (title: string) => Promise<void>;
+  createPage?: (title: string) => Promise<unknown>;
   /** Absolute project root, to place an ambiguous candidate's root-relative path. */
   projectRoot: () => string | null;
 }

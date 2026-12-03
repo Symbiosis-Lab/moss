@@ -120,6 +120,7 @@ fn ok() -> Result<PushResult, String> {
         url: "https://x.mosspub.com".to_string(),
         files_uploaded: 1,
         files_removed: 0,
+        generation_id: "g1".to_string(),
     })
 }
 

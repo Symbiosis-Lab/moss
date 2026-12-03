@@ -3,7 +3,7 @@
 //!
 //! Nothing is written without `--apply`; a run without it prints the change
 //! as a diff. With `--apply`, a version of the site is saved first, as
-//! `moss history --save` does, so `moss history --restore` undoes the run.
+//! `moss versions --save` does, so `moss versions --restore` undoes the run.
 //! Only frontmatter lines the change names are touched (see
 //! `moss_core::frontmatter::edit_fields`).
 //!
@@ -129,7 +129,7 @@ fn usage() -> String {
 
 const HELP: &str = "Rewrites what `moss doctor --surface` finds. Without --apply it prints the
 change as a diff and writes nothing; with --apply it saves a version of the
-site first (undo with `moss history --restore`), then writes.
+site first (undo with `moss versions --restore`), then writes.
 
 --list prints the retired names the folder still uses (today, in the theme's
 style.css): each with its id, how many times it appears, the release that
@@ -558,7 +558,7 @@ impl Report {
         out.push_str(&match (&self.saved, self.changes.len() + usize::from(self.pack), &self.check) {
             (_, 0, _) if self.skipped.is_empty() && self.notes.is_empty() => "Nothing to rewrite.\n".to_string(),
             (Some(id), n, _) if self.applied => format!(
-                "Wrote {}. A version of the site from before was saved as {id}; undo with `moss history --restore --at {id} --yes`.\n",
+                "Wrote {}. A version of the site from before was saved as {id}; undo with `moss versions --restore --at {id} --yes`.\n",
                 files(n)
             ),
             (_, 0, _) => "Nothing to rewrite.\n".to_string(),

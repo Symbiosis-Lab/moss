@@ -201,11 +201,11 @@ fn normalize_html(content: &str) -> String {
     // Normalize an article's own date line, which `format_article_date`
     // renders in the site's language rather than the numeric "YYYY · M · D"
     // form above (still used, unchanged, by a listing card's compact date —
-    // the two regexes just above this one). English: "Month D, YYYY" /
-    // "Month YYYY"; Chinese (zh-hans/zh-hant): "YYYY年M月D日" / "YYYY年M月". The
+    // the two regexes just above this one). English: "Mon D, YYYY" /
+    // "Mon YYYY"; Chinese (zh-hans/zh-hant): "YYYY年M月D日" / "YYYY年M月". The
     // day-inclusive pattern runs first so the month-only one can't leave a
     // stray "日" behind.
-    let month_names = "January|February|March|April|May|June|July|August|September|October|November|December";
+    let month_names = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
     let date_en_full_re =
         regex::Regex::new(&format!(r"(?:{month_names}) \d{{1,2}}, \d{{4}}")).unwrap();
     normalized = date_en_full_re.replace_all(&normalized, "[DATE]").to_string();
@@ -2452,13 +2452,13 @@ fn event_page_shows_event_facts_in_the_meta_line() {
     let concert = page("events/concert");
     let line = date_line(&concert);
     assert!(
-        line.contains(r#"<time class="moss-event-time" datetime="2054-11-01T14:00"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">November</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2054</span><span class="moss-when-sep">, </span><span class="moss-when-time">2:00–4:00 PM</span></time>"#),
+        line.contains(r#"<time class="moss-event-time" datetime="2054-11-01T14:00"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">Nov</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2054</span><span class="moss-when-sep">, </span><span class="moss-when-time">2:00–4:00 PM</span></time>"#),
         "{line}"
     );
     assert!(line.contains(r#"<span class="moss-event-place">Town Hall</span>"#), "{line}");
     assert!(line.contains(r#"<a class="moss-event-link moss-event-tickets" href="https://tickets.example.org/autumn">Tickets</a>"#), "{line}");
     assert!(line.contains(r#"<a class="moss-event-link moss-event-online" href="https://stream.example.org/autumn">Online</a>"#), "{line}");
-    assert!(!line.contains("October"), "the posted date is not shown beside the event time: {line}");
+    assert!(!line.contains("Oct"), "the posted date is not shown beside the event time: {line}");
 
     let cancelled = date_line(&page("events/cancelled")).to_string();
     assert!(cancelled.contains(r#"data-status="cancelled""#), "{cancelled}");
@@ -2467,18 +2467,18 @@ fn event_page_shows_event_facts_in_the_meta_line() {
         cancelled.find("moss-event-status").unwrap() < cancelled.find("moss-event-time").unwrap(),
         "the status is read before the struck time: {cancelled}"
     );
-    assert!(visible_text(&cancelled).contains("Sunday, March 14, 2027, 7:30 PM"), "{cancelled}");
+    assert!(visible_text(&cancelled).contains("Sunday, Mar 14, 2027, 7:30 PM"), "{cancelled}");
 
     let festival = date_line(&page("events/festival")).to_string();
     assert!(
         festival.contains(r#"datetime="2026-12-04">"#)
-            && visible_text(&festival).contains("Friday, December 4, 2026 – Sunday, December 6, 2026"),
+            && visible_text(&festival).contains("Friday, Dec 4, 2026 – Sunday, Dec 6, 2026"),
         "{festival}"
     );
 
     let review = page("events/review");
     assert!(!date_line(&review).contains("moss-event"), "an ordinary dated article has no event markup");
-    assert!(date_line(&review).contains("September 15, 2026"));
+    assert!(date_line(&review).contains("Sep 15, 2026"));
 }
 
 /// The reading-size control sits on a dated article, not on an event page,
@@ -2517,7 +2517,7 @@ fn upcoming_group_orders_events_by_when_and_marks_the_time() {
         assert!(html.contains(r#"<section class="moss-cards-group" data-group="upcoming">"#), "{page}");
         assert!(html.contains(r#"<section class="moss-cards-group" data-group="earlier">"#), "{page}");
         assert!(
-            html.contains(r#"<time class="moss-when" datetime="2099-03-01T19:30"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">March</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2099</span><span class="moss-when-sep">, </span><span class="moss-when-time">7:30–10:00 PM</span></time><span class="moss-event-sep"> · </span><span class="moss-event-upcoming">Upcoming</span><span class="moss-event-sep"> · </span><span class="moss-event-place">Grand Hall</span>"#),
+            html.contains(r#"<time class="moss-when" datetime="2099-03-01T19:30"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">Mar</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2099</span><span class="moss-when-sep">, </span><span class="moss-when-time">7:30–10:00 PM</span></time><span class="moss-event-sep"> · </span><span class="moss-event-upcoming">Upcoming</span><span class="moss-event-sep"> · </span><span class="moss-event-place">Grand Hall</span>"#),
             "{page}"
         );
     }

@@ -841,11 +841,12 @@ pub(crate) fn apply_exif_orientation(img: image::DynamicImage, orientation: u32)
 ///
 /// Returns 1 (identity) if absent, unreadable, or not applicable.
 pub(crate) fn read_exif_orientation(path: &Path) -> u32 {
-    let Ok(file) = fs::File::open(path) else {
-        return 1;
-    };
-    let mut bufreader = std::io::BufReader::new(&file);
-    let Ok(exif) = exif::Reader::new().read_from_container(&mut bufreader) else {
+    fs::File::open(path).map_or(1, |file| exif_orientation(std::io::BufReader::new(file)))
+}
+
+/// [`read_exif_orientation`] of a picture already open.
+pub(crate) fn exif_orientation(mut picture: impl std::io::BufRead + std::io::Seek) -> u32 {
+    let Ok(exif) = exif::Reader::new().read_from_container(&mut picture) else {
         return 1;
     };
     if let Some(field) = exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY) {

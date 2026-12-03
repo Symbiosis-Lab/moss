@@ -12,6 +12,8 @@ All notable changes to moss will be documented here.
 - In the editor, the + search offers New setting “name” for a name that matches no field. Pick its kind (text, number, date, link or page) and Add: moss declares the field in `.moss/config.toml` with `place = "facts"`, so its value shows in the page's facts, and opens it on the page. Fields you declare in the config file are now offered under + too, and the editor no longer calls them unknown.
 - A theme's nested rules (`.card { & h2 { … } }`) are read like any other by the build's theme checks and by `moss doctor --surface`; they were skipped.
 - A theme rule that styles a block by where it sits among the page's blocks, so that moving a section changes how it looks, is reported. The build warns where the selector alone shows it, such as `article.container > p:first-of-type { font-size: 2rem }`, and `moss doctor --surface` matches the rest against the built pages, with each rule's line. A rule that sets only the space or the line between two blocks (`p + p { margin-block-start: … }`) is not reported. The build's warning adds to the problem count, so `moss build --strict` fails on such a theme.
+- `sharing_cards = false` under `[site]` turns sharing cards off: moss draws none, a page shares its own picture whatever its shape, and a page with no picture names none. The next publish removes the cards already online, so a link shared earlier can lose its preview picture. On by default.
+- A plugin's settings are drawn with controls for what they hold: a time zone and a currency chosen from a list, opening hours as times, a price in its currency's own decimals, suggested numbers, and services listed by name, closed, in an order you set, with their ids made by moss. Every plugin gets them; a manifest names them with `format`, `suggest`, `summary`, `key_from`, `order_in`, `names_in` and `fold` (see the plugin guide).
 
 ### Changed
 
@@ -28,6 +30,10 @@ All notable changes to moss will be documented here.
 - A folder ordered by `order:` or by a typed list (`sort: [first, second]`) no longer links its pages to the previous and next one. Add `series: true` to the folder's home page to keep the links, or run `moss migrate --apply`, which adds it to each such folder; the first build after an older moss names them.
 - A site with a moss site id keeps its subscribe form, its visit counter and its request forms when it publishes to another host, such as through a deploy plugin. They used to be left off its pages.
 - Opening a folder that holds exactly one site opens that site, and a note in its window says which folder it is inside. A drive, the home folder, Desktop, Documents, Downloads, a whole disk, a folder with several sites, or one moss could not read to the end still asks, on one screen that lists the sites. A folder with a site inside it is no longer offered as a site of its own.
+- English dates abbreviate the month: an article's date, its cards and listings, event times and a map's "As of" stamp read "Nov 13, 2026" instead of "November 13, 2026". German and Chinese dates are unchanged.
+- A page whose tall or square cover cannot be decoded shares a sharing card with the page's title alone. It used to share the broken picture file.
+- `moss history` is now `moss versions`, the app's word. `moss history` keeps working and prints the same; versions stay in `.moss/history/`. `moss describe --json` lists moss's own blocks under `blocks`, beside `shortcodes`, which stays.
+- `moss describe` and `moss --help` list `moss data pull`, which brings a hosted site's records into its folder.
 
 ### Fixed
 
@@ -49,9 +55,19 @@ All notable changes to moss will be documented here.
 - A single checkbox in a form is sent as `yes` when ticked, so its column in the form's CSV and in the Forms list reads as an answer; it used to be `on`. Entries already received keep `on`.
 - The picture viewer carries no empty `src` or `href`: an empty address is invalid HTML and resolves to the page itself.
 - Publishing a post again opens the channel's editor and fills it when the last send failed or left no draft to rewrite. It used to say the draft was saved and open nothing.
+- A switch in a site's settings is read out by its label; a screen reader said only "switch".
+- A page with no `description:` that opens with a list shows the items in its link preview and on cards without the dashes typed before them: "400g spaghetti · 2 cloves garlic". A numbered list keeps its numbers.
+- A folder that holds its own `index.html`, or that `[build] passthrough` names, publishes its JPEG and PNG pictures byte for byte, as it already did its videos. They were re-encoded, and scaled down to 1200 pixels when larger. Their metadata, such as the place a camera recorded, is now published too; re-encoding dropped it.
+- A second copy of the shared cache that a sync client made (`cache 2`) stays in the folder after moss takes what only it holds, and the build output an older moss kept in the folder stays where it is. The first build after updating from before 0.15.29 makes the whole site again.
+- A save that changes only a page not on screen ends the preview's "Updating…" on "Updated" at once, as a save of the page shown does. The line used to stay a second and a half longer and then go blank.
+
+## [0.15.32] - 2026-12-02
+
+### Fixed
+
 - The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
+- The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. Every computer that opens the folder needs this version: any moss without this fix still removes these files.
 - A kept file in `.moss/history` that does not hold its version's bytes, because it is damaged or a sync service has not finished writing it, is no longer deleted when moss reads it. The Versions panel and `moss history` say it cannot be read instead of "not kept", and the next publish of the same content writes it again.
-- The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. An older moss on another computer goes on removing them until it is updated.
 
 ## [0.15.30] - 2026-11-27
 

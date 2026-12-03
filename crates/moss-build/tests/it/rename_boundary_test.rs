@@ -117,8 +117,8 @@ fn rename_rewrites_every_shortcode_and_frontmatter_asset_path() {
     let old = root.join("articles/關於/頭像-顧海棠.png");
     let new = root.join("articles/關於/avatar-gu.png");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &old.to_string_lossy(),
         &new.to_string_lossy(),
     )
@@ -193,8 +193,8 @@ fn rename_with_refs_follows_the_copy_a_bare_asset_name_resolves_to() {
 
         let old = root.join(renamed);
         let new = old.with_file_name("avatar-gu.png");
-        moss_build::editor::ref_scan::rename_entry_with_refs_core(
-            root.clone(),
+        crate::site::rename_with_refs(
+            &root,
             &old.to_string_lossy(),
             &new.to_string_lossy(),
         )
@@ -279,8 +279,8 @@ fn a_published_address_still_reaches_the_renamed_page_in_the_built_site() {
     w(&root, "docs/index.md", "# Docs Home Marker\n");
     w(&root, "docs/other.md", "# Other\n");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("docs/index.md").to_string_lossy(),
         &root.join("docs/intro.md").to_string_lossy(),
     )
@@ -322,8 +322,8 @@ fn a_published_address_follows_the_slugged_name_in_the_built_site() {
     w(&root, "notes/beta.md", "# Beta Marker\n");
     w(&root, "blog/post.md", "# Post\n\n[b](/notes/beta/)\n");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("notes/beta.md").to_string_lossy(),
         &root.join("notes/New Name.md").to_string_lossy(),
     )
@@ -353,8 +353,8 @@ fn a_published_address_follows_the_frontmatter_address_in_the_built_site() {
     w(&root, "notes/beta.md", "---\nurl: pinned-page\n---\n# Beta Marker\n");
     w(&root, "blog/post.md", "# Post\n\n[b](/notes/beta/)\n");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("notes/beta.md").to_string_lossy(),
         &root.join("notes/Gamma Two.md").to_string_lossy(),
     )
@@ -386,8 +386,8 @@ fn an_address_written_by_one_rename_is_followed_by_the_next() {
     w(&root, "blog/post.md", "# Post\n\n[b](/notes/beta/)\n");
 
     for (old, new) in [("notes/beta.md", "notes/New Name.md"), ("notes/New Name.md", "notes/Final.md")] {
-        moss_build::editor::ref_scan::rename_entry_with_refs_core(
-            root.clone(),
+        crate::site::rename_with_refs(
+            &root,
             &root.join(old).to_string_lossy(),
             &root.join(new).to_string_lossy(),
         )
@@ -415,8 +415,8 @@ fn a_frontmatter_address_is_followed_when_its_page_moves_folder() {
     w(&root, "archive/old.md", "# Old\n");
     w(&root, "blog/post.md", "# Post\n\n[b](/notes/pinned-page/)\n");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("notes/beta.md").to_string_lossy(),
         &root.join("archive/beta.md").to_string_lossy(),
     )
@@ -442,8 +442,8 @@ fn a_published_address_with_no_single_answer_refuses_the_rename() {
     w(&root, "notes/new-name.md", "# Taken\n");
     w(&root, "blog/post.md", "# Post\n\n[b](/notes/beta/)\n");
 
-    let err = moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    let err = crate::site::rename_with_refs(
+        &root,
         &root.join("notes/beta.md").to_string_lossy(),
         &root.join("notes/New Name.md").to_string_lossy(),
     )
@@ -483,8 +483,8 @@ fn a_published_address_follows_a_folder_with_a_translated_home() {
     w(&root, "docs/index.md", "# Docs English Marker\n");
     w(&root, "docs/index.zh-hans.md", "# Docs Chinese Marker\n");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("docs").to_string_lossy(),
         &root.join("guide").to_string_lossy(),
     )
@@ -507,8 +507,8 @@ fn a_published_address_follows_a_page_renamed_beside_a_folder() {
     w(&root, "about.md", "# About Marker\n");
     w(&root, "docs/index.md", "# Docs\n");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("about.md").to_string_lossy(),
         &root.join("docs-2.md").to_string_lossy(),
     )
@@ -539,8 +539,8 @@ fn folder_with_a_declared_language(tag: &str) -> std::path::PathBuf {
 fn a_page_in_a_folder_with_a_declared_language_is_addressed_in_that_language() {
     let root = folder_with_a_declared_language("address-folder-lang");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("blog/post.md").to_string_lossy(),
         &root.join("blog/article.md").to_string_lossy(),
     )
@@ -561,8 +561,8 @@ fn a_page_in_a_folder_with_a_declared_language_is_addressed_in_that_language() {
 fn a_page_renamed_onto_its_folders_language_beside_a_page_of_that_language_is_refused() {
     let root = folder_with_a_declared_language("address-folder-lang-shared");
 
-    let err = moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    let err = crate::site::rename_with_refs(
+        &root,
         &root.join("blog/old.md").to_string_lossy(),
         &root.join("blog/post.zh-hans.md").to_string_lossy(),
     )
@@ -590,8 +590,8 @@ fn renaming_the_home_page_of_a_site_without_a_declared_language_moves_translatio
     let (_, served) = served_by_link(&staged, "links/index.html", "/notes/a");
     assert!(served.contains("Chinese Marker"), "fixture: the site starts out Chinese:\n{served}");
 
-    moss_build::editor::ref_scan::rename_entry_with_refs_core(
-        root.clone(),
+    crate::site::rename_with_refs(
+        &root,
         &root.join("index.md").to_string_lossy(),
         &root.join("start.md").to_string_lossy(),
     )

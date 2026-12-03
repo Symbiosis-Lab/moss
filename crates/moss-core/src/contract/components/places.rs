@@ -70,7 +70,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
                 name: "data-moss-place-embed",
                 values: &[],
                 default: "",
-                description: "Presence-only. Set on a route-free `style:map` embed or article locator when the explorer is on. The stable 3:2 host shows the interactive iframe after READY, with the static SVG reserved for no-JS and failure fallback.",
+                description: "Present on a map embedded with `style:map`, or an article's own map, when the places explorer is on. The interactive map replaces the drawn one once it has loaded; without script the drawn one stays.",
             },
             DataAttr {
                 name: "data-hydrate-url",
@@ -88,7 +88,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
                 name: "data-moss-places-cards",
                 values: &[],
                 default: "",
-                description: "Presence-only, runtime-set by the explorer on its figure once the card row is mounted (on the places root and inside a hydrated embed alike); absent on a static figure. The map's credit line sits at the top-left under the chip when it is present, at the bottom right when not.",
+                description: "Present once the explorer's row of cards is on the map. The map's credit line then stands at the top left instead of the bottom right.",
             },
             DataAttr {
                 name: "data-moss-places-embed-mode",
@@ -161,7 +161,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         parent: "moss-place-map",
         data_attrs: &[
             DataAttr { name: "data-dragging", values: &[], default: "", description: "Presence-only, set for the duration of a pointer-drag pan gesture." },
-            DataAttr { name: "data-gesture-mode", values: &["cooperative"], default: "", description: "Set by the embed's own `setCooperativeGestures` while collapsed: a lone touch defers to the page's own scroll instead of panning, and `places-explorer.css`'s own `touch-action: pan-y` rule lets it. Absent on the full explorer page and on an expanded embed." },
+            DataAttr { name: "data-gesture-mode", values: &["cooperative"], default: "", description: "Present while an embedded map is small: one finger then scrolls the page and does not move the map. Absent on the full explorer and on an embed opened to full screen." },
         ],
         example_html: r#"<div class="moss-places-viewport" tabindex="0" role="application" aria-label="Map. Use arrow keys to pan, plus and minus to zoom."></div>"#,
         example_markdown: "",
@@ -174,13 +174,13 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         kind: "instance",
         parent: "moss-places-viewport",
         data_attrs: &[
-            DataAttr { name: "data-gesture", values: &[], default: "", description: "Presence-only, set only while a pan/zoom gesture is actively moving the camera — hides the sibling label layer for that span (places-explorer.css); no longer what promotes this layer to its own compositing layer, which is now permanent." },
+            DataAttr { name: "data-gesture", values: &[], default: "", description: "Present while the reader is moving or zooming the map. The place names are hidden then." },
         ],
         example_html: r#"<div class="moss-places-world"><img class="moss-places-world-surface" src="blob:…"><svg class="moss-places-rivers" viewBox="0 0 842.035025 480">…</svg></div>"#,
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Carries the world's own decoded raster (`raster.ts`'s `splitMapSvg`/`rasterizeOrFallback`, built from the fetched `world.svg`) plus its live, unfiltered rivers overlay, and the CSS `transform` the camera drives.",
+        description: "The world map the explorer moves and zooms, with its rivers.",
     },
     ComponentEntry {
         class: "moss-places-world-surface",
@@ -191,7 +191,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The world layer's own decoded raster — an `<img>`, or (a browser lacking `Blob`/`HTMLImageElement.decode()` support) the live, unrasterised `<svg>` itself. Re-decoded at a sharper size on settle, up to a capped zoom past which it is left to go soft under whatever regional tiles cover that area.",
+        description: "The picture of the world map, an `<img>` or an `<svg>`.",
     },
     ComponentEntry {
         class: "moss-places-world-flat",
@@ -224,7 +224,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A live, unfiltered overlay of just the `[data-map-layer=\"rivers\"]` group, extracted from the world or a regional tile's own fetched SVG (`raster.ts`'s `splitMapSvg`) so `--moss-place-river-scale` keeps working — a rasterised sibling has no access to the page's own custom properties. One per `moss-places-world` and one per `moss-places-tile` that actually drew a river.",
+        description: "The rivers, drawn over the world map or over one piece of regional detail, so that they keep their width at every zoom.",
     },
     ComponentEntry {
         class: "moss-places-tiles",
@@ -235,7 +235,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Regional detail layer above `moss-places-world`: once the camera's screen scale passes the world ceiling, the tiles `tiles.json` lists for the current view are fetched, cached and positioned here at their own 10° cell.",
+        description: "The layer of regional detail over `moss-places-world`. Zoomed in past the world map's own detail, it holds a `moss-places-tile` for each part of the map in view.",
     },
     ComponentEntry {
         class: "moss-places-tile",
@@ -248,7 +248,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One fetched, decoded regional tile: a positioned wrapper (`tiles.ts`'s `TileLayer`) carrying the tile's own raster image and, if the tile drew one, its own `moss-places-rivers` overlay.",
+        description: "One piece of regional detail in its place on the map, with its rivers if it has any.",
     },
     ComponentEntry {
         class: "moss-places-labels",
@@ -259,7 +259,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Decorative place-name layer, above the map and below `moss-places-markers`. Rebuilt on every camera settle (skipped mid-gesture, matching `moss-places-world`'s own `[data-gesture]` window) from `labels.json`'s cities, mountain ranges, peaks and rivers, greedily placed by priority within an area budget and never overlapping another label, a marker, the controls or the card row.",
+        description: "The layer of place names above the map and below `moss-places-markers`: cities, mountain ranges, peaks and rivers. It is drawn again each time the map comes to rest, and a name never covers another name, a marker, the controls or the cards.",
     },
     ComponentEntry {
         class: "moss-places-label",
@@ -272,7 +272,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One placed label's text. `hidden` when the greedy placement pass this settle did not have room for it — present in the DOM either way, so repeated camera settles never rebuild the underlying text/measurement work.",
+        description: "One place name on the map. It is `hidden` when there is no room for it.",
     },
     ComponentEntry {
         class: "moss-places-label-dot",
@@ -283,7 +283,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A city label's own anchor point, shown only when its name text had to move aside from a work marker sitting on the exact place — hidden (the marker IS the dot) when the label sits beside a marker whose own place it names, and hidden along with the label itself when dropped entirely.",
+        description: "The dot of a city whose name had to move aside from a marker. Hidden when the marker already stands on that city, and when the name is hidden.",
     },
     ComponentEntry {
         class: "moss-places-markers",
@@ -294,7 +294,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Marker and ring layer, above the map layers. Rebuilt on every camera settle from the works currently in scope and view.",
+        description: "The layer of markers, above the map. It is drawn again each time the map comes to rest, from the works in the current place and in view.",
     },
     ComponentEntry {
         class: "moss-places-marker",
@@ -311,7 +311,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One button per work, or per cluster of works `mergeByProximity` merges at the current zoom. Clicking a single-work marker selects it; clicking a separable cluster zooms to separate it; clicking a cluster that stays merged at the detail ceiling blooms it into a ring instead.",
+        description: "One button for a work, or for several works close together at the current zoom. Pressing a single work selects it. Pressing a group zooms in until its works part, or, when they are too close to part, opens them into a ring.",
     },
     ComponentEntry {
         class: "moss-places-ring-leg",
@@ -322,7 +322,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A hairline from a bloomed ring's anchor to one of its own `moss-places-ring-dot` buttons, evenly spaced clockwise from 12 o'clock.",
+        description: "A thin line from the centre of an open ring to one of its `moss-places-ring-dot` buttons.",
     },
     ComponentEntry {
         class: "moss-places-ring-dot",
@@ -335,7 +335,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One real, individually-clickable button per work in a bloomed ring — a coincident cluster too close to ever separate by zooming, rendered as a small circle of dots instead of staying a single merged marker. Row order matches the scoped card row, both derived from the same work order.",
+        description: "One work in an open ring, as a button. A ring opens from a group whose works are too close to part by zooming; the dots are in the order of the cards.",
     },
     ComponentEntry {
         class: "moss-places-controls",
@@ -357,7 +357,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The two-cell zoom pill. Carries the glass material and the capsule's own rounded ends; its two `moss-places-control` cells are transparent so the capsule's background shows through, divided by one hairline.",
+        description: "The pill that holds the zoom in and zoom out buttons.",
     },
     ComponentEntry {
         class: "moss-places-control",
@@ -370,7 +370,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One control button: a 36px visible circle with a 44px hit area (an inset pseudo-element extends it without growing the painted size), round focus/hover/pressed states following that shape.",
+        description: "One button of the map's controls: a 36px circle that answers a press within 44px.",
     },
     ComponentEntry {
         class: "moss-places-chip",
@@ -381,7 +381,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Top-left floating breadcrumb scope chip, sharing `moss-places-controls`' own glass material. Shows the trail from every work down to the current scope (or the selected work, or an open ring's own member count) and is the map's one hierarchy control: an earlier crumb widens back out, the terminal crumb's own chevron digs into its children.",
+        description: "The trail at the top left of the map, from all works down to the current place, the selected work or the open ring. Pressing an earlier step widens the map to it; pressing the last one lists the places inside it.",
     },
     ComponentEntry {
         class: "moss-places-chip-trail",
@@ -392,7 +392,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Flex row of `moss-places-chip-crumb`/`moss-places-chip-sep` pairs, rebuilt whole on every scope, selection or ring change.",
+        description: "The row of steps in the trail: `moss-places-chip-crumb`s with a `moss-places-chip-sep` between them.",
     },
     ComponentEntry {
         class: "moss-places-chip-crumb",
@@ -405,7 +405,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One crumb: a `<button>` when clicking it widens the scope (or opens the terminal crumb's own menu), a plain `<span>` for a leaf terminal crumb (a selected work, an open ring's count, or a place with no children). `display: flex; align-items: center` keeps every crumb's text on the same baseline as its neighbouring `moss-places-chip-sep`, regardless of which element is a real button.",
+        description: "One step of the trail. It is a `<button>` when pressing it does something, and a `<span>` for a last step with nothing inside it, such as a selected work.",
     },
     ComponentEntry {
         class: "moss-places-chip-sep",
@@ -416,7 +416,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The `›` between two crumbs, decorative (`aria-hidden`).",
+        description: "The `›` between two steps, hidden from screen readers.",
     },
     ComponentEntry {
         class: "moss-places-chip-chevron",
@@ -427,7 +427,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Inline-SVG chevron inside the terminal crumb, present only when places lie under the current scope; flips 180° when its own crumb's `aria-expanded` is `true`.",
+        description: "The arrow on the last step, present when there are places inside the current one. It turns over while their list is open.",
     },
     ComponentEntry {
         class: "moss-places-chip-collapsible",
@@ -440,7 +440,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Wraps every crumb between the trail's first and terminal one. Always in the DOM; `places-explorer.css` hides it below a phone-width breakpoint, where `moss-places-chip-ellipsis` shows in its place — a CSS-only swap, nothing JS toggles on resize, except `data-expanded`, which `moss-places-chip-ellipsis` itself sets.",
+        description: "The steps of the trail between the first and the last. On a phone they are hidden and `moss-places-chip-ellipsis` stands in their place; `data-expanded` shows them.",
     },
     ComponentEntry {
         class: "moss-places-chip-ellipsis",
@@ -451,7 +451,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The phone-width stand-in for `moss-places-chip-collapsible`, hidden above that breakpoint. A real button, not decorative text: activating it sets its own `aria-expanded` and toggles `moss-places-chip-collapsible`'s `data-expanded`, so every crumb the phone width would otherwise hide stays reachable by keyboard or touch.",
+        description: "On a phone, the button that stands for `moss-places-chip-collapsible`. Pressing it shows the hidden steps.",
     },
     ComponentEntry {
         class: "moss-places-chip-menu",
@@ -462,7 +462,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The terminal crumb's dig-down menu: the current scope's own direct children, sharing the chip's glass material. Opens on the terminal crumb's click, closes on Escape, an outside click, or choosing an item; arrow keys move a roving `tabindex` between `moss-places-chip-menu-item`s.",
+        description: "The list of places inside the current one, opened from the last step of the trail. It closes on Escape, a press outside it, or a choice; the arrow keys move between its items.",
     },
     ComponentEntry {
         class: "moss-places-chip-menu-item",
@@ -473,7 +473,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "One child place, sorted by work count descending then name (the same order `scope.ts`'s `childrenOf` already gives a place term page's own children list). Hovering or focusing it exempts its own works from the marker layer's dimming attribute — the same one a bloomed ring uses — and dims the rest; choosing it narrows the scope to that place.",
+        description: "One place under the current one; places with the most works come first, then by name. Pointing at it dims the works elsewhere; choosing it narrows the map to that place.",
     },
     ComponentEntry {
         class: "moss-places-chip-menu-count",
@@ -484,7 +484,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A menu item's own locale-formatted work count, in parentheses.",
+        description: "The number of works in a listed place, in parentheses.",
     },
     ComponentEntry {
         class: "moss-places-cards",
@@ -495,7 +495,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The horizontal row of works currently in scope and in view, floating along the bottom of the map. Each child is a `moss-card`, sorted by date descending then title.",
+        description: "The row of cards along the bottom of the map: the works in the current place and in view, newest first. Each is a `moss-card`.",
     },
     ComponentEntry {
         class: "moss-places-card-select",
@@ -506,7 +506,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Wraps a `moss-places-cards` card's own `moss-card-row`: the whole card's click target, toggling its `moss-places-card-detail` open or closed.",
+        description: "The part of a `moss-places-cards` card that is pressed to open or close its `moss-places-card-detail`.",
     },
     ComponentEntry {
         class: "moss-places-card-detail",
@@ -517,7 +517,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A selected `moss-places-cards` card's own expand-in-place detail: description, place names, companion links and a link to the article. Collapsed (and `inert`) on every other card.",
+        description: "What an opened card shows: the description, the place names, its links and a link to the article. Closed on every other card.",
     },
     ComponentEntry {
         class: "moss-places-chip-scope",
@@ -563,7 +563,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Visually-hidden polite live region announcing scope and selection changes — never pan or zoom, and never a visible status line.",
+        description: "A line only screen readers meet, which says when the place or the selected work changes.",
     },
     // Embeds: `places-explorer/embed.ts`'s own lazy-hydrated iframe, in the
     // stable host for a `style:map` or locator. Created by that runtime, like the
@@ -578,7 +578,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "The lazy-hydrated iframe `embed.ts` creates in the stable 3:2 host when near the viewport (or after an explicit Save-Data action). Hidden and non-interactive until its explorer posts READY.",
+        description: "The frame that holds an embedded map's interactive version. Added by moss's script when the reader scrolls near it, or presses the load button where the browser saves data. Hidden until the map in it is ready.",
     },
     ComponentEntry {
         class: "moss-places-embed-frame--settled",
@@ -589,7 +589,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Added once the iframe's own explorer posts READY. Enables the canonical iframe as the sole visible map; it does not animate between two map surfaces.",
+        description: "On the frame once the map in it is ready, which then shows in place of the still map.",
     },
     ComponentEntry {
         class: "moss-places-embed-status",
@@ -600,7 +600,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Localized waiting/loading status inside the stable embed host; removed when the iframe posts READY or the static fallback is restored.",
+        description: "The line that says an embedded map is loading. Removed when the map is ready, or when the still map is kept.",
     },
     ComponentEntry {
         class: "moss-places-embed-load",
@@ -611,7 +611,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Localized keyboard-accessible opt-in action for Save-Data or slow connections. No iframe request starts until this button is activated.",
+        description: "The button that loads an embedded map where the browser saves data or the connection is slow. Nothing is loaded until it is pressed.",
     },
     ComponentEntry {
         class: "moss-places-coop-hint",
@@ -622,7 +622,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "`map.ts`'s one-time nudge toward the zoom modifier: appended to the viewport the first time a reader wheels a COOPERATIVE (collapsed-embed) map without it held, since a bare wheel there deliberately does nothing — `gestures.ts` leaves it for the page's own scroll. Never appears on the full explorer page, which has no competing scroll to defer to.",
+        description: "The line that says which key to hold to zoom, shown the first time a reader turns the wheel over an embedded map without it. Never on the full explorer.",
     },
     ComponentEntry {
         class: "moss-places-coop-hint--visible",
@@ -633,6 +633,6 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Added one frame after the hint mounts (so its own opacity transition runs) and removed a couple of seconds later as the hint auto-dismisses — never left present once dismissed.",
+        description: "On the hint while it shows, for a couple of seconds.",
     },
 ];

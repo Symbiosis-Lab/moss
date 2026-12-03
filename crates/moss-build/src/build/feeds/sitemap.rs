@@ -14,58 +14,113 @@ pub struct SitemapEntry {
 /// body starts, at most 4 MiB; past that, or on a read error, the page counts
 /// as noindex, so a tag that was not seen never publishes a hidden address.
 pub(crate) fn declares_noindex(path: &std::path::Path) -> bool {
-    std::fs::File::open(path).is_ok_and(head_declares_noindex)
+    read_head_at(path).noindex
+}
+
+/// [`read_head`] of a file; one that cannot be opened is unreadable.
+pub(crate) fn read_head_at(path: &std::path::Path) -> HeadFacts {
+    std::fs::File::open(path).map_or_else(|_| HeadFacts::unreadable(), read_head)
 }
 
 /// [`declares_noindex`] over a page already open or in memory.
-pub(crate) fn head_declares_noindex(mut page: impl std::io::Read) -> bool {
-    use lol_html::{element, HtmlRewriter, Settings};
+pub(crate) fn head_declares_noindex(page: impl std::io::Read) -> bool {
+    read_head(page).noindex
+}
+
+/// What a raw `.html` page's head says about itself, as far as moss reads it.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct HeadFacts {
+    /// See [`declares_noindex`]; also true for a head that could not be read.
+    pub noindex: bool,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub og_image: Option<String>,
+    pub og_url: Option<String>,
+}
+
+impl HeadFacts {
+    pub(crate) fn unreadable() -> Self {
+        HeadFacts { noindex: true, ..HeadFacts::default() }
+    }
+}
+
+/// Read a page's head in one pass, until the body starts, at most 4 MiB.
+pub(crate) fn read_head(mut page: impl std::io::Read) -> HeadFacts {
+    use crate::build::markdown::html_post::html_reader;
+    use lol_html::{element, text, Settings};
+    use std::cell::{Cell, RefCell};
 
     const LIMIT: usize = 4 << 20;
-    let found = std::cell::Cell::new(false);
-    let head_over = std::cell::Cell::new(false);
-    let mut rewriter = HtmlRewriter::new(
-        Settings {
-            element_content_handlers: vec![
-                element!("meta[name]", |el| {
-                    let for_crawlers = el
-                        .get_attribute("name")
-                        .is_some_and(|n| n.eq_ignore_ascii_case("robots") || n.eq_ignore_ascii_case("googlebot"));
-                    let blocks = el.get_attribute("content").is_some_and(|c| {
+    let facts = RefCell::new(HeadFacts::default());
+    let title = RefCell::new(String::new());
+    let (title_over, head_over) = (Cell::new(false), Cell::new(false));
+    let mut rewriter = html_reader(Settings {
+        element_content_handlers: vec![
+            element!("meta", |el| {
+                if head_over.get() {
+                    return Ok(());
+                }
+                let content = el.get_attribute("content").map(|c| crate::build::markdown::html_post::decode_html_entities(&c));
+                let mut f = facts.borrow_mut();
+                if let Some(name) = el.get_attribute("name") {
+                    let for_crawlers = name.eq_ignore_ascii_case("robots") || name.eq_ignore_ascii_case("googlebot");
+                    let blocks = content.as_deref().is_some_and(|c| {
                         c.split(|ch: char| ch == ',' || ch.is_whitespace())
                             .any(|t| t.eq_ignore_ascii_case("noindex") || t.eq_ignore_ascii_case("none"))
                     });
-                    if for_crawlers && blocks && !head_over.get() {
-                        found.set(true);
+                    if for_crawlers && blocks {
+                        f.noindex = true;
                     }
-                    Ok(())
-                }),
-                element!("body", |_| {
-                    head_over.set(true);
-                    Ok(())
-                }),
-            ],
-            ..Settings::default()
-        },
-        |_: &[u8]| {},
-    );
+                    if name.eq_ignore_ascii_case("description") && f.description.is_none() {
+                        f.description = content.clone();
+                    }
+                }
+                match el.get_attribute("property").as_deref() {
+                    Some("og:image") if f.og_image.is_none() => f.og_image = content,
+                    Some("og:url") if f.og_url.is_none() => f.og_url = content,
+                    _ => {}
+                }
+                Ok(())
+            }),
+            // Not `head title`: `<head>` may be left out, and an inline
+            // drawing in the body has titles of its own.
+            text!("title", |t| {
+                if !title_over.get() && !head_over.get() {
+                    title.borrow_mut().push_str(t.as_str());
+                    title_over.set(t.last_in_text_node());
+                }
+                Ok(())
+            }),
+            element!("body", |_| {
+                head_over.set(true);
+                Ok(())
+            }),
+        ],
+        adjust_charset_on_meta_tag: true,
+        ..Settings::default()
+    });
     let (mut buf, mut read) = ([0u8; 16384], 0);
-    while !found.get() && !head_over.get() {
+    while !head_over.get() {
         if read >= LIMIT {
-            return true;
+            return HeadFacts::unreadable();
         }
         match page.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
                 read += n;
                 if rewriter.write(&buf[..n]).is_err() {
-                    return true;
+                    return HeadFacts::unreadable();
                 }
             }
-            Err(_) => return true,
+            Err(_) => return HeadFacts::unreadable(),
         }
     }
-    found.get()
+    drop(rewriter);
+    let mut facts = facts.into_inner();
+    let title = title.into_inner().split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = crate::build::markdown::html_post::decode_html_entities(&title);
+    facts.title = (!title.is_empty()).then_some(title);
+    facts
 }
 
 /// Generates a sitemap.xml string from page entries.

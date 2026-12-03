@@ -27,12 +27,12 @@ import {
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
 import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
-import { committedChangesToDoc, committedRangeToDoc, committedText, pendingOf } from './cm/pending-insert';
+import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
 import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
-import { ownFolderPage } from './cm-slash-menu';
+import { closeInsertMenu, frontMatterApart, ownFolderPage } from './cm-slash-menu';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
@@ -47,14 +47,14 @@ import {
   currentArticleCardProvider, isCurrentArticleMapAt, openCardAt, closeCard, withLinkControls, type CurrentArticleCardData, type CardProvider,
 } from './cm-reference-card';
 import { problemCardAugmenter, problemsExtension } from './cm-problems';
-import { toRelative } from './path-domain';
+import { toAbsolute, toRelative } from './path-domain';
 import { pasteExtension, type PasteOptions } from './cm-paste';
 import { assetBustQuery } from './asset-bust';
 import { sourceAssetUrl } from './source-asset-url';
 import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
-import { roomBelowLastLine } from './cm-scroll-sync';
+import { BOTTOM_BAND, menuStaysInView, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
 import { dropExtension, type RefFor } from './cm-drop';
 import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
 import { host as uiHost } from "../host";
@@ -202,8 +202,8 @@ export interface CmEditorOptions {
    * Required for link/asset resolution.
    */
   getFromFile?: () => string;
-  /** Creates the page a missing link names, for the open page (the problem card's "Create page"). */
-  createPageForLink?: (title: string) => Promise<void>;
+  /** Creates a page or folder for the open page and returns the reference to it, or null when none was made: behind the problem card's "Create page" and the pending insert's Create rows. */
+  createPageForLink?: (title: string, kind?: 'page' | 'folder') => Promise<string | null | void>;
   /** The build's token table, from the engine's bootstrap. */
   tokenTable?: StyleAidOptions['tokenTable'];
   /** Whether the open file is its folder's home as the tree lists it (`EntryRecord.isHome`). */
@@ -340,6 +340,7 @@ export class CmEditor {
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
       roomBelowLastLine,
+      menuStaysInView,
       EditorView.lineWrapping,
       ...(options.onHistoryKey
         ? [
@@ -364,22 +365,9 @@ export class CmEditor {
         if (update.selectionSet || update.docChanged) options.onCaretMove?.();
         if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
       }),
-      // Tell CM6's scrollIntoView about the editor heading we re-parent
-      // into `.cm-scroller`. Without this, `view.dispatch({ scrollIntoView: true })`
-      // for line 1 thinks the line is fully visible at scrollTop=0 even
-      // though the heading is covering it. With this, CM6 reserves the
-      // top `headingHeight` px as a margin, so the cursor scrolls below
-      // the heading. Returning null when there's no heading keeps the
-      // default (no margin).
-      EditorView.scrollMargins.of(view => {
-        const top = view.contentDOM.offsetTop;
-        // Keep the caret clear of the fixed bottom band (36px pill + 16px
-        // inset) so typing near the viewport bottom never puts fresh text
-        // under it.
-        const bottom = options.bottomBand ? 64 : 0;
-        if (top <= 0 && bottom <= 0) return null;
-        return { top: Math.max(0, top), bottom };
-      }),
+      // The title sits in `.cm-scroller` above the text; the band below keeps
+      // the caret clear of the fixed insert pill.
+      EditorView.scrollMargins.of(view => ({ top: titleMargin(view), bottom: options.bottomBand ? BOTTOM_BAND : 0 })),
       // ArrowUp escape into the title (Obsidian inline-title parity — the mirror
       // of the heading's ArrowDown-descend). When the caret is an EMPTY cursor
       // on line 1 and a title is wired, ArrowUp hands off to `onEscapeTop`
@@ -626,6 +614,7 @@ export class CmEditor {
       }));
       extensions.push(mediaHooksFacet.of({ ...options.insertBar, refFor: options.refFor }));
       extensions.push(ownFolderPage.of(() => options.getIsHome?.() ?? false));
+      extensions.push(frontMatterApart.of(() => Object.keys(options.getFrontmatter?.() ?? {}).length > 0));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
       extensions.push(quietChromeExtension());
@@ -640,6 +629,14 @@ export class CmEditor {
     // so there is no competing instance.
     if (isMarkdown && options.wikilinkComplete) {
       const wl = options.wikilinkComplete;
+      if (options.createPageForLink) {
+        extensions.push(pendingCreateHook.of(pendingCreateFrom(options.createPageForLink)), pendingCreateDestination.of(async () => {
+          const page = options.getFromFile?.();
+          const root = options.getProjectRoot?.();
+          const dest = page && root ? await engine.pageDestination(toAbsolute(page, root)) : null;
+          return dest?.status === 'ok' ? dest.data.dir : null;
+        }));
+      }
       extensions.push(wikilinkCompleteExtension({
         ...wl,
         // Metadata for the preview card CM6 renders beside the HIGHLIGHTED
@@ -748,6 +745,11 @@ export class CmEditor {
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({ changes, effects: wash ? [wash] : [], userEvent: 'input' });
     if (wash) clearOutsideWashLater(view);
+  }
+
+  /** Ends a pending insert, keeping its typed words as text, so a save that follows writes them (closing the page, quitting). */
+  cancelPendingInsert(): void {
+    if (pendingOf(this.view.state)) closeInsertMenu(this.view);
   }
 
   destroy(): void {
