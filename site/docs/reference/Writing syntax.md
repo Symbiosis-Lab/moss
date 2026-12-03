@@ -260,7 +260,7 @@ An `.mp3` or other sound file gets a player, a PDF gets a viewer, and a `.glb` o
 
 ### Notebooks
 
-A Jupyter notebook (`.ipynb`) runs in the reader's browser, with nothing to install and no server. Its runtime is about 20 MB for the reader to download.
+A Jupyter notebook (`.ipynb`) runs in the reader's browser, with nothing to install. The browser downloads Python from jsDelivr (`cdn.jsdelivr.net`).
 
 ### Web pages and apps
 

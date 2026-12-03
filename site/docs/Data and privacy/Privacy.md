@@ -80,7 +80,7 @@ On another host, pages don't send visits, sign-ups or form answers to our server
 
 ## What your pages load
 
-A video from YouTube, a 3D model or a link card can make the reader's browser contact YouTube, Google or the linked site.
+A video from YouTube, a 3D model, a notebook or a link card can make the reader's browser contact YouTube, Google, jsDelivr or the linked site.
 
 ## Where it's kept
 
