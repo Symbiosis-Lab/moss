@@ -43,46 +43,6 @@ pub fn build_thread_tree(
     (top_level, replies)
 }
 
-/// Format a date string for display.
-/// Input: ISO 8601 (e.g., "2026-03-24 11:36:57" or "2026-03-24T11:36:57Z")
-/// Output: localized date (e.g., "2026年3月24日" for zh, "Mar 24, 2026" for en,
-/// "24. März 2026" for de)
-pub fn format_date(date_str: &str, lang: Language) -> String {
-    // Parse year, month, day from the date string
-    let clean = date_str.replace('T', " ");
-    let parts: Vec<&str> = clean.split(|c: char| c == '-' || c == ' ').collect();
-    if parts.len() < 3 {
-        return date_str.to_string();
-    }
-
-    let year = parts[0];
-    let month: u32 = parts[1].parse().unwrap_or(1);
-    let day: u32 = parts[2].parse().unwrap_or(1);
-
-    if lang.is_cjk() {
-        format!("{}年{}月{}日", year, month, day)
-    } else if lang == Language::De {
-        format!("{}. {} {}", day, crate::i18n::t(lang, &format!("month_{month}")), year)
-    } else {
-        let month_name = match month {
-            1 => "Jan",
-            2 => "Feb",
-            3 => "Mar",
-            4 => "Apr",
-            5 => "May",
-            6 => "Jun",
-            7 => "Jul",
-            8 => "Aug",
-            9 => "Sep",
-            10 => "Oct",
-            11 => "Nov",
-            12 => "Dec",
-            _ => "???",
-        };
-        format!("{} {}, {}", month_name, day, year)
-    }
-}
-
 /// One comment in the dehydrated store embedded in the baked HTML. This is the
 /// canonical wire shape shared with the client (camelCase for JS): the client
 /// hydrates its store from these and normalizes live-fetched comments into the
@@ -296,7 +256,7 @@ fn render_comment_item(
 ) {
     let pad = " ".repeat(indent);
     let author_label = comment.author.label(lang);
-    let date_display = format_date(&comment.created_at, lang);
+    let date_display = moss_core::i18n::dates::format_article_date(&comment.created_at, lang);
 
     html.push_str(&format!(
         "{}<li class=\"comment-item\" id=\"comment-{}-{}\" data-comment-source=\"{}\" data-comment-id=\"{}\">\n",
@@ -482,26 +442,6 @@ mod tests {
         assert!(replies.is_empty());
     }
 
-    // --- Date formatting ---
-
-    #[test]
-    fn test_format_date_zh() {
-        let result = format_date("2026-03-24 11:36:57", Language::ZhHans);
-        assert_eq!(result, "2026年3月24日");
-    }
-
-    #[test]
-    fn test_format_date_en() {
-        let result = format_date("2026-03-24 11:36:57", Language::En);
-        assert_eq!(result, "Mar 24, 2026");
-    }
-
-    #[test]
-    fn test_format_date_iso() {
-        let result = format_date("2026-03-24T11:36:57Z", Language::ZhHans);
-        assert_eq!(result, "2026年3月24日");
-    }
-
     // --- Section rendering ---
 
     #[test]
@@ -551,6 +491,9 @@ mod tests {
         );
         assert!(html.contains("Alex"));
         assert!(html.contains("第一条评论。"));
+        assert!(html.contains("2026年3月24日"), "{html}");
+        let en = render_comment_section(&comments, "https://comment.example.com", "example.com", "/test/", "Test", Language::En, 0);
+        assert!(en.contains("Mar 24, 2026"), "{en}");
     }
 
     #[test]

@@ -46,7 +46,7 @@ fn the_page_time_carries_the_listing_date_parts() {
     let element = time_element(&d, Language::En);
     assert!(element.contains(r#"<span class="moss-when-day">1</span>"#), "{element}");
     assert!(element.contains(r#"<span class="moss-when-time">2:00–4:00 PM</span>"#), "{element}");
-    assert_eq!(time_text(&d, Language::En), "Sunday, November 1, 2026, 2:00–4:00 PM");
+    assert_eq!(time_text(&d, Language::En), "Sunday, Nov 1, 2026, 2:00–4:00 PM");
 }
 
 #[test]

@@ -8,7 +8,7 @@ use crate::page::card::{root_attrs, ChildItemProps, RowLang};
 /// Properties for rendering an article list item
 #[derive(Debug, Clone, Default)]
 pub struct ArticleListItemProps {
-    /// Formatted date display (e.g., "2025 · 09" or "September 2, 2025")
+    /// Formatted date display (e.g., "2025 · 09" or "Sep 2, 2025")
     pub date_display: String,
     /// Raw ISO date string for sorting (e.g., "2025-09-24T20:49:08.546Z")
     pub date_raw: Option<String>,

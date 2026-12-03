@@ -2265,7 +2265,7 @@ fn a_dated_subfolder_sorts_by_its_own_date_and_shows_it_in_its_meta() {
     );
 
     assert!(
-        out.contains(r#"<span class="moss-prefix-link-prefix"><time datetime="1928-10-20">October 1928</time> · Cambridge · 2 articles</span>"#),
+        out.contains(r#"<span class="moss-prefix-link-prefix"><time datetime="1928-10-20">Oct 1928</time> · Cambridge · 2 articles</span>"#),
         "the subfolder's meta must read date · place · count, the same form \
          a page's date and place take; got: {out}"
     );
@@ -2370,7 +2370,7 @@ fn no_group_under_a_non_date_order_stays_flat() {
         out
     );
     assert!(
-        out.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-03-01">March 2025</time></span>"#),
+        out.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-03-01">Mar 2025</time></span>"#),
         "flat row must show year and month, not month alone; got: {}",
         out
     );

@@ -99,10 +99,10 @@ enum Seg {
     Part(&'static str, String),
 }
 
-/// `Sunday, November 1, 2026` / `Sonntag, 1. November 2026` / `2026年11月1日 星期日`, as runs.
+/// `Sunday, Nov 1, 2026` / `Sonntag, 1. November 2026` / `2026年11月1日 星期日`, as runs.
 fn long_date(at: EventTime, lang: Language) -> Vec<Seg> {
     let (y, m, d) = at.ymd();
-    let month = Seg::Part("month", t(lang, &format!("month_{m}")).to_string());
+    let month = Seg::Part("month", crate::i18n::dates::month_name(u32::from(m), lang).to_string());
     let weekday = crate::date::weekday_from_monday(i64::from(y), u32::from(m), u32::from(d));
     let weekday = Seg::Part("weekday", t(lang, &format!("weekday_{weekday}")).to_string());
     let year = |s: String| Seg::Part("year", s);

@@ -34,7 +34,7 @@ fn render_child_shows_the_resolved_place_next_to_a_leafs_date() {
     };
     let html = render_child(&props, crate::i18n::Language::En, None);
     assert!(
-        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">October 1924</time> · Cambridge</span>"#),
+        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">Oct 1924</time> · Cambridge</span>"#),
         "{html}"
     );
 }
@@ -53,7 +53,7 @@ fn render_child_puts_the_listed_names_after_the_date_and_place() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::En, None);
-    let expected = format!(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">October 1924</time> · Cambridge<span class="moss-event-sep"> · </span>{credits}</span>"#);
+    let expected = format!(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">Oct 1924</time> · Cambridge<span class="moss-event-sep"> · </span>{credits}</span>"#);
     assert!(html.contains(&expected), "{html}");
 }
 
@@ -71,7 +71,7 @@ fn flat_row_shows_year_for_month_precision_date() {
     };
     let html = render_child(&props, crate::i18n::Language::En, None);
     assert!(
-        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1793-06">June 1793</time></span>"#),
+        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1793-06">Jun 1793</time></span>"#),
         "{html}"
     );
 }
@@ -215,7 +215,7 @@ fn a_leaf_falls_back_from_frontmatter_to_a_filename_date() {
     // The raw date is the filename stem as written; only the leading
     // year-month run has to parse.
     assert_eq!(p.date_raw.as_deref(), Some("2021-04-09-spring"));
-    assert_eq!(p.date_display.as_deref(), Some("<time datetime=\"2021-04-09\">April 2021</time>"));
+    assert_eq!(p.date_display.as_deref(), Some("<time datetime=\"2021-04-09\">Apr 2021</time>"));
 }
 
 #[test]
