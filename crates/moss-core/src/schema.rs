@@ -94,6 +94,9 @@ pub struct FieldDefinition {
     /// falls back to using the field key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The site's own label for a field it declares: language tag → label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<BTreeMap<String, String>>,
     /// i18n key for the chip bar label, resolved by the TypeScript registry.
     /// `None` when no key is registered (frontend falls back to field name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,6 +256,7 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
             one_of: None,
             description: None,
             label: None,
+            labels: None,
             label_key: None,
             score: 0,
             source: None,
@@ -291,6 +295,7 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
             Some(bf.description.to_string())
         },
         label: bf.label.map(|s| s.to_string()),
+        labels: None,
         label_key: if bf.label_key.is_empty() { None } else { Some(bf.label_key.to_string()) },
         score: bf.score,
         source: None,
@@ -406,6 +411,7 @@ impl crate::fields::FieldDecl {
             one_of: None,
             description: None,
             label: Some(self.label_for("en")),
+            labels: (!self.label.is_empty()).then(|| self.label.iter().cloned().collect()),
             label_key: None,
             score: 0,
             source: None,
@@ -450,7 +456,7 @@ mod tests {
         let title_widget = builtin_schema().frontmatter.fields["title"].widget.clone();
         let decls = [
             FieldDecl { name: "venue".into(), kind: FieldKind::Page, ..Default::default() },
-            FieldDecl { name: "isbn".into(), label: vec![("en".into(), "ISBN".into())], ..Default::default() },
+            FieldDecl { name: "isbn".into(), label: vec![("en".into(), "ISBN".into()), ("zh-hant".into(), "書號".into())], ..Default::default() },
             FieldDecl { name: "title".into(), kind: FieldKind::Number, ..Default::default() },
             FieldDecl { name: "credits".into(), kind: FieldKind::Group, ..Default::default() },
         ];
@@ -460,6 +466,8 @@ mod tests {
         assert_eq!(fm["venue"].widget, Some(Widget::WikilinkPicker));
         assert_eq!(fm["venue"].label.as_deref(), Some("Venue"));
         assert_eq!(fm["isbn"].label.as_deref(), Some("ISBN"));
+        assert_eq!(serde_json::to_value(&fm["isbn"].labels).unwrap(), serde_json::json!({ "en": "ISBN", "zh-hant": "書號" }));
+        assert_eq!(fm["venue"].labels, None, "a field with no label of its own is called by its key");
         assert_eq!(fm["title"].widget, title_widget);
         assert!(!fm.contains_key("credits"), "a group holds no value");
     }

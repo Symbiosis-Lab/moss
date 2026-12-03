@@ -961,6 +961,10 @@ description?: string | null;
  */
 label?: string | null; 
 /**
+ * The site's own label for a field it declares: language tag → label.
+ */
+labels?: { [key in string]: string } | null; 
+/**
  * i18n key for the chip bar label, resolved by the TypeScript registry.
  * `None` when no key is registered (frontend falls back to field name).
  */
