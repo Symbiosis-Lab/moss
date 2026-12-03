@@ -41,7 +41,8 @@
   --moss-read-h3: calc(var(--moss-reading-size) * 1.1);
   --moss-content-width: calc(31 * var(--moss-reading-size));
 }
-:root:lang(en) main article { font-family: var(--docs-serif); }
+/* The serif has regular and bold and nothing between, so moss's 480 would print a button's name as plain text. */
+:root:lang(en) main article { font-family: var(--docs-serif); --moss-font-weight-strong: 700; }
 /* About 31 characters a line, so a margin note still fits beside the text. */
 :root:lang(zh) { --docs-measure: 37.5rem; }
 /* Mono runs large beside the serif's small x-height. */
