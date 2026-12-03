@@ -255,12 +255,12 @@ export class TreeMenu {
       ...(host.site && uiHost.importSite ? [{ label: t('tree.import_from_url'), id: 'import-from-url', action: (ev: MouseEvent) => { this.showUrlImportOverlay(absFolder, ev); } }] : []),
     ];
 
-    // Create home file — ONLY for a folder that has no home page yet (root
+    // Create home page — ONLY for a folder that has no home page yet (root
     // included; the backend's is_home election uses the real root basename).
     // Note a folder whose only doc is e.g. about.md HAS a home (the election's
     // alphabetical fallback — the build serves it at the folder URL), so this
     // item correctly hides there. An explicit entry
-    // point that mirrors the preview-nav "Create folder page" CTA; the actual
+    // point that mirrors the preview-nav "Create home page" CTA; the actual
     // create-home action lives in editor-main (editor:create-home handler → the
     // shared takeOver), so this only dispatches through the tree's event
     // channel. folderName via displayName() so the root → `<rootBasename>.md`

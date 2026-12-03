@@ -2858,7 +2858,7 @@ export type StarterState =
  */
 export type StarterStateRow = { id: string; rev: number; state: StarterState; 
 /**
- * "Use this starter" is copying this starter into a folder: its source
+ * "Use this template" is copying it into a folder: its source
  * download's progress, `done == total` while it unpacks. Kept apart from
  * `state`, which goes on saying what the preview is doing.
  */

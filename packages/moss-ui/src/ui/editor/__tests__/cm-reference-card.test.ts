@@ -824,7 +824,7 @@ describe('current article map card', () => {
   });
   test('empty locations give a truthful next action; anchors and other articles retain their providers', () => {
     const provider = currentArticleCardProvider(() => ({ title: 'Article', path: 'article.md', locations: [], revealLocations: vi.fn() }));
-    expect(provider(state(), 3)!.body.textContent).toContain('Add locations to this article');
+    expect(provider(state(), 3)!.body.textContent).toContain('Add a location to this page');
     expect(provider(state(), 3)!.actions).toEqual([]);
     expect(provider(state('![[#section|style:map]]'), 3)).toBeNull();
     expect(provider(state('![[other.md|style:map]]'), 3)).toBeNull();

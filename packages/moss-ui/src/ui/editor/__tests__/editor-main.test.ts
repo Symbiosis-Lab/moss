@@ -902,7 +902,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     expect(mockCommands.parseFrontmatter).not.toHaveBeenCalled();
   });
 
-  test('root home (no source, isRoot) mounts a "Create home file" CTA that creates the self-named <root>.md', async () => {
+  test('root home (no source, isRoot) mounts a "Create home page" CTA that creates the self-named <root>.md', async () => {
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',
       data: { frontmatter: {}, body: '' },
@@ -925,7 +925,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const cm2 = document.getElementById('moss-editor-cm')!;
     expect(cm2.getAttribute('data-editor-surface')).toBe('takeover');
     const cta = cm2.querySelector('.moss-pane-state__cta') as HTMLButtonElement | null;
-    expect(cta?.textContent).toContain('Create home file');
+    expect(cta?.textContent).toContain('Create home page');
 
     // Clicking the CTA creates the self-named <rootName>.md at the project root
     // (root folder 'blog' → 'blog.md') with home:true already in it, then loads it.
@@ -1012,9 +1012,9 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const cm = document.getElementById('moss-editor-cm')!;
     expect(cm.getAttribute('data-editor-surface')).toBe('takeover');
 
-    // Click the "Create folder page" CTA.
+    // Click the "Create home page" CTA.
     const cta = cm.querySelector('.moss-pane-state__cta') as HTMLButtonElement | null;
-    expect(cta?.textContent).toContain('Create folder page');
+    expect(cta?.textContent).toContain('Create home page');
     cta!.click();
 
     // One call writes the file with its frontmatter; no second save pass.
@@ -1110,7 +1110,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
 
   test('creating a home via the editor:create-home context-menu event ends with CM6 FOCUSED', async () => {
     // Same consolidation, third entry point: the file-tree folder context-menu
-    // "Create home file" item dispatches editor:create-home → takeOver, which
+    // "Create home page" item dispatches editor:create-home → takeOver, which
     // must land focused like the CTA flows.
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',

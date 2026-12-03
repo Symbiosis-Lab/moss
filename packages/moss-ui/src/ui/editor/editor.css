@@ -49,7 +49,7 @@ body {
    ONE button primitive for every editor-webview empty-state / pane-state CTA
    ("one obvious way"), lifted from the former folder-page-empty pane so every CTA composes the same
    token-driven flat button instead of falling through to native browser chrome
-   (the rgb(192,192,192) gray "Create home file" bug). All tokens resolve in the
+   (the rgb(192,192,192) gray "Create home page" bug). All tokens resolve in the
    editor webview scope (editor-tokens.css overrides + shared tokens.css).
    Apply via `class="moss-editor-cta"` (compose with a BEM modifier if a caller
    needs extra layout, but the chrome lives here). */

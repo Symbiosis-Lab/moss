@@ -186,7 +186,7 @@ advisory_strings! {
     // Fallback for a plugin that reports failure without saying why. The
     // plugin owns the user-facing toast; this only names the terminal stage
     // for the progress panel.
-    publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發布失敗", de: "Veröffentlichung fehlgeschlagen" },
+    publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發佈失敗", de: "Veröffentlichung fehlgeschlagen" },
     deploy_err_custom_domain  => { en: "Custom domain required",                           zh_hans: "需要自定义域名",                                   zh_hant: "需要自訂網域", de: "Eigene Domain erforderlich" },
     site_limit_one            => { en: "Your mosspub.com hosting includes 1 site.", zh_hans: "你的 mosspub.com 托管包含 1 个网站。", zh_hant: "你的 mosspub.com 託管包含 1 個網站。", de: "Dein mosspub.com-Hosting umfasst 1 Website." },
     site_limit_many           => { en: "Your mosspub.com hosting includes {limit} sites.", zh_hans: "你的 mosspub.com 托管包含 {limit} 个网站。", zh_hant: "你的 mosspub.com 託管包含 {limit} 個網站。", de: "Dein mosspub.com-Hosting umfasst {limit} Websites." },

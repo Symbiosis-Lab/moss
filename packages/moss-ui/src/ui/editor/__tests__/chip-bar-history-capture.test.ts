@@ -224,7 +224,7 @@ describe('ChipBar → combined history capture', () => {
     const remove = [...document.querySelectorAll('.ctx-menu [role="menuitem"]')].find((el) =>
       /remove/i.test(el.textContent ?? ''),
     ) as HTMLElement;
-    expect(remove, 'no Remove field entry in the chip context menu').toBeTruthy();
+    expect(remove, 'no Remove setting entry in the chip context menu').toBeTruthy();
     remove.click();
 
     expect(store.getValues().tags).toBeUndefined();

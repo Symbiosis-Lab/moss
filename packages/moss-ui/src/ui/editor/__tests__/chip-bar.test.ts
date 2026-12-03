@@ -1396,7 +1396,7 @@ describe('ChipBar', () => {
   // outside-click + close machinery.
 
   describe('right-click context menu', () => {
-    test('opens at cursor position with Remove field entry', () => {
+    test('opens at cursor position with Remove setting entry', () => {
       const schema = makeSchema({
         title: { type: 'string', widget: 'text-input', priority: 10 },
       });
@@ -1416,13 +1416,13 @@ describe('ChipBar', () => {
       expect(menu.style.top).toBe('40px');
 
       const remove = menu.querySelector('.ctx-item.danger') as HTMLElement;
-      expect(remove?.textContent).toBe('Remove field');
+      expect(remove?.textContent).toBe('Remove setting');
 
       // "Copy value" sits above the danger item; "Reset to
       // default" is hidden because this schema declares no default for title.
       const labels = Array.from(menu.querySelectorAll('.ctx-item'))
         .map(el => el.querySelector('.ctx-label')?.textContent ?? el.textContent);
-      expect(labels).toEqual(['Copy value', 'Remove field']);
+      expect(labels).toEqual(['Copy value', 'Remove setting']);
 
       renderer.destroy();
     });
@@ -1481,7 +1481,7 @@ describe('ChipBar', () => {
       renderer.destroy();
     });
 
-    test('a provisional ghost gets only "Remove field", which dismisses without a write', () => {
+    test('a provisional ghost gets only "Remove setting", which dismisses without a write', () => {
       const schema = makeSchema({
         title: { type: 'string', widget: 'text-input', priority: 10 },
         author: { type: 'string', widget: 'text-input', priority: 30 },
@@ -1503,9 +1503,9 @@ describe('ChipBar', () => {
       ghost.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
       expect(container.querySelector('.chip--provisional[data-key="author"]')).toBeTruthy();
       const items = Array.from(document.querySelectorAll<HTMLElement>('.ctx-menu .ctx-item'));
-      expect(items.map(el => el.querySelector('.ctx-label')?.textContent)).toEqual(['Remove field']);
+      expect(items.map(el => el.querySelector('.ctx-label')?.textContent)).toEqual(['Remove setting']);
 
-      // "Remove field" on a ghost = dismiss: the ghost goes, no store entry,
+      // "Remove setting" on a ghost = dismiss: the ghost goes, no store entry,
       // and the file was never written.
       items[0].click();
       expect(container.querySelector('.chip--provisional')).toBeNull();
@@ -1516,7 +1516,7 @@ describe('ChipBar', () => {
       renderer.destroy();
     });
 
-    test('Remove field click deletes the field and re-renders chips', () => {
+    test('Remove setting click deletes the field and re-renders chips', () => {
       const schema = makeSchema({
         title: { type: 'string', widget: 'text-input', priority: 10 },
         draft: { type: 'boolean', widget: 'checkbox', priority: 60 },

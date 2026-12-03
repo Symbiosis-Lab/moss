@@ -312,7 +312,7 @@ describe('FileTree', () => {
     });
   });
 
-  // ── revealNewFile (create-reveal for the "Create folder page" CTA) ─────
+  // ── revealNewFile (create-reveal for the "Create home page" CTA) ─────
   // BUG 10 + CHANGE A: createHomeNoteAndReveal calls revealNewFile, which makes
   // the just-created file the breadcrumb ANCHOR + selection (so the editor
   // opens/anchors it) WITHOUT expanding the tree body — creating a folder page

@@ -1144,7 +1144,7 @@ async function init(): Promise<void> {
         void navigatePreviewToFolder(folderPath, e.detail.justCreated === true);
       }) as unknown as EventListener);
 
-      // editor:create-home — the explicit "Create home file" folder context-menu
+      // editor:create-home — the explicit "Create home page" folder context-menu
       // item (file-tree showFolderCtx, shown only for a home-less folder). Routes
       // to the SAME shared create-home action the preview-nav "Create folder
       // page" CTA uses. `folderPath` is the absolute directory; `folderName` is
@@ -2218,7 +2218,7 @@ function showFolderMode(folder: Takeover): void {
 // reveal the last one across EVERY surface — the file tree (row), the
 // breadcrumb (active selection), the editor (CM6, opened AND focused), and the
 // preview (navigate). Shared by the pane's button (any takeover kind), the
-// file-tree folder context-menu "Create home file" item, and folder
+// file-tree folder context-menu "Create home page" item, and folder
 // navigation. The recipe itself is the backend's (takeover.rs) except for a
 // folder the tree names by real path, where `folderHomeTakeover` builds the
 // same self-named home note — which `moss_core::home::is_home_file` elects as
