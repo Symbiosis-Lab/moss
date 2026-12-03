@@ -284,3 +284,25 @@ test("closing search leaves the page where the reader left it", async ({ page })
   await expect(page.locator(".nav-search-btn")).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
+
+test("the search glyph and the language label sit on the links' line, with and without a current link", async ({ page }) => {
+  for (const path of ["/", "/about/"]) {
+    await page.goto(path, { waitUntil: "load" });
+    await page.evaluate(() => document.fonts.ready);
+    const mids = await page.evaluate(() => {
+      const mid = (r: DOMRect) => (r.top + r.bottom) / 2;
+      const text = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return mid(range.getBoundingClientRect());
+      };
+      return {
+        link: text(document.querySelector(".nav-links a")!),
+        search: mid(document.querySelector(".nav-search-btn svg")!.getBoundingClientRect()),
+        lang: text(document.querySelector(".nav-lang-current")!),
+      };
+    });
+    expect(Math.abs(mids.search - mids.link), `${path} search vs link: ${JSON.stringify(mids)}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(mids.lang - mids.link), `${path} language vs link: ${JSON.stringify(mids)}`).toBeLessThanOrEqual(1);
+  }
+});
