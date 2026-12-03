@@ -1,11 +1,9 @@
-# Read by `cargo audit` in open/.github/workflows/pr.yml, lifted from the
-# desktop repo's own .cargo/audit.toml. The desktop file's only two entries
-# (RUSTSEC-2026-0194, RUSTSEC-2026-0195) are both against tauri's own
-# quick-xml dependency, which moss-core/moss-build/moss-cli do not pull in —
-# so there is nothing to trim in, and this file starts with an empty ignore
-# list rather than carrying dead entries forward. Add an entry here, with its
-# reason and removal condition, the same way the desktop file does, if the
-# open crates' own dependency tree ever needs one.
+# Read by `cargo audit`, which pr.yml runs.
+#
+# An entry here is an acceptance: someone read the advisory and decided moss is
+# not exposed, or cannot act yet. Each entry carries its reason and what removes
+# it. Only vulnerabilities need one: `unmaintained`, `unsound` and `yanked` do
+# not fail the job.
 
 [advisories]
 ignore = [

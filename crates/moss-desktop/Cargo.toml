@@ -103,7 +103,8 @@ serde_json = "1.0"
 tauri-plugin-deep-link = "2.4.1"
 tauri-plugin-single-instance = { version = "2.0", features = ["deep-link"] }
 tauri-plugin-dialog = "2.3"
-tauri-plugin-updater = "2.12"
+# No `zip`: it only unpacks archived Windows and AppImage updates, and moss publishes both as they are.
+tauri-plugin-updater = { version = "2.12", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-drag = "2"
 # Minor must match @tauri-apps/plugin-log in package.json — `tauri build`'s
 # version preflight fails the RELEASE workflow (not PR CI) on a minor skew.
