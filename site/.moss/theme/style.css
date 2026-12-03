@@ -141,15 +141,18 @@ article {
 .moss-field-end { margin-block-start: var(--docs-gutter); padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
 .moss-field-end-label { margin: 0 0 .5rem; font-size: var(--docs-label-size); font-weight: 600; letter-spacing: 0; color: var(--moss-color-muted); }
 
-/* Goes on to, the docs contents and a group's page list pages, not cards: no boxes, no covers, no gaps between them. */
-:is(.moss-field-end, body[data-path$="/docs/"] article, body[data-path*="/docs/"] article > .moss-cards-container) {
+/* Goes on to, the docs contents and a group's page list pages, not cards: no boxes, no covers, no gaps between them. A cited page's popover is the same entry. */
+:is(.moss-field-end, .moss-preview-popup, body[data-path$="/docs/"] article, body[data-path*="/docs/"] article > .moss-cards-container) {
   & .moss-cards { gap: 0; }
   & .moss-card { min-block-size: 2.75rem; padding: .4375rem 0; border: 0; background: none; box-shadow: none; }
   & .moss-card-cover { display: none; }
-  & .moss-card-title { margin: 0; font-family: var(--docs-serif); font-size: 1.125rem; line-height: 1.35; font-weight: 400; }
-  & .moss-card-description { margin: 0; font-size: var(--docs-small-size); line-height: 1.35; color: var(--moss-color-muted); }
+  & :is(.moss-card-title, .moss-preview-title) { margin: 0; font-family: var(--docs-serif); font-size: 1.125rem; line-height: 1.35; font-weight: 400; }
+  & :is(.moss-card-description, .moss-preview-desc) { margin: 0; font-size: var(--docs-small-size); line-height: 1.35; color: var(--moss-color-muted); }
   & .moss-card:hover .moss-card-title { color: var(--moss-color-accent); text-decoration: underline; }
 }
+.moss-preview-popup { border-color: var(--moss-border-medium); }
+/* The opening paragraph stands in only for a page with no description. */
+.moss-preview-desc + .moss-preview-text { display: none; }
 
 /* Page turn: previous, the group, next on one quiet line, in the header's sans. */
 .moss-series-nav {
