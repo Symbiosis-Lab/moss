@@ -2148,7 +2148,7 @@ test.describe(REACH, () => {
     const four = ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'];
     await caretOn(editor, '--fixture-ink: #2a3b4c;');
     await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
-    await outlinedMatch(shell, preview, four);
+    await expect(() => outlinedMatch(shell, preview, four)).toPass({ timeout: 5_000 });
 
     await preview.evaluate(() => window.scrollTo(0, 200));
     expect(await preview.evaluate(() => window.scrollY)).toBe(200);
@@ -2176,6 +2176,32 @@ test.describe(REACH, () => {
     await expect.poll(() => preview.evaluate(() => !(window as { kept?: true }).kept && document.readyState === 'complete').catch(() => false), { timeout: 30_000 }).toBe(true);
     await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
     await outlinedMatch(shell, preview, ['h3']);
+  });
+
+  test('a rebuilt stylesheet that loads after the page is updated is measured once it has loaded', async ({ page }) => {
+    const { shell, editor, preview } = await onReach(page, 1280);
+    await caretOn(editor, '--fixture-gap: 1.5rem;');
+    await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+    const wrong: string[] = [];
+    await page.exposeFunction('reachLabelled', (text: string) => { if (!text.endsWith('1 here')) wrong.push(text); });
+    await shell.evaluate(() => new MutationObserver(() => {
+      const text = document.querySelector('.moss-reach-label')?.textContent;
+      if (text) void (window as unknown as { reachLabelled(t: string): void }).reachLabelled(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true }));
+    let held = 0;
+    await page.route(/\/_moss\/theme\/style\.[0-9a-f]+\.css/, async (route) => {
+      held++;
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await route.continue().catch(() => {});
+    });
+    await page.keyboard.press('End');
+    for (let i = 0; i <= '1.5rem'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('6rem;');
+    await expect.poll(() => preview.locator('h3').evaluate((el) => getComputedStyle(el).paddingBlockStart), { timeout: 30_000 }).toBe('96px');
+    expect(held, 'the rebuilt stylesheet was held').toBeGreaterThan(0);
+    await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+    await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+    expect(wrong, 'a label measured without the stylesheet').toEqual([]);
   });
 
   test("under the dark theme, the light line reaches nothing and the dark line's rule is the one probed", async ({ page }) => {

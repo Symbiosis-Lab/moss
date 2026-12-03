@@ -172,6 +172,10 @@ export function installReach(win: Window) {
   // A new document is measured once its stylesheets have loaded.
   const ask = () => win.parent.postMessage({ type: "moss-reach-request" }, "*");
   if (doc.readyState === "complete") ask(); else win.addEventListener("load", ask, { once: true });
+  // A rebuild swaps the stylesheet's link in place, and the new sheet loads after the page is updated.
+  doc.addEventListener("load", (e) => { if (doc.readyState === "complete" && e.target instanceof HTMLLinkElement && e.target.sheet) ask(); }, true);
+  const loading = (rel: string) =>
+    Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')).some((l) => !l.disabled && isThemeSheet(l.href, rel) && l.sheet?.href !== l.href);
 
   const expanded = new Map<string, string[]>();
   const scratch = doc.createElement("div").style;
@@ -243,9 +247,11 @@ export function installReach(win: Window) {
     };
   }
 
-  function probe(req: ReachRequest): ReachAnswer {
+  /** Null where the line's rule is in a stylesheet still loading: its request comes. */
+  function probe(req: ReachRequest): ReachAnswer | null {
     const t0 = win.performance.now();
     const { sheets, rule } = lineRule(req);
+    if (!rule && loading(req.sheet)) return null;
 
     const owned = candidates(sheets, req.token);
     const hosts = Array.from(owned).filter(([el]) => el.getClientRects().length > 0);
@@ -288,11 +294,12 @@ export function installReach(win: Window) {
 
   /** The token as a widget moves it: shown through the line's rule until put back. */
   let live: (() => void) | null = null;
-  /** Show `value` for the line's token, or put the page's own back for null; answers the value the line's rule declares, `via: "root"` where that rule was not found. */
-  function set(req: ReachRequest, value: string | null): { own: string; via: ReachAnswer["via"] } {
+  /** Show `value` for the line's token, or put the page's own back for null; answers the value the line's rule declares, `via: "root"` where that rule was not found, null where that rule is in a stylesheet still loading. */
+  function set(req: ReachRequest, value: string | null): { own: string; via: ReachAnswer["via"] } | null {
     live?.();
     live = null;
     const { rule } = lineRule(req);
+    if (!rule && loading(req.sheet)) return null;
     const own = declared(rule, req.token);
     if (value !== null) live = setToken(rule, req.token, value);
     // A length moves what it sizes: the outlines follow.
