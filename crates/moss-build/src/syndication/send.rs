@@ -916,8 +916,8 @@ pub(super) fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &Artic
 }
 
 pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome) -> Sent {
-    if let Outcome::Refused { reason, .. } = &outcome {
-        record.reason = Some(reason.clone());
+    if let Outcome::Refused { reason, cause } = &outcome {
+        (record.reason, record.cause) = (Some(reason.clone()), Some(*cause));
     }
     record.touch();
     let s = sent(&record, outcome);

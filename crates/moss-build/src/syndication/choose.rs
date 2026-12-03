@@ -254,7 +254,7 @@ impl PostView<'_> {
     fn choice(&self, id: &str, info: &ChannelInfo, verdict: Verdict) -> ChannelChoice {
         let record = self.records.get(self.facts.uid, id);
         let rest = |edited| match (&record, &verdict) {
-            (_, Verdict::Adopt { url }) => Rest::Out { url: Some(url.clone()), since: None, scheduled: false },
+            (_, Verdict::Adopt { url }) => Rest::Out { url: Some(url.clone()), since: None, scheduled: false, gone: false },
             (Some(r), _) => r.rest(&info.spec, edited),
             (None, _) => Rest::Goes { second: false },
         };

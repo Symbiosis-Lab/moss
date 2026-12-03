@@ -220,6 +220,9 @@ pub struct CopyRecord {
     pub stays: Option<Stays>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What kind of refusal the last one was; read only while `Refused`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<Cause>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<Handoff>,
     /// The account the copy was sent from, for a channel that says which
@@ -403,6 +406,7 @@ impl CopyRecord {
             stays: None,
             reason: None,
             handoff: None,
+            cause: None,
             account: None,
             held_for_account: false,
             verify: None,
@@ -595,11 +599,12 @@ pub enum Rest {
     /// taken back.
     Goes { second: bool },
     /// On the network, with nothing to send. `since`: when moss last heard of it.
-    /// `scheduled`: the network publishes it later.
-    Out { url: Option<String>, since: Option<String>, scheduled: bool },
+    /// `scheduled`: the network publishes it later. `gone`: the network says it
+    /// was deleted.
+    Out { url: Option<String>, since: Option<String>, scheduled: bool, gone: bool },
     /// No publish sends it; the author decides. `failed`: nothing was posted.
     /// Otherwise it may be out, and moss can't tell.
-    Needs { failed: bool, url: Option<String>, reason: Option<String> },
+    Needs { failed: bool, url: Option<String>, reason: Option<String>, cause: Option<Cause> },
 }
 
 impl CopyRecord {
@@ -607,7 +612,7 @@ impl CopyRecord {
     /// channel's mark is drawn from. `edited`: the page changed since its last publish.
     pub fn rest(&self, channel: &super::channel::ChannelSpec, edited: bool) -> Rest {
         let open_url = self.handoff.as_ref().and_then(|h| h.open_url.clone());
-        let needs = |failed| Rest::Needs { failed, url: open_url.clone(), reason: self.reason.clone() };
+        let needs = |failed| Rest::Needs { failed, url: open_url.clone(), reason: self.reason.clone(), cause: self.cause.filter(|_| self.state == State::Refused) };
         let goes = Rest::Goes { second: self.second() };
         match self.state {
             State::Due => goes,
@@ -618,13 +623,13 @@ impl CopyRecord {
             State::Posted => {
                 let stays = self.stays().is_some() || self.reason.as_deref() == Some(super::send::CANNOT_EDIT);
                 if !stays && (self.update_due || edited) { return goes; }
-                Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false }
+                Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false, gone: self.stays == Some(Stays::Deleted) }
             }
             State::HandedOff => {
                 let (scheduled, unread) = self.handoff.as_ref().map_or((false, false), |h| (h.scheduled, h.unread));
                 let readable = !channel.waits_in_editor(self.form) || channel.reads_drafts();
                 if scheduled {
-                    Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled }
+                    Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled, gone: false }
                 } else if self.draft().is_some() && readable && !unread {
                     goes
                 } else {

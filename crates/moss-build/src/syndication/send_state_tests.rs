@@ -128,6 +128,7 @@ async fn a_refused_copy_is_sent_again_only_by_a_retry_of_its_channel() {
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::Refused && r.remote.is_none(), "{r:?}");
     assert!(r.post.is_some(), "a retry sends the page as it was published");
+    assert!(matches!(r.rest(&Default::default(), false), Rest::Needs { failed: true, cause: Some(Cause::Auth), .. }), "its mark can say why");
     assert!(matches!(r.rest(&Default::default(), true), Rest::Goes { second: false }), "an edit sends it");
     channel(root, &publishes("p"));
     for only in [None, Some(SOURCE)] {

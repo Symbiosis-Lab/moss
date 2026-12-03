@@ -224,6 +224,14 @@ pub async fn set_post_channel(folder_path: String, source: String, channel: Stri
     off_thread(move || choose::set_post(&PathBuf::from(folder_path), &source, &channel, on)).await?
 }
 
+/// Make a post's copy go out a second time with the next publish, or take that
+/// back. Returns what its buttons show after.
+#[tauri::command]
+#[specta::specta]
+pub async fn post_again(folder_path: String, source: String, channel: String, again: bool) -> Result<Vec<ChannelChoice>, String> {
+    off_thread(move || choose::post_again(&PathBuf::from(folder_path), &source, &channel, again)).await?
+}
+
 /// Record a copy the author says already exists on a channel, at this address.
 #[tauri::command]
 #[specta::specta]
