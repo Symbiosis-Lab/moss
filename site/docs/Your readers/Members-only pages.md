@@ -10,22 +10,24 @@ builds_on:
   - "[[Page properties]]"
 ---
 
-When a page is for [[Subscribers|subscribers]], readers who have signed in can see the full text at the same address. Everyone else sees the public preview.
+Make a page for [[Subscribers|subscribers]] on a site you publish with [[Hosting|moss hosting]]. Signed-in subscribers read the full page at the same address. Everyone else sees the public preview.
 
 ## Make a page members-only
 
-Open the page's Markdown file and add `members: subscribers` between the two `---` lines at the top. To reopen the whole page to everyone, change it to `members: public`.
+Open the page in the moss editor. Press **+** at the end of its properties, search for **members**, and choose **subscribers**. Publish your changes.
 
-## Leave a public preview
+To open the full page to everyone, choose **public** in that same property and publish again. If the page is already online and restricted, moss asks you to confirm.
 
-Put `<!--members-only-->` on a line by itself where the members' part begins. Only the text above the marker is public. Without the marker, none of the body is public.
+## Leave a public opening
 
-Anyone who knows the address of an image, audio file or video used in the page can still open it. Don't use a members-only page to protect its media.
+Without a public opening, visitors see the title, description and cover, but none of the body. To let everyone read the beginning, follow the [[Writing syntax#Members-only: a public opening|public preview instructions]].
+
+Pictures, audio and video are still public to anyone with their links.
 
 ## How readers get in
 
-On a site published through [[Hosting|moss hosting]], readers open the page and follow the prompt to subscribe or sign in. The link in their email opens the page and keeps the same address. If they unsubscribe, they lose access.
+Readers can subscribe or sign in from the page. The link in their email brings them back to the same address. If they unsubscribe, they lose access to the full page.
 
-Other hosts show the public version. Search, feeds and lists also use the public preview.
+## On a different host
 
-Details: [[Writing syntax#Members-only pages|Writing syntax]].
+If you choose another host in moss, such as GitHub Pages, everyone sees the public preview. That host does not unlock the full page for your subscribers. A custom domain on moss hosting still works with members-only pages.

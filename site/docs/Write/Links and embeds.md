@@ -28,26 +28,19 @@ For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's add
 
 ## Show the same text on several pages
 
-Write your opening hours or a short biography on one page, and show it on others. Change it there, and it changes everywhere.
+Write your opening hours or a short biography on one page, and show it on others. Change it there and it changes everywhere.
 
-On an empty line of the other page, press **+** in the margin and choose:
+On an empty line of the other page, press **+** in the margin. Choose **Page or folder** to show a whole page, or **Part of a page** to show one section. In the second case, replace the sample page name and heading with yours.
 
-- **Page or folder**, for a whole page. Pick it from the list.
-- **Part of a page**, for one section. Type the page's name and the heading: `![[Visit us#Winter hours]]`.
+To reuse just one paragraph, follow the [[Writing syntax#Embed part of a page|paragraph embed instructions]].
 
-For one paragraph, type a space, `^` and a name in plain letters, without spaces, at its end. Readers don't see the name. [[Analytics]] has a sentence that ends with `^skipped`, and [[Privacy]] shows it too, from this line:
+For example, [[Privacy]] reuses this sentence from [[Analytics]]:
 
-:::grid 2 {.sc-demo}
-```markdown
 ![[Analytics#^skipped]]
-```
-+++
-![[Analytics#^skipped]]
-:::
 
 ### Text with no page of its own
 
-Give it a page all the same. Press **+** at the end of the page's properties, choose **Partial**, and press it until it shows ✓. The page then has no address and is in none of your lists. It shows only where you place it.
+Give it a page all the same. Press **+** at the end of the page's properties, choose **Partial**, and press it until it shows ✓. The page has no address and shows only where you place it.
 
 ## List a folder's pages
 

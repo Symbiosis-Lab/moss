@@ -30,7 +30,7 @@ The page is now in your site's menu. To find a setting in the list, type part of
 - **URL**: a short address that stays when you rename the page.
 - **Search engines**: off asks them to skip the page, and leaves it out of your own lists, feeds and search ([[AI and search engines]]).
 
-**Draft**, **Listed**, **Readers** and the ones for the menu are in [[Folders and pages]].
+**Draft**, **Listed** and the menu properties are in [[Folders and pages]]. To limit who can read a page, see [[Members-only pages]].
 
 On a folder's home page, **Sort** sets the order of its pages and **Child Layout** how they're shown.
 

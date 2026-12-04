@@ -63,7 +63,7 @@ To add a page from deeper in, press **+** at the end of its properties, choose *
 
 - **Draft** keeps a page in your preview and off the web.
 - **Listed**, turned off, keeps a page out of your site's lists and its RSS feed; its link still works.
-- **Readers** keeps a page for your subscribers ([[Members-only pages]]).
+- To choose who can read a page, see [[Members-only pages]].
 
 These are properties too: [[Page properties]] has the rest.
 
