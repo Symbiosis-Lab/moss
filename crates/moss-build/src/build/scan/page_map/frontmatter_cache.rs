@@ -501,7 +501,7 @@ mod tests {
         check_denied(&mut cold);
         let cache_path = root.join("cached-scan.json");
         cold.save(&cache_path).unwrap();
-        let mut warm = FrontmatterScanCache::load(&cache_path);
+        let mut warm = FrontmatterScanCache::load(&cache_path, &PlainFolders::default(), []);
         let stat = FileStat::of(&std::fs::metadata(root.join(child)).unwrap());
         assert!(warm.vouched(child, Some(&stat)).is_some());
         check_denied(&mut warm);

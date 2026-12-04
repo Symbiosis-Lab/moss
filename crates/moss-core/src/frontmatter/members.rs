@@ -84,7 +84,6 @@ impl Declaration {
     }
 }
 
-#[derive(Default)]
 struct Aliases<'a> {
     legacy: Option<&'a Value>,
     current: Option<&'a Value>,
@@ -93,18 +92,13 @@ struct Aliases<'a> {
 }
 
 impl<'a> Aliases<'a> {
-    fn read(fields: impl Iterator<Item = (&'a str, &'a Value)>) -> Self {
-        let mut raw = Self::default();
-        for (key, value) in fields {
-            match key {
-                "members" => raw.legacy = Some(value),
-                "access" => raw.current = Some(value),
-                key if key.eq_ignore_ascii_case("access") => raw.loose_current = true,
-                key if names_legacy(key) => raw.loose_legacy = true,
-                _ => {}
-            }
+    fn read(fields: &'a Mapping) -> Self {
+        Self {
+            legacy: fields.get("members"),
+            current: fields.get("access"),
+            loose_legacy: has_loose_legacy_key(fields),
+            loose_current: string_keys(fields).any(|key| key != "access" && key.eq_ignore_ascii_case("access")),
         }
-        raw
     }
 
     fn resolve(self) -> Option<Declaration> {
@@ -162,8 +156,12 @@ fn yaml_fields(raw: &str) -> Result<Mapping, serde_yaml::Error> {
     }
 }
 
-fn string_keys(fields: &Mapping) -> impl Iterator<Item = (&str, &Value)> {
-    fields.iter().filter_map(|(key, value)| Some((key.as_str()?, value)))
+fn string_keys(fields: &Mapping) -> impl Iterator<Item = &str> {
+    fields.keys().filter_map(Value::as_str)
+}
+
+fn has_loose_legacy_key(fields: &Mapping) -> bool {
+    !fields.contains_key("members") && string_keys(fields).any(names_legacy)
 }
 
 pub struct AccessProjection<'a> {
@@ -210,19 +208,20 @@ impl SourceAccess {
                 result.fields = string_map(super::frontmatter_map(content));
             }
         }
+        result.uncertain |= has_loose_legacy_key(&result.fields);
         result
     }
 
     pub(super) fn own(&self) -> Option<Declaration> {
         if self.uncertain || self.repeated_page_alias { return Some(Declaration::both(Access::Denied)); }
-        Aliases::read(string_keys(&self.fields)).resolve()
+        Aliases::read(&self.fields).resolve()
     }
 
     pub(super) fn cascade(&self) -> Option<Declaration> {
         if self.uncertain || self.repeated_cascade { return Some(Declaration::both(Access::Denied)); }
         let cascade = self.fields.get("cascade")?;
         match cascade {
-            Value::Mapping(map) => Aliases::read(string_keys(map)).resolve(),
+            Value::Mapping(map) => Aliases::read(map).resolve(),
             Value::String(text) => names_access(text).then_some(Declaration::both(Access::Denied)),
             other => serde_yaml::to_string(other).is_ok_and(|text| names_access(&text)).then_some(Declaration::both(Access::Denied)),
         }

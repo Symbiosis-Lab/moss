@@ -271,6 +271,16 @@ mod tests {
     }
 
     #[test]
+    fn loose_legacy_header_uncertainty_reaches_the_home_s_descendants() {
+        for fields in ["note-members: paid", "note-members: paid\ncascade: {members: public}"] {
+            let policy = homes(&[("notes/index.md", format!("---\n{fields}\n---\nHome"))]);
+            assert_eq!(policy.inherited("notes/index.md"), None, "{fields}");
+            assert_eq!(policy.inherited("notes/report.md"), Some(Access::Denied), "{fields}");
+            assert_eq!(policy.project("notes/report.md", "Example body").access, Access::Denied, "{fields}");
+        }
+    }
+
+    #[test]
     fn unclosed_ancestor_members_fail_closed() {
         for source in [
             "---\ncascade: {members: subscribers}\nParent",
