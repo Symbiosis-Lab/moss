@@ -723,7 +723,9 @@ async fn send_one(
         if copying.filled_draft().is_some() {
             found.handoff = Some(copying.name_draft(found.handoff.take().unwrap_or_default()));
         }
-        return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled)));
+        // The author may publish a draft that stays open unread.
+        let left = (facts.shown && !standing.is_out()).then(|| super::found::Left::of(&found)).flatten();
+        return Step::Done(Some(Sent { left, ..super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled) }));
     }
     let left = |record: &CopyRecord, s: Sent| Sent { left: facts.holds_article().then(|| super::found::Left::of(record)).flatten(), ..s };
     // A plugin refused its page may still name the editor as where its draft waits.

@@ -72,6 +72,8 @@ export function isPublishAlreadyRunning(error: string): boolean {
   return error.includes(PUBLISH_IN_PROGRESS_MSG);
 }
 
+const sheetOpen = (): boolean => PublishReceiptModal.getOpen() !== null;
+
 /** `deploy_method` to the `PublishTarget` `get_publish_verdict` routes on. */
 function publishTargetForMethod(method: string | null | undefined): PublishTarget {
   switch (method) {
@@ -443,7 +445,7 @@ export class DeployHandler {
 
   /** A publish runs, or its run sheet is open: the sheet holds the one place a new run's email question can show. */
   private publishBusy(): boolean {
-    return this.isDeploying || (this.shipInProgress && !this.verificationPhase) || PublishReceiptModal.getOpen() !== null;
+    return this.isDeploying || (this.shipInProgress && !this.verificationPhase) || sheetOpen();
   }
 
   /**
@@ -1588,7 +1590,7 @@ export class DeployHandler {
       const shown = updateRunReceipt({ pictures }, generation);
       // During the ship, its end brings the sheet back; after it, a toast offers
       // a shown run's sheet. A queued receipt opens with them itself.
-      if (shown && !this.shipInProgress && !PublishReceiptModal.getOpen()) announcePictures(openRunSheet);
+      if (shown && !this.shipInProgress && !sheetOpen()) announcePictures(openRunSheet);
     }, () => { /* a probe that fails marks nothing */ });
   }
 
@@ -1659,7 +1661,7 @@ export class DeployHandler {
       this.turnOf(undefined, source);
       if (typeof window !== 'undefined') window.mossPublicationManager?.refreshChannels();
       const left = Array.isArray(sent) ? platforms.filter((p) => sent.some((s) => s.channel === p && s.outcome === 'held' && s.why === 'stopped')) : [];
-      if (seq === this.deploySeq) noticeLeft(this.placeNames(left), () => this.goOn(left, copies));
+      if (seq === this.deploySeq) noticeLeft(this.placeNames(left), () => this.goOn(left, copies), sheetOpen);
       if (seq !== this.deploySeq || !this.shipInProgress) return;
       for (const platform of platforms) {
         const terminal = sent === null ? "failed" : sent === "busy" ? "skipped" : channelOutcome(sent.filter((s) => s.channel === platform), noRecord(platform) === 'posted');
@@ -1721,7 +1723,7 @@ export class DeployHandler {
     noteEmail({ kind: 'stopped' });
     if (source) this.noteNetworks(networks, networks.map((channel) => ({ source_path: source, channel, outcome: 'held', why: 'stopped', reason: '' })), source);
     this.finishShipIfComplete();
-    noticeLeft(this.placeNames(['email', ...networks]), () => this.goOn());
+    noticeLeft(this.placeNames(['email', ...networks]), () => this.goOn(), sheetOpen);
   }
 
   private placeNames(platforms: string[]): Array<[string, string]> {

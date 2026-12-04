@@ -169,8 +169,9 @@ async fn a_draft_that_is_still_one_is_filled_again() {
 async fn a_draft_moss_cannot_place_is_left_as_it_was() {
     for loaded in [serde_json::json!([]), loads("in_review")] {
         let site = Site::new(loaded.clone(), Some(recorded()));
-        site.publish().await;
+        let sent = site.publish().await;
         assert!(!site.filled() && !site.closed(), "{loaded}");
+        assert!(sent.iter().any(|s| s.channel == "social" && s.left.is_some()), "looked at once its page is shut: {sent:?}");
         let record = site.record();
         let marked = site.before.handoff.clone().map(|h| super::super::record::Handoff { unread: true, ..h });
         assert_eq!((record.state, record.handoff, record.hash, record.update_due), (State::HandedOff, marked, site.before.hash.clone(), false), "{loaded}");

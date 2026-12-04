@@ -410,7 +410,8 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 28px 24px 24px;
+  /* Clear of the window buttons, which lie over the title bar it covers. */
+  padding: calc(var(--moss-titlebar-height, 48px) + 8px) 24px 24px;
   overflow-y: auto;
 }
 
