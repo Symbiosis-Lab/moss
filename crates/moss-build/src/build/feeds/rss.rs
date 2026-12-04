@@ -394,7 +394,7 @@ mod tests {
                 r##"<p>Body<sup class="moss-footnote-ref" id="fnref-1" tabindex="-1">"##,
                 r##"<a href="#fn-1" role="doc-noteref">1</a></sup>.</p>"##,
                 r##"<section class="moss-footnotes" role="doc-endnotes"><ol>"##,
-                r##"<li id="fn-1" tabindex="-1"><p>{}"##,
+                r##"<li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>{}"##,
                 r##" <a class="moss-footnote-backref" href="#fnref-1">&#8617;&#xFE0E;</a></p></li>"##,
                 r##"</ol></section>"##
             ),

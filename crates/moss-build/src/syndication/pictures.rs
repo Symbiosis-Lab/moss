@@ -85,7 +85,7 @@ pub(super) fn clean(html: &str, title: &str) -> String {
     use lol_html::html_content::ContentType;
     let cleaned = lol_html::rewrite_str(html, lol_html::RewriteStrSettings {
         element_content_handlers: vec![
-            lol_html::element!("meta, base, link, script, style, a.moss-footnote-backref", |el| { el.remove(); Ok(()) }),
+            lol_html::element!("meta, base, link, script, style, a.moss-footnote-backref, .moss-footnote-number", |el| { el.remove(); Ok(()) }),
             lol_html::element!("section.moss-footnotes", |el| { el.before("<h2>Notes</h2>", ContentType::Html); Ok(()) }),
         ],
         ..Default::default()

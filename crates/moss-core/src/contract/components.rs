@@ -4065,7 +4065,7 @@ const CORE: &[ComponentEntry] = &[
         data_attrs: &[],
         example_html: r##"<section class="moss-footnotes" role="doc-endnotes">
 <ol>
-<li id="fn-1" tabindex="-1"><p>The note. <a class="moss-footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="Back to reference 1">&#8617;&#xFE0E;</a></p>
+<li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>The note. <a class="moss-footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="Back to reference 1">&#8617;&#xFE0E;</a></p>
 </li>
 </ol>
 </section>"##,
@@ -4084,6 +4084,17 @@ const CORE: &[ComponentEntry] = &[
         status: Status::Emerging,
         since: "1",
         description: "The marker of a footnote in the text: a raised number that links to the note. Notes are numbered in the order they are first cited, whatever label the author wrote, so `[^method]` and `[^1]` both show a number. A second marker of the same note has the id `fnref-N-2`, the next `fnref-N-3`.",
+    },
+    ComponentEntry {
+        class: "moss-footnote-number",
+        kind: "instance",
+        parent: "moss-footnotes",
+        data_attrs: &[],
+        example_html: r##"<a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a>"##,
+        example_markdown: "Text[^1].\n\n[^1]: The note.",
+        status: Status::Emerging,
+        since: "1",
+        description: "The ordinal in the gutter beside an endnote, drawn via CSS counter. On a cited note it is an anchor to the note's first reference in the text (pointer-only, hidden from keyboard and assistive tech because `.moss-footnote-backref` carries the accessible return link); on an uncited note, or when anchors are disabled, it is a `<span>`.",
     },
     ComponentEntry {
         class: "moss-footnote-backref",

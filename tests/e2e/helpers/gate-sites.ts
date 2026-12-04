@@ -6164,3 +6164,90 @@ A paragraph with a note[^1].
     ".moss/config.toml": CONFIG_TOML_WITH_ISLAND.replace("[site]", '[site]\nheader = "none"'),
   },
 };
+
+// Served by playwright/note-number.config.ts.
+export const NOTE_NUMBER_GATE: ScratchSiteSpec = {
+  name: "note-number-gate",
+  files: {
+    "index.md": `---
+title: Note Number Gate
+uid: "nng00101"
+---
+
+# Note Number Gate
+
+Home page for the footnote number return-link render gate.
+`,
+    "Notes.md": `---
+title: Notes
+uid: "nng00102"
+---
+
+# Notes
+
+The first claim carries a note[^1], and later cites it again[^1].
+
+A short second claim[^2] sits beside a third[^3], a list note[^4], and a code note[^5].
+
+## Filler section
+
+Enough body copy that the endnotes sit well below the fold, so pressing the
+number beside a note performs a real upward scroll back to its reference.
+
+Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod
+tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim
+veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea
+commodo consequat.
+
+Duis aute irure dolor in reprehenderit in voluptate velit esse cillum
+dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non
+proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
+
+## Another section
+
+Sed ut perspiciatis unde omnis iste natus error sit voluptatem
+accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab
+illo inventore veritatis et quasi architecto beatae vitae dicta sunt
+explicabo.
+
+Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut
+fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem
+sequi nesciunt. Neque porro quisquam est, qui dolorem ipsum quia dolor
+sit amet, consectetur, adipisci velit.
+
+A closing paragraph near the bottom of the article so the endnotes list is
+clearly separated from the first reference[^6].
+
+[^1]: First note, cited twice so both the number and the two arrows work.
+[^2]: Short one-line second note.
+[^3]: Short one-line third note.
+[^4]:
+    - List item one in note four.
+    - List item two in note four.
+[^5]:
+    \`\`\`txt
+    code in note five
+    \`\`\`
+[^6]: Final cited note near the end of the page.
+[^orphan]: An uncited note whose number is not a link.
+`,
+    "Vertical.md": `---
+title: Vertical Notes
+uid: "nng00103"
+typesetting: vertical
+---
+
+# 豎排附註
+
+第一段文字附有一個註釋[^v1]，用來確認直排模式下返回箭頭仍然能回到正文位置。
+
+此處加入數段正文，使頁尾註釋與正文中的標記之間有足夠的捲動距離。春江潮水連海平，海上明月共潮生。灩灩隨波千萬里，何處春江無月明。
+
+江流宛轉繞芳甸，月照花林皆似霰。空裏流霜不覺飛，汀上白沙看不見。江天一色無纖塵，皎皎空中孤月輪。
+
+江畔何人初見月，江月何年初照人。人生代代無窮已，江月年年望相似。不知江月待何人，但見長江送流水。
+
+[^v1]: 直排註釋內容，返回箭頭應回到正文標記。
+`,
+  },
+};
