@@ -8,6 +8,7 @@
 // blueprint-grid and the i18n string tables, none of which touch Tauri.
 import { defineConfig } from 'vite';
 import { startingTitles } from '../scripts/vite-starting-titles.mjs';
+import { assetAliasList } from './asset-alias-list';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -15,6 +16,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export default defineConfig({
   root: repoRoot,
+  resolve: { alias: assetAliasList },
   // The static first frame in index.html is served as shipped, translations in.
   plugins: [startingTitles()],
   // The dep scan reads only the pages this gate loads. By default it crawls
