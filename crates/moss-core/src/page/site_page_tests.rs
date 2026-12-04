@@ -61,6 +61,26 @@ fn an_untitled_post_is_labelled_from_its_cleaned_body() {
 }
 
 #[test]
+fn card_and_label_use_the_projected_access_instead_of_raw_page_facts() {
+    let got = pages(&[
+        ("notes/index.md", "---\ncascade: {access: paid}\n---\nA public folder home."),
+        ("notes/2024-01-02.md", "Public excerpt.\n<!--members-only-->\nExample members text."),
+        ("notes/denied.md", "---\ntitle: Example private title\ndescription: Example private description\ncover: illustration.jpg\naccess: null\n---\nExample denied preview."),
+        ("notes/open.md", "---\nmembers: public\n---\nAn explicit public override."),
+    ], &["notes/illustration.jpg"], SiteBundle::default());
+    let page = |url| got.iter().find(|page| page.url_path == url).unwrap();
+    let inherited = page("notes/2024-01-02/index.html");
+    assert!(inherited.label.contains("Public excerpt"), "{}", inherited.label);
+    assert!(!inherited.label.contains("members text"));
+    assert!(!inherited.card.text.as_deref().unwrap_or_default().contains("members text"));
+    let denied = page("notes/denied/index.html");
+    assert!(!denied.label.contains("Example"));
+    assert!(!denied.card.text.as_deref().unwrap_or_default().contains("Example"));
+    assert!(denied.card.cover.is_none());
+    assert!(page("notes/open/index.html").card.text.as_deref().unwrap_or_default().contains("explicit public override"));
+}
+
+#[test]
 fn an_untitled_post_label_reads_math_as_the_site_sets_it() {
     let body = [("2024-01-02.md", "Costs $[^a]$ here.\n\n[^a]: Note.\n")];
     let on = pages(&body, &[], SiteBundle::default());

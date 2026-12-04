@@ -6,7 +6,7 @@ use crate::build::scan::path_collision::on_disk;
 use crate::build::stat::{recording_clock, FileStat};
 use moss_core::frontmatter::plain_folders::PlainFolders;
 use moss_core::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
-use moss_core::frontmatter::members::Members;
+use moss_core::frontmatter::members::{declared_access, Declaration};
 use std::path::{Path, PathBuf};
 
 /// One file's cached frontmatter pre-scan result, plus the stat identity it
@@ -34,23 +34,21 @@ pub(super) struct FrontmatterScanEntry {
     /// Read by the page-map pass so a partial is `slot_only` there too, not
     /// only once the full parse has run.
     partial: bool,
-    /// The page's own `members:`, read fail-closed. Inherited access is not
+    /// The page's own access declaration, read fail-closed. Inherited access is not
     /// stored: it is the policy's, derived again on every build.
-    access: Option<Members>,
+    access: Option<Declaration>,
     /// What the file's `cascade:` declares for the pages beneath it, which
     /// counts only while the file is its folder's home.
-    cascade: Option<Members>,
+    cascade: Option<Declaration>,
     /// The home election's fields, from the file before members-only prose is cut.
     home: Option<bool>,
     translation_key: Option<String>,
 }
 
-/// Bumped whenever [`FrontmatterScanEntry`] gains or loses a field. An entry
-/// written before a new field existed is not merely incomplete, it is WRONG:
-/// a missing `lang` is indistinguishable from "this file declares none", so
-/// the folder rung would read every declaration as absent for a whole build.
-/// A mismatch discards the file, which costs one full re-scan exactly once.
-const SCHEMA: u32 = 7;
+/// Bump when stored answers change in shape or meaning. A prior result can
+/// misstate which declarations a page or its folder home makes. A mismatch
+/// discards the cache and costs one full re-scan.
+const SCHEMA: u32 = 8;
 
 /// Persisted `.moss/build.nosync/cache/frontmatter-scan.json`: the `url:` and
 /// `external_url:` frontmatter fields `build_page_map`/`build_external_url_map`
@@ -146,13 +144,12 @@ impl FrontmatterScanCache {
         self.entries.get(source_path)?.lang.as_deref()
     }
 
-    /// Whether the page's public view is restricted: its own `members:`
-    /// wins, inherited access otherwise.
+    /// Whether the page's effective access restricts its public view.
     pub(crate) fn is_members(&self, source_path: &str) -> bool {
-        crate::build::scan::members::restricted(self.entries.get(source_path).and_then(|e| e.access), || self.source_policy.inherited(source_path))
+        SourcePolicy::effective(self.entries.get(source_path).and_then(|e| e.access), || self.source_policy.inherited_declarations(source_path)).is_restricted()
     }
 
-    /// Whether any of `files` declares `members:` or a `cascade:`, by what a
+    /// Whether any of `files` declares page or folder access, by what a
     /// build read of it, this one or an earlier one.
     pub(crate) fn declares_members(&self, files: &[crate::types::content::FileInfo]) -> bool {
         files.iter().filter_map(|f| self.entries.get(&f.path)).any(|e| e.access.is_some() || e.cascade.is_some())
@@ -260,7 +257,7 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
         let (home, translation_key) = (written.home, written.translation_key.clone());
         // The page's own access only: inheritance needs every home's entry.
         let content = moss_core::frontmatter::members::public_source(&raw);
-        let access = crate::build::scan::members::own_access(&content);
+        let access = declared_access(&raw);
         // A members-only page's public view can carry other frontmatter.
         let fm = match &content { std::borrow::Cow::Borrowed(_) => written, std::borrow::Cow::Owned(public) => moss_core::frontmatter::typed(public) };
         // The simplified dialect's parser splits on the first colon and hands
@@ -339,7 +336,7 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
             && cache.entries.get(&file.path).is_some_and(|entry| entry.cascade.is_some() && entry.access.is_none());
         if misplaced {
             crate::build::cli_output::log_warn_problem!(
-                "[{}] `cascade:` names `members`, but this page is not its folder's home (`index.md`, a page named like \
+                "[{}] `cascade:` declares access, but this page is not its folder's home (`index.md`, a page named like \
                  its folder, or `home: true`), so it has no effect: nothing beneath it is for members only.",
                 file.path
             );

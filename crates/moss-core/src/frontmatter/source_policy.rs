@@ -6,41 +6,28 @@
 //! private sentinel.
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use serde_yaml::Value;
-use super::members::{Members, public_source};
+use super::members::{Access, AccessProjection, Declaration, Members, SourceAccess};
 use crate::frontmatter::plain_folders::PlainFolders;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SourcePolicy {
     // Declaring path -> (descendant source prefix, access).
-    declarations: BTreeMap<String, (String, Members)>,
+    declarations: BTreeMap<String, (String, Declaration)>,
     plain: PlainFolders,
     // The pictures the site publishes; kept only where a plain folder asks.
     pictures: BTreeSet<String>,
 }
 
-/// The access a page's `cascade:` gives the pages beneath it. Front matter
-/// that cannot be read with certainty restricts them, and so does a
-/// `cascade:` naming members that is not a mapping: the simplified dialect
-/// reads `{members: paid}` as text, and a list carries no cascade.
-pub fn declared_cascade(content: &str) -> Option<Members> {
-    if super::members::access_uncertain(content) { return Some(Members::Subscribers); }
-    let fields = super::frontmatter_map(content);
-    let cascade = fields.get("cascade")?;
-    if let Some(access) = cascade.get("members") { return Some(Members::from_value(access)); }
-    let names_members = match cascade {
-        Value::Mapping(map) => map.keys().filter_map(Value::as_str).any(super::members::declares_members),
-        Value::String(text) => super::members::declares_members(text),
-        other => serde_yaml::to_string(other).is_ok_and(|text| super::members::declares_members(&text)),
-    };
-    names_members.then_some(Members::Subscribers)
+/// What a folder home's cascade declares, including a denial when ambiguous.
+pub fn declared_cascade(content: &str) -> Option<Declaration> {
+    SourceAccess::read(content).cascade()
 }
 
 /// What a build knows of one folder home's `cascade:`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeCascade {
     /// The home was read: what its [`declared_cascade`] says.
-    Read(Option<Members>),
+    Read(Option<Declaration>),
     /// The home is still in the cloud, downloading.
     Pending,
     /// The home is on disk but could not be read (bytes that are not text, no permission).
@@ -64,7 +51,7 @@ impl SourcePolicy {
             let access = match cascade {
                 HomeCascade::Read(access) => access?,
                 HomeCascade::Pending if !uses_members => return None,
-                HomeCascade::Pending | HomeCascade::Unreadable => Members::Subscribers,
+                HomeCascade::Pending | HomeCascade::Unreadable => Declaration::both(Access::Denied),
             };
             let prefix = home.rsplit_once('/').map_or(String::new(), |(folder, _)| format!("{folder}/"));
             Some((home.to_string(), (prefix, access)))
@@ -102,41 +89,65 @@ impl SourcePolicy {
         &self.plain
     }
 
-    pub fn inherited(&self, path: &str) -> Option<Members> {
-        self.declarations.iter().filter(|(source, (prefix, _))| {
-            source.as_str() != path && path.starts_with(prefix)
-        }).max_by_key(|(_, (prefix, _))| prefix.len()).map(|(_, (_, access))| *access)
+
+    pub fn inherited_declarations(&self, path: &str) -> Option<Declaration> {
+        let (mut unified, mut legacy) = (None, None);
+        for (source, (prefix, declaration)) in &self.declarations {
+            if source == path || !path.starts_with(prefix) { continue; }
+            let depth = prefix.len();
+            if unified.is_none_or(|(nearest, _)| depth >= nearest) {
+                unified = Some((depth, declaration.unified));
+            }
+            if let Some(access) = declaration.legacy.filter(|_| legacy.is_none_or(|(nearest, _)| depth >= nearest)) {
+                legacy = Some((depth, access));
+            }
+        }
+        Some(Declaration { unified: unified?.1, legacy: legacy.map(|(_, access)| access) })
     }
 
-    /// [`Self::plain_source`] of a page, and [`Self::public_source`] of that.
-    pub fn read<'a>(&self, path: &str, content: &'a str) -> (Cow<'a, str>, Cow<'a, str>) {
-        let plain = self.plain_source(path, content);
-        let public = match &plain {
-            Cow::Borrowed(content) => self.public_part(path, content),
-            Cow::Owned(content) => Cow::Owned(self.public_part(path, content).into_owned()),
-        };
-        (plain, public)
+    pub fn inherited(&self, path: &str) -> Option<Access> {
+        let declaration = self.inherited_declarations(path)?;
+        Some(Self::effective(Some(declaration), || None))
     }
 
-    /// Explicit page access wins, including public. A declaration never applies
-    /// to its own page. Reprojection retains the public boundary marker.
-    pub fn public_source<'a>(&self, path: &str, content: &'a str) -> Cow<'a, str> {
+    /// Resolve the nearest declaration in each reading, then keep their
+    /// common audience. A canonical-only key cannot widen the legacy reading.
+    pub fn effective(own: Option<Declaration>, inherited: impl FnOnce() -> Option<Declaration>) -> Access {
+        let public = Access::Declared(Members::Public);
+        let outer = if own.is_some_and(|d| d.legacy.is_some()) { None } else { inherited() };
+        let unified = own.or(outer).map_or(public, |d| d.unified);
+        let legacy = own.and_then(|d| d.legacy).or_else(|| outer.and_then(|d| d.legacy)).unwrap_or(public);
+        unified.stricter(legacy)
+    }
+
+    /// The page as the build reads it, [`Self::plain_source`] first: the
+    /// allowlist cleans a plain folder's source before any access in it is read,
+    /// while a folder's inherited cascade still covers its pages.
+    pub fn project<'a>(&self, path: &str, content: &'a str) -> AccessProjection<'a> {
         self.read(path, content).1
     }
 
-    fn public_part<'a>(&self, path: &str, content: &'a str) -> Cow<'a, str> {
-        let projected = public_source(content);
-        let mut fields: BTreeMap<_, _> = super::frontmatter_map(&projected).into_iter().collect();
-        if fields.contains_key("members") { return projected; }
-        let Some(access) = self.inherited(path) else { return projected };
-        if access == Members::Public { return projected; }
-        if super::parse(&projected).frontmatter_error.is_some() {
-            return super::members::restricted_fallback(None);
-        }
-        fields.insert("members".into(), serde_yaml::Value::String(if access == Members::Paid { "paid" } else { "subscribers" }.into()));
-        let Ok(header) = serde_yaml::to_string(&fields) else { return super::members::restricted_fallback(None) };
-        let source = format!("---\n{header}---\n{}", super::body(&projected));
-        Cow::Owned(public_source(&source).into_owned())
+    /// [`Self::plain_source`] of a page, and the [`Self::project`]ion of that.
+    pub fn read<'a>(&self, path: &str, content: &'a str) -> (Cow<'a, str>, AccessProjection<'a>) {
+        let plain = self.plain_source(path, content);
+        let projection = match &plain {
+            Cow::Borrowed(content) => self.project_plain(path, content),
+            Cow::Owned(content) => {
+                let AccessProjection { source, access } = self.project_plain(path, content);
+                AccessProjection { source: Cow::Owned(source.into_owned()), access }
+            }
+        };
+        (plain, projection)
+    }
+
+    fn project_plain<'a>(&self, path: &str, content: &'a str) -> AccessProjection<'a> {
+        let fields = SourceAccess::read(content);
+        let access = Self::effective(fields.own(), || self.inherited_declarations(path));
+        fields.project(content, access)
+    }
+
+    pub fn public_source<'a>(&self, path: &str, content: &'a str) -> Cow<'a, str> {
+        self.project(path, content).source
     }
 }
 
@@ -161,13 +172,65 @@ mod tests {
         ].map(|(path, text)| (path, text.to_string()));
         let policy = homes(&sources);
         assert_eq!(policy.inherited("index.MD"), None);
-        assert_eq!(policy.inherited("notes/index.markdown"), Some(Members::Subscribers));
-        assert_eq!(policy.inherited("notes/article.mkd"), Some(Members::Paid));
-        assert_eq!(policy.inherited("notes/open/article.md"), Some(Members::Public));
+        assert_eq!(policy.inherited("notes/index.markdown"), Some(Access::Declared(Members::Subscribers)));
+        assert_eq!(policy.inherited("notes/article.mkd"), Some(Access::Declared(Members::Paid)));
+        assert_eq!(policy.inherited("notes/open/article.md"), Some(Access::Declared(Members::Public)));
         let explicit = "---\nmembers: public\n---\nprivate-word";
         assert_eq!(policy.public_source("notes/article.md", explicit), explicit);
         assert!(!policy.public_source("notes/article.md", "private-word").contains("private-word"));
         assert!(!policy.public_source("notes/open/article.md", "---\nmembers: paid\n---\nprivate-word").contains("private-word"));
+    }
+
+    #[test]
+    fn canonical_access_uses_the_nearest_declaration_in_each_reading() {
+        let policy = homes(&[
+            ("index.md", "---\ncascade: {members: paid}\n---\nRoot"),
+            ("notes/index.md", "---\ncascade: {access: subscribers}\n---\nNotes"),
+            ("notes/open/index.md", "---\ncascade: {access: public}\n---\nOpen"),
+            ("notes/free/index.md", "---\ncascade: {members: public, access: public}\n---\nFree"),
+        ].map(|(path, text)| (path, text.to_string())));
+        let paid = Access::Declared(Members::Paid);
+        let public = Access::Declared(Members::Public);
+        assert_eq!(policy.inherited("index.md"), None);
+        assert_eq!(policy.inherited("notes/index.md"), Some(paid));
+        assert_eq!(policy.inherited("notes/article.md"), Some(paid));
+        assert_eq!(policy.inherited("notes/open/article.md"), Some(paid));
+        assert_eq!(policy.inherited("notes/free/article.md"), Some(public));
+        for fields in ["access: public", "access: subscribers"] {
+            let source = format!("---\n{fields}\n---\nPreview\n{0}One example", super::super::members::MARKER);
+            let projection = policy.project("notes/article.md", &source);
+            assert_eq!(projection.access, paid, "{fields}");
+            assert!(projection.source.contains("Preview"));
+            assert!(!projection.source.contains("One example"));
+            assert_eq!(policy.public_source("notes/article.md", &projection.source), projection.source);
+        }
+        for fields in ["members: public", "members: public\naccess: public"] {
+            let source = format!("---\n{fields}\n---\nWhole example");
+            let projection = policy.project("notes/article.md", &source);
+            assert_eq!(projection.access, public);
+            assert_eq!(projection.source, source);
+        }
+    }
+
+    #[test]
+    fn nearest_canonical_cascade_can_choose_any_audience_the_legacy_reader_allows() {
+        let policy = homes(&[
+            ("index.md", "---\ncascade: {members: subscribers}\n---\nRoot"),
+            ("notes/index.md", "---\ncascade: {access: paid}\n---\nNotes"),
+            ("notes/open/index.md", "---\ncascade: {access: public}\n---\nOpen"),
+        ].map(|(path, text)| (path, text.to_string())));
+        assert_eq!(policy.inherited("notes/article.md"), Some(Access::Declared(Members::Paid)));
+        assert_eq!(policy.inherited("notes/open/article.md"), Some(Access::Declared(Members::Subscribers)));
+    }
+
+    #[test]
+    fn ambiguous_canonical_cascade_gives_no_preview_on_a_descendant() {
+        let policy = homes(&[("notes/index.md", "---\ncascade: {members: paid, access: subscribers}\n---\nHome".to_string())]);
+        let source = "---\ntitle: Example title\n---\nExample preview\n<!--members-only-->Example body";
+        assert_eq!(policy.project("notes/index.md", source).source, source);
+        let projection = policy.project("notes/article.md", source);
+        assert_eq!(projection.access, Access::Denied);
+        assert!(!projection.source.contains("Example"));
     }
 
     #[test]
@@ -183,12 +246,12 @@ mod tests {
                 ("notes/open/index.md", "---\ncascade: {members: public}\n---\nOpen".to_string()),
             ];
             let policy = homes(&sources);
-            assert_eq!(policy.inherited("notes/article.md"), Some(Members::Subscribers), "{fields}");
+            assert_eq!(policy.inherited("notes/article.md"), Some(Access::Denied), "{fields}");
             assert_eq!(policy.inherited("notes/index.md"), None);
             assert_eq!(policy.inherited("elsewhere/article.md"), None);
             let child = "Visible preview\n<!--members-only-->private-word";
             let projected = policy.public_source("notes/article.md", child);
-            assert!(projected.contains("Visible preview"));
+            assert!(!projected.contains("Visible preview"));
             assert!(!projected.contains("private-word"));
             for access in ["public", "paid", "subscribers"] {
                 let explicit = format!("---\nmembers: {access}\n---\n{child}");
@@ -208,7 +271,7 @@ mod tests {
             "cascade: {members: subscribers}",
         ] {
             let policy = homes(&[("notes/index.md", source.to_string())]);
-            assert_eq!(policy.inherited("notes/article.md"), Some(Members::Subscribers), "{source}");
+            assert_eq!(policy.inherited("notes/article.md"), Some(Access::Denied), "{source}");
             let projected = policy.public_source("notes/article.md", "Visible preview\n<!--members-only-->private-word");
             assert!(!projected.contains("private-word"), "{source}");
         }
@@ -237,10 +300,10 @@ mod tests {
             "---\ncascade: {Members: public}\n---\nYaml",
             "---\ncascade: [{members: public}]\n---\nYaml",
         ] {
-            assert_eq!(declared_cascade(source), Some(Members::Subscribers), "{source}");
+            assert_eq!(declared_cascade(source), Some(Declaration::both(Access::Denied)), "{source}");
         }
         assert_eq!(declared_cascade("cascade: {nav: false}\n---\nSimplified"), None);
-        assert_eq!(declared_cascade("---\ncascade: {members: paid}\n---\nYaml"), Some(Members::Paid));
+        assert_eq!(declared_cascade("---\ncascade: {members: paid}\n---\nYaml"), Some(Declaration::legacy(Members::Paid)));
     }
 
     #[test]
@@ -248,13 +311,26 @@ mod tests {
         let unread = ("notes/index.md", HomeCascade::Pending);
         assert_eq!(SourcePolicy::from_homes([unread], false).inherited("notes/article.md"), None);
         let unreadable = ("notes/index.md", HomeCascade::Unreadable);
-        assert_eq!(SourcePolicy::from_homes([unreadable], false).inherited("notes/article.md"), Some(Members::Subscribers));
-        assert_eq!(SourcePolicy::from_homes([unread], true).inherited("notes/article.md"), Some(Members::Subscribers));
+        assert_eq!(SourcePolicy::from_homes([unreadable], false).inherited("notes/article.md"), Some(Access::Denied));
+        assert_eq!(SourcePolicy::from_homes([unread], true).inherited("notes/article.md"), Some(Access::Denied));
         for declared in [Members::Public, Members::Paid] {
-            let policy = SourcePolicy::from_homes([unread, ("essays/index.md", HomeCascade::Read(Some(declared)))], false);
-            assert_eq!(policy.inherited("notes/article.md"), Some(Members::Subscribers), "{declared:?}");
+            let policy = SourcePolicy::from_homes([unread, ("essays/index.md", HomeCascade::Read(Some(Declaration::legacy(declared))))], false);
+            assert_eq!(policy.inherited("notes/article.md"), Some(Access::Denied), "{declared:?}");
         }
         let plain = SourcePolicy::from_homes([unread, ("essays/index.md", HomeCascade::Read(None))], false);
         assert_eq!(plain.inherited("notes/article.md"), None);
+    }
+
+    #[test]
+    fn an_inherited_cascade_covers_a_guest_page_and_its_own_fields_are_dropped_first() {
+        let plain = PlainFolders::new(&[], &["guests".to_string()]).unwrap();
+        let policy = homes(&[("index.md", "---\ncascade: {access: paid}\n---\nRoot".to_string())]).with_plain(plain, []);
+        let page = "---\naccess: public\n---\nVisible\n<!--members-only-->private-word";
+        let (cleaned, projection) = policy.read("guests/note.md", page);
+        assert!(!cleaned.contains("access: public"));
+        assert_eq!(projection.access, Access::Declared(Members::Paid));
+        assert!(!projection.source.contains("private-word"));
+        assert_eq!(policy.public_source("guests/note.md", page), projection.source);
+        assert_eq!(policy.inherited("guests/note.md"), Some(Access::Declared(Members::Paid)));
     }
 }

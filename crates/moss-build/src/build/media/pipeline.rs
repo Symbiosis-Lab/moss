@@ -1220,11 +1220,16 @@ fn copy_asset_entry(
     let output_dir = &ctx.staging_dir;
     let prev_sources = &ctx.previous_hashes.sources;
     let video_exts = ["mov", "mp4", "webm", "avi", "mkv", "m4v"];
-    // A file beneath a members cascade is published only as its gated copy.
-    // A link there is not published: its target would be served to everyone.
+    // Protected links are never copied: the target would be publicly served.
+    use crate::build::scan::members::{file_access, FileAccess};
     let access = file_path.strip_prefix(source_root).ok()
-        .and_then(|rel| crate::build::scan::members::file_access(&ctx.source_policy, &logical_path(rel)).gated());
-    if access.is_some() && file_type.is_symlink() {
+        .map_or(FileAccess::Public, |rel| file_access(&ctx.source_policy, &logical_path(rel)));
+    // No host can check a paid reader yet, so a withheld file is not published.
+    // It is still a source the build read: unrecorded, the drift walk would
+    // take it for a new file on every pass and no build could end at entry.
+    let withheld = access == FileAccess::Withheld;
+    let gated = withheld || access == FileAccess::Gated;
+    if gated && file_type.is_symlink() {
         run.stats.skipped_symlinks += 1;
         return;
     }
@@ -1248,7 +1253,7 @@ fn copy_asset_entry(
     // Note: `ship_phase` (staging→site) sees the output as a real symlink and
     // handles it via its own symlink branch — no alias branch needed there.
     #[cfg(target_os = "macos")]
-    if file_type.is_file() && access.is_none() {
+    if file_type.is_file() && !gated {
         use crate::build::media::symlink::handle_alias_entry;
         if let Some(outcome) = handle_alias_entry(
             file_path,
@@ -1354,26 +1359,19 @@ fn copy_asset_entry(
     // it is written, which for a gated file is under the gated prefix.
     let address = resolve_path_with_overrides(&relative_path, &ctx.dir_overrides);
     let out_path = crate::build::served_path::ServedPath::from_source(&address);
-    // No host can check a paid reader yet, so a paid file is not published.
-    // It is still a source the build read: unrecorded, the drift walk would
-    // take it for a new file on every pass and no build could end at entry.
-    let paid = matches!(access, Some(moss_core::frontmatter::members::Members::Paid));
-    let out_path = match access {
-        Some(_) => out_path.map(|address| address.gated()),
-        None => out_path,
-    };
-    let mapped_path = match (&out_path, access) {
-        (Ok(path), Some(_)) => path.as_str().to_string(),
-        (Err(e), Some(_)) => {
+    let out_path = if gated { out_path.map(|address| address.gated()) } else { out_path };
+    let mapped_path = match (&out_path, gated) {
+        (Ok(path), true) => path.as_str().to_string(),
+        (Err(e), true) => {
             log::warn!("[background-assets] Skipping file with invalid path '{}': {}", address, e);
             run.stats.skipped += 1;
             return;
         }
-        (_, None) => address.clone(),
+        (_, false) => address.clone(),
     };
 
     // Claim before any deferred read: cloud-only sources still exist.
-    if !paid { run.live_asset_keys.insert(mapped_path.clone()); }
+    if !withheld { run.live_asset_keys.insert(mapped_path.clone()); }
     // Also record the *source-relative* path for `sources` map pruning
     // below. Sources is keyed by source path (pre-mapping), unlike
     // `files` which is keyed by output path (post-mapping).
@@ -1383,7 +1381,7 @@ fn copy_asset_entry(
         &mut run.stats.cache_hits, &mut run.stats.cache_misses, |_| object_store.store_source_file(file_path))
     {
         Ok(None) => return,
-        Ok(Some((oid, src_stat))) if paid => {
+        Ok(Some((oid, src_stat))) if withheld => {
             site_hashes.sources.insert(relative_path, crate::build::types::SourceMetadata::from_stat(oid, src_stat));
         }
         Ok(Some((oid, src_stat))) => {

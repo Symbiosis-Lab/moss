@@ -3,8 +3,8 @@
 
 use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
-use serde_yaml::Value;
-use super::{frontmatter_map, frontmatter_span};
+use serde_yaml::{Mapping, Value};
+use super::{FrontmatterKind, FrontmatterSpan, frontmatter_span};
 
 pub const MARKER: &str = "<!--members-only-->";
 
@@ -18,23 +18,23 @@ pub enum Members {
 }
 
 impl Members {
-    /// Invalid declarations stay restricted, including blank, null and false.
-    /// Schema validation reports the mistake separately; it cannot expose text.
-    pub fn from_value(value: &Value) -> Self {
-        match value.as_str().map(str::trim) {
-            Some("public") => Self::Public,
-            Some("paid") => Self::Paid,
-            _ => Self::Subscribers,
-        }
-    }
-
-    /// A restricted level named in a shortcode argument; anything else is none.
-    pub fn restricted(value: &str) -> Option<Self> {
+    fn parse(value: &str) -> Option<Self> {
         match value.trim() {
+            "public" => Some(Self::Public),
             "subscribers" => Some(Self::Subscribers),
             "paid" => Some(Self::Paid),
             _ => None,
         }
+    }
+
+    /// The legacy typed fields display invalid declarations as restricted.
+    pub fn from_value(value: &Value) -> Self {
+        value.as_str().and_then(Self::parse).unwrap_or(Self::Subscribers)
+    }
+
+    /// A restricted level named in a shortcode argument; anything else is none.
+    pub fn restricted(value: &str) -> Option<Self> {
+        Self::parse(value).filter(|level| *level != Self::Public)
     }
 }
 
@@ -42,57 +42,200 @@ pub fn deserialize_members<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Opt
     Ok(Some(Members::from_value(&Value::deserialize(d)?)))
 }
 
-/// A malformed block cannot be parsed for its access declaration. Recognize
-/// the field's spelling conservatively rather than letting parse recovery
-/// turn a restricted page into a public one.
-pub(super) fn declares_members(fields: &str) -> bool {
-    fields.split(|c: char| !c.is_alphanumeric() && c != '_')
-        .any(|word| word.eq_ignore_ascii_case("members"))
+/// A read decision is not the same as the audience named by an author.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Access {
+    Declared(Members),
+    Denied,
 }
 
-/// The front matter mentions `members` but cannot be read with certainty:
-/// unparsable, never closed, or spelled loosely. Every reader of access,
-/// a page's own and a folder's cascade, treats this as restricted.
-pub(super) fn access_uncertain(content: &str) -> bool {
-    let Some(span) = frontmatter_span(content) else {
-        let candidate = content.trim_start_matches('\u{feff}').trim_start();
-        let first = candidate.lines().next().unwrap_or("").trim();
-        let prefix = candidate.lines().skip(1).take_while(|line| line.trim() != "---")
-            .collect::<Vec<_>>().join("\n");
-        let starts_fields = crate::frontmatter_typed::is_frontmatter_field_line(first);
-        let apparent_key = first.split([':', ' ', '\t']).next().unwrap_or("")
-            .trim_matches(['\'', '"', '{']);
-        return (declares_members(first) || declares_members(&prefix))
-            && (starts_fields || first.starts_with("---") || apparent_key.eq_ignore_ascii_case("members"));
-    };
-    if !declares_members(content.get(span.fields).unwrap_or("")) { return false; }
-    let map = frontmatter_map(content);
-    super::parse(content).frontmatter_error.is_some()
-        || (!map.contains_key("members") && map.keys().any(|key| declares_members(key)))
-}
-
-/// Idempotent: retain the boundary marker in the public view, so another
-/// consumer can apply this policy without losing the public preview or
-/// duplicating its subscribe box. Original source bytes remain on disk only.
-pub fn public_source(content: &str) -> Cow<'_, str> {
-    if access_uncertain(content) { return restricted_fallback(None); }
-    let Some(span) = frontmatter_span(content) else { return Cow::Borrowed(content) };
-    let map = frontmatter_map(content);
-    let Some(value) = map.get("members") else { return Cow::Borrowed(content) };
-    if !matches!(value.as_str().map(str::trim), Some("public" | "paid" | "subscribers")) {
-        return restricted_fallback(map.get("title").and_then(Value::as_str));
+impl Access {
+    pub fn is_restricted(self) -> bool {
+        self != Self::Declared(Members::Public)
     }
-    let access = Members::from_value(value);
-    if access == Members::Public { return Cow::Borrowed(content); }
-    let body = content.get(span.body..).unwrap_or("");
-    let preview = body.split_once(MARKER).map_or("", |(public, _)| public);
-    Cow::Owned(format!("{}{preview}{MARKER}{}", content.get(..span.body).unwrap_or(""), notice(access)))
+
+    pub(super) fn stricter(self, other: Self) -> Self {
+        use Access::{Declared, Denied};
+        use Members::{Paid, Public, Subscribers};
+        match (self, other) {
+            (Denied, _) | (_, Denied) => Denied,
+            (Declared(Paid), _) | (_, Declared(Paid)) => Declared(Paid),
+            (Declared(Subscribers), _) | (_, Declared(Subscribers)) => Declared(Subscribers),
+            _ => Declared(Public),
+        }
+    }
 }
 
-pub(super) fn restricted_fallback(title: Option<&str>) -> Cow<'static, str> {
-    let title = title.map(|title| format!("title: {}\n", serde_json::Value::String(title.into())))
-        .unwrap_or_default();
-    Cow::Owned(format!("---\n{title}members: subscribers\n---\n{MARKER}{}", notice(Members::Subscribers)))
+/// The decisions at one scope, as read by both publishers and by old publishers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Declaration {
+    pub(super) unified: Access,
+    pub(super) legacy: Option<Access>,
+}
+
+impl Declaration {
+    pub fn legacy(level: Members) -> Self {
+        Self::both(Access::Declared(level))
+    }
+
+    pub(super) fn both(access: Access) -> Self {
+        Self { unified: access, legacy: Some(access) }
+    }
+}
+
+#[derive(Default)]
+struct Aliases<'a> {
+    legacy: Option<&'a Value>,
+    current: Option<&'a Value>,
+    ambiguous: bool,
+}
+
+impl<'a> Aliases<'a> {
+    fn read(fields: impl Iterator<Item = (&'a str, &'a Value)>) -> Self {
+        let mut raw = Self::default();
+        for (key, value) in fields {
+            match key {
+                "members" => raw.legacy = Some(value),
+                "access" => raw.current = Some(value),
+                key if is_alias(key) => raw.ambiguous = true,
+                _ => {}
+            }
+        }
+        raw
+    }
+
+    fn resolve(self) -> Option<Declaration> {
+        let read = |value: &Value| value.as_str().and_then(Members::parse).map_or(Access::Denied, Access::Declared);
+        if self.ambiguous { return Some(Declaration::both(Access::Denied)); }
+        let (legacy, current) = (self.legacy.map(read), self.current.map(read));
+        let unified = match (legacy, current) {
+            (Some(a), Some(b)) if a != b => Access::Denied,
+            (a, b) => a.or(b)?,
+        };
+        Some(Declaration { unified, legacy })
+    }
+}
+
+fn is_alias(word: &str) -> bool {
+    word.eq_ignore_ascii_case("members") || word.eq_ignore_ascii_case("access")
+}
+
+/// Only used when the field structure cannot be read with certainty.
+fn names_access(fields: &str) -> bool {
+    fields.split(|c: char| !c.is_alphanumeric() && c != '_').any(is_alias)
+}
+
+fn uncertain_prefix(content: &str) -> bool {
+    let candidate = content.trim_start_matches('\u{feff}').trim_start();
+    let mut lines = candidate.lines();
+    let first = lines.next().unwrap_or("").trim();
+    let apparent_alias = first.split_once(':').is_some_and(|(key, _)| is_alias(key.trim().trim_matches(['\'', '"', '{'])))
+        || first.eq_ignore_ascii_case("members");
+    (crate::frontmatter_typed::is_frontmatter_field_line(first) || first.starts_with("---") || apparent_alias)
+        && (names_access(first) || lines.take_while(|line| line.trim() != "---").any(names_access))
+}
+
+fn string_keys(fields: &Mapping) -> impl Iterator<Item = (&str, &Value)> {
+    fields.iter().filter_map(|(key, value)| Some((key.as_str()?, value)))
+}
+
+pub struct AccessProjection<'a> {
+    pub source: Cow<'a, str>,
+    pub access: Access,
+}
+
+pub(super) struct SourceAccess {
+    span: Option<FrontmatterSpan>,
+    fields: Mapping,
+    malformed: bool,
+    uncertain: bool,
+    repeated_page_alias: bool,
+    repeated_cascade: bool,
+}
+
+impl SourceAccess {
+    pub(super) fn read(content: &str) -> Self {
+        let span = frontmatter_span(content);
+        let mut result = Self {
+            fields: Mapping::new(), span, malformed: false, uncertain: false,
+            repeated_page_alias: false, repeated_cascade: false,
+        };
+        let Some(span) = &result.span else {
+            result.uncertain = uncertain_prefix(content);
+            return result;
+        };
+        let raw = content.get(span.fields.clone()).unwrap_or("");
+        match span.kind {
+            FrontmatterKind::Yaml => match serde_yaml::from_str(raw) {
+                Ok(fields) => result.fields = fields,
+                Err(_) => {
+                    result.malformed = true;
+                    result.uncertain = names_access(raw);
+                }
+            },
+            FrontmatterKind::Simplified => {
+                let mut seen = std::collections::HashSet::new();
+                for (key, _) in crate::frontmatter_typed::simplified_field_pairs(content) {
+                    if seen.insert(key) { continue; }
+                    result.repeated_page_alias |= is_alias(key);
+                    result.repeated_cascade |= key == "cascade" && names_access(raw);
+                }
+                result.fields = super::frontmatter_map(content).into_iter().map(|(key, value)| (key.into(), value)).collect();
+            }
+        }
+        result
+    }
+
+    pub(super) fn own(&self) -> Option<Declaration> {
+        if self.uncertain || self.repeated_page_alias { return Some(Declaration::both(Access::Denied)); }
+        Aliases::read(string_keys(&self.fields)).resolve()
+    }
+
+    pub(super) fn cascade(&self) -> Option<Declaration> {
+        if self.uncertain || self.repeated_cascade { return Some(Declaration::both(Access::Denied)); }
+        let cascade = self.fields.get("cascade")?;
+        match cascade {
+            Value::Mapping(map) => Aliases::read(string_keys(map)).resolve(),
+            Value::String(text) => names_access(text).then_some(Declaration::both(Access::Denied)),
+            other => serde_yaml::to_string(other).is_ok_and(|text| names_access(&text)).then_some(Declaration::both(Access::Denied)),
+        }
+    }
+
+    pub(super) fn project<'a>(mut self, content: &'a str, access: Access) -> AccessProjection<'a> {
+        if !access.is_restricted() {
+            return AccessProjection { source: Cow::Borrowed(content), access };
+        }
+        let Access::Declared(level) = access else { return restricted_fallback() };
+        if self.malformed { return restricted_fallback(); }
+        let body = super::body(content);
+        let preview = body.split_once(MARKER).map_or("", |(public, _)| public);
+        let original_header = self.span.and_then(|span| content.get(..span.body));
+        let header = match original_header.filter(|_| self.fields.contains_key("members")) {
+            Some(header) => Cow::Borrowed(header),
+            None => {
+                let value = if level == Members::Paid { "paid" } else { "subscribers" };
+                self.fields.remove("access");
+                self.fields.insert("members".into(), Value::String(value.into()));
+                let Ok(header) = serde_yaml::to_string(&self.fields) else { return restricted_fallback() };
+                Cow::Owned(format!("---\n{header}---\n"))
+            }
+        };
+        AccessProjection { source: Cow::Owned(format!("{header}{preview}{MARKER}{}", notice(level))), access }
+    }
+}
+
+pub fn declared_access(content: &str) -> Option<Declaration> {
+    SourceAccess::read(content).own()
+}
+
+/// Retain the boundary marker so applying the projection again is idempotent.
+pub fn public_source(content: &str) -> Cow<'_, str> {
+    super::source_policy::SourcePolicy::default().public_source("", content)
+}
+
+fn restricted_fallback<'a>() -> AccessProjection<'a> {
+    let source = Cow::Owned(format!("---\nmembers: null\n---\n{MARKER}{}", notice(Members::Subscribers)));
+    AccessProjection { source, access: Access::Denied }
 }
 
 fn notice(access: Members) -> &'static str {
@@ -106,6 +249,7 @@ fn notice(access: Members) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frontmatter::frontmatter_map;
 
     #[test]
     fn members_projection_is_fail_closed_and_idempotent_in_both_dialects() {
@@ -122,6 +266,39 @@ mod tests {
     }
 
     #[test]
+    fn access_alias_projects_valid_levels_and_denies_ambiguity() {
+        use crate::frontmatter::source_policy::SourcePolicy;
+        let policy = SourcePolicy::default();
+        for (fields, expected) in [
+            ("access: public", Access::Declared(Members::Public)),
+            ("access: paid", Access::Declared(Members::Paid)),
+            ("access: subscribers\nmembers: subscribers", Access::Declared(Members::Subscribers)),
+            ("access: public\nmembers: subscribers", Access::Denied),
+            ("access: subscribers\nmembers: paid", Access::Denied),
+            ("access: null\nmembers: public", Access::Denied),
+            ("access: null", Access::Denied),
+            ("access: unknown", Access::Denied),
+            ("access: paid\naccess: public", Access::Denied),
+        ] {
+            for opening in ["---\n", ""] {
+                let source = format!("{opening}{fields}\ntitle: Case title\n---\nCase preview\n{MARKER}Case body");
+                let projection = policy.project("post.md", &source);
+                assert_eq!(projection.access, expected, "{fields}");
+                assert_eq!(projection.source.contains("Case body"), !expected.is_restricted(), "{fields}");
+                assert_eq!(projection.source.contains("Case preview"), expected != Access::Denied, "{fields}");
+                assert_eq!(projection.source.contains("Case title"), expected != Access::Denied, "{fields}");
+                assert_eq!(public_source(&projection.source), projection.source);
+                if expected == Access::Denied {
+                    assert_eq!(policy.project("post.md", &projection.source).access, Access::Denied);
+                }
+            }
+        }
+        for prose in ["Access to the example is described here.", "Access\n---\nA public description."] {
+            assert_eq!(public_source(prose), prose);
+        }
+    }
+
+    #[test]
     fn malformed_members_never_become_public_through_recovery() {
         for value in ["wrong", "false", "null", "[]", "", "{bad"] {
             let source = format!("---\nmembers: {value}\nweight: wrong\n---\nprivate-unique-secret");
@@ -133,19 +310,19 @@ mod tests {
     }
 
     #[test]
-    fn uncertain_members_keep_only_a_trusted_title() {
+    fn uncertain_members_keep_no_authored_metadata() {
         for value in ["null", "false", "[]", "unknown", "'unknown'"] {
             let source = format!("---\ntitle: Public title\nmembers: {value}\ndescription: secret\ncover: secret\n---\nsecret preview\n{MARKER}secret");
             let projected = public_source(&source);
             assert!(!projected.contains("secret"), "{value}");
-            assert!(projected.contains("Public title"));
+            assert!(!projected.contains("Public title"));
             assert_eq!(Members::from_value(&frontmatter_map(&projected)["members"]), Members::Subscribers);
             assert_eq!(public_source(&projected), projected);
         }
         for source in ["--- \nmembers: paid\nsecret", "members\n---\nsecret", "'members': paid\n---\nsecret", "members:paid\n---\nsecret", "MEMBERS: public\n---\nsecret", "  ---\n 'members' : public\nbad: [\n---\nsecret", "\u{feff}--- \r\nmembers: paid\r\nsecret", "---\nmembers paid\n---\nsecret"] {
             let projected = public_source(source);
             assert!(!projected.contains("secret"), "{source}");
-            assert!(projected.contains("members: subscribers"));
+            assert!(projected.contains("members: null"));
         }
     }
 

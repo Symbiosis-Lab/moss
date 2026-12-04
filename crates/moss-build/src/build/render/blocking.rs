@@ -585,7 +585,7 @@ pub fn generate_blocking_content_for_build(
             // same commit. The `[site]` flags ride as one `SiteMarkdown`, the
             // same value the call takes, so a field added to it needs no edit
             // here.
-            &(source_policy, crate::build::parse_cache::site_scalars(
+            &(crate::build::scan::members::CACHE_REVISION, source_policy, crate::build::parse_cache::site_scalars(
                 site_lang,
                 site_id.as_deref(),
                 seta_url_for_build.as_str(),
@@ -773,7 +773,8 @@ pub fn generate_blocking_content_for_build(
                         crate::build::cloud_readiness::read_page_source(path, &deferred_mutex, &input_evidence)
                     });
                     let source_content = content?;
-                    let (readable, content) = source_policy.read(&file_info.path, &source_content);
+                    let (readable, moss_core::frontmatter::members::AccessProjection { source: content, access }) =
+                        source_policy.read(&file_info.path, &source_content);
                     let empty_page = super::empty_home::is_empty_source(&content);
                     if empty_page && super::empty_home::skips_empty_source(&file_info.path, root_folder_name) { return None; }
                     md_read_ns.fetch_add(t_read.elapsed().as_nanos() as u64, Ordering::Relaxed);
@@ -1006,7 +1007,8 @@ pub fn generate_blocking_content_for_build(
                     };
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
-                        if crate::build::scan::members::has_gated_version(&content, &readable) {
+                        use moss_core::frontmatter::members::{Access, Members};
+                        if access == Access::Declared(Members::Subscribers) && content != readable {
                             doc.members_full = parse(&readable).map(Box::new);
                         }
                         Some(doc)
@@ -1068,7 +1070,7 @@ pub fn generate_blocking_content_for_build(
     let mut gated_embeds = Vec::new();
     for record in &source_records {
         let doc = &mut documents[record.document_index];
-        let (readable, public_source) = source_policy.read(&record.source_path, &record.source);
+        let (readable, moss_core::frontmatter::members::AccessProjection { source: public_source, .. }) = source_policy.read(&record.source_path, &record.source);
         let evidence = parse_session.recording(&record.source_path, &parse_answers, || {
             AuthoredEvidence::from_authored_source(
                 &record.source_path,
@@ -1710,7 +1712,7 @@ pub fn generate_blocking_content_for_build(
         // list: a script added to `SITE_SCRIPTS` joins this key automatically.
         // A list maintained by hand is a list that silently loses an entry,
         // and a lost entry is a page pointing at a deleted file.
-        let mut parts: Vec<&str> = vec![css_version.as_str()];
+        let mut parts: Vec<&str> = vec![css_version.as_str(), crate::build::scan::members::CACHE_REVISION];
         parts.extend(scripts.all_hashes());
         // Feature sheets (`comments.css` et al.) resolve a phase later, in
         // `generate_native_slots`, so which ones this build LINKS is not known

@@ -359,14 +359,13 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     // Duplicate-address ties keep this order, so it is the build's walk order.
     paths.sort_by(|a, b| crate::slug::walk_order(a, b));
     let graph = crate::content_graph::ContentGraph::from_paths(&bundle.files.iter().map(String::as_str).collect::<Vec<_>>());
-    let read: Vec<(FrontMatter, String)> = paths.iter()
-        .map(|p| crate::frontmatter::read_page(&crate::resolve::with_frontmatter_links_resolved(&texts[*p], &graph, p)))
-        .collect();
+    let read = |path: &str, text: &str| crate::frontmatter::read_page(&crate::resolve::with_frontmatter_links_resolved(text, &graph, path));
+    let authored: Vec<_> = paths.iter().map(|p| read(p, &texts[*p])).collect();
 
     // A folder with a verbatim `index.html` has no home election, as in the build.
     let reserved = crate::source_edit::policy::reserved_home_dirs(html.iter().copied(), &passthrough);
     let open = |path: &&str| !reserved.contains(crate::resolve::parent_dir(path));
-    let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&read).filter(|(path, _)| open(path))
+    let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&authored).filter(|(path, _)| open(path))
         .map(|(path, (fm, _))| HomeClaim { path, home: fm.home, translation_key: fm.translation_key.as_deref() })
         .collect();
     let (overrides, _) = home_overrides(&claims, root_name);
@@ -374,6 +373,14 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     use crate::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
     let members = SourcePolicy::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
         .map(|home| (home, texts.get(home).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(text))))), false);
+    let public: Vec<_> = paths.iter().map(|path| members.public_source(path, &texts[*path])).collect();
+    let read: Vec<_> = paths.iter().zip(&public).zip(authored).map(|((path, public), authored)| {
+        match public {
+            std::borrow::Cow::Borrowed(_) => authored,
+            std::borrow::Cow::Owned(text) => read(path, text),
+        }
+    }).collect();
+    let public_note = |path: &str| texts.get(path).map(|text| members.public_source(path, text).into_owned());
     let mut dir_overrides = HashMap::new();
     let mut entries: Vec<(String, String, bool)> = paths.iter().zip(&read).map(|(path, (fm, _))| {
         let (url, is_index, dir_override) = page_map_entry(path, fm.url.as_deref(), root_name, &winners, &overrides);
@@ -382,25 +389,24 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     }).collect();
     apply_cascading_dir_overrides(&mut entries, &dir_overrides);
 
-    let site_langs = SiteLangs { site: site_lang, folders: folder_languages(&paths, &read, bundle) };
+    let detected = paths.iter().zip(&public).filter_map(|(path, source)| {
+        matches!(source, std::borrow::Cow::Borrowed(_)).then(|| bundle.detected.get(*path)).flatten().map(|d| (*path, d))
+    }).collect();
+    let site_langs = SiteLangs { site: site_lang, folders: folder_languages(&paths, &read, bundle, &detected) };
     let mut pages = Vec::with_capacity(paths.len());
     let mut translation_keys = Vec::with_capacity(paths.len());
     let mut cascades = Vec::with_capacity(paths.len());
     let mut colors = Vec::with_capacity(paths.len());
-    for ((path, url_path, _), (mut fm, body)) in entries.into_iter().zip(read) {
+    for (((path, url_path, _), (mut fm, body)), text) in entries.into_iter().zip(read).zip(public) {
         cascades.push(fm.cascade.take());
         colors.push(fm.color.take());
         translation_keys.push(fm.translation_key.clone());
-        fill_inferred(&mut fm, &path, texts, &graph, bundle);
-        let text = &texts[path.as_str()];
-        let (term_facts, claims) = term_facts(&fm, text, &bundle.terms);
-        // A card shows only what the page's public view holds, as the build reads it.
-        let public = text.contains("members").then(|| members.public_source(&path, text));
-        let card_body = public.as_deref().map_or(body.as_str(), crate::frontmatter::body);
-        let mut page = one_page(&path, url_path, fm, &body, card_body, root_name, &site_langs, bundle);
+        fill_inferred(&mut fm, &path, &text, &public_note, &graph, bundle);
+        let (term_facts, claims) = term_facts(&fm, &text, &bundle.terms);
+        let mut page = one_page(&path, url_path, fm, &body, root_name, &site_langs, bundle);
         page.terms = TermFacts { claims: claims.into_iter().map(|(f, c)| (f, c.name(&page.title).to_string())).collect(), ..term_facts };
         // An empty `start:` parses to nothing, yet it still marks an event waiting for its date.
-        page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(text).iter().any(|(key, _)| key == "start");
+        page.awaits_event_date = page.event.is_none() && text.contains("start") && crate::frontmatter::key_spans(&text).iter().any(|(key, _)| key == "start");
         pages.push(page);
     }
 
@@ -669,7 +675,7 @@ pub fn localized_site_title<P: SitePage>(pages: &[P], lang: Language, site_lang:
 /// The `title` and `date` a page lists under `inferred:`, filled from the
 /// files it still embeds, through the resolver the build uses: the first ready
 /// derivation that has a field gives it, and the page's own value wins.
-fn fill_inferred(fm: &mut FrontMatter, path: &str, texts: &HashMap<String, String>, graph: &crate::content_graph::ContentGraph, bundle: &super::SiteBundle) {
+fn fill_inferred(fm: &mut FrontMatter, path: &str, text: &str, note: &dyn Fn(&str) -> Option<String>, graph: &crate::content_graph::ContentGraph, bundle: &super::SiteBundle) {
     use crate::resolve::embeds::derived::{Derivations, DerivedFragment, DerivedTable};
     let Some(listed) = fm.inferred.as_deref().filter(|l| !l.is_empty() && !bundle.derived.is_empty()) else { return };
     let mut table = DerivedTable::new();
@@ -682,7 +688,7 @@ fn fill_inferred(fm: &mut FrontMatter, path: &str, texts: &HashMap<String, Strin
         Some(_) => DerivedFragment::Failed { message: String::new() },
     };
     let facts = crate::resolve::resolve_content_with_derivations(
-        path, &texts[path], graph, &|note| texts.get(note).cloned(), &Default::default(),
+        path, text, graph, note, &Default::default(),
         &crate::asset_snapshot::AssetSnapshot::new(), Some(&Derivations { table: &table, reader: &reader }),
     ).derived_facts;
     if let Some(title) = facts.fact_for("title", fm.title.as_deref(), listed) {
@@ -708,13 +714,13 @@ struct SiteLangs {
 
 /// Each folder's language from its index's `lang:`, else a vote over the
 /// languages the host detected in its pages (none without a detector).
-fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &super::SiteBundle) -> HashMap<String, Language> {
+fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &super::SiteBundle, detected_pages: &HashMap<&str, &crate::i18n::vote::Detected>) -> HashMap<String, Language> {
     let declared: HashMap<&str, String> = paths.iter().zip(read)
         .filter_map(|(p, (fm, _))| Some((*p, fm.lang.as_deref()?.trim().to_string())))
         .filter(|(_, code)| crate::home::is_known_language_code(code))
         .collect();
     let partial: std::collections::HashSet<&str> = paths.iter().zip(read).filter(|(_, (fm, _))| fm.partial == Some(true)).map(|(p, _)| *p).collect();
-    let detected = |path: &str| bundle.detected.get(path).map(|d| (d.lang.as_deref().and_then(Language::from_code), d.weight));
+    let detected = |path: &str| detected_pages.get(path).map(|d| (d.lang.as_deref().and_then(Language::from_code), d.weight));
     crate::i18n::vote::folder_languages(
         paths.iter().copied(),
         &|p| declared.get(p).cloned(),
@@ -782,7 +788,6 @@ fn one_page(
     url_path: String,
     mut fm: FrontMatter,
     body: &str,
-    card_body: &str,
     root_name: &str,
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
@@ -813,7 +818,7 @@ fn one_page(
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
         posted_date: fm.date.clone(),
-        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(card_body, 0).0, bundle.math.unwrap_or(true))),
+        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(body, 0).0, bundle.math.unwrap_or(true))),
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),
