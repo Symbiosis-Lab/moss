@@ -53,7 +53,7 @@ async function mount(page: Page): Promise<void> {
   for (const content of [tokensCss, primitivesCss, ctxMenuCss, appCss]) await page.addStyleTag({ content });
   await page.addScriptTag({ content: bundle });
   // Every panel painted before anything is measured.
-  await expect(page.locator('[data-panel]')).toHaveCount(7);
+  await expect(page.locator('[data-panel]')).toHaveCount(9);
 }
 
 const panel = (page: Page, name: string) => page.locator(`[data-panel="${name}"]`);
@@ -325,4 +325,19 @@ test('finishing acceleration answers the press at once and keeps its error besid
   const [l, e] = [(await link.boundingBox())!, (await error.boundingBox())!];
   expect(e.x).toBeGreaterThan(l.x + l.width - 1);
   expect(Math.abs(e.y + e.height / 2 - (l.y + l.height / 2))).toBeLessThanOrEqual(3);
+});
+
+test('a name of three labels lists no records until its zone is known, then the ones for that name', async ({ page }) => {
+  const rows = (name: string) => panel(page, name).locator('.moss-domain-dns-row');
+  for (const name of ['blog', 'co-uk']) {
+    await expect(panel(page, name)).toContainText('Checking');
+    await expect(rows(name)).toHaveCount(0);
+  }
+
+  await page.evaluate(() => (window as unknown as HarnessWindow).answerZones());
+  await expect(rows('blog')).toHaveCount(1);
+  await expect(rows('blog')).toContainText(['owner.github.io']);
+  await expect(rows('blog')).not.toContainText(['@']);
+  await expect(rows('co-uk')).toHaveCount(2);
+  await expect(rows('co-uk').first()).toContainText('@');
 });

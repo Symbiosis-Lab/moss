@@ -5138,7 +5138,7 @@ export type DnsRecord = {
  */
 record_type: string; 
 /**
- * Record name: "@" for apex, "www", etc.
+ * Record name, relative to the connected domain: "@" for the domain itself, "www", etc.
  */
 name: string; 
 /**
@@ -5153,7 +5153,7 @@ ttl?: number | null }
  * DNS configuration provided by deploy plugins
  * 
  * Plugins are responsible for generating the appropriate DNS records
- * for their platform. moss just passes these through to DNS configuration.
+ * for their platform, for a whole domain. [`records_for`] writes them for a name inside one.
  */
 export type DnsTarget = { 
 /**
@@ -5315,8 +5315,13 @@ export type DomainProbe = {
  */
 host: string; 
 /**
- * Per-record verdicts, in the order the deployer listed them — which is
- * also the order the records table renders, so the UI can zip the two.
+ * The zone the records are added in. `None` when it could not be found
+ * out: then nothing was checked, and `records` is empty for that reason.
+ */
+zone: string | null; 
+/**
+ * Per-record verdicts, in the order the deployer listed them. Their
+ * `expected` side, written for this host, is what the records table lists.
  */
 records: RecordVerdict[]; https: HttpsVerdict; 
 /**

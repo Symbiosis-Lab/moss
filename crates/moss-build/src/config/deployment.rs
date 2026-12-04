@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 pub struct DnsRecord {
     /// Record type: "A", "AAAA", "CNAME", "TXT", etc.
     pub record_type: String,
-    /// Record name: "@" for apex, "www", etc.
+    /// Record name, relative to the connected domain: "@" for the domain itself, "www", etc.
     pub name: String,
     /// Record value: IP address or hostname
     pub value: String,
@@ -30,12 +30,44 @@ pub struct DnsRecord {
 /// DNS configuration provided by deploy plugins
 ///
 /// Plugins are responsible for generating the appropriate DNS records
-/// for their platform. moss just passes these through to DNS configuration.
+/// for their platform, for a whole domain. [`records_for`] writes them for a name inside one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[derive(specta::Type)]
 pub struct DnsTarget {
     /// List of DNS records to configure
     pub records: Vec<DnsRecord>,
+}
+
+/// A deployer's records, written for `host` inside `zone`.
+///
+/// A deployer lists them for a whole domain. For a name inside a zone its `@`
+/// rows would point the person's own root at the host, so the `www` CNAME's
+/// target, which is where the host wants any name that isn't a root, becomes
+/// the one record for the name. Names come out relative to the zone, as a DNS
+/// provider's form wants them.
+pub fn records_for(records: &[DnsRecord], host: &str, zone: &str) -> Vec<DnsRecord> {
+    let label = match host.strip_suffix(zone).and_then(|l| l.strip_suffix('.')) {
+        None | Some("www") => return records.to_vec(),
+        Some(label) => label,
+    };
+    let alias = records.iter().find(|r| {
+        let target = r.value.trim_end_matches('.');
+        r.name.eq_ignore_ascii_case("www")
+            && r.record_type.eq_ignore_ascii_case("CNAME")
+            && target != "@"
+            && !target.eq_ignore_ascii_case(zone)
+    });
+    let named = |r: &DnsRecord, name: String| DnsRecord { name, ..r.clone() };
+    alias
+        .map(|r| named(r, label.to_string()))
+        .into_iter()
+        .chain(records.iter().filter_map(|r| match r.name.as_str() {
+            n if n.eq_ignore_ascii_case("www") => None,
+            "@" if alias.is_some() => None,
+            "@" => Some(named(r, label.to_string())),
+            n => Some(named(r, format!("{n}.{label}"))),
+        }))
+        .collect()
 }
 
 /// What one address IS, which decides how moss offers it.
