@@ -83,6 +83,18 @@ url: string;
 editor: object;
 ```
 
+#### at?
+
+```ts
+optional at?: string[];
+```
+
+What the editor's addresses begin with, as `https://example.com/write/`:
+the new article's and the draft's. On any other page the fill finds no
+editor, writes nothing and answers `no-editor`, since a public page's
+comment field can match `body`. Without it, every page of the plugin's
+domains is taken for the editor's.
+
 #### body
 
 ```ts

@@ -400,8 +400,11 @@ async function fill(job) {
 // A control is a CSS selector, or "text:<words>" for a button or link whose
 // text or aria-label is those words and which a click would reach. An open
 // dialog's own comes before the page's, even while it can't be pressed yet.
+// Nothing on a page outside the editor's addresses (`job.at`) is the editor's:
+// a public page's comment field can match its selectors.
 var DIALOG = "dialog[open], [role=dialog], [aria-modal=true]";
 function control(target) {
+  if (job.at && !job.at.some(function (at) { return location.href.indexOf(at) === 0; })) return null;
   if (target.indexOf("text:") !== 0) return document.querySelector(target);
   var words = target.slice(5).trim();
   var named = Array.from(document.querySelectorAll("button, a, [role=button]")).filter(function (el) {

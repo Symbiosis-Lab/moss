@@ -82,12 +82,24 @@ pub struct EditorFillTarget {
     /// the site's address was not taken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rehosts: bool,
+    /// What the editor's addresses begin with. Nothing is put in anywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Vec<String>>,
 }
 
 impl EditorFillTarget {
     /// What the page shows first when it is ready to be filled.
     pub(super) fn first(&self) -> &str {
         self.upload.as_deref().or(self.ready.as_deref()).unwrap_or(&self.body)
+    }
+
+    /// Whether `url` is the editor's, in the log's fixed words: the address names the account.
+    fn at_word(&self, url: &str) -> &'static str {
+        match &self.at {
+            None => "unset",
+            Some(at) if at.iter().any(|at| url.starts_with(at.as_str())) => "yes",
+            Some(_) => "no",
+        }
     }
 }
 
@@ -183,13 +195,26 @@ pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout
     answer
 }
 
+/// `job` with the editor's addresses, outside which the script finds nothing.
+fn at_editor(fill: &EditorFill, mut job: serde_json::Value) -> serde_json::Value {
+    if let Some(at) = &fill.editor.at {
+        job["at"] = serde_json::json!(at);
+    }
+    job
+}
+
+/// [`step`] for a step of `fill`: every one goes through here.
+async fn fill_step(app: &tauri::AppHandle, fill: &EditorFill, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    step(app, at_editor(fill, job), timeout_ms).await
+}
+
 /// Click `target` as the person would, once it appears within `ms`.
-async fn click(app: &tauri::AppHandle, target: &str, ms: u64) -> Result<bool, String> {
+async fn click(app: &tauri::AppHandle, fill: &EditorFill, target: &str, ms: u64) -> Result<bool, String> {
     if !crate::platform::webview_parks() {
-        let answer = step(app, serde_json::json!({ "step": "click", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
+        let answer = fill_step(app, fill, serde_json::json!({ "step": "click", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
         return Ok(answer["clicked"] == true);
     }
-    let at = step(app, serde_json::json!({ "step": "locate", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
+    let at = fill_step(app, fill, serde_json::json!({ "step": "locate", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
     let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else { return Ok(false) };
     let webview = app.get_webview(BROWSER_PANEL_LABEL).ok_or("the panel closed")?;
     let _ = webview.with_webview(move |native| { crate::platform::click_webview(&native, x, y); });
@@ -249,8 +274,8 @@ where
 
 /// A cover that failed can leave its dialog over the editor. Nothing is in the
 /// page yet, so it starts again: no network's dialog has to be known to be closed.
-async fn clear_cover(app: &tauri::AppHandle, body: &str) {
-    let state = || step(app, serde_json::json!({ "step": "state", "target": body }), STEP_MARGIN_MS);
+async fn clear_cover(app: &tauri::AppHandle, fill: &EditorFill) {
+    let state = || fill_step(app, fill, serde_json::json!({ "step": "state", "target": fill.editor.body }), STEP_MARGIN_MS);
     let Ok(before) = state().await else { return };
     if before["covered"] != true {
         return;
@@ -281,7 +306,8 @@ pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Dur
         Ok(None) => {
             park::note(Line::FillStart { parts: fill.parts.len(), pictures: fill.pictures(), cover: fill.cover.is_some() });
             let answer = fill_steps(app, fill, timeout).await;
-            park::note(Line::fill_end(&answer));
+            let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
+            park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));
             answer.map_err(FillError::CutOff)
         }
         Ok(Some(answer)) => Ok(answer),
@@ -319,14 +345,14 @@ async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration
         place_cover(
             cover,
             &bare,
-            |job, ms| step(app, job, ms),
-            |target, ms| async move { click(app, &target, ms).await },
+            |job, ms| fill_step(app, fill, job, ms),
+            |target, ms| async move { click(app, fill, &target, ms).await },
             |step, found| park::note(Line::Cover { step, found }),
         )
     });
-    let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, &fill.editor.body), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
+    let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, fill), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
     // Outside the steps that start again: a second text would go in over the pictures.
-    Ok(pictures::drop_left(fill, answer, |job, ms| step(app, job, ms), |drag| drag_file(app, drag), |number, result| park::note(Line::Picture { number, result })).await)
+    Ok(pictures::drop_left(fill, answer, |job, ms| fill_step(app, fill, job, ms), |drag| drag_file(app, drag), |number, result| park::note(Line::Picture { number, result })).await)
 }
 
 async fn drag_file(app: &tauri::AppHandle, drag: crate::platform::FileDrag) {
@@ -373,16 +399,17 @@ where
 
 async fn run_fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
     if fill.editor.upload.is_none() && !fill.parts.is_empty() {
-        click(app, &fill.editor.body, BODY_CLICK_MS).await?;
+        click(app, fill, &fill.editor.body, BODY_CLICK_MS).await?;
     }
     let mut job = serde_json::to_value(fill).map_err(|e| e.to_string())?;
     job["drops"] = serde_json::json!(crate::platform::webview_parks());
-    step(app, job, timeout.as_millis() as u64).await
+    fill_step(app, fill, job, timeout.as_millis() as u64).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
     use std::cell::Cell;
 
     fn cut_off() -> String {
@@ -503,6 +530,19 @@ mod tests {
         assert_eq!(told_after_a_cut(false, "wait").await, placed, "moss had placed it when the page loaded again");
         assert_eq!(told_after_a_cut(true, "first").await, kept, "a look that was cut off pressed nothing");
         assert_eq!(told_after_a_cut(false, "first").await, placed);
+    }
+
+    #[test]
+    fn a_step_carries_the_editors_addresses_and_the_log_says_only_whether_it_was_there() {
+        let fill = |at: Value| serde_json::from_value::<EditorFill>(json!({ "editor": { "body": "#ed", "at": at }, "parts": [] })).unwrap();
+        let (named, unset) = (fill(json!(["https://x.com/compose/articles"])), fill(Value::Null));
+        let step = json!({ "step": "click" });
+        assert_eq!(at_editor(&named, step.clone()), json!({ "step": "click", "at": ["https://x.com/compose/articles"] }));
+        assert_eq!(at_editor(&unset, step.clone()), step);
+        let word = |fill: &EditorFill, url| fill.editor.at_word(url);
+        assert_eq!(word(&named, "https://x.com/compose/articles/edit/7"), "yes");
+        assert_eq!(word(&named, "https://x.com/someone/article/7"), "no");
+        assert_eq!(word(&unset, "https://x.com/compose/articles/edit/7"), "unset");
     }
 
     #[tokio::test]

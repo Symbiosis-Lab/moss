@@ -431,6 +431,60 @@ for (const [what, page_] of [
 // The host steps the app runs around the fill: find a control for its native
 // click, give a file field the cover, and keep the person's input off a page
 // that is out of sight.
+// LinkedIn's selectors, and a published article whose comment field matches them.
+test.describe('an editor known by its addresses', () => {
+  const LINKEDIN = { body: '.ProseMirror[contenteditable="true"]', title: 'textarea', at: ['https://www.linkedin.com/article/'] };
+  const job = (step: object) => ({ ...step, at: LINKEDIN.at });
+  const text = job({ editor: LINKEDIN, title: 'My title', parts: [{ html: '<p>My article</p>' }], timeout_ms: 300 });
+  const open = async (page: Page, url: string) => {
+    await page.route('https://www.linkedin.com/**', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<meta charset="utf-8"><textarea></textarea><button>Add a cover</button><input type="file">'
+        + '<div class="ProseMirror" contenteditable="true" style="min-height:40px"></div>',
+    }));
+    await page.goto(url);
+    await page.evaluate((script) => {
+      const w = window as unknown as { fill: unknown; touched: string[] };
+      w.fill = new (Object.getPrototypeOf(async function () {}).constructor)('job', script);
+      w.touched = [];
+      for (const type of ['click', 'input', 'change', 'paste', 'focusin']) document.addEventListener(type, (e) => w.touched.push(type), true);
+      document.querySelector('.ProseMirror')!.addEventListener('paste', (e) => {
+        e.preventDefault();
+        (e.currentTarget as Element).innerHTML = (e as ClipboardEvent).clipboardData!.getData('text/html');
+      });
+    }, SCRIPT);
+  };
+  const wrote = (page: Page) => page.evaluate(() => ({
+    title: document.querySelector('textarea')!.value,
+    body: document.querySelector('.ProseMirror')!.textContent,
+    touched: (window as unknown as { touched: string[] }).touched.length,
+  }));
+
+  test('a published article\'s comment field is not one: no text, no title, no cover, no click', async ({ page }) => {
+    await open(page, 'https://www.linkedin.com/pulse/my-article/');
+    expect(await fill(page, text)).toMatchObject({ result: 'no-editor', placed: 0 });
+    const cover = ['text:Add a cover', 'input[type=file]'];
+    expect(await fill(page, job({ step: 'first', targets: cover, ms: 0 }))).toEqual({ first: -1 });
+    for (const step of ['click', 'locate']) {
+      for (const target of [cover[0], LINKEDIN.body]) expect(await fill(page, job({ step, target, ms: 0 }))).toEqual({});
+    }
+    expect(await fill(page, job({ step: 'file', target: cover[1], ms: 0, picture: picture('c.png').picture }))).toEqual({});
+    expect(await wrote(page)).toEqual({ title: '', body: '', touched: 0 });
+  });
+
+  test('the editor is filled at the new article\'s address and at the draft\'s it moves to', async ({ page }) => {
+    await open(page, 'https://www.linkedin.com/article/new/');
+    for (const move of [null, '/article/edit/7/']) {
+      if (move) await page.evaluate((to) => {
+        history.pushState({}, '', to);
+        document.querySelector('textarea')!.value = document.querySelector('.ProseMirror')!.innerHTML = '';
+      }, move);
+      expect(await fill(page, text)).toMatchObject({ result: 'filled', missing: [] });
+      expect(await wrote(page)).toMatchObject({ title: 'My title', body: 'My article' });
+    }
+  });
+});
+
 test.describe('host steps', () => {
   type Step = Record<string, unknown>;
   const step = (page: Page, job: Step) => fill(page, job) as unknown as Promise<Record<string, unknown>>;

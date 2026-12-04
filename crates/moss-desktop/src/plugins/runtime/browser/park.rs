@@ -23,7 +23,7 @@ pub(super) enum Line {
     PanelOpen(PanelReveal),
     Reveal(&'static str),
     FillStart { parts: usize, pictures: usize, cover: bool },
-    FillEnd { result: &'static str, placed: u64, missing: usize },
+    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
     /// How the waiting draft stands, as its load said.
@@ -42,7 +42,7 @@ impl std::fmt::Display for Line {
             Self::PanelOpen(_) => write!(f, "panel-open shown=on-load"),
             Self::Reveal(why) => write!(f, "reveal why={why}"),
             Self::FillStart { parts, pictures, cover } => write!(f, "fill-start parts={parts} pictures={pictures} cover={cover}"),
-            Self::FillEnd { result, placed, missing } => write!(f, "fill-end result={result} placed={placed} missing={missing}"),
+            Self::FillEnd { result, placed, missing, at } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
             Self::Cover { step, found } => write!(f, "cover step={step} found={}", if *found { "yes" } else { "no" }),
@@ -53,10 +53,10 @@ impl std::fmt::Display for Line {
 }
 
 impl Line {
-    pub(super) fn fill_end(answer: &Result<serde_json::Value, String>) -> Self {
-        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0 } };
+    pub(super) fn fill_end(answer: &Result<serde_json::Value, String>, at: &'static str) -> Self {
+        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
-        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len) }
+        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at }
     }
 }
 

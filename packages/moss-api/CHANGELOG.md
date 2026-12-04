@@ -16,6 +16,7 @@ release heading.
 ### Added
 
 - `EditorFill.editor.rehosts`: the network keeps pasted pictures at addresses of its own. Pictures pasted in the text are checked once the editor settles; with it set, one left at the site's address is named in `missing`.
+- `EditorFill.editor.at`: what the editor's addresses begin with. On any other page a fill writes nothing and answers `no-editor`.
 - `EditorFillAnswer.cover_kept`: the draft showed a cover before moss did anything, and it was left alone. `cover` says `placed` for it, as before.
 - `CopyOutcome.draft`: `find_copy` says that the network, asked for the waiting draft by its id, called it a draft. From a channel that declares `finds_drafts`, it lets moss write into a draft in the network's editor. Without it, and without `signals` that can tell, `update_copy` is no longer called for such a draft.
 
