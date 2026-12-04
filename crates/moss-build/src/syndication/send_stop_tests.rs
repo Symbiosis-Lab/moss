@@ -341,12 +341,13 @@ async fn a_request_made_before_the_page_is_shut_leaves_the_copy_uncertain() {
 async fn only_a_page_with_something_put_in_is_a_waiting_draft() {
     const TITLE: &str = "{ title: 'A', parts: [], answer: { result: 'filled' } }";
     const NO_EDITOR: &str = "{ parts: [{ html: '<p>a</p>' }], answer: { result: 'no-editor' } }";
-    let cases: [(&str, &[&str], State); 9] = [
+    let cases: [(&str, &[&str], State); 10] = [
         ("a look", &[LOOKS], State::Due),
         ("no editor", &[NO_EDITOR], State::Due),
         ("a title", &[TITLE], State::HandedOff),
         ("a title, then no editor", &[TITLE, NO_EDITOR], State::HandedOff),
         ("a cover, then no editor", &["{ cover: {}, parts: [], answer: { result: 'no-editor', cover: 'placed' } }"], State::HandedOff),
+        ("a cover it had, then no editor", &["{ cover: {}, parts: [], answer: { result: 'no-editor', cover: 'placed', cover_kept: true } }"], State::Due),
         ("an app that cannot fill", &["{ title: 'A', parts: [], fails: 'not-run' }"], State::Due),
         ("a title, then a fill that never ran", &[TITLE, "{ parts: [{ html: '<p>a</p>' }], fails: 'not-run' }"], State::HandedOff),
         ("a fill cut off", &["{ title: 'A', parts: [], fails: 'cut-off' }"], State::HandedOff),

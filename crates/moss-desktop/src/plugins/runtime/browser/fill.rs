@@ -1,6 +1,7 @@
 //! moss-api `fillEditor`: what a fill puts where, and the host steps around
 //! moss's one fill script (the cover, a native click, the script itself).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use moss_build::engine::app_host::FillError;
@@ -196,15 +197,25 @@ async fn click(app: &tauri::AppHandle, target: &str, ms: u64) -> Result<bool, St
     Ok(true)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cover {
+    Placed,
+    /// The draft showed one before moss did anything.
+    Kept,
+    Missing,
+}
+
 /// The editor's own cover control: open it, give its field the picture,
 /// confirm, and wait until the editor shows the cover. A draft that shows one
-/// already keeps it: its control to add one is gone.
+/// already keeps it: its control to add one is gone. `bare` outlives a try that
+/// is cut off: once a look found no cover, one that shows later is moss's.
 async fn place_cover<S, C>(
     cover: &EditorFillCover,
+    bare: &AtomicBool,
     step: impl Fn(serde_json::Value, u64) -> S,
     click: impl Fn(String, u64) -> C,
     note: impl Fn(&'static str, bool),
-) -> Result<bool, String>
+) -> Result<Cover, String>
 where
     S: std::future::Future<Output = Result<serde_json::Value, String>>,
     C: std::future::Future<Output = Result<bool, String>>,
@@ -215,22 +226,25 @@ where
     };
     let first = serde_json::json!({ "step": "first", "targets": [cover.done, cover.open], "ms": COVER_OPEN_MS });
     if step(first, COVER_OPEN_MS + STEP_MARGIN_MS).await?["first"] == 0 {
-        return Ok(told("already", true));
+        told("already", true);
+        return Ok(if bare.load(Ordering::Relaxed) { Cover::Placed } else { Cover::Kept });
     }
+    bare.store(true, Ordering::Relaxed);
     if !told("open", click(cover.open.clone(), CLICK_AGAIN_MS).await?) {
-        return Ok(false);
+        return Ok(Cover::Missing);
     }
     let file = serde_json::json!({ "step": "file", "target": cover.field, "ms": COVER_FIELD_MS, "picture": cover.picture });
     if !told("file", step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?["placed"] == true) {
-        return Ok(false);
+        return Ok(Cover::Missing);
     }
     if let Some(confirm) = &cover.confirm {
         if !told("confirm", click(confirm.clone(), COVER_PREVIEW_MS).await?) {
-            return Ok(false);
+            return Ok(Cover::Missing);
         }
     }
     let done = serde_json::json!({ "step": "wait", "target": cover.done, "ms": COVER_DONE_MS });
-    Ok(told("done", step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true))
+    let found = step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true;
+    Ok(if told("done", found) { Cover::Placed } else { Cover::Missing })
 }
 
 /// A cover that failed can leave its dialog over the editor. Nothing is in the
@@ -300,9 +314,11 @@ where
 }
 
 async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
+    let bare = AtomicBool::new(false);
     let cover = fill.cover.as_ref().map(|cover| || {
         place_cover(
             cover,
+            &bare,
             |job, ms| step(app, job, ms),
             |target, ms| async move { click(app, &target, ms).await },
             |step, found| park::note(Line::Cover { step, found }),
@@ -330,27 +346,27 @@ async fn run_steps<C, K, T>(
     cut_off: impl Fn(),
 ) -> Result<serde_json::Value, String>
 where
-    C: std::future::Future<Output = Result<bool, String>>,
+    C: std::future::Future<Output = Result<Cover, String>>,
     K: std::future::Future<Output = ()>,
     T: std::future::Future<Output = Result<serde_json::Value, String>>,
 {
     let cover = match cover {
-        Some(place) => Some(match again_if_cut_off(settle, place).await {
-            Ok(true) => "placed",
-            Ok(false) => "missing",
-            Err(_) => {
-                cut_off();
-                "missing"
-            }
-        }),
+        Some(place) => Some(again_if_cut_off(settle, place).await.unwrap_or_else(|_| {
+            cut_off();
+            Cover::Missing
+        })),
         None => None,
     };
-    if cover == Some("missing") {
+    if cover == Some(Cover::Missing) {
         clear().await;
     }
     let mut answer = again_if_cut_off(settle, text).await?;
     if let Some(cover) = cover {
-        answer["cover"] = serde_json::json!(cover);
+        answer["cover"] = serde_json::json!(if cover == Cover::Missing { "missing" } else { "placed" });
+        if cover == Cover::Kept {
+            // Its own field: delivered plugins take any other word in `cover` for a missing one.
+            answer["cover_kept"] = serde_json::json!(true);
+        }
     }
     Ok(answer)
 }
@@ -374,13 +390,13 @@ mod tests {
     }
 
     /// Both steps' run counts, and the answer, when each step's first run ends as given.
-    async fn runs(cover: Option<Result<bool, String>>, text: Result<(), String>) -> (u32, u32, Result<serde_json::Value, String>) {
+    async fn runs(cover: Option<Result<Cover, String>>, text: Result<(), String>) -> (u32, u32, Result<serde_json::Value, String>) {
         let (covers, texts) = (Cell::new(0), Cell::new(0));
         let place = cover.map(|first| {
             let covers = &covers;
             move || {
                 covers.set(covers.get() + 1);
-                let answer = if covers.get() == 1 { first.clone() } else { Ok(true) };
+                let answer = if covers.get() == 1 { first.clone() } else { Ok(Cover::Placed) };
                 async move { answer }
             }
         });
@@ -394,7 +410,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_text_cut_off_by_the_page_loading_starts_again_without_a_second_cover() {
-        let (covers, texts, answer) = runs(Some(Ok(true)), Err(cut_off())).await;
+        let (covers, texts, answer) = runs(Some(Ok(Cover::Placed)), Err(cut_off())).await;
         assert_eq!((covers, texts, answer.unwrap()), (1, 2, serde_json::json!({ "result": "filled", "cover": "placed" })));
     }
 
@@ -406,7 +422,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_cover_is_cleared_away_before_the_text_and_a_placed_one_is_not() {
-        for (cover, steps) in [(Ok(false), "clear text "), (Err("the panel closed".to_string()), "clear text "), (Ok(true), "text ")] {
+        for (cover, steps) in [
+            (Ok(Cover::Missing), "clear text "),
+            (Err("the panel closed".to_string()), "clear text "),
+            (Ok(Cover::Placed), "text "),
+            (Ok(Cover::Kept), "text "),
+        ] {
             let order = std::cell::RefCell::new(String::new());
             let place = || async { cover.clone() };
             let text = || async { order.borrow_mut().push_str("text "); Ok(serde_json::json!({})) };
@@ -415,13 +436,18 @@ mod tests {
         }
     }
 
-    /// Places a cover on a page that shows its control at `first`, and lacks `missing`.
-    async fn placed(first: i64, missing: &str) -> (bool, String) {
+    fn cover_job() -> EditorFillCover {
         let picture = EditorFillPicture { url: String::new(), name: String::new(), mime: String::new(), base64: String::new() };
-        let cover = EditorFillCover { open: "open".into(), field: "file".into(), confirm: Some("confirm".into()), done: "done".into(), picture };
+        EditorFillCover { open: "open".into(), field: "file".into(), confirm: Some("confirm".into()), done: "done".into(), picture }
+    }
+
+    /// Places a cover on a page that shows its control at `first`, and lacks `missing`.
+    async fn placed(first: i64, missing: &str) -> (Cover, String) {
+        let cover = cover_job();
         let log = std::cell::RefCell::new(String::new());
         let answer = place_cover(
             &cover,
+            &AtomicBool::new(false),
             |job, _| async move {
                 let there = job["target"] != missing;
                 Ok(serde_json::json!({ "first": first, "placed": there, "found": there }))
@@ -435,22 +461,54 @@ mod tests {
 
     #[tokio::test]
     async fn a_cover_goes_through_its_steps_and_the_one_that_ends_it_is_told() {
-        assert_eq!(placed(1, "").await, (true, "open file confirm done ".into()));
-        assert_eq!(placed(-1, "open").await, (false, "no-open ".into()));
-        assert_eq!(placed(1, "file").await, (false, "open no-file ".into()));
-        assert_eq!(placed(1, "confirm").await, (false, "open file no-confirm ".into()));
-        assert_eq!(placed(1, "done").await, (false, "open file confirm no-done ".into()));
+        assert_eq!(placed(1, "").await, (Cover::Placed, "open file confirm done ".into()));
+        assert_eq!(placed(-1, "open").await, (Cover::Missing, "no-open ".into()));
+        assert_eq!(placed(1, "file").await, (Cover::Missing, "open no-file ".into()));
+        assert_eq!(placed(1, "confirm").await, (Cover::Missing, "open file no-confirm ".into()));
+        assert_eq!(placed(1, "done").await, (Cover::Missing, "open file confirm no-done ".into()));
     }
 
     #[tokio::test]
     async fn a_draft_that_shows_a_cover_keeps_it() {
-        assert_eq!(placed(0, "").await, (true, "already ".into()));
+        assert_eq!(placed(0, "").await, (Cover::Kept, "already ".into()));
+    }
+
+    /// The fill's answer on a draft that shows a cover or not, when its page cuts off `cut` once.
+    async fn told_after_a_cut(shown: bool, cut: &str) -> String {
+        let (job, bare, shown, cuts) = (cover_job(), AtomicBool::new(false), Cell::new(shown), Cell::new(0));
+        let place = || {
+            place_cover(
+                &job,
+                &bare,
+                |job, _| {
+                    let cut_now = job["step"] == cut && cuts.replace(cuts.get() + 1) == 0;
+                    let answer = serde_json::json!({ "first": if shown.get() { 0 } else { 1 }, "placed": true, "found": shown.get() });
+                    async move { if cut_now { Err(cut_off()) } else { Ok(answer) } }
+                },
+                |target, _| {
+                    shown.set(shown.get() || target == "confirm");
+                    async { Ok(true) }
+                },
+                |_, _| (),
+            )
+        };
+        let answer = run_steps(Duration::ZERO, Some(place), || async {}, || async { Ok(serde_json::json!({})) }, || ()).await.unwrap();
+        assert!(cuts.get() > 0, "the page never reached {cut}");
+        answer.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_cover_is_kept_only_when_the_first_look_that_came_back_showed_it() {
+        let (placed, kept) = (r#"{"cover":"placed"}"#, r#"{"cover":"placed","cover_kept":true}"#);
+        assert_eq!(told_after_a_cut(false, "wait").await, placed, "moss had placed it when the page loaded again");
+        assert_eq!(told_after_a_cut(true, "first").await, kept, "a look that was cut off pressed nothing");
+        assert_eq!(told_after_a_cut(false, "first").await, placed);
     }
 
     #[tokio::test]
     async fn any_other_answer_stands() {
         let (_, texts, answer) = runs(None, Err("the panel closed".into())).await;
         assert_eq!((texts, answer), (1, Err("the panel closed".into())));
-        assert_eq!(runs(Some(Ok(false)), Ok(())).await.0, 1);
+        assert_eq!(runs(Some(Ok(Cover::Missing)), Ok(())).await.0, 1);
     }
 }

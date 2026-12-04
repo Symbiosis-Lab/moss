@@ -317,7 +317,7 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     let before = me.as_ref().map(|me| copies.begin_fill(me)).transpose()?;
     let answer = app.fill_browser_panel(plugin, host.project_path, fill).await;
     let nothing_in = match &answer {
-        Ok(answer) => answer["result"] == "no-editor" && answer["cover"] != "placed",
+        Ok(answer) => answer["result"] == "no-editor" && (answer["cover"] != "placed" || answer["cover_kept"] == true),
         Err(e) => !matches!(e, FillError::CutOff(_)),
     };
     if let (Some(me), Some(before), true) = (&me, before, nothing_in) {
