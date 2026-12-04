@@ -5698,7 +5698,7 @@ export type EditorFill = { editor: EditorFillTarget; title?: string | null; part
 more: boolean; cover?: EditorFillCover | null }
 /**
  * The article's cover, placed through the editor's own control before the
- * body. A control is a CSS selector or `text:<words>`.
+ * body. A control is a CSS selector or `text:<words>` (`control` in `fill_editor.js`).
  */
 export type EditorFillCover = { open: string; field: string; confirm?: string | null; done: string; picture: EditorFillPicture }
 export type EditorFillPart = { html: string } | { picture: EditorFillPicture }
@@ -5719,7 +5719,11 @@ upload?: string | null;
  * The network keeps pasted pictures at addresses of its own, so one left at
  * the site's address was not taken.
  */
-rehosts: boolean }
+rehosts: boolean; 
+/**
+ * What the editor's addresses begin with. Nothing is put in anywhere else.
+ */
+at?: string[] | null }
 /**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
@@ -9790,7 +9794,7 @@ export type StarterState =
  */
 export type StarterStateRow = { id: string; rev: number; state: StarterState; 
 /**
- * "Use this template" is copying it into a folder: its source
+ * "Use this starter folder" is copying it into a folder: its source
  * download's progress, `done == total` while it unpacks. Kept apart from
  * `state`, which goes on saying what the preview is doing.
  */
