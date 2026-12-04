@@ -475,9 +475,10 @@ mod tests {
     async fn placed(first: i64, missing: &str) -> (Cover, String) {
         let cover = cover_job();
         let log = std::cell::RefCell::new(String::new());
+        let started = AtomicBool::new(false);
         let answer = place_cover(
             &cover,
-            &AtomicBool::new(false),
+            &started,
             |job, _| async move {
                 let there = job["target"] != missing;
                 Ok(serde_json::json!({ "first": first, "placed": there, "found": there }))
