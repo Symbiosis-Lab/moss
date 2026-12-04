@@ -674,11 +674,14 @@ article h6 {
    The link is empty and its line has no height, so a heading wraps and stands
    as it would with no mark. The glyph is drawn after the last letter, in the
    page's gutter where the line is full, and its size is capped to fit there.
-   In a theme's column or grid heading the link is a row of its own: stretched,
-   it ends where the heading does, so the glyph stands clear of the letters. */
+   The build puts the link in one box with the heading's last run of text, so a
+   theme's flex or grid heading gains no item by it. */
 .moss-heading-anchor {
+  --_start: min(0.35em - 8px, var(--moss-container-padding) - 24px);
   position: relative;
-  place-self: stretch;
+  /* How far the glyph and its target reach past the heading's end:
+     heading-anchor.js compares it with the gutter. */
+  scroll-margin-inline-end: max(4px + 0.7em, 24px + var(--_start));
   font-size: min(0.8em, (var(--moss-container-padding) - 4px) / 0.7);
   line-height: 0;
   font-weight: 400;
@@ -702,7 +705,6 @@ article h6 {
 /* A 24px target centred on the glyph, or ending with the gutter where that is
    narrower. */
 .moss-heading-anchor::before {
-  --_start: min(0.35em - 8px, var(--moss-container-padding) - 24px);
   content: "";
   position: absolute;
   inset-block-start: calc(50% - 12px);
@@ -715,19 +717,32 @@ article h6 {
    baseline by the target's own line. After a year range wider than the column
    a box would take a line of its own, and so it would in Chromium after a
    closing mark narrowed to fit its line; there the link stays inline. */
-.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end]) {
+.moss-heading-anchor:where(:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end])) {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   contain: inline-size;
 }
-.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end])::before {
+.moss-heading-anchor:where(:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end]))::before {
   content: "\200b";
   position: static;
   flex: none;
   margin-block: -12px;
   margin-inline: var(--_start) calc(-24px - var(--_start));
   line-height: 24px;
+}
+/* After an author's element the link is the heading's own child, an item with
+   a gap where a theme lays the heading out with flex or grid, so it waits for
+   heading-anchor.js to say it fits. Any link goes where the gutter is too
+   narrow for it. */
+:is(h1, h2, h3, h4, h5, h6) > .moss-heading-anchor:not([data-fits="yes"]),
+.moss-heading-anchor[data-fits="no"] {
+  display: none;
+}
+/* The id a heading had before: only a place to land, so out of the flow. */
+:is(h1, h2, h3, h4, h5, h6) > span[id]:first-child:empty {
+  position: absolute;
+  place-self: start;
 }
 :is(h1, h2, h3, h4, h5, h6):hover .moss-heading-anchor,
 .moss-heading-anchor:hover,

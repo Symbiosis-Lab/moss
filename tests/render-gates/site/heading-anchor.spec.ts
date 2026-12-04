@@ -228,52 +228,129 @@ test.describe("heading anchor", () => {
     expect([...seen].sort(), "headings of one line and of more").toEqual([1, 2]);
   });
 
-  test("a theme's flex heading wraps as it would with no mark", async ({ page }) => {
-    await page.goto("/edge/");
-    await page.addStyleTag({ content: "article h2 { display: flex; font-size: 2.6rem; }" });
-    const lines = () =>
+  /** Opens a page whose theme has `css`, there before any script runs. */
+  const openThemed = async (page: Page, path: string, css: string) => {
+    await page.route(`**${path}`, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace("</head>", `<style>${css}</style></head>`);
+      await route.fulfill({ response, body });
+    });
+    await page.goto(path);
+  };
+  const headingBoxes = (page: Page) =>
+    page.locator("article h2").evaluateAll((hs) => hs.map((h) => h.getBoundingClientRect().height));
+  /** The boxes with no mark, and without the empty span that answers a heading's old id.
+   *  Not `addStyleTag`, which never returns on a page without JavaScript. */
+  const bareBoxes = (page: Page) =>
+    page.evaluate(() => {
+      const off = document.createElement("style");
+      off.textContent = ".moss-heading-anchor, article h2 > span:empty { display: none !important; }";
+      document.head.append(off);
+      const boxes = [...document.querySelectorAll("article h2")].map((h) => h.getBoundingClientRect().height);
+      off.remove();
+      return boxes;
+    });
+
+  for (const layout of ["display: flex", "display: inline-flex", "display: flex; flex-direction: column", "display: grid"]) {
+    for (const path of ["/ends/", "/edge/"]) {
+      test(`a heading a theme lays out with ${layout} and a gap stands as it would with no mark, on ${path}`, async ({ page }) => {
+        await openThemed(page, path, `article h2 { ${layout}; gap: 10px; font-size: 30px; }`);
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          expect(await headingBoxes(page), `at ${width}px`).toEqual(await bareBoxes(page));
+        }
+      });
+    }
+  }
+
+  test("the mark after an author's element is shown where the heading is no flex box, and only there", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await openThemed(page, "/ends/", "@media (min-width: 768px) { article h2 { display: flex; gap: 10px; } }");
+    const shown = () =>
       page.locator("article h2").evaluateAll((hs) =>
+        hs.map((h) => h.querySelector(".moss-heading-anchor")!.getClientRects().length > 0),
+      );
+    await expect.poll(shown).toEqual([true, true, true, true]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(shown).toEqual([true, false, false, false]);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect.poll(shown).toEqual([true, true, true, true]);
+  });
+
+  test("a heading's old id lands where its id does, however a theme lays the heading out", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 300 });
+    for (const layout of ["block", "flex", "grid"]) {
+      await openThemed(page, "/ends/", `article h2 { display: ${layout}; gap: 10px; align-items: center; font-size: 30px; }`);
+      const landed = await page.locator("article h2:has(> span:empty)").evaluateAll((hs) =>
         hs.map((h) => {
-          const r = document.createRange();
-          r.setStart(h, 0);
-          r.setEndBefore(h.querySelector(".moss-heading-anchor")!);
-          return [...r.getClientRects()].map((b) => [b.left, b.width].map(Math.round));
+          const at = (id: string) => {
+            scrollTo(0, 0);
+            location.hash = encodeURIComponent(id);
+            return Math.round(scrollY);
+          };
+          return [at(h.querySelector("span")!.id), at(h.id)];
         }),
       );
-    for (const width of [390, 1280]) {
-      await page.setViewportSize({ width, height: 800 });
-      const marked = await lines();
-      const off = await page.addStyleTag({ content: ".moss-heading-anchor { display: none !important; }" });
-      expect(marked, `at ${width}px`).toEqual(await lines());
-      await off.evaluate((s) => (s as Element).remove());
+      expect(landed.length).toBeGreaterThan(1);
+      for (const [old, now] of landed) {
+        expect(now).toBeGreaterThan(0);
+        expect(Math.abs(old - now), layout).toBeLessThanOrEqual(1);
+      }
+      await page.unrouteAll();
     }
   });
 
-  test("the mark covers no letter, however a theme lays the heading out", async ({ page }) => {
-    await page.goto("/edge/");
-    const layouts = ["display: block", "display: flex", "display: flex; align-items: center", "display: flex; flex-direction: column", "display: flex; flex-direction: column; align-items: center", "display: grid", "display: grid; place-items: center"];
-    for (const direction of ["ltr", "rtl"]) {
-      for (const layout of layouts) {
-        const style = await page.addStyleTag({ content: `article h2 { direction: ${direction}; ${layout}; }` });
+  for (const layout of ["display: block", "display: flex"]) {
+    test(`a ${layout} heading that fills its line widens no page whose gutter is narrower than the token`, async ({ page }) => {
+      for (const direction of ["ltr", "rtl"]) {
+        await openThemed(page, "/ends/", `html { direction: ${direction}; } article.container { --moss-container-padding: 16px; padding-inline: 12px; } article h2 { ${layout}; justify-content: end; text-align: end; }`);
         for (const width of [390, 1280]) {
           await page.setViewportSize({ width, height: 800 });
-          const covered = await page.locator("article h2").evaluateAll((hs) =>
-            hs.flatMap((h) => {
-              const a = h.querySelector(".moss-heading-anchor")!;
-              const glyph = window.drawn(a, "::after");
-              const top = glyph.y - glyph.height / 2;
-              const r = document.createRange();
-              r.setStart(h, 0);
-              r.setEndBefore(a);
-              return [...r.getClientRects()]
-                .filter((b) => b.left < glyph.right && b.right > glyph.left && b.top < top + glyph.height && b.bottom > top)
-                .map(() => h.textContent);
-            }),
-          );
-          expect(covered, `${layout}, ${direction}, at ${width}px`).toEqual([]);
+          await expect
+            .poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${direction} at ${width}px` })
+            .toBeLessThanOrEqual(width);
         }
-        await style.evaluate((s) => (s as Element).remove());
+        await page.unrouteAll();
       }
+    });
+  }
+
+  test.describe("without JavaScript", () => {
+    test.use({ javaScriptEnabled: false });
+    test("every heading stands as it does with it", async ({ page }) => {
+      for (const css of ["", "article h2 { display: grid; gap: 10px; font-size: 30px; }"]) {
+        await openThemed(page, "/ends/", css);
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 800 });
+          expect(await headingBoxes(page), `${css} at ${width}px`).toEqual(await bareBoxes(page));
+        }
+        await page.unrouteAll();
+      }
+    });
+  });
+
+  test("the mark covers no letter, in either direction", async ({ page }) => {
+    await page.goto("/edge/");
+    for (const direction of ["ltr", "rtl"]) {
+      const style = await page.addStyleTag({ content: `article h2 { direction: ${direction}; }` });
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        const covered = await page.locator("article h2").evaluateAll((hs) =>
+          hs.flatMap((h) => {
+            const a = h.querySelector(".moss-heading-anchor")!;
+            const glyph = window.drawn(a, "::after");
+            const top = glyph.y - glyph.height / 2;
+            const r = document.createRange();
+            r.setStart(h, 0);
+            r.setEndBefore(a);
+            return [...r.getClientRects()]
+              .filter((b) => b.left < glyph.right && b.right > glyph.left && b.top < top + glyph.height && b.bottom > top)
+              .map(() => h.textContent);
+          }),
+        );
+        expect(covered, `${direction}, at ${width}px`).toEqual([]);
+      }
+      await style.evaluate((s) => (s as Element).remove());
     }
   });
 
@@ -298,7 +375,7 @@ test.describe("heading anchor", () => {
           const drawn = getComputedStyle(a, "::after");
           twin.style.cssText = `position:absolute;top:${drawn.top};line-height:${drawn.lineHeight};white-space:nowrap`;
           twin.append("#", mark);
-          h.insertBefore(text, a);
+          a.before(text);
           const { bottom, right } = text.getBoundingClientRect();
           text.remove();
           a.append(twin);
@@ -327,7 +404,7 @@ test.describe("heading anchor", () => {
     // Headings that wrap on a phone: the mark stays on the last line.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/edge/");
-    const wrapped = await baselines("article h2:has(> .moss-heading-anchor)");
+    const wrapped = await baselines("article h2:has(.moss-heading-anchor)");
     expect(wrapped.length).toBeGreaterThan(3);
     for (const b of wrapped) {
       expect(Math.abs(b.mark - b.text), "wrapped h2").toBeLessThanOrEqual(1);
@@ -365,7 +442,7 @@ test.describe("heading anchor", () => {
     const lines = await heading.evaluate((h) => {
       const a = h.querySelector(".moss-heading-anchor")!.getBoundingClientRect();
       const range = document.createRange();
-      range.selectNodeContents(h.firstChild!);
+      range.selectNodeContents(h.querySelector(".moss-heading-end")!.firstChild!);
       const text = [...range.getClientRects()];
       const last = text[text.length - 1];
       return { lines: new Set(text.map((r) => Math.round(r.top))).size, markMiddle: (a.top + a.bottom) / 2, lastTop: last.top, lastBottom: last.bottom };
@@ -440,7 +517,7 @@ test.describe("heading anchor", () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto("/edge/");
       await page.addStyleTag({ content: `article.container { --moss-container-padding: ${gutter}; } article h2 { font-size: ${size}; }` });
-      const marks = await page.locator("article h2 > .moss-heading-anchor").evaluateAll((as) =>
+      const marks = await page.locator("article h2 .moss-heading-anchor").evaluateAll((as) =>
         as.map((a) => {
           const glyph = window.drawn(a, "::after");
           const text = a.getBoundingClientRect().left;

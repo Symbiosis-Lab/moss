@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING (emitted HTML):** `render_heading` puts a heading's last run of text and its permalink mark in `<span class="moss-heading-end">`, so a flex or grid heading has no extra item. A heading that ends in another element keeps the mark as its own child.
 - **`schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument**, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `SiteBundle` carries them as `declared_fields`, read by `CoreConfig::declared_definitions`, so a page check from the bundle knows the site's own fields too; a choice written as a table of labels lists its values by name there.
 - **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.

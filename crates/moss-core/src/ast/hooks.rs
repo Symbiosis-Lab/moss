@@ -748,18 +748,27 @@ pub trait RenderHooks {
             out.push_str(&escape_attr(old));
             out.push_str("\"></span>");
         }
-        out.push_str(&crate::heading::range::keep_ranges_together(content));
-        // The mark comes after the content, so the opening tag stays as the
-        // preview's scroll sync reads it.
-        //
-        // The `#` glyph is drawn by site.css as generated content, the only
-        // form of it WebKit leaves out of a copied selection.
+        let content = crate::heading::range::keep_ranges_together(content);
         let marked = match self.heading_anchors(level) {
             HeadingAnchors::All => true,
             HeadingAnchors::Named => named,
             HeadingAnchors::None => false,
         };
         if let Some(id) = id.filter(|_| marked) {
+            // In a theme's flex or grid heading a run of text is one item, and
+            // the mark would be another with a gap before it, so the last run
+            // and the mark share a box. After an author's element the mark
+            // stands alone: wrapped, a linked title would no longer be the
+            // heading's child, which is how a theme finds one.
+            let (before, run) = content.split_at(crate::heading::range::last_text_run(&content));
+            let wrapped = !run.trim().is_empty();
+            out.push_str(before);
+            if wrapped {
+                out.push_str(r#"<span class="moss-heading-end">"#);
+            }
+            out.push_str(run);
+            // The `#` glyph is drawn by site.css as generated content, the only
+            // form of it WebKit leaves out of a copied selection.
             out.push_str(r##"<a class="moss-heading-anchor" href="#"##);
             out.push_str(&escape_attr(id));
             out.push_str(r##"" aria-label=""##);
@@ -769,6 +778,11 @@ pub trait RenderHooks {
                 out.push_str(" data-wide-end");
             }
             out.push_str("></a>");
+            if wrapped {
+                out.push_str("</span>");
+            }
+        } else {
+            out.push_str(&content);
         }
         out.push_str("</h");
         out.push((b'0' + level) as char);
@@ -1262,7 +1276,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, None, "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1273,7 +1287,7 @@ mod tests {
             DefaultHooks::new().render_heading(&mut out, 2, HeadingMarks { id: Some("a"), ..Default::default() }, None, content);
             out
         };
-        assert!(heading("《远航旧事》").ends_with(r#" data-wide-end></a></h2>"#));
+        assert!(heading("《远航旧事》").ends_with(r#" data-wide-end></a></span></h2>"#));
         for other in ["《远航旧事》 again", "<em>《远航旧事》</em>", "海港。", "(a)"] {
             assert!(!heading(other).contains("data-wide-end"), "{other}");
         }
@@ -1294,7 +1308,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, Some(42), "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup" data-source-line="42">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup" data-source-line="42"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1313,7 +1327,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, None, "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1340,7 +1354,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, Some(42), "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup" data-source-line="42">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup" data-source-line="42"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1351,7 +1365,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some(r#"a&b"#), ..Default::default() }, None, "AB");
         assert_eq!(
             out,
-            r##"<h2 id="a&amp;b">AB<a class="moss-heading-anchor" href="#a&amp;b" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="a&amp;b"><span class="moss-heading-end">AB<a class="moss-heading-anchor" href="#a&amp;b" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 

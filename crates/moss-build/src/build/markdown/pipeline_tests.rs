@@ -1072,14 +1072,14 @@ fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
     .expect("should parse");
     assert!(
         doc.html_content.contains(
-            "<h2 id=\"first\">First<a class=\"moss-heading-anchor\" href=\"#first\" aria-label=\"Permalink to this section\"></a></h2>"
+            "<h2 id=\"first\"><span class=\"moss-heading-end\">First<a class=\"moss-heading-anchor\" href=\"#first\" aria-label=\"Permalink to this section\"></a></span></h2>"
         ),
         "home page H2 must keep its permalink anchor, got: {}",
         doc.html_content
     );
     assert!(
         doc.html_content.contains(
-            "<h2 id=\"second\">Second<a class=\"moss-heading-anchor\" href=\"#second\" aria-label=\"Permalink to this section\"></a></h2>"
+            "<h2 id=\"second\"><span class=\"moss-heading-end\">Second<a class=\"moss-heading-anchor\" href=\"#second\" aria-label=\"Permalink to this section\"></a></span></h2>"
         ),
         "second home page H2 must keep its permalink anchor, got: {}",
         doc.html_content
@@ -1114,7 +1114,7 @@ fn ordinary_page_heading_keeps_h2_permalink_anchor() {
     .expect("should parse");
     assert!(
         doc.html_content.contains(
-            "<h2 id=\"section\">Section<a class=\"moss-heading-anchor\" href=\"#section\" aria-label=\"Permalink to this section\"></a></h2>"
+            "<h2 id=\"section\"><span class=\"moss-heading-end\">Section<a class=\"moss-heading-anchor\" href=\"#section\" aria-label=\"Permalink to this section\"></a></span></h2>"
         ),
         "ordinary page H2 must keep its permalink anchor, got: {}",
         doc.html_content
@@ -2708,7 +2708,7 @@ fn site_hard_line_breaks_off_keeps_commonmark_soft_break() {
 fn a_short_pages_headings_carry_the_mark_and_a_grid_cell_only_a_named_one() {
     let body = "# Top {#top}\n\n:::hero\n## Over {#over}\n:::\n\n## Work {#work}\n\nshort.\n\n## About\n\nshort.\n\n## Again {#work}\n\n:::grid 2\n### Plain\n+++\n### Named {#named}\n:::\n";
     let html = render_body_with_heading_anchors(body, true);
-    let mark = |id: &str| format!(r##"<a class="moss-heading-anchor" href="#{id}" aria-label="Permalink to this section"></a></h"##);
+    let mark = |id: &str| format!(r##"<a class="moss-heading-anchor" href="#{id}" aria-label="Permalink to this section"></a></span></h"##);
     for id in ["work", "about", "work-1", "named"] {
         assert!(html.contains(&mark(id)), "{id}: {html}");
     }

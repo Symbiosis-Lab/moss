@@ -36,13 +36,13 @@ fn renders_paragraph() {
 #[test]
 fn renders_the_contents_end_marker_on_the_heading_element() {
     let html = render_document(&crate::ast::parser::parse("## Proposals {contents=end}\n"), &DefaultHooks::new());
-    assert!(html.starts_with(r#"<h2 id="proposals" data-contents-end>Proposals"#), "{html}");
+    assert!(html.starts_with(r#"<h2 id="proposals" data-contents-end><span class="moss-heading-end">Proposals"#), "{html}");
 }
 
 #[test]
 fn renders_heading_with_id() {
     let html = render(setup_heading());
-    assert!(html.starts_with("<h2 id=\"setup\">Setup<a class=\"moss-heading-anchor\" href=\"#setup\" aria-label=\"Permalink to this section\"></a></h2>\n"), "{html}");
+    assert!(html.starts_with("<h2 id=\"setup\"><span class=\"moss-heading-end\">Setup<a class=\"moss-heading-anchor\" href=\"#setup\" aria-label=\"Permalink to this section\"></a></span></h2>\n"), "{html}");
 }
 
 /// A level-1 heading is a page's own title, not a section of it — it never
@@ -1041,7 +1041,7 @@ fn heading_emits_data_source_line_through_hook() {
         vec![BlockMeta { source_line: Some(3), ..Default::default() }],
     );
     assert!(
-            html.contains(r##"<h2 id="setup" data-source-line="3">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##),
+            html.contains(r##"<h2 id="setup" data-source-line="3"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##),
             "got: {html}"
         );
 }
@@ -1386,7 +1386,7 @@ fn end_to_end_parse_with_config_emits_data_source_line() {
         "first paragraph should carry data-source-line=3: {html}"
     );
     assert!(
-            html.contains(r##"<h2 id="sub" data-source-line="5">Sub<a class="moss-heading-anchor" href="#sub" aria-label="Permalink to this section"></a></h2>"##),
+            html.contains(r##"<h2 id="sub" data-source-line="5"><span class="moss-heading-end">Sub<a class="moss-heading-anchor" href="#sub" aria-label="Permalink to this section"></a></span></h2>"##),
             "H2 should carry data-source-line=5: {html}"
         );
     assert!(
@@ -1647,14 +1647,14 @@ fn ids_in(html: &str) -> Vec<String> {
 fn a_heading_answers_the_id_it_had_before_punctuation_was_dropped() {
     let html = render_md("## Breit, warm, hinter Möwenfelsen.\n");
     assert!(html.starts_with("<h2 id=\"breit-warm-hinter-möwenfelsen\">"), "{html}");
-    assert!(html.contains("><span id=\"breit,-warm,-hinter-möwenfelsen.\"></span>Breit, warm,"), "{html}");
+    assert!(html.contains("><span id=\"breit,-warm,-hinter-möwenfelsen.\"></span><span class=\"moss-heading-end\">Breit, warm,"), "{html}");
 }
 
 #[test]
 fn no_alias_when_the_old_and_new_ids_are_equal_or_the_author_named_the_id() {
-    assert!(!render_md("## Opening hours\n").contains("<span"));
-    assert!(!render_md("## Breit, warm. {#raum}\n").contains("<span"));
-    assert!(!render_md("## Release {#v1}\n").contains("<span"));
+    assert!(!render_md("## Opening hours\n").contains("<span id"));
+    assert!(!render_md("## Breit, warm. {#raum}\n").contains("<span id"));
+    assert!(!render_md("## Release {#v1}\n").contains("<span id"));
     assert!(render_md("## Breit, warm. {#raum}\n").contains("<h2 id=\"raum\""));
 }
 
@@ -1674,13 +1674,13 @@ fn aliases_keep_the_old_duplicate_numbering_and_never_repeat_an_id() {
 #[test]
 fn the_alias_is_empty_and_leaves_the_heading_the_first_child_of_its_parent() {
     let html = render_md("## Wait, what?\n");
-    assert!(html.starts_with("<h2 id=\"wait-what\"><span id=\"wait,-what?\"></span>Wait, what?"), "{html}");
+    assert!(html.starts_with("<h2 id=\"wait-what\"><span id=\"wait,-what?\"></span><span class=\"moss-heading-end\">Wait, what?"), "{html}");
 }
 
 #[test]
 fn a_named_id_also_answers_the_spelling_a_wikilink_gives_it() {
     let html = render_md("## Release {#v1.2}\n");
-    assert!(html.contains("<h2 id=\"v1.2\"><span id=\"v12\"></span>Release"), "{html}");
+    assert!(html.contains("<h2 id=\"v1.2\"><span id=\"v12\"></span><span class=\"moss-heading-end\">Release"), "{html}");
     assert_eq!(crate::ast::resolve_urls::slug_wikilink_suffix("#v1.2"), "#v12");
 }
 
@@ -1748,7 +1748,7 @@ fn every_heading_shows_its_permalink_whatever_the_page_length() {
     let doc = parsed(2, 3);
     for html in [render_document(&doc, &DefaultHooks::new()), render_by_block(&doc)] {
         assert_eq!(html.matches("moss-heading-anchor").count(), 2, "{html}");
-        assert!(html.contains(r##"<h2 id="part-1">Part 1<a class="moss-heading-anchor" href="#part-1" aria-label="Permalink to this section"></a></h2>"##), "{html}");
+        assert!(html.contains(r##"<h2 id="part-1"><span class="moss-heading-end">Part 1<a class="moss-heading-anchor" href="#part-1" aria-label="Permalink to this section"></a></span></h2>"##), "{html}");
     }
 }
 

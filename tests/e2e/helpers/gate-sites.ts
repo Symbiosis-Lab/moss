@@ -1491,6 +1491,31 @@ The cell's own text.
 The other cell's text.
 :::
 `,
+    // What a heading can end in: text, a link, a link under a heading with an
+    // old id, and emphasis.
+    "ends/index.md": `---
+title: What headings end in
+uid: "hag00109"
+---
+
+${EIGHTY_WORDS}
+
+## A plain title about the harbour and the boats
+
+${EIGHTY_WORDS}
+
+## [A linked title about the harbour and the boats](/page/)
+
+${EIGHTY_WORDS}
+
+## [The harbour, the boats and the evening tide](/page/)
+
+${EIGHTY_WORDS}
+
+## Harbour, boats and **the long evening tide**
+
+${EIGHTY_WORDS}
+`,
     "wide-end/index.md": `---
 title: Headings that end in a wide closing mark
 uid: "hag00110"

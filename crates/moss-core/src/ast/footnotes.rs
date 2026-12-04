@@ -476,7 +476,7 @@ mod tests {
             "See[1] and[2].\n\nrepeat\n\nrepeat of m\n\n--\n[1] quoted first\n[2] outer\n[3] inside o\n\n",
         ),
         (
-            "<p>Just text.</p>\n<h2 id=\"heading\">Heading<a class=\"moss-heading-anchor\" href=\"#heading\" aria-label=\"Permalink to this section\"></a></h2>\n",
+            "<p>Just text.</p>\n<h2 id=\"heading\"><span class=\"moss-heading-end\">Heading<a class=\"moss-heading-anchor\" href=\"#heading\" aria-label=\"Permalink to this section\"></a></span></h2>\n",
             "Just text.\n\nHeading\n\n",
         ),
     ];
