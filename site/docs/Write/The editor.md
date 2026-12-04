@@ -3,7 +3,7 @@ title: The editor
 url: editor
 uid: c91e6a42
 order: 5
-description: "Create pages and write in moss."
+description: "Type in plain text and use the bottom toolbar to format your words."
 translationKey: docs-editor-intro
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Markdown]]", "[[Page properties]]"]

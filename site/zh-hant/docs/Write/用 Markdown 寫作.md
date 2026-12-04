@@ -38,12 +38,4 @@ goes_on_to: ["[[連結與嵌入]]", "[[頁面區塊]]"]
 
 ## 用 Obsidian 寫作
 
-在青苔開啟 Obsidian 的資料庫，或只開啟其中要公開的資料夾。裡面的筆記會成為網頁，標成草稿的例外。你可以繼續在 Obsidian 編輯，存檔後青苔的預覽會跟著更新。
-
-連結、嵌入、提示框、註腳、公式和 Mermaid 圖表可以沿用同一種寫法。筆記的屬性就是青苔的[[頁面屬性]]。`:::` 標記在 Obsidian 會顯示成文字。
-
-<!-- row:obsidian -->
-<ul class="providers">
-<li data-state="building"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">青苔 Obsidian 插件</a><span class="state">開發中</span></li>
-</ul>
-<!-- /row -->
+見[[其他編輯器#用 Obsidian 寫作|怎麼用 Obsidian 寫作]]。

@@ -14,16 +14,9 @@ Your website is a folder on your computer. moss shows the site beside you as you
 
 ## Open a folder
 
-Make a folder on your computer and name it after your site. In moss, press **Open folder** and choose it. On a Mac you can also right-click it in Finder and choose **Preview Website**.
+[[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
 
-If you write in Obsidian, make it inside your vault. The site opens with the editor beside it, and follows as you write.
-
-In an empty folder, choose how to begin:
-
-- **Start writing** makes your home page, the front of your site.
-- **Starter folder** copies a whole example site into your folder for you to rewrite.
-- **URL** [[Bringing a site in|brings in]] a site you already have.
-- **Plugin** connects a service ([[Plugins]]).
+In the same menu, **Plugin** connects a service ([[Plugins]]).
 
 ![[new folder.mp4|loop|100%|Create a new folder and a site]]
 

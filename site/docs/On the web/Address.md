@@ -3,7 +3,7 @@ title: Address
 url: address
 uid: "5bff0fab"
 order: 12
-description: "Your own domain."
+description: "Buy a domain or connect one you already own."
 translationKey: docs-start-domain
 builds_on:
   - "[[Hosting]]"

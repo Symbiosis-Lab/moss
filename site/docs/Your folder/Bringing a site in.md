@@ -3,7 +3,7 @@ title: Bringing a site in
 url: import
 uid: "5a07cf1b"
 order: 3
-description: "Copy an existing site into a folder."
+description: "Bring public pages into a folder, or import more from Ghost or a WordPress export."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Hosting]]", "[[Folders and pages]]"]
 translationKey: docs-start-from-matters

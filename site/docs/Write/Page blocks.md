@@ -3,7 +3,7 @@ title: Page blocks
 url: blocks
 uid: 6a6b0506
 order: 9
-description: "Heroes, grids, galleries, buttons and callouts."
+description: "Press + in the margin of an empty line to add a callout, grid, gallery or other block."
 translationKey: docs-author-shortcodes-index
 builds_on: ["[[Markdown]]"]
 goes_on_to: ["[[Media and files]]", "[[Themes]]"]
@@ -14,7 +14,7 @@ Blocks lay out what plain writing can't: columns, a wide opening picture, a row 
 
 ## Add a block
 
-On an empty line, press **+** in the margin and choose **Callout**. [▶](#scene=insert-block)
+On an empty line, press <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin and choose **Callout**. [▶](#scene=insert-block)
 
 The menu has the others too. Type a few letters to narrow it.
 

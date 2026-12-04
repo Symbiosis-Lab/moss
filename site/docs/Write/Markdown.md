@@ -41,14 +41,6 @@ The note stands in the margin beside its line. Where there is no room for it, as
 
 ## Write in Obsidian
 
-In moss, open your vault, or a folder inside it. Every note in the folder you open becomes a page, except drafts ([[Folders and pages]]).
-
-Keep writing in Obsidian, and the preview in moss follows when a note is saved. Links, `![[…]]`, callouts, footnotes, formulas and Mermaid diagrams are written the same way in both, and a note's properties are its [[Page properties]]. Obsidian shows the `:::` of [[Page blocks]] as plain text.
-
-<!-- row:obsidian -->
-<ul class="providers">
-<li data-state="building"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">moss for Obsidian</a><span class="state">Being built</span></li>
-</ul>
-<!-- /row -->
+See [[Other editors#Write in Obsidian|how to write in Obsidian]].
 
 Details: [[Writing syntax]]

@@ -41,14 +41,6 @@ goes_on_to: ["[[链接与嵌入]]", "[[页面区块]]"]
 
 ## 用 Obsidian 写
 
-在青苔里打开你的仓库，或者仓库里的一个文件夹。这个文件夹里的每篇笔记都是一个页面，草稿除外（[[文件夹与页面]]）。
-
-写作还在 Obsidian 里，笔记一保存，青苔的预览就跟着变。链接、`![[…]]`、标注、脚注、公式和 Mermaid 图表，两边写法一样；笔记的属性就是[[页面属性]]。[[页面区块]]的 `:::`，在 Obsidian 里只显示成普通文字。
-
-<!-- row:obsidian -->
-<ul class="providers">
-<li data-state="building"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">青苔 Obsidian 插件</a><span class="state">开发中</span></li>
-</ul>
-<!-- /row -->
+见[[其他编辑器#用 Obsidian 写|怎么用 Obsidian 写]]。
 
 详见[[Writing syntax|写作语法]]（英文）

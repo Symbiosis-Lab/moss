@@ -3,7 +3,7 @@ title: Hosting
 url: hosting
 uid: 36d59578
 order: 11
-description: "Where your site is published."
+description: "Press Publish, sign in by email, and choose a name for your site."
 translationKey: docs-deploy
 builds_on:
   - "[[How moss works]]"

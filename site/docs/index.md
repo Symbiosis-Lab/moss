@@ -21,29 +21,31 @@ Or give your AI agent this line:
 
 `Design a website with moss: mosspub.com/start.md`
 
-:::grid 4
-### 1 Open a folder
+:::: {.docs-start-steps}
+::: {.docs-start-step}
+### 1 Make a folder
 
-Make a folder and [[How moss works|open it in moss]]. Already have a site? [[Bringing a site in|Bring it in]].
+[[Bringing a site in|Import from an existing site]], [[Starter folders|start from a starter folder]], or [[Start from scratch|simply start writing]].
+:::
 
-+++
-
+::: {.docs-start-step}
 ### 2 Write
 
-[[The editor|Type]], and press **+** in the margin for headings, pictures and [[Page blocks|other blocks]]. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
+Write in [[Markdown]], or [[The editor#Write|plain text]], with [[Other editors|any editor]]. [[Page blocks#Add a block|Insert sections]] with <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> in the margin. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
+:::
 
-+++
-
+::: {.docs-start-step}
 ### 3 Publish
 
-[[Hosting|Press Publish]], open the link in your email and pick a name. [[Address|Your own domain]] can follow.
-
-+++
-
-### 4 Reach your readers
-
-Turn on [[Subscribers]] for a subscribe box, and add [[Channels]] to send each post to the networks you're on.
+Press [[Hosting#Put your site online|Publish]], sign in by email, and choose a name for your site. Get [[Address|your own domain]] if you want one.
 :::
+
+::: {.docs-start-step}
+### 4 Your readers
+
+Turn on [[Subscribers]] for email newsletters, and add [[Channels]] to send posts to the networks you’re on.
+:::
+::::
 
 ## Publishing
 
