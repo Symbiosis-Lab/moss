@@ -78,14 +78,18 @@ for (const width of [390, 1280]) {
       });
     }
 
-    for (const { where, scope, theme } of [
+    for (const { where, scope, theme, scheme } of [
       { where: 'the page', scope: 'main' },
       { where: 'the footer', scope: 'footer.container' },
+      { where: 'the footer in the dark', scope: 'footer.container', scheme: 'dark' as const },
+      { where: 'a footer with a pale ink', scope: 'footer.container', theme: ':root { --moss-color-muted: #7a7570; --moss-color-bg: #f8f5f0 }' },
       { where: 'a dark footer with its own ink', scope: 'footer.container', theme: ':root { --moss-error: color-mix(in srgb, #c85450 90%, white) } footer.container { background: #060b26; color: #e8ebf5 } footer.container p { color: #a9b0cc }' },
     ]) {
       test(`a site with only a subscribe form draws its refusal in ${where}, and nothing before it`, async ({ page }) => {
         await holdPosts(page);
+        await page.emulateMedia({ colorScheme: scheme ?? 'light' });
         await page.goto(subscribeOnly + '/', { waitUntil: 'load' });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', scheme ?? 'light');
         if (theme) await page.addStyleTag({ content: theme });
         const form = page.locator(`${scope} form.moss-subscribe-form[data-position="inline"]`);
         const button = form.locator('button[type=submit]');

@@ -94,10 +94,13 @@
     margin: 0;
     font-size: var(--moss-subscribe-status-size, 0.95rem);
     /* Mixed with the ink around the form, since a footer may have a ground of its own. The red is
-       written out, not `--moss-error`: WebKit crashes the page when a theme's token is itself a
-       color-mix() and is mixed with currentColor. 4.5:1 or better, also beside moss's muted footer
-       ink. */
-    color: color-mix(in oklab, #c44440 45%, currentColor);
+       written out, not `--moss-error`: WebKit crashes the page on a color-mix() of currentColor and
+       another color-mix(), which a theme's token may be. One red per scheme, so that it keeps 4.5:1
+       beside a muted footer ink on either ground. */
+    color: color-mix(in oklab, #a82828 50%, currentColor);
+  }
+  [data-theme="dark"] .moss-subscribe-form[data-position="inline"] .moss-form__status {
+    color: color-mix(in oklab, #e07068 50%, currentColor);
   }
   .moss-subscribe-form[data-position="inline"] .moss-form__status:empty {
     display: none;
