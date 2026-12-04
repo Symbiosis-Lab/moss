@@ -858,11 +858,11 @@ fn preserve_link(
     let SymlinkOutcome::Preserved { rel_path, target } = outcome else {
         return None;
     };
-    live_symlinks.insert(rel_path.clone());
     // Register in the manifest so deploy uploads the symlink.
     let target_str = target.to_string_lossy();
     match crate::build::served_path::ServedPath::from_source(rel_path) {
         Ok(out_path) => {
+            live_symlinks.insert(out_path.as_str().to_string());
             site_hashes.insert_file_hash(&out_path, crate::types::content::symlink_entry(&target_str));
             Some(out_path)
         }

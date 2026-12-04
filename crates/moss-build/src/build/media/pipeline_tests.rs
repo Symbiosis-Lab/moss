@@ -1035,6 +1035,56 @@ fn copy_deferred_assets_counts_broken_symlink_in_stats() {
     );
 }
 
+/// A preserved symlink inside a directory whose name has capital letters must
+/// survive `AssetWalkTally::prune` and land in the manifest and staging tree
+/// under its lowercased served path.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copy_deferred_assets_keeps_symlink_in_capitalized_folder() {
+    use crate::build::coordinator::test_utils;
+    use crate::types::content::SiteHashes;
+    use std::fs;
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    let moss_dir = tmp.path().join(".moss");
+    let staging = moss_dir.join("build/site-stage");
+    fs::create_dir_all(source.join("Data")).unwrap();
+    fs::create_dir_all(source.join("Links")).unwrap();
+    fs::create_dir_all(&staging).unwrap();
+    fs::create_dir_all(moss_dir.join("cache/objects")).unwrap();
+
+    fs::write(source.join("Data/report.txt"), b"report").unwrap();
+    std::os::unix::fs::symlink("../Data/report.txt", source.join("Links/latest.txt")).unwrap();
+
+    let ctx = crate::types::services::BackgroundContext {
+        source_path: source.to_string_lossy().to_string(),
+        staging_dir: staging.clone(),
+        moss_dir: moss_dir.clone(),
+        ..crate::types::services::BackgroundContext::for_test()
+    };
+    let (tx, rx) = test_utils::build_test_coordinator();
+    let stats = tokio::task::spawn_blocking(move || {
+        copy_deferred_assets(&ctx, crate::build::ports::reporter::discarding(), tx, None)
+    })
+    .await
+    .unwrap();
+    let sealed = test_utils::drain_into_sealed(rx, SiteHashes::default()).await;
+
+    assert_eq!(stats.preserved_symlinks, 1, "symlink must be preserved");
+    assert_eq!(
+        sealed.all_files().get("links/latest.txt"),
+        Some(&crate::types::content::symlink_entry("../data/report.txt")),
+        "symlink in capitalized folder must remain in manifest after prune",
+    );
+    assert_eq!(
+        fs::read_link(staging.join("links/latest.txt")).unwrap(),
+        std::path::PathBuf::from("../data/report.txt"),
+        "symlink must be staged under its lowercased directory path",
+    );
+}
+
 /// A second walk over unchanged assets relinks none of them: each link is a
 /// temp-and-rename onto a fresh inode, so an inode that survives the walk is
 /// a link skipped because its record still vouched for the staged file. A

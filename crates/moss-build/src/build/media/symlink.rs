@@ -370,8 +370,10 @@ fn handle_symlink_unix(
         }
     }
 
-    // Step 7: compute disk destination path.
-    let dest_path = output_root.join(rel_path);
+    // Step 7: compute disk destination path using the lowercased served path so
+    // it matches the manifest key (`ServedPath::from_source`) on case-sensitive
+    // filesystems and avoids stale-file sweep mismatches.
+    let dest_path = output_root.join(crate::build::scan::slug::slugify_dir_path(rel_path));
 
     // Ensure parent directory exists.
     if let Some(parent) = dest_path.parent() {
@@ -544,7 +546,7 @@ pub fn handle_alias_entry(
     // but 404s on case-sensitive deploy filesystems otherwise).
     let relative_target = slugify_symlink_target(&relative_target, canonical_target.is_dir());
 
-    let dest_path = output_root.join(&rel_path);
+    let dest_path = output_root.join(crate::build::scan::slug::slugify_dir_path(&rel_path));
     if let Some(parent) = dest_path.parent() {
         if let Err(e) = crate::build::io_utils::create_output_dir_all(parent) {
             log::info!("[copy] failed to create parent dir for {}: {}", dest_path.display(), e);
