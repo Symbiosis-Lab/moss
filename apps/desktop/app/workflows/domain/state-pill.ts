@@ -67,8 +67,6 @@ export function renderStatePill(state: StateModel | undefined, opts: StatePillOp
   const showDetail = !opts.resting && !opts.hasLedger;
   const tooltip = opts.hover ? ` data-tooltip-position="top" data-tooltip="${esc(opts.hover)}"` : '';
 
-  // The detail is its own element so the stylesheet can truncate it with an
-  // ellipsis rather than wrap the pill row onto a second line.
   const detail =
     showDetail && state.detail
       ? `<span class="moss-domain-state-detail">${esc(state.detail)}</span>`

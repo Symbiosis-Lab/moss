@@ -211,7 +211,7 @@ test('a resting panel renders no ledger and no stamp, and keeps its pill row', a
  *
  * "Updated 3 days ago · Publish failed" follows the state word. At the Settings
  * panel's width it does not fit beside the pill, so the state moves under the
- * pill whole instead of ellipsizing the time; a failed publish is drawn in the
+ * pill whole instead of breaking the line or cutting the time; a failed publish is drawn in the
  * danger colour, not the detail grey the same span also carries.
  */
 async function statusFacts(page: Page, name: string) {
@@ -219,7 +219,7 @@ async function statusFacts(page: Page, name: string) {
   const spans = scope.locator('.moss-domain-state-detail');
   await expect(spans).toHaveCount(2);
   const facts = await spans.evaluateAll((els) => els.map((el) => ({
-    clipped: el.scrollWidth > el.clientWidth + 0.5,
+    lines: el.getClientRects().length,
     color: getComputedStyle(el).color,
   })));
   const [pill, state] = await Promise.all([
@@ -231,14 +231,14 @@ async function statusFacts(page: Page, name: string) {
 
 test('the status after the state word moves under the pill whole, and a failure reads as one', async ({ page }) => {
   const { facts, below } = await statusFacts(page, 'published');
-  expect(facts.map((f) => f.clipped)).toEqual([false, false]);
+  expect(facts.map((f) => f.lines)).toEqual([1, 1]);
   expect(facts[1].color).not.toBe(facts[0].color);
   expect(below).toBe(true);
 });
 
 test('where the line has room, the state and its status stay beside the pill', async ({ page }) => {
   const { facts, below } = await statusFacts(page, 'published-wide');
-  expect(facts.map((f) => f.clipped)).toEqual([false, false]);
+  expect(facts.map((f) => f.lines)).toEqual([1, 1]);
   expect(below).toBe(false);
 });
 
