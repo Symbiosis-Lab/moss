@@ -265,6 +265,7 @@ pub(crate) fn page_thread(
             placement: Default::default(),
             lazy_cards: true,
             count: None,
+            count_read: None,
             listing_tag: None,
             pictures: None,
             marquee: false,

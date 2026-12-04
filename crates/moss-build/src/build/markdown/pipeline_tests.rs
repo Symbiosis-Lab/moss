@@ -448,7 +448,7 @@ fn nav_page_shows_its_article_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -475,7 +475,7 @@ fn nav_page_with_body_heading_has_exactly_one_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert_eq!(
@@ -508,7 +508,7 @@ fn non_nav_article_still_injects_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -537,7 +537,7 @@ fn nav_false_restores_article_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -564,7 +564,7 @@ fn nav_page_with_leading_image_then_h1_has_one_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert_eq!(
@@ -592,7 +592,7 @@ fn nav_page_keeps_authored_body_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -1053,7 +1053,7 @@ fn homepage_body_h1_is_kept_verbatim_no_injection() {
 /// page's `# Title` (level 1) is never anchored, on the home page or elsewhere.
 #[test]
 fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
-    let md = format!("---\n---\n# Hero Title\n\n## First\n\n{}\n\n## Second\n\n{}\n", eighty_words(), eighty_words());
+    let md = "---\n---\n# Hero Title\n\n## First\n\nshort.\n\n## Second\n\nshort.\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
         "index.md",
@@ -1067,7 +1067,7 @@ fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -1095,7 +1095,7 @@ fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
 /// The same two sections on an ordinary page carry their marks too.
 #[test]
 fn ordinary_page_heading_keeps_h2_permalink_anchor() {
-    let md = format!("---\n---\n## Section\n\n{}\n\n## Other\n\n{}\n", eighty_words(), eighty_words());
+    let md = "---\n---\n## Section\n\nshort.\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
         "posts/note.md",
@@ -2701,32 +2701,19 @@ fn site_hard_line_breaks_off_keeps_commonmark_soft_break() {
     );
 }
 
-/// Eighty words of running text: two sections of this much make a page long enough for permalink marks.
-fn eighty_words() -> String {
-    vec!["word"; 80].join(" ")
-}
-
-/// A built page under the length rule has no marks, yet every heading keeps its id.
-/// This checks the built page; the rule itself is pinned in moss-core.
+/// Every section heading carries the mark on a page of any length. A title and
+/// a hero's heading do not, nor a `:::grid` cell's unless the author named its
+/// id, and the site's switch still turns every mark off.
 #[test]
-fn a_short_page_has_heading_ids_but_no_permalink_marks() {
-    let html = render_body_with_heading_anchors("## First\n\nshort.\n\n## Second\n\nshort.\n", true);
-    assert!(!html.contains("moss-heading-anchor"), "{html}");
-    assert!(html.contains(r#"<h2 id="first">First"#) && html.contains(r#"<h2 id="second">Second"#), "{html}");
-}
-
-/// An id the author named is a link target they chose, so its heading carries
-/// the mark on a page too short for marks and in a `:::grid` cell. A title, a
-/// hero's heading, a derived id and a named id moss had to renumber do not,
-/// and the site's switch still turns every mark off.
-#[test]
-fn a_named_heading_id_carries_the_mark_on_a_short_page_and_in_a_grid_cell() {
+fn a_short_pages_headings_carry_the_mark_and_a_grid_cell_only_a_named_one() {
     let body = "# Top {#top}\n\n:::hero\n## Over {#over}\n:::\n\n## Work {#work}\n\nshort.\n\n## About\n\nshort.\n\n## Again {#work}\n\n:::grid 2\n### Plain\n+++\n### Named {#named}\n:::\n";
     let html = render_body_with_heading_anchors(body, true);
     let mark = |id: &str| format!(r##"<a class="moss-heading-anchor" href="#{id}" aria-label="Permalink to this section"></a></h"##);
-    assert!(html.contains(&mark("work")) && html.contains(&mark("named")), "{html}");
-    assert_eq!(html.matches("moss-heading-anchor").count(), 2, "{html}");
-    for id in ["top", "over", "about", "work-1", "plain"] {
+    for id in ["work", "about", "work-1", "named"] {
+        assert!(html.contains(&mark(id)), "{id}: {html}");
+    }
+    assert_eq!(html.matches("moss-heading-anchor").count(), 4, "{html}");
+    for id in ["top", "over", "plain"] {
         assert!(html.contains(&format!(r#" id="{id}""#)), "{id} keeps its id: {html}");
     }
     assert!(!render_body_with_heading_anchors(body, false).contains("moss-heading-anchor"));
@@ -2745,11 +2732,11 @@ fn a_named_heading_id_carries_the_mark_on_a_short_page_and_in_a_grid_cell() {
     }
 }
 
-/// Render a page long enough for marks with an explicit `[site].heading_anchors`
+/// Render a page with an explicit `[site].heading_anchors`
 /// answer, everything else at production defaults. `## Title` (level 2), not
 /// `# Title`: a level-1 heading never gets a permalink anchor.
 fn render_with_heading_anchors(heading_anchors: bool) -> String {
-    render_body_with_heading_anchors(&format!("## Title\n\n{}\n\n## More\n\n{}\n", eighty_words(), eighty_words()), heading_anchors)
+    render_body_with_heading_anchors("## Title\n\nshort.\n", heading_anchors)
 }
 
 fn render_body_with_heading_anchors(body: &str, heading_anchors: bool) -> String {
@@ -2772,7 +2759,7 @@ fn render_body_with_heading_anchors(body: &str, heading_anchors: bool) -> String
     doc.html_content
 }
 
-/// A long page with the site allowing marks (the default) shows them.
+/// With the site allowing marks (the default), they show.
 #[test]
 fn site_heading_anchors_on_renders_permalink_anchor() {
     let html = render_with_heading_anchors(true);
@@ -2813,15 +2800,15 @@ fn site_heading_anchors_off_omits_permalink_anchor() {
 fn render_markdown_to_html_with_respects_heading_anchors_param() {
     let default_resolver = |href: &str| -> String { href.to_string() };
 
-    let long = format!("## Title\n\n{0}\n\n## More\n\n{0}\n", eighty_words());
-    let on = render_markdown_to_html_with(&long, &default_resolver, None, true);
+    let md = "## Title\n\nshort.\n";
+    let on = render_markdown_to_html_with(md, &default_resolver, None, true);
     assert!(
         on.contains(r#"class="moss-heading-anchor""#),
         "expected the permalink anchor when heading_anchors=true, got: {}",
         on
     );
 
-    let off = render_markdown_to_html_with(&long, &default_resolver, None, false);
+    let off = render_markdown_to_html_with(md, &default_resolver, None, false);
     assert!(
         !off.contains("moss-heading-anchor"),
         "no permalink anchor may appear when heading_anchors=false, got: {}",
@@ -2839,6 +2826,13 @@ fn standalone_document_uses_original_lines_math_and_authored_markdown_links() {
     assert!(html.contains("<svg"), "math must be typeset by the build hook: {html}");
     assert!(css.contains("@layer tokens"), "CSS includes moss tokens");
     assert!(css.contains(".callout"), "CSS includes document callout styles");
+}
+
+#[test]
+fn standalone_document_numbers_blocks_below_a_comment_by_their_authored_line() {
+    let source = "---\ntitle: T\n---\n%%\nhidden\n%%\n\nbelow\n";
+    let (html, _) = crate::build::markdown::render_standalone_document(source);
+    assert!(html.contains("<p data-source-line=\"8\">below</p>"), "{html}");
 }
 
 #[test]
@@ -3703,7 +3697,7 @@ fn per_page_language_subscribe_in_zh_hans_subdir() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     assert!(
@@ -3742,7 +3736,7 @@ fn subscribe_in_grid_cell_renders_the_real_labelled_form() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None },
     )
     .expect("should parse");
     let html = &doc.html_content;
@@ -4541,7 +4535,7 @@ fn a_blank_title_or_description_takes_the_inferred_fact_and_a_written_one_wins()
             None,
             None,
             None,
-            PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &facts, authored_source: None },
+            PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &facts, authored_source: None, line_map: None },
         )
         .expect("should parse")
     };

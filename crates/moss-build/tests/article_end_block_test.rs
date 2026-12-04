@@ -121,6 +121,7 @@ fn a_block_closes_its_folder_and_below_and_no_other_page() {
 
     for page in ["letters/one/index.html", "letters/2025/two/index.html"] {
         let html = site.html(page);
+        let html = moss_build::build::ship::strip_source_annotations(&html);
         assert!(has_block(&html), "{page} must end with the block");
         assert!(html.contains("<p>The next letter arrives on Wednesday.</p>"), "{page}");
     }

@@ -43,7 +43,7 @@ pub struct RemoteRef {
 
 /// A copy the author posts by hand: the text to paste and where, or a draft
 /// the network holds for the author to finish there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Handoff {
     /// Empty for a draft on the network, which already holds the copy.
     pub text: String,
@@ -56,6 +56,13 @@ pub struct Handoff {
     /// What the network's editor did not take: picture addresses, and "title".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    /// The author set the network to publish it later, so no send opens it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scheduled: bool,
+    /// moss could not tell whether it is still a draft, so it was left as it
+    /// was. moss's word: a plugin's is dropped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -71,6 +78,11 @@ pub struct CopyOutcome {
     pub parts: Vec<RemoteRef>,
     #[serde(default)]
     pub handoff: Option<Handoff>,
+    /// `find_copy` only: the network was asked for the draft by its id, and
+    /// said that it is one, neither published nor scheduled. The answer that
+    /// lets moss write into it, from a channel that declares `finds_drafts`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// `find_copy` or `update_copy`: the network says there is no such copy.
     /// The one answer that lets moss post it again; any other answer without
     /// the copy leaves whether it exists unknown.
@@ -97,6 +109,13 @@ pub struct CopyOutcome {
     /// What the site should carry so the network can tie the copy back to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<Verification>,
+}
+
+impl CopyOutcome {
+    /// A copy known only by its address: see [`CopyRecord::stays`].
+    pub(super) fn listed(url: &str) -> Self {
+        Self { id: Some(url.into()), url: Some(url.into()), ..Default::default() }
+    }
 }
 
 /// A channel's ask of the site: a link in the head of the copied page and a
@@ -236,11 +255,19 @@ pub enum Edit {
 }
 
 impl CopyRecord {
+    /// Why a posted copy is left as it is: the network's own answer, or that
+    /// moss knows it only by its address, which is then its id too and gives a
+    /// plugin nothing to edit it by.
+    pub fn stays(&self) -> Option<Stays> {
+        let by_address = self.state == State::Posted && self.remote.as_ref().is_some_and(|r| r.id == r.url);
+        self.stays.or(by_address.then_some(Stays::Locked))
+    }
+
     /// The one reader of a copy's standing. `can_update` is whether the
     /// channel exports `update_copy` now; it is read each run and never
     /// stored, so a channel that gains it updates copies it could not edit.
     pub fn edit(&self, can_update: bool) -> Edit {
-        match (self.state, self.stays) {
+        match (self.state, self.stays()) {
             (State::Posted, Some(why)) => Edit::Stays(why),
             (State::Posted, None) if !can_update => Edit::Stays(Stays::Locked),
             (State::Posted, None) if self.update_due => Edit::Due,
@@ -312,6 +339,15 @@ impl CopyRecord {
     pub fn draft(&self) -> Option<RemoteRef> {
         let h = self.handoff.as_ref()?;
         Some(RemoteRef { id: h.id.clone()?, url: h.open_url.clone().unwrap_or_default() })
+    }
+
+    /// Leave the draft as it waits: moss could not tell where it stands.
+    pub(super) fn leave_unread(&mut self) -> Handoff {
+        self.state = State::HandedOff;
+        self.update_due = false;
+        let draft = self.handoff.get_or_insert_default();
+        draft.unread = !draft.scheduled;
+        draft.clone()
     }
 
     /// The site address the copy links to: the one planned, else `reported`.
@@ -519,6 +555,34 @@ impl Records {
     }
 }
 
+/// How long after it was handed off a copy is looked up on its own; later, it
+/// is adopted when the author lists its address.
+pub(super) const HANDOFF_LOOKUP_DAYS: i64 = 30;
+
+/// The handed-off copies this run looks up: per channel, the `cap` newest
+/// handed off within [`HANDOFF_LOOKUP_DAYS`]. A lookup that changes nothing
+/// does not rewrite the record, so `updated_at` is when it was handed off, and
+/// older ones age out rather than crowd the newest.
+pub(super) fn handoffs_to_look_up(records: &[CopyRecord], cap: usize) -> std::collections::HashSet<(String, String)> {
+    let since = chrono::Utc::now() - chrono::Duration::days(HANDOFF_LOOKUP_DAYS);
+    let mut recent: Vec<(&CopyRecord, chrono::DateTime<chrono::FixedOffset>)> = records
+        .iter()
+        .filter(|r| r.state == State::HandedOff)
+        .filter_map(|r| Some((r, chrono::DateTime::parse_from_rfc3339(&r.updated_at).ok().filter(|at| *at > since)?)))
+        .collect();
+    recent.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut per_channel: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    recent
+        .into_iter()
+        .filter(|(r, _)| {
+            let n = per_channel.entry(r.channel.as_str()).or_default();
+            *n += 1;
+            *n <= cap
+        })
+        .map(|(r, _)| (r.uid.clone(), r.channel.clone()))
+        .collect()
+}
+
 pub(super) fn plain_id(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
@@ -658,6 +722,9 @@ mod tests {
         assert_eq!(posted(true, Some(Stays::Locked)).next_op(false, true), None, "refused before: left as posted");
         assert_eq!(posted(true, Some(Stays::Locked)).edit(true), Edit::Stays(Stays::Locked));
         assert_eq!(posted(false, None).edit(true), Edit::Current);
+        let mut listed = posted(true, None);
+        listed.remote = Some(RemoteRef { id: "https://x.example/1".into(), url: "https://x.example/1".into() });
+        assert_eq!((listed.edit(true), listed.next_op(false, true)), (Edit::Stays(Stays::Locked), None), "known only by its address");
     }
 
     #[test]
@@ -671,7 +738,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![] });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

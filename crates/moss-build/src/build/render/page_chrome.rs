@@ -4,7 +4,7 @@ use crate::build::assets::paths::{compute_content_hash, PathResolver};
 use crate::build::assets::theme_modules::ThemeModules;
 use crate::build::cloud_ledger::InputEvidence;
 use crate::build::components::nav::NavigationBuilder;
-use moss_core::page::nav::breadcrumb_segments;
+use moss_core::page::nav::TrailRule;
 use crate::build::emit::scripts::ScriptAssets;
 use crate::build::page::layout::LayoutConfig;
 use crate::build::page::meta::escape_html_attr;
@@ -49,27 +49,27 @@ pub(super) struct PageChromeContext<'a, 'd> {
     pub show_rss_in_footer: bool,
     pub emit_source_lines: bool,
     pub has_sidebar_layout: bool,
-    /// The home page's `breadcrumb:` value, read once per build.
-    pub home_breadcrumb: Option<moss_core::frontmatter_typed::BreadcrumbSetting>,
+    pub trail: TrailRule<'d>,
     /// The build's media lookup, for the logo's intrinsic size.
     pub media_lookup: &'a crate::build::media::dimensions::MediaDimensionLookup,
 }
 
 /// What the page's own render takes from the site's layout, folded into its
 /// fingerprint so a change reaches exactly the pages it affects.
-pub(crate) fn shell_facts(layout: &LayoutConfig, doc: &ParsedDocument) -> crate::build::facade::ShellFacts {
+pub(crate) fn shell_facts(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: &ParsedDocument) -> crate::build::facade::ShellFacts {
     crate::build::facade::ShellFacts {
-        nav_island: shows_nav_island(layout, Some(doc)),
+        path_menu: has_path_menu(layout, trail, Some(doc)),
         verify_link: layout.page_link(&doc.url_path).map(str::to_string),
     }
 }
 
-/// Whether a page that is not bare draws the floating nav island. The render
-/// verdict folds it into the page's fingerprint, so a `[site].floating_nav`
-/// toggle re-renders only the pages whose answer moved.
-pub(crate) fn shows_nav_island(layout: &LayoutConfig, doc: Option<&ParsedDocument>) -> bool {
-    let (contents_pictures, contents_list) = contents_lane(doc);
-    (layout.floating_nav && contents_list) || contents_pictures || layout.header == crate::build::components::nav::HeaderMode::None
+/// Whether the page's path follows the reader and its words open their
+/// folders: a `[site].floating_nav` site, and a page that draws a trail. The
+/// render verdict folds it into the page's fingerprint, so a toggle re-renders
+/// only the pages whose answer moved.
+pub(crate) fn has_path_menu(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: Option<&ParsedDocument>) -> bool {
+    layout.floating_nav && layout.header == crate::build::components::nav::HeaderMode::Brand
+        && doc.is_some_and(|d| !d.bare && trail.shows(d, layout.is_explorer_root(d)))
 }
 
 /// `contents: pictures`, and whether the island lists the page's sections:
@@ -109,6 +109,7 @@ impl PageChromeContext<'_, '_> {
         let generated = matches!(family, PageFamily::GeneratedFolder);
         let bare = doc.is_some_and(|d| d.bare);
         let (contents_pictures, contents_list) = contents_lane(doc);
+        let path_menu = has_path_menu(self.layout, &self.trail, doc);
         let site_title = self.site_title(doc);
         let ui_lang = doc.map(|d| d.lang).unwrap_or(self.site_lang);
         let page_lang_tag = doc.and_then(|d| d.lang_tag.clone())
@@ -141,9 +142,7 @@ impl PageChromeContext<'_, '_> {
             nav = nav.with_logo(logo);
         }
         if let Some(d) = doc {
-            if let Some(segments) = breadcrumb_segments(
-                d, self.documents, &site_title, self.project.has_content_folders, force_breadcrumb,
-            ) {
+            if let Some(segments) = self.trail.segments(d, self.documents, &site_title, force_breadcrumb) {
                 nav = nav.with_breadcrumb(segments, force_breadcrumb);
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
@@ -182,6 +181,7 @@ impl PageChromeContext<'_, '_> {
         body_attrs.push_str(&format!(r#" data-path="{}""#, escape_html_attr(&address)));
         if contents_pictures { body_attrs.push_str(r#" data-contents="pictures""#); }
         if bare { body_attrs.push_str(r#" data-chrome="none""#); }
+        if path_menu { body_attrs.push_str(" data-path-menu"); }
         // The body names the mode only where the header really stays: a site
         // with no header has nothing to keep, and a header laid over the
         // page's opening hero or band scrolls away with it, so the island keeps its bar.
@@ -220,7 +220,13 @@ impl PageChromeContext<'_, '_> {
             colophon_credit: self.layout.colophon_credit.clone(),
             // A bare page keeps only the controls, loose where a headerless
             // site's island would put them at the top of the page.
-            nav_island: if bare { nav.nav_icons_html("") } else if shows_nav_island(self.layout, doc) { nav.generate_nav_island() } else { String::new() },
+            nav_island: if bare {
+                nav.nav_icons_html("")
+            } else if path_menu || contents_pictures || self.layout.header == crate::build::components::nav::HeaderMode::None {
+                nav.generate_nav_island()
+            } else {
+                String::new()
+            },
             footer: (!bare).then(|| nav.generate_footer(self.show_rss_in_footer)),
             favicon: Some(paths.favicon_link()),
             apple_touch_icon: paths.apple_touch_icon_link(),

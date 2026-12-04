@@ -1243,6 +1243,9 @@ fn build_inner(
     let _stage_write_guard = services
         .and_then(|s| s.session.as_ref())
         .map(|s| crate::phase!("lock_wait", { s.blocking_lock_stage_write() }));
+    // After both locks: a one-shot build keeps the folder's until its cards are drawn.
+    let card_queue = crate::build::page::og_card::queue::CardQueue::of(folder_path);
+    let painting = card_queue.hold();
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.
     if prior_route {
@@ -1418,6 +1421,7 @@ fn build_inner(
                         .with_explorer(explorer)
                         .with_layers(map_layers)
                         .with_layer_plans(layer_plans)
+                        .with_region_shapes(cfg.as_ref().map(|c| crate::build::place_map::region_shapes(c, root.path())).unwrap_or_default())
                         .with_map_assets_hash(map_assets_hash),
                     )
                 }
@@ -1455,6 +1459,7 @@ fn build_inner(
         lang_declared: site_lang_declared,
         typesetting: site_str("typesetting"),
         content_width: site_str("content_width"),
+        children_count: cfg.as_ref().map(|c| c.children_count().to_vec()).unwrap_or_default(),
         comments: site_comments,
         // Default-on for everyone — new sites and pre-existing ones alike.
         // The v2→v3 migration is a no-op stamp (does not write the key);
@@ -1483,7 +1488,6 @@ fn build_inner(
         // said" — and the answer is yes, the popup ships. Explicit
         // `[site].link_preview = false` turns it off.
         link_preview: site_bool("link_preview").unwrap_or(true),
-        // Only an explicit `[site].heading_anchors = false` matters; the per-page rule decides otherwise.
         heading_anchors: site_bool("heading_anchors").unwrap_or(true),
         // Default-OFF by key absence, unlike `math`: extra reading chrome is
         // asked for, not inherited, so a site that never said anything gets no
@@ -1795,6 +1799,7 @@ fn build_inner(
     // sources: showing it is the moment the user sees this build's output.
     let (render, announce) = crate::build::lifecycle::show_render(&paths, publishable);
     drop(served_record);
+    drop(painting);
     let seq = render.seq();
     // A shown render tells the preview at once what it now serves; what the
     // background writes later is the seal tail's to announce.
@@ -1955,10 +1960,18 @@ fn build_inner(
     let documents = std::sync::Arc::new(documents);
     let bg_handle = {
         // Clone what we need before consuming background_ctx by video dispatch.
-        let og_requests = std::mem::take(&mut background_ctx.og_requests);
+        let cards = crate::build::page::og_card::deferred::CardJob {
+            requests: card_queue.plan(
+                pending.render_id(),
+                &background_ctx.carried_unsealed,
+                std::mem::take(&mut background_ctx.og_requests),
+            ),
+            queue: card_queue,
+            gate: services.map(|s| s.derived_work_gate()).unwrap_or_default(),
+            output: background_ctx.staging_dir.clone(),
+        };
         let site_files = background_ctx.site_files.take().and_then(|files| files.after_paint(&documents, &background_ctx.staging_dir, services.and_then(|s| s.session.clone())));
         let slot_batch = slot_batch.after_paint(services.and_then(|s| s.session.clone()));
-        let og_output = background_ctx.staging_dir.clone();
         let og_session = services.and_then(|s| s.session.clone());
         let video_items_empty = background_ctx.video_items.is_empty();
         // The asset walk reads the same context the image and video workers do;
@@ -2030,13 +2043,10 @@ fn build_inner(
             }
             if let Some(job) = site_files { job.spawn(workers, tx.clone(), render.clone()); }
             if let Some(batch) = slot_batch { batch.spawn(workers, tx.clone()); }
-            if !og_requests.is_empty() {
+            if !cards.requests.is_empty() {
                 let tx_cards = tx.clone();
                 crate::build::background::spawn_traced_worker(workers, move || {
-                    crate::build::page::og_card::deferred::render_requests(
-                        og_requests, &og_output, tx_cards,
-                        || og_session.as_ref().is_some_and(|s| s.cancel.is_cancelled()),
-                    )
+                    cards.run(tx_cards, || og_session.as_ref().is_some_and(|s| s.cancel.is_cancelled()))
                 });
             }
             // Worker 1: Image conversion.

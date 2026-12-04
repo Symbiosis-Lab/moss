@@ -167,7 +167,7 @@ where
             }
         }
         Block::Other(html) => v.raw_html(html),
-        Block::CodeBlock { .. } | Block::ThematicBreak => {
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } => {
             // No URLs in these.
         }
     }
@@ -330,6 +330,7 @@ pub fn for_each_child_sequence(block: &Block, mut f: impl FnMut(&[Block]) -> boo
         | Block::CodeBlock { .. }
         | Block::Table { .. }
         | Block::ThematicBreak
+        | Block::SourceMark { .. }
         | Block::Figure { .. }
         | Block::Other(_) => true,
     }
@@ -429,6 +430,16 @@ pub fn is_diagram_lang(info: &str) -> bool {
 /// included.
 pub fn has_diagram_recursive(doc: &Document) -> bool {
     any_block(doc, |block| matches!(block, Block::CodeBlock { lang: Some(l), .. } if is_diagram_lang(l)))
+}
+
+/// True if the document has a code block or a paragraph that is one code span,
+/// nested ones included. Gates the copy button's script and stylesheet.
+pub fn has_code_recursive(doc: &Document) -> bool {
+    any_block(doc, |block| match block {
+        Block::CodeBlock { .. } => true,
+        Block::Paragraph(inlines) => super::node::is_code_line(inlines),
+        _ => false,
+    })
 }
 
 /// True if any block in the document is a callout (recursive — a callout

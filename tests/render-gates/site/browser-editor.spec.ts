@@ -128,6 +128,9 @@ const PICTURE_MENU = 'a right-click on a picture in the preview';
 const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
+// A paragraph below an embedded five-line note: the click must land on its own line, not the line the inlined note pushed it to.
+const BELOW_EMBED_PAGE = '---\ntitle: Below\n---\n![[below-note]]\n\nAfter the embed.\n';
+const BELOW_EMBED_NOTE = '---\ntitle: Below note\n---\nn1\n\nn2\n\nn3\n';
 const POINT = 'pointing at the page';
 const POINT_THEME = ':root {\n  --moss-color-text: #222;\n}\nh2 {\n  color: var(--moss-color-text);\n}\n';
 
@@ -180,6 +183,13 @@ const REACH_THEME = [
 // Two headings (one with an inner word that only inherits the colour), a heading that fades, a quote with a mark before it.
 const REACH_PAGE = '---\ntitle: Reach\n---\n## First heading\n\nPlain words.\n\n## Second *inner* heading\n\n### Fading heading\n\n> A quote.\n\n' + Array.from({ length: 40 }, (_, i) => `Filler ${i}.`).join('\n\n') + '\n';
 const REACH = 'the reach of a theme token';
+
+const PROVENANCE = 'content embedded from another file opens that file at its line, and leaves scroll sync on the page';
+// One note embedded at the top level, one in a callout, one in a list item, with the page's own paragraphs on both
+// sides: near either end of the page the preview reports that end, and the editor goes there whatever the line.
+const ownParagraphs = (from: number) => Array.from({ length: 60 }, (_, i) => `Own paragraph ${from + i}.\n\n`).join('');
+const PROVENANCE_PAGE = '---\ntitle: Provenance\n---\n' + ownParagraphs(1) +
+  '![[prov-top]]\n\n> [!note] Box\n> Box words.\n>\n> ![[prov-box]]\n\n- own item\n- ![[prov-item]]\n\n' + ownParagraphs(61);
 
 const PICTURE_GATE = 'a picture added, landed, replaced, renamed and moved shows in the preview each time';
 
@@ -254,12 +264,20 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   if (testInfo.titlePath.includes(POINT)) {
     writeFileSync(join(site, 'point.md'), POINT_PAGE);
+    writeFileSync(join(site, 'below-embed.md'), BELOW_EMBED_PAGE);
+    writeFileSync(join(site, 'below-note.md'), BELOW_EMBED_NOTE);
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), POINT_THEME);
   }
   if (testInfo.title.startsWith(STYLES_GATE)) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), STYLES_THEME);
+  }
+  if (testInfo.title === PROVENANCE) {
+    writeFileSync(join(site, 'provenance.md'), PROVENANCE_PAGE);
+    for (const [name, line] of [['top', 'Top target.'], ['box', 'Box target.'], ['item', 'Item target.']]) {
+      writeFileSync(join(site, `prov-${name}.md`), `---\npartial: true\n---\nOpening of ${name}.\n\n${line}\n`);
+    }
   }
   if (testInfo.title === PICTURE_GATE) {
     mkdirSync(join(site, 'pictures'));
@@ -402,23 +420,24 @@ test('the browser editor boots, saves, opens a sandboxed PDF in the file viewer,
     return (at instanceof Element ? at : at?.parentElement)?.closest('.cm-line')?.textContent ?? '';
   });
 
-  await test.step('a double click in the page brings the editor back from another file', async () => {
+  await test.step('a click in the page brings the editor back from another file, and a double click puts the caret there', async () => {
     // The footer is no page of its own: the preview stays on the home page.
     // The footer asks before it opens; answered "don't ask again" here.
     await editor.evaluate(() => localStorage.setItem('moss.specialFile.skipConfirm.footer', '1'));
-    // The root crumb toggles the list: open it only when it is closed.
-    await openTreeRoot(editor);
-    await editor.click('.seg[data-path="footer.md"]');
-    // The editor's own address names a file only when the preview follows to it, so the text is read.
-    await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
-    await page.waitForTimeout(500); // the settle after the footer reveal
+    const openFooter = async () => {
+      // The root crumb toggles the list: open it only when it is closed.
+      await openTreeRoot(editor);
+      await editor.click('.seg[data-path="footer.md"]');
+      // The editor's own address names a file only when the preview follows to it, so the text is read.
+      await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
+      await page.waitForTimeout(500); // the settle after the footer reveal
+    };
 
-    // One click points at nothing in the footer's text.
+    await openFooter();
     await preview.click('p:has-text("Hello garden")');
-    await page.waitForTimeout(700);
-    expect(await editor.locator('.cm-reveal-flash').count(), 'lines washed in the footer file').toBe(0);
-    await expect(editor.locator('.cm-content')).toContainText('Tended by hand');
+    await expect(editor.locator('.cm-content'), 'the file the editor shows after one click').toContainText('Hello garden', { timeout: 15_000 });
 
+    await openFooter();
     await preview.dblclick('p:has-text("Hello garden")');
     await expect(editor.locator('.cm-content'), 'the file the editor shows after the double click').toContainText('Hello garden', { timeout: 15_000 });
     await expect.poll(caretLine, { timeout: 15_000, message: 'the line the caret is on' }).toContain('Hello garden');
@@ -1446,6 +1465,25 @@ test('a file added while the editor waits on the page leaves the editor and the 
 });
 
 // The places explorer writes its view into the address at every pan's end; that loads nothing, so the next build still shows.
+test('a set field the last build did not read is dimmed, and an unset one is not offered', async ({ page }) => {
+  const { editor, preview } = await openEditor(page);
+  const opened = (name: string) => expect.poll(() => editor.evaluate(() => decodeURIComponent(location.search)), { timeout: 15_000 }).toContain(name);
+  const chip = (key: string) => editor.locator(`.chip-bar .chip[data-key="${key}"]`);
+  await preview.click('a:has-text("About")');
+  await opened('about.md');
+  writeFileSync(join(serve.site, 'about.md'), '---\ntitle: About\ntranslationKey: about\nsort: date\n---\nAbout the garden. [Talk](talk.md)\n');
+  await expect(chip('sort')).toHaveCSS('opacity', '0.5', { timeout: 30_000 });
+  await expect(chip('title')).toHaveCSS('opacity', '1');
+
+  // A folder that lists no cards: its order can matter, its card count cannot.
+  await preview.evaluate(() => location.assign('/workshops/'));
+  await opened('Workshops/index.md');
+  await editor.click('.chip-unified-btn');
+  const labels = editor.locator('.omenu .orow-add-label');
+  await expect(labels.filter({ hasText: /^Sort$/ })).toHaveCount(1);
+  await expect(labels.filter({ hasText: /^Count line$/ })).toHaveCount(0);
+});
+
 test('a build after a site script rewrites the address in place still refreshes the page', async ({ page }) => {
   const { preview } = await openEditor(page);
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
@@ -1761,6 +1799,20 @@ test.describe(POINT, () => {
     await preview.evaluate(() => scrollTo(0, 0));
   }
 
+  test('a click below an embed puts the caret on the paragraph\'s own line', async ({ page }) => {
+    const { editor, preview } = await onPoint(page, 1280);
+    await preview.evaluate(() => location.assign('/below-embed/'));
+    await preview.waitForFunction(() => location.pathname === '/below-embed/', null, { timeout: 15_000 });
+    await expect(editor.locator('.cm-content')).toContainText('After the embed', { timeout: 15_000 });
+    await page.keyboard.down('Alt');
+    const at = await center(preview, 'p:has-text("After the embed")');
+    await page.mouse.move(at.x - 3, at.y - 2);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('After the embed.');
+    await page.keyboard.up('Alt');
+  });
+
   for (const width of [420, 1280]) {
     test(`at ${width}px: hover, flash, an inert element, click to the line and the walk`, async ({ page }) => {
       const { shell, editor, preview } = await onPoint(page, width);
@@ -1959,6 +2011,8 @@ test.describe(REACH, () => {
       await frames.shell.locator('.ctx-menu .ctx-item', { hasText: 'Text colour' }).first().click({ timeout: 5_000 });
       await expect(frames.editor.locator('.cm-content')).toContainText('--fixture-gap', { timeout: 5_000 });
     }).toPass({ timeout: 45_000 });
+    // The closing menu gives the pointer back to the page: the heading it left fades its link mark out.
+    await frames.preview.waitForFunction(() => !document.querySelector('h2:hover') && document.getAnimations().length === 0);
     return frames;
   }
   const caretOn = (editor: Frame, text: string) => editor.locator('.cm-line', { hasText: text }).first().click();
@@ -2148,7 +2202,7 @@ test.describe(REACH, () => {
     const four = ['h2 >> nth=0', 'h2 >> nth=1', 'h3', 'blockquote'];
     await caretOn(editor, '--fixture-ink: #2a3b4c;');
     await expect(label(shell)).toHaveText('--fixture-ink · style.css:2 · 4 here');
-    await outlinedMatch(shell, preview, four);
+    await expect(() => outlinedMatch(shell, preview, four)).toPass({ timeout: 5_000 });
 
     await preview.evaluate(() => window.scrollTo(0, 200));
     expect(await preview.evaluate(() => window.scrollY)).toBe(200);
@@ -2176,6 +2230,32 @@ test.describe(REACH, () => {
     await expect.poll(() => preview.evaluate(() => !(window as { kept?: true }).kept && document.readyState === 'complete').catch(() => false), { timeout: 30_000 }).toBe(true);
     await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
     await outlinedMatch(shell, preview, ['h3']);
+  });
+
+  test('a rebuilt stylesheet that loads after the page is updated is measured once it has loaded', async ({ page }) => {
+    const { shell, editor, preview } = await onReach(page, 1280);
+    await caretOn(editor, '--fixture-gap: 1.5rem;');
+    await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+    const wrong: string[] = [];
+    await page.exposeFunction('reachLabelled', (text: string) => { if (!text.endsWith('1 here')) wrong.push(text); });
+    await shell.evaluate(() => new MutationObserver(() => {
+      const text = document.querySelector('.moss-reach-label')?.textContent;
+      if (text) void (window as unknown as { reachLabelled(t: string): void }).reachLabelled(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true }));
+    let held = 0;
+    await page.route(/\/_moss\/theme\/style\.[0-9a-f]+\.css/, async (route) => {
+      held++;
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await route.continue().catch(() => {});
+    });
+    await page.keyboard.press('End');
+    for (let i = 0; i <= '1.5rem'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('6rem;');
+    await expect.poll(() => preview.locator('h3').evaluate((el) => getComputedStyle(el).paddingBlockStart), { timeout: 30_000 }).toBe('96px');
+    expect(held, 'the rebuilt stylesheet was held').toBeGreaterThan(0);
+    await expect(label(shell)).toHaveText('--fixture-gap · style.css:3 · 1 here');
+    await expect(() => outlinedMatch(shell, preview, ['h3'])).toPass({ timeout: 10_000 });
+    expect(wrong, 'a label measured without the stylesheet').toEqual([]);
   });
 
   test("under the dark theme, the light line reaches nothing and the dark line's rule is the one probed", async ({ page }) => {
@@ -2308,4 +2388,44 @@ test('the Create row on a page that is not its folder\'s own page makes it a fol
   expect(existsSync(join(serve.site, 'blocks.md'))).toBe(false);
   await expect.poll(() => readFileSync(moved, 'utf8'), { timeout: 15_000 }).toContain('After the block. See [[Teaching]]');
   await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
+});
+
+test(PROVENANCE, async ({ page }) => {
+  const { editor, preview } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await expect.poll(() => preview.evaluate(() => {
+    if (location.pathname !== '/provenance/' && !(window as { going?: true }).going) { (window as { going?: true }).going = true; location.assign('/provenance/'); }
+    return location.pathname === '/provenance/' && document.querySelector('[data-source-file="prov-top.md"]') !== null;
+  }).catch(() => false), { timeout: 30_000, intervals: [250] }).toBe(true);
+  await expect(editor.locator('.cm-content')).toContainText('Own paragraph', { timeout: 15_000 });
+  await page.waitForTimeout(700);
+
+  // The footer asks before it opens; answered "don't ask again" here.
+  await editor.evaluate(() => localStorage.setItem('moss.specialFile.skipConfirm.footer', '1'));
+  const scrolled = () => editor.evaluate(() => document.querySelector('.cm-scroller')!.scrollTop);
+  const caretLine = () => editor.evaluate(() => {
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
+    return view ? view.state.doc.lineAt(view.state.selection.main.head).text : '';
+  });
+
+  // The page's own lines drive scroll sync: the embedded notes' lines (1 to 6) must not pull the editor to its top.
+  // A paragraph of the note, not its list item: centred, the taller item starts below the line scroll sync reads.
+  await preview.getByText('Item target.', { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect.poll(scrolled, { timeout: 10_000, message: 'the editor follows the preview to the embed' }).toBeGreaterThan(400);
+  await page.waitForTimeout(1_000);
+  expect(await scrolled(), 'the editor stays at the page line').toBeGreaterThan(400);
+
+  const cases: [string, string, string, string][] = [
+    ['at the top level', 'prov-top.md', 'Top target.', 'Opening of top.'],
+    ['in a callout', 'prov-box.md', 'Box target.', 'Opening of box.'],
+    ['in a list item', 'prov-item.md', 'Item target.', 'Opening of item.'],
+    ['in the footer', 'footer.md', 'Tended by hand.', 'Tended by hand.'],
+  ];
+  for (const [where, file, line, opening] of cases) {
+    await preview.locator(`[data-source-file="${file}"]`).getByText(line, { exact: true }).first().dblclick();
+    // The editor's address names a file only when the preview follows to it, so the text is read: each file has its own opening line.
+    await expect(editor.locator('.cm-content'), `the file a double click opens ${where}`).toContainText(opening, { timeout: 15_000 });
+    await expect.poll(caretLine, { timeout: 15_000, message: `the line a double click puts the caret on ${where}` }).toBe(line);
+    await page.waitForTimeout(700);
+  }
 });

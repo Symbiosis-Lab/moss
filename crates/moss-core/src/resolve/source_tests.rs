@@ -50,6 +50,32 @@ use super::*;
         assert_eq!(prepare_markdown_source(body, 4).0, body);
     }
 
+    // A stripped text's lines map back to the input's, for each shape of `%%` comment.
+    fn stripped_line_of(input: &str, line: usize) -> usize {
+        strip_tracked(input, true).1.expect("tracked")[line - 1] + 1
+    }
+
+    #[test]
+    fn stripped_lines_after_a_comment_between_blocks() {
+        assert_eq!(stripped_line_of("a\n\n%% c\nd %%\n\nb\n", 4), 6);
+        assert_eq!(stripped_line_of("a\n\n%% solo %%\n\nb\n", 4), 5);
+    }
+
+    #[test]
+    fn stripped_lines_after_a_whole_line_comment_inside_a_paragraph() {
+        assert_eq!(stripped_line_of("p\n%% c %%\nq\n", 2), 3);
+    }
+
+    #[test]
+    fn stripped_lines_after_a_pair_that_opens_mid_line() {
+        assert_eq!(stripped_line_of("a %%x\ny%% b\nc\n", 2), 3);
+    }
+
+    #[test]
+    fn accepted_lines_after_a_multi_line_deletion() {
+        assert_eq!(accept_tracked("a {--x\ny--} b\nc\n", true).1.expect("tracked")[1] + 1, 3);
+    }
+
     // ── strip_percent_comments tests ──────────────────────────────────
 
     #[test]
@@ -75,15 +101,6 @@ use super::*;
     fn pct_block_multiline_stripped() {
         let input = "before\n%%\nline one\nline two\n%%\nafter";
         assert_eq!(strip_percent_comments(input), "before\nafter");
-    }
-
-    #[test]
-    fn pct_block_between_blocks_keeps_its_lines_blank() {
-        let input = "one\n\n%% a\nb %%\n\ntwo";
-        assert_eq!(strip_percent_comments(input), "one\n\n\n\n\ntwo");
-        assert_eq!(strip_percent_comments("%% a\nb %%\n\ntwo"), "\n\n\ntwo");
-        // Inside a paragraph a blank line would split it, so the lines go.
-        assert_eq!(strip_percent_comments("one\n%% a %%\ntwo"), "one\ntwo");
     }
 
     #[test]

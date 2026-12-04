@@ -33,6 +33,40 @@ fn a_site_without_nav_items_shows_the_trail_through_each_folder() {
 }
 
 #[test]
+fn a_folders_nav_label_names_it_in_the_trail_and_above_a_title() {
+    let files = |setting: &str| pages(&[
+        ("index.md", &format!("---\nbreadcrumb: {setting}\n---\n# Home\n")),
+        ("docs/index.md", "---\ntitle: Get started\nnav_label: Docs\n---\n"),
+        ("docs/one.md", "---\ntitle: One\n---\n"),
+    ]);
+    let site = files("true");
+    let segments = breadcrumb_segments(page(&site, "docs/one/index.html"), &site, "Site", true, false).unwrap();
+    assert_eq!(trail(&segments), [("Site", "/"), ("Docs", "/docs/"), ("One", "")]);
+    let site = files("label");
+    let above = parent_label_segment(page(&site, "docs/one/index.html"), &site, home_breadcrumb_setting(&site)).unwrap();
+    assert_eq!((above.title.as_str(), above.url.as_str()), ("Docs", "/docs/"));
+}
+
+/// The rule reads an address where the walk builds the trail, so it is held to the walk.
+#[test]
+fn the_rule_shows_a_trail_exactly_where_one_can_be_built() {
+    let site = pages(&[
+        ("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n"),
+        ("about.md", "# About\n"),
+        ("docs/index.md", "# Docs\n"),
+        ("docs/one.md", "# One\n"),
+        ("zh/index.md", "---\ntitle: 首頁\n---\n"),
+        ("zh/about.md", "# 關於\n"),
+        ("zh/docs/one.md", "# 一\n"),
+    ]);
+    assert!(page(&site, "zh/index.html").translates_home, "the site needs a language home");
+    let rule = TrailRule::of(&site, true);
+    for page in &site {
+        assert_eq!(rule.shows(page, false), trail_tail(page, &site).is_some(), "{}", page.url_path);
+    }
+}
+
+#[test]
 fn a_top_level_page_is_a_nav_item_and_turns_the_trail_off() {
     let site = pages(&[
         ("index.md", "# Home\n"),
@@ -68,5 +102,5 @@ fn a_trail_of_three_crumbs_folds_its_middle() {
     let short = trail_html(&[segment("Site", "/"), segment("Guide", "/guide/"), segment("One", "")], &markup);
     assert!(!short.contains("moss-breadcrumb-more"), "{short}");
     let long = trail_html(&[segment("Site", "/"), segment("Guide", "/guide/"), segment("Part", "/guide/part/"), segment("One", "")], &markup);
-    assert!(long.contains("moss-breadcrumb-more") && long.ends_with(r#"<div class="moss-breadcrumb-menu" hidden></div>"#), "{long}");
+    assert!(long.contains("moss-breadcrumb-more") && !long.contains("moss-breadcrumb-menu"), "{long}");
 }

@@ -234,7 +234,7 @@ fn seed_copy(dir: &tempfile::TempDir, state: State) -> CopyRecord {
     let mut r = CopyRecord::due(UID, "bluesky", SOURCE, URL);
     r.state = state;
     r.reason = Some("waiting".into());
-    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![] });
+    r.handoff = Some(Handoff { text: "copy".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false });
     r.remote = Some(RemoteRef { id: "original-id".into(), url: COPY_URL.into() });
     copies(dir).save(&r).unwrap();
     r

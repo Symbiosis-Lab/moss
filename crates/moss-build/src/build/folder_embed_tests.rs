@@ -2766,7 +2766,7 @@ fn render_place_map_embed(markdown: &str, docs: &[ParsedDocument]) -> String {
         &resolved.content_markdown, "index.md", docs, &test_project(),
         &std::collections::HashMap::new(), crate::i18n::Language::En,
         None, None, Some(&maps),
-        &ListingHost::of(&ParsedDocument { url_path: "index.html".into(), ..Default::default() }),
+        &ListingHost::of(&ParsedDocument { url_path: "index.html".into(), ..Default::default() }, &Default::default()),
         crate::build::inputs::now(),
     )
 }

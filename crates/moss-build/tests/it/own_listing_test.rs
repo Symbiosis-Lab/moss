@@ -200,8 +200,8 @@ mod empty_sections {
     fn a_heading_over_only_empty_embeds_is_left_out_and_the_note_names_its_id() {
         let site = site(EMBED, false);
         let html = site.html("index.html");
-        assert!(!html.contains("Posts</h2>") && !html.contains("id=\"posts\""), "{html}");
-        assert!(html.contains("Other</h2>") && html.contains("Tail."), "{html}");
+        assert!(!html.contains("Posts<a class") && !html.contains("id=\"posts\""), "{html}");
+        assert!(html.contains("Other<a class") && html.contains("Tail."), "{html}");
         assert!(site.notes.iter().any(|n| n.contains("[index.md] left out the heading #posts")), "{:?}", site.notes);
     }
 
@@ -209,8 +209,8 @@ mod empty_sections {
     fn nested_headings_over_only_empty_embeds_are_both_left_out() {
         let site = site("## Posts\n\n### Latest\n\n![[posts/|limit:1]]\n\n## Other\n\nTail.", false);
         let html = site.html("index.html");
-        assert!(!html.contains("Posts</h2>") && !html.contains("Latest</h3>"), "{html}");
-        assert!(html.contains("Other</h2>"), "{html}");
+        assert!(!html.contains("Posts<a class") && !html.contains("Latest<a class"), "{html}");
+        assert!(html.contains("Other<a class"), "{html}");
         assert!(site.notes.iter().any(|n| n.contains("#latest, #posts")), "{:?}", site.notes);
     }
 
@@ -218,27 +218,27 @@ mod empty_sections {
     fn a_heading_is_kept_when_a_page_exists() {
         let site = site(EMBED, true);
         let html = site.html("index.html");
-        assert!(html.contains("Posts</h2>") && html.contains("/posts/2026"), "{html}");
+        assert!(html.contains("Posts<a class") && html.contains("/posts/2026"), "{html}");
         assert!(site.notes.iter().all(|n| !n.contains("left out")), "{:?}", site.notes);
     }
 
     #[test]
     fn a_nested_heading_with_a_page_keeps_both() {
         let html = site("## Posts\n\n### Latest\n\n![[posts/|limit:1]]", true).html("index.html");
-        assert!(html.contains("Posts</h2>") && html.contains("Latest</h3>"), "{html}");
+        assert!(html.contains("Posts<a class") && html.contains("Latest<a class"), "{html}");
     }
 
     #[test]
     fn a_sub_heading_with_prose_keeps_the_outer_heading_and_drops_only_the_empty_one() {
         let html = site("## Posts\n\nWords.\n\n### Latest\n\n![[posts/|limit:1]]", false).html("index.html");
-        assert!(html.contains("Posts</h2>") && html.contains("Words."), "{html}");
-        assert!(!html.contains("Latest</h3>"), "{html}");
+        assert!(html.contains("Posts<a class") && html.contains("Words."), "{html}");
+        assert!(!html.contains("Latest<a class"), "{html}");
     }
 
     #[test]
     fn a_missing_folder_keeps_the_heading() {
         let html = site("## Posts\n\n![[nowhere/|limit:1]]", false).html("index.html");
-        assert!(html.contains("Posts</h2>") && html.contains("moss-embed-missing"), "{html}");
+        assert!(html.contains("Posts<a class") && html.contains("moss-embed-missing"), "{html}");
     }
 
     #[test]
@@ -252,17 +252,17 @@ mod empty_sections {
         let mut files = articles();
         files.push(("index.md", "---\ntitle: Home\n---\n\nHi.\n\n## Latest\n\n![[./]]\n"));
         let html = Site::new(&files).html("index.html");
-        let at = order(&html, &["Latest</h2>", "Article One"]);
+        let at = order(&html, &["Latest<a class", "Article One"]);
         assert!(at[0] < at[1], "{html}");
     }
 
     #[test]
     fn the_first_page_brings_the_heading_back_on_the_next_build() {
         let site = site(EMBED, false);
-        assert!(!site.html("index.html").contains("Posts</h2>"));
+        assert!(!site.html("index.html").contains("Posts<a class"));
         site.write("posts/20260102-0900.md", "A first post.\n");
         site.rebuild();
-        assert!(site.html("index.html").contains("Posts</h2>"));
+        assert!(site.html("index.html").contains("Posts<a class"));
     }
 
     #[test]
@@ -273,14 +273,14 @@ mod empty_sections {
         let post = site.root.join("posts/2026-01-02 0900.md");
         site.write("posts/2026-01-02 0900.md", "A first post.\n");
         super::site::build_sync(&root, Structural(vec![post.clone()])).unwrap();
-        assert!(site.html("index.html").contains("Posts</h2>"), "a new post brings the heading back");
+        assert!(site.html("index.html").contains("Posts<a class"), "a new post brings the heading back");
         std::fs::remove_file(&post).unwrap();
         super::site::build_sync(&root, Structural(vec![post])).unwrap();
-        assert!(!site.html("index.html").contains("Posts</h2>"), "removing the only post takes it away");
+        assert!(!site.html("index.html").contains("Posts<a class"), "removing the only post takes it away");
         site.write("index.md", &home(&format!("{EMBED}\n\nEdited.")));
         super::site::build_sync(&root, ContentOnly(vec![site.root.join("index.md")])).unwrap();
         let html = site.html("index.html");
-        assert!(html.contains("Edited.") && !html.contains("Posts</h2>"), "an edit of the page keeps the empty section out: {html}");
+        assert!(html.contains("Edited.") && !html.contains("Posts<a class"), "an edit of the page keeps the empty section out: {html}");
     }
 
     #[test]

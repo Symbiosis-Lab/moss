@@ -784,7 +784,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         field_type: FieldType::String,
         widget: Widget::TextInput,
         score: 76,
-        description: "A shorter name for this page in the site's nav bar and footer links, when its title is too long for them (e.g. `nav_label: Reading` on a page titled \"Course of Reading\"). The page's own heading, <title>, listing cards, breadcrumbs and feeds keep the title.",
+        description: "A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled \"Course of Reading\"). The page's own heading, <title>, listing cards and feeds keep the title.",
         label_key: "chip.nav_label.label",
         group: "This Page",
         ..FIELD_DEFAULTS
@@ -889,7 +889,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         field_type: FieldType::Object,
         widget: Widget::CodeEditor,
         score: 95,
-        description: "Marks this page's markdown table as a country map: `by` names the column whose value colours each country (the first column names the country), `levels` lists that column's values lowest first (each a string or `{name, text}` with the advice shown when a row has no extra columns), optional `unrated` is the text shown for a country with no row, and optional `action: {label, link}` adds a link to the panel, with `{country}` in `link` replaced by the URL-encoded country name, and `search: false` turns off the search field above the map (on by default; it finds every country by name or major city). The page's `date` is the map's as-of stamp; `as_of: today` shows the visitor's date instead. Embed it elsewhere with `![[page|style:map]]`.",
+        description: "Marks this page's markdown table as a country map: `shapes` names the site's GeoJSON or TopoJSON file of borders (or a list of them), since moss draws none of its own, `by` names the column whose value colours each country (the first column names the country), optional `within` draws only the features whose parent it names, `levels` lists that column's values lowest first (each a string or `{name, text}` with the advice shown when a row has no extra columns), optional `unrated` is the text shown for a country with no row, and optional `action: {label, link}` adds a link to the panel, with `{country}` in `link` replaced by the URL-encoded country name, and `search: false` turns off the search field above the map (on by default; it finds every place in the `shapes` file by its names or code). The page's `date` is the map's as-of stamp; `as_of: today` shows the visitor's date instead. Embed it elsewhere with `![[page|style:map]]`.",
         label_key: "chip.country_map.label",
         group: "This Page",
         ..FIELD_DEFAULTS
@@ -1228,7 +1228,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         widget: Widget::Union,
         one_of_members: Some(CHILDREN_COUNT_MEMBERS),
         score: 88,
-        description: "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page.",
+        description: "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page. Unset, the cards say what `[site] children_count` says.",
         label: Some("Card Count"),
         label_key: "chip.children_count.label",
         group: "Child Styles",

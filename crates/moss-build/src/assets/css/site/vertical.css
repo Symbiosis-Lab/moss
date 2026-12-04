@@ -144,6 +144,7 @@ body[data-typesetting="vertical"] .moss-place-locator.moss-align-right {
    every token to it. */
 body[data-typesetting="vertical"] article.container > [data-width] {
   --moss-escape: 100%;
+  clear: none; /* the band is no wider than the text, so nothing need clear it */
 }
 
 /* ── Navigation ── */
@@ -326,6 +327,7 @@ body[data-typesetting="vertical"] .moss-colophon-label {
    listed too (see the wrapper's own comment in site.css). */
 
 body[data-typesetting="vertical"] figure figcaption,
+body[data-typesetting="vertical"] .moss-code,
 body[data-typesetting="vertical"] pre,
 body[data-typesetting="vertical"] pre code,
 body[data-typesetting="vertical"] table,

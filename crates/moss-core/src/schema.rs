@@ -147,6 +147,28 @@ pub enum AppliesWhen {
     Set(String),
 }
 
+impl AppliesWhen {
+    /// Whether the condition holds on a page at `position` whose own
+    /// frontmatter is `values`. A field set to `false`, null or empty text is
+    /// not set: `children: false` lists nothing.
+    pub fn holds(&self, position: PagePosition, values: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+        match self {
+            Self::Position(p) => *p == position,
+            Self::Set(field) => match values.get(field) {
+                None | Some(serde_json::Value::Null | serde_json::Value::Bool(false)) => false,
+                Some(serde_json::Value::String(text)) => !text.is_empty(),
+                Some(_) => true,
+            },
+        }
+    }
+
+    /// Whether a field with these conditions takes effect there: any holds,
+    /// and a field with none applies everywhere.
+    pub fn any_holds(when: Option<&[Self]>, position: PagePosition, values: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+        when.is_none_or(|when| when.iter().any(|c| c.holds(position, values)))
+    }
+}
+
 /// Supported field types.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -754,6 +776,17 @@ mod tests {
         let schema = builtin_schema();
         assert!(schema.frontmatter.fields["listed"].default.is_none());
         assert!(schema.frontmatter.fields["children_depth"].default.is_none());
+    }
+
+    /// The cases the editor's `appliesHere` is held to as well.
+    #[test]
+    fn applies_when_holds_as_the_shared_cases_say() {
+        #[derive(Deserialize)]
+        struct Case { when: Option<Vec<AppliesWhen>>, position: PagePosition, values: std::collections::BTreeMap<String, serde_json::Value>, holds: bool }
+        let cases: Vec<Case> = serde_json::from_str(include_str!("../tests/fixtures/applies-when.vectors.json")).unwrap();
+        for (i, case) in cases.iter().enumerate() {
+            assert_eq!(AppliesWhen::any_holds(case.when.as_deref(), case.position, &case.values), case.holds, "case {i}");
+        }
     }
 
     #[test]

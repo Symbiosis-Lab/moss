@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use super::row::{render as render_row, render_child, ArticleListItemProps};
 use super::{cards_container, CardPictures, ListHolds};
+use crate::frontmatter_union::ChildrenCount;
 use crate::i18n::dates;
 use crate::i18n::Language;
 use crate::page::card::{props_for, CardHost, ChildItemProps};
@@ -52,15 +53,22 @@ pub fn is_rich(cover: bool, text: Option<&str>) -> bool {
 }
 
 /// A listing's card for `page`: [`props_for`], with the picture strip a
-/// `summary` row draws.
+/// `summary` row draws and the listing's count wording, `count`, on a card
+/// that counts without wording of its own. The flag says the card took it.
 pub fn row_props<P: SitePage, D: std::borrow::Borrow<P>, H: CardHost<P>>(
     page: &P,
     all: &[D],
     host: &H,
     style: &str,
     pictures: Option<usize>,
-) -> ChildItemProps {
-    props_for(page, all, host, pictures.filter(|_| matches!(style, "summary" | "lead")))
+    count: Option<&ChildrenCount>,
+) -> (ChildItemProps, bool) {
+    let mut props = props_for(page, all, host, pictures.filter(|_| matches!(style, "summary" | "lead")));
+    let takes_count = props.is_collection() && props.count_setting.is_none();
+    if takes_count {
+        props.count_setting = count.cloned();
+    }
+    (props, takes_count)
 }
 
 /// The listing's subfolders and its pages, in the order they are drawn.

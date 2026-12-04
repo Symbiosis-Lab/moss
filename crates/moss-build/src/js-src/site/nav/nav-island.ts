@@ -15,19 +15,21 @@
  *    never breakpointed: a media query encodes a guess about how long a site's
  *    titles are, and that guess is wrong for every site but the one it was
  *    tuned on.
- * 3. **The two panels** — the folded levels, and this page's sections.
+ * 3. **The panels** — the trail's (`path-menu.ts`) and this page's sections.
  * 4. **Reading progress**, along the island's own bottom edge.
  *
  * The folding itself — the algorithm, the measurement rules, the panel
  * placement — lives in `breadcrumb-fold.ts`, because the masthead folds the
  * same way (one behaviour, two consumers). What stays here is the island's
- * own wiring: reveal, the two panels' mutual exclusion, scrollspy, teardown.
+ * own wiring: reveal, scrollspy, teardown.
  * The geometry that only an engine can answer — that the row never wraps and
  * never overflows, that the panel's labels all start at the same x — is
  * asserted in tests/render-gates/site/nav-island.spec.ts.
  */
 
-import { applyFold, inlineAvailableExtent, placePanel, trailOverflows } from "./breadcrumb-fold";
+import { applyFold, foldedCrumbs, inlineAvailableExtent, trailOverflows } from "./trail/breadcrumb-fold";
+import { barPanels } from "./trail/bar-panels";
+import { mountTrailPanel } from "./trail/path-menu";
 import { mountContentsRuler } from "./contents-ruler";
 import { contentsPictures, inGridCell, pictureImg, sectionPictures } from "./section-pictures";
 import { markRows, SECTION_SYNC_EVENT } from "./section-event";
@@ -175,10 +177,9 @@ export function initNavIsland(): void {
   // stays scannable at a glance, and every heading moss emits carries an `id`,
   // so each row is a real link that works with the panel closed. The level is
   // the shallowest the page uses, `h2` on almost every page. The build leaves
-  // the sections button out of a pinned island whose sections are too short to
-  // list (and the whole island out of a trail one), so no button, no sections.
+  // the sections button out of an island whose sections are too short to list,
+  // so no button, no sections.
   const headings = sectionsBtn ? sectionHeadings() : [];
-  const levelsMenu = island.querySelector<HTMLElement>('[data-island-menu="levels"]');
   const sectionsMenu = island.querySelector<HTMLElement>('[data-island-menu="sections"]');
   const progress = island.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const header = document.querySelector<HTMLElement>("header");
@@ -255,26 +256,22 @@ export function initNavIsland(): void {
     sectionsMenu.replaceChildren();
     sectionsMenu.hidden = true;
     sectionsBtn.setAttribute("aria-expanded", "false");
-    sectionsBtn.hidden = shape === "pinned" && headings.length < MIN_SECTIONS;
+    sectionsBtn.hidden = headings.length < MIN_SECTIONS;
   }
 
   // Two ways for a page to have no island, and one exit for both: remove
   // `data-shown` — without it site.css leaves the island `display: none` — and
   // bind nothing, so the markup is left exactly as emitted.
   //
-  //  1. No contents table. The island appears only where the page has two or
-  //     more sections. Everything else it carries — the trail, the progress
-  //     rule — is a second copy of something the masthead holds one
-  //     scroll-to-top away; the sections panel is the only thing it alone
-  //     offers, so it is the only thing that earns a bar. Whether those
-  //     sections hold enough text to be worth listing is the build's call
-  //     (`wants_contents_list`): a page that fails it ships no island.
+  //  1. Nothing to open: neither two sections to list nor words that open
+  //     their folders (`data-path-menu`), as on a home page whose `contents:
+  //     pictures` found one section.
   //  2. The theme's off-switch, `--moss-nav-island-display: none`. Read as a
   //     computed value rather than as a custom property so a site can disable
   //     the island from inside a media query. It is checked second because it
   //     forces a style read and the heading count does not.
   if (
-    (headings.length < MIN_SECTIONS && shape === "trail") ||
+    (headings.length < MIN_SECTIONS && shape === "trail" && !document.body.hasAttribute("data-path-menu")) ||
     getComputedStyle(island).display === "none"
   ) {
     island.removeAttribute("data-shown");
@@ -283,11 +280,21 @@ export function initNavIsland(): void {
   }
   // With no header, the island is the page's only chrome: a page with no
   // contents table shows it, controls alone, from the start.
-  if (headings.length < MIN_SECTIONS) {
+  if (headings.length < MIN_SECTIONS && shape === "pinned") {
     island.dataset.shown = "true";
     island.inert = false;
     measureControls();
     return;
+  }
+
+  // The panels are siblings of the bar (it clips its overflow), so their
+  // containing block is the island, the full-width fixed wrapper.
+  const panels = barPanels(stack, island, bar);
+  if (trail) {
+    const panel = document.createElement("div");
+    panel.className = "moss-nav-island-menu";
+    panel.dataset.islandMenu = "levels";
+    mountTrailPanel(stack, panels, { trail, after: bar, panel, moreBtn, levels: () => foldedCrumbs(crumbs) });
   }
 
   const titles = headings.map(headingText);
@@ -308,7 +315,7 @@ export function initNavIsland(): void {
         row.append(pictureImg(picture, () => row.removeAttribute("data-pic")), title);
       }
       (row.querySelector(".moss-nav-island-section-title") ?? row).textContent = titles[i];
-      row.addEventListener("click", () => closeMenus());
+      row.addEventListener("click", () => panels.close());
       sectionsMenu.appendChild(row);
     });
   }
@@ -317,7 +324,7 @@ export function initNavIsland(): void {
   // follow `currentSection` through `SECTION_SYNC_EVENT`; neither keeps a
   // scrollspy of its own. They must exist before the first `pass()` at the
   // bottom, whose notification they would otherwise miss.
-  if (sectionsBtn) {
+  if (sectionsBtn && titles.length >= MIN_SECTIONS) {
     // The ruler lists the main sections only: those before the element the
     // author marked as the end of them (`contents=end`). The island's panel
     // keeps them all.
@@ -374,7 +381,7 @@ export function initNavIsland(): void {
     shown = next;
     island.dataset.shown = String(next);
     island.inert = !next;
-    if (!next) closeMenus();
+    if (!next) panels.close();
   }
 
   /**
@@ -439,7 +446,7 @@ export function initNavIsland(): void {
       setShown(false);
       return true;
     }
-    if (sectionsMenu && !sectionsMenu.hidden) closeMenus(levelsMenu ?? undefined);
+    if (sectionsMenu) panels.close(sectionsMenu);
     return false;
   }
   // A ruler mounted or resized into place between scroll passes takes over at
@@ -459,33 +466,19 @@ export function initNavIsland(): void {
 
   on(window, "scroll", schedule, { passive: true });
 
-  // Tabbing past the last row of an open panel used to leave it open behind the
-  // page, its button still saying `aria-expanded="true"`, with focus landed on
-  // whatever sat underneath. A panel closes when focus leaves the island for
-  // the same reason it closes on an outside click: the reader has moved on.
-  on(island, "focusout", (event) => {
-    const next = (event as FocusEvent).relatedTarget as Node | null;
-    if (next && island.contains(next)) return;
-    closeMenus();
-  });
-
   // -------------------------------------------------------------------------
   // Folding
   // -------------------------------------------------------------------------
 
-  /** The folded level names, kept so the tooltip can be restored after a close. */
-  let levelNames = "";
-
   function foldTrail(): void {
-    if (!trail || !moreBtn || !moreSep || !levelsMenu) return;
+    if (!trail || !moreBtn || !moreSep) return;
     // The algorithm and its measurement rules live in breadcrumb-fold.ts —
     // shared with the masthead, which folds the same way.
-    levelNames = applyFold({
+    applyFold({
       trail,
       crumbs,
       moreBtn,
       moreSep,
-      menu: levelsMenu,
       available: () => inlineAvailableExtent(trail),
     });
   }
@@ -582,93 +575,13 @@ export function initNavIsland(): void {
     return current;
   }
 
-  // -------------------------------------------------------------------------
-  // The two panels
-  // -------------------------------------------------------------------------
-
-  const panels: Array<[HTMLElement | null, HTMLButtonElement | null]> = [
-    [levelsMenu, moreBtn],
-    [sectionsMenu, sectionsBtn],
-  ];
-
-  function closeMenus(except?: HTMLElement): void {
-    panels.forEach(([menu, button]) => {
-      if (!menu || !button || menu === except) return;
-      menu.hidden = true;
-      button.setAttribute("aria-expanded", "false");
-    });
-    // The `…` names its levels on hover again, now that they are not on screen.
-    if (moreBtn && levelsMenu?.hidden && levelNames) {
-      moreBtn.setAttribute("data-tooltip", levelNames);
-    }
-  }
-
-  /** `moveFocus` puts the caret on the first row. Keyboard opens want that —
-   *  it is the only way to reach the list. Mouse opens must NOT have it: the
-   *  focus ring it draws reads as a box around the first entry that the reader
-   *  never asked for and cannot dismiss, and the pointer is already where it
-   *  needs to be. */
-  function togglePanel(
-    menu: HTMLElement,
-    button: HTMLButtonElement,
-    moveFocus = false,
-  ): void {
-    const opening = menu.hidden;
-    closeMenus(opening ? menu : undefined);
-    menu.hidden = !opening;
-    button.setAttribute("aria-expanded", String(opening));
-
-    // A tooltip naming the folded levels, stacked on top of the open panel
-    // that lists those same levels, is the tooltip covering its own answer.
-    // Drop it while the panel is up; `closeMenus` puts it back.
-    if (menu === levelsMenu && moreBtn) {
-      if (opening) moreBtn.removeAttribute("data-tooltip");
-      else if (levelNames) moreBtn.setAttribute("data-tooltip", levelNames);
-    }
-    if (!opening) return;
-
-    if (menu === sectionsMenu) markRows(menu.children, currentSection());
-
-    // The panels are siblings of the bar (it clips its overflow), so their
-    // containing block is `.moss-nav-island` — the full-width fixed wrapper.
-    placePanel(menu, button, island, bar);
-
-    if (moveFocus) menu.querySelector("a")?.focus();
-  }
-
-  /** A button's `click` fires for Enter/Space too, and that is the one case
-   *  that needs focus moved into the panel. `detail` is the click count: a
-   *  real pointer press reports 1 or more, a keyboard-synthesized one 0. */
-  const openedByKeyboard = (event: Event): boolean =>
-    (event as MouseEvent).detail === 0;
-
-  if (moreBtn && levelsMenu) {
-    on(moreBtn, "click", (event) =>
-      togglePanel(levelsMenu, moreBtn, openedByKeyboard(event)),
-    );
-  }
   if (sectionsBtn && sectionsMenu) {
     on(sectionsBtn, "click", (event) => {
       pass();
-      togglePanel(sectionsMenu, sectionsBtn, openedByKeyboard(event));
+      markRows(sectionsMenu.children, currentSection());
+      panels.toggle(sectionsBtn, sectionsMenu, event);
     });
   }
-
-  // Escape closes and hands focus back to whatever opened the panel — losing
-  // focus to <body> would drop a keyboard reader at the top of the document.
-  on(document, "keydown", (event) => {
-    if ((event as KeyboardEvent).key !== "Escape") return;
-    const opener = panels.find(([menu]) => menu && !menu.hidden)?.[1];
-    if (!opener) return;
-    closeMenus();
-    opener.focus();
-  });
-
-  on(document, "pointerdown", (event) => {
-    const target = event.target as Element | null;
-    if (target?.closest(".moss-nav-island")) return;
-    closeMenus();
-  });
 
   layoutTrail();
   measureControls();

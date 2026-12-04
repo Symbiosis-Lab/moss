@@ -449,8 +449,8 @@ pub struct PageFingerprints {
 /// into its facade, so a toggle re-renders exactly the pages whose answer moved.
 #[derive(Debug, Clone, Default)]
 pub struct ShellFacts {
-    /// `render::page_chrome::shows_nav_island`.
-    pub nav_island: bool,
+    /// `render::page_chrome::has_path_menu`.
+    pub path_menu: bool,
     /// The head elements the page's copy records ask for (`LayoutConfig::page_link`).
     pub verify_link: Option<String>,
 }

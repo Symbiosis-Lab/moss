@@ -143,7 +143,7 @@ pub fn render_document<H: RenderHooks>(doc: &Document, hooks: &H) -> String {
     let mut fnotes = FootnoteCtx::for_document(&doc.blocks);
     for (i, block) in doc.blocks.iter().enumerate() {
         let meta = doc.block_meta.get(i).copied().unwrap_or_default();
-        render_located_block(hooks, &mut out, block, &meta, &mut fnotes);
+        render_located_block(hooks, &mut out, block, &meta, &doc.source_files, &mut fnotes);
     }
     footnotes::render_section(hooks, &mut out, &doc.blocks, &mut fnotes);
     out
@@ -171,9 +171,10 @@ pub fn render_block_with_meta<H: RenderHooks + ?Sized>(
     out: &mut String,
     block: &Block,
     meta: &BlockMeta,
+    files: &[String],
     fnotes: &mut FootnoteCtx,
 ) {
-    render_located_block(hooks, out, block, meta, fnotes);
+    render_located_block(hooks, out, block, meta, files, fnotes);
 }
 
 /// A plugin block's element around its body. Without an element the body
@@ -232,7 +233,7 @@ pub fn render_blocks_with_meta<H: RenderHooks + ?Sized>(
     let mut fnotes = FootnoteCtx::default();
     for (i, block) in blocks.iter().enumerate() {
         let meta = metas.get(i).copied().unwrap_or_default();
-        render_located_block(hooks, out, block, &meta, &mut fnotes);
+        render_located_block(hooks, out, block, &meta, &[], &mut fnotes);
     }
 }
 
@@ -245,7 +246,13 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
     blocks: &[Block],
     fnotes: &mut FootnoteCtx,
 ) {
+    let mut mark: Option<&Block> = None;
     for block in blocks {
+        if matches!(block, Block::SourceMark { .. }) {
+            mark = Some(block);
+            continue;
+        }
+        let start = out.len();
         // Nested blocks render without source-line annotations (the
         // legacy transform_events emitted `data-source-line` on the
         // outer `<ul>`/`<ol>`/`<blockquote>` and inner `<li>` only —
@@ -253,13 +260,21 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
         // for now; the iframe-bridge consumer picks the outer wrapper
         // when no inner annotation exists.
         render_block(hooks, out, block, &BlockMeta::default(), fnotes);
+        if let Some(Block::SourceMark { file, host, line, end }) = mark.take() {
+            let mut attrs = format!(r#" data-source-line="{line}""#);
+            if end > line {
+                attrs.push_str(&format!(r#" data-source-end="{end}""#));
+            }
+            attrs.push_str(&file_attrs(file, *host));
+            insert_on_first_tag(out, start, &attrs);
+        }
     }
 }
 
 /// The inlines of a block list that is one bare paragraph: a tight list item or
 /// definition, which renders without a `<p>`.
-fn tight_inlines(blocks: &[Block]) -> Option<&[Inline]> {
-    match blocks {
+pub(super) fn tight_inlines(blocks: &[Block]) -> Option<&[Inline]> {
+    match super::node::without_marks(blocks).as_slice() {
         [Block::Paragraph(inlines)] => Some(inlines),
         _ => None,
     }
@@ -271,11 +286,40 @@ fn render_located_block<H: RenderHooks + ?Sized>(
     out: &mut String,
     block: &Block,
     meta: &BlockMeta,
+    files: &[String],
     fnotes: &mut FootnoteCtx,
 ) {
     let start = out.len();
     render_block(hooks, out, block, meta, fnotes);
     push_source_end_attr(out, start, meta);
+    push_source_file_attr(out, start, meta, files);
+}
+
+/// Name the file a block was written in, and the page line of the embed that
+/// brought it in, on the first element the block emitted: its `data-source-line`
+/// counts that file's lines, and a typed embed's outer element carries its own
+/// file. A block written in the page itself gets nothing.
+fn push_source_file_attr(out: &mut String, start: usize, meta: &BlockMeta, files: &[String]) {
+    let Some(file) = files.get(meta.source_file as usize).filter(|f| meta.source_file != 0 && !f.is_empty()) else { return };
+    insert_on_first_tag(out, start, &file_attrs(file, meta.source_host));
+}
+
+/// ` data-source-file` and, when the embed's page line is known, ` data-source-host`.
+fn file_attrs(file: &str, host: u32) -> String {
+    let mut attrs = format!(r#" data-source-file="{}""#, crate::media::html_escape_attr(file));
+    if host > 0 {
+        attrs.push_str(&format!(r#" data-source-host="{host}""#));
+    }
+    attrs
+}
+
+/// Put `attrs` on the first element `out` holds from byte `start` on.
+fn insert_on_first_tag(out: &mut String, start: usize, attrs: &str) {
+    let Some(block) = out.get(start..) else { return };
+    let bytes = block.as_bytes();
+    let Some(tag) = (0..bytes.len().saturating_sub(1)).find(|&i| bytes[i] == b'<' && bytes[i + 1].is_ascii_alphabetic()) else { return };
+    let name = bytes[tag + 1..].iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'-').count();
+    out.insert_str(start + tag + 1 + name, attrs);
 }
 
 /// Add ` data-source-end="M"` beside the `data-source-line="N"` the block
@@ -312,7 +356,7 @@ fn render_block<H: RenderHooks + ?Sized>(
         } => {
             let mut content = String::new();
             render_inlines(hooks, &mut content, children, fnotes);
-            let marks = HeadingMarks { id: id.as_deref(), legacy_id: legacy_id.as_deref(), contents_end: *contents_end, contents_label: contents_label.as_deref(), permalinks_off: fnotes.permalinks_off(), named: *named_id && numbered_from.is_none() };
+            let marks = HeadingMarks { id: id.as_deref(), legacy_id: legacy_id.as_deref(), contents_end: *contents_end, contents_label: contents_label.as_deref(), named: *named_id && numbered_from.is_none() };
             hooks.render_heading(out, *level, marks, meta.source_line, &content);
             out.push('\n');
         }
@@ -464,6 +508,9 @@ fn render_block<H: RenderHooks + ?Sized>(
                 body.push_str("<li");
                 let item_line = item_source_lines.get(idx).copied().flatten();
                 push_source_line_attr(&mut body, item_line);
+                if let Some(Block::SourceMark { file, host, .. }) = item_blocks.first() {
+                    body.push_str(&file_attrs(file, *host));
+                }
                 body.push('>');
                 body.push_str(&item);
                 body.push_str("</li>\n");
@@ -621,6 +668,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             hooks.render_shortcode(out, sc, meta.source_line);
             out.push('\n');
         }
+        Block::SourceMark { .. } => {}
         Block::ThematicBreak => {
             out.push_str("<hr");
             push_source_line_attr(out, meta.source_line);
@@ -1020,11 +1068,12 @@ fn render_inline<H: RenderHooks + ?Sized>(
     }
 }
 
+/// The wrapper is for what stands over the block without scrolling with it, as the copy button does.
 fn push_code_block(out: &mut String, lang: Option<&str>, value: &str, source_line: Option<usize>) {
     // `tabindex`: a long line scrolls the block sideways, and only a
     // focusable box can be scrolled from the keyboard, as a table's
     // wrapper can.
-    out.push_str("<pre tabindex=\"0\"");
+    out.push_str("<div class=\"moss-code\"><pre tabindex=\"0\"");
     push_source_line_attr(out, source_line);
     out.push('>');
     match lang {
@@ -1036,7 +1085,7 @@ fn push_code_block(out: &mut String, lang: Option<&str>, value: &str, source_lin
         None => out.push_str("<code>"),
     }
     out.push_str(&escape_text(value));
-    out.push_str("</code></pre>\n");
+    out.push_str("</code></pre></div>\n");
 }
 
 #[cfg(test)]

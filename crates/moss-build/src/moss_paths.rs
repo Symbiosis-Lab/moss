@@ -1021,8 +1021,7 @@ pub const MOSS_PATH_RULES: &[MossPathRule] = &[
     // rebuilds every map page instead of letting a markdown-only batch skip
     // them; gitignored, because it is a binary fetched again by its digest.
     r(".moss/maps/", by("moss map"), true, CloudPolicy::Synced, true, true),
-    // What moss did while sending copies to other networks: synced so a failed
-    // send can be read from another computer, and capped in size.
+    // Logs an earlier moss wrote about sending copies. Nothing writes here now.
     r(".moss/logs/", by("moss publish"), true, CloudPolicy::Synced, false, false),
     // The record of where this site is published. Read as empty, a deployed
     // site looks undeployed and the build bakes localhost into every page.

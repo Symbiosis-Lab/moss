@@ -215,12 +215,12 @@ impl ConfigFile {
     /// the file, and the nearest known key when one is near. A note, not a
     /// problem, because older moss versions left keys that no code reads now.
     pub fn unknown_site_keys(&self) -> Vec<String> {
-        use crate::config::site_settings::{nearest_known_key, site_settings};
+        use crate::config::site_settings::{nearest_known_key, SITE_SETTINGS};
         use moss_core::contract::retired::{find, RetiredKind};
         let Some(site) = self.root.get("site").and_then(|v| v.as_table()) else {
             return Vec::new();
         };
-        let known: Vec<&str> = site_settings().iter().map(|s| s.name).collect();
+        let known: Vec<&str> = SITE_SETTINGS.iter().map(|s| s.name).collect();
         site.keys()
             .filter(|key| !known.contains(&key.as_str()))
             .map(|key| {
@@ -323,6 +323,11 @@ impl ConfigFile {
             cursor = cursor.get(key)?;
         }
         Some(cursor)
+    }
+
+    /// `[site] children_count` as language pairs.
+    pub fn children_count(&self) -> &[(String, String)] {
+        self.core.children_count()
     }
 
     /// Every declared term kind, plus the built-ins no table replaced.

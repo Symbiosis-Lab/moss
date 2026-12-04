@@ -7279,7 +7279,7 @@ mod og_url_tests {
             };
             let next = match i {
                 3 => r#"moss-series-nav-next empty"#.to_string(),
-                _ => format!(r#"<span class="moss-series-nav-title">Part {}</span> <span class="moss-series-nav-arrow" aria-hidden="true">&gt;"#, i + 1),
+                _ => format!(r#"<span class="moss-series-nav-title">Part {}</span> <span class="moss-series-nav-arrow" aria-hidden="true">→"#, i + 1),
             };
             assert!(html.contains(&prev), "Part {i} should have prev `{prev}`: {html}");
             assert!(html.contains(&next), "Part {i} should have next `{next}`: {html}");

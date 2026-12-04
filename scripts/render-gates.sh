@@ -72,6 +72,7 @@ GATES_BUILD=(
   header-hit-areas
   lightbox-github-shapes
   grid-card-no-cover
+  grid-one-beside
   link-card-cover-slot
   grid-tile-scope
   nav-mobile
@@ -96,7 +97,10 @@ GATES_BUILD=(
   theme-floor-hooks
   hero-overlay-legibility
   heading-anchor
+  code-copy
+  path-menu
   footnote-target
+  margin-notes
   share-card
   notebook-loads
   nav-island
@@ -137,6 +141,7 @@ GATES_BUILD=(
   places-explorer-perf
   places-explorer-vertical
   places-explorer-single
+  places-explorer-region
   footer-end-space
   colophon-credit
   request-form

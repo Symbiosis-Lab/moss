@@ -81,7 +81,7 @@ const nav = '<header><nav class="main-nav container"><div class="nav-content"><d
   + '<button type="button" class="moss-breadcrumb-more" hidden aria-expanded="false" aria-label="hidden">…</button><span class="breadcrumb-separator" data-trail-more-separator hidden>/</span>'
   + '<a href="/畫/" class="breadcrumb-segment" data-trail-crumb><span class="breadcrumb-label">畫</span></a><span class="breadcrumb-separator">/</span>'
   + '<a href="/畫/範例畫/" class="breadcrumb-segment" data-trail-crumb><span class="breadcrumb-label">範例畫</span></a>'
-  + '</div><div class="moss-breadcrumb-menu" hidden></div>'
+  + '</div>'
   + '<div class="nav-right"><div class="nav-icons"><button class="nav-theme-btn" type="button" aria-label="切換主題"><svg class="theme-toggle-icon" viewBox="0 0 32 32"><circle cx="16" cy="16" r="9"/></svg></button></div></div>'
   + '</div></nav></header>';
 

@@ -256,13 +256,14 @@ pub(crate) async fn link_flow(t: &LinkTarget<'_>, input: &str, json: bool) -> Ou
     if host.managed {
         crate::vault::deployment_state::observe_and_record_cdn(client, &apex, folder).await;
     } else {
-        // Starting acceleration spends a quota shared by every user and mints
-        // fresh validation values, so a re-run reuses what is already there.
+        // Starting replaces the hostname the site is served from, spends a quota
+        // shared by every user and mints fresh validation values. The service also
+        // answers with no records when it cannot read them, so only the status decides.
         let current = match client.get_domain_cdn(&apex).await {
             Ok(c) => c,
             Err(e) => return fail(2, &e),
         };
-        let started = if current.records.is_empty() || matches!(current.cdn_status, CdnStatus::Disabled | CdnStatus::Failed) {
+        let started = if matches!(current.cdn_status, CdnStatus::Disabled | CdnStatus::Failed) {
             match client.start_domain_cdn(&apex).await {
                 Ok(c) => c,
                 Err(e) => return fail(2, &e),
@@ -285,9 +286,10 @@ pub(crate) async fn link_flow(t: &LinkTarget<'_>, input: &str, json: bool) -> Ou
             None
         });
     }
-    let rows = cdn.as_ref().map(|c| records::required_records(&c.records)).unwrap_or_default();
+    let unread = cdn.as_ref().is_some_and(|c| c.records.is_empty());
+    let rows = cdn.as_ref().filter(|_| !unread).map(|c| records::required_records(&c.records)).unwrap_or_default();
     let (apex, site_id, www, canonical) = (&host.apex, t.site_id, host.www(), host.canonical());
-    let next = format!("moss domain status {} {}", t.shown_folder, apex);
+    let next = format!("moss domain {} {} {}", if unread { "link" } else { "status" }, t.shown_folder, apex);
 
     let out = if json {
         let v = serde_json::json!({
@@ -308,6 +310,8 @@ pub(crate) async fn link_flow(t: &LinkTarget<'_>, input: &str, json: bool) -> Ou
         format!(
             "Linked {apex} to site {site_id}.\n\nThis domain was bought through moss, so moss manages its DNS. There is nothing to add.\n"
         )
+    } else if unread {
+        format!("Linked {apex} and {www} to site {site_id}.\n\nThe hosting service could not read the DNS records just now. Run `{next}` again to see them.\n")
     } else {
         let intro = match &connect {
             Some(c) => format!(

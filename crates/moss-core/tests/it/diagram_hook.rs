@@ -36,7 +36,7 @@ fn a_mermaid_block_reaches_the_hook_with_its_source_line_and_fallback() {
     assert_eq!(*line, Some(3));
     assert_eq!(
         fallback,
-        "<pre tabindex=\"0\" data-source-line=\"3\"><code class=\"language-mermaid {.wide}\">flowchart LR\n  A --&gt; B\n</code></pre>\n"
+        "<div class=\"moss-code\"><pre tabindex=\"0\" data-source-line=\"3\"><code class=\"language-mermaid {.wide}\">flowchart LR\n  A --&gt; B\n</code></pre></div>\n"
     );
     assert!(html.contains("<svg data-drawn></svg>") && !html.contains("<pre"), "{html}");
 }

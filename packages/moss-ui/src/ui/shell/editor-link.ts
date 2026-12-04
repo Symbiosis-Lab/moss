@@ -215,11 +215,21 @@ export class EditorLink {
    * file, so the target opens it instead of landing in the file on screen.
    */
   private located(target: PreviewSourceTarget | null): PreviewSourceTarget | null {
+    if (target?.path || target?.kind === 'none' || target?.kind === 'tree') return target;
+    const path = this.pageElsewhere();
+    return path === null ? target : { ...(target ?? { kind: 'page' }), path };
+  }
+
+  /** The previewed page's file, folder-relative, while the open editor shows another file; else null. */
+  private pageElsewhere(): string | null {
     const page = this.node?.sourcePath;
-    if (target?.path || target?.kind === 'none' || target?.kind === 'tree' || !page || this.editorFile === null || !this.host.editorIsOpen()) return target;
+    if (!page || this.editorFile === null || !this.host.editorIsOpen()) return null;
     const path = toRelative(page, this.host.folderPath() ?? '');
-    if (normalizePath(path) === normalizePath(this.editorFile)) return target;
-    return { ...(target ?? { kind: 'page' }), path };
+    return this.editorShows(path) ? null : path;
+  }
+
+  private editorShows(path: string): boolean {
+    return this.editorFile !== null && normalizePath(path) === normalizePath(this.editorFile);
   }
 
   private hold(kind: Hold): void {
@@ -299,7 +309,8 @@ export class EditorLink {
 
   private scrollEditorToPreview(data: { url?: unknown; line: number; atTop?: unknown; atBottom?: unknown }): void {
     if (this.held('scrollSync') || this.held('pageSwitch') || this.host.editorIsFullWidth()) return;
-    if (!this.host.editorIsOpen()) return;
+    // The reported line is the page's: another file in the editor has no place for it.
+    if (!this.host.editorIsOpen() || this.pageElsewhere() !== null) return;
     // Pathnames only: a hash or a cache-bust query must not defeat the match.
     const active = this.host.preview()?.getActivePage();
     const msgUrl = typeof data.url === 'string' ? data.url : undefined;
@@ -317,20 +328,29 @@ export class EditorLink {
   }
 
   /**
-   * A click or selection in the preview:
-   * a single click orients the editor, a double click commits to the target.
+   * A click or selection in the preview: a single click orients the editor, a
+   * double click opens the file the content was written in, at its place.
+   * Content of a file the editor does not show: a click on the page's own
+   * brings the page back; a click on a block embedded in the page, while the
+   * editor shows the page, reveals the line that embeds it.
    */
   private onSourceTarget(data: { target?: PreviewSourceTarget; interaction?: string }): void {
-    if (this.held('pageSwitch')) return;
-    const interaction = data.interaction;
-    const target = this.located(data.target ?? null);
-    if (!target) return;
-    // A target in another file: only a double click commits to it.
-    if (typeof target.path === 'string') {
-      if (interaction === 'dblclick') this.host.openTarget(target);
-      return;
+    const { target, interaction } = data;
+    if (this.held('pageSwitch') || !target || target.kind === 'none') return;
+    const open = this.host.editorIsOpen();
+    const pageElsewhere = this.pageElsewhere();
+    if (open && (target.path === undefined ? pageElsewhere === null : this.editorShows(target.path))) {
+      this.orient(target, interaction);
+    } else if (interaction === 'dblclick') {
+      if (target.path !== undefined || pageElsewhere !== null) this.host.openTarget(this.located(target));
+    } else if (interaction === 'click' && open) {
+      if (target.path === undefined) this.host.openTarget({ ...target, path: pageElsewhere!, focus: false });
+      else if (target.hostLine && pageElsewhere === null) this.orient({ kind: 'body-line', line: target.hostLine }, interaction);
     }
-    if (!this.host.editorIsOpen()) return;
+  }
+
+  /** A gesture on content of the file the editor shows. */
+  private orient(target: PreviewSourceTarget, interaction: string | undefined): void {
     switch (target.kind) {
       case 'body-line':
       case 'body-range': {
@@ -353,7 +373,6 @@ export class EditorLink {
           else uiHost.bus.emit(EDITOR_REVEAL_FIELD, { field: target.field });
         }
         break;
-      // 'none': template chrome, no source.
     }
   }
 }

@@ -319,6 +319,26 @@ test.describe("margin sidenotes", () => {
     expect(overlaps, `note ${JSON.stringify(note)} over grid ${JSON.stringify(grid)}`).toBe(false);
   });
 
+  for (const width of [1280, 1440]) {
+    test(`a theme's frame wider than its text keeps the notes in the window at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/notes/");
+      await page.addStyleTag({
+        content: "@layer themes { main > article.container { max-inline-size: 1140px; } article.container > p { max-inline-size: 556px; } }",
+      });
+      await expect
+        .poll(() => page.locator(".moss-sidenote").first().evaluate((el) => el.style.translate), { message: "the notes should still move out of the text" })
+        .not.toBe("");
+      const [boxes, window, scroll] = [
+        await noteBoxes(page),
+        await page.evaluate(() => document.documentElement.clientWidth),
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ];
+      for (const box of boxes) expect(box.right).toBeLessThanOrEqual(window + 0.5);
+      expect(scroll, "sideways scroll").toBeLessThanOrEqual(window);
+    });
+  }
+
   test("notes cited a few words apart stack instead of overlapping", async ({
     page,
   }) => {

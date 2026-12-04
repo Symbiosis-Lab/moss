@@ -330,11 +330,12 @@ pub fn compute(documents: &[ParsedDocument], inputs: &VerdictInputs<'_>) -> Rend
     // loops already exploit with par_iter — this loop was the one left serial,
     // and at 216+ pages it dominated wall time on a single core (follow-up,
     // 2026-08-01).
+    let trail = moss_core::page::nav::TrailRule::of(documents, inputs.project.has_content_folders);
     let current: HashMap<String, PageFingerprints> = documents
         .par_iter()
         .map(|doc| (
             crate::build::facade::PageKey::for_document(doc).cache_key().into_owned(),
-            PageFingerprints::of(doc, crate::build::render::page_chrome::shell_facts(inputs.layout, doc)),
+            PageFingerprints::of(doc, crate::build::render::page_chrome::shell_facts(inputs.layout, &trail, doc)),
         ))
         .collect();
 

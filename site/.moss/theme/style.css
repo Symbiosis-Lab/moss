@@ -279,7 +279,8 @@ body[data-path$="/docs/"] {
 .moss-grid.sc-demo > .moss-grid-card { padding: 1.25rem; }
 .moss-grid.sc-demo > .moss-grid-card:first-child { position: relative; background: var(--moss-code-background, var(--moss-color-surface)); }
 .moss-grid.sc-demo > .moss-grid-card:first-child::before { content: "Markdown"; display: block; font-family: var(--moss-font-body); margin-bottom: .6rem; color: var(--moss-color-muted); font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.moss-grid.sc-demo > .moss-grid-card:first-child pre, .moss-grid.sc-demo > .moss-grid-card:first-child pre code { margin: 0; border: 0; background: transparent; }
+.moss-grid.sc-demo > .moss-grid-card:first-child .moss-code { margin: 0; }
+.moss-grid.sc-demo > .moss-grid-card:first-child pre, .moss-grid.sc-demo > .moss-grid-card:first-child pre code { border: 0; background: transparent; }
 .moss-grid.sc-demo > .moss-grid-card:last-child { align-self: center; border-left: 1px solid var(--moss-border-light); background: var(--moss-color-bg); }
 .moss-grid.sc-demo .moss-grid { margin-block: revert; overflow: visible; border: 0; background: transparent; }
 .moss-grid.sc-demo .moss-grid > .moss-grid-card { border: 0; background: transparent; }

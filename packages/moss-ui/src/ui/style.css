@@ -112,6 +112,9 @@ html {
 body {
   width: calc(100% - var(--preview-width-inset));
   contain: layout;
+  /* Beside the editor the window is wide and this band is not: a rule about
+     room asks `shell`, never the window. */
+  container: shell / inline-size;
 }
 
 /* Ambient band — the site's own colours, behind the titlebar.
@@ -4995,7 +4998,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 }
 
 .moss-modal--settings {
-  width: min(80%, 960px);
+  width: min(960px, max(80%, min(560px, 100% - 32px)));
   /* FIXED geometry — the modal must not resize when switching tabs (the old
      `height: auto` re-measured per tab and reflowed the whole dialog). The
      680px cap is measured against the tallest settings tab (Deployment) at
@@ -6096,10 +6099,50 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 
 /* Content Area */
 .moss-settings-content {
+  container: settings-page / inline-size;
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 24px 32px;
+}
+/* Too narrow for a label beside its control: the label stands above it. */
+@container settings-page (max-width: 340px) {
+  .moss-info-grid,
+  .moss-site-settings-map.moss-info-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .moss-info-grid > .moss-field--inline:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--moss-space-2xs);
+    margin-bottom: 0;
+  }
+  .moss-info-grid > .moss-field--switch:not([hidden]) {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .moss-info-grid .moss-field-body {
+    overflow-wrap: anywhere;
+  }
+}
+/* A field with no grid goes under its label before it cuts its value. */
+.moss-settings-content .moss-field--inline {
+  flex-wrap: wrap;
+}
+.moss-settings-content .moss-field--inline > .moss-pill-input {
+  flex: 1 1 18rem;
+  min-width: 0;
+  max-width: 24rem;
+}
+/* A page's table wraps a long value; it never cuts one. */
+.moss-settings-content .moss-table__cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.moss-settings-content .moss-table__cell--numeric {
+  min-width: 5.5rem;
 }
 
 
@@ -6261,6 +6304,12 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   border-bottom: 1px solid var(--moss-border-light);
   color: var(--moss-color-text);
   vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+@container settings-page (max-width: 480px) {
+  .moss-subscribers__table :is(thead th, tbody td) {
+    padding-inline: var(--moss-space-2xs);
+  }
 }
 
 .moss-subscribers__table tbody tr:hover {
@@ -6347,6 +6396,14 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 /* Services Section — individual service row with bottom separator */
 .moss-services-row {
   border-bottom: 1px solid var(--moss-border-light);
+}
+
+.moss-services-row > .moss-field--inline {
+  justify-content: space-between;
+  padding-block: var(--moss-space-sm);
+}
+.moss-services-row > .moss-field--inline > .moss-label {
+  margin-bottom: 0;
 }
 
 .moss-services-row:last-child {
@@ -6690,32 +6747,27 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
     max-height: calc(100% - var(--moss-modal-titlebar-height));
     border-radius: 0;
   }
-  .moss-settings-rail {
-    width: 180px;
-    min-width: 180px;
-  }
 }
 
-/* Very small windows (≤500px, only the browser version gets there): the rail
-   becomes a strip above the content that scrolls sideways inside itself, so
-   every section stays reachable. Hiding it left no way to change section. */
-@media (max-width: 500px) {
+/* A rail beside the page would leave it under 450px: the rail stands above it,
+   and its tabs wrap so every section stays in view. */
+@container shell (max-width: 920px) {
   .moss-modal--settings {
     flex-direction: column;
   }
   .moss-settings-rail {
     width: auto;
     min-width: 0;
-    flex-direction: row;
+    flex: none;
+    flex-flow: row wrap;
     align-items: center;
-    gap: var(--moss-space-xs);
+    gap: var(--moss-space-2xs);
     border-right: none;
     border-bottom: 1px solid var(--moss-border-light);
     padding: var(--moss-space-xs) var(--moss-settings-sidebar-gutter);
-    overflow-x: auto;
   }
   .moss-settings-tabs {
-    flex-direction: row;
+    flex-flow: row wrap;
   }
   .moss-settings-tabs-item,
   .moss-settings-tabs-bridge {
@@ -6725,6 +6777,14 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   .moss-settings-tabs-item--catalog,
   .moss-settings-tabs-bridge {
     margin-top: 0;
+  }
+  .moss-settings-content {
+    min-height: 0;
+  }
+}
+@container shell (max-width: 480px) {
+  .moss-settings-content {
+    padding-inline: 16px;
   }
 }
 

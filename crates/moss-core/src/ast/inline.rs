@@ -52,6 +52,6 @@ fn inline_runs_in_block(block: &mut Block, f: &mut impl FnMut(&mut Vec<Inline>))
                 f(cell);
             }
         }
-        Block::CodeBlock { .. } | Block::Shortcode(_) | Block::ThematicBreak | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::Shortcode(_) | Block::ThematicBreak | Block::SourceMark { .. } | Block::Other(_) => {}
     }
 }

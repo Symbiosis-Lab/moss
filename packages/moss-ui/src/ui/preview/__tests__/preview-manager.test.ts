@@ -354,9 +354,9 @@ describe('PreviewManager', () => {
       fire(HERO_IMAGE_FOCUS, { path: PAGE, line: 4, position: '20% 62%' });
       fire(HERO_IMAGE_FOCUS, { path: PAGE, line: 4, position: null });
       await vi.waitFor(() => expect(mockNavState.bridgeCalls).toEqual([
-        ['document.querySelector', selector(4)],
-        ['element.setStyle', selector(4), 'object-position', '20% 62%'],
-        ['element.setStyle', selector(4), 'object-position', 'top left'],
+        ['document.querySelector', selector(4), null],
+        ['element.setStyle', selector(4), 'object-position', '20% 62%', null],
+        ['element.setStyle', selector(4), 'object-position', 'top left', null],
       ]));
     });
 
@@ -376,7 +376,7 @@ describe('PreviewManager', () => {
       setup({ boundingRect: { width: 1200, height: 480 } });
       fire(HERO_FRAME_REQUEST, { path: PAGE, line: 7 });
       await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(HERO_FRAME, { line: 7, width: 1200, height: 480 }));
-      expect(mockNavState.bridgeCalls).toEqual([['document.querySelector', selector(7)]]);
+      expect(mockNavState.bridgeCalls).toEqual([['document.querySelector', selector(7), null]]);
       mockNavState.bridgeAnswer = () => null;
       vi.mocked(emit).mockClear();
       fire(HERO_FRAME_REQUEST, { path: PAGE, line: 7 });
@@ -415,7 +415,7 @@ describe('PreviewManager', () => {
 
       test('a caret on a hero draws the box and three guides over the preview, and off it removes them', async () => {
         await draw();
-        expect(mockNavState.bridgeCalls).toContainEqual(['document.querySelector', '[data-source-range^="7-"] .moss-hero-content']);
+        expect(mockNavState.bridgeCalls).toContainEqual(['document.querySelector', '[data-source-range^="7-"] .moss-hero-content', null]);
         expect([box()!.style.left, box()!.style.top, box()!.style.width]).toEqual(['20px', '110px', '150px']);
         expect(guides().map((g) => g.style.left)).toEqual(['0px', '250px', '500px']);
         fire(HERO_WORDS, { path: PAGE, line: null });

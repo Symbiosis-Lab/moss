@@ -108,6 +108,8 @@ pub struct FolderSession {
     /// registry has to outlive any one build. Carried across a reopen like
     /// `stage_write_lock`, since a running server still holds it.
     assets: Arc<crate::types::assets::AssetRegistry>,
+    /// The sharing cards this folder's builds owe.
+    cards: Arc<crate::build::page::og_card::queue::CardQueue>,
 }
 
 /// The page the preview currently requests. An unresolved source stays pending;
@@ -178,7 +180,12 @@ impl FolderSession {
             unavailable: AtomicBool::new(false),
             cadence: Default::default(),
             assets,
+            cards: Arc::default(),
         })
+    }
+
+    pub(crate) fn cards(&self) -> Arc<crate::build::page::og_card::queue::CardQueue> {
+        self.cards.clone()
     }
 
     /// See the `assets` field. The desktop GUI host does not read it yet; it

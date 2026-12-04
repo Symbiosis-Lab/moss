@@ -16,15 +16,19 @@
  */
 import './localhost-no-proxy';
 import { buildScratchSite } from '../tests/e2e/helpers/scratch-site';
-import { HEADING_ANCHOR_GATE } from '../tests/e2e/helpers/gate-sites';
+import { HEADING_ANCHOR_GATE, HEADING_ANCHOR_OFF_GATE } from '../tests/e2e/helpers/gate-sites';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
 const PORT = gatePort('heading-anchor');
 const serveDir = buildScratchSite(HEADING_ANCHOR_GATE);
+const offDir = buildScratchSite(HEADING_ANCHOR_OFF_GATE);
 
 export default defineGateConfig({
   gate: 'heading-anchor',
   use: { baseURL: `http://localhost:${PORT}/`, colorScheme: 'light' },
-  webServer: { serveDir, port: PORT },
+  webServer: [
+    { serveDir, port: PORT },
+    { serveDir: offDir, port: gatePort('heading-anchor:off') },
+  ],
 });

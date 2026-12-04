@@ -151,7 +151,7 @@ impl CellLink<'_> {
 /// "exactly one `<a href=` in the cell, and the cell opens with `<p><a`" — the
 /// same rule, asked of the data instead of the markup.
 pub(crate) fn classify_cell(blocks: &[Block]) -> GridCell<'_> {
-    match blocks {
+    match moss_core::ast::without_marks(blocks).as_slice() {
         [Block::LinkCard { url, children }] => match resolved(url) {
             Some(r) => GridCell::Link(CellLink {
                 href: &r.href,

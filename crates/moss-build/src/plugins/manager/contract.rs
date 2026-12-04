@@ -267,7 +267,7 @@ impl AppHost for ScriptedPerson {
         self.record.note("returned-to-editor", Value::Null);
         Ok(())
     }
-    async fn fill_browser_panel(&self, plugin: &str, project: &str, fill: Value) -> Result<Value, String> {
+    async fn fill_browser_panel(&self, plugin: &str, project: &str, fill: Value) -> Result<Value, crate::engine::app_host::FillError> {
         self.record.note("panel-filled", json!({ "plugin": plugin, "project": project, "fill": fill }));
         Ok(json!({ "filled": true }))
     }

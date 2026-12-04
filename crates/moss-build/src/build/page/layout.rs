@@ -196,6 +196,12 @@ impl LayoutConfig {
         self
     }
 
+    /// Whether `doc` is a places-explorer root, which hides its own title, so
+    /// its trail names it.
+    pub fn is_explorer_root(&self, doc: &crate::build::types::ParsedDocument) -> bool {
+        self.place_maps.as_ref().is_some_and(|maps| maps.is_explorer_root_for_doc(doc))
+    }
+
     /// Set the site-wide floating-nav preference (`[site].floating_nav`, default false)
     pub fn with_floating_nav(mut self, floating_nav: bool) -> Self {
         self.floating_nav = floating_nav;

@@ -985,7 +985,7 @@ fn test_breadcrumb_current_page_is_absent() {
 fn deep_masthead_trail_ships_fold_controls_shallow_does_not() {
     // The masthead folds like the island (as of 2026-08-09):
     // with three or more crumbs there is a middle to sacrifice, so nav.rs
-    // ships the `…` button and the levels panel — hidden, because whether
+    // ships the `…` button — hidden, because whether
     // anything actually folds is a measurement only masthead-fold.ts can
     // make. With fewer, the controls could never unhide, so they are not
     // emitted at all.
@@ -1014,8 +1014,8 @@ fn deep_masthead_trail_ships_fold_controls_shallow_does_not() {
          controls must ship: {deep_html}"
     );
     assert!(
-        deep_html.contains(r#"<div class="moss-breadcrumb-menu" hidden></div>"#),
-        "the levels panel ships (hidden, empty) beside the deep trail: {deep_html}"
+        !deep_html.contains("moss-breadcrumb-menu"),
+        "the script makes the panel: {deep_html}"
     );
     assert!(
         deep_html.contains("data-trail-crumb"),
@@ -1035,8 +1035,7 @@ fn deep_masthead_trail_ships_fold_controls_shallow_does_not() {
     .generate_navigation();
 
     assert!(
-        !shallow_html.contains("moss-breadcrumb-more")
-            && !shallow_html.contains("moss-breadcrumb-menu"),
+        !shallow_html.contains("moss-breadcrumb-more"),
         "a trail with no middle gets no fold controls: {shallow_html}"
     );
 }
@@ -2817,18 +2816,13 @@ fn island_buttons_ship_inert_so_a_scriptless_page_shows_no_dead_chrome() {
     // The base state must work with JavaScript off, and
     // an inert icon in shipped chrome is worse than no icon.
     // The `…` is `hidden` in the emitted HTML because the trail may never need
-    // to fold. The sections button is not: since 2026-08-30 an island only
-    // ever shows on a page with a contents table, so its button always has
-    // something to open — and with no script the whole island is
-    // `display: none` anyway, which is what makes the attribute unobservable.
+    // to fold. The sections button is not: with no script the whole island is
+    // `display: none`, and the script hides it where it has nothing to open.
     let island = island_for_deep_page();
     assert!(!island.contains(r#"class="moss-nav-island-sections" hidden"#), "got: {island}");
     assert!(island.contains(r#"class="moss-nav-island-more" hidden"#), "got: {island}");
-    // Both menus ship empty and hidden — they are filled in by measurement.
-    assert!(
-        island.contains(r#"data-island-menu="levels" hidden></div>"#),
-        "got: {island}"
-    );
+    // The sections panel ships empty and hidden; the script makes the trail's.
+    assert!(!island.contains(r#"data-island-menu="levels""#), "got: {island}");
     assert!(
         island.contains(r#"data-island-menu="sections" hidden></div>"#),
         "got: {island}"

@@ -265,7 +265,7 @@ fn render_block(
             let mut num = start.unwrap_or(1);
             let indent = "  ".repeat(list_depth);
             for item_blocks in items {
-                let item = if let [Block::Paragraph(inlines)] = item_blocks.as_slice() {
+                let item = if let Some(inlines) = super::render::tight_inlines(item_blocks) {
                     let mut s = String::new();
                     render_inlines_plain(inlines, index, &mut s);
                     s
@@ -281,10 +281,11 @@ fn render_block(
                     // that one adjacency. Every other pair of blocks keeps
                     // its normal blank-line separation.
                     let mut s = String::new();
-                    for (i, child) in item_blocks.iter().enumerate() {
+                    let children = super::node::without_marks(item_blocks);
+                    for (i, child) in children.iter().enumerate() {
                         if i > 0
                             && matches!(child, Block::List { .. })
-                            && matches!(item_blocks[i - 1], Block::Paragraph(_))
+                            && matches!(children[i - 1], Block::Paragraph(_))
                         {
                             while s.ends_with('\n') {
                                 s.pop();
@@ -352,6 +353,7 @@ fn render_block(
         }
         Block::Shortcode(_) => {}
         Block::ThematicBreak => out.push_str("---\n\n"),
+        Block::SourceMark { .. } => {}
         Block::Figure { image, .. } => {
             render_inline_plain(image, index, out);
             out.push_str("\n\n");
@@ -535,6 +537,19 @@ mod tests {
     #[test]
     fn heading_has_no_special_markup() {
         assert_eq!(render("# Title\n"), "Title\n\n");
+    }
+
+    #[test]
+    fn a_list_item_from_another_file_reads_like_one_written_in_place() {
+        let mark = || Block::SourceMark { file: "note.md".into(), host: 1, line: 1, end: 1 };
+        let text = |t: &str| Block::Paragraph(vec![Inline::Text(t.into())]);
+        let list = |items| Block::List { ordered: false, start: None, item_source_lines: vec![], items };
+        let item = |marked: bool| {
+            let blocks = [text("outer"), list(vec![vec![text("inner")]])];
+            blocks.into_iter().flat_map(|b| marked.then(mark).into_iter().chain([b])).collect::<Vec<_>>()
+        };
+        let plain = |marked| render_plain_text(&Document::from_blocks(vec![list(vec![item(marked)])]));
+        assert_eq!(plain(true), plain(false));
     }
 
     #[test]

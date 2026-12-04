@@ -123,16 +123,23 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
     },
     SiteScript {
         name: "heading-anchor",
-        dev_path: "src/assets/js/heading-anchor.js",
-        source: || include_str!("../../assets/js/heading-anchor.js"),
+        dev_path: "src/assets/js/copy/heading-anchor.js",
+        source: || include_str!("../../assets/js/copy/heading-anchor.js"),
         gate: |a| a.heading_anchors,
         load: Load::Shell { defer: false },
     },
     SiteScript {
         name: "math-copy",
-        dev_path: "src/assets/js/math-copy.js",
-        source: || include_str!("../../assets/js/math-copy.js"),
+        dev_path: "src/assets/js/copy/math-copy.js",
+        source: || include_str!("../../assets/js/copy/math-copy.js"),
         gate: |a| a.math,
+        load: Load::Shell { defer: false },
+    },
+    SiteScript {
+        name: "code-copy",
+        dev_path: "src/assets/js/copy/code-copy.js",
+        source: || include_str!("../../assets/js/copy/code-copy.js"),
+        gate: |a| a.code,
         load: Load::Shell { defer: false },
     },
     SiteScript {

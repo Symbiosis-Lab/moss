@@ -69,7 +69,7 @@ test.describe("wide screen", () => {
       await expect(tip).toHaveText("Chad · Not rated");
       expect(await fillOf(path(page, "chad"))).not.toBe(landRest);
 
-      await page.locator(".moss-country-disputed").first().hover({ position: { x: 1, y: 1 }, force: true });
+      await page.locator(".moss-country-ground").hover({ position: { x: 1, y: 1 }, force: true });
       await expect(page.locator(".moss-country-panel")).toBeHidden();
       await expect(page.locator(".is-chosen")).toHaveCount(0);
       expect(await viewBox(page)).toEqual([0, 0, 1000, (await viewBox(page))[3]]);
@@ -135,7 +135,7 @@ test.describe("wide screen", () => {
     await expectFocusOnOwnEdge(page, page.locator(".moss-country-search input"), "country search");
   });
 
-  test("search: the combobox finds a country or a city, chooses it and frames it beside the panel", async ({ page }) => {
+  test("search: the combobox finds a country by another of its names, chooses it and frames it beside the panel", async ({ page }) => {
     await page.goto("/");
     const field = page.locator(".moss-country-search input");
     await page.keyboard.press(TAB);
@@ -143,9 +143,9 @@ test.describe("wide screen", () => {
     await field.focus();
     expect(await field.evaluate((el) => getComputedStyle(el).boxShadow), "the field shows focus").not.toBe("none");
     await expect(field).toHaveAttribute("role", "combobox");
-    await field.fill("sao pa");
+    await field.fill("federative");
     const rows = page.locator(".moss-country-search [role=option]");
-    await expect(rows.first()).toContainText("São Paulo, Brazil");
+    await expect(rows.first()).toContainText("Brazil");
     await expect(rows.first()).toContainText("Elevated");
     await expect(rows.first()).toHaveAttribute("aria-selected", "true");
     await expect(field).toHaveAttribute("aria-expanded", "true");

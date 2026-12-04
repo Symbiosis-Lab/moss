@@ -26,7 +26,7 @@ use grants::require_binary_grant;
 #[path = "host_fns/secrets.rs"]
 mod secrets;
 
-use super::app_host::{AppHost, PanelReveal};
+use super::app_host::{AppHost, FillError, PanelReveal};
 use super::marshal;
 
 /// A request from the engine thread to the Tauri host: run `cmd(args_json)` and
@@ -275,16 +275,72 @@ async fn close_panel(host: &EngineHost<'_>, app: &dyn AppHost) -> std::result::R
 
 /// A copy hook waits for the panel's turn before it shows a page, and keeps
 /// it until the hook ends (released in the manager's `run_hook`). Waiting
-/// in line is waiting on a person, so the watchdog does not end it.
-async fn take_panel_turn(host: &EngineHost<'_>, app: &dyn AppHost) {
-    let Some(me) = holder(host) else { return };
+/// in line is waiting on a person, so the watchdog does not end it; stopping
+/// the copy's send does, and a stopped copy shows nothing more.
+async fn take_panel_turn(host: &EngineHost<'_>, app: &dyn AppHost) -> std::result::Result<(), String> {
+    let Some(me) = holder(host) else { return Ok(()) };
     let turn = app.panel_turn();
     let copying = host.state.hooks.executing_hook(&me.plugin).is_some_and(|h| crate::syndication::job::Op::ALL.iter().any(|op| op.hook() == h));
     if !copying || turn.holder().as_ref() == Some(&me) {
-        return;
+        return host.state.hooks.copies.may_show(&me);
     }
     let _in_line = host.state.hooks.begin_person_wait(&me.plugin);
-    turn.take(me).await;
+    let stop = host.state.hooks.copies.stop_of(&me).unwrap_or_default();
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => {}
+        _ = turn.take(me.clone()) => {}
+    }
+    host.state.hooks.copies.may_show(&me)
+}
+
+/// A copy's page is in the panel.
+fn page_shown(host: &EngineHost<'_>) {
+    window_opened(host);
+    if let Some(me) = holder(host) {
+        host.state.hooks.copies.page_shown(&me);
+    }
+}
+
+/// A copy whose page was shut sends nothing more. Every arm that may change
+/// something outside moss calls this first.
+fn begin_write(host: &EngineHost<'_>) -> std::result::Result<(), String> {
+    holder(host).map_or(Ok(()), |me| host.state.hooks.copies.begin_write(&me))
+}
+
+async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::result::Result<String, String> {
+    let app = need_app(host, "fill_browser_panel")?;
+    let plugin = need_person_run(host, "fills the browser panel", "fill the browser panel")?;
+    let fill = args.get("fill").cloned().ok_or("missing 'fill'")?;
+    let me = holder(host).filter(|_| puts_in(&fill));
+    let copies = &host.state.hooks.copies;
+    let before = me.as_ref().map(|me| copies.begin_fill(me)).transpose()?;
+    let answer = app.fill_browser_panel(plugin, host.project_path, fill).await;
+    let nothing_in = match &answer {
+        Ok(answer) => answer["result"] == "no-editor" && answer["cover"] != "placed",
+        Err(e) => !matches!(e, FillError::CutOff(_)),
+    };
+    if let (Some(me), Some(before), true) = (&me, before, nothing_in) {
+        copies.undo_fill(me, before);
+    }
+    if let (Some(me), Some(url)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled").and_then(|a| a["url"].as_str())) {
+        copies.filled_at(me, url);
+    }
+    if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
+        copies.found_standing(me, found.clone());
+        if !found.is_out() {
+            // The draft is open as it was: the plugin waits for the author, as after a fill.
+            let url = copies.waiting_draft(me).map(|d| d.url.clone());
+            return reply_json(&serde_json::json!({ "result": "filled", "placed": 0, "missing": [], "url": url }));
+        }
+        app.close_action_panel(Some(plugin.to_string())).await?;
+    }
+    reply_json(&answer.map_err(FillError::why)?)
+}
+
+/// An empty fill only looks whether the editor is there.
+fn puts_in(fill: &serde_json::Value) -> bool {
+    !fill["title"].is_null() || !fill["cover"].is_null() || fill["parts"].as_array().is_some_and(|p| !p.is_empty())
 }
 
 fn need_app<'a>(host: &EngineHost<'a>, cmd: &str) -> std::result::Result<&'a dyn AppHost, String> {
@@ -408,6 +464,9 @@ async fn dispatch_fetch(host: &EngineHost<'_>, args: &serde_json::Value) -> std:
         Some("manual") => Redirect::Manual,
         Some(_) => return Err("redirect must be follow, error or manual".into()),
     };
+    if !matches!(method, FetchMethod::Get | FetchMethod::Head) {
+        begin_write(host)?;
+    }
     let r = do_http_request_full(url, method, opt_headers(args)?, Some(30_000), redirect, allowed_hosts(host)).await?;
     reply_json(&serde_json::json!({
         "status": r.status,
@@ -498,6 +557,7 @@ async fn dispatch_command_core(
             let body = req_str(&args, "body")?; // pre-stringified JSON (http.ts:185)
             let headers = opt_headers(&args)?;
             let timeout_ms = args.get("timeoutMs").and_then(|v| v.as_u64());
+            begin_write(&host)?;
             let r = crate::plugins::runtime::portable::http_post_to(url, body, headers, timeout_ms, allowed_hosts(&host)).await?;
             reply_json(&r)
         }
@@ -514,6 +574,7 @@ async fn dispatch_command_core(
                     .map_err(|e| format!("bad files: {e}"))?;
             let headers = opt_headers(&args)?;
             let timeout_ms = args.get("timeoutMs").and_then(|v| v.as_u64());
+            begin_write(&host)?;
             let r = crate::plugins::runtime::portable::http_post_multipart_to(url, text_fields, files, headers, timeout_ms, allowed_hosts(&host)).await?;
             reply_json(&r)
         }
@@ -704,6 +765,7 @@ async fn dispatch_command_core(
         "execute_binary" => {
             let p = parse_execute_binary_args(&args)?;
             need_person_run(&host, "runs programs", &format!("run {}", p.binary_path))?;
+            begin_write(&host)?;
             require_binary_grant(&host, &p.binary_path)?;
             // The headless impl, not the Tauri command: the grant gate above
             // IS this seam's gate, and the command's window-label check has no
@@ -725,16 +787,16 @@ async fn dispatch_command_core(
                 .transpose()?;
             let title = args.get("title").and_then(|v| v.as_str()).map(String::from);
             let reveal = panel_reveal(&args)?;
-            take_panel_turn(&host, app).await;
-            app.open_action_panel(url, title, reveal, host.plugin.map(String::from)).await.map(|()| window_opened(&host))?;
+            take_panel_turn(&host, app).await?;
+            app.open_action_panel(url, title, reveal, host.plugin.map(String::from)).await.map(|()| page_shown(&host))?;
             Ok("null".into())
         }
         "set_action_panel_html" => {
             let app = need_app(&host, "set_action_panel_html")?;
             let html = req_str(&args, "html")?;
             let title = args.get("title").and_then(|v| v.as_str()).map(String::from);
-            take_panel_turn(&host, app).await;
-            app.set_action_panel_html(html, title, host.plugin.map(String::from)).await.map(|()| window_opened(&host))?;
+            take_panel_turn(&host, app).await?;
+            app.set_action_panel_html(html, title, host.plugin.map(String::from)).await.map(|()| page_shown(&host))?;
             Ok("null".into())
         }
         "close_action_panel" => {
@@ -774,10 +836,7 @@ async fn dispatch_command_core(
             Ok("null".into())
         }
         "fill_browser_panel" => {
-            let app = need_app(&host, "fill_browser_panel")?;
-            let plugin = need_person_run(&host, "fills the browser panel", "fill the browser panel")?;
-            let fill = args.get("fill").cloned().ok_or("missing 'fill'")?;
-            reply_json(&app.fill_browser_panel(plugin, host.project_path, fill).await?)
+            fill_panel(&host, &args).await
         }
         "resolve_git_path" => {
             let r = crate::plugins::runtime::portable::resolve_git_path_impl().await?;
@@ -2152,7 +2211,7 @@ mod tests {
             async fn close_action_panel(&self, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn open_system_browser(&self, _: String) -> std::result::Result<(), String> { unreachable!() }
             async fn return_to_editor(&self) -> std::result::Result<(), String> { unreachable!() }
-            async fn fill_browser_panel(&self, _: &str, _: &str, _: serde_json::Value) -> std::result::Result<serde_json::Value, String> { unreachable!() }
+            async fn fill_browser_panel(&self, _: &str, _: &str, _: serde_json::Value) -> std::result::Result<serde_json::Value, FillError> { unreachable!() }
             async fn prompt_credential(&self, _: &str, _: &str, _: &str, _: Option<String>) -> std::result::Result<Option<String>, String> { unreachable!() }
             fn listen(&self, _: String, _: Box<dyn Fn(&str) + Send + Sync + 'static>) -> crate::engine::app_host::ListenerId { unreachable!() }
             fn unlisten(&self, _: crate::engine::app_host::ListenerId) { unreachable!() }

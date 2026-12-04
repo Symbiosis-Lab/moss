@@ -1,7 +1,7 @@
 /**
  * Playwright config for the nav chrome under vertical writing — the font
  * selector morph (theme.ts `initFontPanel`) and the masthead breadcrumb fold
- * (nav/masthead-fold.ts + nav/breadcrumb-fold.ts), both of which measure or
+ * (nav/trail/masthead-fold.ts + nav/trail/breadcrumb-fold.ts), both of which measure or
  * position along a physical axis that vertical-rl rotates.
  *
  * Runs in BOTH chromium and webkit for the same reason nav-island's config

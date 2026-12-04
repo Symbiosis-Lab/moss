@@ -1,9 +1,12 @@
 //! `moss doctor` — read-only audits of a vault, reported never enforced.
 //!
-//! Two checks: `--math` (below) and `--surface`, which lists markdown
-//! constructs a cleaner form could replace and theme rules that style nothing
-//! (see `surface.rs`). `moss migrate` (`migrate.rs`) is the command that
-//! rewrites what `--surface` finds; it lives here beside it.
+//! Three checks, all run by bare `moss doctor`: `--math` (below), `--surface`,
+//! which lists markdown constructs a cleaner form could replace and theme rules
+//! that style nothing (see `surface.rs`), and `--simplify`, which lists settings
+//! that change nothing, repeat one value or restate a default (see
+//! `simplify.rs`). The last two read the build, so doctor builds the site first.
+//! `moss migrate` (`migrate.rs`) is the command that rewrites what `--surface`
+//! finds; it lives here beside it.
 //!
 //! ## Why `--math` exists
 //!
@@ -39,13 +42,15 @@
 //! renderer uses) and reads pulldown's own `InlineMath`/`DisplayMath` events.
 //! When pulldown's rules change, this report changes with them for free.
 //!
-//! It is a report, not a gate: findings exit 0. Only a usage error exits
-//! non-zero.
+//! Math spans are information, never a problem: they leave the exit code at 0.
+//! `--surface` and `--simplify` findings exit 1, so a hook can hold a site to
+//! plain pages; a usage error exits 2.
 
 use pulldown_cmark::{Event, Parser};
 use std::path::{Path, PathBuf};
 
 pub mod migrate;
+pub mod simplify;
 mod surface;
 pub(crate) use surface::page_css_regions;
 
@@ -139,19 +144,17 @@ fn condense(source: &str) -> String {
 
 /// Entry point for `moss doctor`. Returns an exit code.
 pub fn run(args: &[String]) -> i32 {
-    let math = args.iter().any(|a| a == "--math");
-    let surface = args.iter().any(|a| a == "--surface");
-    let json = args.iter().any(|a| a == "--json");
-    // `--surface` reports every class now; `--all` is still accepted so
-    // scripts that pass it keep running.
-    let all = args.iter().any(|a| a == "--all");
-    // Exactly one check. `--json` and `--all` are only defined for `--surface`.
-    // 2, not 1: "you asked for a check that does not exist" is a usage
-    // error, distinct from a check that ran and failed. Findings exit 0.
-    if math == surface || ((json || all) && !surface) {
+    // `--all` once listed every classed div; surface reports them all now, and
+    // the flag stays accepted so scripts that pass it keep running.
+    const FLAGS: [&str; 5] = ["--math", "--surface", "--simplify", "--json", "--all"];
+    if let Some(unknown) = args.iter().find(|a| a.starts_with('-') && !FLAGS.contains(&a.as_str())) {
+        eprintln!("Error: unknown option {unknown}");
         print_usage();
         return 2;
     }
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let all = !(has("--math") || has("--surface") || has("--simplify"));
+    let (math, surface, simplify, json) = (all || has("--math"), all || has("--surface"), all || has("--simplify"), has("--json"));
 
     let folder = args
         .iter()
@@ -166,60 +169,109 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
 
-    if surface {
-        return surface::run(&folder, json);
+    // One build for every check that reads one.
+    let built = if surface || simplify {
+        migrate::headless_build_sealed(&crate::vault_root::VaultRoot::resolve(&folder)).map(drop)
+    } else {
+        Ok(())
+    };
+    if let Err(e) = &built {
+        eprintln!("Error: the build failed, so surface and simplify were not checked: {e}");
     }
+    let (text, problem) = report(&folder, Checks { math, surface: surface && built.is_ok(), simplify: simplify && built.is_ok() }, json);
+    print!("{text}");
+    i32::from(problem || built.is_err())
+}
 
-    let mut files_with_math = 0usize;
-    let mut total_spans = 0usize;
+pub struct Checks {
+    pub math: bool,
+    pub surface: bool,
+    pub simplify: bool,
+}
 
-    for path in markdown_files(&folder) {
+/// The report of the chosen checks over the site's last build, and whether any
+/// of them found a problem. Math spans are information, never a problem.
+pub fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
+    let mut problem = false;
+    let mut sections: Vec<(&str, serde_json::Value, String)> = Vec::new();
+    if checks.math {
+        let spans = math_spans(folder);
+        sections.push(("math", math_json(&spans), math_text(&spans)));
+    }
+    if checks.surface {
+        let report = surface::audit(folder);
+        problem |= report.finding_kinds() > 0;
+        sections.push(("surface", surface::to_json(&report), surface::render_text(&report)));
+    }
+    if checks.simplify {
+        let findings = simplify::audit(folder);
+        problem |= !findings.is_empty();
+        sections.push(("simplify", simplify::to_json(&findings), simplify::render_text(&findings)));
+    }
+    if !json {
+        let text: Vec<String> = sections.into_iter().map(|(_, _, text)| text).collect();
+        return (text.join("\n"), problem);
+    }
+    // The surface report's keys stay at the top level, as they were before it shared a report.
+    let mut out = serde_json::Map::new();
+    for (name, value, _) in sections {
+        match (name, value) {
+            ("surface", serde_json::Value::Object(keys)) => out.extend(keys),
+            (name, value) => {
+                out.insert(name.to_string(), value);
+            }
+        }
+    }
+    (format!("{}\n", serde_json::Value::Object(out)), problem)
+}
+
+/// Every `$`-span in the site's pages, with the page it is in.
+fn math_spans(folder: &Path) -> Vec<(String, MathSpan)> {
+    let mut found = Vec::new();
+    for path in markdown_files(folder) {
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let spans = scan_markdown(&content);
-        if spans.is_empty() {
-            continue;
-        }
-        files_with_math += 1;
-        total_spans += spans.len();
-
-        let shown = path.strip_prefix(&folder).unwrap_or(&path).display();
-        for span in spans {
-            println!("{}:{}: {}", shown, span.line, span.source);
-        }
+        let shown = path.strip_prefix(folder).unwrap_or(&path).display().to_string();
+        found.extend(scan_markdown(&content).into_iter().map(|span| (shown.clone(), span)));
     }
-
-    report_summary(total_spans, files_with_math);
-    0
+    found
 }
 
-/// Print the closing summary. Split out so the two outcomes read as one
-/// decision rather than a branch buried at the end of `run`.
-fn report_summary(total_spans: usize, files_with_math: usize) {
-    if total_spans == 0 {
-        println!("No math spans found — `$` in this vault is safe to leave as-is.");
-        return;
-    }
+fn math_json(spans: &[(String, MathSpan)]) -> serde_json::Value {
+    let rows: Vec<_> = spans.iter().map(|(path, s)| serde_json::json!({ "path": path, "line": s.line, "display": s.display, "source": s.source })).collect();
+    serde_json::json!({ "spans": rows })
+}
 
-    println!();
-    println!(
-        "{} math span(s) in {} file(s) would be parsed as math.",
-        total_spans, files_with_math
-    );
-    println!();
-    println!("If any of these is ordinary prose (prices, currency, shell variables),");
-    println!("escape the dollar signs — this is the only fix that leaves your");
-    println!("prose exactly as written, since `\\$` renders as a plain `$`:");
-    println!();
-    println!("    一个\\$5，两个\\$10");
-    println!();
-    println!("Putting a space after the `$` also works, but it changes the text your");
-    println!("readers see. Or turn math off for the whole site:");
-    println!();
-    println!("    # .moss/config.toml");
-    println!("    [site]");
-    println!("    math = false");
+fn math_text(spans: &[(String, MathSpan)]) -> String {
+    let mut out: String = spans.iter().map(|(path, s)| format!("{}:{}: {}\n", path, s.line, s.source)).collect();
+    let files = spans.iter().map(|(path, _)| path).collect::<std::collections::BTreeSet<_>>().len();
+    out.push_str(&math_summary(spans.len(), files));
+    out
+}
+
+/// The closing summary, one text for either outcome.
+fn math_summary(total_spans: usize, files_with_math: usize) -> String {
+    if total_spans == 0 {
+        return "No math spans found — `$` in this vault is safe to leave as-is.\n".to_string();
+    }
+    format!(
+        "\n{total_spans} math span(s) in {files_with_math} file(s) would be parsed as math.
+
+If any of these is ordinary prose (prices, currency, shell variables),
+escape the dollar signs — this is the only fix that leaves your
+prose exactly as written, since `\\$` renders as a plain `$`:
+
+    一个\\$5，两个\\$10
+
+Putting a space after the `$` also works, but it changes the text your
+readers see. Or turn math off for the whole site:
+
+    # .moss/config.toml
+    [site]
+    math = false
+"
+    )
 }
 
 /// Every page the build would read, by the build's own rules for what
@@ -244,20 +296,25 @@ pub(crate) fn markdown_files(folder: &Path) -> Vec<PathBuf> {
 }
 
 fn print_usage() {
-    eprintln!("Usage: moss doctor --math [<folder>]");
-    eprintln!("       moss doctor --surface [<folder>] [--json]");
+    eprintln!("Usage: moss doctor [<folder>] [--math] [--surface] [--simplify] [--json]");
     eprintln!();
-    eprintln!("--surface reports classed divs repeated across pages (a fact a frontmatter");
-    eprintln!("field could hold), theme rules that match nothing in the last build, theme");
+    eprintln!("With no check named, all three run. --surface and --simplify read a build,");
+    eprintln!("so doctor builds the site first. It exits 1 when --surface or --simplify");
+    eprintln!("finds anything, and 0 otherwise: --math only reports.");
+    eprintln!();
+    eprintln!("--surface reports every classed div in a page (a fact a frontmatter field");
+    eprintln!("could hold), theme rules that match nothing in the build, theme");
     eprintln!("selectors keyed on a page address, and the class names the theme invents");
     eprintln!("(not ones moss writes), each marked as used in pages or nowhere, and the");
-    eprintln!("`{{.class}}` text and raw HTML blocks pages write. It exits 1 when it finds");
-    eprintln!("anything. --all lists every classed div, even on one page. --json prints it");
-    eprintln!("as JSON. Both are accepted with --surface only. A class moss's stylesheets");
+    eprintln!("`{{.class}}` text and raw HTML blocks pages write. A class moss's stylesheets");
     eprintln!("style but moss never emits counts as moss's; one moss builds with format!()");
     eprintln!("and does not register may be listed.");
     eprintln!();
-    eprintln!("Reports every `$`-span in the vault that moss would parse as math.");
+    eprintln!("--simplify reports settings that change nothing in the build, a value");
+    eprintln!("written on every page of a folder or in several places that one setting");
+    eprintln!("could hold, and settings equal to their default.");
+    eprintln!();
+    eprintln!("--math reports every `$`-span in the vault that moss would parse as math.");
     eprintln!("Run it before publishing an imported corpus: pulldown's delimiter rule");
     eprintln!("closes a span at any non-whitespace byte, so `一个$5，两个$10` and");
     eprintln!("`(cost: $5) and ($10)` both become equations.");
@@ -266,8 +323,9 @@ fn print_usage() {
     eprintln!("leaves your prose unchanged), by adding a space after the `$`, or with");
     eprintln!("`math = false`.");
     eprintln!();
-    eprintln!("<folder> defaults to the current directory. Findings exit 0 — this is a");
-    eprintln!("report, not a gate.");
+    eprintln!("--json prints one JSON object: the surface report's keys, `math` and");
+    eprintln!("`simplify`. <folder> defaults to the current directory. --all is accepted");
+    eprintln!("and ignored.");
 }
 
 #[cfg(test)]
@@ -367,26 +425,42 @@ mod tests {
     }
 
     #[test]
-    fn missing_math_flag_is_a_usage_error() {
-        assert_eq!(run(&[]), 2);
+    fn an_unknown_option_is_a_usage_error() {
         assert_eq!(run(&["--links".to_string()]), 2);
     }
 
-    /// `--json` belongs to `--surface` only; with `--math` it is a usage error.
     #[test]
-    fn json_without_surface_is_a_usage_error() {
-        assert_eq!(run(&["--math".to_string(), "--json".to_string()]), 2);
+    fn math_alone_reports_and_exits_0() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "Costs $5 and ($10)\n").unwrap();
+        assert_eq!(run(&[dir.path().to_string_lossy().into_owned(), "--math".to_string()]), 0);
     }
 
-    /// The two checks are exclusive. Both flags name a mode, so neither runs.
-    #[test]
-    fn all_without_surface_is_a_usage_error() {
-        assert_eq!(run(&["--math".to_string(), "--all".to_string()]), 2);
+    fn all() -> Checks {
+        Checks { math: true, surface: true, simplify: true }
+    }
+
+    fn site(page: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.md"), page).unwrap();
+        dir
     }
 
     #[test]
-    fn math_and_surface_together_are_a_usage_error() {
-        assert_eq!(run(&["--math".to_string(), "--surface".to_string()]), 2);
+    fn math_spans_alone_are_not_a_problem_and_a_surface_finding_is() {
+        let (_, problem) = report(site("Costs $5 and ($10)\n").path(), all(), false);
+        assert!(!problem);
+        let (_, problem) = report(site("::: {.note}\nHi.\n:::\n").path(), all(), false);
+        assert!(problem);
+    }
+
+    #[test]
+    fn one_json_object_holds_the_surface_keys_math_and_simplify() {
+        let (text, _) = report(site("Plain.\n").path(), all(), true);
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for key in ["classed_divs", "theme_rules", "math", "simplify"] {
+            assert!(json.get(key).is_some(), "{key} in {text}");
+        }
     }
 
     #[test]

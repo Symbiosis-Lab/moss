@@ -19,7 +19,7 @@ fn site() -> tempfile::TempDir {
     )
     .unwrap();
     let doc = ParsedDocument { source_path: Some("a.md".into()), url_path: "a/index.html".into(), uid: Some("pg-a".into()), ..Default::default() };
-    crate::build::emit::inventory::write_inventory(&[doc], &d.path().join(".moss"), false, "en", None).unwrap();
+    crate::build::emit::inventory::write_inventory(&[doc], &d.path().join(".moss"), false, "en", None, &Default::default()).unwrap();
     d
 }
 

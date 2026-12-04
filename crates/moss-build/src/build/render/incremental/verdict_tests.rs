@@ -927,6 +927,21 @@ fn a_folder_indexs_label_edit_widens_to_its_breadcrumb_descendants_only() {
     assert!(verdict.may_skip("other/leaf/index.md"), "an unrelated folder's descendant must not be swept in");
 }
 
+/// `nav_label` names the folder in its descendants' trails too, so an edit of
+/// it alone must not leave them with the old word.
+#[test]
+fn a_folder_indexs_nav_label_edit_reaches_its_breadcrumb_descendants() {
+    let h = Harness::new();
+    let mut docs = vault();
+    docs[0].breadcrumb = Some(moss_core::frontmatter_typed::BreadcrumbSetting::On);
+    h.run(&docs);
+
+    let writings = docs.iter().position(|d| d.url_path == "writings/index.html").unwrap();
+    docs[writings].nav_label = Some("Work".into());
+    let verdict = h.run(&docs);
+    assert!(!verdict.may_skip("writings/alpha/index.md"), "a breadcrumb descendant must refresh its trail");
+}
+
 /// The site-wide (not per-language) shape of the breadcrumb-ENABLE toggle:
 /// flipping the homepage's `breadcrumb:` flag reaches every page's trail,
 /// regardless of language, because `breadcrumb_segments` always

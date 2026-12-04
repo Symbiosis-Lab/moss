@@ -74,6 +74,12 @@ pub fn served_address(output: &str) -> String {
     }
 }
 
+/// A page's address as the files the page scripts fetch key it: the form
+/// `linkPath` in `mount.ts` reads off a link.
+pub fn script_address(url_path: &str) -> String {
+    format!("/{}", moss_core::resolve::output_url::to_pretty_url(url_path.trim_start_matches('/')))
+}
+
 /// Reserved prefix for the email-fallback math PNGs. Append-only by design:
 /// an entry here is never dropped for being unreadable, because
 /// the published site still serves it and un-promising it would delete it
@@ -697,6 +703,11 @@ impl ServedPath {
     /// reconcile the build output with the source tree.
     pub fn for_previews_manifest() -> Self {
         ServedPath("_moss/previews.json".to_string())
+    }
+
+    /// The rows a word in the path opens, for the whole site (`folder_embed::path_menu`).
+    pub fn for_folder_index() -> Self {
+        ServedPath("_moss/folders.json".to_string())
     }
 
     /// Designer assets dropped into `.moss/theme/` (textures, fonts, video

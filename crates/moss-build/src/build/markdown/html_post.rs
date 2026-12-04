@@ -13,8 +13,14 @@ pub use moss_core::resolve::source::{accept_criticmarkup, strip_percent_comments
 pub(crate) use moss_core::heading::inject_article_title_h1;
 
 /// Prepare a page's source and log warnings with the build's file context.
-pub fn prepare_markdown_source(body: &str, file_path: &str, frontmatter_line_count: usize) -> String {
-    let (source, warnings) = moss_core::resolve::prepare_markdown_source(body, frontmatter_line_count);
+pub fn prepare_markdown_source(
+    body: &str,
+    file_path: &str,
+    frontmatter_line_count: usize,
+    map: &mut Option<moss_core::resolve::embeds::line_map::LineMap>,
+) -> String {
+    let (source, warnings, mapped) = moss_core::resolve::prepare_markdown_source_mapped(body, frontmatter_line_count, map.as_ref());
+    *map = mapped;
     for warning in warnings {
         crate::build::cli_output::cli_warn!("[{}] {}", file_path, warning);
     }

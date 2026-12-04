@@ -44,15 +44,16 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `archival` | bool | `false` | Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site. |
 | `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |
 | `author` | string | unset | The edition's maker, named in a page's citation when the page has no author of its own. |
+| `children_count` | string | unset | What every listing's folder cards, and term cards whose kind sets no `count`, say they count, as a listing page's own `children_count:` takes it: text with {n} for the number and an optional singular form first, split by \|, a table of text per language, or false to hide the count. A page's own `children_count:` overrides it. |
 | `colophon` | bool | `true` | Show moss's one-line colophon as the footer's last line; false leaves it out of every page. |
 | `color_scheme` | string | `auto` | Colour scheme: "auto" follows the reader's saved choice or OS preference; "light" and "dark" fix the palette and omit the theme toggle, keeping search and language controls. |
 | `comments` | bool | unset | false hides comments on every page; true shows them on pages that do not set `comments:` themselves. Unset follows each page's plugin default. |
 | `content_width` | string | unset | Width preset of the reading column, "wide", "full", or "screen" (the full column, with every top-level grid and band as wide as the window). A page's own `content_width:` overrides it. |
 | `credit` | string | unset | The site's own one-line credit, inline Markdown, shown before moss's mark in the colophon: `Designed by [Example Studio](https://example.org) · (mark)`. Not shown when `colophon` is false. |
 | `embeddable_on` | string[] | unset | Other sites that may show this one in an `<iframe>`, as origins, e.g. `["https://example.org"]`; at most 10. Sent with each publish to mosspub.com hosting, which otherwise lets only the site itself frame its pages. A value that is not a list of origins stops the publish. |
-| `floating_nav` | bool | `false` | Show the floating contents bar (on scroll-up) and, on wide screens, the contents ruler in the left margin, on every page whose sections are worth listing: at least two sections each holding 80 words of paragraphs, quotes or list items. A page of headings over cards and short link lists gets none. `contents: pictures` brings them on its own page without this. |
+| `floating_nav` | bool | `false` | Let readers move around the site from a page's path (`breadcrumb: true` on the home page): pressing a folder's word opens the folder's pages, and the path comes back as a bar on scroll-up, on every page that has one. Where the page's sections are worth listing (at least two, each holding 80 words of paragraphs, quotes or list items) the bar also opens them, and on wide screens they stand in the left margin. `contents: pictures` brings both on its own page without this. |
 | `hard_line_breaks` | bool | `true` | A single line break in Markdown renders as a line break, as in Obsidian. false restores CommonMark's soft wrap. |
-| `heading_anchors` | bool | `true` | `false` leaves the permalink mark off every heading on every page. `true` is the default and adds none: a heading carries the mark when its id is named (`## Setup {#setup}`) or its page has at least two sections of 80 words. Heading ids are written either way. |
+| `heading_anchors` | bool | `true` | `false` leaves the permalink mark off every heading on every page. By default every section heading carries it; a `:::grid` cell's heading only when its id is named (`### Setup {#setup}`). Heading ids are written either way. |
 | `header` | string | `brand` | Header layout: "brand" shows the site name first; "nav" shows the link list first, opening with a Home link. |
 | `header_scroll` | string | `static` | Whether the header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays; "hide" stays, slides out of view once the reader scrolls down past it and slides back on any scroll up. Without JavaScript or under reduced motion "hide" is "sticky". Ignored when `header` is "none". |
 | `implicit_figure` | bool | `true` | A paragraph holding only an image becomes a figure, as in Pandoc. false keeps it a plain paragraph. |
@@ -147,6 +148,7 @@ fields = ["author", "editor"]
 - `nav`: true adds the kind's root page to the nav bar.
 - `order`: an integer placing the kind's nav entry among the pages by their `order:`.
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
+- `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
 
 ### `[services.forms]`
 

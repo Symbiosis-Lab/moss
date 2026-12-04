@@ -966,7 +966,7 @@ impl Writer<'_> {
         let land = context.pack().tiers[0]
             .layers
             .iter()
-            .find(|layer| layer.id == 2)
+            .find(|layer| layer.id == super::LAND_LAYER)
             .map_or(&[][..], |layer| layer.features.as_slice());
         if self.locator_profile != Some(LocatorProfile::Country) {
             for (index, feature) in land.iter().enumerate() {

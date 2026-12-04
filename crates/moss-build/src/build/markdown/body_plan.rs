@@ -683,7 +683,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             let mut render = |at: usize| {
                 let mut html = String::new();
                 let meta = doc.block_meta.get(at).copied().unwrap_or_default();
-                moss_core::ast::render_block_with_meta(hooks, &mut html, &doc.blocks[at], &meta, &mut fnotes);
+                moss_core::ast::render_block_with_meta(hooks, &mut html, &doc.blocks[at], &meta, &doc.source_files, &mut fnotes);
                 html
             };
             segments.push(BodySegment::Section(sections::build(&doc.blocks, i, end, &mut render)));
@@ -700,7 +700,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             }
             Block::Paragraph(_) if doc.subscribe_labels.contains_key(&(i + 1)) => {
                 let mut html = String::new();
-                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &mut fnotes);
+                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &doc.source_files, &mut fnotes);
                 match html.strip_prefix("<p").filter(|rest| rest.starts_with(['>', ' '])) {
                     Some(rest) => {
                         buf.push_str(&format!("<p id=\"{}\"{rest}", doc.subscribe_labels[&(i + 1)]));
@@ -712,7 +712,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             Block::Shortcode(Shortcode::Subscribe(args)) => {
                 flush(&mut buf, &mut segments);
                 let mut html = String::new();
-                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &mut fnotes);
+                moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &doc.source_files, &mut fnotes);
                 let members_lead = hooks.take_members_lead();
                 let form_id = hooks.take_form_id();
                 let above_is_paragraph = matches!(i.checked_sub(1).and_then(|p| doc.blocks.get(p)), Some(Block::Paragraph(_)));
@@ -726,7 +726,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
                     None => buf.push_str(&html),
                 }
             }
-            _ => moss_core::ast::render_block_with_meta(hooks, &mut buf, block, &meta, &mut fnotes),
+            _ => moss_core::ast::render_block_with_meta(hooks, &mut buf, block, &meta, &doc.source_files, &mut fnotes),
         }
     }
     // Flush and resolve the lede cut BEFORE rendering the footnote section: on

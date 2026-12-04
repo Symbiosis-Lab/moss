@@ -5385,7 +5385,7 @@ describe('the chip bar learns where the build placed the open file', () => {
   test('a failed read offers every field', async () => {
     mockCommands.pageFacts.mockRejectedValue(new Error('no arm'));
     expect(await positionFor('works/poem.md')).toBeNull();
-    expect(lastBar().setPageFacts).toHaveBeenLastCalledWith({ position: null, auto: {} });
+    expect(lastBar().setPageFacts).toHaveBeenLastCalledWith({ position: null, auto: {}, unread: [] });
   });
 });
 

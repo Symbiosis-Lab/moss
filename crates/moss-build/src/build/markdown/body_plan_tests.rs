@@ -120,7 +120,7 @@ fn plan_reassembles_with_source_lines_on() {
         blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: true,
         hard_line_breaks: false,

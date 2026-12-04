@@ -112,7 +112,7 @@ pub(crate) fn fragment_parts(doc: Document) -> (Vec<Block>, Vec<BlockMeta>, Diag
 /// fragment lines.
 pub(crate) fn config_at_body_line<'a>(config: &ParseConfig<'a>, body_line: usize) -> ParseConfig<'a> {
     ParseConfig {
-        source_line_offset: config.source_line_offset + body_line,
+        source_lines: config.source_lines.map(|lines| lines.from_line(body_line)),
         warning_line_offset: config.warning_line_offset + body_line,
         ..*config
     }
@@ -126,7 +126,10 @@ pub(crate) fn source_fragment(
     raw: &str,
     metas: Vec<BlockMeta>,
 ) -> SourceFragment {
-    let first = config.emit_source_lines.then(|| config.source_line_offset + body_line + 1);
+    let first = config.emit_source_lines.then(|| {
+        let line = body_line + 1;
+        config.source_lines.and_then(|lines| lines.origin(line)).map_or(line, |origin| origin.line as usize)
+    });
     SourceFragment {
         first_line: first,
         last_line: first.map(|f| f + raw.lines().count().saturating_sub(1)),

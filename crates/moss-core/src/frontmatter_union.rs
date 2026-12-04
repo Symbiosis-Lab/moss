@@ -272,6 +272,12 @@ pub struct ChildrenCount(pub String);
 pub const PLACEHOLDER: &str = "{n}";
 
 impl ChildrenCount {
+    /// The wording a `count` setting read from config (`[site] children_count`,
+    /// `[terms.<kind>] count`) gives a page in `lang`, `None` when it sets none.
+    pub fn in_lang(labels: &[(String, String)], lang: &str) -> Option<Self> {
+        crate::fields::label_in(labels, lang).map(|text| Self(text.to_string()))
+    }
+
     /// The card's count text for `number` (already formatted for the page's
     /// numerals), or `None` when the chosen form is empty.
     pub fn render(&self, count: usize, number: &str) -> Option<String> {

@@ -255,7 +255,7 @@
 .moss-info-grid > .moss-field--inline:has(> .moss-field-body > :is(.moss-time-ranges, .moss-setting-line)) > :is(.moss-label, .moss-field-body) {
   align-self: start;
 }
-@media (min-width: 601px) {
+@container settings-page (min-width: 481px) {
   .moss-info-grid > .moss-field--inline:has(> .moss-field-body > :is(.moss-time-ranges, .moss-setting-line)) > .moss-label {
     line-height: 36px;
   }
@@ -462,6 +462,7 @@
   flex: none;
   width: 6px;
   height: 6px;
+  margin-inline-end: 2px; /* its turned corner reaches past the box */
   border: solid var(--moss-color-text-secondary);
   border-width: 1.5px 1.5px 0 0;
   transform: rotate(45deg);
@@ -526,7 +527,7 @@
   background: var(--moss-color-surface);
 }
 
-@media (max-width: 600px) {
+@container settings-page (max-width: 480px) {
   .moss-time-ranges {
     gap: var(--moss-space-xs);
   }

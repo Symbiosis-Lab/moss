@@ -1,7 +1,7 @@
 import { t } from "../i18n/index";
 import type { FieldDefinition, PageFacts, PagePosition } from '@symbiosis-lab/moss-ui';
 
-export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {} };
+export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {}, unread: [] };
 
 /** A field with no `applies_when` applies everywhere. */
 export function appliesHere(
@@ -11,8 +11,11 @@ export function appliesHere(
 ): boolean {
   const when = def?.applies_when;
   if (!when || !position) return true;
-  return when.some((c) =>
-    'position' in c ? c.position === position : values[c.set] != null && values[c.set] !== '');
+  return when.some((c) => {
+    if ('position' in c) return c.position === position;
+    const value = values[c.set];
+    return value != null && value !== '' && value !== false;
+  });
 }
 
 /** The trailing "auto: …" on an add-list row, or null when the build picks nothing. */

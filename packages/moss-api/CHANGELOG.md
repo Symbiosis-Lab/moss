@@ -16,6 +16,11 @@ release heading.
 ### Added
 
 - `EditorFill.editor.rehosts`: the network keeps pasted pictures at addresses of its own. Pictures pasted in the text are checked once the editor settles; with it set, one left at the site's address is named in `missing`.
+- `CopyOutcome.draft`: `find_copy` says that the network, asked for the waiting draft by its id, called it a draft. From a channel that declares `finds_drafts`, it lets moss write into a draft in the network's editor. Without it, and without `signals` that can tell, `update_copy` is no longer called for such a draft.
+
+### Changed
+
+- `update_copy` answering `absent: true` for a draft no longer makes a new one by itself; the author's retry on that post does.
 
 ## [0.23.0] - 2026-11-27
 

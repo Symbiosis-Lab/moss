@@ -10,6 +10,7 @@ fn site(files: &[&str]) -> SiteInputs {
         schema: crate::schema::builtin_schema(),
         lang: "en".into(),
         terms: Vec::new(),
+        children_count: Vec::new(),
         root_name: None,
         now: String::new(),
     }

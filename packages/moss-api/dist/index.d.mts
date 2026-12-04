@@ -717,8 +717,8 @@ interface CopyJob {
  * `find_copy` answers the copy, a hand-off still waiting, or `absent: true`.
  * Any other answer, an empty one included, leaves whether the copy exists
  * unknown, and only `absent` lets moss send it again. `update_copy` may also
- * answer `absent: true`: a deleted draft is made again, a deleted published
- * copy is left until the author presses retry on that post. An edit the
+ * answer `absent: true`: the copy is left until the author presses retry on
+ * that post, which makes it again. An edit the
  * network will not take (past its edit window or revision limit) is
  * `success: false` with `refused.cause: "locked"`, said only on the network's
  * explicit refusal; the copy then stays as posted.
@@ -726,6 +726,7 @@ interface CopyJob {
  * @category Copies
  */
 interface CopyOutcome {
+  /** What the copy is edited by. An id equal to `url` says it can't be: moss leaves such a posted copy as it is. */
   id?: string;
   url?: string;
   /** A thread's later parts, in order. */
@@ -735,6 +736,12 @@ interface CopyOutcome {
     open_url?: string;
     id?: string;
   };
+  /**
+   * `find_copy` only, beside `handoff`: the network was asked for the draft by the id in `previous`, and called it
+   * a draft, neither published nor scheduled. For a copy in an `editor` form, moss calls `update_copy` only after
+   * this answer, from a channel whose manifest declares `finds_drafts`, or where its `signals` can tell.
+   */
+  draft?: boolean;
   /** `find_copy` or `update_copy`: the network says there is no such copy. */
   absent?: boolean;
   /**

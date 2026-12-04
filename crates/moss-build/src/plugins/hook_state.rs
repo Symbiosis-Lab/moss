@@ -150,6 +150,8 @@ pub struct PluginHookState {
     /// person-wait. One per plugin: a second page replaces the first in the
     /// same panel.
     windows: Arc<Mutex<HashMap<String, PersonWaitGuard>>>,
+    /// The sends of copies under way.
+    pub copies: crate::syndication::copy_run::CopyRuns,
     /// Each plugin's sign-in through the person's browser.
     pub sign_ins: crate::plugins::runtime::browser_sign_in::SignIns,
 }
@@ -196,6 +198,7 @@ impl PluginHookState {
             runs: Arc::new(Mutex::new(HashMap::new())),
             run_ended: Arc::new(tokio::sync::Notify::new()),
             windows: Arc::new(Mutex::new(HashMap::new())),
+            copies: Default::default(),
             sign_ins: Default::default(),
         }
     }

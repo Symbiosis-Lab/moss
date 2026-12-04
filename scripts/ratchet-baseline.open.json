@@ -63,7 +63,7 @@
         "crates/moss-build/src/build/media": 22,
         "crates/moss-build/src/deploy": 24,
         "crates/moss-build/src/js-src/bridge": 20,
-        "crates/moss-build/src/js-src/site": 29,
+        "crates/moss-build/src/js-src/site": 28,
         "crates/moss-build/src/plugins": 19,
         "crates/moss-core/src": 49,
         "crates/moss-core/src/ast": 29,
@@ -74,8 +74,8 @@
         "crates/moss-build/src/cli": 26,
         "crates/moss-build/src/build/components": 11,
         "crates/moss-build/src/build/emit": 22,
-        "crates/moss-build/src/assets/js": 19,
-        "crates/moss-build/src/build/place_map": 16,
+        "crates/moss-build/src/assets/js": 18,
+        "crates/moss-build/src/build/place_map": 17,
         "packages/moss-ui/src/ui/shared/ui": 19,
         "packages/moss-ui/src/ui": 20,
         "packages/moss-ui/src/ui/editor": 97,
@@ -86,7 +86,8 @@
         "packages/obsidian-moss/src": 16,
         "crates/moss-build/src/build/feeds": 16,
         "crates/moss-build/src/seta": 16,
-        "crates/moss-core/src/page": 17
+        "crates/moss-core/src/page": 17,
+        "crates/moss-build/src/assets/css/site": 16
       },
       "oversized": {
         "crates/moss-core/src": "Flat by charter: pure, zero-I/O leaf modules (parse, schema, contract, resolve) that are named-scanned, not navigated. ast/ and resolve/ are the two clusters that earned subdirectories. (carried over from the desktop baseline's open/crates/moss-core/src entry, dated pre-2026-09-16.)",

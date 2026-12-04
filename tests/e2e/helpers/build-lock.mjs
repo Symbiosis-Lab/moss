@@ -50,7 +50,12 @@ export function takeOrAwait(lock, ready, { tag = "", deadlineMs = 150_000, grace
     try {
       fs.mkdirSync(lock);
       fs.writeFileSync(path.join(lock, "pid"), String(process.pid));
-      return { held: true };
+      // The last holder may have published since `ready` was last asked, and a
+      // second build would delete the site other gates are serving.
+      const value = ready();
+      if (!value) return { held: true };
+      fs.rmSync(lock, { recursive: true, force: true });
+      return { held: false, value };
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
     }

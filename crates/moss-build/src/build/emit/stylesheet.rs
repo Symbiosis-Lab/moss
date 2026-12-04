@@ -132,6 +132,11 @@ pub const CSS_PARTIALS: &[CssPartial] = &[
         gate: |a| a.diagrams,
     },
     CssPartial {
+        name: "code",
+        source: include_str!("../../assets/css/site/code.css"),
+        gate: |a| a.code,
+    },
+    CssPartial {
         name: "divider",
         source: include_str!("../../assets/css/site/divider.css"),
         gate: |a| !a.theme_hr,

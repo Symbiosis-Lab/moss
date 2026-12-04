@@ -55,7 +55,11 @@ On a site published with moss, our server holds these for you and moss copies th
 - **[[Forms]]:** the answers, the page and the time. They're also emailed to you. The reader's IP address isn't stored.
 - **[[Comments]]:** name, email address, website, the comment, and the writer's IP address and browser, to catch abuse. The email address isn't shown, but anyone who asks our server for the comments also gets the writer's browser and a code made from the address, which someone who already knows the address could match. If a comment is refused for linking to a site you blocked, we keep a short piece of it. The reader's browser remembers their name, email address and website for next time.
 
-When someone subscribes or signs in as a reader, or sends many forms or comments, Cloudflare may check that they're a person. It sees their IP address and browser.
+Newsletters use confirmed sign-up. For 30 days after a sign-up, reader sign-in or bot check, we keep the site, time, outcome, country, browser version, which common headers the request carried, the bot check result, and a keyed code made from the IP address, not the address itself. During that time we can match the record to the sign-up, the email we sent, and other requests from the same IP address.
+
+For 180 days, our mail log keeps when we sent each email, whether it was accepted, and a keyed code made from the recipient's address. The code can't be turned back into an address, but we can look up an address we already know.
+
+Cloudflare's Turnstile bot check runs in the reader's browser and shows Cloudflare their IP address and browser.
 
 ## Visits
 
@@ -91,4 +95,4 @@ Email **hi@symbiosis-lab.org** to see, correct or delete your data. Anything wit
 
 Details: [[Data files]]
 
-*Last updated: 2026‑12‑02.*
+*Last updated: 2026‑12‑03.*

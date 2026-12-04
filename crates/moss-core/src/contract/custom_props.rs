@@ -248,6 +248,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "How far a hover hint is moved from the start edge of its button so that it stays inside the window. moss's script sets it on each hover or focus. Not a theme hook: a hand-set value is overwritten on the next hover.",
     },
     CustomProp {
+        name: "--moss-path-columns",
+        owner: ".moss-breadcrumb-menu",
+        default: "1",
+        description: "How many columns a folder's panel has at most: the number of folders with pages among its rows, up to four. moss's script sets it on each open, in the header and in the floating bar. Not a theme hook: a hand-set value is overwritten on the next open.",
+    },
+    CustomProp {
         name: "--moss-hint-max-w",
         owner: "[data-tooltip]",
         default: "calc(100vw - 24px)",
@@ -372,6 +378,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         owner: "moss-quote",
         default: "var(--moss-font-body)",
         description: "Face of a quote cell's words (`figure.moss-quote`). Unset, the body face, whose stack already carries the CJK faces, so a quote in Chinese needs no markup.",
+    },
+    CustomProp {
+        name: "--moss-grid-beside",
+        owner: "moss-grid-card",
+        default: "9rem",
+        description: "Width of the picture beside the words in a `:::grid 1` cell that opens with an uncaptioned picture; at most 5.5rem in a cell of 34rem or narrower. A theme that sets `display` on such a cell turns the picture's float off and also resets `margin-inline-start` on the cell's other parts.",
     },
     CustomProp {
         name: "--moss-grid-image-ratio",

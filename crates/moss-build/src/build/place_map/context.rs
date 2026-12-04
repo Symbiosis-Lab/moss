@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use moss_core::terms::term_fold;
-
 use super::{precision_rank, route_blocked_diagnostic, route_precision_gate, Frame, FrameTier, Pack, ProjectedPoint, Projection};
 use crate::vault::places::Precision;
 
@@ -78,6 +76,8 @@ pub struct PlaceMapRenderContext {
     layer_plans: Arc<Vec<super::layer_warp::LayerPlan>>,
     /// The pictures figures drawn over a layer asked for while rendering.
     crops: super::layer_crop::CropRegistry,
+    /// The site's region borders (`[terms.<key>] shapes`); a region page frames its own.
+    region_shapes: Arc<super::shapes::Shapes>,
 }
 
 impl PlaceMapRenderContext {
@@ -101,7 +101,14 @@ impl PlaceMapRenderContext {
             layers: Arc::default(),
             layer_plans: Arc::default(),
             crops: Arc::default(),
+            region_shapes: Arc::default(),
         }
+    }
+
+    /// The site's region borders, read by [`super::region_shapes`]. Chained like `with_explorer`.
+    pub(crate) fn with_region_shapes(mut self, shapes: Arc<super::shapes::Shapes>) -> Self {
+        self.region_shapes = shapes;
+        self
     }
 
     /// The site's declared detail layers. Chained like `with_explorer`.
@@ -570,14 +577,31 @@ impl PlaceMapRenderContext {
         target
     }
 
-    /// A region row has no point, so its page frames its outline when moss
-    /// has one; otherwise the frame stays the fit of its places. An outline
-    /// matched by name alone counts only when the region's places lie in it,
-    /// since another country may have a region of that name.
+    /// A region row has no point, so its page frames its outline in the
+    /// site's region borders: the feature of that name under its country,
+    /// or under any parent when the file holds one country's regions. No
+    /// such feature, or more than one, is a problem, and the frame stays the
+    /// fit of its places. A feature not found under the record's own country
+    /// may be another country's region of that name, so it frames the page
+    /// only when none of the page's places lie outside it.
     fn region_frame(&self, name: &str, located: &[ProjectedPoint]) -> Option<Frame> {
-        let (display, record) = self.gazetteer.find(name)?;
-        if record.precision != Precision::Region {
-            return None;
+        match self.region_outline(name, located) {
+            Ok(outline) => Frame::of_outline(&outline?),
+            Err(why) => {
+                crate::build::cli_output::log_warn_problem!("{why}");
+                None
+            }
+        }
+    }
+
+    /// The outline a region's map is fitted to, for its page and for the
+    /// explorer's scope alike; `Err` says why the site's shapes gave none.
+    pub(super) fn region_outline(&self, name: &str, located: &[ProjectedPoint]) -> Result<Option<Vec<ProjectedPoint>>, String> {
+        use super::shapes::{Feature, Found};
+        let Some((display, record)) = self.gazetteer.find(name) else { return Ok(None) };
+        let shapes = &self.region_shapes;
+        if record.precision != Precision::Region || shapes.features.is_empty() {
+            return Ok(None);
         }
         let mut country = None;
         let mut parent = record.parent.as_deref();
@@ -590,19 +614,25 @@ impl PlaceMapRenderContext {
             }
             parent = up_record.parent.as_deref();
         }
-        let (outline, by_parent) = super::country_map::matching::region_outline(display, country)?;
-        let points: Vec<ProjectedPoint> = outline.iter().flatten().filter_map(|&(lon, lat)| ProjectedPoint::new(lon, lat)).collect();
-        if !by_parent {
-            if located.is_empty() {
-                crate::build::cli_output::log_note!("{display}'s map has no frame of its own: moss knows a region of that name, but none of its places has coordinates to confirm it");
-                return None;
+        let parents: HashSet<&str> = shapes.features.iter().filter_map(|f| f.parent_code.as_deref().or(f.parent_name.as_deref())).collect();
+        let admits = |f: &Feature| match (parents.len(), country) {
+            (0, _) => true,
+            (1, _) | (_, None) => !f.is_top_level(),
+            (_, Some(country)) => f.has_parent(country),
+        };
+        let under = country.map(|c| format!(" in {c}")).unwrap_or_default();
+        match shapes.find(display, admits) {
+            Found::One(i) => {
+                let rings = &shapes.features[i].rings;
+                let confirmed = country.is_some_and(|c| shapes.features[i].has_parent(c));
+                if !confirmed && !located.iter().all(|p| super::geometry::point_in_any_ring(rings, (p.longitude, p.latitude))) {
+                    return Err(format!("{display}'s map is framed on its places: they lie outside the region shapes' {display}; give {display} the country it is in as its parent"));
+                }
+                Ok(Some(rings.iter().flatten().filter_map(|&(lon, lat)| ProjectedPoint::new(lon, lat)).collect()))
             }
-            if !located.iter().all(|p| super::geometry::point_in_any_ring(outline, (p.longitude, p.latitude))) {
-                crate::build::cli_output::log_note!("{display}'s map is framed on its places: moss knows a region of that name, but its places lie outside it");
-                return None;
-            }
+            Found::Many(_) => Err(format!("{display}'s map is framed on its places: the region shapes hold more than one region named {display}{under}")),
+            Found::None => Err(format!("{display}'s map is framed on its places: the region shapes hold no region named {display}{under}")),
         }
-        Frame::of_outline(&points)
     }
 
     /// Whether a place is `key`, or under it through `self.parents` — the
@@ -615,7 +645,7 @@ impl PlaceMapRenderContext {
     /// repaired map instead fixes that by construction: there is only one
     /// cycle repair, and both walks read its result. The namespace root
     /// holds every place.
-    fn lies_under(&self, name: &str, key: &str) -> bool {
+    pub(super) fn lies_under(&self, name: &str, key: &str) -> bool {
         if key == self.namespace {
             return true;
         }
@@ -1186,16 +1216,24 @@ mod tests {
         doc
     }
 
-    #[test]
-    fn a_region_page_frames_the_region_not_its_one_town() {
-        let table: toml::value::Table = toml::from_str(
-            "[\"Deutschland\"]\nprecision = \"country\"\n\n[\"Sachsen\"]\nprecision = \"region\"\nparent = \"Deutschland\"\n\n[\"Leipzig\"]\nlat = 51.34\nlng = 12.37\nprecision = \"city\"\nparent = \"Sachsen\"\n",
-        ).unwrap();
-        let parents = BTreeMap::from([("orte/leipzig".to_string(), "Sachsen".to_string()), ("orte/sachsen".to_string(), "Deutschland".to_string())]);
+    /// A context whose `[terms.orte] shapes` is the test file of Germany's states.
+    fn orte(gazetteer: &str, parents: &[(&str, &str)]) -> PlaceMapRenderContext {
+        let table: toml::value::Table = toml::from_str(gazetteer).unwrap();
+        let parents = parents.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let maps = PlaceMapContext::new(super::super::embedded().unwrap());
-        let context = PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents);
-        let target = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Leipzig"))].iter());
-        let frame = target.frame.expect("a frame");
+        let site = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shapes");
+        let (shapes, problems) = super::super::shapes::load(&site, &["germany-states.geojson".to_string()]);
+        assert!(problems.is_empty(), "{problems:?}");
+        PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents).with_region_shapes(shapes)
+    }
+
+    #[test]
+    fn a_region_page_frames_its_region_in_the_sites_shapes_not_its_one_town() {
+        let context = orte(
+            "[\"Deutschland\"]\nprecision = \"country\"\n\n[\"Sachsen\"]\nprecision = \"region\"\nparent = \"Deutschland\"\n\n[\"Leipzig\"]\nlat = 51.34\nlng = 12.37\nprecision = \"city\"\nparent = \"Sachsen\"\n",
+            &[("orte/leipzig", "Sachsen"), ("orte/sachsen", "Deutschland")],
+        );
+        let frame = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Leipzig"))].iter()).frame.expect("a frame");
         let goerlitz = ProjectedPoint::new(14.99, 51.15).unwrap();
         let plauen = ProjectedPoint::new(12.14, 50.5).unwrap();
         assert!(frame.contains(goerlitz) && frame.contains(plauen), "{frame:?}");
@@ -1204,27 +1242,36 @@ mod tests {
     }
 
     #[test]
-    fn a_region_named_like_one_moss_knows_but_elsewhere_frames_its_places() {
-        let table: toml::value::Table = toml::from_str(
-            "[\"Sachsen\"]\nprecision = \"region\"\n\n[\"Lyon\"]\nlat = 45.76\nlng = 4.84\nprecision = \"city\"\nparent = \"Sachsen\"\n",
-        ).unwrap();
-        let parents = BTreeMap::from([("orte/lyon".to_string(), "Sachsen".to_string())]);
-        let maps = PlaceMapContext::new(super::super::embedded().unwrap());
-        let context = PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents);
-        let frame = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Lyon"))].iter()).frame.expect("a frame");
-        assert!(frame.contains(ProjectedPoint::new(4.84, 45.76).unwrap()) && frame.center_longitude < 10.0, "{frame:?}");
+    fn every_land_under_a_parent_the_file_does_not_name_is_framed_on_its_own_outline() {
+        let mut gazetteer = String::from("[\"Deutschland\"]\nprecision = \"country\"\n");
+        let laender = ["Baden-Württemberg", "Bayern", "Berlin", "Brandenburg", "Bremen", "Hamburg", "Hessen", "Mecklenburg-Vorpommern", "Niedersachsen", "Nordrhein-Westfalen", "Rheinland-Pfalz", "Saarland", "Schleswig-Holstein"];
+        for land in laender {
+            gazetteer.push_str(&format!("\n[\"{land}\"]\nprecision = \"region\"\nparent = \"Deutschland\"\n"));
+        }
+        let context = orte(&gazetteer, &[]);
+        for land in laender {
+            let outline = context.region_frame(land, &[]).unwrap_or_else(|| panic!("{land} has no frame"));
+            assert!(outline.center_longitude > 5.8 && outline.center_longitude < 15.1 && outline.center_latitude > 47.2 && outline.center_latitude < 55.1, "{land}: {outline:?}");
+        }
+        let berlin = context.region_frame("Berlin", &[]).unwrap();
+        assert!((berlin.center_longitude - 13.4).abs() < 0.3, "{berlin:?}");
     }
 
     #[test]
-    fn a_name_only_outline_needs_its_places_inside_the_outline_not_its_frame() {
-        let table: toml::value::Table = toml::from_str(
-            "[\"Sachsen\"]\nprecision = \"region\"\n\n[\"Usti\"]\nlat = 50.66\nlng = 14.03\nprecision = \"city\"\nparent = \"Sachsen\"\n",
-        ).unwrap();
-        let parents = BTreeMap::from([("orte/usti".to_string(), "Sachsen".to_string())]);
-        let maps = PlaceMapContext::new(super::super::embedded().unwrap());
-        let context = PlaceMapRenderContext::new(maps, crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, parents);
-        let frame = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Usti"))].iter()).frame.expect("a frame");
-        assert!((frame.center_longitude - 14.03).abs() < 0.01, "{frame:?}");
+    fn a_region_the_shapes_do_not_hold_or_a_site_without_shapes_frames_its_places() {
+        let gazetteer = "[\"Rhône\"]\nprecision = \"region\"\n\n[\"Lyon\"]\nlat = 45.76\nlng = 4.84\nprecision = \"city\"\nparent = \"Rhône\"\n";
+        let context = orte(gazetteer, &[]);
+        assert!(context.region_frame("Rhône", &[]).is_none());
+        let table: toml::value::Table = toml::from_str("[\"Sachsen\"]\nprecision = \"region\"\n").unwrap();
+        let bare = PlaceMapRenderContext::new(PlaceMapContext::new(super::super::embedded().unwrap()), crate::vault::places::parse_gazetteer(&table), "orte".into(), LocatorPlacement::None, BTreeMap::new());
+        assert!(bare.region_frame("Sachsen", &[]).is_none(), "moss holds no region of its own");
+    }
+
+    #[test]
+    fn a_region_named_like_one_in_the_shapes_but_elsewhere_frames_its_places() {
+        let context = orte("[\"Sachsen\"]\nprecision = \"region\"\n\n[\"Lyon\"]\nlat = 45.76\nlng = 4.84\nprecision = \"city\"\nparent = \"Sachsen\"\n", &[("orte/lyon", "Sachsen")]);
+        let frame = context.aggregate("orte/sachsen", "Sachsen", [in_sachsen(located_doc("Lyon"))].iter()).frame.expect("a frame");
+        assert!(frame.contains(ProjectedPoint::new(4.84, 45.76).unwrap()) && frame.center_longitude < 10.0, "{frame:?}");
     }
 
     fn ready_root_context() -> PlaceMapRenderContext {

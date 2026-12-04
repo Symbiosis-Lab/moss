@@ -586,6 +586,36 @@ async fn title_cards_do_not_block_preview_and_settle_in_pipeline_seal() {
     assert!(stage.join(cards[0]).exists());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_wait_from_a_builds_locks_until_it_is_shown() {
+    use crate::build::ports::reporter::BuildReporter;
+    struct Held(std::sync::Arc<crate::build::page::og_card::queue::CardQueue>, std::sync::Mutex<Vec<(String, bool)>>);
+    impl BuildReporter for Held {
+        fn report(&self, event: &PipelineEvent) {
+            if let PipelineEvent::Progress { step, .. } = event {
+                self.1.lock().unwrap().push((step.clone(), self.0.is_held()));
+            }
+        }
+    }
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("index.md"), "# Home\n").unwrap();
+    let root = crate::vault::paths::VaultRoot::resolve(folder.path());
+    let (services, session) = open_folder(root.path());
+    let reporter = Held(session.cards(), Default::default());
+    let project = scan_folder(root.as_str()).unwrap();
+    let port = crate::build::ports::port_of_this_build(None, None);
+    tokio::task::block_in_place(|| run(&root, None, Some(&reporter), &port, Some(&services), None, &project, None,
+        crate::build::render::IncrementalGates::default(),
+        crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys())).unwrap();
+    session.cancel.cancel();
+    crate::system::folder_session::registry().remove(root.as_str());
+    let events = reporter.1.into_inner().unwrap();
+    let [(_, before_the_locks), rendering @ .., (last, when_shown)] = events.as_slice() else { panic!("{events:?}") };
+    assert!(!before_the_locks, "a build waiting for the folder holds no card: the one it waits for may be drawing them");
+    assert!(!rendering.is_empty() && rendering.iter().all(|(_, held)| *held), "cards wait while the build renders: {events:?}");
+    assert_eq!((last.as_str(), *when_shown), ("complete", false), "and not once it is shown");
+}
+
 /// A portrait cover's card is planned like a title card: the preview names it before the picture is decoded,
 /// and one that will not decode still gets a card at that address instead of withholding the seal.
 #[tokio::test]

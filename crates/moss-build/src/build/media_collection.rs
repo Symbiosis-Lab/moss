@@ -92,8 +92,9 @@ fn collect_media(sequence: &[moss_core::ast::Block], article_url: &str, lang: cr
     // Consecutive raw HTML blocks, read together: a hand-written `<video>`
     // and the marker on the line after it can arrive as two blocks.
     let mut raw = String::new();
+    let sequence = moss_core::ast::without_marks(sequence);
     for (i, block) in sequence.iter().enumerate() {
-        if let Some(marked) = moss_core::ast::marked_media_at(sequence, i) {
+        if let Some(marked) = moss_core::ast::marked_media_at(&sequence, i) {
             items.extend(media_in_html(&std::mem::take(&mut raw), article_url, lang));
             let href = marked.href.as_str();
             items.push(match marked.marker {

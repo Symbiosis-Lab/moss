@@ -36,6 +36,8 @@ pub struct NavigationBuilder<'a> {
     breadcrumb_segments: Option<Vec<BreadcrumbSegment>>,
     /// What the nav island is for this page.
     island: island::IslandShape,
+    /// Whether the island lists the page's sections.
+    island_sections: bool,
     /// Render the trail's own `is_current` segment instead of the ordinary
     /// skip (`breadcrumb.rs`'s `nav_left_html`) — an explorer root's only
     /// use (`render/html.rs`/`render/blocking.rs`, both via `is_explorer_root`).
@@ -102,6 +104,7 @@ impl<'a> NavigationBuilder<'a> {
             lang,
             breadcrumb_segments: None,
             island: island::IslandShape::default(),
+            island_sections: true,
             breadcrumb_current_visible: false,
             translations: Vec::new(),
             current_lang: lang,
@@ -149,7 +152,7 @@ impl<'a> NavigationBuilder<'a> {
     pub fn with_header_mode(mut self, header_mode: HeaderMode) -> Self {
         self.header_mode = header_mode;
         if header_mode == HeaderMode::None {
-            self.island = island::IslandShape::Pinned { sections: true };
+            self.island = island::IslandShape::Pinned;
         }
         self
     }
@@ -182,12 +185,10 @@ impl<'a> NavigationBuilder<'a> {
         self
     }
 
-    /// Drop the sections button from a pinned island, for a page whose sections
-    /// are too short to list.
+    /// Drop the sections button and its panel from the island, for a page whose
+    /// sections are too short to list.
     pub fn without_island_sections(mut self) -> Self {
-        if let island::IslandShape::Pinned { sections } = &mut self.island {
-            *sections = false;
-        }
+        self.island_sections = false;
         self
     }
 

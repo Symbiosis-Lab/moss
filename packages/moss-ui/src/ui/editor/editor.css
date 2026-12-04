@@ -454,6 +454,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    create flow's Untitled placeholder (muted text), dashed border to say
    "not yet real". Committing swaps it for the ordinary chip styling. */
 .chip--provisional { border-style: dashed; background: transparent; }
+.chip--unread { opacity: 0.5; }
 .chip--provisional .chip-key,
 .chip--provisional .chip-bool-label,
 .chip--provisional .chip-icon { color: var(--moss-color-muted); }

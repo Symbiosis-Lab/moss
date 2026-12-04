@@ -671,11 +671,16 @@ article h6 {
 }
 
 /* Section permalink anchors (moss-heading-anchor), trailing a body heading.
-   The mark's space is always reserved and only opacity changes, so revealing
-   it never moves a line; the word joiner keeps it on the last word's line. */
+   The link is empty and its line has no height, so a heading wraps and stands
+   as it would with no mark. The glyph is drawn after the last letter, in the
+   page's gutter where the line is full, and its size is capped to fit there.
+   In a theme's column or grid heading the link is a row of its own: stretched,
+   it ends where the heading does, so the glyph stands clear of the letters. */
 .moss-heading-anchor {
   position: relative;
-  margin-inline-start: 0.3em;
+  place-self: stretch;
+  font-size: min(0.8em, (var(--moss-container-padding) - 4px) / 0.7);
+  line-height: 0;
   font-weight: 400;
   color: color-mix(in oklch, var(--moss-color-text-secondary) 45%, var(--moss-color-bg));
   text-decoration: none;
@@ -687,18 +692,42 @@ article h6 {
   user-select: none;
 }
 .moss-heading-anchor::after {
-  content: "\2060#";
-  font-size: 0.8em;
+  content: "#";
+  position: absolute;
+  inset-block-start: calc(50% - 0.6em);
+  inset-inline-start: calc(100% + 4px);
+  inline-size: 0.7em;
+  line-height: 1.2;
 }
-/* A 24px target centred on the glyph, whatever the heading's size. */
+/* A 24px target centred on the glyph, or ending with the gutter where that is
+   narrower. */
 .moss-heading-anchor::before {
+  --_start: min(0.35em - 8px, var(--moss-container-padding) - 24px);
   content: "";
   position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
+  inset-block-start: calc(50% - 12px);
+  inset-inline-start: calc(100% + var(--_start));
   inline-size: 24px;
   block-size: 24px;
-  translate: -50% -50%;
+}
+/* Chromium breaks before an empty inline link where balanced text fills its
+   line to the pixel, so the link is a box: without width, and on the text's
+   baseline by the target's own line. After a year range wider than the column
+   a box would take a line of its own, and so it would in Chromium after a
+   closing mark narrowed to fit its line; there the link stays inline. */
+.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  contain: inline-size;
+}
+.moss-heading-anchor:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end])::before {
+  content: "\200b";
+  position: static;
+  flex: none;
+  margin-block: -12px;
+  margin-inline: var(--_start) calc(-24px - var(--_start));
+  line-height: 24px;
 }
 :is(h1, h2, h3, h4, h5, h6):hover .moss-heading-anchor,
 .moss-heading-anchor:hover,
@@ -711,12 +740,24 @@ article h6 {
     opacity: 0.4;
   }
 }
+/* The link has no width, so its ring goes round the glyph. */
 .moss-heading-anchor:focus-visible {
+  outline: none;
+}
+.moss-heading-anchor:focus-visible::after {
+  outline: 2px solid var(--moss-color-ui-accent);
   outline-offset: 2px;
 }
 .moss-heading-anchor:hover,
 .moss-heading-anchor:focus-visible {
   color: var(--moss-color-accent-hover);
+}
+/* heading-anchor.js sets this on the press. */
+.moss-heading-anchor[data-copied] {
+  opacity: 1;
+}
+.moss-heading-anchor[data-copied]::after {
+  content: "✓";
 }
 /* scroll-padding-top on the root scroll container covers EVERY fragment
    target in one declaration — headings, footnote markers, footnote endnote
@@ -2645,7 +2686,7 @@ body > header .site-name {
   white-space: nowrap;
 }
 
-.breadcrumb-segment:hover {
+.breadcrumb-segment:is(:hover, [aria-expanded="true"], [aria-busy="true"]) {
   color: var(--moss-color-text);
 }
 
@@ -2855,6 +2896,11 @@ body > header .site-name {
    specificity as the `:hover` rule, declared after it, so it wins. Keyboard
    focus is unaffected — `:focus-visible` never follows a pointer press. */
 [data-tooltip][data-hint-suppressed]::after {
+  opacity: 0;
+}
+
+/* Its panel opens where the pill stands. */
+[data-tooltip][aria-expanded="true"]::after {
   opacity: 0;
 }
 
@@ -4127,6 +4173,10 @@ body {
 }
 
 .moss-nav-island {
+  --moss-nav-island-measure: calc(
+    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
+    - 2 * var(--moss-container-padding)
+  );
   display: none;
   position: fixed;
   inset-inline: 0;
@@ -4134,6 +4184,8 @@ body {
   z-index: 100;
   padding-top: var(--moss-space-sm);
   padding-inline: var(--moss-container-padding);
+  /* Fixed, so outside the body's own inset, which moves the column. */
+  padding-right: calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
   pointer-events: none;
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
@@ -4188,10 +4240,7 @@ body {
   /* Containing block for the progress rule and the two menus. Without it they
      resolve against the fixed wrapper and span the whole viewport. */
   position: relative;
-  max-inline-size: calc(
-    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
-    - 2 * var(--moss-container-padding)
-  );
+  max-inline-size: var(--moss-nav-island-measure);
   margin-inline: auto;
   display: flex;
   align-items: center;
@@ -4419,9 +4468,9 @@ body {
   --_end: calc(
     max(
       var(--moss-container-padding),
-      (100% - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
+      (100% - var(--moss-sidenote-inset, 0px) - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
     )
-    + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
+    + var(--moss-sidenote-inset, 0px) + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
   );
   inset-block-start: var(--_top);
   inset-inline-end: var(--_end);
@@ -4538,11 +4587,12 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-breadcrumb-menu {
   position: absolute;
   top: calc(100% + 6px);
-  z-index: 2;
+  z-index: 50; /* over the page's own controls, as .moss-nav-sub is */
   min-width: 12rem;
   max-width: min(22rem, 78vw);
   max-height: 60vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--moss-border-light);
   border-radius: 10px;
@@ -4591,6 +4641,60 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-breadcrumb-more:focus-visible {
   outline: 2px solid var(--moss-color-ui-accent);
   outline-offset: -2px;
+}
+
+/* A folder's pages (path-menu.ts): its own page, then its listing, and under
+   each folder among them that folder's listing. The columns are on the list,
+   not the panel, because a scrolling box with columns scrolls sideways.
+   allow:runtime-token --moss-path-columns set on the panel by path-menu.ts,
+   the number of folders with rows, up to four. */
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) > ul {
+  columns: var(--moss-path-columns, 1) 11rem;
+  column-gap: 5px;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li {
+  margin: 0;
+  break-inside: avoid;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a {
+  padding-inline-start: 30px;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current] {
+  color: var(--moss-color-text);
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  inline-size: 8px;
+  block-size: 2px;
+  margin-block-start: -1px;
+  background: var(--moss-color-ui-accent);
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a[aria-current]::before {
+  inset-inline-start: 18px;
+}
+
+/* As wide as its columns, and no wider than the bar it hangs off. */
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu):has(ul ul) {
+  width: calc(var(--moss-path-columns) * 14rem);
+  max-width: 100%;
+}
+
+.moss-nav-island-menu:has(ul ul) {
+  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-nav-island-measure));
 }
 
 /* The sections panel marks its rows the way the contents ruler marks its
@@ -5300,13 +5404,16 @@ article {
    are not justified. Structured components also opt out explicitly — see
    .review-colophon-details in review.css, and the card/grid opt-out below.
 
+   Prose holding inline code is left ragged: a run that cannot break drops to
+   the next line and justification spreads the rest of its line over wide gaps.
+
    What this CANNOT do is tell Chinese text from English text: `lang` is emitted
    on <html> only, never on individual paragraphs, so CSS has no way to ask what
    language a given run is written in. An English paragraph in the body of a
    Chinese page is therefore justified along with everything else. That is
    tolerable at the article measure (38em, where the stretch per space is tiny)
    and NOT tolerable in a card or grid cell, which is why those opt out. */
-html[lang^="zh"] article :is(p, li, blockquote) {
+html[lang^="zh"] article :is(p, li, blockquote):not(:where(:has(code:not(pre code)))) {
   text-align: justify;
 }
 
@@ -5315,7 +5422,7 @@ html[lang^="zh"] article :is(p, li, blockquote) {
    even on a Chinese page — justified across that measure, English opens
    whitespace rivers. Written as a separate rule rather than a `:not()` on the
    rule above, because the exclusions are ancestors: the extra class puts this
-   at (0,2,1) against (0,1,2), so it wins wherever it applies. The `:is()` sits
+   at (0,2,1) against (0,1,3), so it wins wherever it applies. The `:is()` sits
    after a class, never straight after `html[lang^="zh"]` — see the heading
    note below for why that position is unsafe. */
 html[lang^="zh"] .moss-cards-container :is(p, li, blockquote),
@@ -5965,6 +6072,12 @@ article.container > [data-width] {
   inline-size: min(var(--moss-escape, 100%), 100cqi);
   max-inline-size: none;
   margin-inline: calc((100% - min(var(--moss-escape, 100%), 100cqi)) / 2);
+}
+
+/* A band wider than the column reaches into the margin where notes hang, and
+ * nothing can sit beside it, so it starts below every float above it. */
+article.container > :is([data-width="wide"], [data-width="page"], [data-width="screen"]):not(.moss-align-left, .moss-align-right) {
+  clear: both;
 }
 
 /* A full-width band reaches the window's edge, not `main`'s: body's
@@ -6840,13 +6953,6 @@ article a:where(:not(.moss-btn)):focus {
 
 .collection-item a:hover {
   background-color: var(--moss-color-surface);
-}
-
-.collection-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--moss-space-md);
 }
 
 .collection-name {
@@ -9381,6 +9487,32 @@ body > footer.container:has(> .moss-hero-closing) {
   margin-bottom: var(--moss-space-xs); /* 8px — zeroed by the card-foot reset above */
 }
 
+/* One cell per row at every width is a list: a cell that opens with an
+   uncaptioned picture and has words after it sets the picture beside them. A
+   captioned picture is a `figure` and stays above, and a grid of two or more
+   columns stays cards, also when a phone stacks them. The cell measures itself:
+   a narrow one keeps a small picture and lets long words run on beneath it. */
+.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) {
+  container-type: inline-size;
+  display: flow-root;
+}
+.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
+  float: inline-start;
+  inline-size: min(var(--moss-grid-beside, 9rem), 5.5rem);
+  margin-inline-end: var(--moss-space-md);
+}
+.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :nth-child(2) {
+  margin-block-start: 0;
+}
+@container (width > 34rem) {
+  .moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
+    inline-size: var(--moss-grid-beside, 9rem);
+  }
+  .moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :not(:first-child) {
+    margin-inline-start: calc(var(--moss-grid-beside, 9rem) + var(--moss-space-md));
+  }
+}
+
 /* LINK-card inner text — cards are navigational, not inline text links, so
    strip the underline and use a subtle hover instead of the article link
    style. SCOPED to `[data-kind="link"]`: that attribute marks a cell whose
@@ -10237,9 +10369,8 @@ a.moss-grid-card:hover {
 
 /* ==========================================================================
    13. Series Navigation (Article Page)
-   Unified clickable cards:
-     Row 1: [← Prev Title]  [Next Title →] (unified clickable cards, side by side)
-     Row 2: Collection Name (centered link)
+   One line: [← Prev Title]  Collection Name  [Next Title →]; on a phone the
+   collection takes a line of its own
    ========================================================================== */
 
 /* Series-nav placement (`{post_article}` template token in article.html):
@@ -10256,17 +10387,22 @@ a.moss-grid-card:hover {
    above (when preceded by `.moss-comments`) and `space-md` below before
    content — mirroring footer's above/below rhythm. */
 .moss-series-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) minmax(0, 1fr);
+  grid-auto-flow: dense;  /* the collection, last in the markup, returns to the links' row */
+  gap: var(--moss-space-md);
   max-inline-size: var(--moss-content-width);
   margin-block: var(--moss-space-xl) 0;
   margin-inline: auto;
   padding: 0 var(--moss-container-padding);
+  font-size: var(--moss-size-sm);
+  line-height: 1.4;
   text-autospace: normal;
 }
 .moss-series-nav::before {
   content: "";
-  display: block;
+  grid-column: 1 / -1;
   border-block-start: 1px solid var(--moss-border-light);
-  margin-block-end: var(--moss-space-md);
 }
 
 /* When comments precede series-nav, the comment toggle hugs this divider —
@@ -10286,33 +10422,38 @@ main.has-sidebar > .moss-series-nav {
   order: 4;
 }
 
-/* Row 1: Navigation cards - always side by side */
+/* The span acts only where a theme gives the row a box again: its links then
+   keep the full line, above the collection. */
 .moss-series-nav-links {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--moss-space-sm);  /* Small gap between titles */
+  display: contents;
+  grid-column: 1 / -1;
 }
 
-/* Navigation link - flexbox keeps arrow fixed, title wraps */
+/* The arrow keeps its place while the title wraps. */
 .moss-series-nav-link {
   display: flex;
   align-items: baseline;
   gap: var(--moss-space-xs);
-  width: 50%;
-  font-size: var(--moss-size-sm);
-  line-height: 1.4;
   color: var(--moss-color-muted);
   text-decoration: none;  /* Override article a default */
 }
 
-/* Next link: flex-end to align arrow to right edge */
+.moss-series-nav-prev {
+  grid-column: 1;
+}
+
+/* -2 is the last column, however many a theme's own grid has. */
 .moss-series-nav-next {
+  grid-column: -2;
   justify-content: flex-end;
-  text-align: right;
+  text-align: end;
 }
 
 .moss-series-nav-arrow {
   flex-shrink: 0;
+}
+.moss-series-nav-arrow:dir(rtl) {
+  transform: scaleX(-1);
 }
 
 /* Hover: only underline the title, not the arrow */
@@ -10320,43 +10461,38 @@ main.has-sidebar > .moss-series-nav {
   text-decoration: underline;
 }
 
-/* Empty placeholder to maintain layout */
 .moss-series-nav-link.empty {
   visibility: hidden;
 }
 
-/* Row 2: Collection link centered (below nav links) */
 .moss-series-nav-collection-row {
+  display: grid;
+  grid-column: 2;
+  align-content: start;
+  justify-items: center;
+  gap: var(--moss-space-xs);
   text-align: center;
-  margin-top: var(--moss-space-md);
 }
 
 .moss-series-nav-collection {
   color: var(--moss-color-text-secondary);  /* Darker than muted for differentiation */
-  font-size: var(--moss-size-sm);
   text-decoration: underline;
 }
 
 /* "2 of 3" — quieter than the collection link it follows, on its own line so a
    long collection title does not push it off the row. */
 .moss-series-nav-position {
-  display: block;
-  margin-top: var(--moss-space-xs);
   color: var(--moss-color-muted);
   font-size: var(--moss-size-xs);
 }
 
-/* Dark mode */
-.dark .moss-series-nav {
-  border-color: var(--moss-border-light);
-}
-
-/* Mobile: keep same layout, just ensure touch targets */
+/* A phone's line is too short for three: the collection goes below. */
 @media (max-width: 600px) {
-  .collection-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--moss-space-xs);
+  .moss-series-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moss-series-nav-collection-row {
+    grid-column: 1 / -1;
   }
 }
 

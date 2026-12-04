@@ -25,6 +25,7 @@ fn all_on() -> SiteAssets {
         colophon_credit: false,
         field_places: true,
         diagrams: true,
+        code: true,
         theme_hr: false,
         stream: true,
         country_map: true,
@@ -124,7 +125,7 @@ fn gates_change_which_scripts_ship() {
     assert!(off.contains("theme"), "'theme' must ship regardless of config");
     assert!(off.contains("nav-owned"), "every masthead's owner is read before the first paint");
     // And the gated ones are genuinely absent.
-    for gated in ["preview", "heading-anchor", "math-copy", "search", "fullscreen", "share-card", "selection"] {
+    for gated in ["preview", "heading-anchor", "math-copy", "code-copy", "search", "fullscreen", "share-card", "selection"] {
         assert!(!off.contains(gated), "'{gated}' must not ship when its gate is off");
     }
 }
@@ -137,6 +138,7 @@ fn each_gate_reads_a_distinct_fact() {
         (&["preview"], |a| a.link_preview = true),
         (&["heading-anchor"], |a| a.heading_anchors = true),
         (&["math-copy"], |a| a.math = true),
+        (&["code-copy"], |a| a.code = true),
         (&["event-ends"], |a| a.event_ends = true),
         (&["search"], |a| a.search = true),
         (&["selection", "share-card"], |a| a.selection_tools = true),

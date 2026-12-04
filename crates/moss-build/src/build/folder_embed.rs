@@ -34,16 +34,19 @@ pub(crate) mod folder_rows;
 pub(crate) mod hero_from;
 pub(crate) mod inline_body;
 pub(crate) mod members;
+pub(crate) mod path_menu;
 mod calendar_tokens;
 pub mod listing_markup;
 pub(crate) mod upcoming;
 mod empty_section_note;
+mod generated;
 mod nav_note;
 mod repeat_note;
 pub(crate) mod stream;
+pub(crate) use generated::generated_folder_listing;
 pub(crate) use nav_note::note_home_map_of_nav_root;
 pub(crate) use stream::is_stream_host;
-pub(crate) use repeat_note::{note_repeated_child_listing, ListingHost};
+pub(crate) use repeat_note::{note_repeated_child_listing, ListingCounts, ListingHost};
 use maps::place_map_with_placement;
 
 use std::path::Path;
@@ -326,9 +329,11 @@ pub(crate) fn generate_children(
     let items: Vec<ChildItemProps> = folder_docs
         .iter()
         .map(|doc| {
-            let mut props = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures);
+            let (mut props, takes_count) = listing::row_props(*doc, all_folder_docs, &cards, style, rows.pictures, rows.count);
+            if takes_count {
+                rows.count_read.inspect(|read| read.set(true));
+            }
             props.marquee = rows.marquee;
-            props.count_setting = props.count_setting.take().or_else(|| rows.count.cloned());
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
             props
         })
@@ -381,6 +386,8 @@ pub(crate) struct ListingRowOptions<'a> {
     /// The card grid's covers all load lazily.
     pub lazy_cards: bool,
     pub count: Option<&'a ChildrenCount>,
+    /// Set when a card counts in `count`'s place.
+    pub count_read: Option<&'a std::cell::Cell<bool>>,
     /// The listing page's language tag, to mark a row in another language.
     pub listing_tag: Option<&'a str>,
     /// Pictures per `summary` row (`pictures:N`).
@@ -458,7 +465,7 @@ pub(crate) fn expand_markers_in_documents(
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
 ) {
-    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, None, None, crate::build::inputs::now())
+    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, &Default::default(), None, None, crate::build::inputs::now())
 }
 
 /// Whether a folder-embed marker on the page asks for `motion:marquee`.
@@ -475,6 +482,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     dir_overrides: &std::collections::HashMap<String, String>,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
+    counts: &ListingCounts,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     calendar: Option<(&crate::build::feeds::calendar::CalendarPlan, &crate::build::site_url::SiteUrl)>,
     now: chrono::NaiveDateTime,
@@ -487,7 +495,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     }
     for i in 0..documents.len() {
         if has_marker(&documents[i]) {
-            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, place_maps, calendar, now);
+            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, calendar, now);
         }
         // The whole body of a members page takes the page's place for its
         // own expansion, so it lists what the page itself would.
@@ -495,7 +503,7 @@ pub fn expand_markers_in_documents_with_place_maps(
             if has_marker(&full) {
                 let public = std::mem::take(&mut documents[i]);
                 documents[i] = public.with_body_of(&full);
-                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, place_maps, calendar, now);
+                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, calendar, now);
                 let expanded = std::mem::replace(&mut documents[i], public);
                 documents[i].members_full = Some(Box::new(expanded));
             } else {
@@ -514,6 +522,7 @@ fn expand_document(
     dir_overrides: &std::collections::HashMap<String, String>,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
+    counts: &ListingCounts,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     calendar: Option<(&crate::build::feeds::calendar::CalendarPlan, &crate::build::site_url::SiteUrl)>,
     now: chrono::NaiveDateTime,
@@ -533,7 +542,7 @@ fn expand_document(
     // Every marker here came from an authored `![[folder/|…]]`, never from
     // `synthesize_children_marker`. One SVG identity sequence per page.
     let run = EmbedRun::default();
-    let shown = ListingHost::of(&documents[i]);
+    let shown = ListingHost::of(&documents[i], counts);
     // The markers still carry the authored options, so the page's script
     // gate is read from them before they are replaced by the listing.
     documents[i].features.marquee |= has_marquee_marker(&documents[i]);
@@ -573,6 +582,7 @@ fn expand_document(
     documents[i].body_plan = plan;
     documents[i].html_content = resolved;
     documents[i].hero_html = hero;
+    counts.note(&shown.url_path, &shown.count_read);
     if shown.stream.get() {
         stream::absorb_into(documents, i, &shown.streamed.into_inner());
     }
@@ -602,7 +612,7 @@ pub(crate) fn resolve_markers(
 ) -> String {
     // The page the markers sit on, or a stand-in at the source's address.
     let stand_in = || ParsedDocument { url_path: from_md_path.replace(".md", ".html"), lang: site_lang, ..Default::default() };
-    let host = all_docs.iter().find(|d| d.source_path.as_deref() == Some(from_md_path)).map_or_else(|| ListingHost::of(&stand_in()), ListingHost::of);
+    let host = all_docs.iter().find(|d| d.source_path.as_deref() == Some(from_md_path)).map_or_else(|| ListingHost::of(&stand_in(), &Default::default()), |d| ListingHost::of(d, &Default::default()));
     resolve_markers_with_place_maps(
         html, from_md_path, all_docs, project, dir_overrides, site_lang,
         typesetting, media_lookup, None, &host, crate::build::inputs::now(),
@@ -1125,6 +1135,7 @@ fn render_one(
         placement: container_placement,
         lazy_cards: parsed.lazy_cards,
         count: host.count.as_ref(),
+        count_read: Some(&host.count_read),
         listing_tag: Some(&host.lang_tag),
         pictures: parsed.pictures,
         marquee: parsed.marquee,

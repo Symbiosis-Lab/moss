@@ -362,7 +362,7 @@ fn unavailable_edits_preserve_uncertain_attempts_and_drafts() {
         if state == State::Due { r.form = Some(super::super::channel::Form::Short); }
         r.post = Some(Box::new(PublishedPost { article: article.clone(), lang: None }));
         if state == State::HandedOff {
-            r.handoff = Some(super::super::record::Handoff { text: String::new(), open_url: None, id: Some("draft".into()), missing: vec![] });
+            r.handoff = Some(super::super::record::Handoff { text: String::new(), open_url: None, id: Some("draft".into()), missing: vec![], scheduled: false, unread: false });
         }
         records.save(&r).unwrap();
         let before = records.get("u", "bluesky").unwrap();

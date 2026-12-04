@@ -50,25 +50,38 @@ pub struct TermKind {
     pub roles: crate::fields::FieldLabels,
 }
 
+/// The three on/off switches of a `[terms.<kind>]` table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KindFlags {
+    pub explorer: bool,
+    pub line: bool,
+    pub cards: bool,
+}
+
 impl TermKind {
     /// The card count wording for a page in `lang`, `None` when the kind sets
     /// none. `false` comes back as empty text, which hides the count.
     pub fn count_in(&self, lang: &str) -> Option<crate::frontmatter_union::ChildrenCount> {
-        crate::fields::label_in(&self.counts, lang)
-            .map(|text| crate::frontmatter_union::ChildrenCount(text.to_string()))
+        crate::frontmatter_union::ChildrenCount::in_lang(&self.counts, lang)
     }
 
     /// Whether the places explorer activates: a place kind only, on unless
     /// `explorer = false`. Both the injection predicate and the markup read
     /// this, so they cannot resolve the default differently.
     pub fn explorer_enabled(&self) -> bool {
-        self.is_place && self.explorer.unwrap_or(true)
+        self.is_place && self.explorer.unwrap_or(Self::default_flags(true).explorer)
     }
 
     /// Whether pages draw this kind's names as a line of links: only a
     /// place-typed kind does unless `line` says otherwise.
     pub fn draws_line(&self) -> bool {
-        self.line.unwrap_or(self.is_place)
+        self.line.unwrap_or(Self::default_flags(self.is_place).line)
+    }
+
+    /// What a kind does when its table leaves a flag out. The one place these
+    /// defaults live, so a check for a flag that restates one reads them here.
+    pub fn default_flags(is_place: bool) -> KindFlags {
+        KindFlags { explorer: is_place, line: is_place, cards: false }
     }
 
     /// The fields a line is drawn for. A place-typed kind's fields all feed
@@ -189,7 +202,7 @@ pub fn resolve_kinds(
             // Ignored, not an error, on a kind with nothing for it to turn off.
             let explorer = is_place.then_some(kind.explorer).flatten();
             let roles = fields.iter().filter_map(|f| Some((f.clone(), field_labels.get(f)?.clone()))).collect();
-            TermKind { roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(false) }
+            TermKind { roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
         })
         .collect();
     (kinds, warnings)

@@ -1051,7 +1051,7 @@ if (answer.result !== "filled") showCopyPage();
 ### openBrowser()
 
 ```ts
-function openBrowser(url?): Promise<BrowserHandle>;
+function openBrowser(url?, options?): Promise<BrowserHandle>;
 ```
 
 Open a URL in the action panel
@@ -1063,11 +1063,19 @@ either way.
 
 Returns a BrowserHandle that can be used to detect when the window is closed.
 
+With `reveal: "after-fill"` the page stays out of sight, under the app's
+loader, until the next [fillEditor](#filleditor) that puts something in has ended
+(one with `more` keeps it hidden for the fill after). A sign-in page, a fill
+that fails and a deadline show it at once. An app that predates the option
+shows the page when it loads.
+
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
 | `url?` | `string` | The URL to open. Omit it to open the panel in its loading state. |
+| `options?` | \{ `reveal?`: `"after-fill"`; \} | `reveal: "after-fill"` to show the page only once it is filled. |
+| `options.reveal?` | `"after-fill"` | - |
 
 #### Returns
 

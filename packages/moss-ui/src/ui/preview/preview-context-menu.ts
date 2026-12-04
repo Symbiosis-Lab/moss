@@ -39,6 +39,8 @@ export interface PreviewSourceTarget {
   text?: string;
   /** The annotated element: a tag, or `tag.moss-class`. */
   element?: string;
+  /** Content embedded from another file (`path`): the page's line of its embed. */
+  hostLine?: number;
   /** `style`: the theme rule to open, and the custom property its line is found by. */
   selector?: string;
   token?: string;

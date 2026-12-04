@@ -663,10 +663,10 @@ pub trait RenderHooks {
         true
     }
 
-    /// A class for a paragraph's `<p>`, from what it holds. Default: `moss-links` on a
-    /// paragraph of nothing but links, which CSS cannot tell from a sentence holding one.
+    /// A class for a paragraph's `<p>`, from what it holds, which CSS cannot tell from a
+    /// sentence holding the same. Default: [`super::node::paragraph_class`].
     fn paragraph_class(&self, children: &[super::node::Inline]) -> Option<&'static str> {
-        super::node::is_text_link_row(children).then_some("moss-links")
+        super::node::paragraph_class(children)
     }
 
     /// Which headings at `level` carry the `moss-heading-anchor` permalink.
@@ -721,7 +721,7 @@ pub trait RenderHooks {
         source_line: Option<usize>,
         content: &str,
     ) {
-        let HeadingMarks { id, legacy_id, contents_end, contents_label, permalinks_off, named } = marks;
+        let HeadingMarks { id, legacy_id, contents_end, contents_label, named } = marks;
         out.push('<');
         out.push('h');
         out.push((b'0' + level) as char);
@@ -755,7 +755,7 @@ pub trait RenderHooks {
         // The `#` glyph is drawn by site.css as generated content, the only
         // form of it WebKit leaves out of a copied selection.
         let marked = match self.heading_anchors(level) {
-            HeadingAnchors::All => named || !permalinks_off,
+            HeadingAnchors::All => true,
             HeadingAnchors::Named => named,
             HeadingAnchors::None => false,
         };
@@ -764,7 +764,11 @@ pub trait RenderHooks {
             out.push_str(&escape_attr(id));
             out.push_str(r##"" aria-label=""##);
             out.push_str(&escape_attr(self.permalink_section_label()));
-            out.push_str(r##""></a>"##);
+            out.push('"');
+            if content.ends_with(TRIMMED_AT_LINE_END) {
+                out.push_str(" data-wide-end");
+            }
+            out.push_str("></a>");
         }
         out.push_str("</h");
         out.push((b'0' + level) as char);
@@ -772,10 +776,14 @@ pub trait RenderHooks {
     }
 }
 
+/// The full-width closing marks a browser narrows to half where that lets them
+/// fit their line. Text that ends in one inside an element is not narrowed.
+const TRIMMED_AT_LINE_END: [char; 11] = ['」', '』', '）', '】', '〕', '〉', '》', '｝', '］', '〗', '〙'];
+
 /// Which headings carry the permalink mark.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HeadingAnchors {
-    /// Every heading, on a page long enough for them; a named id on any page.
+    /// Every heading with an id.
     #[default]
     All,
     /// Only a heading whose id the author named with `{#id}`.
@@ -797,9 +805,6 @@ pub struct HeadingMarks<'a> {
     pub legacy_id: Option<&'a str>,
     pub contents_end: bool,
     pub contents_label: Option<&'a str>,
-    /// The page is too short for permalinks: no mark on a heading whose id
-    /// moss derived.
-    pub permalinks_off: bool,
     /// The author wrote this id as `{#id}` and it is the one emitted.
     pub named: bool,
 }
@@ -1018,7 +1023,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
         if self.hero_words && super::node::is_link_row(children) {
             Some("moss-hero-actions")
         } else {
-            super::node::is_text_link_row(children).then_some("moss-links")
+            super::node::paragraph_class(children)
         }
     }
 
@@ -1259,6 +1264,19 @@ mod tests {
             out,
             r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
         );
+    }
+
+    #[test]
+    fn the_mark_says_where_its_heading_ends_in_a_wide_closing_mark() {
+        let heading = |content: &str| {
+            let mut out = String::new();
+            DefaultHooks::new().render_heading(&mut out, 2, HeadingMarks { id: Some("a"), ..Default::default() }, None, content);
+            out
+        };
+        assert!(heading("《远航旧事》").ends_with(r#" data-wide-end></a></h2>"#));
+        for other in ["《远航旧事》 again", "<em>《远航旧事》</em>", "海港。", "(a)"] {
+            assert!(!heading(other).contains("data-wide-end"), "{other}");
+        }
     }
 
     #[test]

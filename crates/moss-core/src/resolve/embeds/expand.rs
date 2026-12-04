@@ -60,9 +60,10 @@ pub fn expand_page(
         match replacement {
             Some(r) => {
                 facts.fill_from(&r.facts);
-                // A page that ends with the embed gains no blank line at its end.
+                // A page that ends with the embed gains no blank line at its end. A list item
+                // after it does get one, unlike `needs_blank_after`, or it would join the text's list.
                 let blank_after = lines.peek().is_some_and(|(_, (next, _))| !next.trim().is_empty());
-                splice::push_block(&mut content, head.len(), &r.text, &Container::default(), blank_after);
+                splice::push_block(&mut content, head.len(), &r.text, &Container::default(), blank_after, None);
                 expanded.push(ExpandedLine { line: first_line + index + 1, embed: text.trim().to_string() });
             }
             None => content.push_str(line),
@@ -109,7 +110,7 @@ fn expansion_for(
     }
     let (path, anchor) = split_target(parse_embed_marker(&marker)?);
     let text = file_reader(path)?;
-    let text = select_section(crate::frontmatter::body(&text), anchor)?;
+    let (text, _) = select_section(crate::frontmatter::body(&text), anchor)?;
     Some(Replacement { text, facts: DerivedFacts::default() })
 }
 

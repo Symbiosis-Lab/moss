@@ -119,7 +119,7 @@ pub struct ParsedDocument {
     /// (folder name for index/self-named notes). Never sourced from body content.
     pub label: String,
     /// Frontmatter `nav_label`, trimmed; `None` when absent or blank. Read only
-    /// by the site's own navigation (nav bar, footer links) through
+    /// by the site's own navigation (nav bar, footer links, trail) through
     /// [`ParsedDocument::nav_text`]; everything that names the page as content
     /// keeps `label`/`title`.
     pub nav_label: Option<String>,
@@ -742,8 +742,7 @@ pub struct ParsedDocument {
     pub bare: bool,
     /// The body's sections are worth the floating contents bar
     /// (`moss_core::ast::wants_contents_list`). False on a page without a parsed
-    /// body (a generated listing), which a `floating_nav` site then draws
-    /// without the island, as the script would show none there.
+    /// body (a generated listing), whose bar then has no sections button.
     #[serde(skip)]
     #[specta(skip)]
     pub contents_list: bool,
@@ -1060,6 +1059,10 @@ pub struct PageFeatures {
     /// (`moss_core::ast::has_diagram_recursive`). Gates the `diagrams`
     /// stylesheet partial via [`SiteAssets`].
     pub diagrams: bool,
+    /// True if the page has a code block or a line of code on its own
+    /// (`moss_core::ast::has_code_recursive`). Gates the copy button's script and
+    /// stylesheet via [`SiteAssets`].
+    pub code: bool,
     /// True if the page draws a `style:stream` listing, which gates the
     /// `stream` stylesheet partial.
     pub stream: bool,
@@ -1081,6 +1084,7 @@ impl PageFeatures {
             viewer,
             field_places,
             diagrams,
+            code,
             // A page drawn whole lists no folder, so it draws no stream itself.
             stream: _,
         } = inlined;
@@ -1094,6 +1098,7 @@ impl PageFeatures {
         self.viewer |= *viewer;
         self.field_places |= *field_places;
         self.diagrams |= *diagrams;
+        self.code |= *code;
     }
 }
 
@@ -1147,7 +1152,7 @@ pub struct SiteAssets {
     /// `[site].link_preview` — hover link previews. Defaults ON.
     pub link_preview: bool,
     /// Click-to-copy section permalinks. Absent `[site].heading_anchors` means
-    /// ON, and the per-page rule decides; `false` turns them off.
+    /// ON; `false` turns them off.
     pub heading_anchors: bool,
     /// `[site].selection_tools` — Share and Copy on selected text, the
     /// share-card chunk and every page's QR code. Defaults OFF.
@@ -1168,6 +1173,8 @@ pub struct SiteAssets {
     pub field_places: bool,
     /// Some page has a mermaid diagram. Gates the `diagrams` stylesheet partial.
     pub diagrams: bool,
+    /// Some page has a code block or a line of code on its own. Gates `code-copy.js` and the `code` stylesheet partial.
+    pub code: bool,
     /// The theme stylesheet styles `hr`, so it draws its own divider and the
     /// `divider` partial (moss's three dots) does not ship.
     pub theme_hr: bool,
@@ -1244,6 +1251,7 @@ impl SiteAssets {
             viewer: false,
             field_places: false,
             diagrams: false,
+            code: false,
             stream: false,
             vertical: site_typesetting == Some("vertical"),
             ..from_config
@@ -1261,6 +1269,7 @@ impl SiteAssets {
             out.event_ends |= crate::build::folder_embed::upcoming::is_upcoming(page, now);
             out.viewer |= page.features.viewer;
             out.diagrams |= page.features.diagrams;
+            out.code |= page.features.code;
             out.stream |= page.features.stream || page.declared.contains_key(moss_core::fields::IN_REPLY_TO);
             out.country_map |= page.country_map.is_some();
             out.field_places |= page.features.field_places || crate::build::components::field_places::title_block_beside_picture(page);

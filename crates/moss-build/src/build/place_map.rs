@@ -15,6 +15,7 @@ pub(crate) mod layer_warp;
 // not private: `build/pipeline.rs` calls `places_data::emit` directly once
 // per build, the same way it reaches `build::emit::feature_styles::emit`.
 pub(crate) mod places_data;
+pub(crate) mod shapes;
 mod simplify;
 mod svg;
 pub(crate) mod country_map;
@@ -58,7 +59,9 @@ const SCHEMA: u16 = 4;
 // inset's as its land rings stroked. The world tier holds land alone, the
 // only layer the globe draws; every main map reads the fine tier, which
 // holds the other eight.
-const WORLD_LAYERS: std::ops::RangeInclusive<u8> = 2..=2;
+/// The layer holding land, in both tiers.
+pub(crate) const LAND_LAYER: u8 = 2;
+const WORLD_LAYERS: std::ops::RangeInclusive<u8> = LAND_LAYER..=LAND_LAYER;
 const FINE_LAYERS: std::ops::RangeInclusive<u8> = 2..=10;
 const STORED_LAYERS: u16 = 9;
 const EXPECTED_TIERS: u16 = 2;
@@ -528,9 +531,25 @@ const MAPS_DIR_KEY: &str = ".moss/maps";
 // file from inflating without bound before `decode` bounds what it holds.
 const MAX_RAW_PACK_BYTES: u64 = 64 << 20;
 
-/// The place kind's `[terms.<key>] landscape`, from the first place-typed kind.
+/// The first place-typed kind's `[terms.<key>]` table.
+fn place_kind(cfg: &crate::config::ConfigFile) -> Option<moss_core::terms::config::RawKind> {
+    cfg.terms_kinds().into_iter().find(|kind| kind.kind_type.as_deref() == Some("place"))
+}
+
+/// The place kind's `[terms.<key>] landscape`.
 pub fn wanted_landscape(cfg: &crate::config::ConfigFile) -> Option<String> {
-    cfg.terms_kinds().into_iter().find(|kind| kind.kind_type.as_deref() == Some("place")).and_then(|kind| kind.landscape)
+    place_kind(cfg).and_then(|kind| kind.landscape)
+}
+
+/// The place kind's `[terms.<key>] shapes`, read from the site, whose regions
+/// frame its region pages. Each problem is a build problem naming the key.
+pub(crate) fn region_shapes(cfg: &crate::config::ConfigFile, site: &std::path::Path) -> std::sync::Arc<shapes::Shapes> {
+    let Some(kind) = place_kind(cfg).filter(|kind| !kind.shapes.is_empty()) else { return Default::default() };
+    let (shapes, problems) = shapes::load(site, &kind.shapes);
+    for problem in problems {
+        crate::build::cli_output::log_warn_problem!("[terms.{}] shapes: {problem}", kind.key);
+    }
+    shapes
 }
 
 /// What `.moss/maps/` gives a build that asks for `wanted`.

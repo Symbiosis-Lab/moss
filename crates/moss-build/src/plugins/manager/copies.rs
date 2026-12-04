@@ -2,12 +2,16 @@
 //! and calling one channel's copy hook with one job.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::{context_for_plugin, PluginManager};
+use crate::engine::app_host::Holder;
 use crate::plugins::types::{HookResult, Plugin, PluginManifest};
 use crate::syndication::channel::{ChannelSpec, Form};
+use crate::syndication::copy_run::{CopyHeld, RunHeld};
 use crate::syndication::job::{AccountQuery, CopyJob, Op};
-use crate::syndication::record::Cause;
+use crate::syndication::record::{Cause, CopyOutcome};
+use crate::syndication::signals::{DraftCheck, PressCheck, Seen};
 
 /// What a channel that takes copies declares.
 #[derive(Debug, Clone, Default)]
@@ -61,16 +65,19 @@ pub fn copy_channels_of(project_path: &str, plugins: &[Plugin]) -> BTreeMap<Stri
         .filter_map(|p| {
             let mut spec = copy_spec(&p.manifest)?.clone();
             let mut domains: Vec<String> = p.manifest.declared_domains().iter().filter_map(|d| host_of(d)).collect();
+            let mut host = None;
             if spec.host_setting.is_some() || spec.long_setting.is_some() {
                 let config = super::hook_context::hook_config_for_plugin(project_path, p);
                 if let Some(key) = &spec.host_setting {
-                    domains.extend(config.get(key).and_then(|v| v.as_str()).and_then(host_of));
+                    host = config.get(key).and_then(|v| v.as_str()).map(str::to_string);
+                    domains.extend(host.as_deref().and_then(host_of));
                 }
                 if spec.long_setting.as_ref().is_some_and(|key| config.get(key).and_then(|v| v.as_bool()) != Some(true)) {
                     spec.forms.retain(|form| *form != Form::Long);
                 }
             }
             domains.extend(super::accounts::account_host(project_path, &p.manifest.name).as_deref().and_then(host_of));
+            spec.signals = spec.signals.take().and_then(|s| s.in_force(&p.path, host.as_deref(), &domains));
             let channel = p.manifest.contributes.as_ref().and_then(|c| c.channel.as_ref());
             let name = channel.and_then(|c| c.display_name.clone()).or_else(|| p.manifest.display_name.clone());
             spec.name = name.clone();
@@ -106,7 +113,7 @@ pub enum Account {
 }
 
 /// How long a copy has to answer once the page it waits on has closed.
-const CLOSED_PAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+pub(crate) const CLOSED_PAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl PluginManager {
     /// Installed channels whose manifest declares a `syndication` block,
@@ -117,14 +124,65 @@ impl PluginManager {
 
     /// Call `job.channel`'s hook for `job.op`, with the channel's own config.
     pub async fn send_copy(&self, job: &CopyJob) -> CopyCall {
-        self.call_channel(&job.channel, job.op.hook(), job).await
+        let mut call = self.call_channel(&job.channel, job.op.hook(), job).await;
+        if let CopyCall::Answered(HookResult { copy: Some(CopyOutcome { handoff: Some(draft), .. }), .. }) = &mut call {
+            draft.unread = false;
+        }
+        call
     }
 
     /// End `channel`'s running copy hook, as when the person closes the panel
     /// it waits on. The hook hears of the close too, and one that answers in
-    /// the grace keeps its answer (a draft's address). Otherwise its send ends, so the copy is recorded as
-    /// unconfirmed and the next channel's turn starts.
+    /// the grace keeps its answer (a draft's address). The send opens no other
+    /// editor; the copies it has not come to stay due.
     pub fn cancel_copy(&self, channel: &str) {
+        self.stop_send();
+        self.skip_copy(channel);
+    }
+
+    /// Open no more editors in this folder's send.
+    pub fn stop_send(&self) {
+        self.host.state.hooks.copies.stop(&self.project_path);
+    }
+
+    /// [`cancel_copy`](Self::cancel_copy), the send going on with its other channels.
+    pub fn skip_copy(&self, channel: &str) {
+        self.host.state.hooks.copies.page_shut(&self.holder(channel));
+        self.end_hook(channel);
+    }
+
+    fn holder(&self, channel: &str) -> Holder {
+        Holder { folder: self.project_path.clone(), plugin: channel.to_string() }
+    }
+
+    pub(crate) fn begin_send(&self) -> RunHeld {
+        self.host.state.hooks.copies.begin_run(&self.project_path)
+    }
+
+    /// Whether a send of this folder was stopped and has not ended yet.
+    pub fn send_stopping(&self) -> bool {
+        self.host.state.hooks.copies.stopping(&self.project_path)
+    }
+
+    pub(crate) fn begin_copy(&self, channel: &str, draft: Option<DraftCheck>, press: Option<PressCheck>) -> CopyHeld {
+        self.host.state.hooks.copies.begin_copy(self.holder(channel), draft, press)
+    }
+
+    /// The waiting draft `channel`'s running copy is about to fill again, where
+    /// its network can say how that draft stands.
+    pub fn waiting_draft(&self, channel: &str) -> Option<Arc<DraftCheck>> {
+        self.host.state.hooks.copies.waiting_draft(&self.holder(channel))
+    }
+
+    /// An answer `channel`'s page got after it was filled. True when it says that
+    /// the author published or scheduled the draft: the copy is recorded and its
+    /// page is done with.
+    pub fn pressed(&self, channel: &str, seen: &Seen) -> bool {
+        self.host.state.hooks.copies.pressed(&self.holder(channel), seen)
+    }
+
+    /// End `channel`'s running copy hook, with the grace to answer.
+    pub(crate) fn end_hook(&self, channel: &str) {
         for op in Op::ALL {
             self.engine.cancel_hook(channel, op.hook(), CLOSED_PAGE_GRACE);
         }

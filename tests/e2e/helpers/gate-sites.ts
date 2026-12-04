@@ -44,8 +44,7 @@ lang = "en"
 const CONFIG_TOML_WITH_ISLAND = `${CONFIG_TOML}floating_nav = true
 `;
 
-// Eighty invented words: two sections of this much make a page long enough
-// for heading permalinks (a page shows them when two sections hold 80 words).
+// Eighty invented words: two sections of this much give a page a contents list.
 export const EIGHTY_WORDS = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
 
 const MOSS_CSS = /\/_moss\/style\.[a-f0-9]+\.css/;
@@ -1407,12 +1406,6 @@ Scratch site; the assertions run against the probe page.
 // is about what the emitter emits: a `:::grid` cell's heading is a card title
 // and must carry no permalink at all. Served by
 // playwright/heading-anchor.config.ts.
-//
-// Two pages carry the same `## Introduction` section: the home page, whose
-// headings lost the anchor entirely, and `page/`, an ordinary non-home page
-// where an author-written `##` heading still gets one. The permalink-
-// selection tests run against `page/`, where the anchor exists to be
-// selected; the home page's own `h2` is asserted anchor-less separately.
 export const HEADING_ANCHOR_GATE: ScratchSiteSpec = {
   name: "heading-anchor-gate",
   files: {
@@ -1464,6 +1457,20 @@ Only a few words here.
 ## Background
 
 Only a few more.
+
+:::grid 2
+### Plain card
+
+The cell's own text.
++++
+### Named card {#named-card}
+
+The other cell's text.
+:::
+`,
+    "footer.md": `## Contact
+
+The harbour office.
 `,
     "named/index.md": `---
 title: A short page with named ids
@@ -1483,6 +1490,23 @@ The cell's own text.
 
 The other cell's text.
 :::
+`,
+    "wide-end/index.md": `---
+title: Headings that end in a wide closing mark
+uid: "hag00110"
+---
+
+## 【新书讯】海港纪实摄影《远航旧事》
+
+${EIGHTY_WORDS}
+
+## 一场关于灯塔与潮汐的摄影展在旧码头开幕《远航旧事》
+
+${EIGHTY_WORDS}
+
+## 港と灯台についての物語「さらば」
+
+${EIGHTY_WORDS}
 `,
     "edge/index.md": `---
 title: Headings that fill their lines
@@ -1521,9 +1545,64 @@ ${EIGHTY_WORDS}
 
 ${EIGHTY_WORDS}
 
+## Crash reports, log streaming and support logs
+
+${EIGHTY_WORDS}
+
+## What leaves your computer
+
+${EIGHTY_WORDS}
+
 ## 港口停泊费用与过路税的历史记录以及相关的各种争议和裁决
 
 ${EIGHTY_WORDS}
+`,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": null,
+  },
+};
+
+/** The heading-anchor site with `heading_anchors = false`. */
+export const HEADING_ANCHOR_OFF_GATE: ScratchSiteSpec = {
+  name: "heading-anchor-off-gate",
+  files: { ...HEADING_ANCHOR_GATE.files, ".moss/config.toml": `${CONFIG_TOML}heading_anchors = false\n` },
+};
+
+// The clipboard, hover, focus and hit areas are the engine's. Served by
+// playwright/code-copy.config.ts.
+export const CODE_COPY_GATE: ScratchSiteSpec = {
+  name: "code-copy-gate",
+  files: {
+    "index.md": `---
+title: Code to copy
+uid: "ccg00101"
+---
+
+Run \`inline --code\` inside a sentence.
+
+\`\`\`sh
+first --line "<a> & b"
+
+  third --line that is long enough to scroll sideways on every window this gate opens, however wide the column is drawn, and on
+\`\`\`
+
+\`Build a site: example.com/start.md, then read every word it says before you begin\`
+
+- \`term\`
+
+  What the term means.
+
+- \`other\`
+
+  What the other means.
+`,
+    "zh.md": `---
+title: 代码
+lang: zh-Hans
+uid: "ccg00102"
+---
+
+\`npm i\`
 `,
     ".moss/config.toml": CONFIG_TOML,
     ".moss/theme/style.css": null,
@@ -5354,7 +5433,57 @@ Thanks.
 };
 
 // A country map and a page that embeds it, for reading how the map paints and
-// opens its panel. Served by playwright/country-map.config.ts.
+// opens its panel. Its borders are the site's own, the test files moss's unit
+// tests read. Served by playwright/country-map.config.ts.
+const SHAPES = (name: string) => fs.readFileSync(path.join(WORKTREE, "crates/moss-build/tests/fixtures/shapes", name), "utf8");
+
+/** One work in a town of a region the site's shapes outline. Served by playwright/places-explorer-region.config.ts. */
+export const PLACES_EXPLORER_REGION_GATE: ScratchSiteSpec = {
+  name: "places-explorer-region-gate",
+  files: {
+    "places/index.md": `---
+title: Places
+---
+
+Every work this site locates, gathered on one map.
+`,
+    "concert.md": `---
+title: Concert
+uid: "per001aa"
+location: "Leipzig"
+date: 2024-06-10
+---
+
+A concert.
+`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+
+[terms.places]
+type = "place"
+fields = ["location"]
+shapes = "maps/germany-states.geojson"
+`,
+    ".moss/places.toml": `["Germany"]
+precision = "country"
+
+["Sachsen"]
+precision = "region"
+parent = "Germany"
+
+["Leipzig"]
+lat = 51.34
+lng = 12.37
+precision = "city"
+parent = "Sachsen"
+`,
+    ".moss/theme/style.css": null,
+    "maps/germany-states.geojson": SHAPES("germany-states.geojson"),
+  },
+};
+
 export const COUNTRY_MAP_GATE: ScratchSiteSpec = {
   name: "country-map-gate",
   files: {
@@ -5388,6 +5517,7 @@ country_map:
     - High
   unrated: "No assessment yet."
   action: { label: "Plan a trip", link: "/ask/?to={country}" }
+  shapes: maps/world.geojson
 ---
 | Country | Level | Note |
 |---|---|---|
@@ -5405,12 +5535,32 @@ country_map:
   by: Level
   levels: [Closed, Open]
   as_of: today
+  shapes: maps/world.geojson
 ---
 | Country | Level |
 |---|---|
 | Japan | Open |
 | Chile | Closed |
 `,
+    "laender.md": `---
+title: Länder
+country_map:
+  by: Count
+  binned: [1, 5, 10, 20]
+  within: Germany
+  shapes: maps/germany-states.geojson
+---
+| Land | Count | Note |
+|---|---|---|
+| DE-BY | 12 | Most offices. |
+| Hessen | 3 | |
+| Baden-Württemberg | 25 | |
+| Bremen | 0 | |
+| Berlin | | |
+`,
+    "maps/world.geojson": SHAPES("world.geojson"),
+    "maps/germany-states.geojson": SHAPES("germany-states.geojson"),
+    "maps/NOTICE": SHAPES("NOTICE"),
     ".moss/config.toml": `schema_version = 6
 
 [site]
@@ -5840,5 +5990,152 @@ uid: "nfb00101"
   .nav-content .nav-icons { margin-inline-start: revert-layer; }
 }
 `,
+  },
+};
+
+// What a folder's word in the path opens, in the header and in the bar that
+// comes back on scroll-up. Served by playwright/path-menu.config.ts.
+const SCROLLS = Array.from({ length: 8 }, () => `${EIGHTY_WORDS}\n`).join("\n");
+const pathMenuPage = (front: string, body = "") => `---\n${front}\n---\n\n${body}`;
+export const PATH_MENU_GATE: ScratchSiteSpec = {
+  name: "path-menu-gate",
+  files: {
+    ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
+    "index.md": pathMenuPage("title: The Harbour Handbook\nbreadcrumb: true", "Home.\n"),
+    "guide/index.md": pathMenuPage("title: Get started\nnav_label: Guide\nsort: order"),
+    "guide/write/index.md": pathMenuPage("title: Writing and pictures\norder: 1\nsort: title"),
+    "guide/write/tables.md": pathMenuPage("title: Tables"),
+    "guide/write/links.md": pathMenuPage("title: Links", SCROLLS),
+    "guide/write/forms/index.md": pathMenuPage("title: Forms and answers"),
+    "guide/write/forms/request.md": pathMenuPage("title: A request form", SCROLLS),
+    "guide/share.md": pathMenuPage("title: Share\norder: 2"),
+    // One section: a path, and nothing for the bar's sections button.
+    "guide/hosting.md": pathMenuPage("title: Hosting\norder: 3", `## Servers\n\n${SCROLLS}`),
+    "guide/long.md": pathMenuPage("title: Two sections\norder: 4", `## One\n\n${SCROLLS}\n## Two\n\n${SCROLLS}`),
+    "guide/bare.md": pathMenuPage("title: Bare\norder: 5\nchrome: none", SCROLLS),
+    "guide/dated.md": pathMenuPage("title: Dated\nlisted: false\ndate: 2025-12-03", SCROLLS),
+    "guide/unlisted.md": pathMenuPage("title: Unlisted\nlisted: false", `A claim[^1].\n\n${SCROLLS}\n[^1]: A margin note, which moves the column.\n`),
+  },
+};
+
+/** The same site published under a path. */
+export const PATH_MENU_MOUNT_GATE: ScratchSiteSpec = {
+  name: "path-menu-mount-gate",
+  files: { ...PATH_MENU_GATE.files, ".moss/config.toml": `${CONFIG_TOML_WITH_ISLAND}url = "https://example.edu/~alice/"\n` },
+};
+
+// A note long enough to run well past the short paragraph and heading that
+// follow its marker at every gated width.
+const LONG_NOTE = Array.from(
+  { length: 14 },
+  (_, i) => `Sentence ${i + 1} of a long source note that keeps the margin busy.`,
+).join(" ");
+
+function notePage(title: string, uid: string, body: string): string {
+  return `---
+title: ${title}
+uid: "${uid}"
+---
+
+# ${title}
+
+${body}
+`;
+}
+
+// The three section breaks a note may run past, with the markdown that writes each.
+const BREAKS = { h2: "## After the note", h3: "### After the note", hr: "---" } as const;
+
+// Served by playwright/margin-notes.config.ts. Each page isolates one way a
+// floated margin note meets a section break, a wrap picture, a wide band or
+// the end of the article; each plain-* page is its long-* twin without the
+// long note, the baseline the break's position is measured against.
+export const MARGIN_NOTES_GATE: ScratchSiteSpec = {
+  name: "margin-notes-gate",
+  files: {
+    "tall.svg": TALL_SVG,
+    "wide.svg": WIDE_SVG,
+    "index.md": `---
+title: Margin Notes Gate
+uid: "mng00101"
+breadcrumb: true
+---
+
+# Margin Notes Gate
+
+Home page for the margin-note render gate.
+`,
+    ...Object.fromEntries(Object.entries(BREAKS).flatMap(([kind, md], i) => [
+      [`Long-${kind}.md`, notePage(`Long ${kind}`, `mng0020${i}`, `A claim with a long note[^1].
+
+A short paragraph.
+
+${md}
+
+Text after the break.
+
+[^1]: ${LONG_NOTE}`)],
+      [`Plain-${kind}.md`, notePage(`Plain ${kind}`, `mng0030${i}`, `A claim with a long note.
+
+A short paragraph.
+
+${md}
+
+Text after the break.
+
+A second paragraph cites a short note[^1] so this page ships the same notes code.
+
+[^1]: Short.`)],
+    ])),
+    "Stack.md": notePage("Stack", "mng00104", `A claim with a long note[^1].
+
+## Between the notes
+
+A claim right after the heading with its own note[^2].
+
+[^1]: ${LONG_NOTE}
+[^2]: The second note.`),
+    "Wrap.md": notePage("Wrap", "mng00105", `![[tall.svg|align-left]]
+
+A short paragraph beside the left picture.
+
+## After the left picture
+
+Text after the heading.
+
+![[tall.svg|align-right]]
+
+A short paragraph beside the right picture.
+
+## After the right picture
+
+Text after the heading.`),
+    "Mixed.md": notePage("Mixed", "mng00106", `![[tall.svg|align-right]]
+
+A paragraph beside the right picture with a long note[^1].
+
+## After both
+
+Text after the heading.
+
+[^1]: ${LONG_NOTE}`),
+    "Band.md": notePage("Band", "mng00107", `A claim with a long note[^1].
+
+![[wide.svg|wide]]
+
+Text after the band.
+
+[^1]: ${LONG_NOTE}`),
+    "End.md": notePage("End", "mng00108", `The last paragraph carries a long note[^1].
+
+[^1]: ${LONG_NOTE}`),
+    "Title.md": notePage("Title", "mng00109", `## Straight after the title
+
+A paragraph with a note[^1].
+
+[^1]: The note.`),
+    // No header pins the island, which puts the nav controls beside the
+    // title: the only setting that carries their float.
+    ".moss/config.toml": CONFIG_TOML_WITH_ISLAND.replace("[site]", '[site]\nheader = "none"'),
   },
 };

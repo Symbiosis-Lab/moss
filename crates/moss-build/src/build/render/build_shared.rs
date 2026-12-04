@@ -39,6 +39,7 @@ pub struct BuildShared<'d> {
     /// `data-when`, its listing cards, the ordering) reads this, so a build
     /// that crosses an event's end cannot disagree with itself.
     pub now: chrono::NaiveDateTime,
+    pub(crate) listing_counts: crate::build::folder_embed::ListingCounts,
 }
 
 impl<'d> BuildShared<'d> {
@@ -51,6 +52,7 @@ impl<'d> BuildShared<'d> {
             calendar: Default::default(),
             theme_modules: ThemeModules::default(),
             now,
+            listing_counts: Default::default(),
         }
     }
 }

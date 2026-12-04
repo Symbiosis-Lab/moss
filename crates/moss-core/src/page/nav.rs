@@ -1,6 +1,8 @@
 //! The site's navigation bar and breadcrumb trail: which pages each lists, in
 //! what order, and their markup. The build and every host draw both from here.
 
+use std::collections::BTreeSet;
+
 use super::site_page::SitePage;
 use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
@@ -276,6 +278,65 @@ pub fn home_breadcrumb_setting<P: SitePage>(pages: &[P]) -> Option<BreadcrumbSet
     pages.iter().find(|p| p.url_path() == "index.html").and_then(|p| p.breadcrumb())
 }
 
+/// Which pages of a site show a trail. What depends on the whole site is read
+/// once, so asking about a page reads only that page and builds no trail.
+pub struct TrailRule<'a> {
+    home: Option<BreadcrumbSetting>,
+    /// The editions whose nav bar lists a page.
+    with_nav: BTreeSet<&'a str>,
+    /// The folders whose page translates the home.
+    home_roots: BTreeSet<&'a str>,
+}
+
+impl<'a> TrailRule<'a> {
+    pub fn of<P: SitePage>(pages: &'a [P], has_content_folders: bool) -> Self {
+        let mut with_nav = BTreeSet::new();
+        for page in pages {
+            if !with_nav.contains(page.edition()) && is_nav_bar_page(page, has_content_folders) {
+                with_nav.insert(page.edition());
+            }
+        }
+        Self {
+            home: home_breadcrumb_setting(pages),
+            with_nav,
+            home_roots: pages.iter().filter(|p| p.translates_home()).filter_map(|p| p.url_path().strip_suffix("/index.html"))
+                .filter(|folder| !folder.contains('/')).collect(),
+        }
+    }
+
+    /// The home page's `breadcrumb:`.
+    pub fn home_setting(&self) -> Option<BreadcrumbSetting> {
+        self.home
+    }
+
+    /// Whether `page` shows one; `force` is [`breadcrumb_segments`]'s.
+    pub fn shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        let has_nav = self.with_nav.contains(page.edition());
+        let enabled = match self.home {
+            Some(BreadcrumbSetting::On) => true,
+            Some(_) => force && !has_nav,
+            None => !has_nav,
+        };
+        enabled && page.breadcrumb() != Some(BreadcrumbSetting::Off) && self.is_below_home(page.url_path())
+    }
+
+    /// [`breadcrumb_segments`] for a caller that asks about many pages.
+    pub fn segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
+        if !self.shows(page, force) {
+            return None;
+        }
+        let (home_url, tail) = trail_tail(page, pages)?;
+        let mut segments = vec![BreadcrumbSegment { title: site_title.to_string(), url: home_url, is_current: false }];
+        segments.extend(tail);
+        Some(segments)
+    }
+
+    /// Whether the address has a folder left after the language's own.
+    fn is_below_home(&self, url_path: &str) -> bool {
+        url_path.rsplit_once('/').is_some_and(|(folder, _)| !self.home_roots.contains(folder))
+    }
+}
+
 /// The breadcrumb trail of `page`, or `None` where it shows none.
 ///
 /// It shows where the home page says `breadcrumb: true`, or where the page's
@@ -296,19 +357,7 @@ pub fn breadcrumb_segments<P: SitePage>(
     has_content_folders: bool,
     force: bool,
 ) -> Option<Vec<BreadcrumbSegment>> {
-    let has_nav = has_nav_items(pages, page.edition(), has_content_folders);
-    let enabled = match home_breadcrumb_setting(pages) {
-        Some(BreadcrumbSetting::On) => true,
-        Some(BreadcrumbSetting::Off | BreadcrumbSetting::Label) => force && !has_nav,
-        None => !has_nav,
-    };
-    if !enabled || page.breadcrumb() == Some(BreadcrumbSetting::Off) {
-        return None;
-    }
-    let (home_url, tail) = trail_tail(page, pages)?;
-    let mut segments = vec![BreadcrumbSegment { title: site_title.to_string(), url: home_url, is_current: false }];
-    segments.extend(tail);
-    Some(segments)
+    TrailRule::of(pages, has_content_folders).segments(page, pages, site_title, force)
 }
 
 /// The link to the folder holding `page`, shown above its title where the home
@@ -337,7 +386,8 @@ fn folder_name<P: SitePage>(pages: &[P], url_folder: &str) -> Option<String> {
         .find_map(|p| p.source_path()?.split('/').nth(depth - 1).map(crate::heading::filename_text))
 }
 
-/// What the trail reads about one page.
+/// What the trail reads about one page. `label` is [`SitePage::nav_text`], the
+/// name the nav bar shows too.
 #[derive(Clone, Copy)]
 struct Crumb<'a> {
     url_path: &'a str,
@@ -347,7 +397,7 @@ struct Crumb<'a> {
 }
 
 fn crumb<P: SitePage>(p: &P) -> Crumb<'_> {
-    Crumb { url_path: p.url_path(), label: p.label(), translates_home: p.translates_home(), passthrough_root: p.passthrough_root() }
+    Crumb { url_path: p.url_path(), label: p.nav_text(), translates_home: p.translates_home(), passthrough_root: p.passthrough_root() }
 }
 
 /// The trail below the site name, each folder above the page and then the
@@ -451,8 +501,7 @@ pub struct TrailMarkup<'a> {
 /// paint outside it; its full text is in `data-hint-label`, which the theme
 /// script turns into a tooltip only while the label is cut off. Every crumb
 /// carries `data-trail-crumb`, the fold script's handle. A trail of three or
-/// more crumbs folds its middle behind a `…`, whose panel is a sibling of
-/// `.nav-left` because `.nav-left` clips its own overflow.
+/// more crumbs folds its middle behind a `…`, whose panel the theme script makes.
 pub fn trail_html(segments: &[BreadcrumbSegment], m: &TrailMarkup<'_>) -> String {
     let mut parts = Vec::new();
     for segment in segments {
@@ -483,7 +532,7 @@ pub fn trail_html(segments: &[BreadcrumbSegment], m: &TrailMarkup<'_>) -> String
             let more_label = html_escape_attr(crate::i18n::t(m.lang, "nav_hidden_levels"));
             let more = fold_more_fragment("moss-breadcrumb-more", &more_label);
             format!(
-                r#"<div class="nav-left"{fm_attr}>{first}{SEPARATOR}{more}{}</div><div class="moss-breadcrumb-menu" hidden></div>"#,
+                r#"<div class="nav-left"{fm_attr}>{first}{SEPARATOR}{more}{}</div>"#,
                 rest.join(SEPARATOR)
             )
         }

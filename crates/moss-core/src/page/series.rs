@@ -27,11 +27,10 @@ pub fn render(
         return String::new();
     }
 
-    // Row 1: Navigation links
     let prev_link = neighbour_link("prev", prev, lang);
     let next_link = neighbour_link("next", next, lang);
 
-    // Row 2: Folder link (centered), and — when the caller knows it — where in
+    // Folder link, between the two, and — when the caller knows it — where in
     // the folder this page sits. Two arrows say what comes before and after;
     // they never say how far in the reader is, which is the one thing a reader
     // arriving mid-series from a shared link most wants to know.
@@ -100,7 +99,7 @@ fn neighbour_link(rel: &str, neighbour: Option<(&str, &str)>, lang: crate::i18n:
     let Some((title, url)) = neighbour else {
         return format!(r#"<span class="moss-series-nav-link moss-series-nav-{rel} empty"></span>"#);
     };
-    let (key, glyph) = if rel == "prev" { ("previous", "&lt;") } else { ("next", "&gt;") };
+    let (key, glyph) = if rel == "prev" { ("previous", "←") } else { ("next", "→") };
     let arrow = format!(r#"<span class="moss-series-nav-arrow" aria-hidden="true">{glyph}</span>"#);
     let text = format!(
         r#"<span class="visually-hidden">{}</span> <span class="moss-series-nav-title">{}</span>"#,
