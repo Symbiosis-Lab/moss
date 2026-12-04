@@ -85,6 +85,21 @@ fn a_fills_end_is_a_word_and_two_counts() {
 }
 
 #[test]
+fn a_fills_start_counts_the_pictures_that_were_read() {
+    use super::super::park::Line;
+    let picture = |base64: &str| json!({ "picture": { "url": "https://mira.example/a.png", "name": "a.png", "type": "image/png", "base64": base64 } });
+    let fill = serde_json::from_value(json!({ "editor": { "body": ".e" }, "parts": [{ "html": "My private text" }, picture("AA=="), picture("")] })).unwrap();
+    assert_eq!(Line::fill_start(&fill).to_string(), "fill-start parts=3 pictures=2 read=1 cover=false");
+}
+
+#[test]
+fn the_hand_over_says_what_the_person_meets() {
+    use super::super::park::Line;
+    assert_eq!(Line::hand_over(&json!({ "on": false, "dialog": false, "editable": true })).to_string(), "hand-over guard=off dialog=no editable=yes");
+    assert_eq!(Line::hand_over(&json!({ "on": false, "dialog": true })).to_string(), "hand-over guard=off dialog=yes editable=no");
+}
+
+#[test]
 fn the_address_is_followed_in_the_document_that_was_filled_only() {
     let at = |page: f64| json!({ "url": DRAFT_PAGE, "page": page });
     assert_eq!(filled_at(&at(1.5), None), None, "before the fill it may be another draft");

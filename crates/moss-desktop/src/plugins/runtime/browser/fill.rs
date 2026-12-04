@@ -152,8 +152,11 @@ impl EditorFill {
         u64::from(self.timeout_ms.unwrap_or(EDITOR_MS))
     }
 
-    fn pictures(&self) -> usize {
-        self.parts.iter().filter(|p| matches!(p, EditorFillPart::Picture { .. })).count()
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &EditorFillPicture> {
+        self.parts.iter().filter_map(|p| match p {
+            EditorFillPart::Picture { picture } => Some(picture),
+            EditorFillPart::Html { .. } => None,
+        })
     }
 }
 
@@ -161,7 +164,7 @@ impl EditorFill {
 /// pictures after the paste (`HOST_MS` in `fill_editor.js`), and a margin for the
 /// text. The cover's steps before it are timed on their own.
 pub(crate) fn deadline(fill: &EditorFill) -> std::time::Duration {
-    let (pictures, parts) = (fill.pictures() as u64, fill.parts.len() as u64);
+    let (pictures, parts) = (fill.pictures().count() as u64, fill.parts.len() as u64);
     let ms = fill.editor_ms() + pictures * u64::from(fill.picture_ms.unwrap_or(PICTURE_MS)) + parts * 3_000 + PASTED_PICTURES_MS + 10_000;
     std::time::Duration::from_millis(ms).min(std::time::Duration::from_secs(15 * 60))
 }
@@ -304,7 +307,7 @@ pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Dur
     park::fill_started();
     let answer = match load::before_fill(app, fill).await {
         Ok(None) => {
-            park::note(Line::FillStart { parts: fill.parts.len(), pictures: fill.pictures(), cover: fill.cover.is_some() });
+            park::note(Line::fill_start(fill));
             let answer = fill_steps(app, fill, timeout).await;
             let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
             park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));

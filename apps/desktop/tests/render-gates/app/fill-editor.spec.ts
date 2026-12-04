@@ -571,6 +571,19 @@ test.describe('host steps', () => {
     expect((await state()).covered).toBe(true);
   });
 
+  test('the hand-over says whether a dialog is open and whether a press reaches the editor', async ({ page }) => {
+    await controls(page);
+    await page.evaluate(() => { const ed = document.getElementById('ed')!; ed.textContent = 'Text.'; ed.scrollIntoView(); });
+    const handed = () => step(page, { step: 'guard', on: false });
+    expect(await handed()).toEqual({ on: false, dialog: false, editable: true });
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="over" style="position:fixed;inset:0"></div>'));
+    expect(await handed()).toEqual({ on: false, dialog: false, editable: false });
+    await page.evaluate(() => { document.getElementById('over')!.setAttribute('aria-modal', 'true'); });
+    expect(await handed()).toEqual({ on: false, dialog: true, editable: false });
+    await page.evaluate(() => { document.getElementById('over')!.remove(); document.getElementById('ed')!.setAttribute('contenteditable', 'false'); });
+    expect(await handed()).toEqual({ on: false, dialog: false, editable: false });
+  });
+
   test('a file field the page opens itself asks for no file while guarded, and does after', async ({ page }) => {
     await controls(page);
     let asked = 0;

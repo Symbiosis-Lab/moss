@@ -450,7 +450,22 @@ function guard(on) {
     });
   }
   g.on = on;
-  return { on: g.on };
+  return { on: g.on, dialog: dialogOpen(), editable: editable() };
+}
+
+function dialogOpen() {
+  return Array.from(document.querySelectorAll("dialog[open], [aria-modal=true]")).some(function (d) { return d.getClientRects().length > 0; });
+}
+
+// Whether a press in the part of an editor now on screen would reach it.
+function editable() {
+  return Array.from(document.querySelectorAll("[contenteditable], textarea")).some(function (el) {
+    if (!el.isContentEditable && (el.tagName !== "TEXTAREA" || el.disabled || el.readOnly)) return false;
+    var r = el.getBoundingClientRect();
+    var left = Math.max(r.left, 0), right = Math.min(r.right, innerWidth), top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
+    if (right <= left || bottom <= top) return false;
+    return el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  });
 }
 
 // Whether something the page opened lies over the editor.
@@ -460,8 +475,7 @@ function covered(target) {
   el.scrollIntoView({ block: "center", behavior: "instant" });
   var r = el.getBoundingClientRect();
   var hit = document.elementFromPoint(r.left + r.width / 2, Math.min(r.top + r.height / 2, innerHeight - 1));
-  return !!hit && !el.contains(hit) && !hit.contains(el)
-    || Array.from(document.querySelectorAll("dialog[open], [aria-modal=true]")).some(function (d) { return d.getClientRects().length > 0; });
+  return !!hit && !el.contains(hit) && !hit.contains(el) || dialogOpen();
 }
 
 // The watch over the panel's page. The page's world reports on DOM events
