@@ -226,6 +226,7 @@ fn read_first_access_preserves_legacy_audiences_and_withholds_ambiguous_artifact
     let paid = post("access: subscribers");
     let cannot_open = post("access: public");
     let denied = post(&format!("access: subscribers\nmembers: paid\ntitle: {SECRET}"));
+    let denied_by_home = post(&format!("title: {SECRET}\nurl: authored-denied-route\nexternal_url: https://journal.example/{SECRET}"));
     let site = site::Site::new(&[
         (".moss/config.toml", CONFIG),
         ("index.md", "Home.\n\n![[paid/notes/post]]\n\n![[denied]]"),
@@ -236,6 +237,7 @@ fn read_first_access_preserves_legacy_audiences_and_withholds_ambiguous_artifact
         ("paid/notes/data.csv", "record\nAn example paid row\n"),
         ("paid/ambiguous/index.md", "---\ncascade: {members: paid, access: subscribers}\n---\nAmbiguous."),
         ("paid/ambiguous/data.csv", "record\nAn example ambiguous row\n"),
+        ("paid/ambiguous/report.md", &denied_by_home),
         ("sub/index.md", "---\ncascade: {members: subscribers}\n---\nSubscriptions."),
         ("sub/post.md", &cannot_open),
         ("sub/free.md", "---\nmembers: public\naccess: public\n---\nEveryone reads this."),
@@ -248,6 +250,8 @@ fn read_first_access_preserves_legacy_audiences_and_withholds_ambiguous_artifact
         assert!(!site.output(&format!("_gated/{path}")).exists());
     }
     assert!(!site.html("denied/index.html").contains("An authored preview."));
+    assert!(!site.html("paid/ambiguous/report/index.html").contains("An authored preview."));
+    assert!(!site.output("paid/ambiguous/authored-denied-route").exists());
     assert!(site.html("paid/notes/post/index.html").contains("Paid members only."));
     assert!(site.html("paid/index.html").contains("Public declaration home."));
     assert!(site.html("sub/free/index.html").contains("Everyone reads this."));

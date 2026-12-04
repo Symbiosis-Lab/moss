@@ -6,7 +6,7 @@ use crate::build::scan::path_collision::on_disk;
 use crate::build::stat::{recording_clock, FileStat};
 use moss_core::frontmatter::plain_folders::PlainFolders;
 use moss_core::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
-use moss_core::frontmatter::members::{declared_access, Declaration};
+use moss_core::frontmatter::members::{declared_access, Access, Declaration};
 use std::path::{Path, PathBuf};
 
 /// One file's cached frontmatter pre-scan result, plus the stat identity it
@@ -141,12 +141,17 @@ impl FrontmatterScanCache {
     /// Bounded: the next download corrects it, and the direction is deliberate
     /// — a language the author declared beats one guessed from bodies.
     pub(super) fn declared_lang(&self, source_path: &str) -> Option<&str> {
+        if self.access(source_path) == Access::Denied { return None; }
         self.entries.get(source_path)?.lang.as_deref()
+    }
+
+    fn access(&self, source_path: &str) -> Access {
+        SourcePolicy::effective(self.entries.get(source_path).and_then(|e| e.access), || self.source_policy.inherited_declarations(source_path))
     }
 
     /// Whether the page's effective access restricts its public view.
     pub(crate) fn is_members(&self, source_path: &str) -> bool {
-        SourcePolicy::effective(self.entries.get(source_path).and_then(|e| e.access), || self.source_policy.inherited_declarations(source_path)).is_restricted()
+        self.access(source_path).is_restricted()
     }
 
     /// Whether any of `files` declares page or folder access, by what a
@@ -173,7 +178,7 @@ impl FrontmatterScanCache {
     }
 
     pub(super) fn is_partial(&self, source_path: &str) -> bool {
-        self.entries.get(source_path).is_some_and(|e| e.partial)
+        self.access(source_path) != Access::Denied && self.entries.get(source_path).is_some_and(|e| e.partial)
     }
 
     /// Persist to disk. Goes through `io_utils` because this file lives
@@ -331,6 +336,9 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
         let unread = if pending.contains(home) { HomeCascade::Pending } else { HomeCascade::Unreadable };
         (home, current.map_or(unread, |entry| HomeCascade::Read(entry.cascade)))
     }), uses_members).with_plain_of(&cache.source_policy);
+    for (path, urls) in &mut out {
+        if cache.access(path) == Access::Denied { *urls = (None, None); }
+    }
     for file in markdown_files {
         let misplaced = out.contains_key(&file.path) && !homes.contains(&file.path.as_str())
             && cache.entries.get(&file.path).is_some_and(|entry| entry.cascade.is_some() && entry.access.is_none());
@@ -466,6 +474,44 @@ mod tests {
     fn elect(dir: &Path, files: &[FileInfo], cache: &FrontmatterScanCache) -> std::collections::HashMap<String, String> {
         let root = crate::vault::paths::VaultRoot::resolve(dir);
         super::super::compute_home_overrides_with_evicted(files, &root, &|p| on_disk(dir, p), &|_| false, cache)
+    }
+
+    #[test]
+    fn cached_route_fields_follow_the_current_cascade() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("notes")).unwrap();
+        let home = "notes/index.md";
+        let child = "notes/report.md";
+        let files = [home, child].map(|path| FileInfo { path: path.into(), file_type: "md".into(), size: 0, modified: None });
+        std::fs::write(root.join(home), "---\ncascade: {members: paid, access: subscribers}\n---\nNotes").unwrap();
+        std::fs::write(root.join(child), "---\nurl: author-path\nexternal_url: https://journal.example/report\nlang: de\npartial: true\n---\nExample report").unwrap();
+        let scan = |cache: &mut FrontmatterScanCache| {
+            build_page_map_and_external_urls_cached_with_evicted(&files, root, "journal", &[home.to_string()].into(), &Default::default(), cache, &|_| false)
+        };
+        let check_denied = |cache: &mut FrontmatterScanCache| {
+            let (pages, _, external) = scan(cache);
+            assert_eq!(pages[child], "notes/report/index.html");
+            assert!(!external.contains_key(child));
+            assert_eq!(cache.declared_lang(child), None);
+            assert!(!cache.is_partial(child));
+        };
+
+        let mut cold = FrontmatterScanCache::default();
+        check_denied(&mut cold);
+        let cache_path = root.join("cached-scan.json");
+        cold.save(&cache_path).unwrap();
+        let mut warm = FrontmatterScanCache::load(&cache_path);
+        let stat = FileStat::of(&std::fs::metadata(root.join(child)).unwrap());
+        assert!(warm.vouched(child, Some(&stat)).is_some());
+        check_denied(&mut warm);
+
+        std::fs::write(root.join(home), "---\ncascade: {members: public, access: public}\n---\nNotes").unwrap();
+        let (pages, _, external) = scan(&mut warm);
+        assert_ne!(pages[child], "notes/report/index.html");
+        assert_eq!(external[child], "https://journal.example/report");
+        assert_eq!(warm.declared_lang(child), Some("de"));
+        assert!(warm.is_partial(child));
     }
 
     #[test]

@@ -264,6 +264,13 @@ mod tests {
     }
 
     #[test]
+    fn a_loose_legacy_cascade_still_restricts_canonical_overrides() {
+        let policy = homes(&[("notes/index.md", "---\ncascade: {page-members: paid}\n---\nHome".to_string())]);
+        let report = "---\naccess: public\n---\nExample body";
+        assert_eq!(policy.project("notes/report.md", report).access, Access::Denied);
+    }
+
+    #[test]
     fn unclosed_ancestor_members_fail_closed() {
         for source in [
             "---\ncascade: {members: subscribers}\nParent",

@@ -2,6 +2,7 @@
 //! computed. Every reader gets the same view, including transclusion.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
 use super::{FrontmatterKind, FrontmatterSpan, frontmatter_span};
@@ -87,7 +88,8 @@ impl Declaration {
 struct Aliases<'a> {
     legacy: Option<&'a Value>,
     current: Option<&'a Value>,
-    ambiguous: bool,
+    loose_legacy: bool,
+    loose_current: bool,
 }
 
 impl<'a> Aliases<'a> {
@@ -97,7 +99,8 @@ impl<'a> Aliases<'a> {
             match key {
                 "members" => raw.legacy = Some(value),
                 "access" => raw.current = Some(value),
-                key if is_alias(key) => raw.ambiguous = true,
+                key if key.eq_ignore_ascii_case("access") => raw.loose_current = true,
+                key if names_legacy(key) => raw.loose_legacy = true,
                 _ => {}
             }
         }
@@ -106,8 +109,8 @@ impl<'a> Aliases<'a> {
 
     fn resolve(self) -> Option<Declaration> {
         let read = |value: &Value| value.as_str().and_then(Members::parse).map_or(Access::Denied, Access::Declared);
-        if self.ambiguous { return Some(Declaration::both(Access::Denied)); }
-        let (legacy, current) = (self.legacy.map(read), self.current.map(read));
+        let legacy = self.legacy.map(read).or(self.loose_legacy.then_some(Access::Denied));
+        let current = self.loose_current.then_some(Access::Denied).or_else(|| self.current.map(read));
         let unified = match (legacy, current) {
             (Some(a), Some(b)) if a != b => Access::Denied,
             (a, b) => a.or(b)?,
@@ -120,19 +123,43 @@ fn is_alias(word: &str) -> bool {
     word.eq_ignore_ascii_case("members") || word.eq_ignore_ascii_case("access")
 }
 
-/// Only used when the field structure cannot be read with certainty.
+fn field_words(fields: &str) -> impl Iterator<Item = &str> {
+    fields.split(|c: char| !c.is_alphanumeric() && c != '_')
+}
+
+fn names_legacy(fields: &str) -> bool {
+    field_words(fields).any(|word| word.eq_ignore_ascii_case("members"))
+}
+
 fn names_access(fields: &str) -> bool {
-    fields.split(|c: char| !c.is_alphanumeric() && c != '_').any(is_alias)
+    field_words(fields).any(is_alias)
 }
 
 fn uncertain_prefix(content: &str) -> bool {
     let candidate = content.trim_start_matches('\u{feff}').trim_start();
     let mut lines = candidate.lines();
     let first = lines.next().unwrap_or("").trim();
-    let apparent_alias = first.split_once(':').is_some_and(|(key, _)| is_alias(key.trim().trim_matches(['\'', '"', '{'])))
-        || first.eq_ignore_ascii_case("members");
-    (crate::frontmatter_typed::is_frontmatter_field_line(first) || first.starts_with("---") || apparent_alias)
-        && (names_access(first) || lines.take_while(|line| line.trim() != "---").any(names_access))
+    let head = || std::iter::once(first).chain(lines.clone().take_while(|line| line.trim() != "---"));
+    let starts_fields = crate::frontmatter_typed::is_frontmatter_field_line(first) || first.starts_with("---");
+    let legacy_key = first.split([':', ' ', '\t']).next().unwrap_or("").trim_matches(['\'', '"', '{']);
+    let current_key = first.split_once(':').is_some_and(|(key, _)| key.trim().trim_matches(['\'', '"', '{']).eq_ignore_ascii_case("access"));
+    (starts_fields || legacy_key.eq_ignore_ascii_case("members")) && head().any(names_legacy)
+        || (starts_fields || current_key) && head().any(|line| field_words(line).any(|word| word.eq_ignore_ascii_case("access")))
+}
+
+fn string_map(fields: HashMap<String, Value>) -> Mapping {
+    fields.into_iter().map(|(key, value)| (key.into(), value)).collect()
+}
+
+fn yaml_fields(raw: &str) -> Result<Mapping, serde_yaml::Error> {
+    let fields: Mapping = serde_yaml::from_str(raw)?;
+    if fields.keys().all(|key| key.as_str().is_some()) {
+        Ok(fields)
+    } else {
+        // Keep the string-key parser's acceptance rules without losing the
+        // duplicate-key check of Mapping.
+        serde_yaml::from_str(raw).map(string_map)
+    }
 }
 
 fn string_keys(fields: &Mapping) -> impl Iterator<Item = (&str, &Value)> {
@@ -166,7 +193,7 @@ impl SourceAccess {
         };
         let raw = content.get(span.fields.clone()).unwrap_or("");
         match span.kind {
-            FrontmatterKind::Yaml => match serde_yaml::from_str(raw) {
+            FrontmatterKind::Yaml => match yaml_fields(raw) {
                 Ok(fields) => result.fields = fields,
                 Err(_) => {
                     result.malformed = true;
@@ -180,7 +207,7 @@ impl SourceAccess {
                     result.repeated_page_alias |= is_alias(key);
                     result.repeated_cascade |= key == "cascade" && names_access(raw);
                 }
-                result.fields = super::frontmatter_map(content).into_iter().map(|(key, value)| (key.into(), value)).collect();
+                result.fields = string_map(super::frontmatter_map(content));
             }
         }
         result
@@ -295,6 +322,19 @@ mod tests {
         }
         for prose in ["Access to the example is described here.", "Access\n---\nA public description."] {
             assert_eq!(public_source(prose), prose);
+        }
+    }
+
+    #[test]
+    fn legacy_loose_keys_keep_their_conservative_reading() {
+        for source in [
+            "members paid\n---\nExample body",
+            "---\npage-members: paid\n---\nExample body",
+            "---\n[unexpected, key]: value\nmembers: public\n---\nExample body",
+        ] {
+            let declaration = declared_access(source).unwrap();
+            assert_eq!(declaration.legacy, Some(Access::Denied));
+            assert!(!public_source(source).contains("Example body"));
         }
     }
 
