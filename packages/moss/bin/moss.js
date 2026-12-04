@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Shim: run the vendored moss binary, downloading it first if it isn't
-// there yet (covers `npm install --ignore-scripts` and a postinstall that
-// failed offline).
+// Shim: run the moss binary, downloading it first if it isn't there yet
+// (covers an install without its platform package whose postinstall was
+// skipped with `--ignore-scripts` or failed offline).
 
 'use strict';
 

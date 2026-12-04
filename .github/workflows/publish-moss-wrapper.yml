@@ -1,7 +1,18 @@
-# Publishes the @symbiosis-lab/moss npm wrapper (packages/moss) — and nothing else.
+# Publishes the @symbiosis-lab/moss npm wrapper (packages/moss) and the package
+# per platform that carries the moss binary — and nothing else.
 #
-# The wrapper is versioned in LOCKSTEP with moss releases (its postinstall
-# downloads the matching moss binary), so it publishes on its own
+# THE BINARY TRAVELS IN NPM PACKAGES: one per platform, cut from the release's
+# own assets, each pinned by the wrapper as an optional dependency, so npm
+# fetches the one that fits the machine, compressed, from whatever registry or
+# mirror the person uses. They are published first and the wrapper last, and a
+# failure stops before the wrapper: a published version cannot be changed, so
+# it never pins a package that is not there. A re-run publishes only what is
+# missing. A NEW platform name has to exist on npm and trust this file before
+# this job can publish it (packages/moss/scripts/first-publish.sh); until it
+# exists, the job warns and that platform downloads from the release.
+#
+# The wrapper is versioned in LOCKSTEP with moss releases (it runs the matching
+# moss binary), so it publishes on its own
 # cadence, outside the changesets flow that owns moss-api and the plugins
 # (.changeset/config.json ignores it for the same reason). This job therefore
 # runs outside the `npm` deployment environment: that environment exists to
@@ -133,10 +144,37 @@ jobs:
           node install.js
           node bin/moss.js --version
 
+      - name: Build the platform packages and the wrapper that pins them
+        if: steps.target.outputs.needed == 'true'
+        run: node packages/moss/scripts/platform-packages.js "$RUNNER_TEMP/npm" > "$RUNNER_TEMP/npm-dirs"
+
+      # The install a person gets: the binary comes from the platform package,
+      # so nothing is downloaded into vendor/.
+      - name: Smoke-test an install from the packages
+        if: steps.target.outputs.needed == 'true'
+        working-directory: ${{ runner.temp }}/npm
+        env:
+          VERSION: ${{ steps.target.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Left out while its name is not on npm; the step above tested the download.
+          if [ ! -d moss-linux-x64 ]; then
+            echo "::warning::moss-linux-x64 is not on npm yet; only the download was tested"
+            exit 0
+          fi
+          npm pack --silent ./moss ./moss-linux-x64
+          mkdir try
+          npm install --no-audit --no-fund --prefix try \
+            "./symbiosis-lab-moss-$VERSION.tgz" "./symbiosis-lab-moss-linux-x64-$VERSION.tgz"
+          test ! -e try/node_modules/@symbiosis-lab/moss/vendor
+          try/node_modules/.bin/moss --version | grep -F "$VERSION"
+
       - name: Publish
         if: steps.target.outputs.needed == 'true'
-        working-directory: packages/moss
-        run: npm publish --access public
+        run: |
+          set -euo pipefail
+          mapfile -t dirs < "$RUNNER_TEMP/npm-dirs"
+          bash packages/moss/scripts/publish-missing.sh "${dirs[@]}"
 
       # Last, so the committed version can never claim a publish that failed.
       - name: Record the bump in the repo
@@ -151,5 +189,5 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(moss-wrapper): $VERSION" -m "Published to npm by publish-moss-wrapper.yml. The wrapper's postinstall downloads the matching moss binary, so this version tracks the release exactly." packages/moss/package.json
+          git commit -m "chore(moss-wrapper): $VERSION" -m "Published to npm by publish-moss-wrapper.yml. The wrapper runs the moss binary of its own version, so this version tracks the release exactly." packages/moss/package.json
           git push origin "HEAD:${{ github.ref_name }}"

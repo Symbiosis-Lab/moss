@@ -17,7 +17,7 @@ test('the installers and the npm wrapper name exactly the published CLI assets',
   const all = new Set(assets);
   assert.deepEqual(named(read('scripts/install/install.sh')), new Set(assets.filter((a) => !a.includes('windows'))));
   assert.deepEqual(named(read('scripts/install/install.ps1')), new Set(assets.filter((a) => a.includes('windows'))));
-  assert.deepEqual(named(read('packages/moss/lib/fetch.js')), all);
+  assert.deepEqual(named(read('packages/moss/lib/targets.js')), all);
 });
 
 const shSupported = process.platform === 'darwin' || process.platform === 'linux';
