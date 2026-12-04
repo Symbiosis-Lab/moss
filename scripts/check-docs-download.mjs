@@ -38,7 +38,7 @@ const measure = (page) => page.evaluate((download) => {
   const notes = [...row.parentElement.querySelectorAll(':scope > .moss-buttons ~ p')]
     .map((p) => [p, p.querySelector(`:scope > a[href*="${download}"]`)]).filter(([, a]) => a);
   const links = [...row.querySelectorAll('a')];
-  const steps = document.querySelector('article > .moss-grid');
+  const steps = document.querySelector('article > .docs-start-steps');
   const file = (a) => a.href.split('/').pop();
   return {
     row: box(row).filter((_, i) => i !== 1), stepsTop: box(steps)[1],
