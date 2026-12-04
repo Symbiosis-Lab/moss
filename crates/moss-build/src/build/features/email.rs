@@ -284,7 +284,8 @@ fn subscribe_form_inner(
 {tail}
 {copy}"#,
         input_label = c.input_label,
-        tail = subscribe_tail(&c, button_override, "\n  <p class=\"moss-form__status\" aria-live=\"polite\"></p>"),
+        // A `<div>`, so a theme's colour for a footer's paragraphs does not reach it.
+        tail = subscribe_tail(&c, button_override, "\n  <div class=\"moss-form__status\" aria-live=\"polite\"></div>"),
         copy = super::forms::refusal_copy(lang),
     )
 }

@@ -617,7 +617,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-error",
         owner: "moss-input-feedback",
         default: "#c85450",
-        description: "Colour of an error message under a form field, and of comment-thread error states.",
+        description: "Colour of an error message under a form field, and of comment-thread error states. The message of a one-line subscribe form does not read it; colour `.moss-subscribe-form .moss-form__status` in the theme.",
     },
     CustomProp {
         name: "--moss-radius-md",

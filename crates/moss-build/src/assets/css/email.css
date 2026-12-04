@@ -93,8 +93,11 @@
     flex-basis: 100%;
     margin: 0;
     font-size: var(--moss-subscribe-status-size, 0.95rem);
-    /* Plain error red is under 4.5:1 on the page ground. */
-    color: color-mix(in oklch, var(--moss-error, #c85450) 65%, var(--moss-color-text));
+    /* Mixed with the ink around the form, since a footer may have a ground of its own. The red is
+       written out, not `--moss-error`: WebKit crashes the page when a theme's token is itself a
+       color-mix() and is mixed with currentColor. 4.5:1 or better, also beside moss's muted footer
+       ink. */
+    color: color-mix(in oklab, #c44440 45%, currentColor);
   }
   .moss-subscribe-form[data-position="inline"] .moss-form__status:empty {
     display: none;

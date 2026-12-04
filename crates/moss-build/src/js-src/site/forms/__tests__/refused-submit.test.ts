@@ -65,7 +65,7 @@ test('a subscribe form with questions does the same', async () => {
 test('the one-line subscribe form says it under the row, and a malformed address is told how to fix it', async () => {
   document.body.innerHTML = `<div class="moss-subscribe" data-state="idle"><form class="moss-subscribe-form" data-position="inline" data-moss-hosted="true" method="post" action="https://api.example.com/api/sites/s/subscribe">
     <input type="email" name="email" class="moss-input" aria-label="Email address" required data-field="email">
-    ${BUTTON}<p class="moss-form__status" aria-live="polite"></p>
+    ${BUTTON}<div class="moss-form__status" aria-live="polite"></div>
     <div class="moss-subscribe-status" aria-live="polite"><span data-copy="check-email" hidden></span><span data-copy="error" hidden></span></div>${COPY}</form></div>`;
   await import('../forms.js');
   const form = document.querySelector('form')!;

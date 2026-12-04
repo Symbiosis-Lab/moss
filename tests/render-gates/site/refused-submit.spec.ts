@@ -78,10 +78,15 @@ for (const width of [390, 1280]) {
       });
     }
 
-    for (const { where, scope } of [{ where: 'the page', scope: 'main' }, { where: 'the footer', scope: 'footer.container' }]) {
+    for (const { where, scope, theme } of [
+      { where: 'the page', scope: 'main' },
+      { where: 'the footer', scope: 'footer.container' },
+      { where: 'a dark footer with its own ink', scope: 'footer.container', theme: ':root { --moss-error: color-mix(in srgb, #c85450 90%, white) } footer.container { background: #060b26; color: #e8ebf5 } footer.container p { color: #a9b0cc }' },
+    ]) {
       test(`a site with only a subscribe form draws its refusal in ${where}, and nothing before it`, async ({ page }) => {
         await holdPosts(page);
         await page.goto(subscribeOnly + '/', { waitUntil: 'load' });
+        if (theme) await page.addStyleTag({ content: theme });
         const form = page.locator(`${scope} form.moss-subscribe-form[data-position="inline"]`);
         const button = form.locator('button[type=submit]');
         const status = form.locator('.moss-form__status');
@@ -112,13 +117,32 @@ for (const width of [390, 1280]) {
         }));
         const drawn = await status.evaluate((el) => {
           const cs = getComputedStyle(el);
-          const ink = document.createElement('canvas').getContext('2d')!;
-          ink.fillStyle = cs.color;
-          ink.fillRect(0, 0, 1, 1);
-          const [r, g, b] = ink.getImageData(0, 0, 1, 1).data;
-          return { margin: cs.marginBlock, red: r - Math.max(g, b) > 40, linkSame: getComputedStyle(el.querySelector('a')!).color === cs.color };
+          const rgba = (color: string) => {
+            const ink = document.createElement('canvas').getContext('2d')!;
+            ink.fillStyle = color;
+            ink.fillRect(0, 0, 1, 1);
+            return [...ink.getImageData(0, 0, 1, 1).data];
+          };
+          const luminance = (color: number[]) => {
+            const [r, g, b] = color.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          let ground = [255, 255, 255, 255];
+          for (let at: Element | null = el; at; at = at.parentElement) {
+            const c = rgba(getComputedStyle(at).backgroundColor);
+            if (c[3]) { ground = c; break; }
+          }
+          const [r, g, b] = rgba(cs.color);
+          const [dark, light] = [luminance([r, g, b]), luminance(ground)].sort((x, y) => x - y);
+          return {
+            margin: cs.marginBlock,
+            red: r - Math.max(g, b) > 40,
+            linkSame: getComputedStyle(el.querySelector('a')!).color === cs.color,
+            contrast: (light + 0.05) / (dark + 0.05),
+          };
         });
-        expect(drawn).toEqual({ margin: '0px', red: true, linkSame: true });
+        expect(drawn).toEqual({ margin: '0px', red: true, linkSame: true, contrast: expect.any(Number) });
+        expect(drawn.contrast).toBeGreaterThanOrEqual(4.5);
       });
     }
 
