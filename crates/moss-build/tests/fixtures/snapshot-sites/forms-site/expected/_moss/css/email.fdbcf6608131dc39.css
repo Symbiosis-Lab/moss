@@ -84,6 +84,25 @@
     flex: 1;
     min-width: 0;
   }
+  .moss-subscribe-form[data-position="inline"] .moss-input[aria-invalid="true"] {
+    border-color: var(--moss-error, #c85450);
+  }
+
+  /* What is missing, on its own line under the row. Here and not in forms.css,
+     which a site with no other form does not ship. */
+  .moss-subscribe-form[data-position="inline"] .moss-form__status {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--moss-subscribe-status-size, 0.95rem);
+    /* Plain error red is under 4.5:1 on the page ground. */
+    color: color-mix(in oklch, var(--moss-error, #c85450) 65%, var(--moss-color-text));
+  }
+  .moss-subscribe-form[data-position="inline"] .moss-form__status:empty {
+    display: none;
+  }
+  .moss-subscribe-form[data-position="inline"] .moss-form__status a {
+    color: inherit;
+  }
 
   /* Under 32rem the in-page card stacks the field above the button; a footer form keeps one row. */
   @media (max-width: 32rem) {
