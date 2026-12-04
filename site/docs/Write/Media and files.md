@@ -16,7 +16,7 @@ Keep pictures, films, songs and scans anywhere in your folder, and place them on
 In moss
 : \+ in the margin of an empty line › Picture or file
 
-You can also drag a file onto the page or paste a picture. moss copies it into your folder. 3D models, notebooks and web pages have to be dragged in.
+You can also drag a file onto the page or paste a picture. moss copies it into your folder. PDFs, 3D models, notebooks and web pages have to be dragged in.
 
 - **Pictures** are published in a lighter format, and your originals stay as they are. Readers can open one with a caption or a description full screen.
 - **Video** is published in several sizes, for fast and slow connections. If moss offers **Download FFmpeg**, accept it: without it, a video is published at full size. For YouTube and Vimeo, see [[Links and embeds]].

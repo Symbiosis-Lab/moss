@@ -8,7 +8,7 @@ translationKey: docs-reference-syntax
 builds_on: ["[[Markdown]]", "[[Page blocks]]"]
 ---
 
-What a page's text may contain, in the order it is looked up: Markdown, links and embeds, media, blocks, the members-only marker, channel settings, and the rule for what a page may carry. Page settings are in [[Page settings reference]]. An agent: `moss guide authoring`.
+What a page's text may contain, in the order it is looked up: Markdown, links and embeds, media, blocks, the members-only marker, channel settings, and the rule for what a page may carry. Page properties are in [[Page properties reference]]. An agent: `moss guide authoring`.
 
 ## Markdown
 
@@ -43,7 +43,7 @@ On a wide screen moss sets each note in the margin beside its line. On a phone, 
 
 - [Links and embeds](#links-and-embeds): `[[a page]]` links a page by its name, and `![[a picture]]` places a file.
 - [Blocks](#blocks): grids, galleries, buttons and callouts, written between `:::` lines.
-- [[Page settings reference]]: a few lines at the top of a file for the date, a cover and where the page shows.
+- [[Page properties reference]]: a few lines at the top of a file for the date, a cover and where the page shows.
 
 ### Writing in other apps
 
@@ -61,9 +61,9 @@ Any editor works: Obsidian, iA Writer, Typora, VS Code. The preview updates on s
 
 A shortcut on text that has the format takes it off. ⌘K on a link or a colour opens that item's card instead.
 
-### Page settings in the file
+### Page properties in the file
 
-moss keeps the chips above a page as a few lines at the top of the file ([[Page settings reference]]). The big title is the file's name; adding a **Title** property makes the big title edit the property instead.
+moss keeps the chips above a page as a few lines at the top of the file ([[Page properties reference]]). The big title is the file's name; adding a **Title** property makes the big title edit the property instead.
 
 ## Links and embeds
 
@@ -129,7 +129,7 @@ moss turns a folder of files into a website. ^intro
 
 Then `[[page#^intro]]` links to it and `![[page#^intro]]` places it. The name stays when you reword the paragraph or the heading above it. A page that would end up embedding itself is stopped before it loops.
 
-A piece that only appears inside other pages, such as a repeated sign-off, can be a page of its own with `partial: true` ([[Page settings reference#Advanced]]).
+A piece that only appears inside other pages, such as a repeated sign-off, can be a page of its own with `partial: true` ([[Page properties reference#Advanced]]).
 
 ### Tables from a data file
 
@@ -148,14 +148,14 @@ A name ending in `/` lists a folder's pages as cards, right where you write it:
 ![[journal/|limit:5]]
 ```
 
-The cards follow the folder's own order ([[Page settings reference#Sort]]): newest first for dated entries, A to Z for the rest. After the `|`, separated by commas:
+The cards follow the folder's own order ([[Page properties reference#Sort]]): newest first for dated entries, A to Z for the rest. After the `|`, separated by commas:
 
 | Option | What it does |
 |---|---|
 | `limit:5` | At most five |
 | `more:archive` | Where the "More →" link goes when some are left out (the folder, unless set); `more:none` draws none |
 | `sort:date`, `sort:date-asc`, `sort:order`, `sort:title` | Another order, here only |
-| `style:list`, `summary`, `lead`, `grid`, `stream` | Another look, as `children_style` ([[Page settings reference#Children]]) |
+| `style:list`, `summary`, `lead`, `grid`, `stream` | Another look, as `children_style` ([[Page properties reference#Children]]) |
 | `when:upcoming`, `when:past` | Only events still to come, or past |
 | `depth:all` | Pages in every folder beneath it, not only its own (`depth:direct` is its own only) |
 | `group:year`, `group:upcoming`, `group:none` | Headings between the cards |
@@ -191,7 +191,7 @@ To give every file in a folder its own page, run `moss import reports/ --allow-p
 ![[/places/|style:map|wide]]
 ```
 
-`#` is the page you're on, and a page's name maps the places in its `location:` ([[Page settings reference#Places]]); neither places the page's words. A place's address ending in `/` maps that place, and `/places/` maps the whole site, so a home page can show everywhere. On any page but the places page itself, that whole-site map opens the explorer, with a still map until it loads. If the home page has that map and the places page is also in the navigation, the build notes it once; nothing is removed.
+`#` is the page you're on, and a page's name maps the places in its `location:` ([[Page properties reference#Places]]); neither places the page's words. A place's address ending in `/` maps that place, and `/places/` maps the whole site, so a home page can show everywhere. On any page but the places page itself, that whole-site map opens the explorer, with a still map until it loads. If the home page has that map and the places page is also in the navigation, the build notes it once; nothing is removed.
 
 A map of the page you're on takes the place of its automatic one. `map:` on a page and `locator` under `[site]` only turn the automatic maps on and off, never the ones you place. A page that can't be found, or has no places with coordinates, shows that the map is unavailable.
 
@@ -274,7 +274,7 @@ With a plugin that reads PDFs or slides, `![[annual-report.pdf#text]]` puts the 
 
 ### Cover images
 
-`cover:` names the picture that stands for a page in lists and cards ([[Page settings reference#Media]]). A video can be a cover too, as an `.mp4`, `.webm`, `.mov` or `.m4v`.
+`cover:` names the picture that stands for a page in lists and cards ([[Page properties reference#Media]]). A video can be a cover too, as an `.mp4`, `.webm`, `.mov` or `.m4v`.
 
 ## Blocks
 

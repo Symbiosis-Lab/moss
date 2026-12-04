@@ -146,7 +146,7 @@ fields = ["author", "editor"]
 - `line`: true draws the kind's names on a page as links, one line per field, false draws none. Defaults to true for a place-typed kind and false for any other.
 - `cards`: true shows the kind's names on listing cards.
 - `nav`: true adds the kind's root page to the nav bar.
-- `order`: an integer placing the kind's nav entry among the pages by their `order:`.
+- `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 - `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
 
@@ -335,7 +335,7 @@ One table per channel, the networks each post is copied to (see Channels under P
 
 ## `[fields.<name>]`
 
-Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]). In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page properties reference]]). In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
 
 | Key | Meaning |
 |---|---|

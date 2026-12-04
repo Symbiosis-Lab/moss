@@ -14,31 +14,49 @@ goes_on_to:
   - "[[Subscribers]]"
 ---
 
-Press **Publish**, at the bottom right of the window. moss builds the site on your computer and sends only the finished pages.
+moss makes your site on your computer, and a host puts it on the web.
 
-![[first time publish.mp4|loop|100%|First publish: verify your email and pick a name]]
+## Put your site online
 
-## Your first publish
+Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">, at the bottom right of the window.
 
-moss asks for your email and sends you a sign-in link. Open it and pick a name, and your site is at name.mosspub.page. If the email doesn't come, look in your spam folder, then press **Resend** or **Use a different address**.
+<figure class="app-shot">
+<video class="app-clip on-light" src="/assets/app/first-publish.en.light.mp4" poster="/assets/app/first-publish.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
+<video class="app-clip on-dark" src="/assets/app/first-publish.en.dark.mp4" poster="/assets/app/first-publish.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
+</figure>
 
-You can add [[Address|your own domain]]. What hosting costs is under [Pricing](/pricing/).
+The first time, moss emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
 
-## When a publish stops
+What moss hosting costs is under [Pricing](/pricing/).
 
-- A page links to a missing file, a draft or an empty page. moss lists each one, with a button that goes to the line.
-- A page you didn't delete would go offline, or a members-only page would open to everyone. moss lists it, with **Cancel** and **Publish anyway**.
+## Change the host
 
-## Another host
+Your site, and everything your readers send, is kept in your folder. The host only shows the site, so you can change it and keep everything.
 
-In moss
-: Settings (the gear) › Publishing › Host
+<!-- providers:hosting -->
+<ul class="providers">
+<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="/pricing/">moss</a><span class="state">Ready</span></li>
+<li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/github-pages/">GitHub Pages</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/ipfs/">IPFS</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">O</span><a href="/docs/make-it-yours/plugins/onionpress/">OnionPress (Tor)</a><span class="state">In preview</span></li>
+<li data-state="building"><img src="/assets/providers/cloudflare.svg" alt="" width="20" height="20"><a href="https://www.cloudflare.com">Cloudflare</a><span class="state">Being built</span></li>
+<li data-state="planned"><span class="mark" aria-hidden="true">N</span><a href="https://www.netlify.com">Netlify</a><span class="state">Planned</span></li>
+</ul>
+<!-- /providers -->
 
-The host is **seta**, moss's own, until you pick another. Your next **Publish** goes to the new one, and the old one keeps the last copy you sent. Delete that copy there; for one on **seta**, write to hi@symbiosis-lab.org ([[Privacy]]).
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Hosting).
 
-- **Add a host…** has GitHub Pages, IPFS and OnionPress, which puts a site on the Tor network from a Mac with Apple silicon. It's there once **Preview features** is on, under **App Settings** at the side of Settings.
-- **Your own server** is one you sign in to over SSH. Type the sign-in, such as deploy@example.com, and moss checks it. Press **Trust** if it asks about a server it hasn't seen, and **Connect** to add moss's key to the server.
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on **Preview features** in **App Settings**.
 
-On another host, the [[Subscribers|subscribe box]], [[Members-only pages]] and [[Analytics|visit counts]] don't work, and [[Forms]] need a service of their own.
+<figure class="app-shot">
+<video class="app-clip on-light" src="/assets/app/change-host.en.light.mp4" poster="/assets/app/change-host.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
+<video class="app-clip on-dark" src="/assets/app/change-host.en.dark.mp4" poster="/assets/app/change-host.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
+</figure>
+
+Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on moss, write to hi@symbiosis-lab.org.
+
+A new host gives your site a new address, unless you use [[Address|your own domain]].
+
+With moss hosting, the [[Subscribers|subscribe box]] and [[Members-only pages]] work on your site. For other hosting, check the setup for [[Forms]], [[Comments]] and [[Analytics|visit counts]] separately.
 
 Details: [[Configuration]], [[Command line]]

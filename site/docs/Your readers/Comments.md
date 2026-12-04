@@ -18,7 +18,7 @@ Readers can comment under your posts without an account.
 In moss
 : Settings (the gear) › Site › Comments
 
-Comments need a site published with moss ([[Hosting]]), or [[Configuration|a comment server of your own]]. A reader gives a name and an email address, and a website if they like. The name, the website and the comment show on the page; the email address doesn't. To leave comments off one page, turn off its **Comments** setting ([[Page settings]]).
+Comments need a site published with moss ([[Hosting]]), or [[Configuration|a comment server of your own]]. A reader gives a name and an email address, and a website if they like. The name, the website and the comment show on the page; the email address doesn't. To leave comments off one page, turn off its **Comments** setting ([[Page properties]]).
 
 A comment shows as soon as it's sent: nothing reviews it first. moss emails you about new ones, and emails a reader when someone replies to them.
 

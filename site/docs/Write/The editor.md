@@ -6,7 +6,7 @@ order: 5
 description: "Create pages and write in moss."
 translationKey: docs-editor-intro
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Markdown]]", "[[Page settings]]"]
+goes_on_to: ["[[Markdown]]", "[[Page properties]]"]
 ---
 
 Open a page and type. The preview follows, and what you write is saved as a [[Markdown]] file in your folder.
@@ -27,13 +27,13 @@ Click the site's name at the top to open your folder's file tree, then click a p
 
 Click the page with a plus, at the top right, to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
 
-Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) Beside that page, the button at the top right now starts from it. Anywhere else, the template is in the arrow's menu, under **From template**. [▶](#scene=from-template) **Manage Templates…** there renames or deletes it.
+To start the same kind of page each time, use a [[Templates|template]].
 
 ## Title and settings
 
 The big title is the page's name. Change it, and every link to the page follows. To show a different title on the site, add a **Title** chip.
 
-The chips above the page are its [[Page settings|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
+The chips above the page are its [[Page properties|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
 
 ## Versions
 

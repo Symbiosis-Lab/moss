@@ -21,7 +21,9 @@ Choose a period to see its visits by page, country, the site readers came from, 
 
 ## What's counted
 
-Every site published with moss counts its visits ([[Hosting]]). Nothing is stored in the reader's browser, and a reader who comes back the next day counts as someone new. Browsers that send Global Privacy Control or Do Not Track aren't counted.
+Every site published with moss counts its visits ([[Hosting]]). Nothing is stored in the reader's browser, and a reader who comes back the next day counts as someone new.
+
+Browsers that send Global Privacy Control or Do Not Track aren't counted. ^skipped
 
 The counts come into your folder when you open the folder in moss, publish, or open **Analytics** ([[Your records|your data]]). [[Privacy]] lists everything that's kept, and for how long.
 

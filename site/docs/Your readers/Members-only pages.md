@@ -7,31 +7,25 @@ order: 19
 description: "Pages for your subscribers."
 builds_on:
   - "[[Subscribers]]"
-  - "[[Page settings]]"
+  - "[[Page properties]]"
 ---
 
-A members-only page is for your [[Subscribers|subscribers]]. Everyone else sees its title, description and cover, and a subscribe box. Pictures, video and audio on the page stay open to anyone who has their address.
+When a page is for [[Subscribers|subscribers]], readers who have signed in can see the full text at the same address. Everyone else sees the public preview.
 
 ## Make a page members-only
 
-In moss
-: \+ after the chips above a page › Readers › Subscribers
+Open the page's Markdown file and add `members: subscribers` between the two `---` lines at the top. To reopen the whole page to everyone, change it to `members: public`.
 
-**Everyone** opens it again. If a publish would open a members-only page to everyone, moss asks you first.
+## Leave a public preview
 
-## Leave the opening public
+Put `<!--members-only-->` on a line by itself where the members' part begins. Only the text above the marker is public. Without the marker, none of the body is public.
 
-In moss
-: \+ on an empty line › Members only from here
-
-Everyone can read what's above the line. Without it, none of the text is public.
+Anyone who knows the address of an image, audio file or video used in the page can still open it. Don't use a members-only page to protect its media.
 
 ## How readers get in
 
-Anyone can subscribe. The link in the confirmation email opens the page, and that browser stays signed in. Unsubscribing closes the page again.
+On a site published through [[Hosting|moss hosting]], readers open the page and follow the prompt to subscribe or sign in. The link in their email opens the page and keeps the same address. If they unsubscribe, they lose access.
 
-[[Search on your site|Search]], feeds and lists show only the public part.
+Other hosts show the public version. Search, feeds and lists also use the public preview.
 
-Members-only pages open on sites published with moss ([[Hosting]]). On another host, subscribers see only the public part too.
-
-Details: [[Writing syntax]], [[Configuration]]
+Details: [[Writing syntax#Members-only pages|Writing syntax]].

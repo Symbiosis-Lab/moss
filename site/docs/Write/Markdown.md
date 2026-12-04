@@ -26,9 +26,29 @@ A blank line starts a new paragraph. The [Markdown Guide](https://www.markdowngu
 
 ## What moss adds
 
-- `[^1]` marks a note, and `[^1]: Your words.` on a line of its own is the note. It sits in the margin, or opens at a tap on a phone.
 - `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]).
 - `:::` opens and closes a grid, a gallery or another block ([[Page blocks]]).
-- A few lines at the top of the file hold the [[Page settings]].
+- **Code Block** and **Math Block** are in the list that **+** opens on an empty line, and **Inline Math** puts a formula in a sentence. A code block marked `mermaid` becomes a diagram.
+- A few lines at the top of the file hold the [[Page properties]].
+
+## Footnotes
+
+Put a source or an aside in a footnote when most readers can skip it. Type `[^1]` where it belongs, and `[^1]: Your words.` on a line of its own.[^names]
+
+The note stands in the margin beside its line. Where there is no room for it, as on a phone, it opens when you press the number.
+
+[^names]: A word works as well as a number, as in `[^harbour]`. Readers see numbers either way, in the order the notes come, so you can add one in the middle and leave the rest.
+
+## Write in Obsidian
+
+In moss, open your vault, or a folder inside it. Every note in the folder you open becomes a page, except drafts ([[Folders and pages]]).
+
+Keep writing in Obsidian, and the preview in moss follows when a note is saved. Links, `![[…]]`, callouts, footnotes, formulas and Mermaid diagrams are written the same way in both, and a note's properties are its [[Page properties]]. Obsidian shows the `:::` of [[Page blocks]] as plain text.
+
+<!-- row:obsidian -->
+<ul class="providers">
+<li data-state="building"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">moss for Obsidian</a><span class="state">Being built</span></li>
+</ul>
+<!-- /row -->
 
 Details: [[Writing syntax]]

@@ -73,7 +73,11 @@ Every site published with moss counts its visits ([[Analytics]]). The counter se
 
 With each visit our server keeps the country the reader's IP address belongs to. It doesn't keep the clicks on links to other sites and downloads, the scrolling or the time.
 
-The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site. Browsers that send Global Privacy Control or Do Not Track aren't counted. Visits are deleted from our server after 400 days; the copy in your folder stays.
+The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site.
+
+![[Analytics#^skipped]]
+
+Visits are deleted from our server after 400 days; the copy in your folder stays.
 
 The server also keeps a log of requests to the sites it hosts: the page, the page before it, the browser, the time, and a shortened IP address. It's deleted after 14 days.
 

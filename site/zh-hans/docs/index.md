@@ -82,3 +82,5 @@ translationKey: docs-start
 :::
 
 想请人来做？[symbiosis-lab.org →](https://symbiosis-lab.org)
+
+[[开发进度]] · [[求助]]

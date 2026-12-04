@@ -1,0 +1,28 @@
+---
+title: Help
+lang: en
+url: help
+order: 91
+description: "Report a problem, ask for something, or write to us."
+translationKey: docs-help
+---
+
+## Something doesn't work
+
+On a Mac, open the **moss** menu and choose **Send Logs…**. For a few seconds moss shows a number that starts with LOG. Write it down, then [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
+
+On Windows and Linux, [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
+
+If it's a plugin, [tell us here](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml).
+
+## Ask for something
+
+- [A service moss doesn't work with yet](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml)
+- [A cloud drive to test](mailto:hi@symbiosis-lab.org)
+- [An idea for moss](https://github.com/Symbiosis-Lab/moss/issues/new/choose)
+
+## Without GitHub
+
+These links go to GitHub, where you need an account and everyone can read what you write. You can also write to hi@symbiosis-lab.org. For a fault, add the version of moss, your computer and the LOG number.
+
+Tell us about a security fault [in private](https://github.com/Symbiosis-Lab/moss/security/advisories/new) or at the same address.

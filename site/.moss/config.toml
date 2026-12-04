@@ -1,7 +1,7 @@
 schema_version = 4
 
 [build]
-passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "home"]
+passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "assets/app", "home"]
 [channels.email]
 
 [site]
@@ -31,6 +31,10 @@ label = { en = "Goes on to", zh-hans = "接着读", zh-hant = "接著讀" }
 in    = ["docs"]
 
 [redirects]
+"docs/write/page-settings/" = "/docs/write/page-properties/"
+"zh-hans/docs/write/page-settings/" = "/zh-hans/docs/write/page-properties/"
+"zh-hant/docs/write/page-settings/" = "/zh-hant/docs/write/page-properties/"
+"docs/reference/page-settings/" = "/docs/reference/page-properties/"
 # The apply pages are gone with the closed beta; the app still links /apply.
 "apply/" = "/"
 "zh-hans/apply/" = "/zh-hans/"
@@ -54,7 +58,7 @@ in    = ["docs"]
 "docs/writing/" = "/docs/write/markdown/"
 "docs/writing/callouts/" = "/docs/write/blocks/#callouts"
 "docs/writing/editor/" = "/docs/write/editor/#keyboard-shortcuts"
-"docs/writing/frontmatter/" = "/docs/write/page-settings/"
+"docs/writing/frontmatter/" = "/docs/write/page-properties/"
 "docs/writing/media/" = "/docs/write/media/"
 "docs/writing/multilingual/" = "/docs/your-folder/languages/"
 "docs/writing/navigation/" = "/docs/your-folder/folders/#navigation-and-footer"
@@ -72,14 +76,14 @@ in    = ["docs"]
 "get-started/editor/" = "/docs/write/editor/"
 "get-started/extend/" = "/docs/make-it-yours/plugins/"
 "get-started/from-matters/" = "/docs/your-folder/import/"
-"get-started/frontmatter/" = "/docs/write/page-settings/"
+"get-started/frontmatter/" = "/docs/write/page-properties/"
 "get-started/links/" = "/docs/write/links/"
 "get-started/markdown/" = "/docs/write/markdown/"
 "get-started/shortcodes/" = "/docs/write/blocks/"
 "privacy/" = "/docs/data-and-privacy/privacy/"
 "zh-hans/开始使用/" = "/zh-hans/docs/"
 "zh-hans/开始使用/agents/" = "/zh-hans/docs/make-it-yours/agents/"
-"zh-hans/开始使用/frontmatter/" = "/zh-hans/docs/write/page-settings/"
+"zh-hans/开始使用/frontmatter/" = "/zh-hans/docs/write/page-properties/"
 "zh-hans/开始使用/markdown/" = "/zh-hans/docs/write/markdown/"
 "zh-hans/开始使用/from-matters/" = "/zh-hans/docs/your-folder/import/"
 "zh-hans/开始使用/links/" = "/zh-hans/docs/write/links/"
@@ -90,7 +94,7 @@ in    = ["docs"]
 "zh-hans/privacy/" = "/zh-hans/docs/data-and-privacy/privacy/"
 "zh-hant/開始使用/" = "/zh-hant/docs/"
 "zh-hant/開始使用/agents/" = "/zh-hant/docs/make-it-yours/agents/"
-"zh-hant/開始使用/frontmatter/" = "/zh-hant/docs/write/page-settings/"
+"zh-hant/開始使用/frontmatter/" = "/zh-hant/docs/write/page-properties/"
 "zh-hant/開始使用/markdown/" = "/zh-hant/docs/write/markdown/"
 "zh-hant/開始使用/from-matters/" = "/zh-hant/docs/your-folder/import/"
 "zh-hant/開始使用/links/" = "/zh-hant/docs/write/links/"

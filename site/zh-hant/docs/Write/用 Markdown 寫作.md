@@ -29,6 +29,22 @@ goes_on_to: ["[[連結與嵌入]]", "[[頁面區塊]]"]
 - `[^1]` 標出哪裡有註釋，註釋本身寫成 `[^1]: 你的話。`，單獨占一行。註釋顯示在頁邊，在手機上點一下才打開。
 - `[[某個頁面]]` 按名稱連結一個頁面，`![[photo.jpg]]` 顯示一個檔案（[[連結與嵌入]]）。
 - `:::` 是網格、相簿等區塊的開頭和結尾（[[頁面區塊]]）。
-- 檔案最上面的幾行是[[頁面設定]]。
+- 檔案最上面的幾行是[[頁面屬性]]。
 
 詳見[[Writing syntax|寫作語法]]（英文）
+
+## 註腳
+
+在句尾加上 `[^名稱]`，再在另一行用 `[^名稱]: 註腳內容` 寫下補充。青苔按照正文中第一次引用的順序編號。在窄螢幕，讀者可以按編號展開註腳。
+
+## 用 Obsidian 寫作
+
+在青苔開啟 Obsidian 的資料庫，或只開啟其中要公開的資料夾。裡面的筆記會成為網頁，標成草稿的例外。你可以繼續在 Obsidian 編輯，存檔後青苔的預覽會跟著更新。
+
+連結、嵌入、提示框、註腳、公式和 Mermaid 圖表可以沿用同一種寫法。筆記的屬性就是青苔的[[頁面屬性]]。`:::` 標記在 Obsidian 會顯示成文字。
+
+<!-- row:obsidian -->
+<ul class="providers">
+<li data-state="building"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss">青苔 Obsidian 插件</a><span class="state">開發中</span></li>
+</ul>
+<!-- /row -->

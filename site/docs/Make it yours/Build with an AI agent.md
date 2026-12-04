@@ -15,6 +15,8 @@ Open your folder in an AI agent that works on your computer, such as Claude Code
 
 The agent installs moss if it isn't there yet. Open the same folder in the moss app to watch the site change as it works, and press **Publish** when you like it ([[Hosting]]).
 
+Ask it, too, for what the app has no button for, such as a map of the places you write about.
+
 Everything the agent makes is a file in your folder, so you can change it yourself ([[Folders and pages]]). It also leaves a note there about moss, so new chats in the folder don't need the line.
 
 ## Before a big change

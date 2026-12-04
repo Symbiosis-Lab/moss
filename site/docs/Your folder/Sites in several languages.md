@@ -5,7 +5,7 @@ uid: 4f1b2e9d
 order: 4
 description: "One folder for each added language."
 builds_on: ["[[Folders and pages]]"]
-goes_on_to: ["[[Links and embeds]]", "[[Page settings]]"]
+goes_on_to: ["[[Links and embeds]]", "[[Page properties]]"]
 translationKey: docs-multilingual
 ---
 
@@ -29,4 +29,4 @@ Open the page first. The menu has a row for each language the page doesn't have 
 
 On a page with no translation, the switch goes to the other language's home page. A page named `footer` at the top of your folder is the footer everywhere; one at the top of a language's folder replaces it there. The words moss itself adds come in English, German, Simplified Chinese and Traditional Chinese.
 
-Details: [[Folders and addresses]], [[Page settings reference]]
+Details: [[Folders and addresses]], [[Page properties reference]]

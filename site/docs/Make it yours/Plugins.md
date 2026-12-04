@@ -35,3 +35,5 @@ Some plugins sign what they publish with a key, as IPFS does to keep your site a
 Passwords and sign-ins stay on your computer, outside the folder.
 
 Details: [[Plugin reference]]
+
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml). [[What's coming]].

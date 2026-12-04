@@ -289,3 +289,91 @@ body[data-path$="/docs/"] {
   .moss-grid.sc-demo > .moss-grid-card:first-child { border-bottom: 1px solid var(--moss-border-light); }
   .moss-grid.sc-demo > .moss-grid-card:last-child { align-self: unset; border-left: 0; }
 }
+/* ── Round 3: the app in the page ─────────────────────────────────────────
+   A picture of the app is filmed from the app's own code, once for each theme; the page shows the one that matches. */
+[data-theme="dark"] .on-light, :root:not([data-theme="dark"]) .on-dark { display: none; }
+
+/* The app, close up: a still, or a clip with its still as poster. It stands in the text column, never wider than it was filmed. */
+.app-shot { margin: 1.25rem 0 1.5rem; max-inline-size: var(--shot, 36rem); }
+.app-shot :is(img, video) { display: block; inline-size: 100%; block-size: auto; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.app-shot.is-window { max-inline-size: none; }
+
+/* A control named in a sentence, drawn beside its name. */
+img.app-ico { display: inline-block; block-size: 1.5em; inline-size: 1.5em; vertical-align: -0.4em; margin: 0; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent); }
+
+/* The app with its parts named: each name stands level with its control, tied to it by a rule. Positions come from the film script. */
+.app-parts { display: grid; grid-template-columns: var(--parts-shot, 7.5rem) 1fr; margin: 1.25rem 0 1.5rem; max-inline-size: 30rem; }
+.app-parts > .on-light, .app-parts > .on-dark { grid-area: 1 / 1; }
+.app-parts :is(img, video) { display: block; inline-size: 100%; block-size: auto; border-radius: 10px 0 0 10px; }
+.app-parts ol { position: relative; list-style: none; margin: 0; padding: 0; font-family: var(--moss-font-body); font-size: .9rem; line-height: 1.25; }
+.app-parts li { position: absolute; inset-inline: 0; top: var(--y); transform: translateY(-50%); display: flex; align-items: center; gap: .6rem; margin: 0; padding: 0; }
+.app-parts li::before { content: ""; flex: 0 0 1.75rem; border-block-start: 1px solid currentColor; opacity: .45; }
+.app-parts li small { display: block; opacity: .7; font-size: .8rem; }
+
+/* Who provides a service: moss first, each with its mark, its name and one word for how far it is. */
+.providers { list-style: none; margin: 1rem 0; padding: 0; border-block-start: 1px solid color-mix(in srgb, currentColor 18%, transparent); font-family: var(--moss-font-body); }
+.providers li { display: grid; grid-template-columns: 1.5rem 1fr auto; align-items: center; gap: .75rem; margin: 0; padding: .55rem 0; border-block-end: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+.providers img, .providers .mark { inline-size: 1.25rem; block-size: 1.25rem; margin: 0; border-radius: 0; }
+.providers .mark { display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: .7rem; opacity: .7; }
+.providers .state { font-size: .85rem; color: var(--moss-color-muted); }
+.providers li[data-state="ready"] .state { color: var(--moss-color-text); font-weight: 600; }
+
+/* fan-out:begin */
+/* ── Channels: the fan-out ────────────────────────────────────────────────
+   The app is a filmed clip. Beyond its edge one line runs from each icon to the post as that place shows it,
+   drawn in the text's own ink. Narrow, the clip is cut to the channel bar, without the button above it, and the drawing stands beside it. */
+.fan-out { container-type: inline-size; margin: 1.75rem 0 1.5rem; }
+.fan-out__stage { position: relative; max-inline-size: 342px; aspect-ratio: 342 / 400; }
+.fan-out :is(img, video) { margin: 0; max-inline-size: none; position: absolute; inset: 0 auto 0 0; inline-size: 14.035%; block-size: 100%; object-fit: cover; object-position: 100% 50%; mask-image: linear-gradient(to right, transparent, #000 .4rem), linear-gradient(transparent 12.8%, #000 0); mask-composite: intersect; }
+.fan-out svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.fan-out__wide { display: none; }
+@container (min-width: 750px) {
+  .fan-out__stage { max-inline-size: 750px; aspect-ratio: 750 / 400; }
+  .fan-out :is(img, video) { margin: 0; max-inline-size: none; inline-size: 61.333%; mask-image: none; border-radius: 10px; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent); }
+  .fan-out__wide { display: block; }
+  .fan-out__narrow { display: none; }
+}
+/* The sketch: one ink. `.t` is running text, `.b` a name, `.bg` paper that covers what lies behind it. */
+.fan-out text { fill: currentColor; stroke: none; font: 500 13px/1 var(--docs-serif, Georgia, serif); }
+.fan-out .name { font: 12px/1 var(--moss-font-body); opacity: .8; }
+.fan-out .link { font: 8.5px/1 var(--moss-font-body); text-decoration: underline; opacity: .85; }
+.fan-out .t { stroke-width: 1; opacity: .5; }
+.fan-out .b { stroke-width: 2.2; opacity: .8; }
+.fan-out .bg { fill: var(--moss-color-bg); }
+.fan-out .wire { opacity: .7; }
+/* Moving, a place is faint until its turn; its line draws, then it takes ink. Still, everything has arrived. */
+.fan-out[data-live] .wire { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.fan-out[data-live] .place { opacity: .2; }
+.fan-out[data-live] .wire.is-there { stroke-dashoffset: 0; transition: stroke-dashoffset .4s cubic-bezier(.4, 0, .2, 1); }
+.fan-out[data-live] .place.is-there { opacity: 1; transition: opacity .25s .3s; }
+.fan-out__again { margin: .5rem 0 0; padding: .25rem 0; border: 0; background: none; color: inherit; font: var(--docs-small-size, .85rem) var(--moss-font-body); text-decoration: underline; text-underline-offset: .2em; opacity: .75; cursor: pointer; }
+.fan-out__again:hover { opacity: 1; }
+/* It starts where the text starts and may run to the frame's edge. */
+@media (min-width: 900px) { article.container > .fan-out { margin-inline-start: var(--docs-side); inline-size: auto; max-inline-size: calc(100% - var(--docs-side)); } }
+/* Found on this page, belongs in the providers rule: the theme gives every picture in an article a 40px margin, which made each row 119px tall. */
+.providers img { margin: 0; }
+/* fan-out:end */
+/* bar-and-plugin:begin */
+/* The channel bar with its parts named, and a network's posts: the Channels figure's window, lines and sketch, standing still. */
+.fan-out .part { font: 14px/1 var(--moss-font-body); }
+.fan-out .part tspan { font-weight: 600; }
+.fan-out__posts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.5rem; }
+.fan-out__posts svg { position: static; flex: 0 1 342px; inline-size: min(100%, 342px); block-size: auto; }
+/* Narrow, the top of the window is masked away: the bar moves up into its place. */
+@container (max-width: 749.9px) { .is-bar .fan-out__stage { margin-block-start: -2.5rem; } }
+/* A short piece of code the reader types is never split at its own hyphens. */
+code.whole { white-space: nowrap; }
+/* A network's own logo in a line of text: no button around it, so it is drawn at the letters' size. */
+img.app-ico.is-logo { block-size: 1.1em; inline-size: 1.1em; vertical-align: -0.2em; border-radius: 0; }
+/* bar-and-plugin:end */
+
+/* A provider with a line of its own: what to check there, under its name. */
+.providers .check { grid-column: 2 / -1; margin-block-start: -.35rem; font-size: .9rem; line-height: 1.5; }
+
+/* ── Folders and pages: one folder in two layouts, drawn as moss draws it without this theme ── */
+.layout-demo { --moss-card-min: 7.5rem; margin-block: 1rem 1.5rem; padding: 1.25rem; border: 1px solid var(--moss-border-light); border-radius: 6px; }
+.layout-demo .moss-cards-container[data-embed], .layout-demo .moss-cards[data-layout] { margin-block: 0; }
+
+/* What a thing is for, after its name, where the name doesn't say it. */
+.providers .what { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .75rem; }
+.providers .what small { font-size: .85rem; color: var(--moss-color-muted); }

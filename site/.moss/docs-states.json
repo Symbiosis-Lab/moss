@@ -1,0 +1,354 @@
+{
+  "states": {
+    "ready": {
+      "en": "Ready",
+      "zh-hans": "可用",
+      "zh-hant": "可用"
+    },
+    "preview": {
+      "en": "In preview",
+      "zh-hans": "预览中",
+      "zh-hant": "預覽中"
+    },
+    "building": {
+      "en": "Being built",
+      "zh-hans": "开发中",
+      "zh-hant": "開發中"
+    },
+    "planned": {
+      "en": "Planned",
+      "zh-hans": "计划中",
+      "zh-hant": "計畫中"
+    },
+    "tested": {
+      "en": "Tested",
+      "zh-hans": "已测试",
+      "zh-hant": "已測試"
+    }
+  },
+  "pages": {
+    "write": {
+      "en": "Write",
+      "zh-hans": "写作",
+      "zh-hant": "寫作"
+    },
+    "hosting": {
+      "en": "Put your site online",
+      "zh-hans": "把网站放到网上",
+      "zh-hant": "把網站放到網路上"
+    },
+    "newsletter": {
+      "en": "Email your readers",
+      "zh-hans": "给读者发邮件",
+      "zh-hant": "寄信給讀者"
+    },
+    "channels": {
+      "en": "Post to networks",
+      "zh-hans": "发到各个平台",
+      "zh-hant": "發到各個平台"
+    },
+    "drives": {
+      "en": "Work together",
+      "zh-hans": "一起协作",
+      "zh-hant": "一起工作"
+    }
+  },
+  "things": [
+    {
+      "id": "obsidian",
+      "kind": "plugin",
+      "page": "write",
+      "name": {
+        "en": "moss for Obsidian",
+        "zh-hans": "青苔 Obsidian 插件",
+        "zh-hant": "青苔 Obsidian 插件"
+      },
+      "use": {
+        "en": "Your site beside your notes",
+        "zh-hans": "在笔记旁边看网站",
+        "zh-hant": "在筆記旁邊看網站"
+      },
+      "state": "building",
+      "link": "https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss",
+      "letter": "O"
+    },
+    {
+      "id": "visual-editing",
+      "kind": "feature",
+      "page": "write",
+      "name": {
+        "en": "Visual editing",
+        "zh-hans": "可视化编辑",
+        "zh-hant": "視覺化編輯"
+      },
+      "use": {
+        "en": "Move and crop pictures by hand",
+        "zh-hans": "动手移动、裁剪图片",
+        "zh-hant": "動手移動、裁切圖片"
+      },
+      "state": "building"
+    },
+    {
+      "id": "moss-hosting",
+      "kind": "service",
+      "page": "hosting",
+      "name": {
+        "en": "moss",
+        "zh-hans": "青苔",
+        "zh-hant": "青苔"
+      },
+      "state": "ready",
+      "link": "/pricing/",
+      "logo": "moss",
+      "dark": true
+    },
+    {
+      "id": "github",
+      "kind": "plugin",
+      "page": "hosting",
+      "name": "GitHub Pages",
+      "state": "preview",
+      "docs": "github-pages",
+      "link": "https://pages.github.com",
+      "logo": "github",
+      "dark": true
+    },
+    {
+      "id": "ipfs",
+      "kind": "plugin",
+      "page": "hosting",
+      "name": "IPFS",
+      "state": "preview",
+      "docs": "ipfs",
+      "link": "https://ipfs.tech",
+      "logo": "ipfs"
+    },
+    {
+      "id": "onionpress",
+      "kind": "plugin",
+      "page": "hosting",
+      "name": "OnionPress (Tor)",
+      "state": "preview",
+      "docs": "onionpress",
+      "link": "https://github.com/brewsterkahle/onionpress"
+    },
+    {
+      "id": "cloudflare",
+      "kind": "plugin",
+      "page": "hosting",
+      "name": "Cloudflare",
+      "use": {
+        "en": "Also your domain and visit counts",
+        "zh-hans": "域名和访问统计也在内",
+        "zh-hant": "網域和造訪統計也在內"
+      },
+      "state": "building",
+      "link": "https://www.cloudflare.com",
+      "logo": "cloudflare"
+    },
+    {
+      "id": "netlify",
+      "kind": "plugin",
+      "page": "hosting",
+      "name": "Netlify",
+      "state": "planned",
+      "link": "https://www.netlify.com"
+    },
+    {
+      "id": "moss-newsletter",
+      "kind": "service",
+      "page": "newsletter",
+      "name": {
+        "en": "moss",
+        "zh-hans": "青苔",
+        "zh-hant": "青苔"
+      },
+      "state": "ready",
+      "link": "/pricing/",
+      "logo": "moss",
+      "dark": true
+    },
+    {
+      "id": "sendgrid",
+      "kind": "plugin",
+      "page": "newsletter",
+      "name": "SendGrid",
+      "state": "preview",
+      "docs": "sendgrid",
+      "link": "https://sendgrid.com",
+      "logo": "sendgrid"
+    },
+    {
+      "id": "buttondown",
+      "kind": "plugin",
+      "page": "newsletter",
+      "name": "Buttondown",
+      "state": "planned",
+      "link": "https://buttondown.com"
+    },
+    {
+      "id": "matters",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "Matters",
+      "state": "preview",
+      "docs": "matters",
+      "link": "https://matters.town",
+      "logo": "matters"
+    },
+    {
+      "id": "mastodon",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "Mastodon",
+      "state": "preview",
+      "docs": "mastodon",
+      "link": "https://joinmastodon.org",
+      "logo": "mastodon"
+    },
+    {
+      "id": "bluesky",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "Bluesky",
+      "state": "preview",
+      "docs": "bluesky",
+      "link": "https://bsky.app",
+      "logo": "bluesky"
+    },
+    {
+      "id": "threads",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "Threads",
+      "state": "building",
+      "link": "https://www.threads.net"
+    },
+    {
+      "id": "linkedin",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "LinkedIn",
+      "state": "preview",
+      "link": "https://www.linkedin.com"
+    },
+    {
+      "id": "x",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "X",
+      "state": "preview",
+      "docs": "x",
+      "link": "https://x.com",
+      "logo": "x",
+      "dark": true
+    },
+    {
+      "id": "substack",
+      "kind": "plugin",
+      "page": "channels",
+      "name": "Substack",
+      "state": "preview",
+      "link": "https://substack.com"
+    },
+    {
+      "id": "douban",
+      "kind": "plugin",
+      "page": "channels",
+      "name": {
+        "en": "Douban",
+        "zh-hans": "豆瓣",
+        "zh-hant": "豆瓣"
+      },
+      "state": "building",
+      "link": "https://www.douban.com"
+    },
+    {
+      "id": "wechat",
+      "kind": "plugin",
+      "page": "channels",
+      "name": {
+        "en": "WeChat Official Account",
+        "zh-hans": "微信公众号",
+        "zh-hant": "微信公眾號"
+      },
+      "state": "building",
+      "link": "https://mp.weixin.qq.com"
+    },
+    {
+      "id": "rednote",
+      "kind": "plugin",
+      "page": "channels",
+      "name": {
+        "en": "RedNote",
+        "zh-hans": "小红书",
+        "zh-hant": "小紅書"
+      },
+      "state": "building",
+      "link": "https://www.xiaohongshu.com"
+    },
+    {
+      "id": "guest-folders",
+      "page": "drives",
+      "state": "building",
+      "name": {
+        "en": "Guest folders",
+        "zh-hans": "访客文件夹",
+        "zh-hant": "訪客資料夾"
+      },
+      "use": {
+        "en": "Pages from people without an account",
+        "zh-hans": "没有账号的人也能投稿",
+        "zh-hant": "不用帳號也能投稿"
+      }
+    },
+    {
+      "id": "icloud",
+      "page": "drives",
+      "state": "tested",
+      "name": "iCloud Drive",
+      "link": "https://www.icloud.com",
+      "check": {
+        "en": "Share with <b>People you choose</b>, set to <b>Can edit</b>. Then right-click the folder and choose <b>Keep Downloaded</b>.",
+        "zh-hans": "共享给<b>你选取的用户</b>，权限选<b>可编辑</b>。然后右键点击文件夹，选<b>保留下载</b>。",
+        "zh-hant": "選「你邀請的人」，允許編輯，並將資料夾設為保留下載。"
+      }
+    },
+    {
+      "id": "google-drive",
+      "page": "drives",
+      "state": "tested",
+      "name": "Google Drive",
+      "link": "https://drive.google.com",
+      "check": {
+        "en": "Share as <b>Editor</b>. The other person right-clicks the folder at drive.google.com and chooses <b>Organize</b>, then <b>Add shortcut</b>. Then each of you right-clicks it in Finder and chooses <b>Available offline</b>.",
+        "zh-hans": "共享时选<b>编辑者</b>。对方在 drive.google.com 右键点击这个文件夹，<b>添加快捷方式</b>。然后两边都在访达里右键点击它，选<b>可离线使用</b>。",
+        "zh-hant": "共用權限選「編輯者」。另一部電腦如果只看到捷徑，先將它加入「我的雲端硬碟」，再設為可離線使用。"
+      }
+    },
+    {
+      "id": "dropbox",
+      "page": "drives",
+      "state": "tested",
+      "name": "Dropbox",
+      "link": "https://dropbox.com",
+      "check": {
+        "en": "Share with <b>Can edit</b>. Then right-click the folder and choose <b>Make available offline</b>.",
+        "zh-hans": "共享时选<b>可以编辑</b>。然后右键点击文件夹，选<b>设为可离线访问</b>。",
+        "zh-hant": "允許編輯，在 Finder 按右鍵將資料夾設為可離線存取。"
+      }
+    },
+    {
+      "id": "nextcloud",
+      "page": "drives",
+      "state": "tested",
+      "name": "Nextcloud",
+      "link": "https://nextcloud.com",
+      "check": {
+        "en": "Share with the person's account and allow editing. When you add your account in the Mac app, choose <b>Synchronize everything</b>, not File Provider.",
+        "zh-hans": "共享给对方的账号，并允许编辑。在 Mac 应用里添加账号时，选择同步全部文件，不要用按需下载（File Provider）。",
+        "zh-hant": "與對方的帳號共用，允許編輯，並確認同步工具已經把這個資料夾下載到本機。"
+      }
+    }
+  ]
+}
