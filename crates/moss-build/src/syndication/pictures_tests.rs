@@ -46,6 +46,15 @@ fn what_is_not_the_articles_text_is_removed() {
 }
 
 #[test]
+fn a_heading_loses_its_permalink_and_keeps_its_words_and_its_own_links() {
+    let got = article(
+        r##"<h2 id="setup">Setup with <a href="https://example.org/b/">moss</a><a class="moss-heading-anchor" href="https://example.org/a/#setup" aria-label="Permalink to this section"></a></h2>"##,
+        "T",
+    );
+    assert_eq!(got, vec![html(r##"<h2 id="setup">Setup with <a href="https://example.org/b/">moss</a></h2>"##)]);
+}
+
+#[test]
 fn notes_get_a_heading_and_lose_their_back_links() {
     let got = article(
         concat!(

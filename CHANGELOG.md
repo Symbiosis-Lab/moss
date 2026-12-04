@@ -127,6 +127,7 @@ All notable changes to moss will be documented here.
 - When a network's editor is closed after moss filled it, the app looks once, out of sight, whether the draft was published or scheduled there, and records it. This works on the networks that can say so.
 - Opening a site while it is signed out of Matters no longer fails with "a webview with label `browser-panel` already exists".
 - An article sent to LinkedIn gets its cover. moss pressed the editor's own Next instead of the one in the cover's dialog, so the dialog was left open and the cover was thrown away. A draft that already shows a cover keeps it.
+- An article sent to a channel no longer carries an empty link in each heading, the page's own "Permalink to this section".
 
 ## [0.15.33] - 2026-12-06
 
