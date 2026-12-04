@@ -282,4 +282,4 @@ place = "facts"
 label = "Venue"
 ```
 
-A page then writes `venue: The Old Mill`. Other types are `number`, `date`, `period`, `choice` and `pages`. A setting can't replace one of moss's own. The table's keys are in [[Configuration]].
+A page then writes `venue: The Old Mill`. Other types are `number`, `date`, `period`, `choice` and `pages`. Quote non-ASCII field names in TOML, as in `[fields."階段"]`. A setting can't replace one of moss's own. The table's keys are in [[Configuration]].

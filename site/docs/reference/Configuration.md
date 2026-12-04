@@ -333,7 +333,7 @@ One table per channel, the networks each post is copied to (see Channels under P
 
 ## `[fields.<name>]`
 
-Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]). In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]). Quote non-ASCII names in TOML, as in `[fields."階段"]`. In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
 
 | Key | Meaning |
 |---|---|

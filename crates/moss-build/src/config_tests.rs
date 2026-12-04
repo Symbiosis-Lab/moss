@@ -87,6 +87,29 @@ fn a_malformed_config_is_an_error_not_an_empty_one() {
 }
 
 #[test]
+fn non_ascii_config_parse_errors_keep_the_diagnostic_and_suggest_quotes() {
+    for (line, invalid, valid) in [
+        (3, "[site]\nlang = \"zh-hant\"\n[fields.階段]\ntype = \"text\"", "[site]\nlang = \"zh-hant\"\n[fields.\"階段\"]\ntype = \"text\""),
+        (2, "[fields]\n階段 = \"text\"", "[fields]\n\"階段\" = \"text\""),
+        (2, "[site]\ntitle = 階段", "[site]\ntitle = \"階段\""),
+    ] {
+        let parser_error = toml::from_str::<toml::Table>(invalid).unwrap_err();
+        let error = ConfigFile::parse(invalid).unwrap_err();
+        assert!(error.starts_with(&format!("Failed to parse config.toml: {parser_error}")), "{error}");
+        assert!(error.contains(&format!("line {line},")), "{error}");
+        assert!(error.contains("in quotes, for example [fields.\"階段\"]."), "{error}");
+        assert!(ConfigFile::parse(valid).is_ok(), "{valid}");
+    }
+}
+
+#[test]
+fn ascii_config_parse_errors_keep_the_diagnostic_without_a_quote_hint() {
+    let config = "[site]\ntitle = ]";
+    let parser_error = toml::from_str::<toml::Table>(config).unwrap_err();
+    assert_eq!(ConfigFile::parse(config).unwrap_err(), format!("Failed to parse config.toml: {parser_error}"));
+}
+
+#[test]
 fn a_malformed_build_knob_reads_as_absent_rather_than_failing() {
     // `keep_generations` and `prune_orphaned_images` are knobs, not gates:
     // whatever the user typed, the build has a default and must still run.

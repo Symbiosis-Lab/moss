@@ -92,6 +92,7 @@ All notable changes to moss will be documented here.
 - `moss domain link`, run again on a domain that already works, no longer takes the site offline when the hosting service cannot read the domain's DNS records at that moment. It asked for the domain to be set up from scratch; now it leaves the domain as it is and says to run the command again.
 - A copy listed in a page's `syndicated:` that moss did not post stays as posted when the page changes. Publish used to hand it to its channel's plugin as an edit, and on X the copy was then recorded as a draft.
 - The menu a page's path opens is drawn over the page's text-size control (`Aa`, `字`), which showed through it.
+- If a config parse error points to unquoted non-ASCII text, moss keeps the parser's line and explanation and suggests quoting it, as in `[fields."階段"]`.
 
 ## [0.15.32] - 2026-12-02
 

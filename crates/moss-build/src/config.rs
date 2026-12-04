@@ -94,8 +94,14 @@ impl ConfigFile {
     /// migrate still renders with the keys it can read, matching the app's
     /// "corrupt config renders with absent-key defaults" stance.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut table: toml::Table =
-            toml::from_str(text).map_err(|e| format!("Failed to parse config.toml: {}", e))?;
+        let mut table: toml::Table = toml::from_str(text).map_err(|error| {
+            let tail = error.span().and_then(|span| text.get(span.start..)).unwrap_or_default();
+            let token = tail.strip_prefix('.').map_or(tail, |rest| rest.trim_start_matches([' ', '\t']));
+            let hint = if token.chars().next().is_some_and(|c| !c.is_ascii()) {
+                "\nPut non-ASCII keys or text values in quotes, for example [fields.\"階段\"]."
+            } else { "" };
+            format!("Failed to parse config.toml: {error}{hint}")
+        })?;
         if let Err(e) = crate::config::migrations::migrate_to_current(&mut table) {
             log::info!(target: "config", "in-memory config migration failed, reading raw values: {e}");
         }

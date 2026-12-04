@@ -1046,6 +1046,8 @@ The built-in `date:` takes a calendar date (`1938-05-18`). A catalogue's date th
 
 A site can declare its own frontmatter fields in `.moss/config.toml`, each with a type. moss checks every page's value against that type and warns, naming the file and the field, when the value does not fit; listing plugins receive the parsed value. A declaration cannot redefine one of moss's own fields, except that `description`, `publisher` and `tagline` can take a `place` (see below).
 
+Quote field names that contain non-ASCII letters in TOML, as in `[fields."階段"]`.
+
 A field's `place` draws it on the page itself, never on a listing row or card (those take a field only through `card = true`, below):
 
 ```toml
