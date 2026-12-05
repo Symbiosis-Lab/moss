@@ -28,19 +28,11 @@ For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's add
 
 ## Show the same text on several pages
 
-Write your opening hours or a short biography on one page, and show it on others. Change it there and it changes everywhere.
-
-On an empty line of the other page, press **+** in the margin. Choose **Page or folder** to show a whole page, or **Part of a page** to show one section. In the second case, replace the sample page name and heading with yours.
-
-To reuse just one paragraph, follow the [[Writing syntax#Embed part of a page|paragraph embed instructions]].
-
-For example, [[Privacy]] reuses this sentence from [[Analytics]]:
-
-![[Analytics#^skipped]]
+Keep a passage, such as your opening hours, in one place and show it wherever it's needed. [[Transclusion]] shows how to reuse a whole page, one section or one paragraph.
 
 ### Text with no page of its own
 
-Give it a page all the same. Press **+** at the end of the page's properties, choose **Partial**, and press it until it shows ✓. The page has no address and shows only where you place it.
+See [[Transclusion#Use a source without a page|how to keep a source that only appears in other pages]].
 
 ## List a folder's pages
 

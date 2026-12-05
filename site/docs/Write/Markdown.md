@@ -26,7 +26,7 @@ A blank line starts a new paragraph. The [Markdown Guide](https://www.markdowngu
 
 ## What moss adds
 
-- `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]).
+- `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]). To reuse text from another page instead, see [[Transclusion]].
 - `:::` opens and closes a grid, a gallery or another block ([[Page blocks]]).
 - **Code Block** and **Math Block** are in the list that **+** opens on an empty line, and **Inline Math** puts a formula in a sentence. A code block marked `mermaid` becomes a diagram.
 - A few lines at the top of the file hold the [[Page properties]].

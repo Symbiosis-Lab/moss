@@ -8,7 +8,7 @@ translationKey: docs-media
 builds_on: ["[[Links and embeds]]"]
 ---
 
-Keep pictures, films, songs and scans anywhere in your folder, and place them on your pages.
+Keep pictures, films, songs and scans anywhere in your folder, and place them on your pages. To reuse a passage rather than a file, see [[Transclusion]].
 
 ## Place a file
 
