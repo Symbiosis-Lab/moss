@@ -17,7 +17,7 @@ children: false
 
 [Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb): a .deb package, for Ubuntu 22.04 and newer.
 
-Or give your AI agent this line:
+Or paste this into your AI agent.
 
 `Design a website with moss: mosspub.com/start.md`
 

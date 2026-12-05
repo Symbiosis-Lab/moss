@@ -19,9 +19,9 @@ translationKey: docs-start
 
 [Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) 版是 .deb 安裝套件，適用於 Ubuntu 22.04 或更新版本。
 
-或者把這一行交給你的 AI 助理：
+也可以把這一行貼到你的 AI 助理裡。
 
-`用 moss 做一個網站：mosspub.com/start.md`
+`用青苔做一個網站：mosspub.com/start.md`
 
 :::: {.docs-start-steps}
 ::: {.docs-start-step}
@@ -85,4 +85,4 @@ translationKey: docs-start
 
 想找人代做？[symbiosis-lab.org →](https://symbiosis-lab.org)
 
-[[開發進度]] · [[求助]]
+[[開發進度]] · [[求助|幫助]]

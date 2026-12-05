@@ -78,12 +78,18 @@ html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Mos
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
-/* Docs pages close like the book: the mark, then one small centred line. The site-wide subscribe prompt stays on the other pages. */
+/* The docs footer puts reader help at the start and the studio at the end.
+   The mark stays separate, and the subscribe prompt stays on other pages. */
 body[data-path*="/docs/"] footer.container {
+  max-inline-size: var(--moss-nav-width);
   flex-direction: column; align-items: center; text-align: center;
   & > p { order: 1; margin: 0; font-size: var(--docs-label-size); }
   & > .moss-subscribe { display: none; }
 }
+footer.container .docs-footer-links,
+footer.container :is(.docs-footer-utility, .docs-footer-studio) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; }
+body[data-path*="/docs/"] footer.container > .docs-footer-links { align-self: stretch; justify-content: space-between; text-align: start; }
+footer.container .docs-footer-studio { margin-inline-start: auto; justify-content: flex-end; align-items: center; }
 /* -2.4px centres the icon on the text beside it in Chromium and WebKit (scripts/check-docs-footer-icon.mjs measures it).
    The ::after makes the target 24px without making the line taller. */
 footer.container .footer-github { position: relative; display: inline-flex; align-items: center; vertical-align: -2.4px; }
@@ -328,6 +334,11 @@ body[data-path$="/docs/"] {
     & .moss-btn[data-role="primary"] { flex-basis: 100%; }
   }
   & article > p:has(~ .docs-start-steps) { max-inline-size: 34rem; margin-block: .75rem 0; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); line-height: 1.5; &:has(+ p > code) { margin-block-start: 1.5rem; } & code { font-size: 1em; } }
+  /* This native copyable line is a prompt to read and paste, not a command. */
+  & article > .moss-code-line:has(~ .docs-start-steps) {
+    background: var(--moss-color-surface); border-color: var(--moss-border-light);
+    & > code { font-family: var(--moss-font-body); color: var(--moss-color-text); }
+  }
   & p[data-away] { display: none; }
 
   @media (min-width: 900px) {
