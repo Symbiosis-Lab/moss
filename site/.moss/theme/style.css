@@ -98,6 +98,67 @@ footer.container .footer-github::after { content: ""; position: absolute; inset:
 .moss-nav-island-actions { margin-inline-end: calc(var(--moss-nav-island-control-pad) / -2); }
 .moss-nav-island-progress { inset-inline: 0; border-radius: 0; background: var(--moss-border-light); }
 .moss-nav-island-progress-fill { background: var(--moss-color-text); opacity: 1; }
+
+/* The folder list extends the running head. Folded levels and page sections
+   keep their compact menus. The scrollport sits below the row, so opening
+   it neither reflows the page nor changes breadcrumb measurements. */
+body[data-path*="/docs/"][data-path-menu] {
+  --moss-header-rule: var(--moss-border-light);
+
+  & > header .nav-content:has(> .moss-breadcrumb-menu:not([hidden]) > ul) { border-block-end-color: transparent; }
+  & :is(.moss-breadcrumb-menu, [data-island-menu="levels"]):has(> ul):not([hidden]) {
+    min-inline-size: 0;
+    inline-size: 100%;
+    max-inline-size: none;
+    max-block-size: 60dvh;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--moss-color-bg);
+    box-shadow: none;
+
+    & > ul {
+      column-gap: clamp(.35rem, 2vw, 1.5rem);
+      padding-block: .5rem;
+    }
+  }
+  & > header .moss-breadcrumb-menu:has(> ul):not([hidden]) {
+    /* placePanel positions all other, narrower panels against the opener. */
+    inset: 100% 0 auto !important;
+    border-block-end: var(--docs-hairline);
+  }
+  & > .moss-nav-island > [data-island-menu="levels"]:has(> ul):not([hidden]) {
+    position: relative;
+    inset: auto !important;
+    max-inline-size: var(--moss-nav-island-measure);
+    margin-inline: auto;
+    z-index: auto;
+  }
+  & > .moss-nav-island:has(> [data-island-menu="levels"]:not([hidden]) > ul) {
+    & > .moss-nav-island-bar { position: static; }
+    /* Keep the real progress rule, now at the bottom of the whole island. */
+    & .moss-nav-island-progress {
+      inset-inline: var(--moss-container-padding) calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
+      max-inline-size: var(--moss-nav-island-measure);
+      margin-inline: auto;
+      z-index: 1;
+    }
+  }
+}
+@media (min-width: 900px) and (pointer: fine) {
+  body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]) > ul a { padding-block: 5px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]):has(> ul):not([hidden]) {
+    animation: docs-path-unfold 260ms ease-in both;
+    & > ul { animation: docs-path-ink 140ms ease-out 140ms both; }
+    /* A keyboard opening puts focus inside immediately. Don't make it wait for the ink. */
+    &:has(:focus-visible) > ul { animation: none; }
+  }
+}
+@keyframes docs-path-unfold { from { max-block-size: 0; } }
+@keyframes docs-path-ink { from { opacity: 0; } }
+
 /* The contents ruler needs the margin outside the frame; in a narrower window the bar's sections button does its work. A title it shows may reach over the first column, so it brings its own paper. */
 @media (max-width: 1291.98px) { .moss-contents-ruler { display: none; } }
 .moss-contents-ruler-label { background: var(--moss-color-bg); }
