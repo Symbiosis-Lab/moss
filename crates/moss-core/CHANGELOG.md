@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** a code block renders as `<div class="moss-code"><pre …>…</pre></div>`, and a paragraph that is one code span as `<p class="moss-code-line">`.
 - A breadcrumb names a page by `SitePage::nav_text`, so `nav_label` shows there as in the nav bar.
 - `page::nav::trail_html` no longer writes the empty `moss-breadcrumb-menu`; the theme script makes it.
+- A closing `$` followed by an ASCII digit no longer ends inline math in workspace builds, so `$5-$10` stays prose. The published crate uses the released parser until it ships the same rule.
 
 ### Fixed
 

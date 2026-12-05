@@ -14,19 +14,11 @@ moss-core = { path = "crates/moss-core", version = "0.30.0" }
 disallowed_methods = "warn"
 too_many_lines = "warn"
 
-# CJK-friendly emphasis bridge — moss's FIRST [patch], temporary. Supplies
-# Options::ENABLE_CJK_FRIENDLY_EMPHASIS (pulldown-cmark#1059) so `**中文。**后面`
-# renders bold instead of a literal `**`. Source = a Symbiosis-Lab fork = the
-# v0.13.3 release + only the PR's CJK-emphasis commits, version-bumped to 0.13.5
-# so Cargo's [patch] resolves over the 0.13.3 lock. Basing on v0.13.3 (not the
-# PR's master base) keeps every other behavior identical to what moss ships —
-# no `$`-math / currency drift, no `std`-feature requirement.
-# The flag is applied only under moss-core's `cjk-friendly-emphasis` feature
-# (the desktop app turns it on); with it off the published moss-core still builds
-# against crates.io. RETIRE when #1059 lands + pulldown releases the flag: drop
-# this block, `cargo update -p pulldown-cmark`, keep the gated insert.
+# The release line lacks CJK emphasis and the inline math digit guard.
+# Keep the stable parser plus those fixes until an upstream release includes
+# both and passes moss's render and diagnostic tests.
 [patch.crates-io]
-pulldown-cmark = { git = "https://github.com/Symbiosis-Lab/pulldown-cmark", rev = "8cd9653dee49cfc242f3aef423b43f15eb0a899d" }
+pulldown-cmark = { git = "https://github.com/Symbiosis-Lab/pulldown-cmark", rev = "8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b" }
 # pagefind: the 1.6.0 release plus `add_html_files`, which parses a batch of
 # pages in parallel, and parallel gzip of the bundle; both produce the same
 # bundle bytes as stock 1.6.0. RETIRE when a pagefind release carries them.

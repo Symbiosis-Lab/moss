@@ -4364,7 +4364,7 @@ dependencies = [
 [[package]]
 name = "pulldown-cmark"
 version = "0.13.5"
-source = "git+https://github.com/Symbiosis-Lab/pulldown-cmark?rev=8cd9653dee49cfc242f3aef423b43f15eb0a899d#8cd9653dee49cfc242f3aef423b43f15eb0a899d"
+source = "git+https://github.com/Symbiosis-Lab/pulldown-cmark?rev=8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b#8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b"
 dependencies = [
  "bitflags 2.13.2",
  "getopts",
@@ -4376,7 +4376,7 @@ dependencies = [
 [[package]]
 name = "pulldown-cmark-escape"
 version = "0.11.0"
-source = "git+https://github.com/Symbiosis-Lab/pulldown-cmark?rev=8cd9653dee49cfc242f3aef423b43f15eb0a899d#8cd9653dee49cfc242f3aef423b43f15eb0a899d"
+source = "git+https://github.com/Symbiosis-Lab/pulldown-cmark?rev=8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b#8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b"
 
 [[package]]
 name = "pxfm"

@@ -356,22 +356,19 @@ mod tests {
         assert_eq!(spans[0].source, "$$ a + b $$");
     }
 
-    /// The false positive this whole command exists to surface. Unspaced CJK
-    /// prose quoting two prices parses as one inline-math span, because
-    /// pulldown's close rule only requires a non-whitespace byte before `$`.
+    /// Unspaced CJK prose quoting two prices stays prose because a closing `$`
+    /// immediately followed by an ASCII digit cannot close inline math.
     #[test]
-    fn unspaced_cjk_prices_are_reported() {
+    fn unspaced_cjk_prices_are_not_math() {
         let spans = scan_markdown("一个$5，两个$10\n");
-        assert_eq!(spans.len(), 1, "expected the CJK price span to parse as math");
-        assert_eq!(spans[0].source, "$5，两个$");
+        assert!(spans.is_empty(), "expected CJK prices to stay prose, got {spans:?}");
     }
 
-    /// The ASCII sibling of the CJK case above. Same rule, same finding.
+    /// The ASCII sibling of the CJK case above. Same rule, same result.
     #[test]
-    fn parenthesized_prices_are_reported() {
+    fn parenthesized_prices_are_not_math() {
         let spans = scan_markdown("(cost: $5) and ($10)\n");
-        assert_eq!(spans.len(), 1);
-        assert!(!spans[0].display);
+        assert!(spans.is_empty(), "expected parenthesized prices to stay prose, got {spans:?}");
     }
 
     /// Fenced code is why every published vault measured clean. If this ever
