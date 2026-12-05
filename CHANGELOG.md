@@ -94,6 +94,7 @@ All notable changes to moss will be documented here.
 - The menu a page's path opens is drawn over the page's text-size control (`Aa`, `字`), which showed through it.
 - If a config parse error points to unquoted non-ASCII text, moss keeps the parser's line and explanation and suggests quoting it, as in `[fields."階段"]`.
 - Adjacent prices such as `$5–$10` and `一个$5，两个$10` stay text instead of becoming an equation. Bold and linked prices keep their formatting.
+- Article metadata now names its authors and links to their author pages when available.
 
 ## [0.15.32] - 2026-12-02
 

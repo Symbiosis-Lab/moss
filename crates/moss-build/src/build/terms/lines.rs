@@ -12,12 +12,19 @@ impl ParsedDocument {
     }
 }
 
-/// Set every page's [`ParsedDocument::term_lines`] and [`ParsedDocument::place_names`].
+/// Resolve the term data used by each page’s renderer.
 pub fn set_term_lines(documents: &mut [ParsedDocument], index: &TermIndex, site_lang: Language) {
     use moss_core::terms::lines::{place_names, term_lines};
+    let author_kind = index.kinds().iter().find(|kind| kind.fields.iter().any(|field| field == "author"));
     for doc in documents.iter_mut() {
         doc.place_names = place_names(doc, index);
         doc.term_lines = term_lines(doc, index, site_lang);
+        doc.author_urls = author_kind.into_iter().flat_map(|kind| {
+            doc.author.iter().filter_map(|name| {
+                let name = name.trim();
+                index.term_url_in(&doc.edition, &kind.key, name).map(|url| (name.to_owned(), url))
+            })
+        }).collect();
     }
 }
 

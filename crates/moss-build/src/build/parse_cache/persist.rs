@@ -229,6 +229,7 @@ impl SavedDoc {
             term_sections,
             place_children,
             term_lines,
+            author_urls: _,
             place_names,
             card_extras,
             is_place_namespace_root: _,

@@ -1455,6 +1455,7 @@ pub fn process_markdown_file(
         term_sections: None,
         place_children: None,
         term_lines: Vec::new(),
+        author_urls: Default::default(),
         place_names: None,
         is_place_namespace_root: false,
         explorer_places_hash: None,

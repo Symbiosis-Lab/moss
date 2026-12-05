@@ -364,6 +364,10 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub term_lines: Vec<crate::build::terms::TermLine>,
+    /// Author term URLs, resolved in the page's edition before rendering.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub author_urls: std::collections::BTreeMap<String, String>,
     /// The page's resolved place names, plain and unlinked, joined with ", "
     /// and with no role label: for a card's compact meta line to show next to
     /// its date. Set by `build::terms::set_term_lines`, whether or not the
