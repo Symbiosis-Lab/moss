@@ -4,7 +4,6 @@ url: configuration
 order: 4
 description: "Every setting in `.moss/config.toml`, services included."
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Command line]]"]
 ---
 
 A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place.

@@ -6,7 +6,7 @@ order: 7
 description: "The date, picture and summary of a page."
 translationKey: docs-author-frontmatter
 builds_on: ["[[Folders and pages]]"]
-goes_on_to: ["[[Sites in several languages]]"]
+goes_on_to: ["[[Sites in several languages]]", "[[Templates]]"]
 ---
 
 Page properties are the chips above a page: its date, its cover, where it shows.

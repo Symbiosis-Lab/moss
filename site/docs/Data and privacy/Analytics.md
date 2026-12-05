@@ -7,9 +7,7 @@ order: 20
 description: "Which pages people read."
 builds_on:
   - "[[Hosting]]"
-goes_on_to:
-  - "[[Your records]]"
-  - "[[Privacy]]"
+goes_on_to: ["[[Privacy]]"]
 ---
 
 Analytics shows which pages people read and how they found them, on a site published with moss. After your first publish, open the folder again to see the tab.

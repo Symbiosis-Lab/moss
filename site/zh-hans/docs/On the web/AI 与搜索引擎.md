@@ -7,8 +7,7 @@ translationKey: docs-ai
 order: 13
 builds_on:
   - "[[托管]]"
-goes_on_to:
-  - "[[站内搜索]]"
+goes_on_to: ["[[谁会照这些请求做]]"]
 ---
 
 在青苔里

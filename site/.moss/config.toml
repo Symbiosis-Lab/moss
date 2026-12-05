@@ -17,7 +17,7 @@ series_position = false
 # On a long page the trail comes back on a scroll up, and a wide window shows the page's sections in its margin.
 floating_nav = true
 
-# Each docs page names the pages it leans on and the ones to read next.
+# Docs pages can name what they lean on and where to apply what they just taught.
 [fields.builds_on]
 type  = "pages"
 place = "facts"
@@ -27,7 +27,7 @@ in    = ["docs"]
 [fields.goes_on_to]
 type  = "pages"
 place = "end"
-label = { en = "Goes on to", zh-hans = "接着读", zh-hant = "接著讀" }
+label = { en = "Use this for", zh-hans = "试试这样用", zh-hant = "試試這樣用" }
 in    = ["docs"]
 
 [redirects]

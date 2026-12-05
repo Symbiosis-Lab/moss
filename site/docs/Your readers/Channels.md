@@ -7,9 +7,7 @@ description: "Where a post goes when you publish it: your site, email, and the n
 translationKey: docs-start-syndicate
 builds_on:
   - "[[Hosting]]"
-goes_on_to:
-  - "[[Subscribers]]"
-  - "[[Your records]]"
+goes_on_to: ["[[Your records]]"]
 ---
 
 Press **Publish**, and a post goes to your site and to the channels turned on for it: your subscribers by email, and the networks you added.

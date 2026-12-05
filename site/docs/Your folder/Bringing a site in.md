@@ -5,7 +5,7 @@ uid: "5a07cf1b"
 order: 3
 description: "Bring public pages into a folder, or import more from Ghost or a WordPress export."
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Hosting]]", "[[Folders and pages]]"]
+goes_on_to: ["[[Hosting]]"]
 translationKey: docs-start-from-matters
 ---
 

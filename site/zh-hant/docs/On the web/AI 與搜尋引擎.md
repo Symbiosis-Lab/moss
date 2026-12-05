@@ -7,8 +7,7 @@ translationKey: docs-ai
 order: 13
 builds_on:
   - "[[託管]]"
-goes_on_to:
-  - "[[站內搜尋]]"
+goes_on_to: ["[[誰會照這些請求做]]"]
 ---
 
 在青苔裡

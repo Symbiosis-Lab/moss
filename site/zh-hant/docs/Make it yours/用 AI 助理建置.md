@@ -7,7 +7,7 @@ order: 23
 description: 給 AI 助理的一行話。
 translationKey: docs-agents
 builds_on: ["[[青苔如何運作]]"]
-goes_on_to: ["[[主題]]", "[[插件]]", "[[青苔更新之後]]"]
+goes_on_to: ["[[插件]]"]
 ---
 
 找一個能在你電腦上做事的 AI 助理，例如 Claude Code 或 Cursor，用它開啟你的資料夾，再把這一行交給它：

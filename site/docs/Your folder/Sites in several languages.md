@@ -5,7 +5,7 @@ uid: 4f1b2e9d
 order: 4
 description: "One folder for each added language."
 builds_on: ["[[Folders and pages]]"]
-goes_on_to: ["[[Links and embeds]]", "[[Page properties]]"]
+goes_on_to: ["[[Page properties]]", "[[Subscribers]]"]
 translationKey: docs-multilingual
 ---
 

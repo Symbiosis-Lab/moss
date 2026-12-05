@@ -5,7 +5,7 @@ uid: d37e0621
 order: 2
 description: "How files and folders become pages, sections and navigation."
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Page properties]]", "[[Sites in several languages]]", "[[Links and embeds]]"]
+goes_on_to: ["[[Page properties]]", "[[Links and embeds]]"]
 translationKey: docs-structure
 ---
 

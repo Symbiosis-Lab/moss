@@ -6,7 +6,7 @@ order: 25
 description: "Add what moss doesn't do yet."
 translationKey: docs-extend
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[When moss changes]]", "[[Build with an AI agent]]"]
+goes_on_to: ["[[Hosting]]", "[[Channels]]"]
 ---
 
 A plugin adds something moss doesn't do by itself.

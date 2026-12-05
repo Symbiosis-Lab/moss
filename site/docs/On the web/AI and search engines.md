@@ -7,8 +7,7 @@ order: 13
 description: "Whether search engines and AI may read your site."
 builds_on:
   - "[[Hosting]]"
-goes_on_to:
-  - "[[Search on your site]]"
+goes_on_to: ["[[Who follows these requests]]"]
 ---
 
 In moss

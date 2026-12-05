@@ -6,7 +6,6 @@ order: 5
 description: "Every `moss` command."
 translationKey: docs-extend-cli
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Configuration]]"]
 ---
 
 `moss` builds, publishes and manages a folder from a terminal; scripts and agents run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.

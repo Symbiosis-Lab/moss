@@ -6,7 +6,7 @@ order: 23
 description: "One line for your AI agent."
 translationKey: docs-agents
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Themes]]", "[[Plugins]]", "[[When moss changes]]"]
+goes_on_to: ["[[Plugins]]"]
 ---
 
 Open your folder in an AI agent that works on your computer, such as Claude Code or Cursor, and give it this line:

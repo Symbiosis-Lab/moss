@@ -8,10 +8,8 @@ translationKey: docs-deploy
 builds_on:
   - "[[How moss works]]"
 goes_on_to:
-  - "[[Address]]"
-  - "[[Search on your site]]"
-  - "[[AI and search engines]]"
   - "[[Subscribers]]"
+  - "[[Channels]]"
 ---
 
 moss makes your site on your computer, and a host puts it on the web.

@@ -1,5 +1,11 @@
 # Contributing to moss docs
 
+## Two reading paths
+
+The previous and next arrows follow the section's page order. The **Use this for** links (`goes_on_to`) give readers a reason to branch off and apply what they learned. Choose one or two useful destinations, preferably in another section of the same docs layer. Don't repeat either arrow or use a card to restate a prerequisite. Leave the cards out if there's no useful detour.
+
+`node scripts/check-docs-reading-paths.mjs [url]` checks the built pages in every language for duplicate destinations and guides that can't be reached from **Get started** through the docs themselves.
+
 ## sc-demo consistency check
 
 Shortcode documentation pages use `:::grid 2 {.sc-demo}` blocks that show Markdown source on the left and a live rendered shortcode on the right. The left and right cells must stay in sync.

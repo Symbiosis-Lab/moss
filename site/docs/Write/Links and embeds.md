@@ -6,7 +6,7 @@ order: 8
 description: "Link a page, or show a file, by its name."
 translationKey: docs-author-links
 builds_on: ["[[Markdown]]"]
-goes_on_to: ["[[Media and files]]", "[[Page blocks]]"]
+goes_on_to: ["[[Media and files]]"]
 ---
 
 Link to anything in your folder, or show it inside a page, by its name.

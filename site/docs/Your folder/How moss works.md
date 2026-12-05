@@ -5,7 +5,7 @@ translationKey: docs-how-moss-works
 uid: b4d68dc8
 order: 1
 description: "How a folder of files becomes a website."
-goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]", "[[Sites in several languages]]"]
+goes_on_to: ["[[The editor]]", "[[Hosting]]"]
 ---
 
 Your website is a folder on your computer. moss shows the site beside you as you write, and puts it on the web when you press **Publish**.

@@ -6,7 +6,7 @@ order: 24
 description: "How the site looks, kept apart from your words."
 translationKey: docs-design
 builds_on: ["[[How moss works]]", "[[Page blocks]]"]
-goes_on_to: ["[[Build with an AI agent]]", "[[When moss changes]]"]
+goes_on_to: ["[[Starter folders]]"]
 ---
 
 A theme is the look of your site: its colours, fonts, spacing and layout. It's kept apart from your pages, so your words stay as they are.

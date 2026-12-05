@@ -6,7 +6,7 @@ order: 9
 description: "Press + in the margin of an empty line to add a callout, grid, gallery or other block."
 translationKey: docs-author-shortcodes-index
 builds_on: ["[[Markdown]]"]
-goes_on_to: ["[[Media and files]]", "[[Themes]]"]
+goes_on_to: ["[[Forms]]", "[[Themes]]"]
 cover: false
 ---
 

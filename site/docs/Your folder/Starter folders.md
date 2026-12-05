@@ -5,6 +5,7 @@ uid: "951f44a0"
 order: 4
 description: "Start with a complete example site and make it your own."
 translationKey: docs-starter-folders
+goes_on_to: ["[[Themes]]"]
 ---
 
 A starter folder is a small, complete site. moss copies its example pages and theme into your folder, where you can replace them with your own.

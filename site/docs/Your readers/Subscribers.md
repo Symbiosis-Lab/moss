@@ -8,8 +8,6 @@ translationKey: docs-start-newsletter
 builds_on:
   - "[[Hosting]]"
 goes_on_to:
-  - "[[Channels]]"
-  - "[[Forms]]"
   - "[[Members-only pages]]"
   - "[[Your records]]"
 ---

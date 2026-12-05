@@ -7,9 +7,7 @@ description: "One site on two computers, or with someone else, through a cloud d
 translationKey: docs-working-together
 builds_on:
   - "[[How moss works]]"
-goes_on_to:
-  - "[[Hosting]]"
-  - "[[Your records]]"
+goes_on_to: ["[[Your records]]"]
 ---
 
 Keep your site's folder in a cloud drive, and you can work on it with someone else, or on two computers of your own.

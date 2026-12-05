@@ -6,7 +6,6 @@ order: 11
 description: "Start the same kind of page from one you saved."
 translationKey: docs-templates
 builds_on: ["[[Page properties]]"]
-goes_on_to: ["[[Events]]"]
 ---
 
 When you make the same kind of page again and again, save one as a template. New ones start with its properties and headings, in the right folder.
