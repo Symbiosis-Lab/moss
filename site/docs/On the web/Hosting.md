@@ -40,6 +40,8 @@ Your site, and everything your readers send, is kept in your folder. The host on
 </ul>
 <!-- /providers -->
 
+See [[What's coming|what else we're working on]].
+
 Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Hosting).
 
 Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on **Preview features** in **App Settings**.
