@@ -55,6 +55,8 @@ pub struct ChannelChoice {
     pub edit_goes: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_draft: Option<super::signals::ResumeDraft>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blocked_draft: bool,
 }
 
 /// Whether the post was on the site before this publish.
@@ -267,7 +269,7 @@ impl PostView<'_> {
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, blocked_draft: false };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -277,9 +279,13 @@ impl PostView<'_> {
             Verdict::NotSetUp => (false, ChoiceOrigin::NotIncluded),
             Verdict::Due | Verdict::Update | Verdict::Adopt { .. } => (true, chosen),
         };
-        let resume_draft = record.as_ref().filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }))
-            .and_then(|r| super::signals::ResumeDraft::of(r, info));
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft }
+        let waiting = record.as_ref().filter(|r| r.channel == "linkedin" && r.state == State::HandedOff
+            && r.form == Some(super::channel::Form::Long) && !r.handoff.as_ref().is_some_and(|h| h.scheduled)
+            && !matches!(&rest, Rest::Out { .. }));
+        let verified = waiting.and_then(|r| super::signals::ResumeDraft::of(r, info));
+        let blocked_draft = waiting.is_some() && verified.is_none();
+        let resume_draft = verified.filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }));
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, blocked_draft }
     }
 }
 

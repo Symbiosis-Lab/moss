@@ -324,6 +324,7 @@ async fn resume_draft_updates_only_the_selected_copy_on_its_original_account() {
     let other = ResumeDraft { account: "other".into(), ..selected.clone() };
     changed = record.clone();
     changed.account = Some("other".into());
+    changed.held_for_account = true; // A new explicit selection must explain even a previously reported mismatch.
     records.save(&changed).unwrap();
     opts.resume_draft = Some(&other);
     let sent = send_due(root, &manager, &articles, &opts).await;

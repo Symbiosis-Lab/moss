@@ -24,6 +24,7 @@ export async function readChoices(page: ChoicePage): Promise<ChannelChoice[]> {
 /** One page's channel buttons: the latest answer from its files, and the writes. */
 export class ChannelChoices {
   private seq = 0;
+  private saving?: Promise<unknown>;
   private choices = new Map<string, ChannelChoice>();
   private readFrom: string | null = null;
 
@@ -80,14 +81,22 @@ export class ChannelChoices {
     const page = this.deps.page();
     if (!page) return;
     const seq = ++this.seq;
+    // Preserve click order on disk as well as on screen. Capture the page
+    // before waiting so a later navigation cannot redirect a queued write.
+    const previous = this.saving;
+    const saving = previous ? previous.then(() => send(page), () => send(page)) : send(page);
+    this.saving = saving;
     try {
-      const res = await send(page);
+      const res = await saving;
       if (res.status !== 'ok') throw new Error(res.error);
       if (seq === this.seq) this.paint(page, res.data);
     } catch (e) {
+      if (seq !== this.seq) return;
       warn(`[ChannelChoices] not written: ${e}`);
       showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
       void this.refresh();
+    } finally {
+      if (this.saving === saving) this.saving = undefined;
     }
   }
 }

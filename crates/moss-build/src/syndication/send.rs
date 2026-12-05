@@ -512,8 +512,10 @@ impl Run<'_> {
                     if !record.held_for_account {
                         record.held_for_account = true;
                         let _ = records.save(&record);
-                        push(sent(&record, held));
+                    } else if resume.is_none() {
+                        continue;
                     }
+                    push(sent(&record, held));
                     continue;
                 }
                 // A handed-off copy with no draft to rewrite has nothing to send, so it waits without a word.

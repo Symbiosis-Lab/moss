@@ -478,7 +478,7 @@ describe("PublicationManager", () => {
 
       beforeEach(async () => {
         now.publish.mockClear(); now.sendOnly.mockClear();
-        account = { state: 'signed-in', name: null };
+        account = { state: 'signed-in', name: null, verified_id: 'synthetic' };
         closed = false;
         state = { on: true, rest: OUT, edit_goes: false };
         const answer = () => Promise.resolve([{ channel: 'matters', origin: 'post', ...state }]);
@@ -489,7 +489,7 @@ describe("PublicationManager", () => {
           if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return answer(); }
           if (cmd === 'post_again') { state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
           if (cmd === 'channel_account') return account ? Promise.resolve(account) : Promise.reject(new Error('offline'));
-          if (cmd === 'connect_account') { if (!closed) account = { state: 'signed-in', name: null }; return Promise.resolve(null); }
+          if (cmd === 'connect_account') { if (!closed) account = { state: 'signed-in', name: null, verified_id: 'synthetic' }; return Promise.resolve(null); }
           return base(cmd, args);
         });
         await manager.reloadPlugins();
@@ -510,10 +510,10 @@ describe("PublicationManager", () => {
       describe("LinkedIn with a recorded article", () => {
         const target = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };
         const linkedin = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="linkedin"]')!;
-        const shown = async (named: boolean) => {
+        const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {
           state.on = named;
-          state.rest = { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
-          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: target }];
+          state.rest = kind === 'new' ? { at: 'goes', second: false } : { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
+          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null, blocked_draft: kind === 'blocked' }];
           const previous = invokeMock.getMockImplementation()!;
           invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
             if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'linkedin', login_capable: true }]);
@@ -523,8 +523,8 @@ describe("PublicationManager", () => {
           });
           await manager.reloadPlugins();
           onPost();
-          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: true }));
-          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: kind !== 'new' }));
+          expect(linkedin().getAttribute('aria-pressed')).toBe(String(kind === 'blocked' && named));
         };
 
         test.each([true, false])("selecting LinkedIn queues this page's recorded draft for ordinary Publish (named %s)", async (named) => {
@@ -559,21 +559,85 @@ describe("PublicationManager", () => {
           expect(now.sendOnly).not.toHaveBeenCalled();
         });
 
-        test.each(['unknown', 'closed', 'write-failed'])("an enable left %s never arms the draft", async (why) => {
+        test("ordinary LinkedIn asks on enable and stays quiet on disable", async () => {
+          account = { state: 'signed-out', name: null };
+          await shown(false, 'new');
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          expect(sent.at(-1)).not.toHaveProperty('resumeDraft');
+          expect(callsOf('connect_account')).toHaveLength(1);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          const checks = callsOf('channel_account').length;
+          account = { state: 'signed-out', name: null };
+          linkedin().click();
+          await vi.waitFor(() => expect(state.on).toBe(false));
+          expect(callsOf('channel_account')).toHaveLength(checks);
+          expect(callsOf('connect_account')).toHaveLength(1);
+        });
+
+        test("a handoff missing proof can be disabled silently and explains a failed enable without sending", async () => {
+          await shown(true, 'blocked');
+          linkedin().click();
+          await vi.waitFor(() => expect(state.on).toBe(false));
+          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+          expect(callsOf('channel_account')).toEqual([]);
+          linkedin().click();
+          await vi.waitFor(() => expect(document.querySelector('.moss-modal-title')?.textContent).toContain('couldn’t tell'));
+          expect(document.querySelectorAll('.moss-modal--confirm button')).toHaveLength(1);
+          expect(state.on).toBe(false);
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          expect(callsOf('post_again')).toEqual([]);
+        });
+
+        test("the wrong signed-in account cannot select the recorded draft", async () => {
+          account = { state: 'signed-in', name: 'same display name', verified_id: 'other' };
+          await shown(false);
+          linkedin().click();
+          await vi.waitFor(() => expect(document.querySelector('.moss-modal-title')?.textContent).toContain('account associated with this article'));
+          expect(state.on).toBe(false);
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+
+        test.each(['unknown', 'binding-only', 'closed', 'write-failed'])("an enable left %s never arms the draft", async (why) => {
           await shown(false);
           const settings = vi.fn();
           manager.setSettingsClickHandler(settings);
           const base = invokeMock.getMockImplementation()!;
           if (why === 'unknown') account = null;
+          if (why === 'binding-only') account = { state: 'signed-in', name: 'same display name' };
           if (why === 'closed') { closed = true; account = { state: 'signed-out', name: null }; }
           if (why === 'write-failed') invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
             cmd === 'set_post_channel' ? Promise.reject(new Error('write failed')) : base(cmd, args));
           linkedin().click();
           await vi.waitFor(() => expect(linkedin().getAttribute('aria-pressed')).toBe('false'));
           expect(callsOf('connect_account')).toHaveLength(why === 'closed' ? 1 : 0);
-          expect(settings).toHaveBeenCalledTimes(why === 'unknown' ? 1 : 0);
+          expect(settings).toHaveBeenCalledTimes(['unknown', 'binding-only'].includes(why) ? 1 : 0);
           expect(sent.at(-1)?.copiesDue).toEqual([]);
           expect(state.on).toBe(false);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+        });
+
+        test("disabling during the enable save leaves the page file off", async () => {
+          await shown(false);
+          let finish!: () => void;
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'set_post_channel' && args?.on) return new Promise((resolve) => {
+              finish = () => resolve(base(cmd, args));
+            });
+            return base(cmd, args);
+          });
+          linkedin().click();
+          await vi.waitFor(() => expect(finish).toBeDefined());
+          linkedin().click();
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+          expect(callsOf('set_post_channel')).toHaveLength(1);
+          finish();
+          await vi.waitFor(() => expect(callsOf('set_post_channel')).toHaveLength(2));
+          expect(state.on).toBe(false);
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
           expect(now.sendOnly).not.toHaveBeenCalled();
         });
 

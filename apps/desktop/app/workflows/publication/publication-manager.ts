@@ -23,7 +23,7 @@ import {
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
 import { channelMark, channelQuestion, type ChannelAsk, type ChannelMark } from './channel-mark';
-import { mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
+import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
 import { postAudience } from '../email/composer-context';
@@ -38,6 +38,17 @@ import {
 function setLampTooltip(button: HTMLElement, text: string): void {
   button.setAttribute('data-tooltip', text);
   button.setAttribute('aria-label', text);
+}
+
+/** Only a normal LinkedIn selection or an article waiting in its editor gets
+ * the enable-time account check. Posted and scheduled copies keep their menu. */
+function linkedinToggle(choice?: ChannelChoice): boolean {
+  return choice?.channel === 'linkedin' && choice.origin !== 'unavailable'
+    && (!!choice.resume_draft || !!choice.blocked_draft || (choice.rest.at === 'goes' && !choice.rest.second));
+}
+
+function sameDraft(a: ResumeDraft | null | undefined, b: ResumeDraft | null | undefined): boolean {
+  return a?.uid === b?.uid && a?.channel === b?.channel && a?.account === b?.account && a?.id === b?.id;
 }
 
 /**
@@ -92,7 +103,7 @@ export class PublicationManager {
    */
   private currentSourcePath: string | null = null;
   private pageGeneration = 0;
-  private draftIntent?: { target: ResumeDraft; ready: boolean };
+  private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
   private choices = new ChannelChoices({
     page: () => this.choicePage(),
     paint: (choices) => this.paintChoices(choices),
@@ -229,7 +240,7 @@ export class PublicationManager {
         if (source !== this.currentSourcePath) {
           this.pageGeneration++;
           this.currentArticleId = null;
-          this.draftIntent = undefined;
+          this.linkedinIntent = undefined;
         }
         this.currentSourcePath = source;
         this.updateSyndicatorDisabledState();
@@ -284,12 +295,12 @@ export class PublicationManager {
     }
     for (const { channel, on } of choices) this.state[channel] = on;
     this.choices.note(choices);
-    const selected = this.draftIntent?.target;
+    const selected = this.linkedinIntent?.target;
     if (selected) {
       const choice = this.choices.of(selected.channel);
       const draft = choice?.resume_draft;
-      if (draft?.uid !== selected.uid || draft.id !== selected.id || draft.account !== selected.account
-          || (this.draftIntent?.ready && !choice?.on)) this.draftIntent = undefined;
+      if (!sameDraft(draft, selected)
+          || (this.linkedinIntent?.ready && !choice?.on)) this.linkedinIntent = undefined;
     }
     if (this.isOnArticle) this.updateSyndicatorDisabledState();
     this.applyStates();
@@ -384,7 +395,7 @@ export class PublicationManager {
   setFolderPath(folderPath: string): void {
     if (this.folderPath !== folderPath) {
       this.pageGeneration++;
-      this.draftIntent = undefined;
+      this.linkedinIntent = undefined;
       this.emailSent.clear();
       this.signedOut.clear();
       this.accountsAsked = new Set();
@@ -561,14 +572,15 @@ export class PublicationManager {
       void this.choices.refresh().then(() => { if (page === this.pageGeneration && this.choices.settled) this.togglePlatform(platform); });
       return;
     }
-    const draft = this.choices.of(platform)?.resume_draft;
-    if (draft) {
-      if (this.draftIntent) {
-        this.draftIntent = undefined;
+    const choice = this.choices.of(platform);
+    if (choice && linkedinToggle(choice)) {
+      if (this.isEnabled(platform)) {
+        this.linkedinIntent = undefined;
+        this.state[platform] = false;
         this.applyStates();
         void this.choices.toggle(platform, false);
       } else {
-        void this.enableDraft(draft);
+        void this.enableLinkedIn(choice);
       }
       return;
     }
@@ -587,32 +599,46 @@ export class PublicationManager {
 
   /** Signing in can finish after an OFF click or a page switch. Only this enable
    * action can select the draft, and only Publish can subsequently send it. */
-  private async enableDraft(target: ResumeDraft): Promise<void> {
-    this.draftIntent = { target, ready: false };
-    const intent = this.draftIntent;
+  private async enableLinkedIn(choice: ChannelChoice): Promise<void> {
+    const channel = choice.channel;
+    const target = choice.resume_draft ?? null;
+    this.linkedinIntent = { target, ready: false };
+    const intent = this.linkedinIntent;
     this.applyStates();
-    let out = await this.accountOut(target.channel);
-    if (this.draftIntent !== intent) return;
-    if (out === true) {
-      const connected = await commands.connectAccount(target.channel, {}).catch(() => null);
-      if (this.draftIntent !== intent) return;
-      out = connected?.status === 'ok' ? await this.accountOut(target.channel) : null;
-      if (this.draftIntent !== intent) return;
+    let account = await this.account(channel);
+    if (this.linkedinIntent !== intent) return;
+    if (account?.state === 'signed-out' || account?.state === 'no-account') {
+      const connected = await commands.connectAccount(channel, {}).catch(() => null);
+      if (this.linkedinIntent !== intent) return;
+      account = connected?.status === 'ok' ? await this.account(channel) : null;
+      if (this.linkedinIntent !== intent) return;
     }
-    if (out !== false) {
-      this.draftIntent = undefined;
+    if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account) || choice.blocked_draft) {
+      this.linkedinIntent = undefined;
       this.applyStates();
-      if (out === null) this.openChannelSettings(target.channel);
+      if (!account || account.state === 'unread' || (target && account.state === 'signed-in' && !account.verified_id)) {
+        this.openChannelSettings(channel);
+      } else if (account.state === 'signed-in') {
+        const message = choice.blocked_draft ? t('pubmgr.ask.draft_unread') : t('pubmgr.linkedin.article_account');
+        void mossAlert(message);
+      }
       return;
     }
-    if (!this.choices.of(target.channel)?.on) await this.choices.toggle(target.channel, true);
-    if (this.draftIntent !== intent) return;
-    const choice = this.choices.of(target.channel);
-    if (choice?.on && choice.resume_draft?.uid === target.uid && choice.resume_draft.id === target.id
-        && choice.resume_draft.account === target.account) {
+    const current = this.choices.of(channel);
+    if (!linkedinToggle(current) || current?.blocked_draft || !sameDraft(current?.resume_draft, target)) {
+      this.linkedinIntent = undefined;
+      this.applyStates();
+      return;
+    }
+    this.signedOut.set(channel, false);
+    this.accountsAsked.add(channel);
+    if (!current?.on) await this.choices.toggle(channel, true);
+    if (this.linkedinIntent !== intent) return;
+    const confirmed = this.choices.of(channel);
+    if (confirmed?.on && target && sameDraft(confirmed.resume_draft, target)) {
       intent.ready = true;
     } else {
-      this.draftIntent = undefined;
+      this.linkedinIntent = undefined;
     }
     this.applyStates();
   }
@@ -710,10 +736,14 @@ export class PublicationManager {
     this.applyStates();
   }
 
+  private async account(platform: string) {
+    const answer = await commands.channelAccount(platform).catch(() => null);
+    return answer?.status === 'ok' ? answer.data : null;
+  }
+
   /** Whether nobody is signed in to a network; null where its account can't be read. */
   private async accountOut(platform: string): Promise<boolean | null> {
-    const res = await commands.channelAccount(platform).catch(() => null);
-    const state = res?.status === 'ok' ? res.data.state : null;
+    const state = (await this.account(platform))?.state;
     if (state === 'signed-out' || state === 'no-account') return true;
     return state === 'signed-in' ? false : null;
   }
@@ -793,7 +823,8 @@ export class PublicationManager {
       void this.readEmailSent();
       return;
     }
-    if (this.isCopyChannel(platform) && !this.choices.of(platform)?.resume_draft) void this.readAccount(platform);
+    const choice = this.choices.of(platform);
+    if (this.isCopyChannel(platform) && !choice?.resume_draft && !choice?.blocked_draft && !(platform === 'linkedin' && this.linkedinIntent)) void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
@@ -818,7 +849,10 @@ export class PublicationManager {
       return { lamp: on ? 'pending' : 'off' };
     }
     const choice = this.choices.of(platform);
-    if (choice?.resume_draft) return { lamp: this.draftIntent?.ready ? 'pending' : 'off' };
+    if (linkedinToggle(choice) && !this.isEnabled(platform)) return { lamp: 'off' };
+    if (choice?.blocked_draft) return { lamp: this.state[platform] ? 'attention' : 'off' };
+    if (platform === 'linkedin' && this.linkedinIntent && !this.linkedinIntent.ready) return { lamp: 'off' };
+    if (choice?.resume_draft) return { lamp: this.linkedinIntent?.ready ? 'pending' : 'off' };
     return choice ? channelMark(choice, this.pageEdited(), this.signedOut.get(platform)) : { lamp: 'off' };
   }
 
@@ -879,6 +913,7 @@ export class PublicationManager {
    */
   private notifyDeployHandler(): void {
     const going = this.goesOut();
+    const linkedin = this.choices.of('linkedin');
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
       enabledPlatforms: going,
       isOnArticle: this.isOnArticle,
@@ -886,8 +921,9 @@ export class PublicationManager {
       // send consumes it directly (no url→source re-derivation at publish).
       articleSourcePath: this.currentSourcePath,
       copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
-      ...(this.draftIntent?.ready && going.includes(this.draftIntent.target.channel) ? { resumeDraft: this.draftIntent.target } : {}),
-      byName: !!this.choices.of('linkedin')?.resume_draft || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
+      ...(this.linkedinIntent?.ready && this.linkedinIntent.target && going.includes(this.linkedinIntent.target.channel) ? { resumeDraft: this.linkedinIntent.target } : {}),
+      byName: !!this.linkedinIntent || !!linkedin?.resume_draft || !!linkedin?.blocked_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
+        || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
     });
   }
 
@@ -1094,7 +1130,7 @@ export class PublicationManager {
    * Get current publication state
    */
   getState(): PublicationState {
-    return { ...this.state };
+    return 'linkedin' in this.state ? { ...this.state, linkedin: this.isEnabled('linkedin') } : { ...this.state };
   }
 
   /**
@@ -1108,13 +1144,14 @@ export class PublicationManager {
    * Check if a platform is enabled
    */
   isEnabled(platform: string): boolean {
-    if (this.choices.of(platform)?.resume_draft) return !!this.draftIntent;
+    if (platform === 'linkedin' && this.linkedinIntent) return true;
+    if (this.choices.of(platform)?.resume_draft) return false;
     return this.state[platform] ?? false;
   }
 
   consumeDraft(source: string | null, selected: ResumeDraft): void {
-    if (this.currentSourcePath === source && this.draftIntent?.target === selected) {
-      this.draftIntent = undefined;
+    if (this.currentSourcePath === source && this.linkedinIntent?.target === selected) {
+      this.linkedinIntent = undefined;
       this.applyStates();
     }
   }
@@ -1125,7 +1162,7 @@ export class PublicationManager {
    */
   async reloadPlugins(): Promise<void> {
     this.pageGeneration++;
-    this.draftIntent = undefined;
+    this.linkedinIntent = undefined;
     // Buttons are NOT cleared here: loadPluginButtons reconciles the live
     // buttons against the new channel list, so an install/uninstall morphs
     // the pill (new button scales in, removed scales out) instead of

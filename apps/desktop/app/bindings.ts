@@ -3674,7 +3674,7 @@ check: ToastAction; quit: ToastAction }
  * session this computer holds. A `name` is only ever a name the channel or
  * the binding gave: an account id is never shown in its place.
  */
-export type AccountState = { state: "signed-in"; name: string | null } | 
+export type AccountState = { state: "signed-in"; name: string | null; verified_id?: string | null } | 
 /**
  * The folder is bound, to `name` when it has one, and this computer has
  * no session for it.
@@ -4473,7 +4473,7 @@ rest: Rest;
 /**
  * Whether the next publish sends it once the page has been edited since.
  */
-edit_goes: boolean; resume_draft?: ResumeDraft | null }
+edit_goes: boolean; resume_draft?: ResumeDraft | null; blocked_draft?: boolean }
 /**
  * Where a channel comes from — invisible to the user, used internally
  * to route install/uninstall/icon operations.
