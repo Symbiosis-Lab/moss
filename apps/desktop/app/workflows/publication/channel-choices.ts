@@ -35,6 +35,10 @@ export class ChannelChoices {
     return this.readFrom === (this.deps.page()?.source ?? null);
   }
 
+  get writing(): boolean {
+    return !!this.saving;
+  }
+
   of(channel: string): ChannelChoice | undefined {
     return this.choices.get(channel);
   }

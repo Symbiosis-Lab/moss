@@ -632,7 +632,7 @@ export class PublicationManager {
     }
     this.signedOut.set(channel, false);
     this.accountsAsked.add(channel);
-    if (!current?.on) await this.choices.toggle(channel, true);
+    if (!current?.on || this.choices.writing) await this.choices.toggle(channel, true);
     if (this.linkedinIntent !== intent) return;
     const confirmed = this.choices.of(channel);
     if (confirmed?.on && target && sameDraft(confirmed.resume_draft, target)) {

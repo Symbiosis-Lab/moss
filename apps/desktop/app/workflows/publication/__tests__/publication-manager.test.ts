@@ -641,6 +641,30 @@ describe("PublicationManager", () => {
           expect(now.sendOnly).not.toHaveBeenCalled();
         });
 
+        test.each(['known', 'new'] as const)("reenabling a %s LinkedIn copy during its OFF save leaves the file on", async (kind) => {
+          await shown(false, kind);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          const base = invokeMock.getMockImplementation()!;
+          let finish!: () => void;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'set_post_channel' && !args?.on) return new Promise((resolve) => {
+              finish = () => resolve(base(cmd, args));
+            });
+            return base(cmd, args);
+          });
+          linkedin().click();
+          await vi.waitFor(() => expect(finish).toBeDefined());
+          linkedin().click();
+          await new Promise((done) => setTimeout(done));
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          finish();
+          await vi.waitFor(() => expect(callsOf('set_post_channel').map((args) => args.on)).toEqual([true, false, true]));
+          expect(state.on).toBe(true);
+          expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+        });
+
         test.each(['disable', 'navigate'])("a late signed-out answer after %s cannot prompt or re-arm", async (cancel) => {
           await shown(false);
           let finish!: (answer: unknown) => void;
