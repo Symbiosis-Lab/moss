@@ -3,13 +3,15 @@ title: Plugins
 url: plugins
 uid: 1bcf1f9b
 order: 25
-description: "Add what moss doesn't do yet."
+description: "Extend what moss can do, right from your site folder."
 translationKey: docs-extend
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Hosting]]", "[[Channels]]"]
 ---
 
-A plugin adds something moss doesn't do by itself.
+moss is designed so anyone can extend it. A plugin can be as simple as a JavaScript file and a manifest in your site's plugin folder. The manifest tells moss what to run and what the plugin adds.
+
+moss runs the script in a sandbox and gives it APIs for tasks like publishing to another host. The plugin can also declare things moss shows in the app, like its own settings or new page properties.
 
 ## Add one
 
@@ -19,7 +21,7 @@ In moss
 
 Plugins are unfinished, so moss lists them only with **Preview features** on. The page has hosts for your site ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools. Click one to add it.
 
-A plugin can also be written for your site alone ([[Plugin reference]]), and an AI agent can do that for you ([[Build with an AI agent]]).
+If you need a plugin just for your site, you can write one or [[Build with an AI agent|ask an AI agent to write it]].
 
 ## A folder from someone else
 
