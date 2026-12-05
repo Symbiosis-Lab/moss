@@ -37,8 +37,6 @@ Your site, and everything your readers send, is kept in your folder. The host on
 <li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/github-pages/">GitHub Pages</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/ipfs/">IPFS</a><span class="state">In preview</span></li>
 <li data-state="preview"><span class="mark" aria-hidden="true">O</span><a href="/docs/make-it-yours/plugins/onionpress/">OnionPress (Tor)</a><span class="state">In preview</span></li>
-<li data-state="building"><img src="/assets/providers/cloudflare.svg" alt="" width="20" height="20"><a href="https://www.cloudflare.com">Cloudflare</a><span class="state">Being built</span></li>
-<li data-state="planned"><span class="mark" aria-hidden="true">N</span><a href="https://www.netlify.com">Netlify</a><span class="state">Planned</span></li>
 </ul>
 <!-- /providers -->
 

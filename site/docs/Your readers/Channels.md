@@ -33,13 +33,10 @@ Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.p
 <li data-state="preview"><img src="/assets/providers/matters.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/matters/">Matters</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/mastodon.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/mastodon/">Mastodon</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/bluesky.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/bluesky/">Bluesky</a><span class="state">In preview</span></li>
-<li data-state="building"><span class="mark" aria-hidden="true">T</span><a href="https://www.threads.net">Threads</a><span class="state">Being built</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">L</span><a href="https://www.linkedin.com">LinkedIn</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">T</span><a href="https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/threads/README.md">Threads</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">L</span><a href="https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/linkedin/README.md">LinkedIn</a><span class="state">In preview</span></li>
 <li data-state="preview"><img class="on-light" src="/assets/providers/x.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/x-dark.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/x/">X</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">S</span><a href="https://substack.com">Substack</a><span class="state">In preview</span></li>
-<li data-state="building"><span class="mark" aria-hidden="true">D</span><a href="https://www.douban.com">Douban</a><span class="state">Being built</span></li>
-<li data-state="building"><span class="mark" aria-hidden="true">W</span><a href="https://mp.weixin.qq.com">WeChat Official Account</a><span class="state">Being built</span></li>
-<li data-state="building"><span class="mark" aria-hidden="true">R</span><a href="https://www.xiaohongshu.com">RedNote</a><span class="state">Being built</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">S</span><a href="https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/substack/README.md">Substack</a><span class="state">In preview</span></li>
 </ul>
 <!-- /providers -->
 

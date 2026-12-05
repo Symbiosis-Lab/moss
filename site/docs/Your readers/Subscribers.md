@@ -58,7 +58,6 @@ Your list is kept in your folder. The service only sends the mail, so you can ch
 <ul class="providers">
 <li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="/pricing/">moss</a><span class="state">Ready</span></li>
 <li data-state="preview"><img src="/assets/providers/sendgrid.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/sendgrid/">SendGrid</a><span class="state">In preview</span></li>
-<li data-state="planned"><span class="mark" aria-hidden="true">B</span><a href="https://buttondown.com">Buttondown</a><span class="state">Planned</span></li>
 </ul>
 <!-- /providers -->
 

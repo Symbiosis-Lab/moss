@@ -26,6 +26,11 @@
       "zh-hant": "已測試"
     }
   },
+  "roadmapHeading": {
+    "en": "On the way",
+    "zh-hans": "接下来",
+    "zh-hant": "接下來"
+  },
   "pages": {
     "write": {
       "en": "Write",
@@ -69,7 +74,7 @@
         "zh-hant": "在筆記旁邊看網站"
       },
       "state": "building",
-      "link": "https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss",
+      "roadmap": "https://github.com/Symbiosis-Lab/moss/tree/develop/packages/obsidian-moss",
       "letter": "O"
     },
     {
@@ -143,7 +148,6 @@
         "zh-hant": "網域和造訪統計也在內"
       },
       "state": "building",
-      "link": "https://www.cloudflare.com",
       "logo": "cloudflare"
     },
     {
@@ -151,8 +155,7 @@
       "kind": "plugin",
       "page": "hosting",
       "name": "Netlify",
-      "state": "planned",
-      "link": "https://www.netlify.com"
+      "state": "planned"
     },
     {
       "id": "moss-newsletter",
@@ -183,8 +186,7 @@
       "kind": "plugin",
       "page": "newsletter",
       "name": "Buttondown",
-      "state": "planned",
-      "link": "https://buttondown.com"
+      "state": "planned"
     },
     {
       "id": "matters",
@@ -221,8 +223,8 @@
       "kind": "plugin",
       "page": "channels",
       "name": "Threads",
-      "state": "building",
-      "link": "https://www.threads.net"
+      "state": "preview",
+      "link": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/threads/README.md"
     },
     {
       "id": "linkedin",
@@ -230,7 +232,7 @@
       "page": "channels",
       "name": "LinkedIn",
       "state": "preview",
-      "link": "https://www.linkedin.com"
+      "link": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/linkedin/README.md"
     },
     {
       "id": "x",
@@ -249,7 +251,7 @@
       "page": "channels",
       "name": "Substack",
       "state": "preview",
-      "link": "https://substack.com"
+      "link": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/substack/README.md"
     },
     {
       "id": "douban",
@@ -260,8 +262,7 @@
         "zh-hans": "豆瓣",
         "zh-hant": "豆瓣"
       },
-      "state": "building",
-      "link": "https://www.douban.com"
+      "state": "building"
     },
     {
       "id": "wechat",
@@ -272,8 +273,7 @@
         "zh-hans": "微信公众号",
         "zh-hant": "微信公眾號"
       },
-      "state": "building",
-      "link": "https://mp.weixin.qq.com"
+      "state": "building"
     },
     {
       "id": "rednote",
@@ -284,8 +284,7 @@
         "zh-hans": "小红书",
         "zh-hant": "小紅書"
       },
-      "state": "building",
-      "link": "https://www.xiaohongshu.com"
+      "state": "building"
     },
     {
       "id": "guest-folders",
