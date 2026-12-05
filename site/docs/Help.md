@@ -30,6 +30,6 @@ If it's a plugin, [tell us here](https://github.com/Symbiosis-Lab/moss-registry/
 
 ## Without GitHub
 
-These links go to GitHub, where you need an account and everyone can read what you write. You can also write to hi@symbiosis-lab.org. For a fault, add the version of moss, your computer and the LOG number.
+These links go to GitHub, where you need an account and everyone can read what you write. You can also write to hi@symbiosis-lab.org. When reporting a problem, include your moss version and what computer you use. If you have a LOG number, include it too.
 
 Tell us about a security fault [in private](https://github.com/Symbiosis-Lab/moss/security/advisories/new) or at the same address.
