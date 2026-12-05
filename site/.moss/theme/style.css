@@ -150,13 +150,18 @@ body[data-path*="/docs/"][data-path-menu] {
 }
 @media (prefers-reduced-motion: no-preference) {
   body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]):has(> ul):not([hidden]) {
-    animation: docs-path-unfold 260ms ease-in both;
+    animation: docs-path-unfold 260ms ease-in;
     & > ul { animation: docs-path-ink 140ms ease-out 140ms both; }
     /* A keyboard opening puts focus inside immediately. Don't make it wait for the ink. */
     &:has(:focus-visible) > ul { animation: none; }
   }
 }
-@keyframes docs-path-unfold { from { max-block-size: 0; } }
+/* The opening pane clips its rows without a scrollbar. When the animation
+   ends, the normal overflow rule takes over for long lists. */
+@keyframes docs-path-unfold {
+  from, to { overflow-y: hidden; }
+  from { max-block-size: 0; }
+}
 @keyframes docs-path-ink { from { opacity: 0; } }
 
 /* The contents ruler needs the margin outside the frame; in a narrower window the bar's sections button does its work. A title it shows may reach over the first column, so it brings its own paper. */
