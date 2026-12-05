@@ -4,7 +4,7 @@ import { channelMark, channelQuestion, type ChannelAsk } from "../channel-mark";
 
 const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false, gone: false } as const;
 const FAILED = { at: "needs", failed: true, url: null, reason: "timeout", cause: "network" } as const;
-const choice = (over: Partial<ChannelChoice>): ChannelChoice => ({ channel: "threads", on: true, origin: "post", rest: { at: "goes", second: false }, edit_goes: true, ...over });
+const choice = (over: Partial<ChannelChoice>): ChannelChoice => ({ channel: "threads", on: true, origin: "post", rest: { at: "goes", second: false }, edit_goes: true, blocked_draft: false, ...over });
 
 describe("channelMark", () => {
   test.each([

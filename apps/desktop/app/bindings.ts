@@ -4473,7 +4473,7 @@ rest: Rest;
 /**
  * Whether the next publish sends it once the page has been edited since.
  */
-edit_goes: boolean; resume_draft?: ResumeDraft | null; blocked_draft?: boolean }
+edit_goes: boolean; resume_draft?: ResumeDraft | null; blocked_draft: boolean }
 /**
  * Where a channel comes from — invisible to the user, used internally
  * to route install/uninstall/icon operations.
