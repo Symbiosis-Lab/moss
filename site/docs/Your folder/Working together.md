@@ -10,7 +10,7 @@ builds_on:
 goes_on_to: ["[[Your records]]"]
 ---
 
-Keep your site's folder in a cloud drive, and you can work on it with someone else, or on two computers of your own.
+Sharing your site folder means sharing the whole working site, including its drafts, settings and reader records. A cloud drive keeps that folder in sync, whether you work with someone else or switch between two computers of your own.
 
 ## Share the folder
 
@@ -20,7 +20,7 @@ Keep your site's folder in a cloud drive, and you can work on it with someone el
    Share it only with people who may publish your site. Anyone who can open the folder, even just to view it, can publish, email your subscribers, and read your drafts and what readers sent you. So invite people by name, and never make a link that opens for anyone. A copy someone keeps still works after you stop sharing.
 3. On the other computer, press **Open folder** in moss and choose the folder in the drive. If moss asks whether to trust it, press **Trust**, or the site's plugins stay off.
 
-You both have the whole site: its pages, drafts, settings, look and subscribers. A change reaches the other computer when the drive has carried it there, and your readers when one of you publishes. For channels such as Mastodon, each of you signs in on your own computer.
+A change reaches the other computer when the drive has carried it there, and your readers when one of you publishes. For channels such as Mastodon, each of you signs in on your own computer.
 
 ## Publish
 

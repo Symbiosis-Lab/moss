@@ -3,13 +3,13 @@ title: Page properties
 url: page-properties
 uid: 939e6b3e
 order: 7
-description: "The date, picture and summary of a page."
+description: "Set how a page looks and where it shows up."
 translationKey: docs-author-frontmatter
 builds_on: ["[[Folders and pages]]"]
 goes_on_to: ["[[Sites in several languages]]", "[[Templates]]"]
 ---
 
-Page properties are the chips above a page: its date, its cover, where it shows.
+The body is what your page says. Page properties tell moss how to show it, where to list it, and who can read it. Change them in the row of chips above the page in the editor.
 
 ## Change, add and remove
 

@@ -9,7 +9,9 @@ builds_on:
   - "[[Hosting]]"
 ---
 
-A domain is a name of your own, such as yourname.com. [[Hosting|Publish]] your site once before you add one.
+A [[Hosting|host]] puts your site on the web. A domain is a name you own, like yourname.com. If you move your site to another host, you can point the same domain there. Readers can still use the same address.
+
+[[Hosting|Publish]] your site once before you add a domain.
 
 The clips preview the updated domain screen. Some labels can differ in the current app.
 
