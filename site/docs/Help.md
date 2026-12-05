@@ -11,6 +11,13 @@ translationKey: docs-help
 
 On a Mac, open the **moss** menu and choose **Send Logs…**. For a few seconds moss shows a number that starts with LOG. Write it down, then [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
 
+<details>
+<summary>Watch the Mac menu</summary>
+
+![[docs-send-logs-menu.mp4|62%|Send Logs is below Check for Updates in the moss menu.]]
+
+</details>
+
 On Windows and Linux, [tell us what happened](https://github.com/Symbiosis-Lab/moss/issues/new/choose).
 
 If it's a plugin, [tell us here](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=bug_report.yml).

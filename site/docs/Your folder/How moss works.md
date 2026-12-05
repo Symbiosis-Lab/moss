@@ -10,15 +10,13 @@ goes_on_to: ["[[The editor]]", "[[Hosting]]"]
 
 Your website is a folder on your computer. moss shows the site beside you as you write, and puts it on the web when you press **Publish**.
 
-![[Intro to moss.mp4|100%|A one-minute tour of moss: make a folder your website, write a first post, start from a starter folder, and publish.]]
+![[docs-write-and-preview.mp4|Write on the left. The site preview updates on the right.]]
 
 ## Open a folder
 
 [[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
 
 In the same menu, **Plugin** connects a service ([[Plugins]]).
-
-![[new folder.mp4|loop|100%|Create a new folder and a site]]
 
 ## The channel bar
 
