@@ -183,6 +183,7 @@ fn draw(
         plan.drawn.source_line,
         mobile_bg.as_deref(),
         lang,
+        None,
     );
     // An event not yet over is drawn for now; `event-ends.js` swaps in the
     // fallback, kept inert in a template, once a visitor opens the page after

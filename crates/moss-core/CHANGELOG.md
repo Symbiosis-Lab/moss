@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CoreConfig::children_count` reads `[site] children_count` through the reader `[terms.<kind>] count` uses, `SiteBundle` and `SiteInputs` carry it as `children_count`, and `ChildrenCount::in_lang` picks a page's wording from such language pairs. **BREAKING:** `render::cards::listing::row_props` takes the listing's count wording and returns, with the card, whether the card counts in it; `SiteInputs` gains a field. `contract::describe::SiteSettingInfo` derives `Clone`.
 - `schema::AppliesWhen::holds` and `any_holds` evaluate a field's `applies_when` on a page; a `set` condition does not hold for `false`, null or empty text.
 - `terms::kinds::TermKind::default_flags` and `KindFlags` hold what a kind's `explorer`, `line` and `cards` are when its table leaves them out.
+- `i18n::passage::PassageMarks` marks the passages of one page that are written in another script than the page: `lang` on the `<p>` or `<li>`, and `data-address` on a Chinese one that holds a web or e-mail address. A host makes one per page render, with the detector it wants, and lends it through `RenderHooks::passages`; a render without one marks nothing.
 
 ### Changed
 

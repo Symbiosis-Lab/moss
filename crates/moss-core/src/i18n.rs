@@ -6,6 +6,7 @@ pub mod dates;
 pub mod filename;
 pub mod link;
 pub mod numerals;
+pub mod passage;
 pub mod path;
 mod strings;
 pub mod vote;

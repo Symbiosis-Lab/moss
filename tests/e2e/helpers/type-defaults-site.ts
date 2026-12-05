@@ -455,6 +455,25 @@ uid: "tdg00008"
 *Fourth credit.*
 :::
 `,
+    "passages.md": `---
+title: 段落
+lang: zh-Hant
+uid: "tdg00046"
+---
+
+秋季海灣文集由 North Dock 主辦，邀請各地的寫作者提交地方觀察筆記。
+
+The autumn anthology invites readers and contributors to share coastal field notes in English.
+
+- 參加者可以提交一篇或多篇筆記。
+- Contributors may submit one or more field notes for the issue.
+
+> 我們期待讀到你的來稿。
+
+> We look forward to reading your coastal field notes this season.
+
+投稿方式與完整說明請見 <https://example.org/harbor/autumn-issue/field-notes/guidelines>
+`,
     ".moss/config.toml": `schema_version = 5
 
 [site]

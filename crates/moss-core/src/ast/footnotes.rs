@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 use super::hooks::{escape_text, RenderHooks};
 use super::node::{Block, Inline};
-use super::render::{render_blocks_with, render_inlines};
+use super::render::{classify_passage, render_blocks_with, render_passage_inlines};
 
 /// The document's footnotes, numbered.
 ///
@@ -367,9 +367,10 @@ pub fn render_section<H: RenderHooks + ?Sized>(
         return;
     }
     // (number, label, blocks before the trailing paragraph, that paragraph's
-    // inline HTML). The back-link rides inside the trailing paragraph so it
+    // attributes and inline HTML). The back-link rides inside the trailing paragraph so it
     // sits at the end of the note's text, not on a line of its own.
-    let mut notes: Vec<(usize, String, String, Option<String>)> = Vec::new();
+    let mut notes: Vec<(usize, String, String, Option<(String, String)>)> = Vec::new();
+    let _scope = hooks.passages().map(|marks| marks.apart());
     let definitions = Definitions::collect(blocks);
     for (n, label) in ctx.index.entries().to_vec() {
         let Some(children) = definitions.body(&label) else {
@@ -380,8 +381,9 @@ pub fn render_section<H: RenderHooks + ?Sized>(
             Some((Block::Paragraph(inlines), rest)) => {
                 render_blocks_with(hooks, &mut head, rest, ctx);
                 let mut last = String::new();
-                render_inlines(hooks, &mut last, inlines, ctx);
-                tail = Some(last);
+                let passage = classify_passage(hooks, inlines);
+                render_passage_inlines(hooks, &mut last, inlines, ctx, passage.preserve_han);
+                tail = Some((passage.attrs, last));
             }
             _ => render_blocks_with(hooks, &mut head, children, ctx),
         }
@@ -407,8 +409,8 @@ pub fn render_section<H: RenderHooks + ?Sized>(
         }
         out.push_str(&head);
         if tail.is_some() || backrefs > 0 {
-            out.push_str("<p>");
-            out.push_str(tail.as_deref().unwrap_or_default());
+            let (attrs, text) = tail.unwrap_or_default();
+            let _ = write!(out, "<p{attrs}>{text}");
             if emit_anchors {
                 push_backrefs(out, n, backrefs);
             }

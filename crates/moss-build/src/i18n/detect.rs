@@ -5,6 +5,7 @@
 
 use super::Language;
 pub use moss_core::page::site_sources::SiteLang;
+use moss_core::i18n::passage::PassageMarks;
 use crate::build::scan::path_collision::on_disk;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -79,6 +80,26 @@ fn detect_reliable(text: &str) -> Option<Language> {
         }),
         _ => None, // Unsupported language
     }
+}
+
+/// The marks of one page, whose language is the tag `<html lang>` gets: its
+/// own, or the site's (`lang_roots::fill_missing_lang_tags`).
+pub fn passage_marks(declared: Option<&str>, site_lang: &str) -> PassageMarks {
+    PassageMarks::new(&declared.map_or_else(|| super::lang_tag(site_lang), str::to_string), passage_language)
+}
+
+/// The language of one passage in a single script, for
+/// [`moss_core::i18n::passage`]: the edition of a Chinese one when its
+/// characters tell, otherwise whatlang's verdict. `None` when unsure.
+fn passage_language(text: &str) -> Option<Language> {
+    if text.chars().any(is_cjk) {
+        return match script_evidence(text) {
+            (t, s) if t > s => Some(Language::ZhHant),
+            (t, s) if s > t => Some(Language::ZhHans),
+            _ => None,
+        };
+    }
+    detect_reliable(text)
 }
 
 static FENCED_CODE_RE: LazyLock<Regex> =
@@ -461,6 +482,17 @@ mod tests {
     /// The eviction predicate for tests that are not about eviction.
     fn never_evicted(_: &std::path::Path) -> bool {
         false
+    }
+
+    #[test]
+    fn a_passage_names_its_edition_only_when_its_characters_tell() {
+        assert_eq!(passage_language("獎學金開放申請"), Some(Language::ZhHant));
+        assert_eq!(passage_language("奖学金开放申请"), Some(Language::ZhHans));
+        assert_eq!(passage_language("山水"), None);
+        assert_eq!(
+            passage_language("The fellowship supports independent writers who report from the places where they live."),
+            Some(Language::En)
+        );
     }
 
     /// The floor: a stub is not evidence about anything but itself. Both

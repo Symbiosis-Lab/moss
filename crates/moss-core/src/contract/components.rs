@@ -4232,6 +4232,12 @@ const CORE: &[ComponentEntry] = &[
                 default: "",
                 description: "The page's own cover image, as a same-origin URL: its `:::hero` image, else its `cover:` frontmatter. Emitted on the `<article>` only, and only when the page has one of those — absent means the page genuinely has no cover, and never the auto-generated og card. The share-card runtime reads it instead of hunting for the cover in the markup; a theme can use `article.container[data-share-cover]` to tell a page that has a cover picture from one that does not.",
             },
+            DataAttr {
+                name: "data-address",
+                values: &[],
+                default: "",
+                description: "On a `<p>` or `<li>` of a Chinese page whose text holds a web or e-mail address, not on this element. It has no value. moss sets such a passage ragged, since a justified line before an address that cannot break is pulled apart. A passage written in another language than its page carries a `lang` instead, empty when moss is not sure which language it is; select it with `:not(:lang(zh))`.",
+            },
         ],
         example_html: r#"<article class="container" data-share-cover="/img/cover.webp">…</article>"#,
         example_markdown: "",

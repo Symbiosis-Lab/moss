@@ -5420,16 +5420,15 @@ article {
    .review-colophon-details in review.css, and the card/grid opt-out below.
 
    Prose holding inline code is left ragged: a run that cannot break drops to
-   the next line and justification spreads the rest of its line over wide gaps.
-
-   What this CANNOT do is tell Chinese text from English text: `lang` is emitted
-   on <html> only, never on individual paragraphs, so CSS has no way to ask what
-   language a given run is written in. An English paragraph in the body of a
-   Chinese page is therefore justified along with everything else. That is
-   tolerable at the article measure (38em, where the stretch per space is tiny)
-   and NOT tolerable in a card or grid cell, which is why those opt out. */
+   the next line and justification spreads the rest of its line over wide gaps. */
 html[lang^="zh"] article :is(p, li, blockquote):not(:where(:has(code:not(pre code)))) {
   text-align: justify;
+}
+
+/* A passage in another language, and one holding a web or e-mail address, have
+   the same trouble. moss marks both, the first with its `lang`. */
+html[lang^="zh"] article :is(p, li, blockquote):where(:not(:lang(zh)), [data-address]) {
+  text-align: start;
 }
 
 /* Card and grid cells opt back out of justification. A cell is a couple of

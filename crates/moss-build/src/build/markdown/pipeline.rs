@@ -349,6 +349,9 @@ pub struct SiteMarkdown<'a> {
     /// The default edition's language as configured, not the interface language it maps to,
     /// which tells a tree in that language from an edition (`moss_core::home::root_language`).
     pub lang: &'a str,
+    /// The configured language, which `<html lang>` says on a page that declares none. Unlike
+    /// `lang` it is never empty.
+    pub undeclared_lang: &'a str,
     /// `[services.forms] endpoint`, which request forms post to. `None` leaves
     /// them pending. Part of the parse cache fingerprint.
     pub forms_endpoint: Option<&'a str>,
@@ -370,6 +373,7 @@ impl Default for SiteMarkdown<'_> {
             typesetting: None,
             fields: &[],
             lang: "en",
+            undeclared_lang: "en",
             forms_endpoint: None,
             blocks: None,
         }
@@ -886,6 +890,7 @@ pub fn process_markdown_file(
     let pipeline_hooks = PipelineHooks {
         site_id: subscribe_site,
         lang: doc_lang,
+        passages: Some(crate::i18n::detect::passage_marks(doc_lang_tag.as_deref(), site.undeclared_lang)),
         seta_base: seta_base_resolved,
         forms_endpoint: site.forms_endpoint,
         assets: asset_snapshot,
@@ -1919,6 +1924,8 @@ fn render_markdown_to_html_with_config(
         // tests in this module exercise fragment URLs, not shortcodes).
         site_id: "",
         lang: crate::i18n::Language::En,
+        // A fragment has no page whose language a passage could differ from.
+        passages: None,
         seta_base: "https://api.mosspub.com",
         forms_endpoint: None,
         assets: asset_snapshot,
@@ -1963,6 +1970,7 @@ fn render_markdown_to_html_with_config(
 struct PipelineHooks<'a> {
     site_id: &'a str,
     lang: crate::i18n::Language,
+    passages: Option<moss_core::i18n::passage::PassageMarks>,
     /// The seta base URL to use in subscribe form `action=` attributes.
     ///
     /// Resolved from the project's `environment` field in `.moss/config.toml`
@@ -2091,6 +2099,10 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         crate::i18n::hook_strings(self.lang)
     }
 
+    fn passages(&self) -> Option<&moss_core::i18n::passage::PassageMarks> {
+        self.passages.as_ref()
+    }
+
     fn heading_anchors(&self, level: u8) -> moss_core::ast::HeadingAnchors {
         if self.heading_anchors && level != 1 { moss_core::ast::HeadingAnchors::All } else { moss_core::ast::HeadingAnchors::None }
     }
@@ -2114,6 +2126,7 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         let form = |f: &moss_core::ast::FormShortcode| self.render_request_form(f);
         let hooks = moss_core::ast::DefaultHooks::card_titles(self.assets, self.heading_anchors.then_some(self.permalink_section_label))
             .with_strings(crate::i18n::hook_strings(self.lang))
+            .with_passages(self.passages.as_ref())
             .with_subscribe_form(moss_core::ast::SubscribeFormFn(&subscribe))
             .with_request_form(moss_core::ast::RequestFormFn(&form));
         moss_core::ast::render_grid_parts(&hooks, args, source_line)
@@ -2259,6 +2272,7 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
                     source_line,
                     hero_mobile_bg.as_deref(),
                     self.lang,
+                    self.passages.as_ref(),
                 );
                 out.push_str(&html);
             }

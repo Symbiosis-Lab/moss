@@ -189,6 +189,39 @@ fn short_doc_with_no_signal_uses_site_default_lang() {
     assert_eq!(doc.lang, Language::ZhHans);
 }
 
+/// The body, a grid cell and a hero are rendered by different hooks, and each
+/// must mark an English paragraph on a Chinese page, whether the page or only
+/// the site says it is Chinese.
+#[test]
+fn an_english_passage_on_a_chinese_page_is_marked_in_body_grid_and_hero() {
+    const EN: &str = "The autumn anthology invites readers and contributors to share coastal field notes in English.";
+    const ZH: &str = "秋季海灣文集由 North Dock 主辦，邀請各地的寫作者提交地方觀察筆記。";
+    let body = format!(":::hero\n# 海灣文集\n\n{EN}\n:::\n\n{ZH}\n\n{EN}\n\n:::grid 2\n{EN}\n+++\n{ZH}\n:::\n");
+    for (frontmatter, undeclared_lang) in [("title: 海灣文集\nlang: zh-Hant", "en"), ("title: 海灣文集", "zh-hant")] {
+        let doc = process_markdown_file(
+            "anthology.md",
+            &format!("---\n{frontmatter}\n---\n\n{body}"),
+            "site",
+            &HashMap::new(),
+            false,
+            Language::ZhHant,
+            None,
+            crate::build::markdown::SiteMarkdown { undeclared_lang, ..Default::default() },
+            None,
+            None,
+            None,
+            PageContext::default(),
+        )
+        .expect("should parse");
+        let marked = format!(r#"<p lang="en">{EN}</p>"#);
+        let hero = doc.hero_html.as_deref().expect("a hero");
+        assert_eq!(hero.matches(&marked).count(), 1, "{frontmatter}, hero: {hero}");
+        let (prose, grid) = doc.html_content.split_once("moss-grid").expect("a grid");
+        assert_eq!((prose.matches(&marked).count(), grid.matches(&marked).count()), (1, 1), "{frontmatter}: {}", doc.html_content);
+        assert_eq!(doc.html_content.matches(&format!("<p>{ZH}</p>")).count(), 2, "{frontmatter}: {}", doc.html_content);
+    }
+}
+
 /// `author:` already lowers into `ParsedDocument.author`; `editor:`/`jury:`
 /// are new fields added beside it in the same struct literal (task A3) and
 /// must lower the same way, through the same field-agnostic

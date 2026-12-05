@@ -117,6 +117,30 @@ pub fn inlines_to_plain_text(inlines: &[Inline]) -> String {
     out
 }
 
+/// The words a reader sees in a passage, for judging its language: no picture's
+/// `alt`, no equation, and of code only an address.
+pub(crate) fn passage_text(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    push_passage(inlines, &mut out);
+    out
+}
+
+fn push_passage(inlines: &[Inline], out: &mut String) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(t) => out.push_str(t),
+            Inline::Code(c) if crate::i18n::passage::is_address(c) => out.push_str(c),
+            Inline::Emphasis(children)
+            | Inline::Strong(children)
+            | Inline::Strikethrough(children)
+            | Inline::Mark(children)
+            | Inline::Link { children, .. } => push_passage(children, out),
+            Inline::LineBreak => out.push(' '),
+            Inline::Code(_) | Inline::Image { .. } | Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
+        }
+    }
+}
+
 /// Render a [`Document`] to a plain-text string.
 ///
 /// Structural parallel to [`super::render::render_document`]: one pass

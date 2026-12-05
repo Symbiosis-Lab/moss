@@ -700,6 +700,12 @@ pub trait RenderHooks {
         HookStrings::EN
     }
 
+    /// Marks the passages in another language than the page. Default: none,
+    /// for a render with no page around it.
+    fn passages(&self) -> Option<&crate::i18n::passage::PassageMarks> {
+        None
+    }
+
     /// Emit `<h1>...</h1>` (or h2/h3/...) for a heading.
     ///
     /// `id` is the heading anchor id (slug). When `Some`, the rendered
@@ -859,6 +865,8 @@ pub struct DefaultHooks<'a> {
     hero_words: bool,
     /// Returned by [`RenderHooks::strings`].
     strings: HookStrings<'a>,
+    /// Returned by [`RenderHooks::passages`].
+    passages: Option<&'a crate::i18n::passage::PassageMarks>,
     /// Body images emitted by [`RenderHooks::render_image`] load eagerly
     /// (`loading="eager" fetchpriority="high"`). Set per call by the caller
     /// that knows the image is the page's opening one; see
@@ -924,6 +932,12 @@ impl<'a> DefaultHooks<'a> {
     /// words, or they fall back to English.
     pub fn with_strings(mut self, strings: HookStrings<'a>) -> Self {
         self.strings = strings;
+        self
+    }
+
+    /// A caller that renders a part of its page here lends the page's marks.
+    pub fn with_passages(mut self, passages: Option<&'a crate::i18n::passage::PassageMarks>) -> Self {
+        self.passages = passages;
         self
     }
 
@@ -1019,6 +1033,10 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
 
     fn strings(&self) -> HookStrings<'_> {
         self.strings
+    }
+
+    fn passages(&self) -> Option<&crate::i18n::passage::PassageMarks> {
+        self.passages
     }
 
     fn gallery_assets(&self) -> Option<&crate::asset_snapshot::AssetSnapshot> {

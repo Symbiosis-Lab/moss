@@ -201,6 +201,7 @@ impl SiteConfig {
             typesetting: self.typesetting.as_deref(),
             fields: &self.field_decls,
             lang: &self.lang,
+            undeclared_lang: &self.lang,
             forms_endpoint: self.forms.as_deref().ok(),
             blocks: Some(&self.blocks),
         }

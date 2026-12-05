@@ -6159,6 +6159,18 @@ Text after the band.
 A paragraph with a note[^1].
 
 [^1]: The note.`),
+    "Passages.md": `---
+title: Passages
+uid: "mng00110"
+lang: zh-hans
+---
+
+这段中文谈论河流如何穿过城市，也记下人们走过街道时看到的树木与桥梁。
+
+This English paragraph describes how a river crosses a city and what a walker sees from a bridge.
+
+更多资料见 https://example.com/river/archive/notes，读者也可以在这里查看河流沿岸的地图。
+`,
     // No header pins the island, which puts the nav controls beside the
     // title: the only setting that carries their float.
     ".moss/config.toml": CONFIG_TOML_WITH_ISLAND.replace("[site]", '[site]\nheader = "none"'),

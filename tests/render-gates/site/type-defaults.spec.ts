@@ -597,4 +597,16 @@ test.describe("justified Chinese prose", () => {
       });
     });
   }
+
+  for (const width of [390, 1280]) {
+    test(`leaves an English passage and one with an address ragged at ${width}px`, async ({ page }) => {
+      await open(page, "/passages/", width);
+      const align = await page.$$eval("article :is(p, li)", (els) =>
+        els.map((el) => [el.textContent!.trim().slice(0, 4), getComputedStyle(el).textAlign.replace("left", "start")]));
+      expect(align).toEqual([
+        ["秋季海灣", "justify"], ["The ", "start"], ["參加者可", "justify"], ["Cont", "start"],
+        ["我們期待", "justify"], ["We l", "start"], ["投稿方式", "start"],
+      ]);
+    });
+  }
 });

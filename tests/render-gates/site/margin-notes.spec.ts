@@ -117,3 +117,17 @@ for (const width of WIDTHS) {
     });
   });
 }
+
+for (const width of [390, 1280]) {
+  test(`only ordinary Chinese prose is justified at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/passages/");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
+    const prose = page.getByText("这段中文谈论河流", { exact: false });
+    const english = page.getByText("This English paragraph", { exact: false });
+    const address = page.getByText("更多资料见", { exact: false });
+    await expect(prose).toHaveCSS("text-align", "justify");
+    await expect(english).toHaveCSS("text-align", "start");
+    await expect(address).toHaveCSS("text-align", "start");
+  });
+}
