@@ -113,7 +113,10 @@ fn strikethrough_nested_in_strong_survives() {
 #[test]
 fn strikethrough_in_blockquote_and_heading_survives() {
     let html = render("## ~~old~~ new\n\n> ~~quoted~~ out\n");
-    assert!(html.contains("<del>old</del> new"), "heading: {html}");
+    assert!(
+        html.contains(r##"<del>old</del><span class="moss-heading-end"> new<a class="moss-heading-anchor" href="#old-new""##),
+        "heading: {html}",
+    );
     assert!(html.contains("<del>quoted</del> out"), "blockquote: {html}");
     // The marker must not shift the heading's anchor slug.
     assert!(html.contains(r#"id="old-new""#), "slug drifted: {html}");
