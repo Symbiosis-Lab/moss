@@ -5541,6 +5541,16 @@ describe("DeployHandler", () => {
         expect(asked()).toHaveLength(1);
       });
 
+      test("ordinary Publish carries the selected draft only to its source and channel", async () => {
+        const draft = { uid: "page-a", channel: "linkedin", id: "77", account: "synthetic" };
+        await show({ enabledPlatforms: ["website", "linkedin", "matters"], copiesDue: ["linkedin", "matters"], byName: true, resumeDraft: draft });
+        mockButton.click();
+        await vi.waitFor(() => expect(asked()).toEqual([
+          { only_source: "posts/test.md", only_channel: "linkedin", retry: [], resume_draft: draft },
+          { only_source: "posts/test.md", only_channel: "matters", retry: [] },
+        ]));
+      });
+
       test("with a signed-out network on the post, a publish names each network it sends to", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"], byName: true });
         mockButton.click();

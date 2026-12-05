@@ -732,6 +732,7 @@ export interface PublishScope {
   readonly sourcePath: string | null;
   /** The post's chosen channels whose copy a publish would send; the rest stand up to date. */
   readonly copiesDue: readonly string[];
+  readonly resumeDraft?: import('@symbiosis-lab/moss-ui/ui/context/event-bus').SyndicationStateChangedEvent['resumeDraft'];
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;
   /** Send to each channel by name: another one the post is set for waits for the author. */

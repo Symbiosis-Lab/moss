@@ -41,6 +41,8 @@ pub struct SendRequest {
     /// Channels whose unconfirmed copy the author said to post anyway.
     #[serde(default)]
     pub retry: Vec<String>,
+    #[serde(default)]
+    pub resume_draft: Option<moss_build::syndication::signals::ResumeDraft>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
@@ -87,6 +89,7 @@ async fn send_in_turn(
     let opts = send::SendOptions {
         site_url: &site_url,
         retry: &request.retry,
+        resume_draft: request.resume_draft.as_ref(),
         emit,
         only_source: Some(&request.only_source),
         only_channel: request.only_channel.as_deref(),

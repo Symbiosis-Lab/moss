@@ -53,6 +53,8 @@ pub struct ChannelChoice {
     pub rest: Rest,
     /// Whether the next publish sends it once the page has been edited since.
     pub edit_goes: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_draft: Option<super::signals::ResumeDraft>,
 }
 
 /// Whether the post was on the site before this publish.
@@ -265,7 +267,7 @@ impl PostView<'_> {
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -275,7 +277,9 @@ impl PostView<'_> {
             Verdict::NotSetUp => (false, ChoiceOrigin::NotIncluded),
             Verdict::Due | Verdict::Update | Verdict::Adopt { .. } => (true, chosen),
         };
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes }
+        let resume_draft = record.as_ref().filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }))
+            .and_then(|r| super::signals::ResumeDraft::of(r, info));
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft }
     }
 }
 

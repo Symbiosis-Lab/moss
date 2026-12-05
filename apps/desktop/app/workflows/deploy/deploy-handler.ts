@@ -600,7 +600,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], byName: data.byName };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -681,7 +681,7 @@ export class DeployHandler {
   /** Send the post on screen to one network and nothing else, a refused or uncertain copy too. */
   public sendOnly(channel: string): void {
     if (this.publishBusy()) return this.clickHandler();
-    void this.handleDeployClick({ ...this.page, platforms: [channel], copiesDue: [channel], byName: true, retry: [channel] });
+    void this.handleDeployClick({ ...this.page, platforms: [channel], copiesDue: [channel], byName: true, resumeDraft: undefined, retry: [channel] });
   }
 
   private async handleDeployClick(scope: PublishScope = this.page): Promise<void> {
@@ -1644,7 +1644,7 @@ export class DeployHandler {
     };
     const told: Sent[] = [];
     const send = scope?.left || scope?.byName ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
-    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])] }, (s) => {
+    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])], ...(scope?.resumeDraft && platforms.includes(scope.resumeDraft.channel) ? { resume_draft: scope.resumeDraft } : {}) }, (s) => {
       told.push(s);
       note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
       if (seq !== this.deploySeq) return;
@@ -1881,6 +1881,7 @@ export class DeployHandler {
     // is shipping").
     this.shipSyndicators = this.enabledSyndicators(scope);
     this.runScope = scope;
+    if (scope.resumeDraft) window.mossPublicationManager?.consumeDraft(scope.sourcePath, scope.resumeDraft);
     this.emailAsked = false;
     const steps = [
       ...(this.syndicatorsOnly(scope) ? [] : ["site"]),

@@ -507,6 +507,94 @@ describe("PublicationManager", () => {
         find()!.click();
       };
 
+      describe("LinkedIn with a recorded article", () => {
+        const target = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };
+        const linkedin = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="linkedin"]')!;
+        const shown = async (named: boolean) => {
+          state.on = named;
+          state.rest = { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
+          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: target }];
+          const previous = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'linkedin', login_capable: true }]);
+            if (cmd === 'read_post_channels') return Promise.resolve(choice());
+            if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return Promise.resolve(choice()); }
+            return previous(cmd, args);
+          });
+          await manager.reloadPlugins();
+          onPost();
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: true }));
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+        };
+
+        test.each([true, false])("selecting LinkedIn queues this page's recorded draft for ordinary Publish (named %s)", async (named) => {
+          await shown(named);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          expect(sent.at(-1)).toMatchObject({ resumeDraft: target });
+          expect(state.on).toBe(true);
+          expect(callsOf('set_post_channel')).toHaveLength(named ? 0 : 1);
+          expect(linkedin().getAttribute('aria-pressed')).toBe('true');
+          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+          expect(callsOf('connect_account')).toEqual([]);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+          expect(callsOf('post_again')).toEqual([]);
+        });
+
+        test("sign-in happens on enable once and disabling never asks or sends", async () => {
+          account = { state: 'signed-out', name: null };
+          await shown(false);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          expect(callsOf('connect_account')).toHaveLength(1);
+          const checks = callsOf('channel_account').length;
+          account = { state: 'signed-out', name: null };
+          linkedin().click();
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+          expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], copiesDue: [] });
+          expect(sent.at(-1)).not.toHaveProperty('resumeDraft');
+          expect(callsOf('channel_account')).toHaveLength(checks);
+          expect(callsOf('connect_account')).toHaveLength(1);
+          expect(state.on).toBe(false);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+        });
+
+        test.each(['unknown', 'closed', 'write-failed'])("an enable left %s never arms the draft", async (why) => {
+          await shown(false);
+          const settings = vi.fn();
+          manager.setSettingsClickHandler(settings);
+          const base = invokeMock.getMockImplementation()!;
+          if (why === 'unknown') account = null;
+          if (why === 'closed') { closed = true; account = { state: 'signed-out', name: null }; }
+          if (why === 'write-failed') invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+            cmd === 'set_post_channel' ? Promise.reject(new Error('write failed')) : base(cmd, args));
+          linkedin().click();
+          await vi.waitFor(() => expect(linkedin().getAttribute('aria-pressed')).toBe('false'));
+          expect(callsOf('connect_account')).toHaveLength(why === 'closed' ? 1 : 0);
+          expect(settings).toHaveBeenCalledTimes(why === 'unknown' ? 1 : 0);
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          expect(state.on).toBe(false);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+        });
+
+        test.each(['disable', 'navigate'])("a late signed-out answer after %s cannot prompt or re-arm", async (cancel) => {
+          await shown(false);
+          let finish!: (answer: unknown) => void;
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+            cmd === 'channel_account' ? new Promise((resolve) => { finish = resolve; }) : base(cmd, args));
+          linkedin().click();
+          if (cancel === 'disable') linkedin().click();
+          else { onFolder(); onPost(); }
+          finish({ state: 'signed-out', name: null });
+          await new Promise((done) => setTimeout(done));
+          expect(callsOf('connect_account')).toEqual([]);
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          expect(state.on).toBe(false);
+          expect(now.sendOnly).not.toHaveBeenCalled();
+        });
+      });
+
       test("a posted article is gray, no publish is for it, and Post again makes it go until a click takes that back", async () => {
         onPost();
         await shows('check');

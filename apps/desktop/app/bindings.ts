@@ -4473,7 +4473,7 @@ rest: Rest;
 /**
  * Whether the next publish sends it once the page has been edited since.
  */
-edit_goes: boolean }
+edit_goes: boolean; resume_draft?: ResumeDraft | null }
 /**
  * Where a channel comes from — invisible to the user, used internally
  * to route install/uninstall/icon operations.
@@ -8588,6 +8588,10 @@ export type Rest =
 { at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null }
 export type ResponseDelivery = "sent" | "sending" | "failed" | "replaced" | "unconfirmed"
 /**
+ * The recorded article and account selected for one page's next publish.
+ */
+export type ResumeDraft = { uid: string; channel: string; id: string; account: string }
+/**
  * String-shape classification of the opened root, wire form. Mirrors
  * [`crate::nested_roots::RootClass`]; the screen renders it, it never
  * re-derives it.
@@ -8844,7 +8848,7 @@ only_source: string; only_channel: string | null;
 /**
  * Channels whose unconfirmed copy the author said to post anyway.
  */
-retry?: string[] }
+retry?: string[]; resume_draft?: ResumeDraft | null }
 export type SendResult = { recipient_count: number; send_id: string; deduped: boolean; 
 /**
  * Addresses the server actually left out (those that were in the base audience).

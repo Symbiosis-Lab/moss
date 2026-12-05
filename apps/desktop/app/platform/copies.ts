@@ -48,12 +48,13 @@ export async function sendCopies(
  */
 export function sendLeft(channels: readonly string[], skipped: ReadonlySet<string>, goesOn: () => boolean): typeof sendCopies {
   return async (folderPath, siteUrl, checkPages, request, onCopy) => {
+    const { resume_draft, ...scope } = request;
     const sent: Sent[] = [];
     let stopped = false;
     for (const channel of channels) {
       if (skipped.has(channel)) continue;
       let opened = false;
-      const answer = stopped || !goesOn() ? null : await sendCopies(folderPath, siteUrl, checkPages, { ...request, only_channel: channel }, (s) => {
+      const answer = stopped || !goesOn() ? null : await sendCopies(folderPath, siteUrl, checkPages, { ...scope, only_channel: channel, ...(resume_draft?.channel === channel ? { resume_draft } : {}) }, (s) => {
         opened ||= s.outcome === "open";
         onCopy(s);
       });

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::channel::ChannelSpec;
+use super::channel::{ChannelSpec, Form};
 use super::plan::on_host;
 use super::record::{CopyOutcome, CopyRecord, Records, State};
 use super::send::{adopt, settle, Outcome, Sent};
@@ -280,6 +280,33 @@ pub struct DraftCheck {
     pub url: String,
     signals: Signals,
     domains: Vec<String>,
+}
+
+/// The recorded article and account selected for one page's next publish.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ResumeDraft {
+    pub uid: String,
+    pub channel: String,
+    pub id: String,
+    pub account: String,
+}
+
+impl ResumeDraft {
+    pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
+        let article_editor = record.channel == "linkedin" && record.form == Some(Form::Long)
+            && channel.spec.takes(Form::Long) && channel.spec.waits_in_editor(record.form);
+        if !article_editor || record.state != State::HandedOff || record.remote.is_some()
+            || record.stays.is_some() || record.handoff.as_ref()?.scheduled {
+            return None;
+        }
+        let account = record.account.as_ref().filter(|s| !s.trim().is_empty())?;
+        let check = DraftCheck::of(record, channel)?;
+        let url = url::Url::parse(&check.url).ok()?;
+        if check.id.is_empty() || !check.is_at(&check.url) || !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        Some(Self { uid: record.uid.clone(), channel: record.channel.clone(), id: check.id, account: account.clone() })
+    }
 }
 
 impl DraftCheck {

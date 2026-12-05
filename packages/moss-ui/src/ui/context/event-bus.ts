@@ -211,6 +211,7 @@ export interface SyndicationStateChangedEvent {
   articleSourcePath: string | null;
   /** This post's chosen places, other than the site, that publishing would send to now. */
   copiesDue?: string[];
+  resumeDraft?: { uid: string; channel: string; id: string; account: string };
   /** A chosen network waits for the author to sign in, so a publish names the ones it sends to. */
   byName?: boolean;
 }

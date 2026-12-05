@@ -260,3 +260,96 @@ async fn a_draft_is_left_where_no_recording_proves_the_signals() {
     assert!(site.desk.log.lock().unwrap().is_empty(), "its page is not opened");
     assert!(site.record().handoff.unwrap().unread);
 }
+
+/// An ordinary publish explicitly selects a recorded article after a previous
+/// unread lookup. Both hooks leave evidence, including an accidental new post.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_draft_updates_only_the_selected_copy_on_its_original_account() {
+    use crate::syndication::channel::Form;
+    use crate::syndication::record::Handoff;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let articles = site(root, &["linkedin"]);
+    let js = format!(r#"({{
+        copy_account: async () => ({{ success: true, copy: {{ account: "owner" }} }}),
+        publish_copy: async () => ({{ success: true, copy: {{ id: "new", url: "https://example.org/new" }} }}),
+        update_copy: async job => {{
+            if (job.form !== "long" || job.previous.id !== "77" || job.previous.url !== "{DRAFT}") throw Error("wrong article");
+            const invoke = globalThis.__TAURI__.core.invoke;
+            await invoke('set_action_panel_html', {{ html: '<p>editor</p>' }});
+            await invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], loaded: {}, answer: {{ result: 'filled' }} }} }});
+            return {{ success: true, copy: {{ handoff: {{ text: '', id: "77", open_url: "{DRAFT}" }} }} }};
+        }}
+    }})"#, loads("draft"));
+    super::super::test_channel(root, "linkedin", &js);
+    let plugin = root.join(".moss/plugins/linkedin");
+    let manifest_file = plugin.join("manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest_file).unwrap()).unwrap();
+    manifest["domains"] = serde_json::json!(["social.example"]);
+    let spec = &mut manifest["contributes"]["channel"]["syndication"];
+    spec["forms"] = serde_json::json!(["long"]);
+    spec["editor"] = serde_json::json!(["long"]);
+    spec["signals"] = declared();
+    spec["signals"]["address"] = "https://ada.social.example/edit/{id}".into();
+    std::fs::write(manifest_file, manifest.to_string()).unwrap();
+    std::fs::write(plugin.join("recordings.json"), recorded().to_string()).unwrap();
+    let desk = Default::default();
+    let manager = manager_at(root, &desk);
+    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
+    let mut record = records.get(UID, "linkedin").unwrap();
+    record.state = State::HandedOff;
+    record.form = Some(Form::Long);
+    record.account = Some("owner".into());
+    record.handoff = Some(Handoff { id: Some("77".into()), open_url: Some(DRAFT.into()), unread: true, ..Default::default() });
+    let selected = ResumeDraft::of(&record, &manager.copy_channels()["linkedin"]).unwrap();
+    let emit = |_: &Sent| {};
+    let mut opts = SendOptions { only_source: Some("a.md"), ..SendOptions::test("https://example.org", &emit) };
+    records.save(&record).unwrap();
+    send_due(root, &manager, &articles, &opts).await;
+    assert!(desk.log.lock().unwrap().is_empty(), "normal publish leaves the unread editor alone");
+
+    opts.resume_draft = Some(&selected);
+    opts.only_source = None;
+    send_due(root, &manager, &articles, &opts).await;
+    assert!(desk.log.lock().unwrap().is_empty(), "background publish never takes the selection");
+
+    opts.only_source = Some("a.md");
+    let mut changed = record.clone();
+    changed.state = State::Due;
+    records.save(&changed).unwrap();
+    let sent = send_due(root, &manager, &articles, &opts).await;
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Held { .. }, .. }]), "{sent:?}");
+    assert_eq!(records.get(UID, "linkedin").unwrap().state, State::Due, "no new post if the record changed");
+
+    let other = ResumeDraft { account: "other".into(), ..selected.clone() };
+    changed = record.clone();
+    changed.account = Some("other".into());
+    records.save(&changed).unwrap();
+    opts.resume_draft = Some(&other);
+    let sent = send_due(root, &manager, &articles, &opts).await;
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Held { why: HeldWhy::OtherAccount, .. }, .. }]), "{sent:?}");
+    assert!(desk.log.lock().unwrap().is_empty(), "a different current account never opens the editor");
+
+    records.save(&record).unwrap();
+    opts.resume_draft = Some(&selected);
+    let sent = send_due(root, &manager, &articles, &opts).await;
+    assert!(desk.log.lock().unwrap().iter().any(|line| line == "filled linkedin"), "{sent:?}");
+    let saved = records.get(UID, "linkedin").unwrap();
+    assert_eq!((saved.state, saved.draft()), (State::HandedOff, record.draft()));
+
+    let bundle = plugin.join("main.bundle.js");
+    let previous = std::fs::read_to_string(&bundle).unwrap();
+    let mut other_draft = loads("draft");
+    other_draft[0]["path"] = "/api/v1/articles/78".into();
+    for seen in [loads("live"), loads("timed"), loads("unrecognized"), other_draft] {
+        records.save(&record).unwrap();
+        let desk = Default::default();
+        std::fs::write(&bundle, previous.replace(&loads("draft").to_string(), &seen.to_string())).unwrap();
+        let sent = send_due(root, &manager_at(root, &desk), &articles, &opts).await;
+        let log = desk.log.lock().unwrap();
+        assert!(log.iter().any(|event| event == "fill linkedin"), "the editor was checked: {sent:?}");
+        assert!(!log.iter().any(|event| event == "filled linkedin"), "left untouched: {seen}");
+        assert!(!sent.iter().any(|s| matches!(&s.outcome, Outcome::Posted { url } if url.ends_with("/new"))));
+    }
+
+}

@@ -16,7 +16,7 @@ use lines::{job_summary, outcome_summary};
 use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
-use super::signals::{DraftCheck, PressCheck, StillDraft};
+use super::signals::{DraftCheck, PressCheck, ResumeDraft, StillDraft};
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::plugins::manager::copies::{Account, CopyCall, CopyChannel};
@@ -76,7 +76,7 @@ struct Accounts<'a> {
 
 impl Accounts<'_> {
     /// `record` tied to its channel's account, or why it waits; see [`bind`].
-    async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord) -> Result<(), Outcome> {
+    async fn check(&mut self, manager: &PluginManager, record: &mut CopyRecord, resume: Option<&ResumeDraft>) -> Result<(), Outcome> {
         if !self.seen.contains_key(&record.channel) {
             let account = manager.copy_account(&record.channel).await;
             if let Some(Err(e)) = self.sign_ins.map(|s| s.record(&record.channel, &account)) {
@@ -84,7 +84,15 @@ impl Accounts<'_> {
             }
             self.seen.insert(record.channel.clone(), account);
         }
-        bind(record, &self.seen[&record.channel])
+        let account = &self.seen[&record.channel];
+        if let Some(selected) = resume {
+            match account {
+                Account::Unsaid => return Err(Outcome::Held { why: HeldWhy::Failed, reason: "the account for this draft could not be verified".into() }),
+                Account::Known { id, .. } if id != &selected.account => return Err(Outcome::Held { why: HeldWhy::OtherAccount, reason: OTHER_ACCOUNT.into() }),
+                _ => {}
+            }
+        }
+        bind(record, account)
     }
 }
 
@@ -212,6 +220,7 @@ pub struct SendOptions<'a> {
     pub site_url: &'a str,
     /// Channels whose refused and unconfirmed copies the author asked to try again.
     pub retry: &'a [String],
+    pub resume_draft: Option<&'a ResumeDraft>,
     /// Told about each copy as it starts and as it ends, each channel's in order.
     pub emit: &'a (dyn Fn(&Sent) + Sync),
     /// Only this post's copies (by its source file), and only on this channel.
@@ -230,9 +239,13 @@ pub struct SendOptions<'a> {
 }
 
 impl SendOptions<'_> {
+    fn resume_for(&self, record: &CopyRecord) -> Option<&ResumeDraft> {
+        self.resume_draft.filter(|r| self.only_source.is_some() && r.channel == record.channel)
+    }
+
     /// The author pressed retry on one post's copy.
     fn pressed(&self, record: &CopyRecord) -> bool {
-        self.only_source.is_some() && self.retry.contains(&record.channel)
+        self.resume_for(record).is_none() && self.only_source.is_some() && self.retry.contains(&record.channel)
     }
 
     /// The author pressed retry on one post's posted copy.
@@ -256,7 +269,7 @@ impl SendOptions<'_> {
 impl<'a> SendOptions<'a> {
     /// Every copy due, none retried, no page check and no sign-in record.
     pub(crate) fn test(site_url: &'a str, emit: &'a (dyn Fn(&Sent) + Sync)) -> Self {
-        Self { site_url, retry: &[], emit, only_source: None, only_channel: None, cap: PER_RUN, check_pages: false, sign_ins: None }
+        Self { site_url, retry: &[], resume_draft: None, emit, only_source: None, only_channel: None, cap: PER_RUN, check_pages: false, sign_ins: None }
     }
 }
 
@@ -270,7 +283,7 @@ pub async fn after_publish(
     emit: &(dyn Fn(&Sent) + Sync),
 ) -> Vec<Sent> {
     let sign_ins = SignIns::app_default();
-    let opts = SendOptions { site_url, retry, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref() };
+    let opts = SendOptions { site_url, retry, resume_draft: None, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref() };
     let folder_str = folder.to_string_lossy();
     after_live(folder, &opts, || host_ports(&folder_str).plugins.get_or_create(&folder_str)).await
 }
@@ -438,7 +451,18 @@ impl Run<'_> {
                 continue;
             }
             let Some(channel) = channels.get(&record.channel) else { continue };
-            let op = opts.op_for(&record, channel.spec.idempotent, can_update);
+            let resume = opts.resume_for(&record);
+            let op = if let Some(selected) = resume {
+                // Reread under this channel's turn. A changed copy must never fall
+                // through to ordinary dispatch, which could create a replacement.
+                if ResumeDraft::of(&record, channel).as_ref() != Some(selected) {
+                    push(sent(&record, Outcome::Held { why: HeldWhy::Failed, reason: "the selected draft has changed".into() }));
+                    continue;
+                }
+                Some(Op::Update)
+            } else {
+                opts.op_for(&record, channel.spec.idempotent, can_update)
+            };
             let Some(op) = op else {
                 // The page changed under a copy that stays as posted: said on
                 // the run that meets the change, and again only after the next.
@@ -482,7 +506,7 @@ impl Run<'_> {
                 push(sent(&record, Outcome::not_opened(true)));
                 continue;
             }
-            match accounts.check(manager, &mut record).await {
+            match accounts.check(manager, &mut record, resume).await {
                 // Said once for each time the copy is held.
                 Err(held @ Outcome::Held { why: HeldWhy::OtherAccount, .. }) => {
                     if !record.held_for_account {
@@ -619,6 +643,9 @@ pub fn is_a_page(folder: &Path, source: &str) -> bool {
 /// A host may hand over the disk's spelling of the source; pages are keyed by
 /// its logical path.
 fn asked_for(record: &CopyRecord, now: Option<&ArticleInfo>, opts: &SendOptions<'_>) -> bool {
+    if opts.only_source.is_none() && opts.resume_draft.is_some_and(|draft| draft.channel == record.channel) {
+        return false;
+    }
     opts.only_source.is_none_or(|s| now.is_some_and(|p| p.source_path == logical_path(s))) && opts.only_channel.is_none_or(|c| c == record.channel)
 }
 
@@ -643,7 +670,7 @@ async fn send_one(
     // The author may have published what waits in an editor. So moss writes into it
     // only where this run reads it as a draft: the lookup has, or its page will.
     if op == Op::Update && record.state != State::Posted && channel.spec.waits_in_editor(record.form) {
-        let opens = check.is_some() && (opts.pressed(&record) || !record.handoff.as_ref().is_some_and(|h| h.unread));
+        let opens = check.is_some() && (opts.resume_for(&record).is_some() || opts.pressed(&record) || !record.handoff.as_ref().is_some_and(|h| h.unread));
         if !opens && still_draft.is_none() {
             let outcome = Outcome::left_unread(&mut record, false);
             return Step::Done(Some(settle(records, record, outcome)));

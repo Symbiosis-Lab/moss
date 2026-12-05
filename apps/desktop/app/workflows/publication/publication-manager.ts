@@ -9,7 +9,7 @@
 
 import { invoke } from '../../platform/invoke';
 import { warn, error } from '@symbiosis-lab/moss-ui/ui/log';
-import { commands, type ChannelChoice, type PluginInfo } from '../../bindings';
+import { commands, type ChannelChoice, type PluginInfo, type ResumeDraft } from '../../bindings';
 import { t, channelName, refusalTooltip, onLocaleChange } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { askTrust, onTrustChange } from '../folder-trust/folder-trust';
 import {
@@ -91,6 +91,8 @@ export class PublicationManager {
    * the preview URL. Null when not on an article.
    */
   private currentSourcePath: string | null = null;
+  private pageGeneration = 0;
+  private draftIntent?: { target: ResumeDraft; ready: boolean };
   private choices = new ChannelChoices({
     page: () => this.choicePage(),
     paint: (choices) => this.paintChoices(choices),
@@ -224,7 +226,11 @@ export class PublicationManager {
         // Capture the source resolved at the navigation boundary so downstream
         // consumers read it instead of re-deriving from the URL. Null off-article.
         const source = data.isArticle ? data.sourcePath : null;
-        if (source !== this.currentSourcePath) this.currentArticleId = null;
+        if (source !== this.currentSourcePath) {
+          this.pageGeneration++;
+          this.currentArticleId = null;
+          this.draftIntent = undefined;
+        }
         this.currentSourcePath = source;
         this.updateSyndicatorDisabledState();
         // Re-derive the email icon's armed/disarmed UI state from the
@@ -278,6 +284,13 @@ export class PublicationManager {
     }
     for (const { channel, on } of choices) this.state[channel] = on;
     this.choices.note(choices);
+    const selected = this.draftIntent?.target;
+    if (selected) {
+      const choice = this.choices.of(selected.channel);
+      const draft = choice?.resume_draft;
+      if (draft?.uid !== selected.uid || draft.id !== selected.id || draft.account !== selected.account
+          || (this.draftIntent?.ready && !choice?.on)) this.draftIntent = undefined;
+    }
     if (this.isOnArticle) this.updateSyndicatorDisabledState();
     this.applyStates();
   }
@@ -370,6 +383,8 @@ export class PublicationManager {
    */
   setFolderPath(folderPath: string): void {
     if (this.folderPath !== folderPath) {
+      this.pageGeneration++;
+      this.draftIntent = undefined;
       this.emailSent.clear();
       this.signedOut.clear();
       this.accountsAsked = new Set();
@@ -443,7 +458,7 @@ export class PublicationManager {
         button.classList.remove('syndicator-disabled');
         const { lamp } = this.markOf(platform);
         const name = this.getPluginDisplayName(platform);
-        setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
+        setLampTooltip(button, lampTooltip(name, lamp, this.choices.of(platform)?.resume_draft ? undefined : this.choices.originOf(platform)));
         button.removeAttribute('data-tooltip-style');
       } else {
         // Every channel sends an article and nothing else, the email as much as
@@ -542,7 +557,19 @@ export class PublicationManager {
   togglePlatform(platform: string): void {
     if (this.isCopyChannel(platform) && !this.choices.settled) {
       // The mark still on screen is the last page's: read this one's first.
-      void this.choices.refresh().then(() => { if (this.choices.settled) this.togglePlatform(platform); });
+      const page = this.pageGeneration;
+      void this.choices.refresh().then(() => { if (page === this.pageGeneration && this.choices.settled) this.togglePlatform(platform); });
+      return;
+    }
+    const draft = this.choices.of(platform)?.resume_draft;
+    if (draft) {
+      if (this.draftIntent) {
+        this.draftIntent = undefined;
+        this.applyStates();
+        void this.choices.toggle(platform, false);
+      } else {
+        void this.enableDraft(draft);
+      }
       return;
     }
     const { ask, second } = this.markOf(platform);
@@ -556,6 +583,38 @@ export class PublicationManager {
     } else {
       this.turn(platform, !this.state[platform]);
     }
+  }
+
+  /** Signing in can finish after an OFF click or a page switch. Only this enable
+   * action can select the draft, and only Publish can subsequently send it. */
+  private async enableDraft(target: ResumeDraft): Promise<void> {
+    this.draftIntent = { target, ready: false };
+    const intent = this.draftIntent;
+    this.applyStates();
+    let out = await this.accountOut(target.channel);
+    if (this.draftIntent !== intent) return;
+    if (out === true) {
+      const connected = await commands.connectAccount(target.channel, {}).catch(() => null);
+      if (this.draftIntent !== intent) return;
+      out = connected?.status === 'ok' ? await this.accountOut(target.channel) : null;
+      if (this.draftIntent !== intent) return;
+    }
+    if (out !== false) {
+      this.draftIntent = undefined;
+      this.applyStates();
+      if (out === null) this.openChannelSettings(target.channel);
+      return;
+    }
+    if (!this.choices.of(target.channel)?.on) await this.choices.toggle(target.channel, true);
+    if (this.draftIntent !== intent) return;
+    const choice = this.choices.of(target.channel);
+    if (choice?.on && choice.resume_draft?.uid === target.uid && choice.resume_draft.id === target.id
+        && choice.resume_draft.account === target.account) {
+      intent.ready = true;
+    } else {
+      this.draftIntent = undefined;
+    }
+    this.applyStates();
   }
 
   private turn(platform: string, newState: boolean): void {
@@ -721,7 +780,7 @@ export class PublicationManager {
   private applyButtonState(button: HTMLButtonElement, platform: string): void {
     const channelIcon = button.querySelector<HTMLElement>('.channel-icon');
 
-    const isEnabled = this.state[platform] ?? false;
+    const isEnabled = this.isEnabled(platform);
     button.classList.toggle('enabled', isEnabled);
     button.setAttribute('aria-pressed', isEnabled.toString());
 
@@ -734,11 +793,11 @@ export class PublicationManager {
       void this.readEmailSent();
       return;
     }
-    if (this.isCopyChannel(platform)) void this.readAccount(platform);
+    if (this.isCopyChannel(platform) && !this.choices.of(platform)?.resume_draft) void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
-      setLampTooltip(button, lampTooltip(name, lamp, this.choices.originOf(platform)));
+      setLampTooltip(button, lampTooltip(name, lamp, this.choices.of(platform)?.resume_draft ? undefined : this.choices.originOf(platform)));
     }
   }
 
@@ -759,6 +818,7 @@ export class PublicationManager {
       return { lamp: on ? 'pending' : 'off' };
     }
     const choice = this.choices.of(platform);
+    if (choice?.resume_draft) return { lamp: this.draftIntent?.ready ? 'pending' : 'off' };
     return choice ? channelMark(choice, this.pageEdited(), this.signedOut.get(platform)) : { lamp: 'off' };
   }
 
@@ -826,7 +886,8 @@ export class PublicationManager {
       // send consumes it directly (no url→source re-derivation at publish).
       articleSourcePath: this.currentSourcePath,
       copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
-      byName: this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
+      ...(this.draftIntent?.ready && going.includes(this.draftIntent.target.channel) ? { resumeDraft: this.draftIntent.target } : {}),
+      byName: !!this.choices.of('linkedin')?.resume_draft || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
     });
   }
 
@@ -1040,16 +1101,22 @@ export class PublicationManager {
    * Get list of enabled platforms
    */
   getEnabledPlatforms(): string[] {
-    return Object.entries(this.state)
-      .filter(([_, enabled]) => enabled)
-      .map(([platform]) => platform);
+    return Object.keys(this.state).filter((platform) => this.isEnabled(platform));
   }
 
   /**
    * Check if a platform is enabled
    */
   isEnabled(platform: string): boolean {
+    if (this.choices.of(platform)?.resume_draft) return !!this.draftIntent;
     return this.state[platform] ?? false;
+  }
+
+  consumeDraft(source: string | null, selected: ResumeDraft): void {
+    if (this.currentSourcePath === source && this.draftIntent?.target === selected) {
+      this.draftIntent = undefined;
+      this.applyStates();
+    }
   }
 
   /**
@@ -1057,6 +1124,8 @@ export class PublicationManager {
    * Called when switching to a different website
    */
   async reloadPlugins(): Promise<void> {
+    this.pageGeneration++;
+    this.draftIntent = undefined;
     // Buttons are NOT cleared here: loadPluginButtons reconciles the live
     // buttons against the new channel list, so an install/uninstall morphs
     // the pill (new button scales in, removed scales out) instead of
