@@ -168,6 +168,7 @@ mod same_site_everywhere_test;
 mod scanned_roots_nonempty;
 mod scrape_fixtures;
 mod scrape_run_public_path_test;
+mod scroll_row_script_test;
 mod selection_tools_test;
 mod serve_pointer_owner_invariant_test;
 mod served_path_inventory_test;

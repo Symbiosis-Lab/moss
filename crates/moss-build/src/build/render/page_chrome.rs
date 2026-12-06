@@ -253,7 +253,7 @@ impl PageChromeContext<'_, '_> {
             )).filter(|tags| !tags.is_empty()),
             theme_importmap,
             has_sidebar_layout: self.has_sidebar_layout,
-            runtime_js_tags: self.assets.scripts.shell_tags(&self.layout.assets, paths),
+            runtime_js_tags: self.assets.scripts.shell_tags(&self.layout.assets, doc.map(|d| &d.features), paths),
             inline_js: self.assets.scripts.inline_tags(&self.layout.assets),
             nav_themed,
             content_width_attr: resolve_data_attr(page_width.as_ref(), site_width.as_ref(), "content-width", None),

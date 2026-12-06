@@ -1137,10 +1137,10 @@ impl PageFeatures {
 /// Which optional asset partials this build ships — the site-level union of
 /// every page's [`PageFeatures`] with the resolved site config.
 ///
-/// **One asset set per build, never per page.** `emit::scripts`'
-/// `shell_tags` records the reason for the JS half (a script set that
-/// varies per page trips the preview morph-guard's `scriptsDiffer` full
-/// reload); for CSS the same call plus content-hashed caching means one
+/// **One asset set per build.** Every page links the same scripts, except
+/// those `emit::scripts::ON_ITS_PAGE` links only where their markup is (a
+/// script set that varies per page costs a preview reload); for CSS,
+/// content-hashed caching means one
 /// `_moss/style.<hash>.css` shared by every page. A per-page stylesheet
 /// would multiply the cache-key space by page count to save bytes it then
 /// spends on cache misses.

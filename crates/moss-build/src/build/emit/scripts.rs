@@ -32,7 +32,7 @@
 use crate::build::assets::paths::{compute_binary_hash, PathResolver};
 use crate::build::render::html::load_js_asset;
 use crate::build::served_path::ServedPath;
-use crate::build::types::SiteAssets;
+use crate::build::types::{PageFeatures, SiteAssets};
 use include_flate::flate;
 
 // hls.js is 571 kb of minified JS — the one script whose raw bytes are worth
@@ -89,6 +89,10 @@ pub struct SiteScript {
     pub gate: fn(&SiteAssets) -> bool,
     pub load: Load,
 }
+
+/// Shell scripts that act only on blocks in a page's own body, linked only
+/// from the pages that have one.
+const ON_ITS_PAGE: &[(&str, fn(&PageFeatures) -> bool)] = &[("scroll-row", |p| p.scroll_rows)];
 
 /// Every script moss emits into `_moss/js/`.
 ///
@@ -209,7 +213,7 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
         gate: |a| a.has_footnotes,
         load: Load::Shell { defer: false },
     },
-    // fullscreen loads with the shell (site-wide), not per page: the preview's morph guard reloads when a page's script set differs.
+    // Site-wide: fullscreen acts on any page's media.
     SiteScript {
         name: "fullscreen",
         dev_path: "src/assets/js/fullscreen.js",
@@ -323,14 +327,18 @@ impl ScriptAssets {
     /// because with the markup it acts on suppressed it would have nothing to
     /// attach to.
     ///
-    /// **Every gate here is SITE-level, never per-page**, and that is load
-    /// bearing: the preview's morph-guard compares the script set across a
-    /// navigation and forces a full reload when it differs, so a tag that came
-    /// and went per page would turn every such navigation into a reload.
-    pub fn shell_tags(&self, assets: &SiteAssets, resolver: &PathResolver) -> String {
+    /// A script in [`ON_ITS_PAGE`] is linked only from a page with its markup
+    /// (`page` is `None` for a page with no document of its own). Adding the
+    /// first such block to a page costs one preview reload.
+    pub fn shell_tags(
+        &self, assets: &SiteAssets, page: Option<&PageFeatures>, resolver: &PathResolver,
+    ) -> String {
         self.resolved
             .iter()
             .filter(|(script, _, _)| matches!(script.load, Load::Shell { .. }))
+            .filter(|(script, _, _)| ON_ITS_PAGE.iter()
+                .find(|(name, _)| *name == script.name)
+                .is_none_or(|(_, on)| page.is_some_and(on)))
             .map(|(script, _, hash)| tag_for(script, hash, assets, resolver))
             .collect()
     }
