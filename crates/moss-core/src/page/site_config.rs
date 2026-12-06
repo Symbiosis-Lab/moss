@@ -229,23 +229,29 @@ impl CoreConfig {
     }
 
     /// Each typed `[fields.<name>]` table as the editor's schema takes it: its
-    /// kind, its choice values and its label. The build reads the rest of the
-    /// table and reports what is wrong with it. This parser keeps no key order,
-    /// so a choice written as a table of labels lists its values by name.
+    /// kind, its choices with their labels, its label and its folders. The build
+    /// reads the rest of the table and reports what is wrong with it. This parser
+    /// keeps no key order, so a choice written as a table of labels lists its
+    /// values by name.
     pub fn declared_definitions(&self, raw_kinds: &[RawKind]) -> Vec<(String, crate::schema::FieldDefinition)> {
         use crate::fields::{Choice, FieldDecl, FieldKind};
         let (labels, _) = self.field_labels(raw_kinds);
         self.fields.iter().filter_map(|(name, value)| {
             let sub = value.table().filter(|_| crate::schema_fields::builtin_field(name).is_none())?;
             let kind = FieldKind::from_name(sub.get("type")?.text()?)?;
-            let values: Vec<&String> = match (kind, sub.get("of")) {
-                (FieldKind::Choice, Some(ConfigValue::Array(items))) => items.iter().filter_map(ConfigValue::text).collect(),
-                (FieldKind::Choice, Some(ConfigValue::Table(items))) => items.iter().filter(|(_, label)| label.labels().is_some()).map(|(v, _)| v).collect(),
+            let choices = match (kind, sub.get("of")) {
+                (FieldKind::Choice, Some(ConfigValue::Array(items))) => items.iter().filter_map(ConfigValue::text)
+                    .map(|v| Choice { value: v.clone(), labels: vec![("en".to_string(), v.clone())] }).collect(),
+                (FieldKind::Choice, Some(ConfigValue::Table(items))) => items.iter()
+                    .filter_map(|(v, label)| Some(Choice { value: v.clone(), labels: label.labels()? })).collect(),
                 (FieldKind::Choice, _) => return None,
                 _ => Vec::new(),
             };
-            let choices = values.into_iter().map(|v| Choice { value: v.clone(), labels: Vec::new() }).collect();
-            let decl = FieldDecl { name: name.clone(), kind, choices, label: labels.get(name).cloned().unwrap_or_default(), ..Default::default() };
+            let scope = match sub.get("in") {
+                Some(ConfigValue::Array(items)) => items.iter().filter_map(ConfigValue::text).cloned().collect(),
+                _ => Vec::new(),
+            };
+            let decl = FieldDecl { name: name.clone(), kind, choices, scope, label: labels.get(name).cloned().unwrap_or_default(), ..Default::default() };
             Some((decl.name.clone(), decl.definition()?))
         }).collect()
     }

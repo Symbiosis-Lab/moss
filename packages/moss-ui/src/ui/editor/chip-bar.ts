@@ -14,11 +14,11 @@ import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
 import { stripWikilinkBrackets, wikilinkTarget, wrapWikilink } from '@symbiosis-lab/moss-syntax';
 import type { FrontmatterStore, FrontmatterValues } from './frontmatter-store';
 import { suggestionFor, paintSuggestion, sameSuggestions, type Suggestions } from './expand-derived/chip-suggestions';
-import { t, chipLabel, chipDetail, fieldHint, formatDate, onLocaleChange, type UiStringMap } from "../i18n/index";
+import { t, chipDetail, fieldHint, formatDate, onLocaleChange, type UiStringMap } from "../i18n/index";
 import { sourceAssetUrl } from './source-asset-url';
 import { browseButton, canBrowse } from './asset-picker/browse-button';
 import { deepEqual as chipValuesEqual } from './document-history';
-import { appliesHere, autoHint, NO_PAGE_FACTS } from './field-applies';
+import { appliesHere, autoHint, choiceText, fieldLabel, NO_PAGE_FACTS } from './field-applies';
 import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
@@ -260,7 +260,7 @@ const WIDGET_EDITORS: Record<string, WidgetEditorSpec> = {
       for (const opt of def?.enum_values ?? []) {
         const o = document.createElement('option');
         o.value = opt;
-        o.textContent = opt;
+        o.textContent = choiceText(def, opt);
         if (opt === cur) o.selected = true;
         el.appendChild(o);
       }
@@ -790,7 +790,7 @@ export class ChipBar {
     // The flash only says "look here" — it has to be SAID which key went, and
     // only a live region announces a change; same idiom as the save badges
     // (inline-status.ts).
-    this.announce(t('chip.removed_field').replace('{field}', chipLabel(removedKey)));
+    this.announce(t('chip.removed_field').replace('{field}', fieldLabel(this.schema.frontmatter.fields[removedKey], removedKey)));
   }
 
   /**
@@ -1147,7 +1147,7 @@ export class ChipBar {
       c.appendChild(ic);
       const k = document.createElement('span');
       k.className = 'chip-key';
-      k.textContent = chipLabel(key);
+      k.textContent = fieldLabel(def, key);
       c.appendChild(k);
       applyFieldHint(c, key);
       const sep = document.createElement('span');
@@ -1184,7 +1184,7 @@ export class ChipBar {
     // Standard chip: key | value
     const k = document.createElement('span');
     k.className = 'chip-key';
-    k.textContent = chipLabel(key);
+    k.textContent = fieldLabel(def, key);
     c.appendChild(k);
     applyFieldHint(c, key);
     const sep = document.createElement('span');
@@ -1195,7 +1195,7 @@ export class ChipBar {
     // Union chips (children, series) are standard chips whose popover holds
     // the three-way choice; the pill states the value once, in words.
     if (widget === 'union') this.renderUnionValue(v, def, value);
-    else this.renderChipValue(v, widget, value);
+    else this.renderChipValue(v, widget, choiceText(def, value));
     c.appendChild(v);
 
     c.addEventListener('click', (e) => {
@@ -1443,7 +1443,7 @@ export class ChipBar {
     const valueSpan = entry.el.querySelector('.chip-value') as HTMLElement | null;
     if (!valueSpan) return;
     if (widget === 'union') this.renderUnionValue(valueSpan, def, value);
-    else this.renderChipValue(valueSpan, widget, value);
+    else this.renderChipValue(valueSpan, widget, choiceText(def, value));
     const suggestion = suggestionFor(key, this.store.getValues(), this.suggestions);
     if (suggestion) paintSuggestion(entry.el, valueSpan, suggestion);
   }
@@ -1525,7 +1525,7 @@ export class ChipBar {
         hdr.className = 'pop-hdr';
         const tit = document.createElement('span');
         tit.className = 'pop-title';
-        tit.textContent = chipLabel(key);
+        tit.textContent = fieldLabel(def, key);
         hdr.appendChild(tit);
         const x = document.createElement('span');
         x.className = 'pop-x';
@@ -1553,7 +1553,7 @@ export class ChipBar {
           root.appendChild(buildEventTimeEditor({
             stored: value,
             suggestion,
-            label: chipLabel(key),
+            label: fieldLabel(def, key),
             commit: (v) => {
               this.commitField(key, v, { immediate: true });
               this.repaintChipValue(key);
@@ -1654,7 +1654,7 @@ export class ChipBar {
     const row = document.createElement('div');
     row.className = 'pop-union-row';
     row.setAttribute('role', 'radiogroup');
-    row.setAttribute('aria-label', chipLabel(key));
+    row.setAttribute('aria-label', fieldLabel(def, key));
     p.appendChild(row);
 
     const choices: Array<[Mode, string]> = [['on', t('chip.ui.on')], ['off', t('chip.ui.off')]];
@@ -2322,11 +2322,11 @@ export class ChipBar {
             row.setAttribute('role', 'option');
             const label = document.createElement('span');
             label.className = 'ok';
-            label.textContent = chipLabel(f.key);
+            label.textContent = fieldLabel(f.def, f.key);
             row.appendChild(label);
             const val = document.createElement('span');
             val.className = 'ov';
-            this.renderOverflowValue(val, widget, f.value);
+            this.renderOverflowValue(val, widget, choiceText(f.def, f.value));
             row.appendChild(val);
             row.addEventListener('click', () => this.promoteAndEdit(f, widget));
             row.addEventListener('mouseenter', () => {
@@ -2378,7 +2378,7 @@ export class ChipBar {
               const fields = grouped.get(groupName);
               if (!fields) continue;
               const filtered = lc ? fields.filter(f =>
-                chipLabel(f.key).toLowerCase().includes(lc) ||
+                fieldLabel(f.def, f.key).toLowerCase().includes(lc) ||
                 f.key.toLowerCase().includes(lc)
               ) : fields;
               if (filtered.length === 0) continue;
@@ -2403,7 +2403,7 @@ export class ChipBar {
                 head.appendChild(plus);
                 const label = document.createElement('span');
                 label.className = 'orow-add-label';
-                label.textContent = chipLabel(f.key);
+                label.textContent = fieldLabel(f.def, f.key);
                 head.appendChild(label);
                 const hint = autoHint(this.pageFacts.auto, f.key);
                 if (hint) head.appendChild(hint);
@@ -2655,7 +2655,7 @@ export class ChipBar {
       // Only absent keys are addable (`key: null` renders an "Empty" chip), and only
       // those that can change this page.
       if (currentValues[key] === undefined && !suggestionFor(key, currentValues, this.suggestions)
-        && appliesHere(def, this.pageFacts.position, currentValues) && !this.pageFacts.unread.includes(key)) {
+        && appliesHere(def, this.pageFacts, currentValues) && !this.pageFacts.unread.includes(key)) {
         result.push({ key, def, value: null });
       }
     }

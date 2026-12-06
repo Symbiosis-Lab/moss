@@ -9,7 +9,7 @@ All notable changes to moss will be documented here.
 - `moss provider connect` ends with what the switch did with the records: the newsletter line says how many subscribers the service has, and what stays only in the folder is counted from it (page views, bookings, comments, form entries), as "Your 2,310 past visits stay in your folder; GoatCounter counts from today." `--json` adds `carried` and `kept`.
 - `moss plugin update <id> [<folder>]` takes the newer version the plugin catalog offers for a plugin already in the site, as the app's update button does, and keeps the files the plugin wrote beside its code. It also replaces a copy this moss no longer runs. `moss plugin install` on a folder that already has the plugin keeps that copy and says so, with its version, the newer published one if there is one, and the `moss plugin update` line that takes it; it used to print "Installed" and change nothing.
 - `moss import` takes a table: a CSV or TSV file, or a spreadsheet's CSV export address, becomes one page per row, with the title from the first column (or `--title`) and every other column as a field, typed where the site declares it. Importing the edited table again updates each page in place by `--key` and keeps its text.
-- In the editor, the + search offers New setting “name” for a name that matches no field. Pick its kind (text, number, date, link or page) and Add: moss declares the field in `.moss/config.toml` with `place = "facts"`, so its value shows in the page's facts, and opens it on the page. Fields you declare in the config file are now offered under + too, and the editor no longer calls them unknown.
+- In the editor, the + search offers New setting “name” for a name that matches no field. Pick its kind (text, number, date, link or page) and Add: moss declares the field in `.moss/config.toml` with `place = "facts"`, so its value shows in the page's facts, and opens it on the page.
 - A theme's nested rules (`.card { & h2 { … } }`) are read like any other by the build's theme checks and by `moss doctor --surface`; they were skipped.
 - A theme rule that styles a block by where it sits among the page's blocks, so that moving a section changes how it looks, is reported. The build warns where the selector alone shows it, such as `article.container > p:first-of-type { font-size: 2rem }`, and `moss doctor --surface` matches the rest against the built pages, with each rule's line. A rule that sets only the space or the line between two blocks (`p + p { margin-block-start: … }`) is not reported. The build's warning adds to the problem count, so `moss build --strict` fails on such a theme.
 - `sharing_cards = false` under `[site]` turns sharing cards off: moss draws none, a page shares its own picture whatever its shape, and a page with no picture names none. The next publish removes the cards already online, so a link shared earlier can lose its preview picture. On by default.
@@ -96,6 +96,12 @@ All notable changes to moss will be documented here.
 - Adjacent prices such as `$5–$10` and `一个$5，两个$10` stay text instead of becoming an equation. Bold and linked prices keep their formatting.
 - Article metadata now names its authors and links to their author pages when available.
 - On a Chinese page, an English paragraph, list item, quotation or note is no longer stretched to the full width of the column, which opened wide gaps between its words on a phone, and no Chinese line is pulled apart before a web or e-mail address. A passage written in another script than its page now carries its own `lang`, which screen readers read it by; a `lang` you set on an element around it is kept.
+
+## [0.15.33] - 2026-12-06
+
+### Added
+
+- In the editor, the + list offers the fields your site declares under `[fields.<name>]` and no longer calls them unknown. A `choice` is a menu: it lists its labels from `of`, in the language moss is set to, and writes the value. A field declared `in` some folders is offered only on the pages in them, and the editor calls a field by its `label`.
 
 ## [0.15.32] - 2026-12-02
 

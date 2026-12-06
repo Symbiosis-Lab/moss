@@ -10,5 +10,9 @@
   { "when": [{ "set": "children" }], "position": "page", "values": { "children": "[[Archive]]" }, "holds": true },
   { "when": [{ "set": "children" }], "position": "page", "values": { "children": true }, "holds": true },
   { "when": [{ "set": "children" }], "position": "page", "values": { "children": false }, "holds": false },
-  { "when": [{ "position": "folder" }, { "set": "children" }], "position": "folder", "values": { "children": false }, "holds": true }
+  { "when": [{ "position": "folder" }, { "set": "children" }], "position": "folder", "values": { "children": false }, "holds": true },
+  { "when": [{ "in": "Articles" }], "position": "page", "folders": ["Articles", "Articles/one.md"], "values": {}, "holds": true },
+  { "when": [{ "in": "Articles" }], "position": "page", "folders": ["Notes", "Notes/one.md"], "values": {}, "holds": false },
+  { "when": [{ "in": "Articles" }], "position": "page", "folders": [], "values": {}, "holds": true },
+  { "when": [{ "in": "Articles" }, { "position": "home" }], "position": "home", "folders": ["index.md"], "values": {}, "holds": true }
 ]

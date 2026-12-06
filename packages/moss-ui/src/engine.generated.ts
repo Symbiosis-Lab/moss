@@ -230,7 +230,7 @@ export type AppOp =
 
 /**
  * One condition under which a field takes effect.
- * Serialized as `{"position": "folder"}` or `{"set": "start"}`.
+ * Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
  */
 export type AppliesWhen = 
 /**
@@ -240,7 +240,11 @@ export type AppliesWhen =
 /**
  * The page's frontmatter sets this other field to a non-empty value.
  */
-{ set: string }
+{ set: string } | 
+/**
+ * The page is in this folder, one of [`crate::fields::folders_of`] its path.
+ */
+{ in: string }
 
 export type AssetProvenance = "literal" | "bare-fuzzy" | "separator-fallback" | "case-mismatch"
 
@@ -974,6 +978,11 @@ format?: string | null;
  */
 enum_values?: string[] | null; 
 /**
+ * What an editor shows for a value in `enum_values`: value → language tag
+ * → label. A value without an entry is shown as it is.
+ */
+enum_labels?: { [key in string]: { [key in string]: string } } | null; 
+/**
  * Item definition for array fields.
  */
 items?: JsonValue | null; 
@@ -994,6 +1003,10 @@ description?: string | null;
  * falls back to using the field key.
  */
 label?: string | null; 
+/**
+ * The site's own label for a field it declares: language tag → label.
+ */
+labels?: { [key in string]: string } | null; 
 /**
  * i18n key for the chip bar label, resolved by the TypeScript registry.
  * `None` when no key is registered (frontend falls back to field name).
@@ -1782,7 +1795,12 @@ position: PagePosition | null; auto: { [key in string]: JsonValue };
  * [`InventoryEntry::unread`]: a field set here shows as doing nothing,
  * and one left out is not offered.
  */
-unread: string[] }
+unread: string[]; 
+/**
+ * The page's [`folders_of`](moss_core::fields::folders_of), which decide
+ * the fields declared `in` a folder. Known from its path, built or not.
+ */
+folders: string[] }
 
 /**
  * One page of the served build.

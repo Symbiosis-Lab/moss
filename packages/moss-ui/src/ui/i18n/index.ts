@@ -155,7 +155,7 @@ const MAX_NAME = 64;
  * the catalog row included — so this is that rule at the one boundary Rust
  * does not own: a name moss derives here, from an id.
  */
-function displayable(name: string): string {
+export function displayable(name: string): string {
   const visible = [...name.replace(INVISIBLE, '')];
   return visible.length > MAX_NAME ? `${visible.slice(0, MAX_NAME).join('')}\u2026` : visible.join('');
 }

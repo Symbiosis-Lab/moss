@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ast::has_code_recursive` says whether a document has a code block or a paragraph that is one code span; `ast::node::is_code_line` and `ast::node::paragraph_class` answer for one paragraph.
 - `page::nav::TrailRule` answers for many pages which show a trail: what depends on the whole site is read once.
 - `CoreConfig::children_count` reads `[site] children_count` through the reader `[terms.<kind>] count` uses, `SiteBundle` and `SiteInputs` carry it as `children_count`, and `ChildrenCount::in_lang` picks a page's wording from such language pairs. **BREAKING:** `render::cards::listing::row_props` takes the listing's count wording and returns, with the card, whether the card counts in it; `SiteInputs` gains a field. `contract::describe::SiteSettingInfo` derives `Clone`.
-- `schema::AppliesWhen::holds` and `any_holds` evaluate a field's `applies_when` on a page; a `set` condition does not hold for `false`, null or empty text.
+- `schema::AppliesWhen::holds` and `any_holds` evaluate a field's `applies_when` on a page, from its position, its folders and its frontmatter; a `set` condition does not hold for `false`, null or empty text, and an `in` condition holds while the folders are not known.
 - `terms::kinds::TermKind::default_flags` and `KindFlags` hold what a kind's `explorer`, `line` and `cards` are when its table leaves them out.
 - `i18n::passage::PassageMarks` marks the passages of one page that are written in another script than the page: `lang` on the `<p>` or `<li>`, and `data-address` on a Chinese one that holds a web or e-mail address. A host makes one per page render, with the detector it wants, and lends it through `RenderHooks::passages`; a render without one marks nothing.
 
@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A breadcrumb names a page by `SitePage::nav_text`, so `nav_label` shows there as in the nav bar.
 - `page::nav::trail_html` no longer writes the empty `moss-breadcrumb-menu`; the theme script makes it.
 - A closing `$` followed by an ASCII digit no longer ends inline math in workspace builds, so `$5-$10` stays prose. The published crate uses the released parser until it ships the same rule.
+- **BREAKING:** `schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `FieldDecl::definition` gives a declaration's `FieldDefinition`.
+- **BREAKING:** `FieldDefinition` gains `enum_labels` (value → language tag → label), filled from a declared choice's `of`, and `labels` (language tag → label), filled from a declared field's `label`; a struct literal must set both.
+- **BREAKING:** `schema::AppliesWhen` gains `In(folder)`, filled from a declared field's `in`. `fields::folders_of` lists the folders a page is in, as `In` spells them.
 
 ### Fixed
 

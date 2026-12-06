@@ -403,19 +403,27 @@ pub fn declare_one(
 /// folders of an `in` list. An empty list holds every page, and a page in a
 /// language tree (`de/Housing/x.md`) is also inside `Housing`.
 pub fn in_folders(scope: &[String], source_path: &str) -> bool {
-    let within_tree = crate::home::lang_tree_prefix(source_path).and_then(|_| source_path.split_once('/')).map(|(_, rest)| rest);
-    in_any(scope, source_path) || within_tree.is_some_and(|p| in_any(scope, p))
+    let Some(folders) = scope_folders(scope) else { return true };
+    let within = folders_of(source_path);
+    folders.iter().any(|folder| within.contains(folder))
 }
 
-fn in_any(scope: &[String], source_path: &str) -> bool {
-    if scope.is_empty() {
-        return true;
-    }
+/// The folders an `in` list names, as [`folders_of`] spells them; `None` for the whole site.
+pub fn scope_folders(scope: &[String]) -> Option<Vec<&str>> {
+    let folders: Vec<_> = scope.iter().map(|entry| strip_leading(entry).trim_end_matches('/')).collect();
+    (!folders.is_empty() && !folders.contains(&"")).then_some(folders)
+}
+
+/// Every entry of an `in` list that holds the page: each folder above it, then
+/// its own path, and for a page in a language tree the same without the tree.
+pub fn folders_of(source_path: &str) -> Vec<&str> {
     let path = strip_leading(source_path);
-    scope.iter().any(|entry| {
-        let entry = strip_leading(entry).trim_end_matches('/');
-        entry.is_empty() || path == entry || path.starts_with(&format!("{entry}/"))
-    })
+    let within_tree = crate::home::lang_tree_prefix(path).and_then(|_| path.split_once('/')).map(|(_, rest)| rest);
+    [Some(path), within_tree]
+        .into_iter()
+        .flatten()
+        .flat_map(|p| p.match_indices('/').map(|(at, _)| at).chain([p.len()]).filter_map(move |end| p.get(..end)))
+        .collect()
 }
 
 fn strip_leading(s: &str) -> &str {

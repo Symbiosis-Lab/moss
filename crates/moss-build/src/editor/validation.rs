@@ -239,6 +239,24 @@ mod url_collision_tests {
     }
 
     #[test]
+    fn a_choice_reaches_the_editor_with_its_labels_and_its_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        let config = "[fields.\"階段\"]\ntype = \"choice\"\nlabel = \"階段\"\nin = [\"獎項\"]\nplace = \"facts\"\n\
+            of = [\"徵件預告\", \"開放徵件\"]\n\
+            [fields.state]\ntype = \"choice\"\nlabel = { zh-hant = \"狀態\" }\n\
+            of = { open = { zh-hant = \"開放徵件\", en = \"Open\" } }\n";
+        std::fs::write(dir.path().join(".moss/config.toml"), config).unwrap();
+        let fields = serde_json::to_value(super::schema_on_disk(dir.path()).frontmatter.fields).unwrap();
+        let stage = &fields["階段"];
+        assert_eq!(stage["widget"], "select");
+        assert_eq!(stage["enum_values"], serde_json::json!(["徵件預告", "開放徵件"]));
+        assert_eq!(stage["applies_when"], serde_json::json!([{ "in": "獎項" }]));
+        assert_eq!(fields["state"]["labels"], serde_json::json!({ "zh-hant": "狀態" }));
+        assert_eq!(fields["state"]["enum_labels"], serde_json::json!({ "open": { "en": "Open", "zh-hant": "開放徵件" } }));
+    }
+
+    #[test]
     fn children_style_accepts_the_styles_installed_plugins_contribute() {
         use crate::plugins::contributions::{listing_style::ListingStyleContribution, PluginContributes};
         use crate::plugins::types::{Plugin, PluginManifest};
@@ -269,7 +287,7 @@ mod url_collision_tests {
             [fields.venue]\ntype = \"page\"\n\
             [fields.isbn]\ntype = \"text\"\nlabel = \"ISBN\"\n\
             [fields.status]\ntype = \"choice\"\nof = [\"draft\", \"done\"]\n\
-            [fields.medium]\ntype = \"choice\"\nof = { oil = \"Oil\", paper = \"Paper\" }\n\
+            [fields.medium]\ntype = \"choice\"\nof = { oil = \"Oil\", paper = { en = \"Paper\", de = \"Papier\" } }\nin = [\"Works\"]\n\
             [fields.credits]\ntype = \"group\"\nof = [\"venue\"]\n\
             [fields.title]\ntype = \"number\"\n";
         let dir = tempfile::tempdir().unwrap();

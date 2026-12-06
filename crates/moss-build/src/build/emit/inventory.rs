@@ -151,10 +151,11 @@ impl CountReads {
 /// a card in its wording.
 fn unread(doc: &crate::build::types::ParsedDocument, schema: &moss_core::schema::ContentSchema, position: Option<moss_core::schema::PagePosition>, read: bool) -> Vec<String> {
     let Some(position) = position else { return Vec::new() };
+    let folders = doc.source_path.as_deref().map(moss_core::fields::folders_of).unwrap_or_default();
     let inapplicable = doc.raw_frontmatter.keys().filter(|key| {
         key.as_str() != READ_ON_USE
             && schema.frontmatter.fields.get(*key).is_some_and(|def| {
-                !moss_core::schema::AppliesWhen::any_holds(def.applies_when.as_deref(), position, &doc.raw_frontmatter)
+                !moss_core::schema::AppliesWhen::any_holds(def.applies_when.as_deref(), position, &folders, &doc.raw_frontmatter)
             })
     });
     let mut keys: Vec<String> = inapplicable.cloned().chain((!read).then(|| READ_ON_USE.to_string())).collect();
@@ -354,13 +355,18 @@ pub struct PageFacts {
     /// [`InventoryEntry::unread`]: a field set here shows as doing nothing,
     /// and one left out is not offered.
     pub unread: Vec<String>,
+    /// The page's [`folders_of`](moss_core::fields::folders_of), which decide
+    /// the fields declared `in` a folder. Known from its path, built or not.
+    pub folders: Vec<String>,
 }
 
 /// The [`PageFacts`] of the source at `rel_path` inside the site. A file no
-/// build has reached yet, or a missing or unreadable inventory, gives none:
-/// they are hints, and the next build supplies them.
+/// build has reached yet, or a missing or unreadable inventory, gives only its
+/// folders: the rest are hints, and the next build supplies them.
 pub fn page_facts_for_source(project_root: &Path, rel_path: &str) -> PageFacts {
-    row_for_source(project_root, rel_path).map(|r| PageFacts { position: r.position, auto: r.resolved, unread: r.unread }).unwrap_or_default()
+    let folders = moss_core::fields::folders_of(rel_path).into_iter().map(str::to_string).collect();
+    let (position, auto, unread) = row_for_source(project_root, rel_path).map(|r| (r.position, r.resolved, r.unread)).unwrap_or_default();
+    PageFacts { position, auto, unread, folders }
 }
 
 /// The uid the last build gave the source at `rel_path`, which keys its comments.
@@ -628,8 +634,9 @@ mod tests {
         let facts = page_facts_for_source(tmp.path(), "works/The Tyger.md");
         assert_eq!(facts.auto["url"], "the-tyger");
         assert_eq!(facts.position, Some(PagePosition::Page));
-        let unbuilt = page_facts_for_source(tmp.path(), "new.md");
+        let unbuilt = page_facts_for_source(tmp.path(), "de/works/new.md");
         assert!(unbuilt.auto.is_empty() && unbuilt.position.is_none());
+        assert_eq!(unbuilt.folders, ["de", "de/works", "de/works/new.md", "works", "works/new.md"], "a page no build has seen");
     }
 
     /// A language tree's root index is a home like the site's own, and a slot

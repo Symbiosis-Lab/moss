@@ -471,7 +471,7 @@ async fn site_facts_answer_through_a_symlinked_root() {
     std::os::unix::fs::symlink(&root, &link).unwrap();
     let host = TestHost::site(&link);
     let facts: Value = ok(session_read::dispatch(&host, "page_facts", json!({ "filePath": "a.md" })).await).await;
-    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"] }));
+    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"], "folders": ["a.md"] }));
     assert_eq!(facts["auto"]["url"], json!("a"), "{facts}");
     let role: Value = ok(session_read::dispatch(&host, "describe_source_role", json!({ "filePath": "a.md" })).await).await;
     assert_eq!(role["can_be_page"], json!(true), "{role}");

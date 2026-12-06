@@ -205,7 +205,7 @@ export const mockCommands = {
   getProjectPath: async () => ({ status: 'ok' as const, data: '/mock/山居' }),
   pageFacts: async (_filePath: string) => ({
     status: 'ok' as const,
-    data: { position: 'page', auto: {}, unread: [] } satisfies PageFacts,
+    data: { position: 'page', auto: {}, unread: [], folders: [] } satisfies PageFacts,
   }),
   pageComments: async (_filePath: string) => ({ status: 'ok' as const, data: { comments: [] } }),
   // Batched cold-start bootstrap (editor-main.ts:456) — replaced the serial
