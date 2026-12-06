@@ -29,6 +29,8 @@ fn a_web_page_is_grabbed_as_far_left_of_the_line_as_the_editor() {
     assert_eq!(g.panel_rect.unwrap().2, g.inset, "the page keeps its full width, so a drag starts at the line");
     let strip = format!("var STRIP = '{DIVIDER_GRAB_LEFT}px';");
     assert!(crate::plugins::commands::DIVIDER_EDGE_SCRIPT.contains(&strip), "the editor's strip is the same width");
+    let tokens = include_str!("../../../../../../packages/moss-ui/src/ui/styles/shared/tokens.css");
+    assert!(tokens.contains(&format!("--moss-divider-width: {DIVIDER_GRAB_LEFT}px;")), "the shell grabs as far right of the line");
 }
 
 #[test]

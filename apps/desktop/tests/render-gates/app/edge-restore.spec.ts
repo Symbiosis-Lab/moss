@@ -116,7 +116,7 @@ const mockIpc = (page: Page) => page.evaluate(() => {
   });
 });
 
-test("the split divider accepts drags across its 32px preview-side target", async ({ page }) => {
+test("the split divider is grabbed only within its 6px preview-side target", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   const index = readFileSync(resolve(ROOT, "app/index.html"), "utf8");
   const divider = index.match(/<div class="moss-webview-divider"[^>]*><\/div>/)![0];
@@ -131,8 +131,8 @@ test("the split divider accepts drags across its 32px preview-side target", asyn
   await page.addScriptTag({ content: dividerBundle });
   const target = page.locator("#moss-webview-divider");
   await expect(target).toHaveCSS("left", "0px");
-  await expect(target).toHaveCSS("width", "32px");
-  for (const [x, y] of [[1, 100], [16, 400], [31, 700]]) {
+  await expect(target).toHaveCSS("width", "6px");
+  for (const [x, y] of [[1, 100], [3, 400], [5, 700]]) {
     await page.evaluate(() => { window.dividerCalls.length = 0; });
     await page.mouse.move(x, y);
     await expect(target).toHaveCSS("cursor", "col-resize");
@@ -144,10 +144,16 @@ test("the split divider accepts drags across its 32px preview-side target", asyn
       window.dividerCalls.filter(c => c.command === "set_divider_position" && c.args.commit),
     )).toEqual([{ command: "set_divider_position", args: { position: 560, commit: true } }]);
     await expect(target).not.toHaveClass(/dragging/);
-    await expect(target).toHaveCSS("width", "32px");
+    await expect(target).toHaveCSS("width", "6px");
   }
-  // The enlarged strip has a fixed boundary; content beyond it stays clickable.
-  await page.mouse.click(33, 400);
+  // A drag pressed 29pt right of the line belongs to the preview.
+  await page.evaluate(() => { window.dividerCalls.length = 0; });
+  await page.mouse.move(29, 400);
+  await page.mouse.down();
+  await page.mouse.move(89, 400, { steps: 6 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.dividerCalls.filter(c => c.command === "set_divider_position"))).toEqual([]);
+  await page.mouse.click(7, 400);
   await expect(page.frameLocator("#moss-preview-iframe").locator("button")).toHaveAttribute("data-clicked", "yes");
 });
 
@@ -181,14 +187,13 @@ test("with any modal open the divider still drags, and the dialog box keeps its 
   await page.addScriptTag({ content: modalBundle });
   const dialog = page.locator(".moss-modal.visible");
   await expect(dialog).toBeVisible();
-  // The box reaches into the 32px strip, so both answers are measured.
   await expect.poll(async () => Math.round((await dialog.boundingBox())!.x)).toBe(16);
 
   await page.evaluate(() => { window.dividerCalls.length = 0; });
-  await page.mouse.move(8, 400);
+  await page.mouse.move(3, 400);
   await expect(page.locator("#moss-webview-divider")).toHaveCSS("cursor", "col-resize");
   await page.mouse.down();
-  await page.mouse.move(68, 400, { steps: 6 });
+  await page.mouse.move(63, 400, { steps: 6 });
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() =>
     window.dividerCalls.filter(c => c.command === "set_divider_position" && c.args.commit).length)).toBe(1);
@@ -216,7 +221,7 @@ test("the panel side of the divider takes a press just left of the line and leav
   const downs = () => page.evaluate(() =>
     window.dividerCalls.filter(c => (c.args.input as { phase: string }).phase === "down").length);
 
-  for (const offset of [1, 5, 8, 11]) {
+  for (const offset of [1, 3, 5]) {
     await page.evaluate(() => { window.dividerCalls.length = 0; });
     await page.mouse.move(500 - offset, 300);
     await expect(page.locator("#__moss_divider_input")).toHaveCSS("cursor", "col-resize");
@@ -224,6 +229,10 @@ test("the panel side of the divider takes a press just left of the line and leav
     await page.mouse.up();
     expect(await downs(), `press ${offset}px left of the line`).toBe(1);
   }
+  // Past the 6pt strip a press is the editor's.
+  await page.evaluate(() => { window.dividerCalls.length = 0; });
+  await page.mouse.click(500 - 8, 300);
+  expect(await downs(), "press 8px left of the line").toBe(0);
 
   // The scrollbar sits clear of the strip: a press on it reaches the scroller.
   const bar = await page.evaluate(() => {
@@ -231,7 +240,7 @@ test("the panel side of the divider takes a press just left of the line and leav
     const r = s.getBoundingClientRect();
     return { left: r.left + s.clientLeft + s.clientWidth, right: r.right - s.clientLeft };
   });
-  expect(bar.right).toBeLessThanOrEqual(500 - 12);
+  expect(bar.right).toBeLessThanOrEqual(500 - 6);
   // Chromium gives the bar no width here; WebKit, the real engine, draws it.
   if (browserName === "webkit") expect(bar.right - bar.left).toBeGreaterThan(0);
   const x = bar.right - 1;

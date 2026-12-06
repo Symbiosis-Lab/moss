@@ -79,6 +79,7 @@ body.moss-panel-fills .moss-panel-chrome__actions {
   body.moss-panel-fills:has(.moss-panel-chrome) #moss-webview-divider {
     display: block !important;
     left: calc(100% - 12px);
+    width: 12px;
     top: var(--moss-titlebar-height);
     background: var(--moss-color-bg);
     /* The page's own edge is the line: only its light is drawn, right beside it. */

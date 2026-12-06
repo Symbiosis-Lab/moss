@@ -186,10 +186,10 @@
   --moss-warning-subtle: rgba(245, 158, 11, 0.1);
   --moss-error-subtle: rgba(200, 84, 80, 0.1);
 
-  /* Invisible drag target at the action-panel/preview seam. In tiled mode
-     the whole strip extends into the preview: the editor is a separate native
-     webview, so a CSS overhang cannot catch presses on its side of the seam. */
-  --moss-divider-width: 32px;
+  /* How far right of the seam a press grabs the divider. The left side is the
+     same width (DIVIDER_GRAB_LEFT); a wider target steals presses meant for
+     the preview. */
+  --moss-divider-width: 6px;
 
   /* ── Glass Pill System ── */
   --moss-pill-size: 36px;

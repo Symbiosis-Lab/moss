@@ -298,11 +298,11 @@ pub fn clamp_panel_width_to_window(panel_width: f64, window_width: f64) -> f64 {
 /// How far left of the line a press grabs the divider, over every occupant:
 /// the editor's script strip (`DIVIDER_EDGE_SCRIPT`) and the native zone over a
 /// web page (`platform::place_divider_grab`).
-pub const DIVIDER_GRAB_LEFT: f64 = 12.0;
+pub const DIVIDER_GRAB_LEFT: f64 = 6.0;
 
 /// What a page covering the preview leaves at the window's right edge, so the
 /// shell's divider can be dragged back. Matches the covered rule in style.css.
-pub const FULL_PAGE_EDGE: f64 = DIVIDER_GRAB_LEFT;
+pub const FULL_PAGE_EDGE: f64 = 12.0;
 
 /// x, y, width, height in logical points from the window's top left.
 pub type LogicalFrame = (f64, f64, f64, f64);
@@ -1048,7 +1048,7 @@ mod tests {
     #[test]
     fn the_covered_divider_edge_in_style_css_is_the_one_rust_leaves() {
         let css = include_str!("../../../../../apps/desktop/app/style.css");
-        assert!(css.contains(&format!("left: calc(100% - {FULL_PAGE_EDGE}px);")));
+        assert!(css.contains(&format!("left: calc(100% - {FULL_PAGE_EDGE}px);\n    width: {FULL_PAGE_EDGE}px;")));
     }
 
     #[test]

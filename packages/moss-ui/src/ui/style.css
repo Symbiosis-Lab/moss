@@ -1627,10 +1627,9 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
 .moss-webview-divider {
   position: fixed;
   top: 0;
-  /* Untiled layout: keep the hairline pinned at --action-panel-width.
-     Tiled layout anchors the entire target inside the preview below. */
-  left: calc(var(--action-panel-width) - 6px);
-  width: var(--moss-divider-width);
+  /* Untiled, the target straddles the seam; tiled, it lies inside the preview (below). */
+  left: calc(var(--action-panel-width) - var(--moss-divider-width));
+  width: calc(2 * var(--moss-divider-width));
   height: 100%;
   background: transparent;
   cursor: col-resize;
@@ -1644,7 +1643,7 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
 .moss-webview-divider::before {
   content: '';
   position: absolute;
-  left: 6px; /* keep the hairline pinned at the seam despite the 6px overhang */
+  left: var(--moss-divider-width); /* the seam, past the overhang */
   top: 0;
   width: 1px;
   height: 100%;
@@ -1659,7 +1658,7 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
 .moss-webview-divider::after {
   content: '';
   position: absolute;
-  left: 5px; /* straddle the hairline (at 6px) so the accent glow aligns to the seam */
+  left: calc(var(--moss-divider-width) - 1px); /* straddle the hairline */
   top: 0;
   width: 2px;
   height: 100%;
@@ -1727,11 +1726,11 @@ body.preview-tiled .moss-webview-divider::after {
 
 /* The tiled shell's native origin is the seam. A negative CSS
    overhang is clipped by that webview; it cannot catch an editor-side press.
-   Anchor the full fixed-width target inside the preview. The invisible strip
-   intercepts the preview's first --moss-divider-width pixels; beyond it the
-   preview stays interactive. Its width never changes on hover or drag. */
+   The target takes the preview's first --moss-divider-width pixels; beyond
+   them the preview stays interactive. Its width never changes on hover or drag. */
 body.preview-tiled .moss-webview-divider {
   left: 0;
+  width: var(--moss-divider-width);
 }
 
 /* ── Collapsed-pane edge affordance ───────────────
