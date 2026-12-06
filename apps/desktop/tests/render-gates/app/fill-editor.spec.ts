@@ -51,7 +51,7 @@ async function editor(page: Page, { files, refuses = false }: Editor): Promise<v
   );
 }
 
-type Answer = { result: string; placed: number; missing: string[]; url: string; error?: string };
+type Answer = { result: string; placed: number; missing: string[]; pastes: string[]; url: string; error?: string };
 const fill = async (page: Page, job: object): Promise<Answer> =>
   JSON.parse(await page.evaluate((job) => (window as unknown as { fill: (job: string) => Promise<string> }).fill(job), JSON.stringify(job)));
 const body = (page: Page) => page.locator('#ed').innerHTML();
@@ -100,7 +100,7 @@ test('Chinese and right-to-left text arrive whole', async ({ page }) => {
 test('each picture lands where it was, between the text around it, and no mark is left', async ({ page }) => {
   await editor(page, { files: true });
   const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), article[1], picture('b.png')], picture_ms: 2000 });
-  expect(answer).toMatchObject({ result: 'filled', placed: 2, missing: [] });
+  expect(answer).toMatchObject({ result: 'filled', placed: 2, missing: [], pastes: ['placed', 'placed'] });
   const html = await body(page);
   expect(html).not.toContain(MARK);
   expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
@@ -152,6 +152,12 @@ test('a picture the editor does not take is named, and its mark removed', async 
   const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png')], picture_ms: 500 });
   expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: ['https://site.example/a.png'] });
   expect(await body(page)).not.toContain(MARK);
+});
+
+test('the paste of each picture says how it ended, so a send log shows which the editor ignored', async ({ page }) => {
+  await editor(page, { files: false });
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), picture('b.png')], picture_ms: 500 });
+  expect(answer.pastes).toEqual(['ignored', 'skipped']);
 });
 
 test('a fill that fails halfway leaves no mark in the draft and names the pictures not placed', async ({ page }) => {

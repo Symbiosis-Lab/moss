@@ -323,7 +323,8 @@ function upload(field, pictures, missing) {
 }
 
 async function fill(job) {
-  var answer = { result: "filled", placed: 0, missing: [], left: [], url: location.href, page: documentId() };
+  // `pastes`: how each picture's paste ended, in the log's fixed words.
+  var answer = { result: "filled", placed: 0, missing: [], left: [], pastes: [], url: location.href, page: documentId() };
   var body = null, pictures = [], wait = job.timeout_ms || 20000;
   // With a file field the pictures go there and the editor gets only the text.
   var shots = [], pasted = [];
@@ -369,8 +370,10 @@ async function fill(job) {
         paste(body, { file: { name: picture.name, type: picture.type, base64: picture.base64 } });
         takes = await changed(body, shown, TAKE_MS);
         // An upload can take a while once the editor has shown it began.
-        if (takes && await gone(body, m, job.picture_ms || 15000)) { answer.placed++; continue; }
-      }
+        var took = takes && await gone(body, m, job.picture_ms || 15000);
+        answer.pastes.push(took ? "placed" : takes ? "slow" : "ignored");
+        if (took) { answer.placed++; continue; }
+      } else answer.pastes.push(takes ? "no-mark" : "skipped");
       // The host drops what a paste leaves, and the rest go to it at once.
       if (job.drops && (body.textContent || "").indexOf(m) >= 0) {
         takes = false;

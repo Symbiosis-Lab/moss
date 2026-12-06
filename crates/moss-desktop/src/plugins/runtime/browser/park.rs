@@ -27,6 +27,8 @@ pub(super) enum Line {
     FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
+    /// How one picture's paste ended in the editor.
+    Paste { number: usize, result: &'static str },
     /// How the waiting draft stands, as its load said.
     Load(Standing),
     /// The cover's own step, and whether the page showed what it needs.
@@ -51,6 +53,7 @@ impl std::fmt::Display for Line {
             Self::FillStart { parts, pictures, read, cover } => write!(f, "fill-start parts={parts} pictures={pictures} read={read} cover={cover}"),
             Self::FillEnd { result, placed, missing, at } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
+            Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
             Self::Cover { step, found } => write!(f, "cover step={step} found={}", yes_no(*found)),
             Self::CoverCutOff => write!(f, "cover result=cut-off"),
@@ -75,6 +78,13 @@ impl Line {
         let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
         Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at }
+    }
+
+    /// One line per picture the fill tried to paste (`answer.pastes` in `fill_editor.js`).
+    pub(super) fn pastes(answer: &Result<serde_json::Value, String>) -> Vec<Self> {
+        let Some(pastes) = answer.as_ref().ok().and_then(|a| a["pastes"].as_array()) else { return Vec::new() };
+        let word = |p: &serde_json::Value| ["placed", "slow", "ignored", "skipped", "no-mark"].into_iter().find(|w| p == *w).unwrap_or("other");
+        pastes.iter().enumerate().map(|(i, p)| Self::Paste { number: i + 1, result: word(p) }).collect()
     }
 }
 

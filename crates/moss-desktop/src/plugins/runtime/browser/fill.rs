@@ -310,6 +310,7 @@ pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Dur
             park::note(Line::fill_start(fill));
             let answer = fill_steps(app, fill, timeout).await;
             let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
+            Line::pastes(&answer).into_iter().for_each(park::note);
             park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));
             answer.map_err(FillError::CutOff)
         }

@@ -123,6 +123,7 @@ mod listing_holds_test;
 mod listing_order_across_styles_test;
 mod listing_picture_strip_test;
 mod listing_same_date_weight_test;
+mod longform_job_pictures_test;
 mod map_terms_test;
 mod mark_sync_test;
 mod marquee_test;
