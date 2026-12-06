@@ -1,7 +1,7 @@
 import { autoHydrate, claim, inPreview, lockSlotWidth, setState } from '../subscribe/hosted-form.js';
 import { hydrateSubscribeForm } from '../subscribe/subscribe.js';
 import { solveCaptcha } from '../subscribe/captcha.js';
-import { checkForm, clearField, controls, copy, markField, watchForm } from './fields.js';
+import { checkForm, clearField, copy, goTo, markField, watchForm } from './fields.js';
 
 type Answer = {
   ok?: boolean;
@@ -39,8 +39,7 @@ function showFieldErrors(form: HTMLFormElement, fields: Record<string, string>):
     markField(form, box, code === 'required' ? 'required' : 'format');
     refused.push(box);
   });
-  const first = refused[0] && controls(refused[0])[0];
-  if (first) first.focus();
+  if (refused[0]) goTo(refused[0]);
   return refused.length > 0;
 }
 

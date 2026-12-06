@@ -72,8 +72,8 @@ const OFFER: &str = r#"schema_version = 6
 timezone = "Europe/Berlin"
 currency = "eur"
 start_every = 30
-notice_hours = 24
-horizon_days = 60
+notice_hours = 48
+horizon_days = 90
 [services.booking.services.walk]
 name = "Walk"
 minutes = 60
@@ -81,18 +81,18 @@ price = 4000
 [services.booking.open]
 mon = ["09:00-17:00"]
 [services.booking.cancel]
-full_before_hours = 48
-late_percent = 50
+full_before_hours = 72
+late_percent = 20
 [services.booking.pages]
-book = "/book/"
-done = "/book/done/"
-manage = "/book/manage/"
+book = "/reserve/"
+done = "/reserve/thanks/"
+manage = "/reserve/change/"
 "#;
 
 fn site(config: &str) -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     write(tmp.path(), ".moss/config.toml", config);
-    for page in ["index", "book", "book/done", "book/manage"] {
+    for page in ["index", "reserve", "reserve/thanks", "reserve/change"] {
         write(tmp.path(), &format!("{page}.md"), "# Page\n");
     }
     tmp
@@ -109,7 +109,7 @@ fn a_site_without_the_plugin_keeps_core_reading_its_offer() {
     let tmp = site(OFFER);
     let lines = build(tmp.path());
     assert!(lines.is_empty(), "{lines:?}");
-    assert_eq!(commerce(tmp.path()).expect("commerce.json"), r#"{"booking":{"cancel":{"full_before_hours":48,"late_percent":50},"currency":"eur","horizon_days":60,"notice_hours":24,"open":{"mon":["09:00-17:00"]},"pages":{"book":"/book/","done":"/book/done/","manage":"/book/manage/"},"services":{"walk":{"minutes":60,"name":"Walk","price":4000}},"start_every":30,"timezone":"Europe/Berlin"},"forms":{}}"#);
+    assert_eq!(commerce(tmp.path()).expect("commerce.json"), r#"{"booking":{"cancel":{"full_before_hours":72,"late_percent":20},"currency":"eur","horizon_days":90,"notice_hours":48,"open":{"mon":["09:00-17:00"]},"pages":{"book":"/reserve/","done":"/reserve/thanks/","manage":"/reserve/change/"},"services":{"walk":{"minutes":60,"name":"Walk","price":4000}},"start_every":30,"timezone":"Europe/Berlin"},"forms":{}}"#);
 
     let extra = format!("{OFFER}[services.booking.services.walk.add_ons]\nmat = 500\n");
     let tmp = site(&extra);

@@ -149,6 +149,26 @@ for (const width of [390, 1280]) {
         expect(drawn.contrast).toBeGreaterThanOrEqual(4.5);
       });
     }
+    // The bar is a site's own on a wide window; on a phone it is as tall as the keyboard that focus opens, with its tool row.
+    const bar = width === 390 ? 360 : 72;
+    test('a form at the bottom of the window shows its reason, above a bar fixed there', async ({ page }) => {
+      const sent = await holdPosts(page);
+      await page.goto(base + '/one-line/', { waitUntil: 'load' });
+      const form = 'form.moss-subscribe-form[data-position="inline"]';
+      await page.evaluate(([sel, bar]) => {
+        document.body.insertAdjacentHTML('beforeend', `<div style="height:2000px"></div><div id="bar" style="position:fixed;inset:auto 0 0;height:${bar}px;z-index:99;background:#fff"></div>`);
+        const el = document.querySelector<HTMLElement>(sel)!;
+        scrollTo(0, 0);
+        el.style.marginTop = `${innerHeight - bar - el.getBoundingClientRect().bottom}px`;
+      }, [form, bar] as const);
+      await page.locator(`${form} button[type=submit]`).click();
+      expect((await answer(page, form)).focusedInView).toBe(true);
+      expect(await page.evaluate((sel) => {
+        const reason = document.querySelector(`${sel} .moss-form__status`)!.getBoundingClientRect();
+        return reason.height > 0 && reason.bottom <= document.querySelector('#bar')!.getBoundingClientRect().top;
+      }, form)).toBe(true);
+      expect(sent()).toBe(0);
+    });
 
     test('a form a plugin draws after load is checked by moss before its own handler, not by the bubble', async ({ page }) => {
       const sent = await holdPosts(page);

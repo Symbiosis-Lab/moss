@@ -16,10 +16,9 @@
 import { COPY, langBucket, type Lang, type SubscribeCopy } from './i18n.js';
 import { claim, inPreview, lockSlotWidth, setState } from './hosted-form.js';
 import { solveCaptcha } from './captcha.js';
-import { clearField, markField } from '../forms/fields.js';
 import { answersOf, showAddress } from './questions.js';
 import { subscribedHere } from './reader.js';
-import { checkForm, watchForm } from '../forms/fields.js';
+import { checkForm, clearField, goTo, markField, watchForm } from '../forms/fields.js';
 
 const POST_MS = 30000;
 
@@ -119,7 +118,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
     if (!checkForm(form)) return;
     // A form a theme wrote without the field markup still never sends an empty address.
     if (!email) {
-      input.focus();
+      goTo(input);
       return;
     }
 
@@ -181,7 +180,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       if (res.status === 400 && data.code === 'invalid_email' && asks && emailField) {
         clearField(emailField);
         markField(form, emailField, 'email');
-        input.focus();
+        goTo(emailField);
         setState(form, 'idle', btn);
         return;
       }

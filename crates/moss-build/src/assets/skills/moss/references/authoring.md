@@ -897,23 +897,23 @@ A site that takes bookings describes what it offers in `[services.booking]`, and
 ```toml
 [services.booking]
 endpoint = "https://booking.example/sites/demo/booking"
-timezone = "America/Los_Angeles"
-currency = "usd"
-start_every = 60
-notice_hours = 12
-horizon_days = 60
-open = { mon = ["09:00-23:00"], sat = ["14:00-24:00"] }
-cancel = { full_before_hours = 24, late_percent = 50 }
-pages = { book = "/book/", done = "/book/done/", manage = "/book/manage/" }
+timezone = "Europe/Berlin"
+currency = "eur"
+start_every = 30
+notice_hours = 48
+horizon_days = 90
+open = { mon = ["10:00-18:00"], sat = ["18:00-24:00"] }
+cancel = { full_before_hours = 72, late_percent = 20 }
+pages = { book = "/reserve/", done = "/reserve/thanks/", manage = "/reserve/change/" }
 
-[services.booking.services.consultation]
-name = "Consultation"
-minutes = 30
-price = 0
-fields = { about = "optional" }
+[services.booking.services.tasting]
+name = "Tea tasting"
+minutes = 90
+price = 2500
+fields = { guests = "required" }
 ```
 
-`open` lists, for each day, the windows a booking may start in. `timezone` is a time zone name such as `America/Los_Angeles`, checked against the time zone list moss carries. `pages` are the site's own booking page, the page a client returns to after paying, and the page the emailed manage link opens, each a path on the site that the build must write. A paid service may take a share first: `deposit = { percent = 50, hold_hours = 12, balance_days_before = 7 }` holds half at booking, keeps it after 12 hours unless the booking is declined, and charges the rest 7 days before the start; a site with a deposit also names `pages.desk`, the page staff open from the link in each booking email to see a booking and decline it. `enabled = false` turns the table off. A misspelt key or a rule the offer breaks (an hourly service with no `hours`, a window such as `9:00-17:00`, a page such as `//elsewhere.example/`) is a build problem naming it, and the offer stays out of `commerce.json` until it is fixed, so the service never charges from a broken description; the site's forms and other services are not affected.
+`open` lists, for each day, the windows a booking may start in. `timezone` is a time zone name such as `Europe/Berlin`, checked against the time zone list moss carries. `pages` are the site's own booking page, the page a client returns to after paying, and the page the emailed manage link opens, each a path on the site that the build must write. A paid service may take a share first: `deposit = { percent = 30, hold_hours = 24, balance_days_before = 14 }` takes 30 percent at booking, keeps it after 24 hours unless the booking is declined, and charges the rest 14 days before the start; a site with a deposit also names `pages.desk`, the page staff open from the link in each booking email to see a booking and decline it. `enabled = false` turns the table off. A misspelt key or a rule the offer breaks (an hourly service with no `hours`, a window such as `9:00-17:00`, a page such as `//elsewhere.example/`) is a build problem naming it, and the offer stays out of `commerce.json` until it is fixed, so the service never charges from a broken description; the site's forms and other services are not affected.
 
 ### Newsletter service
 

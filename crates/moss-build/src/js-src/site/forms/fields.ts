@@ -83,6 +83,22 @@ function focusTarget(field: HTMLElement): HTMLElement | null {
   return openOther(field) ?? controls(field)[0] ?? field.querySelector<HTMLElement>('button:not([disabled])');
 }
 
+/**
+ * Focuses a field near the top of the window, so the reason under it shows too:
+ * lower down, a phone's keyboard covers it. The margin is room for the label;
+ * the page's own `scroll-padding-top` adds the header's height. `focus()` alone
+ * can stop at the window's edge, and on a long plugin form WebKit can leave the
+ * window where it was.
+ */
+export function goTo(field: HTMLElement): void {
+  const target = focusTarget(field);
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  target.style.scrollMarginBlockStart = '4rem';
+  target.scrollIntoView();
+  target.style.scrollMarginBlockStart = '';
+}
+
 /** The copy key of what is wrong with one field, or null. */
 function problem(field: HTMLElement): string | null {
   const inputs = controls(field);
@@ -133,19 +149,18 @@ export function checkForm(form: HTMLFormElement): boolean {
     status.append(copy(form, 'left'), ' ');
     missing.forEach((field, i) => {
       const link = document.createElement('a');
-      const target = focusTarget(field);
-      link.href = `#${target?.id ?? ''}`;
+      link.href = `#${focusTarget(field)?.id ?? ''}`;
       link.textContent = nameOf(field);
       link.addEventListener('click', (e) => {
         e.preventDefault();
-        target?.focus();
+        goTo(field);
       });
       if (i) status.append(copy(form, 'sep'));
       status.append(link);
     });
   }
   if (status && told.length) status.append(missing.length ? ' ' : '', told.join(' '));
-  focusTarget(wrong[0])?.focus();
+  goTo(wrong[0]);
   return false;
 }
 

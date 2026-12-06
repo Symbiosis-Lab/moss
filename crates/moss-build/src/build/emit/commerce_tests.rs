@@ -52,9 +52,9 @@ fn a_form_named_like_a_subscribe_edition_is_a_problem_once() {
 #[test]
 fn a_booking_offer_sits_beside_the_forms() {
     let offer: BookingService = toml::from_str(
-        "timezone = \"America/Los_Angeles\"\ncurrency = \"usd\"\nstart_every = 60\nnotice_hours = 12\nhorizon_days = 60\n\
-         open = { mon = [\"09:00-17:00\"] }\ncancel = { full_before_hours = 24, late_percent = 50 }\n\
-         pages = { book = \"/book/\", done = \"/book/done/\", manage = \"/book/manage/\" }\n\
+        "timezone = \"Europe/Berlin\"\ncurrency = \"eur\"\nstart_every = 30\nnotice_hours = 48\nhorizon_days = 90\n\
+         open = { mon = [\"09:00-17:00\"] }\ncancel = { full_before_hours = 72, late_percent = 20 }\n\
+         pages = { book = \"/reserve/\", done = \"/reserve/thanks/\", manage = \"/reserve/change/\" }\n\
          [services.intro]\nname = \"Intro call\"\nminutes = 30\nprice = 0\n",
     )
     .unwrap();

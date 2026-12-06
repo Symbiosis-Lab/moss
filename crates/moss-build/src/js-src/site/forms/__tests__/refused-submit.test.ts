@@ -8,6 +8,7 @@ const BUTTON = `<span class="moss-btn-slot"><button type="submit" class="moss-bt
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {}; // jsdom has none
   vi.resetModules();
   document.documentElement.lang = 'en';
   document.body.removeAttribute('data-moss-preview');

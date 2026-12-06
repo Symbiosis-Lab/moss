@@ -220,11 +220,15 @@ describe('hydrateSubscribeForm', () => {
     expect(err.textContent).toBe(COPY.en.error);
   });
 
-  test('empty input: submit is a no-op, fetch not called, state stays idle', () => {
+  test('empty input: goes to the field, fetch not called, state stays idle', () => {
     const form = mount('en');
     hydrateSubscribeForm(form);
-    form.querySelector('input')!.value = '   ';
+    const input = form.querySelector('input')!;
+    input.value = '   ';
+    input.scrollIntoView = vi.fn(); // jsdom has none
     form.requestSubmit();
+    expect(document.activeElement).toBe(input);
+    expect(input.scrollIntoView).toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(form.dataset.state).toBe('idle');
   });

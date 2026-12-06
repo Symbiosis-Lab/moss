@@ -103,6 +103,7 @@ All notable changes to moss will be documented here.
 - Article metadata now names its authors and links to their author pages when available.
 - On a Chinese page, an English paragraph, list item, quotation or note is no longer stretched to the full width of the column, which opened wide gaps between its words on a phone, and no Chinese line is pulled apart before a web or e-mail address. A passage written in another script than its page now carries its own `lang`, which screen readers read it by; a `lang` you set on an element around it is kept.
 - The first open after an update no longer rewrites a cache record for every picture in the synced folder. moss keeps what it learns about each picture's format on this computer, so Google Drive or iCloud has nothing to upload.
+- A form sent with something missing says what. Every form moss draws, and a plugin's form that asks for it with `data-moss-check`, marks each empty field with its reason, lists them under the button as links, which screen readers announce, and brings the first one into view, above a phone's keyboard. Until now most forms left it to the browser's own bubble.
 
 ## [0.15.33] - 2026-12-06
 

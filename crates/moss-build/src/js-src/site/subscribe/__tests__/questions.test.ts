@@ -43,6 +43,7 @@ function mount(): HTMLFormElement {
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {}; // jsdom has none
   fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ subscribed: true, confirmationSent: true }), { status: 200 }));
 });
 afterEach(() => {
