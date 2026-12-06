@@ -1735,10 +1735,14 @@ struct VideoStore {
     // Kept whole, not reduced to `to_params()`'s JSON: the HLS heal leg needs
     // `hls_max_file_mb`/`preset` to reconstruct `hls::ladder_params`.
     compression_config: crate::build::media::ffmpeg::VideoCompressionConfig,
+    /// The run has FFmpeg. Without it the original ships as the mp4 and no
+    /// thumbnail or poster is cut, so `stage` requires only the mp4: asking
+    /// for outputs that can never exist would queue the video on every build.
+    encodes: bool,
 }
 
 impl VideoStore {
-    fn open(moss_dir: &Path, config: &crate::build::media::ffmpeg::VideoCompressionConfig) -> Self {
+    fn open(moss_dir: &Path, config: &crate::build::media::ffmpeg::VideoCompressionConfig, encodes: bool) -> Self {
         let paths = MossPaths::from_moss_dir(moss_dir.to_path_buf());
         let objects = crate::build::cache::ObjectStore::for_site(&paths);
         Self {
@@ -1746,6 +1750,7 @@ impl VideoStore {
             objects,
             index: crate::build::cache::HashIndex::load(&paths.cache_hash_index()),
             compression_config: config.clone(),
+            encodes,
         }
     }
 
@@ -1766,6 +1771,8 @@ impl VideoStore {
     /// long encode's staging sweep loses the ladder in (see `heal_ladder`'s own
     /// doc): mp4/thumb never having needed healing is no evidence the ladder
     /// didn't.
+    ///
+    /// Only the mp4 is required when the run cannot encode (`encodes`).
     fn stage(&mut self, staging: &Path, source_root: &str, item: &str, mp4: &str, thumb: &str, mapped: &str) -> StagedVideo {
         use crate::build::io_utils::{probe_output, Presence};
         // The poster is probed and healed with the other two so that a video
@@ -1773,7 +1780,8 @@ impl VideoStore {
         // dispatched; `convert_single_video` then cuts it without a re-encode.
         let poster = moss_core::asset_paths::to_poster(mapped);
         let poster = poster.as_str();
-        let probes = [mp4, thumb, poster].map(|key| probe_output(&staging.join(key), crate::types::content::MODE_FILE));
+        let required: &[&str] = if self.encodes { &[mp4, thumb, poster] } else { &[mp4] };
+        let probes: Vec<_> = required.iter().map(|key| probe_output(&staging.join(key), crate::types::content::MODE_FILE)).collect();
         if let Some(Presence::Unverified(e)) = probes.iter().find(|p| matches!(p, Presence::Unverified(_))) {
             return StagedVideo::Unverified(e.to_string());
         }
@@ -1788,7 +1796,10 @@ impl VideoStore {
                 (mp4, "video/mp4", &mp4_params),
                 (thumb, "video/thumbnail", &thumb_params),
                 (poster, "video/poster", &poster_params),
-            ] {
+            ]
+            .into_iter()
+            .filter(|(key, ..)| required.contains(key))
+            {
                 match rematerialize(
                     &self.objects,
                     &self.transforms,
@@ -1992,7 +2003,7 @@ pub(crate) fn dispatch_video_conversions(
             // `BackgroundContext::carried_advisories`.
             let mut carried_advisories: Vec<Advisory> = Vec::new();
 
-            let mut store = VideoStore::open(&background_ctx.moss_dir, &compression_config);
+            let mut store = VideoStore::open(&background_ctx.moss_dir, &compression_config, background_ctx.ffmpeg_bin_path.is_some());
 
             for item in &background_ctx.video_items {
                 current_paths.insert(item.clone());
@@ -2705,6 +2716,19 @@ pub(crate) mod tests {
         moss_dir: &Path,
         video_items: Vec<String>,
     ) -> (crate::build::manifest::SealedManifest, std::sync::Arc<ControlledSpawner>) {
+        let ffmpeg = Some(moss_dir.join("no-such-ffmpeg").display().to_string());
+        dispatch_with_ffmpeg(svc, vault, staging, moss_dir, video_items, ffmpeg).await
+    }
+
+    /// `dispatch_with_controlled_spawner` with the FFmpeg the scan found, or `None` for none.
+    async fn dispatch_with_ffmpeg(
+        svc: &mut BuildServices,
+        vault: &Path,
+        staging: &Path,
+        moss_dir: &Path,
+        video_items: Vec<String>,
+        ffmpeg_bin_path: Option<String>,
+    ) -> (crate::build::manifest::SealedManifest, std::sync::Arc<ControlledSpawner>) {
         use crate::build::coordinator::test_utils;
         use crate::types::content::SiteHashes;
         use crate::types::services::BackgroundContext;
@@ -2720,7 +2744,7 @@ pub(crate) mod tests {
             source_path: folder.clone(),
             staging_dir: staging.to_path_buf(),
             moss_dir: moss_dir.to_path_buf(),
-            ffmpeg_bin_path: Some(moss_dir.join("no-such-ffmpeg").display().to_string()),
+            ffmpeg_bin_path,
             ..BackgroundContext::for_test()
         };
         let (tx, rx) = test_utils::build_test_coordinator();
@@ -3595,6 +3619,36 @@ pub(crate) mod tests {
         let (_, spawner) =
             dispatch_with_controlled_spawner(&mut svc, &vault, &staging, &moss_dir, vec![item.clone()]).await;
         assert_eq!(spawner.captured_count(), 0, "the run delivered this source: nothing to queue");
+    }
+
+    /// With no FFmpeg a run ships the original as the mp4 and makes no thumbnail or
+    /// poster, so those two can never be there. The next build carries the mp4 forward,
+    /// not queued again.
+    #[tokio::test]
+    async fn a_video_shipped_without_ffmpeg_is_not_queued_again() {
+        use moss_core::asset_paths;
+
+        let tmp = portable_tmpdir();
+        let vault = tmp.path().join("vault");
+        let staging = tmp.path().join("stage");
+        let moss_dir = tmp.path().join(".moss");
+        let mut svc = BuildServices::headless();
+
+        let item = "assets/clip.MOV".to_string();
+        std::fs::create_dir_all(vault.join("assets")).unwrap();
+        std::fs::write(vault.join(&item), b"clip bytes").unwrap();
+
+        let (_, spawner) = dispatch_with_ffmpeg(&mut svc, &vault, &staging, &moss_dir, vec![item.clone()], None).await;
+        assert_eq!(spawner.captured_count(), 1, "premise: a new video is queued");
+        tokio::task::spawn_blocking(move || spawner.run_captured()).await.unwrap();
+        assert_eq!(std::fs::read(staging.join(asset_paths::to_mp4(&item))).unwrap(), b"clip bytes");
+        assert!(!staging.join(asset_paths::to_thumb(&item)).exists(), "premise: no thumbnail without FFmpeg");
+
+        for build in 2..=3 {
+            let (_, spawner) =
+                dispatch_with_ffmpeg(&mut svc, &vault, &staging, &moss_dir, vec![item.clone()], None).await;
+            assert_eq!(spawner.captured_count(), 0, "build {build}: the shipped original is carried forward");
+        }
     }
 
     /// A video that leaves the site loses the fingerprint a run recorded for it: every
@@ -5217,7 +5271,7 @@ pub(crate) mod tests {
         std::fs::write(staging.join("videos/clip.thumb.jpg"), b"thumb bytes").unwrap();
 
         let config = crate::build::media::ffmpeg::VideoCompressionConfig::default();
-        let mut store = VideoStore::open(&moss_dir, &config);
+        let mut store = VideoStore::open(&moss_dir, &config, true);
         let staged = store.stage(
             &staging, vault.to_str().unwrap(), "videos/clip.mov", "videos/clip.mp4", "videos/clip.thumb.jpg", "videos/clip.mov",
         );
