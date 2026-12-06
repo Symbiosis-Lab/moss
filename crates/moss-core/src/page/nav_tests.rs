@@ -104,3 +104,125 @@ fn a_trail_of_three_crumbs_folds_its_middle() {
     let long = trail_html(&[segment("Site", "/"), segment("Guide", "/guide/"), segment("Part", "/guide/part/"), segment("One", "")], &markup);
     assert!(long.contains("moss-breadcrumb-more") && !long.contains("moss-breadcrumb-menu"), "{long}");
 }
+
+fn bar_labels(site: &[PageFacts]) -> Vec<String> {
+    let bar = nav_bar_pages(site, Language::En, "", true);
+    sort_root_nav_items(nav_items(&bar, None, false, Language::En), site, "").into_iter().map(|i| i.label.to_string()).collect()
+}
+
+#[test]
+fn a_root_without_hand_order_puts_the_nav_in_its_inferred_order() {
+    let site = pages(&[
+        ("index.md", "# Home\n"),
+        ("guide/index.md", "# Guide\n"),
+        ("alpha.md", "---\ndate: 2024-01-01\n---\n# Alpha\n"),
+        ("zeta.md", "---\ndate: 2025-06-01\n---\n# Zeta\n"),
+    ]);
+    assert_eq!(bar_labels(&site), ["zeta", "alpha"]);
+}
+
+#[test]
+fn a_root_sort_list_orders_the_nav() {
+    let site = pages(&[
+        ("index.md", "---\nsort: [zeta, alpha]\n---\n# Home\n"),
+        ("guide/index.md", "# Guide\n"),
+        ("alpha.md", "---\ndate: 2025-06-01\n---\n# Alpha\n"),
+        ("zeta.md", "---\ndate: 2024-01-01\n---\n# Zeta\n"),
+    ]);
+    assert_eq!(bar_labels(&site), ["zeta", "alpha"]);
+}
+
+#[test]
+fn a_header_folders_entries_follow_that_folders_sort() {
+    let site = pages(&[
+        ("index.md", "# Home\n"),
+        ("guide/index.md", "---\nnav: true\nsort: date-asc\n---\n# Guide\n"),
+        ("guide/b.md", "---\nnav: true\ndate: 2024-01-01\n---\n# Bee\n"),
+        ("guide/a.md", "---\nnav: true\ndate: 2025-01-01\n---\n# Aye\n"),
+    ]);
+    let bar = nav_bar_pages(&site, Language::En, "", true);
+    let html = nav_items(&bar, None, false, Language::En).remove(0).html;
+    assert!(html.find("/guide/b/").unwrap() < html.find("/guide/a/").unwrap(), "{html}");
+}
+
+/// The root's bar with a term kind's entry per `(key, order)`, as the build adds them.
+fn bar_labels_with_kinds(site: &[PageFacts], kinds: &[(&'static str, Option<i32>)]) -> Vec<String> {
+    let bar = nav_bar_pages(site, Language::En, "", true);
+    let mut items = nav_items(&bar, None, false, Language::En);
+    items.extend(kinds.iter().filter(|(_, order)| order.is_some()).map(|&(key, order)| NavItem::term(key, key, order, String::new())));
+    sort_root_nav_items(items, site, "").into_iter().map(|i| i.label.to_string()).collect()
+}
+
+const KINDS: [(&str, Option<i32>); 2] = [("sponsors", Some(2)), ("partners", Some(1))];
+
+fn root_with(home: &str, more: &[(&'static str, &'static str)]) -> Vec<PageFacts> {
+    let mut files = vec![("index.md", home), ("notes/first.md", "# First\n")];
+    files.extend_from_slice(more);
+    pages(&files)
+}
+
+#[test]
+fn weighted_kinds_lead_pages_that_carry_no_order() {
+    let site = root_with("# Home\n", &[("about.md", "# About\n")]);
+    assert_eq!(bar_labels_with_kinds(&site, &KINDS), ["partners", "sponsors", "about"]);
+}
+
+#[test]
+fn weighted_kinds_sit_among_pages_some_of_which_carry_an_order() {
+    let site = root_with("# Home\n", &[("about.md", "---\norder: 3\n---\n# About\n"), ("team.md", "# Team\n")]);
+    assert_eq!(bar_labels_with_kinds(&site, &KINDS), ["partners", "sponsors", "about", "team"]);
+}
+
+#[test]
+fn weighted_kinds_sit_among_pages_that_all_carry_an_order() {
+    let site = root_with("# Home\n", &[("about.md", "---\norder: 1\n---\n# About\n"), ("team.md", "---\norder: 4\n---\n# Team\n")]);
+    assert_eq!(bar_labels_with_kinds(&site, &KINDS), ["about", "partners", "sponsors", "team"]);
+}
+
+#[test]
+fn a_root_that_declares_an_axis_orders_the_kinds_by_it_not_by_their_order() {
+    let site = root_with("---\nsort: title\n---\n# Home\n", &[("about.md", "# About\n"), ("zebra.md", "# Zebra\n")]);
+    assert_eq!(bar_labels_with_kinds(&site, &[("mid", Some(1))]), ["about", "mid", "zebra"]);
+}
+
+#[test]
+fn a_root_sort_list_comes_first_then_the_kinds_by_order() {
+    let site = root_with("---\nsort: [zebra]\n---\n# Home\n", &[("about.md", "# About\n"), ("zebra.md", "# Zebra\n")]);
+    assert_eq!(bar_labels_with_kinds(&site, &[("mid", Some(1))]), ["zebra", "mid", "about"]);
+}
+
+#[test]
+fn a_root_without_a_home_page_orders_pages_and_kinds_by_their_orders() {
+    let site = pages(&[("notes/first.md", "# First\n"), ("about.md", "# About\n"), ("zebra.md", "---\norder: 5\n---\n# Zebra\n")]);
+    assert_eq!(bar_labels_with_kinds(&site, &[("mid", Some(1))]), ["mid", "zebra", "about"]);
+}
+
+#[test]
+fn a_folder_entry_with_an_order_leads_pages_that_carry_none() {
+    let site = pages(&[
+        ("index.md", "# Home\n"),
+        ("alpha.md", "# Alpha\n"),
+        ("beta.md", "# Beta\n"),
+        ("guide/index.md", "---\nnav: true\norder: 1\n---\n# Guide\n"),
+    ]);
+    assert_eq!(bar_labels(&site), ["guide", "alpha", "beta"]);
+}
+
+#[test]
+fn each_language_edition_orders_its_bar_by_its_own_home() {
+    let site = pages(&[
+        ("index.md", "---\nsort: [zulu]\n---\n# Home\n"),
+        ("alpha.md", "# Alpha\n"),
+        ("zulu.md", "# Zulu\n"),
+        ("de/index.md", "---\nsort: [zebra]\n---\n# Start\n"),
+        ("de/apfel.md", "# Apfel\n"),
+        ("de/zebra.md", "# Zebra\n"),
+    ]);
+    let labels = |home_url: &str| -> Vec<String> {
+        let home = page(&site, home_url);
+        let bar = nav_bar_pages(&site, home.lang, &home.edition, true);
+        sort_root_nav_items(nav_items(&bar, None, false, home.lang), &site, &home.edition).into_iter().map(|i| i.label.to_string()).collect()
+    };
+    assert_eq!(labels("index.html"), ["zulu", "alpha"]);
+    assert_eq!(labels("de/index.html"), ["zebra", "apfel"]);
+}

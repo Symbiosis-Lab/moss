@@ -589,8 +589,7 @@ impl SitePages {
             _ => format!(r#"<div class="nav-left"><a href="{home_path}" class="site-name">{title}</a></div>"#),
         };
         let bar = nav::nav_bar_pages(&self.pages, lang, &page.edition, self.has_content_folders);
-        let mut items = nav::nav_items(&bar, Some(&page.url_path), false, page.lang);
-        nav::sort_nav_items(&mut items);
+        let items = nav::sort_root_nav_items(nav::nav_items(&bar, Some(&page.url_path), false, page.lang), &self.pages, &page.edition);
         let links: String = items.into_iter().map(|item| item.html).collect();
         let links = if links.is_empty() { links } else { format!(r#"<div class="nav-links" id="nav-links">{links}</div>"#) };
         Some(format!(r#"<header><nav class="main-nav container"><div class="nav-content">{left}<div class="nav-right">{links}</div></div></nav></header>"#))
@@ -709,6 +708,55 @@ fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &sup
     )
 }
 
+/// The date listings sort a page by: an event's start, else `date:`, else a
+/// stamp on the file name (written into `fm.date`). Also whether the page
+/// declared a date itself.
+pub fn listing_date(fm: &mut FrontMatter, stem: &str) -> (Option<String>, bool) {
+    let event_when = EventSpan::from_fields(fm.start.as_deref(), fm.end.as_deref()).map(|e| e.start.sort_key());
+    let dated = fm.date.is_some() || fm.start.is_some();
+    if !dated {
+        fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
+    }
+    (event_when.or_else(|| fm.date.clone()), dated)
+}
+
+/// What a listing sort reads of one page: its date, whether the page declared
+/// it, the title it shows, and the title taken from its file name.
+pub struct ListingFacts {
+    pub date: Option<String>,
+    pub dated: bool,
+    pub label: String,
+    pub filename_title: String,
+}
+
+/// The build's own reading of a page for the listing sort. The build and the
+/// file tree both call it, so the two orders cannot drift apart. `body` is the
+/// page's markdown after its frontmatter; `stem` is the file name without its
+/// extension.
+pub fn listing_facts(fm: &mut FrontMatter, path: &str, stem: &str, body: &str, root_name: &str, is_home_override: bool, math: bool) -> ListingFacts {
+    use crate::heading;
+    let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
+    let (date, dated) = listing_date(fm, stem);
+    let filename_title = heading::filename_text_with_root(path, Some(root_name));
+    let label = if heading::is_untitled_stamp(path, fm.title.as_deref(), dated) {
+        // The build reads the body after source hygiene, before link resolution.
+        let (source, _) = crate::resolve::prepare_markdown_source(body, 0);
+        heading::opening_words(&super::excerpt::extract_description(&source, math)).unwrap_or_else(|| filename_title.clone())
+    } else {
+        let state = heading::compute(heading::HeadingInputs {
+            file_path: path,
+            frontmatter_title: fm.title.as_deref(),
+            body_markdown: body,
+            root_folder_name: Some(root_name),
+            is_home_override,
+            slot_only,
+            dated,
+        });
+        if state.text.is_empty() { filename_title.clone() } else { state.text }
+    };
+    ListingFacts { date, dated, label, filename_title }
+}
+
 /// One page's own facts, before any other page is consulted, and its language.
 fn one_page(
     path: &str,
@@ -720,17 +768,11 @@ fn one_page(
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
 ) -> PageFacts {
-    use crate::heading;
     fm.normalize();
     // `sidebar:` lists a folder in the rail, read as `children_source`.
     let _ = crate::frontmatter_typed::apply_sidebar_alias(&mut fm);
     let event = EventSpan::from_fields(fm.start.as_deref(), fm.end.as_deref());
-    let event_when = event.map(|e| e.start.sort_key());
-    let dated = fm.date.is_some() || fm.start.is_some();
     let stem = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    if !dated {
-        fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
-    }
     let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
     let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let inferred = langs.folders.get(folder).copied();
@@ -744,23 +786,7 @@ fn one_page(
     let is_home_override = !by_name && url_path == home_url;
     let is_folder_index = by_name || is_home_override;
 
-    let filename_title = heading::filename_text_with_root(path, Some(root_name));
-    let label = if heading::is_untitled_stamp(path, fm.title.as_deref(), dated) {
-        // The build reads the body after source hygiene, before link resolution.
-        let (source, _) = crate::resolve::prepare_markdown_source(body, 0);
-        heading::opening_words(&super::excerpt::extract_description(&source, bundle.math.unwrap_or(true))).unwrap_or_else(|| filename_title.clone())
-    } else {
-        let state = heading::compute(heading::HeadingInputs {
-            file_path: path,
-            frontmatter_title: fm.title.as_deref(),
-            body_markdown: body,
-            root_folder_name: Some(root_name),
-            is_home_override,
-            slot_only,
-            dated,
-        });
-        if state.text.is_empty() { filename_title.clone() } else { state.text }
-    };
+    let ListingFacts { date: when, label, filename_title, .. } = listing_facts(&mut fm, path, stem, body, root_name, is_home_override, bundle.math.unwrap_or(true));
     let order_match_name = crate::sort::order_match_name(is_folder_index, Some(path), &url_path, &clean_stem).to_string();
     let nav_label = fm.nav_label.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
     let nav_link = super::nav::nav_link(fm.external_url.as_deref()).map(str::to_string);
@@ -778,7 +804,7 @@ fn one_page(
         subtitle: super::card::trimmed(fm.subtitle.as_deref()),
     };
     PageFacts {
-        date: event_when.or(fm.date),
+        date: when,
         order: fm.order,
         declared_sort: fm.sort,
         is_folder_index,

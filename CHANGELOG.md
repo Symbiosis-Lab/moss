@@ -61,6 +61,8 @@ All notable changes to moss will be documented here.
 - A publish writes into a draft that waits in a network's editor only where the network says that it is still a draft. One that was published is recorded as posted, and one moss can't read is left as it is and said to be, where it used to be rewritten. A copy handed off without a draft id is no longer handed off a second time by a publish; retrying its channel for that one post does (`moss deploy <folder> --retry-copies=<channel> --copies-of=<file>`).
 - A site with a moss site id keeps its subscribe form, its visit counter and its request forms when it publishes to another host, such as through a deploy plugin or to your own server. They used to be left off its pages. Its welcome letter and Reply-to work there too, sent to moss and never to that host, and each publish brings its new form entries, comments and visits into the folder.
 - Publishing to mosspub.com sends its uploads compressed, so a style change that touches every page uploads about a quarter of the bytes it did.
+- A folder whose pages carry no `order:` and would be listed by title is listed by `order:` when one of its subfolders carries one; that number was ignored. Cards, streams, the nav bar and the file tree follow. A folder of dated posts stays in date order, and one with too few dates for that no longer warns about them once a subfolder is numbered.
+- The nav bar, a group inside it and the editor's file tree list their entries in the order of the folder's own listing. Where a home page or a group's page declares a sort (`sort: date`, `sort: title`), the nav follows it and an entry's `order:`, or a term kind's, no longer moves it there; where none is declared, `order:` decides as before.
 
 ### Fixed
 

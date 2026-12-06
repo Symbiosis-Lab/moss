@@ -35,6 +35,8 @@
  * Then a folder's own page that lists its folder by name carries no
  * missing-file mark, while an embed of a folder that does not exist does.
  *
+ * Then the file tree lists the root's pages in the order the built nav does.
+ *
  * Then a new page in a language folder, named with spaces and capitals: the
  * preview shows it at its address before it has any text, in no listing, and
  * after one typed word it is an ordinary page its folder lists.
@@ -268,6 +270,11 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     writeFileSync(join(site, 'below-note.md'), BELOW_EMBED_NOTE);
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
     writeFileSync(join(site, '.moss', 'theme', 'style.css'), POINT_THEME);
+  }
+  if (testInfo.title === TREE_ORDER) {
+    writeFileSync(join(site, 'yarrow.zh.md'), '---\ntitle: Yarrow\n---\nA plant.\n');
+    const home = readFileSync(join(site, 'index.md'), 'utf8');
+    writeFileSync(join(site, 'index.md'), home.replace('title: Garden\n', 'title: Garden\nsort: [yarrow]\n'));
   }
   if (testInfo.title.startsWith(STYLES_GATE)) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
@@ -1149,6 +1156,21 @@ test('a / typed while an input method composes is a character, not a door', asyn
   await cdp.send('Input.insertText', { text: '/' });
   await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
   expect((await caretInLine(editor)).focused).toBe(true);
+});
+
+const TREE_ORDER = "the file tree lists the root's pages in the order the built nav shows them";
+
+test(TREE_ORDER, async ({ page }) => {
+  const { editor, preview } = await openEditor(page);
+  await openTreeRoot(editor);
+  const topLevel = (files: (string | null)[]) => files.filter((f): f is string => !!f && !f.includes('/'));
+  const nav = topLevel(await preview.locator('nav a[data-source-file]').evaluateAll((as) => as.map((a) => a.getAttribute('data-source-file'))));
+  const tree = topLevel(await editor.locator('.seg[data-path]:not(.bc)').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-path'))));
+  const shared = nav.filter((f) => tree.includes(f));
+  expect(shared.length).toBeGreaterThan(2);
+  expect(tree.filter((f) => nav.includes(f))).toEqual(shared);
+  // The root's `sort:` names the Chinese page by its clean stem, so the build lists it first.
+  expect(tree.filter((f) => f !== 'index.md')[0]).toBe('yarrow.zh.md');
 });
 
 /** Follow the home page's link to the page two folders down, so the breadcrumb

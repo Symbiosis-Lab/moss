@@ -3,7 +3,7 @@
 //! Handles the creation of the main site navigation.
 
 use crate::build::types::ParsedDocument;
-use moss_core::page::nav::{nav_bar_pages, nav_items, sort_nav_items, BreadcrumbSegment, NavItem};
+use moss_core::page::nav::{nav_bar_pages, nav_items, sort_root_nav_items, BreadcrumbSegment, NavItem};
 
 use crate::i18n::Language;
 use crate::i18n::link::TranslationLink;
@@ -307,12 +307,12 @@ impl<'a> NavigationBuilder<'a> {
                 crate::build::features::html_escape(label),
             );
             match order {
-                Some(_) => entries.push(NavItem { order: *order, label: label.as_str(), html: item }),
+                Some(_) => entries.push(NavItem::term(key, label.as_str(), *order, item)),
                 None => unweighted_terms.push(item),
             }
         }
 
-        sort_nav_items(&mut entries);
+        let entries = sort_root_nav_items(entries, self.documents, self.page_edition);
         let mut page_items: Vec<String> = entries.into_iter().map(|item| item.html).collect();
         page_items.extend(unweighted_terms);
 

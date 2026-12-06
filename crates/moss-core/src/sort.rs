@@ -204,10 +204,10 @@ pub fn resolve_folder_sort_with_undated<'a, D: SortableDoc>(
                 .iter()
                 .map(|s| crate::frontmatter_typed::frontmatter_ref_to_stem(s))
                 .collect();
-            (infer_axis(&article_children).0, Some(stems), false)
+            (infer_axis(children).0, Some(stems), false)
         }
         None => {
-            let (axis, partly_dated) = infer_axis(&article_children);
+            let (axis, partly_dated) = infer_axis(children);
             (axis, None, partly_dated)
         }
     };
@@ -221,19 +221,27 @@ pub fn resolve_folder_sort_with_undated<'a, D: SortableDoc>(
     (ResolvedSort { axis, explicit_order }, undated)
 }
 
+/// The sort a folder with no home page of its own resolves to: the axis
+/// inferred from its direct children.
+pub fn inferred_sort<D: SortableDoc>(children: &[&D]) -> ResolvedSort {
+    ResolvedSort { axis: infer_axis(children).0, explicit_order: None }
+}
+
 /// The inferred axis, and whether it is title only because some but too few
-/// children are dated.
-fn infer_axis<D: SortableDoc>(article_children: &[&&D]) -> (SortAxis, bool) {
-    if article_children.is_empty() {
-        return (SortAxis::Title, false);
-    }
-    if article_children.iter().any(|c| c.order().is_some()) {
+/// children are dated. Pages decide first: an `order` on one, then the date
+/// fraction. A subfolder's `order` counts only where title would be left, so
+/// numbering a subfolder never takes a folder of dated posts off its dates.
+fn infer_axis<D: SortableDoc>(children: &[&D]) -> (SortAxis, bool) {
+    let pages: Vec<&&D> = children.iter().filter(|c| !c.is_folder_index()).collect();
+    if pages.iter().any(|c| c.order().is_some()) {
         return (SortAxis::Order, false);
     }
-    let total = article_children.len() as f32;
-    let dated = article_children.iter().filter(|c| c.date().is_some()).count();
-    if dated as f32 / total >= DATE_FRACTION_THRESHOLD {
+    let dated = pages.iter().filter(|c| c.date().is_some()).count();
+    if dated > 0 && dated as f32 / pages.len() as f32 >= DATE_FRACTION_THRESHOLD {
         return (SortAxis::Date, false);
+    }
+    if children.iter().any(|c| c.order().is_some()) {
+        return (SortAxis::Order, false);
     }
     (SortAxis::Title, dated > 0)
 }
@@ -284,6 +292,7 @@ mod inference_tests {
         date_v: Option<String>,
         order_v: Option<i32>,
         sort_v: Option<SortField>,
+        folder_v: bool,
     }
     impl SortableDoc for TestDoc {
         fn url_path(&self) -> &str { &self.url }
@@ -291,6 +300,7 @@ mod inference_tests {
         fn order(&self) -> Option<i32> { self.order_v }
         fn declared_sort(&self) -> Option<&SortField> { self.sort_v.as_ref() }
         fn clean_stem(&self) -> &str { &self.stem }
+        fn is_folder_index(&self) -> bool { self.folder_v }
     }
     pub(super) fn art(stem: &str, date: Option<&str>, w: Option<i32>) -> TestDoc {
         TestDoc {
@@ -299,10 +309,11 @@ mod inference_tests {
             date_v: date.map(|s| s.into()),
             order_v: w,
             sort_v: None,
+            folder_v: false,
         }
     }
     pub(super) fn folder(url: &str, sort: Option<SortField>) -> TestDoc {
-        TestDoc { url: url.into(), sort_v: sort, ..Default::default() }
+        TestDoc { url: url.into(), sort_v: sort, folder_v: true, ..Default::default() }
     }
 
     #[test]
@@ -421,6 +432,43 @@ mod inference_tests {
         let sub_b = folder("root/projects/index.html", None);
         let r = resolve_folder_sort(&f, &[&article, &sub_a, &sub_b]);
         assert_eq!(r.axis, SortAxis::Title);
+    }
+
+    #[test]
+    fn an_ordered_subfolder_makes_the_folder_hand_ordered_though_no_page_is() {
+        let f = folder("root/index.html", None);
+        let article = art("welcome", None, None);
+        let mut ordered = folder("root/news/index.html", None);
+        ordered.order_v = Some(1);
+        let plain = folder("root/projects/index.html", None);
+        assert_eq!(resolve_folder_sort(&f, &[&article, &plain, &ordered]).axis, SortAxis::Order);
+        assert_eq!(resolve_folder_sort(&f, &[&plain, &ordered]).axis, SortAxis::Order);
+        assert_eq!(inferred_sort(&[&plain, &ordered]).axis, SortAxis::Order);
+    }
+
+    #[test]
+    fn an_ordered_subfolder_leaves_dated_posts_on_their_dates() {
+        let f = folder("root/index.html", None);
+        let posts = [art("a", Some("2024-01-01"), None), art("b", Some("2024-02-01"), None)];
+        let mut ordered = folder("root/news/index.html", None);
+        ordered.order_v = Some(1);
+        let (r, undated) = resolve_folder_sort_with_undated(&f, &[&posts[0], &posts[1], &ordered]);
+        assert_eq!(r.axis, SortAxis::Date);
+        assert!(undated.is_empty());
+    }
+
+    #[test]
+    fn an_ordered_subfolder_settles_a_partly_dated_folder_without_the_warning() {
+        let f = folder("root/index.html", None);
+        let pages = [art("a", Some("2024-01-01"), None), art("b", None, None), art("c", None, None)];
+        let mut ordered = folder("root/news/index.html", None);
+        let mut children = vec![&pages[0], &pages[1], &pages[2]];
+        let (r, undated) = resolve_folder_sort_with_undated(&f, &children);
+        assert_eq!((r.axis, undated.len()), (SortAxis::Title, 2));
+        ordered.order_v = Some(1);
+        children.push(&ordered);
+        let (r, undated) = resolve_folder_sort_with_undated(&f, &children);
+        assert_eq!((r.axis, undated.len()), (SortAxis::Order, 0));
     }
 
     #[test]

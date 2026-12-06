@@ -7,6 +7,7 @@ use super::site_page::SitePage;
 use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
 use crate::media::{html_escape, html_escape_attr};
+use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortAxis, SortField, SortableDoc, SortableLabel};
 
 pub mod footer;
 pub mod slot;
@@ -148,23 +149,78 @@ pub fn nav_bar_pages<'a, P: SitePage>(pages: &'a [P], lang: Language, edition: &
         .collect()
 }
 
-/// One header entry: its sort keys and its link or group.
+/// One header entry: its link or group, and what the listing sort reads of the
+/// page (or term kind) behind it.
 pub struct NavItem<'a> {
     pub order: Option<i32>,
-    /// Plain-text label, the alphabetical tiebreak.
+    /// Plain-text label shown for the entry.
     pub label: &'a str,
     pub html: String,
+    sort_label: &'a str,
+    date: Option<&'a str>,
+    url_path: String,
+    stem: &'a str,
+    match_name: &'a str,
+    is_folder: bool,
 }
 
-/// Header order, for both levels: ordered entries first by order, then the
-/// rest, ties by label, so the order does not follow the folder walk.
-pub fn sort_nav_items(items: &mut [NavItem<'_>]) {
-    items.sort_by(|a, b| match (a.order, b.order) {
-        (Some(aw), Some(bw)) => aw.cmp(&bw).then_with(|| a.label.cmp(b.label)),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.label.cmp(b.label),
+impl<'a> NavItem<'a> {
+    fn page<P: SitePage + ?Sized>(page: &'a P, html: String) -> Self {
+        Self {
+            order: page.order(), label: page.nav_text(), html, sort_label: page.label(), date: page.date(),
+            url_path: page.url_path().to_string(), stem: page.clean_stem(), match_name: page.order_match_name(),
+            is_folder: page.is_folder_index(),
+        }
+    }
+
+    /// The entry of a term kind's root, which no page backs: a folder with no date.
+    pub fn term(key: &'a str, label: &'a str, order: Option<i32>, html: String) -> Self {
+        Self { order, label, html, sort_label: label, date: None, url_path: format!("{key}/index.html"), stem: key, match_name: key, is_folder: true }
+    }
+}
+
+impl SortableDoc for NavItem<'_> {
+    fn url_path(&self) -> &str { &self.url_path }
+    fn date(&self) -> Option<&str> { self.date }
+    fn order(&self) -> Option<i32> { self.order }
+    fn declared_sort(&self) -> Option<&SortField> { None }
+    fn clean_stem(&self) -> &str { self.stem }
+    fn is_folder_index(&self) -> bool { self.is_folder }
+    fn order_match_name(&self) -> &str { self.match_name }
+}
+
+impl SortableLabel for NavItem<'_> {
+    fn label(&self) -> &str { self.sort_label }
+}
+
+/// The top level of a nav bar in the order of the root's own listing. The
+/// root's resolved sort comes from its home page's children alone, which a term
+/// kind's entry is not one of: unless the home declares an axis, an entry with an
+/// `order` (a kind's, in the config) makes the root hand-ordered, as a page's
+/// does. A root with no home page is ordered by the axis its entries imply.
+pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P], edition: &str) -> Vec<NavItem<'a>> {
+    let home = pages.iter().find(|p| p.edition() == edition && crate::home::is_language_root(p.url_path()));
+    let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|mut sort| {
+        let axis_declared = matches!(home.and_then(|h| h.declared_sort()), Some(SortField::Axis(_)));
+        if !axis_declared && items.iter().any(|i| i.order.is_some()) {
+            sort.axis = SortAxis::Order;
+        }
+        sort
     });
+    sort_nav_items(items, resolved.as_ref())
+}
+
+/// Header order, for both levels: the order of the folder's own listing under
+/// `resolved`, so the nav and the folder's cards never disagree. A folder with
+/// no resolved sort is ordered by the axis its entries imply.
+pub fn sort_nav_items<'a>(items: Vec<NavItem<'a>>, resolved: Option<&ResolvedSort>) -> Vec<NavItem<'a>> {
+    let order: Vec<usize> = {
+        let refs: Vec<&NavItem<'a>> = items.iter().collect();
+        let resolved = resolved.cloned().unwrap_or_else(|| inferred_sort(&refs));
+        sort_by_resolved(&refs, &resolved).into_iter().filter_map(|r| items.iter().position(|i| std::ptr::eq(i, r))).collect()
+    };
+    let mut slots: Vec<Option<NavItem<'a>>> = items.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| slots[i].take()).collect()
 }
 
 /// The nav bar's page entries for the page at `current_url`, a header page
@@ -192,9 +248,9 @@ pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, na
         let source = page.source_path()
             .map(|path| format!(r#" data-source-file="{}" data-source-fm="nav""#, html_escape(path)))
             .unwrap_or_default();
-        NavItem { order: page.order(), label: page.nav_text(), html: format!(r#"<a href="{href}"{attrs}{source}>{}</a>"#, html_escape(page.nav_text())) }
+        NavItem::page(page, format!(r#"<a href="{href}"{attrs}{source}>{}</a>"#, html_escape(page.nav_text())))
     }).collect();
-    nest(items, &parents, lang)
+    nest(items, pages, &parents, lang)
 }
 
 /// Whether the current page is inside the folder entry `page`, at any depth,
@@ -229,7 +285,7 @@ fn parent_indices<P: SitePage>(pages: &[&P]) -> Vec<Option<usize>> {
 }
 
 /// Top-level items, each parent's link replaced by its group.
-fn nest<'a>(items: Vec<NavItem<'a>>, parents: &[Option<usize>], lang: Language) -> Vec<NavItem<'a>> {
+fn nest<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[&P], parents: &[Option<usize>], lang: Language) -> Vec<NavItem<'a>> {
     let mut slots: Vec<Option<NavItem<'a>>> = items.into_iter().map(Some).collect();
     let mut kids: Vec<Vec<NavItem<'a>>> = (0..slots.len()).map(|_| Vec::new()).collect();
     for (i, parent) in parents.iter().enumerate() {
@@ -240,9 +296,9 @@ fn nest<'a>(items: Vec<NavItem<'a>>, parents: &[Option<usize>], lang: Language) 
     }
     let mut group = 0;
     let mut top = Vec::new();
-    for (mut item, mut children) in slots.into_iter().zip(kids).filter_map(|(s, k)| s.map(|s| (s, k))) {
+    for (i, mut item, mut children) in slots.into_iter().zip(kids).enumerate().filter_map(|(i, (s, k))| s.map(|s| (i, s, k))) {
         if !children.is_empty() {
-            sort_nav_items(&mut children);
+            children = sort_nav_items(children, pages[i].direct_children_sort());
             group += 1;
             item.html = group_html(&item, &children, group, lang);
         }

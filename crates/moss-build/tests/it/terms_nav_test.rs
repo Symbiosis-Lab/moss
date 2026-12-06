@@ -13,7 +13,8 @@ fn nav_links(terms_config: &str) -> Vec<(String, String)> {
     nav_links_with(terms_config, &[])
 }
 
-/// As [`nav_links`], with extra root pages given as `(file, frontmatter lines)`.
+/// As [`nav_links`], with pages given as `(file, frontmatter lines)`: each a nav entry, except
+/// `index.md`, which replaces the home.
 fn nav_links_with(terms_config: &str, pages: &[(&str, &str)]) -> Vec<(String, String)> {
     let tmp = std::env::temp_dir().join(format!("moss_terms_nav_{}", uuid::Uuid::new_v4()));
     let write = |rel: &str, body: &str| {
@@ -29,7 +30,8 @@ fn nav_links_with(terms_config: &str, pages: &[(&str, &str)]) -> Vec<(String, St
         "---\ntitle: First\npartner: [Acme]\nsponsor: [Birch]\n---\n\nNote.\n",
     );
     for (file, front) in pages {
-        write(file, &format!("---\n{front}\nnav: true\n---\n\nBody.\n"));
+        let nav = if *file == "index.md" { "" } else { "nav: true\n" };
+        write(file, &format!("---\n{front}\n{nav}---\n\nBody.\n"));
     }
     let result = crate::site::build_full(&tmp.to_string_lossy());
     let html = fs::read_to_string(MossPaths::new(&tmp).staging_dir().join("index.html"));
@@ -107,6 +109,36 @@ fn kinds_with_weights_order_by_weight_not_by_config() {
     );
     let hrefs: Vec<&str> = links.iter().map(|(h, _)| h.as_str()).collect();
     assert_eq!(hrefs, vec!["/partners/", "/sponsors/", "/about/"], "{links:?}");
+}
+
+#[test]
+fn a_weighted_kind_leads_pages_with_no_order_and_follows_a_folder_with_one() {
+    let links = nav_links_with(
+        "[terms.partners]\nfields = [\"partner\"]\nnav = true\nweight = 2\n",
+        &[("zebra.md", "title: Zebra"), ("guide/index.md", "title: Guide\norder: 1")],
+    );
+    let hrefs: Vec<&str> = links.iter().map(|(h, _)| h.as_str()).collect();
+    assert_eq!(hrefs, vec!["/guide/", "/partners/", "/about/", "/zebra/"], "{links:?}");
+}
+
+#[test]
+fn a_home_that_declares_an_axis_orders_the_kinds_by_it_not_by_their_weight() {
+    let links = nav_links_with(
+        "[terms.partners]\nfields = [\"partner\"]\nnav = true\nweight = 1\n",
+        &[("index.md", "title: Home\nsort: title"), ("zebra.md", "title: Zebra")],
+    );
+    let hrefs: Vec<&str> = links.iter().map(|(h, _)| h.as_str()).collect();
+    assert_eq!(hrefs, vec!["/about/", "/partners/", "/zebra/"], "{links:?}");
+}
+
+#[test]
+fn a_home_sort_list_comes_before_a_weighted_kind() {
+    let links = nav_links_with(
+        "[terms.partners]\nfields = [\"partner\"]\nnav = true\nweight = 1\n",
+        &[("index.md", "title: Home\nsort: [zebra]"), ("zebra.md", "title: Zebra")],
+    );
+    let hrefs: Vec<&str> = links.iter().map(|(h, _)| h.as_str()).collect();
+    assert_eq!(hrefs, vec!["/zebra/", "/partners/", "/about/"], "{links:?}");
 }
 
 #[test]

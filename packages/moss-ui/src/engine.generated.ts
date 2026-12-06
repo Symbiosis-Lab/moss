@@ -3257,17 +3257,13 @@ export type TreeNode = { name: string; path: string; is_dir: boolean;
  */
 modified: number | null; 
 /**
- * Resolved publish date as `YYYY-MM-DD`, or `None`.
- * 
- * For markdown files: from frontmatter `date` field, filename `YYYY-MM-DD-…`
- * prefix, or ctime fallback. For folders: max recency over descendants per
- * the spec (see `compute_folder_recency`). Always `None` for non-md files.
+ * The date a listing sorts the page by (`date:`, an event's start, or a
+ * date stamp on the file name), or `None`. A folder carries its home
+ * page's. Never read from the file's mtime.
  */
 publish_date: string | null; 
 /**
- * Provenance of `publish_date`. Drives sort-zone classification:
- * `Frontmatter` and `FilenamePrefix` are explicit (dated-md zone);
- * `Ctime` is implicit (undated-md zone). For folders, always `None`.
+ * Where a page's `publish_date` came from. Always `DateSource::None` for folders.
  */
 date_source: DateSource; 
 /**
