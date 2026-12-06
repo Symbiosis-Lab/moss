@@ -169,10 +169,15 @@ fn guard_cli_open_with(folder_path: &str, subcommand: &str, home: Option<&Path>,
     }
     if let Some(vault) = crate::vault::paths::VaultRoot::find_containing_below(path, path, home) {
         let root = vault.as_str();
-        return Err(format!(
-            "'{folder_path}' belongs to the site at '{root}'.\n       {}",
-            next_step(subcommand, format!("Run moss on that folder instead:  moss {subcommand} \"{root}\""), Some(folder_path))
-        ));
+        let hint = if subcommand == "publish" {
+            format!(
+                "Publishing that site would publish content from the whole folder, including other folders that may contain private notes.\n       \
+                 To publish only '{folder_path}', move or copy it outside that site."
+            )
+        } else {
+            next_step(subcommand, format!("Run moss on that folder instead:  moss {subcommand} \"{root}\""))
+        };
+        return Err(format!("'{folder_path}' belongs to the site at '{root}'.\n       {hint}"));
     }
     let listing = if list_allowing_download(path, CLI_LISTING_WAIT) { Listing::Settled } else { Listing::Settling };
     let (report, plan) = scan_and_plan_with(&cli_limits(), path, home, |report| plan_unowned_open(report, listing), request);
@@ -309,14 +314,10 @@ pub fn restore_moss_copy(root: &Path, copy: &str) -> Result<(), String> {
 /// `moss rename` reaches this guard only when no folder above the file has a
 /// `.moss/`, so the file is in no site yet, even when the current directory
 /// is inside one: its way forward is to make one.
-fn next_step(subcommand: &str, default: String, contained_folder: Option<&str>) -> String {
-    match (subcommand, contained_folder) {
-        ("publish", Some(folder)) => format!(
-            "Publishing that site would publish content from the whole folder, including other folders that may contain private notes.\n       \
-             To publish only '{folder}', move or copy it outside that site."
-        ),
-        ("rename", _) => "The file is not inside a moss site. Run `moss build` once on the folder that should be the site, then run the rename again.".to_string(),
-        ("new", _) => "The folder is not inside a moss site. Run `moss build` once on the folder that should be the site, then run `moss new` again with a folder inside it.".to_string(),
+fn next_step(subcommand: &str, default: String) -> String {
+    match subcommand {
+        "rename" => "The file is not inside a moss site. Run `moss build` once on the folder that should be the site, then run the rename again.".to_string(),
+        "new" => "The folder is not inside a moss site. Run `moss build` once on the folder that should be the site, then run `moss new` again with a folder inside it.".to_string(),
         _ => default,
     }
 }
@@ -374,8 +375,7 @@ pub fn cli_refusal_message(
             rel = primary.rel_path,
             hint = next_step(
                 subcommand,
-                format!("Run moss on that folder instead:  moss {subcommand} \"{folder_path}/{}\"", primary.rel_path),
-                None,
+                format!("Run moss on that folder instead:  moss {subcommand} \"{folder_path}/{}\"", primary.rel_path)
             ),
         );
     }
@@ -383,19 +383,19 @@ pub fn cli_refusal_message(
         return format!(
             "'{folder}' looks like {desc} — moss will not turn it into a site.\n       {hint}",
             folder = folder_path,
-            hint = next_step(subcommand, format!("Run moss {subcommand} on the folder that holds your site instead."), None),
+            hint = next_step(subcommand, format!("Run moss {subcommand} on the folder that holds your site instead.")),
         );
     }
     if !report.root_listing_complete {
         return format!(
             "'{folder_path}' could not be listed completely, so moss cannot tell whether a site is already in it.\n       {}",
-            next_step(subcommand, "Run moss again once the folder has finished syncing.".to_string(), None),
+            next_step(subcommand, "Run moss again once the folder has finished syncing.".to_string()),
         );
     }
     // Truncated Normal, nothing found: a folder below could not be read.
     format!(
         "moss could not read every folder in '{folder_path}', so it cannot tell whether a site is already in it.\n       {}",
-        next_step(subcommand, format!("Run moss {subcommand} again once every folder in it can be read (check its permissions, or let it finish syncing)."), None),
+        next_step(subcommand, format!("Run moss {subcommand} again once every folder in it can be read (check its permissions, or let it finish syncing).")),
     )
 }
 
