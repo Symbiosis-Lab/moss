@@ -52,7 +52,6 @@ export function sendLeft(channels: readonly string[], skipped: ReadonlySet<strin
     const sent: Sent[] = [];
     let stopped = false;
     for (const channel of channels) {
-      if (skipped.has(channel)) continue;
       let opened = false;
       const answer = stopped || !goesOn() ? null : await sendCopies(folderPath, siteUrl, checkPages, { ...scope, only_channel: channel, ...(resume_draft?.channel === channel ? { resume_draft } : {}) }, (s) => {
         opened ||= s.outcome === "open";
