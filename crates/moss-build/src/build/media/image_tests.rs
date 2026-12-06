@@ -1775,28 +1775,6 @@ fn a_heic_a_mac_encoded_builds_from_its_kept_encode_where_nothing_decodes_it() {
     assert!(again.error.is_none() && h.staging.join("pic.heic.webp").exists(), "{:?}", again.error);
 }
 
-/// The probe's verdict is worked out again from the source: adding it to a
-/// record the cloud holds would be an upload on every machine.
-#[cfg(unix)]
-#[test]
-fn format_probe_leaves_a_record_the_cloud_holds_unwritten() {
-    crate::infra::home::with_moss_home(|_| {
-        use std::os::unix::fs::MetadataExt;
-        let dir = tempfile::tempdir().unwrap();
-        let cache = crate::build::cache::TransformCache::for_site(&crate::moss_paths::MossPaths::new(dir.path()));
-        let src = dir.path().join("small.jpg");
-        make_big_jpeg(&src, 32, 32);
-        let oid = "c".repeat(64);
-        // The probe reads the record once to look, then once to merge.
-        let (_managed, _in_cloud, inode) = crate::build::cache::tests::cloud_held_owned_record(&cache, &oid, 2);
-
-        should_skip(&src, "jpg", fs::metadata(&src).unwrap().len(), &ImageCompressionConfig::default(), &cache, &oid, false);
-
-        crate::build::cloud_readiness::storage::drain_cache_publications(&mut |_| {});
-        assert_eq!(fs::metadata(cache.record_path(&oid)).unwrap().ino(), inode, "the record the cloud held is not replaced");
-    });
-}
-
 #[test]
 fn should_not_skip_small_jpg_png_for_already_small() {
     // png/jpg/jpeg always get encoded — the synthesizer's
@@ -2533,6 +2511,48 @@ fn a_stale_pre_fix_format_probe_entry_is_not_reused_after_the_version_bump() {
         Some(SkipReason::AlreadySmall),
         "an entry cached under the pre-fix version must not be served as current"
     );
+}
+
+/// After an update that changes the probe's rules, every picture is asked
+/// about again. The answer is this computer's to keep: rewriting each synced
+/// record would upload one file per picture on every machine.
+#[test]
+fn a_reprobe_after_an_update_rewrites_no_synced_record() {
+    crate::infra::home::with_moss_home(|_| {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = crate::build::cache::TransformCache::for_site(&MossPaths::new(dir.path()));
+        let src = dir.path().join("photo.jpg");
+        make_big_jpeg(&src, 400, 300);
+        let size = fs::metadata(&src).unwrap().len();
+        let cfg = ImageCompressionConfig::default();
+        let oid = crate::build::cache::ObjectStore::hash_file(&src).unwrap();
+        let verdict = b"null";
+        let record = crate::build::cache::TransformRecord {
+            source_oid: oid.clone(),
+            source_size: size,
+            transforms: std::collections::HashMap::from([(
+                FORMAT_PROBE_TRANSFORM.to_string(),
+                crate::build::cache::TransformEntry {
+                    kept_for: None, validation: None,
+                    oid: cache.objects().store_bytes(verdict).unwrap(),
+                    size: verdict.len() as u64,
+                    params: serde_json::json!({"min_size_kb": cfg.min_size_kb, "max_edge": cfg.max_edge, "ext": "jpg", "v": FORMAT_PROBE_VERSION - 1}),
+                },
+            )]),
+        };
+        cache.put(&record, crate::build::cache::RecordMode::Request).unwrap();
+        crate::build::cloud_readiness::storage::drain_cache_publications(&mut |_| {});
+        let synced = fs::read(cache.record_path(&oid)).unwrap();
+
+        assert_eq!(should_skip(&src, "jpg", size, &cfg, &cache, &oid, false), None);
+        crate::build::cloud_readiness::storage::drain_cache_publications(&mut |_| {});
+        assert_eq!(fs::read(cache.record_path(&oid)).unwrap(), synced, "the synced record is left as the older moss wrote it");
+
+        fs::remove_file(&src).unwrap();
+        forget_probes(&cache);
+        forget_probes(&cache.machine_local().unwrap());
+        assert_eq!(should_skip(&src, "jpg", size, &cfg, &cache, &oid, false), None, "the new verdict is kept on this computer");
+    });
 }
 
 #[test]
