@@ -129,20 +129,49 @@ pub fn read_log_content(log_dir: &Path) -> Result<String, String> {
 /// Keep the most-recent `budget` bytes of `content` (the TAIL). When earlier
 /// bytes are dropped, prefix a one-line marker so a reader (human or AI) knows
 /// the log was head-truncated and by how much. Char-boundary safe.
+///
+/// A copy's send lines in the dropped part are kept ahead of the tail, newest
+/// first within [`SEND_LINES_BYTES`] of the budget: a send followed by a few
+/// minutes of build notes would otherwise leave no trace of what it did. That
+/// share is set aside before the tail is chosen, so every dropped byte is scanned.
 fn tail_with_marker(content: &str, budget: usize) -> String {
     if content.len() <= budget {
         return content.to_string();
     }
-    // Keep the last `budget` bytes; nudge forward to a char boundary so we never
-    // slice through a multi-byte sequence.
-    let start = content.ceil_char_boundary(content.len() - budget);
+    let reserve = SEND_LINES_BYTES.min(budget / 2);
+    // Nudge forward to a char boundary so we never slice through a multi-byte sequence.
+    let start = content.ceil_char_boundary(content.len() - budget + reserve);
+    let sends = send_lines(content.get(..start).unwrap_or_default(), reserve);
+    let kept = if sends.is_empty() { "" } else { "; the send lines among them follow, then the tail" };
     format!(
-        "…[{} earlier bytes truncated; showing most-recent {} of {} bytes]…\n{}",
+        "…[{} earlier bytes truncated{kept}; showing most-recent {} of {} bytes]…\n{sends}{}",
         start,
         content.len() - start,
         content.len(),
         content.get(start..).unwrap_or(content)
     )
+}
+
+/// The share of the tail budget given to send lines from the dropped part.
+const SEND_LINES_BYTES: usize = 96 * 1024;
+
+/// The lines of `head` a copy's send writes (`copy`, `syndication` and `plugin`
+/// targets), newest kept within `budget` bytes, in their order.
+fn send_lines(head: &str, budget: usize) -> String {
+    let is_send = |line: &str| {
+        let lead = line.get(..line.ceil_char_boundary(line.len().min(64))).unwrap_or_default();
+        ["][copy][", "][syndication][", "][plugin]["].iter().any(|t| lead.contains(t))
+    };
+    let mut kept: Vec<&str> = Vec::new();
+    let mut size = 0;
+    for line in head.lines().rev().filter(|l| is_send(l)) {
+        if size + line.len() + 1 > budget {
+            break;
+        }
+        size += line.len() + 1;
+        kept.push(line);
+    }
+    kept.iter().rev().map(|l| format!("{l}\n")).collect()
 }
 
 /// Compose the `=== RECENT ERRORS ===` section from a ring snapshot.
@@ -868,6 +897,45 @@ mod tests {
             result.unwrap_err().contains("No log file found"),
             "Error should mention missing log file"
         );
+    }
+
+    #[test]
+    fn a_send_followed_by_more_than_the_budget_of_build_notes_keeps_its_lines() {
+        let dir = tempdir().unwrap();
+        let send = "[2026-12-04][15:53:01][1][copy][INFO] LinkedIn picture number=1 result=not-taken\n\
+                    [2026-12-04][15:53:02][1][syndication][INFO] a copy handed off\n\
+                    [2026-12-04][15:53:02][1][plugin][WARN] [plugin console] cover not placed\n";
+        let note = "[2026-12-04][21:03:45][1][moss_build::build::markdown::hero_ink#note][WARN] a picture has no alt\n";
+        let notes = note.repeat(MAX_LOG_TAIL_BYTES / note.len() + 10);
+        std::fs::write(dir.path().join("moss.log"), format!("{send}{notes}")).unwrap();
+
+        let out = read_log_content(dir.path()).unwrap();
+        for line in send.lines() {
+            assert!(out.contains(line), "{line} was dropped");
+        }
+        assert!(out.ends_with(note), "the tail stays");
+        assert!(out.len() <= MAX_LOG_TAIL_BYTES + 256, "budget kept, got {}", out.len());
+    }
+
+    #[test]
+    fn the_newest_send_just_inside_the_dropped_part_is_kept_with_an_older_one() {
+        let dir = tempdir().unwrap();
+        let send = |n: u32| format!("[2026-12-04][15:53:0{n}][1][copy][INFO] LinkedIn picture number={n} result=not-taken\n");
+        let note = "[2026-12-04][21:03:45][1][moss_build::build::markdown::hero_ink#note][WARN] a picture has no alt\n";
+        let (older, newest) = (send(1), send(2));
+        // After the newest send, one byte short of the budget's worth: a cut at
+        // `len - budget` falls on the newest send's first byte.
+        let after = MAX_LOG_TAIL_BYTES - newest.len();
+        let notes = note.repeat(after / note.len());
+        let pad = format!("{}\n", "p".repeat(after - notes.len() - 1));
+        std::fs::write(dir.path().join("moss.log"), format!("{older}{}{newest}{pad}{notes}", note.repeat(50))).unwrap();
+
+        let out = read_log_content(dir.path()).unwrap();
+        assert!(out.contains(newest.trim_end()), "the newest send was dropped");
+        assert!(out.contains(older.trim_end()), "the older send was dropped");
+        assert!(out.lines().next().unwrap().contains("send lines among them follow"), "the marker names where they come from");
+        assert!(out.ends_with(note), "the tail stays");
+        assert!(out.len() <= MAX_LOG_TAIL_BYTES + 256, "budget kept, got {}", out.len());
     }
 
     #[test]
