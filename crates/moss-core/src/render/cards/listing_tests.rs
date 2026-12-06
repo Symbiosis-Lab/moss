@@ -132,3 +132,39 @@ fn scoped_listing_card_resort_preserves_pins_and_scoped_date_ties_before_years()
         }
     }
 }
+
+#[test]
+fn mixed_folder_and_article_pins_share_one_prefix_and_threshold() {
+    let docs = [
+        PageFacts { url_path: "course/section/index.html".into(), is_folder_index: true, order: Some(2), ..Default::default() },
+        PageFacts { url_path: "course/reading/index.html".into(), is_folder_index: true, ..Default::default() },
+        PageFacts { url_path: "course/lesson/index.html".into(), date: Some("2023-01-01".into()), order: Some(1), ..Default::default() },
+        PageFacts { url_path: "course/appendix/index.html".into(), date: Some("2024-01-01".into()), ..Default::default() },
+        PageFacts { url_path: "course/resources/index.html".into(), is_folder_index: true, ..Default::default() },
+    ];
+    let items = [
+        ChildItemProps { order: Some(2), ..folder(&docs[0].url_path) },
+        folder(&docs[1].url_path),
+        ChildItemProps { order: Some(1), ..card(&docs[2].url_path, Some("2023-01-01")) },
+        card(&docs[3].url_path, Some("2024-01-01")),
+        folder(&docs[4].url_path),
+    ];
+    let (none, place) = (HashSet::new(), Default::default());
+    for (n, sequence) in [(5, false), (4, true)] {
+        let refs: Vec<_> = docs[..n].iter().collect();
+        let sort = crate::sort::resolve_listing_sort("course", None, &refs);
+        assert_eq!(sort.is_sequence(), sequence, "two of {n} listed entries are pinned");
+        for style in ["list", "summary", "lead", "grid", "poster"] {
+            let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, "year", &none, &place) };
+            let html = rows_html(&items[..n], &ask, &(), Language::En, None);
+            let position = |name: &str| html.find(name).unwrap_or_else(|| panic!("{name} missing: {html}"));
+            assert!(position("/course/lesson/") < position("/course/section/")
+                && position("/course/section/") < position("/course/reading/"), "{style}: mixed pins must lead in numeric order");
+            if sequence {
+                assert!(!html.contains("2023") && !html.contains("2024") && !html.contains("<h2>"), "{style}: sequence dates leaked");
+            } else if matches!(style, "list" | "summary" | "lead") {
+                assert!(position("/course/section/") < position("<h2>2024</h2>"), "{style}: pins belong outside the years");
+            }
+        }
+    }
+}

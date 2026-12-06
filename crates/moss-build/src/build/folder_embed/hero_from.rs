@@ -113,15 +113,15 @@ fn first_page<'a>(
             return None;
         }
     };
-    // A folder lists newest first, so the first of `when:upcoming` would be the
-    // furthest away. `group:upcoming` is the listing's own soonest-first order.
+    // A hero reads one slot. The upcoming listing reserves it for the next
+    // event, even when the folder also has pins.
     let group = parsed
         .group
         .clone()
         .or_else(|| (parsed.when == Some("upcoming")).then(|| "upcoming".to_string()))
         .map(moss_core::Resolved::frontmatter);
     let now = super::upcoming::minute(now);
-    let ask = moss_core::page::listing::OrderAsk { folder: &folder_slug, flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: None, when: None, now: &now };
+    let ask = moss_core::page::listing::OrderAsk { folder: &folder_slug, flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: Some(1), when: None, now: &now };
     let ordered = members::order(&pages, target_doc, &ask);
     ordered.limited.first().copied()
 }

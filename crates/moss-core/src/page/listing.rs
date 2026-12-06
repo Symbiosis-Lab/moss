@@ -344,9 +344,11 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         && ask.when == Some("upcoming")
         && ask.sort.is_none()
         && target.is_none_or(|t| t.declared_sort().is_none());
-    let sorted = if group == "upcoming" || soonest_first {
-        let keep_order = (!resolved.axis.shows_date() || resolved.explicit_order.is_some()) && !soonest_first;
-        upcoming_first(sorted, ask.now, &resolved, keep_order)
+    let upcoming = group == "upcoming" || soonest_first;
+    let sorted = if upcoming {
+        let keep_order = !resolved.is_inferred()
+            && (!resolved.axis.shows_date() || resolved.explicit_order.is_some()) && !soonest_first;
+        upcoming_first(sorted, ask.now, &resolved, keep_order, ask.limit)
     } else {
         sorted
     };
@@ -354,7 +356,8 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         Some(n) if n > 0 && n < sorted.len() => (sorted[..n].to_vec(), true),
         _ => (sorted, false),
     };
-    Ordered { folder: ask.folder.to_string(), resolved, style, group, pre_ordered: soonest_first, limited, truncated }
+    let pre_ordered = soonest_first || (upcoming && resolved.has_pins());
+    Ordered { folder: ask.folder.to_string(), resolved, style, group, pre_ordered, limited, truncated }
 }
 
 /// Explicit sorts may have been resolved already (including a term kind's
@@ -369,19 +372,31 @@ pub(super) fn member_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: 
     crate::sort::resolve_listing_sort(folder, declared, pages)
 }
 
-/// Upcoming events first (soonest first), then the rest (newest first). With
-/// `keep_order` (already ordered by a non-date axis) each part keeps its order.
-fn upcoming_first<'a, P: SitePage>(pages: Vec<&'a P>, now: &str, sort: &ResolvedSort, keep_order: bool) -> Vec<&'a P> {
-    let (soon, rest): (Vec<_>, Vec<_>) = pages.into_iter().partition(|p| is_upcoming(*p, now));
+/// Keep the next event in the cut, then give any remaining slots to pins
+/// before filling them with the usual upcoming and earlier runs.
+fn upcoming_first<'a, P: SitePage>(pages: Vec<&'a P>, now: &str, sort: &ResolvedSort, keep_order: bool, limit: Option<usize>) -> Vec<&'a P> {
+    let (soon, rest): (Vec<_>, Vec<_>) = pages.iter().copied().partition(|p| is_upcoming(*p, now));
     if keep_order {
         return soon.into_iter().chain(rest).collect();
     }
-    let mut by = sort.clone();
-    by.axis = SortAxis::DateAsc;
-    by.explicit_order = None;
-    let mut sorted = crate::sort::sort_by_resolved(&soon, &by);
-    by.axis = SortAxis::Date;
-    sorted.extend(crate::sort::sort_by_resolved(&rest, &by));
+    let soon = crate::sort::sort_by_resolved(&soon, &sort.chronological(SortAxis::DateAsc));
+    let rest = crate::sort::sort_by_resolved(&rest, &sort.chronological(SortAxis::Date));
+    if !sort.has_pins() {
+        return soon.into_iter().chain(rest).collect();
+    }
+
+    let pinned = |p: &P| sort.is_pin(None, p.url_path(), p.order());
+    let nearest = soon.first().map(|p| p.url_path());
+    let mut sorted: Vec<_> = pages.into_iter().filter(|p| pinned(*p))
+        .chain(soon.iter().copied().chain(rest).filter(|p| !pinned(*p)))
+        .collect();
+    if let (Some(n), Some(nearest)) = (limit.filter(|n| *n > 0), nearest) {
+        if let Some(at) = sorted.iter().position(|p| p.url_path() == nearest).filter(|at| *at >= n) {
+            // The nearest event displaces the last page that would have fit.
+            // The preceding pins stay in numeric order, including at limit 1.
+            sorted[n - 1..=at].rotate_right(1);
+        }
+    }
     sorted
 }
 

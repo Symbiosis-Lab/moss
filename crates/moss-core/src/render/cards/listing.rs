@@ -102,16 +102,17 @@ pub fn row_props<P: SitePage, D: std::borrow::Borrow<P>, H: CardHost<P>>(
     (props, takes_count)
 }
 
-/// The listing's subfolders and its pages, in the order they are drawn.
+/// The listing's pins, leading subfolders and remaining pages, in display order.
 pub struct Arranged<'a> {
+    pub pins: Vec<&'a ChildItemProps>,
     pub folders: Vec<&'a ChildItemProps>,
     pub articles: Vec<&'a ChildItemProps>,
 }
 
 impl<'a> Arranged<'a> {
-    /// Folders then pages, as one run.
+    /// Pins, folders and pages, as one run.
     pub fn flat(&self) -> Vec<&'a ChildItemProps> {
-        self.folders.iter().chain(&self.articles).copied().collect()
+        self.pins.iter().chain(&self.folders).chain(&self.articles).copied().collect()
     }
 }
 
@@ -128,20 +129,21 @@ pub fn arrange<'a>(items: &'a [ChildItemProps], ask: &RowsAsk<'_>) -> Arranged<'
         let ascending = ask.sort.is_some_and(|s| s.axis == SortAxis::DateAsc);
         sorted.sort_by(|a, b| ask.date_cmp(a, b, ascending));
     }
+    let (pins, mut remainder): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|item| ask.is_pin(item));
     if ask.group() == "upcoming" {
-        sorted = upcoming_first(sorted, ask, keep);
+        remainder = upcoming_first(remainder, ask, keep);
     }
-    // Folders lead the pages in every style; a typed order is drawn as typed
-    // unless the author asked for year sections. A dated folder on a date
-    // order without year sections takes its place by date, since year
-    // buckets hold only pages.
+    // After the pins, folders normally lead. Typed order keeps its positions
+    // unless grouping by year. In a chronology without year sections a dated
+    // folder takes its place by date.
     let typed = ask.sort.is_some_and(|s| s.explicit_order.is_some());
-    let folders_lead = !typed || ask.group() == "year";
+    let grouped_pins = ask.group() == "upcoming" && ask.sort.is_some_and(ResolvedSort::has_pins);
+    let folders_lead = !grouped_pins && (!typed || ask.group() == "year");
     let interleave_dated = ask.group() != "year" && axis.shows_date();
-    let (folders, articles) = sorted
+    let (folders, articles) = remainder
         .into_iter()
         .partition(|i| folders_lead && i.subfolder && !(interleave_dated && i.date_display.is_some()));
-    Arranged { folders, articles }
+    Arranged { pins, folders, articles }
 }
 
 /// The listing of `items` as its style draws it. `stream`, which draws each
@@ -164,8 +166,9 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
             item
         }).collect()
     };
-    let (folders, articles) = (undated(&arranged.folders), undated(&arranged.articles));
-    arranged_html(&Arranged { folders: folders.iter().collect(), articles: articles.iter().collect() }, items, ask, pictures, lang, typesetting)
+    let (pins, folders, articles) = (undated(&arranged.pins), undated(&arranged.folders), undated(&arranged.articles));
+    let undated = Arranged { pins: pins.iter().collect(), folders: folders.iter().collect(), articles: articles.iter().collect() };
+    arranged_html(&undated, items, ask, pictures, lang, typesetting)
 }
 
 /// [`rows_html`] over cards already [`arrange`]d; `items` are all of them.
@@ -187,8 +190,8 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     let (folders, articles) = (&arranged.folders, &arranged.articles);
 
     let mut html = String::new();
-    for folder in folders {
-        html.push_str(&row(folder));
+    for item in arranged.pins.iter().chain(folders) {
+        html.push_str(&row(item));
         html.push('\n');
     }
     if summary && !folders.is_empty() && !articles.is_empty() {
@@ -197,12 +200,7 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     if ask.group() == "upcoming" {
         html.push_str(&upcoming_sections(articles, ask.upcoming, row));
     } else if ask.group() == "year" && !articles.is_empty() {
-        let (pins, remainder): (Vec<_>, Vec<_>) = articles.iter().copied().partition(|item| ask.is_pin(item));
-        for pin in pins {
-            html.push_str(&row(pin));
-            html.push('\n');
-        }
-        let sections: Vec<String> = bucket_by_year(&remainder).into_iter().map(|(year, arts)| {
+        let sections: Vec<String> = bucket_by_year(articles).into_iter().map(|(year, arts)| {
             if !summary {
                 return minimal_year_section(year, &arts, ask.no_dates, lang, typesetting);
             }

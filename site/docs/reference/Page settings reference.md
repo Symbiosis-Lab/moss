@@ -179,7 +179,7 @@ Without `children_style`, moss picks: `summary` when more than half the pages ha
 | `title` | A to Z |
 | `[intro, setup]` | These pages first, in this order, then the rest |
 
-When `sort` is missing, pages with an `order` in the listed folder come first, lowest number first. If at least half of the remaining pages have dates, those pages sort newest first with undated pages last. Otherwise the remaining pages sort by title. If half or more of all the listed pages have an eligible `order`, the listing hides dates and year headings. In a dated listing with fewer pins, the pins sit above the first year heading.
+When `sort` is missing, pages with an `order` in the listed folder come first, lowest number first. If at least half of the remaining pages have dates, those pages sort newest first with undated pages last. Otherwise the remaining pages sort by title. If half or more of all the listed pages, including subfolder cards, have an eligible `order`, the listing hides dates and year headings. In a dated listing with fewer pins, the pins sit above the first year heading.
 
 `order` belongs to the folder the page lives in. A page pulled up from a subfolder or included with `also_in` doesn't bring its number into another folder's listing, even to break a tie on the same date. Explicit `sort: order` uses those numbers too. A dated subfolder's own card can sit among the pages by date when there are no year sections. ^sort-order
 
@@ -197,6 +197,8 @@ A page with `start:` is an event. `date:` stays the day you posted it.
 | `online` | The address to attend online |
 
 Write the time as the clock reads where it happens (`14:00`, no offset), and name the zone in `timezone:`. moss warns when `end` comes before `start`.
+
+With `children_group: upcoming` (or `group:upcoming` in an embed) and no explicit sort, a limited list reserves one slot for the next event, then admits pins in numeric order before filling any remaining slots. Admitted pins still appear above the event groups. If the limit is one, the next event wins. If there is no upcoming event, pins can take every slot.
 
 ### Places
 

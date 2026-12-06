@@ -122,6 +122,17 @@ impl ResolvedSort {
         scoped_order(folder.or(self.scope.as_ref().map(|s| s.folder.as_str())), url, order)
     }
 
+    /// Compare by date without letting a pin outrank a different date.
+    pub(crate) fn chronological(&self, axis: SortAxis) -> Self {
+        let mut sort = self.clone();
+        sort.axis = axis;
+        sort.explicit_order = None;
+        if let Some(scope) = &mut sort.scope {
+            scope.pins = None;
+        }
+        sort
+    }
+
     pub fn pin_cmp(&self, a: &DateSortKey<'_>, b: &DateSortKey<'_>) -> Option<std::cmp::Ordering> {
         (self.has_pins() && (a.order.is_some() || b.order.is_some()))
             .then(|| cmp_order(a.order, b.order).then_with(|| a.url_path.cmp(b.url_path)))
@@ -307,17 +318,18 @@ fn half_dated<'a, D: SortableDoc + 'a>(pages: impl Iterator<Item = &'a D>) -> bo
 
 fn infer_axis<D: SortableDoc>(folder: &str, children: &[&D]) -> (ResolvedSort, bool) {
     let ordered = |d: &D| d.order().is_some() && in_folder(folder, d.url_path());
-    let pages = || children.iter().copied().filter(|c| !c.is_folder_index());
-    let pinned = pages().filter(|d| ordered(d)).count();
-    let rest = || pages().filter(|d| !ordered(d));
+    let pinned = children.iter().copied().filter(|d| ordered(d)).count();
+    // Folder entries count toward the sequence, but not the date signal:
+    // the remainder reads as a listing of its own, with folders as context.
+    let rest = || children.iter().copied().filter(|d| !d.is_folder_index() && !ordered(d));
     let chronological = half_dated(rest());
     let axis = if chronological { SortAxis::Date } else { SortAxis::Title };
-    let pins = if pinned > 0 && pinned * 2 >= pages().count() {
-        Pins::Sequence
-    } else if children.iter().copied().any(ordered) {
-        Pins::Prefix
-    } else {
+    let pins = if pinned == 0 {
         Pins::None
+    } else if pinned * 2 >= children.len() {
+        Pins::Sequence
+    } else {
+        Pins::Prefix
     };
     (ResolvedSort::by(axis).scoped(folder, Some(pins)), !chronological && rest().any(|d| d.date().is_some()))
 }
@@ -512,14 +524,16 @@ mod inference_tests {
     }
 
     #[test]
-    fn an_ordered_subfolder_can_be_pinned_without_making_a_sequence() {
+    fn ordered_subfolders_count_toward_a_sequence() {
         let f = folder("root/index.html", None);
         let article = art("welcome", None, None);
         let mut ordered = folder("root/news/index.html", None);
         ordered.order_v = Some(1);
         let plain = folder("root/projects/index.html", None);
-        assert!(resolve_folder_sort(&f, &[&article, &plain, &ordered]).has_pins());
-        assert!(!resolve_folder_sort(&f, &[&plain, &ordered]).is_sequence());
+        let mixed = resolve_folder_sort(&f, &[&article, &plain, &ordered]);
+        assert!(mixed.has_pins());
+        assert!(!mixed.is_sequence());
+        assert!(resolve_folder_sort(&f, &[&plain, &ordered]).is_sequence());
         assert_eq!(inferred_sort(&[&plain, &ordered]).axis, SortAxis::Order);
     }
 

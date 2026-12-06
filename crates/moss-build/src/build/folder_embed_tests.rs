@@ -3422,3 +3422,39 @@ fn children_count_with_an_empty_form_hides_just_that_count() {
     assert!(grid.contains(">2 items<"), "{grid}");
     assert!(!grid.contains("<span class=\"moss-card-meta\"></span>"), "{grid}");
 }
+
+#[test]
+fn upcoming_limits_reserve_the_next_event_and_keep_admitted_pins_first() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    let next = dated_event("events/next.html", "Next Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(2);
+    let mut past = dated_event("events/past.html", "Past Show", Date(2020, 1, 1));
+    past.order = Some(1);
+    let docs = [folder, later, next, past];
+
+    for style in ["list", "grid"] {
+        for (limit, expected) in [
+            (Some(1), vec!["Next Show"]),
+            (Some(2), vec!["Past Show", "Next Show"]),
+            (Some(3), vec!["Past Show", "Later Show", "Next Show"]),
+            (None, vec!["Past Show", "Later Show", "Next Show"]),
+        ] {
+            let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
+                limit, group: Some("upcoming".into()), style: Some(style.into()), ..Default::default()
+            };
+            let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
+            let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+            let mut shown: Vec<_> = ["Next Show", "Later Show", "Past Show"].into_iter()
+                .filter_map(|title| html.find(title).map(|at| (at, title))).collect();
+            shown.sort_unstable();
+            assert_eq!(shown.into_iter().map(|(_, title)| title).collect::<Vec<_>>(), expected, "{style}, limit {limit:?}");
+            if style == "list" && expected.len() > 1 {
+                let group = html.find("data-group=\"upcoming\"").unwrap();
+                assert!(html.find("Past Show").unwrap() < group && group < html.find("Next Show").unwrap(), "{html}");
+            }
+        }
+    }
+}
