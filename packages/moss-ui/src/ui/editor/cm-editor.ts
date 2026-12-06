@@ -163,6 +163,9 @@ export const applyEmbedWidth = createApplyEmbedWidth(async (md, width) => {
   return r.status === 'ok' ? r.data : md;
 });
 
+/** An edit that ends a gesture (an instrument's write, a grip's drop) is saved at once rather than after the typing pause. */
+export const endsGesture = (tr: Transaction): boolean => tr.isUserEvent('input.instrument') || tr.isUserEvent('move.line.drop');
+
 export interface CmEditorOptions {
   content: string;
   container: HTMLElement;
@@ -368,7 +371,7 @@ export class CmEditor {
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
         if (update.selectionSet || update.docChanged) options.onCaretMove?.();
-        if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
+        if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some(endsGesture));
       }),
       // The title sits in `.cm-scroller` above the text; the band below keeps
       // the caret clear of the fixed insert pill.

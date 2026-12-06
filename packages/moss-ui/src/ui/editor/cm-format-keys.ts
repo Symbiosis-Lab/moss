@@ -487,12 +487,12 @@ export function siblingsAt(state: EditorState, lineFrom: number): { siblings: Sp
 /**
  * Move the siblings `run[lo..hi]` to gap `gap`: gap `k` lies before `run[k]`, and `run.length` is after the last. One transaction and one undo step; the text between neighbours (blank lines, a missing final newline) stays where it is, and a selection endpoint inside the moved text or inside what it passes moves with it. Returns false, changing nothing, for the unit's own gaps (`lo`, `hi + 1`).
  */
-export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi: number, gap: number): boolean {
+export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi: number, gap: number, userEvent = 'move.line'): boolean {
   if (view.state.readOnly || gap < 0 || gap > run.length || (gap >= lo && gap <= hi + 1)) return false;
   const { doc, selection } = view.state;
   if (run[lo].para) {
     const paraAt = run.map((r, i) => (r.para ? i : -1)).filter((i) => i >= 0);
-    if (gap < paraAt[0] || gap > paraAt[paraAt.length - 1] + 1) return lo === hi && moveOutOfParagraph(view, run, lo, gap);
+    if (gap < paraAt[0] || gap > paraAt[paraAt.length - 1] + 1) return lo === hi && moveOutOfParagraph(view, run, lo, gap, userEvent);
   }
   const moving = { from: run[lo].from, to: run[hi].to };
   const passed = gap < lo ? { from: run[gap].from, to: run[lo - 1].to } : { from: run[hi + 1].from, to: run[gap - 1].to };
@@ -503,7 +503,7 @@ export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi
   view.dispatch({
     changes: { from: a.from, to: b.to, insert: doc.sliceString(b.from, b.to) + sep + doc.sliceString(a.from, a.to) },
     selection: EditorSelection.single(at(selection.main.anchor), at(selection.main.head)),
-    userEvent: 'move.line',
+    userEvent,
     annotations: isolateHistory.of('full'),
     scrollIntoView: true,
   });
@@ -511,7 +511,7 @@ export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi
 }
 
 /** One line of a paragraph to gap `gap` outside it: it lands as a block of its own, a blank line on each side where it touches text, and the selection goes with it. */
-function moveOutOfParagraph(view: EditorView, run: readonly Span[], at: number, gap: number): boolean {
+function moveOutOfParagraph(view: EditorView, run: readonly Span[], at: number, gap: number, userEvent: string): boolean {
   const { state } = view;
   const { doc } = state;
   const line = run[at];
@@ -527,7 +527,7 @@ function moveOutOfParagraph(view: EditorView, run: readonly Span[], at: number, 
   view.dispatch({
     changes,
     selection: EditorSelection.single(follow(state.selection.main.anchor), follow(state.selection.main.head)),
-    userEvent: 'move.line',
+    userEvent,
     annotations: isolateHistory.of('full'),
     scrollIntoView: true,
   });
@@ -733,7 +733,7 @@ export function lineIndicatorExtension(): Extension {
     gripDragExtension({
       press: pressIndicator,
       siblingsAt,
-      move: (view, siblings, at, gap) => { moveToGap(view, siblings, at, at, gap); },
+      move: (view, siblings, at, gap) => { moveToGap(view, siblings, at, at, gap, 'move.line.drop'); },
     }),
   ];
 }

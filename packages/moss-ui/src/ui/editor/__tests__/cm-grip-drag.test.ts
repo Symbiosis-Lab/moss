@@ -1,10 +1,10 @@
 import { describe, test, expect, afterEach, beforeAll, vi } from 'vitest';
 import { markdown } from '@codemirror/lang-markdown';
-import { EditorView } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { EditorState, Transaction } from '@codemirror/state';
 import { history } from '@codemirror/commands';
 import { forceParsing } from '@codemirror/language';
-import { MARKDOWN_EXTENSIONS } from '../cm-editor';
+import { MARKDOWN_EXTENSIONS, endsGesture } from '../cm-editor';
 import { formatKeysExtension, lineIndicatorExtension } from '../cm-format-keys';
 import { markdownStyleExtension } from '../cm-markdown-style';
 
@@ -21,14 +21,17 @@ afterEach(() => { view?.destroy(); document.body.innerHTML = ''; vi.restoreAllMo
 const SRC = ':::callout\nx\n:::\n\nb\n\nc';
 const row = (pos: number) => view.state.doc.lineAt(pos).number * 10;
 
+let written: Transaction[] = [];
+
 function mount(readOnly = false): void {
+  written = [];
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   view = new EditorView({
     parent,
     state: EditorState.create({
       doc: SRC,
-      extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), EditorState.readOnly.of(readOnly)],
+      extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), EditorState.readOnly.of(readOnly), EditorView.updateListener.of((u) => { written.push(...u.transactions.filter((tr) => tr.docChanged)); })],
     }),
   });
   forceParsing(view, SRC.length, 1e9);
@@ -85,5 +88,15 @@ describe('dragging a grip', () => {
     expect(view.dom.querySelector('.cm-grip-lifted')).toBeNull();
     pointer(view.dom, 'pointerup', 85);
     expect(view.state.doc.toString()).toBe(SRC);
+  });
+
+  test('a drop is saved at once, while moving a block with Alt-ArrowDown waits for the typing pause', () => {
+    mount();
+    drag(85);
+    expect(written.map(endsGesture)).toEqual([true]);
+    written = [];
+    view.dispatch({ selection: { anchor: 0 } });
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true }), 'editor');
+    expect(written.map(endsGesture)).toEqual([false]);
   });
 });
