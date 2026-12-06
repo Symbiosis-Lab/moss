@@ -1539,55 +1539,6 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
   font-weight: 500;
 }
 
-/* Command Palette */
-.moss-command-palette-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: var(--z-modal);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.2s;
-}
-
-.moss-command-palette-backdrop.visible {
-  opacity: 1;
-  visibility: visible;
-}
-
-.moss-command-palette {
-  position: fixed;
-  top: 20%;
-  left: 50%;
-  transform: translateX(-50%) scale(0.95);
-  width: 90%;
-  max-width: 600px;
-  background: var(--moss-color-bg);
-  border: 1px solid var(--moss-border-medium);
-  border-radius: 12px;
-  box-shadow: var(--moss-elevation-3);
-  z-index: calc(var(--z-modal) + 1); /* above its backdrop */
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.2s;
-}
-
-.moss-command-palette.visible {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) scale(1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .moss-command-palette-backdrop,
-  .moss-command-palette {
-    transition: none;
-  }
-}
-
 /* Mobile Preview Mode.
    Preserves the container's margin-right (the control-column reservation) so
    the phone frame's `left: 50%` resolves to the preview midpoint, matching
