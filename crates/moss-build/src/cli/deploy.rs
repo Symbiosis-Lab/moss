@@ -258,19 +258,23 @@ pub fn run(args: &[String]) -> i32 {
 
     let root = VaultRoot::resolve(&parsed.folder);
     let path = root.path();
-    let result = check_folder(path, &parsed.folder).and_then(|()| {
+    let result = validate_folder(path, &parsed.folder).and_then(|()| {
         let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
         publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags)
     });
     report(result, &parsed.folder, parsed.flags.json)
 }
 
-/// The folder refusals that precede route selection, shared with the app binary.
+/// Check the folder before route selection, reporting refusals on stderr.
 ///
 /// `display` is the folder as the user typed it, because a resolved absolute
 /// path in an error about a folder that does not exist names something the
 /// user never wrote.
-pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), String> {
+pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), i32> {
+    validate_folder(path, display).map_err(|message| report(Err(message), display, false))
+}
+
+fn validate_folder(path: &std::path::Path, display: &str) -> Result<(), String> {
     if !path.is_dir() {
         return Err(format!("folder does not exist: {display}"));
     }
