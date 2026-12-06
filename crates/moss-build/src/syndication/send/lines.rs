@@ -3,13 +3,24 @@
 
 use super::{Outcome, Sent};
 use crate::syndication::job::CopyJob;
+use crate::syndication::pictures::Block;
+use crate::syndication::shape::Shaped;
 
 /// What the log says about a job: its shape in counts, never its text.
 pub(super) fn job_summary(job: &CopyJob) -> String {
-    let Some(copy) = &job.copy else { return job.op.hook().to_string() };
-    let cover = copy.article.as_ref().is_some_and(|a| a.cover.is_some());
+    match &job.copy {
+        Some(copy) => format!("{} · {}", job.op.hook(), shape_summary(copy)),
+        None => job.op.hook().to_string(),
+    }
+}
+
+/// A long copy's pictures are in its article's blocks, a plain copy's attached.
+fn shape_summary(copy: &Shaped) -> String {
+    let article = copy.article.as_ref();
+    let in_blocks = article.map_or(0, |a| a.blocks.iter().filter(|b| matches!(b, Block::Picture { .. })).count());
+    let cover = if article.is_some_and(|a| a.cover.is_some()) { "yes" } else { "no" };
     let form = serde_json::to_value(copy.form).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-    format!("{} · {form} · {} parts · {} pictures · cover {}", job.op.hook(), copy.parts.len(), copy.pictures.len(), if cover { "yes" } else { "no" })
+    format!("{form} · {} parts · {} pictures · cover {cover}", copy.parts.len(), copy.pictures.len() + in_blocks)
 }
 
 /// What the log says about an outcome: fixed words and a count. Its reason and
@@ -65,3 +76,7 @@ pub fn render(sent: &[Sent]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "lines_tests.rs"]
+mod tests;
