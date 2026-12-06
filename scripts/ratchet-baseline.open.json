@@ -90,7 +90,7 @@
         "crates/moss-build/src/assets/js": 18,
         "crates/moss-build/src/build/place_map": 17,
         "packages/moss-ui/src/ui/shared/ui": 19,
-        "packages/moss-ui/src/ui": 20,
+        "packages/moss-ui/src/ui": 19,
         "packages/moss-ui/src/ui/editor": 96,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
@@ -208,7 +208,7 @@
       "letter": "i",
       "disposition": "permanent",
       "armed": true,
-      "value": 103
+      "value": 102
     },
     "raw_env_reads": {
       "letter": "j",

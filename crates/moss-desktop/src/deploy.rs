@@ -961,8 +961,10 @@ fn apply_deploy_target(project_path: &str, target_id: &str) -> Result<(), String
     if target_id == MOSS_TARGET_ID {
         // Clear any plugin deploy hook so build/deploy routes through moss.
         // That is the whole write: the derived deploy_method then reads
-        // "moss" when site_id is present, or None (→ FirstPublishModal, never
-        // a silent plugin auto-deploy) otherwise. site_id is never touched.
+        // "moss" once a publish of this site landed on moss, or None
+        // (→ FirstPublishModal, never a silent plugin auto-deploy) otherwise;
+        // a site_id alone is a sign-in and chooses no host. site_id is never
+        // touched.
         let mut hooks =
             crate::plugins::discovery::get_hook_config(project_path).unwrap_or_default();
         hooks.deploy = None;

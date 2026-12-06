@@ -4031,7 +4031,7 @@ export type AppOp =
 "DownloadTool"
 /**
  * One condition under which a field takes effect.
- * Serialized as `{"position": "folder"}` or `{"set": "start"}`.
+ * Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
  */
 export type AppliesWhen = 
 /**
@@ -4041,7 +4041,11 @@ export type AppliesWhen =
 /**
  * The page's frontmatter sets this other field to a non-empty value.
  */
-{ set: string }
+{ set: string } | 
+/**
+ * The page is in this folder, one of [`crate::fields::folders_of`] its path.
+ */
+{ in: string }
 /**
  * Default subject and preview text for an article email.
  */
@@ -5333,9 +5337,8 @@ records: DnsRecord[] }
  * [`DeploymentRecord`]), and `save_domain_config` splits it back out, so a
  * publish to one target can never overwrite what moss knows about another.
  * 
- * `deploy_method` is DERIVED on read, never stored: `[hooks] deploy` in
- * config.toml is the user's selection, and a registered `site_id` with no
- * hook means moss hosting. See [`derive_deploy_method`]. `domain` and the
+ * `deploy_method` is DERIVED on read, never stored: see
+ * [`DeploymentState::deploy_method`]. `domain` and the
  * `dns_*` fields follow the same pattern: `domain` is
  * the host of the address authored in config.toml (`[site].url`), the `dns_*` trio derives from
  * [`DomainObservation`], and all four are dropped at write time — an
@@ -5365,7 +5368,7 @@ dns_configured_at: string | null;
  */
 cdn_status?: string | null; 
 /**
- * The deploy method in effect NOW — derived by [`derive_deploy_method`]
+ * The deploy method in effect NOW — derived by [`DeploymentState::deploy_method`]
  * at read time, dropped at write time. Kept on the flat view so the
  * ~50 existing read sites (Rust and frontend, over IPC) keep one field
  * to consult; state.toml no longer carries a copy that could drift from
@@ -5833,6 +5836,11 @@ format?: string | null;
  */
 enum_values?: string[] | null; 
 /**
+ * What an editor shows for a value in `enum_values`: value → language tag
+ * → label. A value without an entry is shown as it is.
+ */
+enum_labels?: { [key in string]: { [key in string]: string } } | null; 
+/**
  * Item definition for array fields.
  */
 items?: JsonValue | null; 
@@ -5853,6 +5861,10 @@ description?: string | null;
  * falls back to using the field key.
  */
 label?: string | null; 
+/**
+ * The site's own label for a field it declares: language tag → label.
+ */
+labels?: { [key in string]: string } | null; 
 /**
  * i18n key for the chip bar label, resolved by the TypeScript registry.
  * `None` when no key is registered (frontend falls back to field name).

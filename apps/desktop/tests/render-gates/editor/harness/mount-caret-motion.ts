@@ -103,13 +103,13 @@ const isTall = (path: string) => /tall(-unsized)?\.png$/.test(path);
  *  folder, `http(s)` targets are external. Nothing else is invoked. */
 function resolveReferences(targets: { text: string; is_embed: boolean }[]): EditorReferenceResolution[] {
   return targets.map((t) => {
-    const base = { target: t.text, is_embed: t.is_embed, resolved: null, url: null, anchor: null, resolved_path: null, message: null, candidates: [], folder: null };
+    const base = { target: t.text, is_embed: t.is_embed, resolved: null, url: null, anchor: null, resolved_path: null, message: null, candidates: [] };
     if (/\.(png|jpe?g)$/i.test(t.text)) {
       const size = /-unsized\.png$/.test(t.text) ? { width: null, height: null } : isTall(t.text) ? { width: TALL.w, height: TALL.h } : { width: 640, height: 360 };
       return { ...base, kind: { kind: 'image' }, resolved: { absolute_path: '/fixture/' + t.text, request_url: '/' + t.text, mime_type: 'image/png', ...size, size_bytes: 1, provenance: 'literal', rung_widths: [], offers_original: false } };
     }
     if (t.text.startsWith('#')) return { ...base, kind: { kind: 'anchor' } };
-    if (t.text.endsWith('/')) return { ...base, kind: { kind: 'folder-listing' }, folder: { title: 'Dates', direct_child_count: 4, descendant_count: 4 } };
+    if (t.text.endsWith('/')) return { ...base, kind: { kind: 'folder-listing' } };
     if (/^https?:/.test(t.text)) return { ...base, kind: { kind: 'external', data: { url: t.text } }, url: t.text };
     return { ...base, kind: { kind: 'link', data: { anchor: null } }, url: '/' + t.text.replace(/\.md$/, '/'), resolved_path: '/fixture/' + t.text };
   });

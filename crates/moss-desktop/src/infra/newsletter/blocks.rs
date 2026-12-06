@@ -454,6 +454,8 @@ fn render_email_block(block: &Block, state: &mut EmailHtmlState, out: &mut Strin
             // `:::name ... :::` blocks are stripped pre-parse by
             // `expand_recent_then_strip` — never reached.
         }
+        // Where a block was written; an email has no source to point back to.
+        Block::SourceMark { .. } => {}
         Block::ThematicBreak => {
             out.push_str(r#"<hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">"#);
             out.push('\n');

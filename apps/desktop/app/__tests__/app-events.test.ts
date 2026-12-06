@@ -15,10 +15,18 @@ import { mocks } from "./helpers/moss-app-mocks";
 import { pageSource } from '@symbiosis-lab/moss-ui/ui/preview/page-source';
 import { engine } from "@symbiosis-lab/moss-ui/ui/engine";
 import { invoke } from "../platform/invoke";
+import { setPointAvailable } from '@symbiosis-lab/moss-ui/ui/preview/marks/preview-point';
 import { animateEditorOpen, setOnSnapClose } from "../divider";
 import * as composerPanel from "../editor/email-composer-panel-view";
 
 // ---------------------------------------------------------------------------
+// What the shell tells the preview about pointing: the last value it set.
+vi.mock('@symbiosis-lab/moss-ui/ui/preview/marks/preview-point', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@symbiosis-lab/moss-ui/ui/preview/marks/preview-point')>();
+  return { ...real, setPointAvailable: vi.fn(real.setPointAvailable) };
+});
+const pointing = () => vi.mocked(setPointAvailable).mock.lastCall?.[0];
+
 // vi.hoisted() — variables referenced inside vi.mock() factories must be
 // declared here so they exist when the hoisted factories execute.
 // ---------------------------------------------------------------------------
@@ -1243,6 +1251,21 @@ describe('the pencil, by every way into the editor', () => {
     panelOpened('Editor');
     expect(editorIsOpen()).toBe(true);
     expect(pencil().style.display).toBe('none');
+  });
+
+  test('pointing is available exactly while the editor is open and Preview features are on', async () => {
+    setPointAvailable(false);
+    await previewFeatures(true);
+    expect(pointing()).toBe(false);
+    await ways['the pencil']();
+    panelOpened('Editor');
+    expect(pointing()).toBe(true);
+    await previewFeatures(false);
+    expect(pointing()).toBe(false);
+    await previewFeatures(true);
+    expect(pointing()).toBe(true);
+    fireMossEvent({ kind: 'ActionPanelClosed' });
+    expect(pointing()).toBe(false);
   });
 
   test('the prior occupant closing as the editor replaces it leaves the pencil hidden', async () => {

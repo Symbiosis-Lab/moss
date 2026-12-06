@@ -178,7 +178,15 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-country-fill-5` | `moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 5 (counting from the lowest) on a country map. |
 | `--moss-country-fill-6` | `moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 6 (counting from the lowest) on a country map. |
 | `--moss-country-fill-7` | `moss-country-map` | `mixed between fill-low and fill-high` | Overrides the colour of level 7 (counting from the lowest) on a country map. |
+| `--moss-bar-fill-1` | `moss-bars` | `the accent` | Colour of segment 1 of a `style:bars` bar and its key, counting from the first value of `by:`. |
+| `--moss-bar-fill-2` | `moss-bars` | `the accent mixed 70% into the background` | Colour of segment 2 of a `style:bars` bar and its key, counting from the first value of `by:`. |
+| `--moss-bar-fill-3` | `moss-bars` | `the accent mixed 50% into the background` | Colour of segment 3 of a `style:bars` bar and its key, counting from the first value of `by:`. |
+| `--moss-bar-fill-4` | `moss-bars` | `the accent mixed 36% into the background` | Colour of segment 4 of a `style:bars` bar and its key, counting from the first value of `by:`. |
+| `--moss-bar-fill-5` | `moss-bars` | `the accent mixed 25% into the background` | Colour of segment 5 of a `style:bars` bar and its key, counting from the first value of `by:`. |
+| `--moss-bar-fill-6` | `moss-bars` | `the accent mixed 16% into the background` | Colour of segment 6 of a `style:bars` bar and its key, counting from the first value of `by:`. |
+| `--moss-bar-fill-7` | `moss-bars` | `the accent mixed 9% into the background` | Colour of segment 7 of a `style:bars` bar and its key, counting from the first value of `by:`. |
 | `--moss-title-size` | `moss-article-title` | `an article's title: --moss-read-title (40px); a folder's title: 2rem, and no more than that on a phone` | Font size of a page's title and a folder's title, at every width: set it once (a length, or `clamp()`) and the defaults no longer apply. Without it a folder's title is 2rem from 48rem up and follows the reading size below that, capped at 2rem so a phone's title is never larger than a desktop's. |
+| `--moss-hero-image` | `:root` | `unset (no picture hero, before it loads, or with scripts off)` | Set by the script on `<html>` once the opening hero's picture has loaded: `url()` of the file the browser chose from its srcset. A theme that paints the hero a second time (a ground behind the page) uses `background-image: var(--moss-hero-image, none)` over a `background-color`, and the picture downloads once. Read-only for a theme; moss's own stylesheet does not read it. |
 | `--moss-hero-max-height` | `moss-hero` | `70vb` | Cap on hero media block size on desktop (height horizontally, width under vertical typesetting). `none` removes the crop entirely rather than raising it — the image renders at its own intrinsic size instead of a taller band; to make the band taller, give this a longer length (e.g. `120vb`) instead. Note the wrapper has its own cap — `.moss-hero { max-block-size: min(80vb, 800px) }` reads the same property, so setting it once lifts both. It is also the minimum height of a `mobile=overlay` hero on a phone, so `100svh` makes that hero fill the first screen. A hero's `max-height=` option sets it on that hero. On a closing picture it is the whole height of the picture's box from 48rem, in place of the picture's own shape, and the build measures the words' ink over the part of the picture that capped box shows; a value a theme sets itself is honoured by the stylesheet but not measured. On a phone it is a closing picture's minimum height instead (with `fade=top` and no cap, 38rem); the box still grows to hold the words. |
 | `--moss-hero-content-width` | `moss-hero-content` | `auto` | Width of the words block over a hero's picture, measured as its border box (the block's padding is inside it), from tablet width up (a phone stacks or full-widths it). Unset, the block is as wide as its text, so a title over a wide poster can shrink to its longest word; give it a length or a percentage of the hero (e.g. `29%`, `24rem`) to use the poster's clear area. It also replaces the block's default cap of `max(600px, 35%)`, so a wider value is not clamped. On a closing picture this sets the block's width; a title's own measure belongs on the heading, as `max-inline-size` in `ch` on the closing heading, which moss reads. The build measures the words' ink over this width when it is set in `:root`, `.moss-hero` or `.moss-hero-content` as a length or a percentage. |
 | `--moss-hero-progress` | `moss-hero-indicator-segment` | `0` | How far the playing clip of a sequence hero has played, 0 to 1. Set by the script on each indicator segment from the video's time; the segment's bar fills by that fraction. Read-only for a theme: restyle the bar, do not set this. |
@@ -239,6 +247,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-share-card-logo` | `:root` | `none` | A logo in `.moss/theme/` (`url("logo.svg")`, SVG or a picture) that signs the link-preview card in place of the site name: at the card's foot, at most 112px high and 480px wide (48px high on a card that frames the page's picture). A vertical card keeps the site name. |
 | `--moss-card-cover-ratio` | `moss-card-cover` | `4 / 3` | Aspect ratio of the cover pictures in a folder listing, as `--moss-grid-image-ratio` is for a `:::grid`. Set it to the pictures' own ratio when their edges carry meaning. `auto` gives each picture cover its own shape, uncropped; a video or iframe cover needs a ratio. On a page set in vertical type the default is `3 / 4`. |
 | `--moss-card-cover-fit` | `moss-card-cover` | `cover` | `object-fit` for card covers. `contain` for artwork whose edges carry meaning; `cover` stays right for photography. |
+| `--moss-picture-ground` | `moss-card-cover` | `var(--moss-color-surface)` | The colour behind a picture that does not fill its box: a card cover fitted with `contain` or `auto`, a card's empty cover slot, and a collage picture shown whole. One setting gives every such picture the same ground. |
 | `--moss-card-pictures-ratio` | `moss-card-pictures` | `5 / 3` | Aspect ratio every picture in a summary row's strip (`pictures:N`) is cropped to. `--moss-card-cover-fit` applies to the strip too. |
 | `--moss-stream-media-max` | `moss-stream-body` | `28rem` | Tallest a picture or video may be inside a `style:stream` listing, so a tall photograph cannot fill the column. |
 | `--moss-marquee-speed` | `moss-marquee-track` | `60` | How fast a marquee strip (`motion:marquee`, `:::gallery marquee`) slides, in pixels per second, as a bare number. A long strip and a short one move at the same pace. |
@@ -250,6 +259,8 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-card-min` | `moss-cards` | `280px` | Minimum column width in the auto-filled card grid. Lower it for denser grids of short items, raise it to force fewer, wider cards. Set it on `:root` for every grid or on a grid for that one; with none set, the grid picks a width by its sort order. |
 | `--moss-cover-color` | `moss-card` | `var(--moss-bg, var(--moss-color-bg, #fff))` | Background behind card content when the card carries `data-cover-color`. moss does not set this itself: it publishes each card's colour from the cover image's dominant colour as `--item-cover-color` and paints with `var(--moss-cover-color, var(--item-cover-color))`, so a theme that sets `--moss-cover-color` (on `:root`, or on `.moss-card`) wins over the extracted tint — set it to `transparent` to opt out of the tint entirely. The same `--item-cover-color` is published on a `.moss-grid-card` whose cell opens with an image, where moss paints nothing, so a hand-built cell can wear the same band with `background: var(--moss-cover-color, var(--item-cover-color))`. |
 | `--moss-cover-ink` | `moss-card` | `#fff` | Text colour on a card's tinted content band (title, and the kicker, meta and description derived from it at 75%, 70% and 85% opacity), and on the text block of a hero stacked below its image on a phone. Pairs with `--moss-cover-color`: `--moss-cover-color: transparent; --moss-cover-ink: var(--moss-color-text)` gives plain cards on the page background with readable text and no class selectors. Set it on `:root`, or on `.moss-card` for one scope. |
+| `--moss-poster-scrim` | `moss-cards` | `linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8))` | The shade under a poster card's words (`style:poster`), drawn over the lower edge of its picture so the words stay readable over any picture. Set it on `.moss-cards[data-poster]`. |
+| `--moss-poster-ink` | `moss-cards` | `#fff` | The colour of a poster card's words (`style:poster`) over its picture. Change it together with `--moss-poster-scrim`, keeping 4.5:1 between them. |
 | `--moss-header-bg` | `body > header` | `transparent` | Background of the site header's band. Unset, the header has none. A page whose opening hero or full-width band says `header=over` keeps its header transparent over the photo whatever this is set to, so a theme that only sets this token never needs to know about `header=over`. Set it on `:root`, with its dark-mode pair under `:root[data-theme="dark"]`. |
 | `--moss-header-ink` | `body > header` | `var(--moss-color-text-secondary)` | Colour of the nav links in the header, and of the site name beside them (whose own default is `var(--moss-color-text)`). Hover and the current page keep the accent colour. The opened phone menu takes it too, unless `--moss-menu-ink` is set. Under `header=over` the links take the light colour of the photo whatever this is set to. Use it with `--moss-header-bg` so the text stays readable on the band. |
 | `--moss-header-rule` | `body > header` | `var(--moss-border-light)` | Colour of the hairline under the header's navigation. Set it to `transparent` when `--moss-header-bg` gives the header a band, since the band's own edge already divides it from the page; the hairline would otherwise draw inside the band. |
@@ -267,7 +278,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-nav-width` | `.main-nav` | `var(--moss-content-width)` | Width of the header nav's inner row. Unset (the default) the nav tracks the `<body>`-level content width, so it stays aligned with the article column through every `content_width` preset. Set it only to deliberately break that alignment. |
 | `--moss-escape` | `[data-width]` | `100%` | Width a `data-width` block escapes to. moss sets it per keyword (`wide`, `page`, `screen`); set it directly for a width the keywords do not cover. Always clamped by `min(…, 100cqi)`, so a narrow viewport stays safe. Under vertical typesetting the tokens are inert: every band stays in the column, which is already the full measure. |
 | `--moss-success` | `moss-input-feedback` | `#10b981` | Colour of a success message under a form field. |
-| `--moss-error` | `moss-input-feedback` | `#c85450` | Colour of an error message under a form field, and of comment-thread error states. |
+| `--moss-error` | `moss-input-feedback` | `#c85450` | Colour of an error message under a form field, and of comment-thread error states. The message of a one-line subscribe form does not read it; colour `.moss-subscribe-form .moss-form__status` in the theme. |
 | `--moss-radius-md` | `moss-subscribe` | `0.5rem` | Corner radius of the subscribe card. Set to `0` for a square-cornered form that matches a flat theme. |
 | `--moss-mark-paint` | `moss-mark` | `var(--moss-mark-ink)` | What the mark's black half is painted with. Unset, it takes the ink for the ground it is on — black on paper, a held-back near-white on dark, where a solid mass at full white out-weighs the name beside it — so a surface that wants the mark inked sets nothing. Set it to quiet the mark or give it a colour of its own; the colophon sets `currentColor`, which rests the mark in the credit's own grey and takes the ink back on hover. Set `--moss-mark-drop-paint` with it: a grey mark beside a green drop is a broken mark, not a quiet one. |
 | `--moss-mark-drop-paint` | `moss-mark` | `var(--moss-mark-drop)` | The same for the mark's green, the far-end ink the eye weighs. Unset, it takes the ground's drop colour (`#4f7031` on paper, lifted to `#a3d483` on dark). Reach for this pair rather than `opacity` whenever a surface wants the mark quieter: opacity bleaches the green to a sage grey while the black half merely fades, and the two-tone reading is the design. |
@@ -337,7 +348,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 
 Every `moss-*` class moss emits, with its kind, accepted attributes, and example usage.
 
-Total entries: **430**.
+Total entries: **439**.
 
 ### `.moss-cards`
 
@@ -353,14 +364,16 @@ A listing of child pages — auto-generated from a folder's children, or hand-pi
 | `data-density` | `default`, `compact` | `default` | Vertical spacing density. |
 | `data-list-axis` | `date`, `weight`, `title` | `title` | Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis. |
 | `data-list-holds` | `entries`, `collections`, `mixed` | `entries` | What the listing's cards stand for, on every layout: `entries` (pages), `collections` (folders and terms, each drawn with a count of what it holds), or `mixed`. A folder with nothing to count is drawn as a page and counts as an entry. Use it to style a listing of folders apart from a listing of pages: `.moss-cards[data-list-holds="collections"]`. |
+| `data-list-folder` | (free-form) | `` | The address of the folder a folder listing lists, in the form `body[data-path]` takes (`/reading/`, `/de/reading/`), on every page that draws or embeds it; absent on a hand-picked `:::grid`. Scope a kind of listing by its folder, `.moss-cards[data-list-folder="/reading/"]`, rather than by the page it sits on. |
 | `data-list-has-covers` | (free-form) | `` | Boolean presence flag: emitted iff any child card has a cover. Combines with `data-list-axis` to widen `--moss-card-min` for cover-led layouts. Use `[data-list-has-covers]` in CSS to target it. |
 | `data-lead` | (free-form) | `` | Boolean presence flag: emitted on a `data-layout="list"` listing drawn with `children_style: lead`. The first card leads (picture beside its words on a wide screen, stacked on a phone) and the rest form a register of three columns with no pictures. Use `[data-lead]` in CSS to restyle it. |
+| `data-poster` | (free-form) | `` | Boolean presence flag: emitted on a `data-layout="grid"` listing drawn with `children_style: poster` or `style:poster`. Each card's cover fills it and the words sit over the cover's lower edge on `--moss-poster-scrim` in `--moss-poster-ink`; a card with no cover stays a plain grid card. Use `[data-poster]` in CSS to restyle it. |
 
 **HTML:**
 
 ```html
 <div class="moss-cards-container">
-  <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-has-covers>
+  <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-folder="/reading/" data-list-has-covers>
     <a class="moss-card" href="...">...</a>
     <a class="moss-card" href="...">...</a>
   </div>
@@ -466,7 +479,7 @@ One card in a listing, in every layout; style one layout with `.moss-cards[data-
 
 **Parent:** `.moss-card`
 
-The title link of an event card whose page has `tickets:` or `online:`, which then is not one whole-card anchor. Its `::after` stretches over the card, so the card is still one click target; the card carries `position: relative`.
+The title link of a card with its own `.moss-card-action` links, which then is not one whole-card anchor. Its `::after` stretches over the card, so the card is still one click target; the card carries `position: relative`.
 
 **HTML:**
 
@@ -818,13 +831,27 @@ One credited name on a listing card, with its role inside. `data-term` is the te
 <span class="moss-credit" data-term="people" data-value="ada-example">Ada Example<span class="moss-credit-role">, conductor</span></span>
 ```
 
+### `.moss-card-action`
+
+**Kind:** instance | **Status:** Confirmed | **Since:** 1
+
+**Parent:** `.moss-card`
+
+A card's own link after its meta, beside the title link (`.moss-card-link`): an open event's `tickets:` and its `online:` (which keep `.moss-event-link .moss-event-tickets` / `.moss-event-online`), then each declared url field with `card = true` and `text` that holds a web address, labelled with that text. A field with `until` names a date field, and its link is gone once that day has passed.
+
+**HTML:**
+
+```html
+<a class="moss-card-action" href="https://example.org/apply">Apply<span class="visually-hidden"> for Spring Prize</span></a>
+```
+
 ### `.moss-card-field`
 
 **Kind:** instance | **Status:** Confirmed | **Since:** 1
 
 **Parent:** `.moss-card-meta`
 
-A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link; a text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field="mark"][data-value="wanted"])` selects the cards of one value.
+A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field="mark"][data-value="wanted"])` selects the cards of one value.
 
 **HTML:**
 
@@ -1997,6 +2024,7 @@ The `#` link at the end of a section heading in a page's text, pointing at that 
 |---|---|---|---|
 | `data-copied` | (free-form) | `` | Set by the script for a moment after a press. |
 | `data-wide-end` | (free-form) | `` | Written by the build where the heading ends in a full-width closing mark, such as 》 or 」. |
+| `data-fits` | `yes`, `no` | `` | Set by the script. `no` leaves the mark out: the space beside the heading is narrower than the mark reaches, or the heading ends in an author's element and the theme lays it out with flex or grid. |
 
 **Markdown:**
 
@@ -2007,7 +2035,25 @@ The `#` link at the end of a section heading in a page's text, pointing at that 
 **HTML:**
 
 ```html
-<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>
+<h2 id="setup"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>
+```
+
+### `.moss-heading-end`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 1
+
+A section heading's last run of text in one box with its `moss-heading-anchor`, so a heading a theme lays out with `flex` or `grid` has no extra item. A heading that ends in a link, emphasis or code has none, and its mark is the heading's own child. Unstyled.
+
+**Markdown:**
+
+```markdown
+## How to *set up* a site
+```
+
+**HTML:**
+
+```html
+<h2 id="setup">How to <em>set up</em><span class="moss-heading-end"> a site<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>
 ```
 
 ### `.moss-nobreak`
@@ -3351,7 +3397,7 @@ The "Add to calendar" link to the event's `.ics` file, after the tickets and onl
 
 **Parent:** `.moss-event-meta`
 
-The `tickets` link, which also carries `.moss-event-link`. An event card with `tickets:` in a listing carries one too, after its meta.
+The `tickets` link, which also carries `.moss-event-link`. An event card with `tickets:` in a listing carries one too, after its meta, as a `.moss-card-action`.
 
 **HTML:**
 
@@ -4805,7 +4851,7 @@ Text[^1].
 ```html
 <section class="moss-footnotes" role="doc-endnotes">
 <ol>
-<li id="fn-1" tabindex="-1"><p>The note. <a class="moss-footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="Back to reference 1">&#8617;&#xFE0E;</a></p>
+<li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>The note. <a class="moss-footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="Back to reference 1">&#8617;&#xFE0E;</a></p>
 </li>
 </ol>
 </section>
@@ -4831,6 +4877,28 @@ Text[^1].
 
 ```html
 <sup class="moss-footnote-ref" id="fnref-1" tabindex="-1"><a href="#fn-1" role="doc-noteref">1</a></sup>
+```
+
+### `.moss-footnote-number`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 1
+
+**Parent:** `.moss-footnotes`
+
+The ordinal in the gutter beside an endnote, drawn via CSS counter. On a cited note it is an anchor to the note's first reference in the text (pointer-only, hidden from keyboard and assistive tech because `.moss-footnote-backref` carries the accessible return link); on an uncited note, or when anchors are disabled, it is a `<span>`.
+
+**Markdown:**
+
+```markdown
+Text[^1].
+
+[^1]: The note.
+```
+
+**HTML:**
+
+```html
+<a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a>
 ```
 
 ### `.moss-footnote-backref`
@@ -5066,6 +5134,7 @@ The box that holds a page to its reading width. It is the `<article>` of a page,
 | Attribute | Values | Default | Description |
 |---|---|---|---|
 | `data-share-cover` | (free-form) | `` | The page's own cover image, as a same-origin URL: its `:::hero` image, else its `cover:` frontmatter. Emitted on the `<article>` only, and only when the page has one of those — absent means the page genuinely has no cover, and never the auto-generated og card. The share-card runtime reads it instead of hunting for the cover in the markup; a theme can use `article.container[data-share-cover]` to tell a page that has a cover picture from one that does not. |
+| `data-address` | (free-form) | `` | On a `<p>` or `<li>` of a Chinese page whose text holds a web or e-mail address, not on this element. It has no value. moss sets such a passage ragged, since a justified line before an address that cannot break is pulled apart. A passage written in another language than its page carries a `lang` instead, empty when moss is not sure which language it is; select it with `:not(:lang(zh))`. |
 
 **HTML:**
 
@@ -5830,6 +5899,110 @@ Added by site script, not in the built HTML: the box around a local iframe that 
 
 ```html
 <div class="immersive-iframe-wrapper"><iframe src="/map/"></iframe><button type="button" class="immersive-fullscreen-btn" aria-label="Enter fullscreen">…</button></div>
+```
+
+### `.moss-count`
+
+**Kind:** standalone | **Status:** Emerging | **Since:** 1
+
+A number drawn inside a sentence by `style:count`: how many pages the listing holds, after `where:`. Rebuilt whenever one of those pages changes.
+
+**Markdown:**
+
+```markdown
+![[programmes/|style:count,where:status=open]]
+```
+
+**HTML:**
+
+```html
+<span class="moss-count">12</span>
+```
+
+### `.moss-bars`
+
+**Kind:** container | **Status:** Emerging | **Since:** 1
+
+Bars drawn by `style:bars`: one row per group of the listing's pages (a term of a kind, or a subfolder), each a link to the group with its label, a bar as long as its count and the count. `by:` splits each bar into a segment per value of that field, and `count:<kind>` counts each group's namesake term in that kind.
+
+**Markdown:**
+
+```markdown
+![[regions/|style:bars,by:status]]
+```
+
+**HTML:**
+
+```html
+<ul class="moss-bars"><li><a href="/regions/berlin/"><span class="moss-bar-label">Berlin</span><svg class="moss-bar" viewBox="0 0 5 1" preserveAspectRatio="none" role="img" aria-label="Berlin: 5"><rect x="0" width="5" height="1"/></svg><span class="moss-bar-count">5</span></a></li></ul>
+```
+
+### `.moss-bar-label`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 1
+
+**Parent:** `.moss-bars`
+
+The group's name at the start of a bar row.
+
+**HTML:**
+
+```html
+<span class="moss-bar-label">Berlin</span>
+```
+
+### `.moss-bar`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 1
+
+**Parent:** `.moss-bars`
+
+One bar: an inline SVG scaled to the largest row, a `rect` per segment. The data attributes are on its `rect`s.
+
+**Attributes:**
+
+| Attribute | Values | Default | Description |
+|---|---|---|---|
+| `data-segment` | `1`, `2`, `3`, `4`, `5`, `6`, `7` | `` | Which value of `by:` a bar segment, or its key entry, stands for, counting from the first; it picks `--moss-bar-fill-<n>`. A segment for pages with no value has none. |
+| `data-value` | (free-form) | `` | The slug of the `by:` value a segment or key entry stands for, so a site can colour one value by name. |
+
+**HTML:**
+
+```html
+<svg class="moss-bar" viewBox="0 0 5 1" preserveAspectRatio="none" role="img" aria-label="Berlin: 5"><rect x="0" width="2" height="1" data-segment="1" data-value="funded"/><rect x="2" width="3" height="1" data-segment="2" data-value="waiting"/></svg>
+```
+
+### `.moss-bar-count`
+
+**Kind:** instance | **Status:** Emerging | **Since:** 1
+
+**Parent:** `.moss-bars`
+
+The row's count at its end; with `by:`, "{n} of {total}": the first value's count, then the row's.
+
+**HTML:**
+
+```html
+<span class="moss-bar-count">5</span>
+```
+
+### `.moss-bars-key`
+
+**Kind:** standalone | **Status:** Emerging | **Since:** 1
+
+The key under bars split `by:` a field, the element right after `.moss-bars` (not inside it): one entry per value, in segment order, its swatch in that segment's colour. The data attributes are on its `span`s.
+
+**Attributes:**
+
+| Attribute | Values | Default | Description |
+|---|---|---|---|
+| `data-segment` | `1`, `2`, `3`, `4`, `5`, `6`, `7` | `` | Which value of `by:` a bar segment, or its key entry, stands for, counting from the first; it picks `--moss-bar-fill-<n>`. A segment for pages with no value has none. |
+| `data-value` | (free-form) | `` | The slug of the `by:` value a segment or key entry stands for, so a site can colour one value by name. |
+
+**HTML:**
+
+```html
+<p class="moss-bars-key"><span data-segment="1" data-value="funded">funded</span><span data-segment="2" data-value="waiting">waiting</span></p>
 ```
 
 ### `.moss-form`
@@ -7188,7 +7361,7 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 
 | Field | Type | Default | Allowed values | Description |
 |---|---|---|---|---|
-| `children_style` | `string` | `—` | `list`, `summary`, `lead`, `grid`, `stream` | How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id |
+| `children_style` | `string` | `—` | `list`, `summary`, `lead`, `grid`, `poster`, `stream` | How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id |
 | `children_group` | `string` | `—` | `year`, `none`, `upcoming` | How children are grouped: year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year |
 | `children_depth` | `string` | `—` | `direct`, `all` | Whether to include only immediate children or all descendants. Unset, the homepage lists all and every other page lists direct children. On a folder whose `series:` is on, `all` also carries its previous and next links through the subfolders |
 | `children_in` | `string` | `—` | `body`, `sidebar` | Where to render the children feed: body (after page content, default) or sidebar (right rail). |

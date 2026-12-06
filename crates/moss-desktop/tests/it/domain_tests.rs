@@ -151,6 +151,7 @@ mod config_tests {
         // Simulate what push_site() now does: save deployment with VPS A records
         record_publish(
             &path,
+            "moss:tidal",
             PublishOutcome {
                 url: "https://tidal.mosspub.com".to_string(),
                 deployed_at: "2026-04-09T00:00:00Z".to_string(),
@@ -205,6 +206,7 @@ mod config_tests {
         // Step 2: push_site saves deployment with DnsTarget
         record_publish(
             &path,
+            "moss:tidal",
             PublishOutcome {
                 url: "https://tidal.mosspub.com".to_string(),
                 deployed_at: "2026-04-09T00:00:00Z".to_string(),
@@ -287,6 +289,7 @@ mod config_tests {
         save_domain_config(&path, &cfg).unwrap();
         record_publish(
             &path,
+            "moss:site-a",
             PublishOutcome {
                 url: "https://site-a.mosspub.com".to_string(),
                 deployed_at: "2026-08-27T00:00:00Z".to_string(),
@@ -314,6 +317,7 @@ mod config_tests {
         // Publish to B.
         record_publish(
             &path,
+            "onionpress",
             PublishOutcome {
                 url: "http://abc.onion/".to_string(),
                 deployed_at: "2026-08-27T01:00:00Z".to_string(),

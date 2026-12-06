@@ -1126,11 +1126,12 @@ fn test_cli_compile_progress_shows_percentage_and_done() {
 #[test]
 fn doctor_math_reports_findings_and_exits_zero() {
     let binary = get_binary_path();
-    // One real equation and one CJK price false positive — the two shapes the
-    // report has to distinguish for the author (it shows both; they decide).
+    // One real equation and one CJK false positive — the two shapes the report
+    // has to distinguish for the author (it shows both; they decide). A digit
+    // after the second `$` would keep it prose, so the false positive uses `b`.
     let temp_dir = create_test_site(&[
         ("physics.md", "# Physics\n\nEnergy $E = mc^2$ is famous.\n"),
-        ("prices.md", "# 价格\n\n一个$5，两个$10\n"),
+        ("prices.md", "# 价格\n\n一个$a，两个$b\n"),
         ("clean.md", "# Clean\n\nNo dollar signs at all here.\n"),
     ]);
     let _cleanup = Cleanup(temp_dir.clone());
@@ -1158,7 +1159,7 @@ fn doctor_math_reports_findings_and_exits_zero() {
     );
     assert!(
         stdout.contains("prices.md:3:"),
-        "expected the unspaced CJK price span to be reported. stdout: {}",
+        "expected the unspaced CJK false positive to be reported. stdout: {}",
         stdout
     );
     assert!(

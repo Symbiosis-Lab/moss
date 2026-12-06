@@ -576,6 +576,7 @@ fn term_links_classify_as_the_build_deploys() {
             title: (*ns).to_string(),
             titles: vec![],
             counts: Vec::new(),
+            sort: Vec::new(),
             is_place: false,
             parents: Default::default(),
             explorer: None,

@@ -106,7 +106,7 @@ fn test_save_deployment_info_to_config() {
     };
 
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -154,7 +154,7 @@ fn test_save_deployment_info_updates_existing_config() {
     // Save deployment info; the selection (hooks) is untouched, so the
     // derived deploy_method must still read "github-pages" afterwards.
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com/v1".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -227,7 +227,7 @@ fn test_set_domain_in_config_preserves_deployment_data() {
     // Deploy-first scenario: a publish reported deployment data and DNS
     // instructions before any domain was authored.
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://user.github.io/repo".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -280,7 +280,7 @@ fn test_set_domain_in_config_resets_dns_configured_on_domain_change() {
     .unwrap();
     record_cdn_status(project_path, "active").unwrap();
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://user.github.io/repo".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -363,7 +363,7 @@ fn test_metadata_round_trips_through_save_and_load() {
     select_plugin_target(project_path, "github-pages");
 
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -392,7 +392,7 @@ fn addresses_survive_the_publish_that_reported_them() {
     select_plugin_target(project_path, "ipfs");
 
     record_publish(
-        project_path,
+        project_path, "ipfs",
         PublishOutcome {
             url: "https://ipfs.io/ipfs/bafyxyz".to_string(),
             deployed_at: "2026-08-28T10:30:00Z".to_string(),
@@ -446,7 +446,7 @@ fn a_second_publish_replaces_the_address_list_rather_than_appending() {
 
     for v in ["bafyold", "bafynew"] {
         record_publish(
-            project_path,
+            project_path, "ipfs",
             PublishOutcome {
                 url: format!("https://ipfs.io/ipfs/{v}"),
                 deployed_at: "2026-08-28T10:30:00Z".to_string(),
@@ -473,7 +473,7 @@ fn test_record_publish_no_dns_target() {
 
     // Save deployment without DNS target
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -508,7 +508,7 @@ fn test_last_deployed_generation_id_persists_through_save_and_load() {
     select_plugin_target(project_path, "github-pages");
 
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -536,7 +536,7 @@ fn test_last_deployed_generation_id_none_does_not_clobber() {
 
     // First deploy: saves a real generation id.
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com".to_string(),
             deployed_at: "2025-02-12T10:30:00Z".to_string(),
@@ -548,7 +548,7 @@ fn test_last_deployed_generation_id_none_does_not_clobber() {
 
     // Second call (e.g. a setup/host command) passes None — must not wipe.
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://example.com/v2".to_string(),
             deployed_at: "2025-03-01T10:00:00Z".to_string(),
@@ -719,7 +719,7 @@ fn syndication_custom_domain_round_trip_via_config_file() {
     })
     .unwrap();
     record_publish(
-        project_path,
+        project_path, "github-pages",
         PublishOutcome {
             url: "https://user.github.io/myblog".to_string(),
             deployed_at: "2025-03-01T12:00:00Z".to_string(),

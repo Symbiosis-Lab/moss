@@ -436,6 +436,8 @@ fn set_deploy_target_moss_with_site_id_sets_method_moss_and_clears_hook() {
             ..Default::default()
         },
     );
+    // Back to moss after a plugin host: this site was published to moss before.
+    moss_build::vault::deployment_state::record_publish(path, "moss:her-blog", publish_outcome("2026-11-01T00:00:00Z", "her-blog.example.net")).unwrap();
     apply_deploy_target(path, "moss").unwrap();
     assert_eq!(
         read_deploy_hook(path),
@@ -1030,11 +1032,11 @@ async fn a_publish_rebuilds_after_a_sign_in_and_not_after_its_own_record() {
     let folder = site.folder.to_string_lossy().to_string();
     let paths = MossPaths::new(&site.folder);
     let slot = std::sync::Arc::new(Slot::default());
-    record::record_publish(&folder, publish_outcome("2026-11-01T00:00:00Z", "a.example.net")).unwrap();
+    record::record_publish(&folder, "github-pages", publish_outcome("2026-11-01T00:00:00Z", "a.example.net")).unwrap();
     site.build(&slot, |host| publish_rebuild_config(&site.folder, host, None, crate::build::BuildTrigger::Unobserved)).await;
     assert!(stale_slot(slot.0.lock().unwrap().as_ref(), &paths).is_none(), "a fresh build is ready");
 
-    record::record_publish(&folder, publish_outcome("2026-11-02T00:00:00Z", "b.example.net")).unwrap();
+    record::record_publish(&folder, "github-pages", publish_outcome("2026-11-02T00:00:00Z", "b.example.net")).unwrap();
     record::record_dns_verified(&folder).unwrap();
     record::record_cdn_status(&folder, "live").unwrap();
     let generation = slot.0.lock().unwrap().as_ref().unwrap().generation_id().to_string();

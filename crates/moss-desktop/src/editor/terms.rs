@@ -113,6 +113,7 @@ mod tests {
 
     fn kind(key: &str, fields: &[&str]) -> TermKind {
         TermKind {
+            sort: Vec::new(),
             key: key.to_string(),
             fields: fields.iter().map(|f| f.to_string()).collect(),
             title: key.to_string(),

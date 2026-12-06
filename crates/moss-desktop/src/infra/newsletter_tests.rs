@@ -113,16 +113,17 @@ fn math_survives_both_email_walkers() {
 /// `a_false_positive_math_span_loses_no_characters`.
 ///
 /// `[site].math` defaults ON, so prose that merely *looks* like math
-/// reaches every default newsletter. Both of these parse as math —
-/// pulldown closes a `$` span on any non-whitespace byte, so `$5-$` and
-/// `一个$5，两个$` are spans — and neither may LOSE characters. An
+/// reaches every default newsletter. Both of these parse as math — a
+/// `$` followed by anything but whitespace or an ASCII digit closes the
+/// span, so `$5-$` and `一个$a，两个$` are spans — and neither may LOSE
+/// characters. An
 /// email cannot be corrected after sending, which is why this case is
 /// pinned here and not only on the web path.
 ///
 /// The two spans diverge deliberately: `5-` is
 /// typeset-eligible, so it upgrades to the hosted-PNG `<img>` whose
 /// `alt` carries the full `$5-$` source (email parity with the web,
-/// which typesets the same false positive); `5，两个` carries CJK, is
+/// which typesets the same false positive); `a，两个` carries CJK, is
 /// REFUSED, and must keep the escaped-source `<code>` form byte-exact.
 /// The plain-text walker keeps the source for both.
 ///
@@ -137,7 +138,7 @@ fn currency_prose_survives_both_email_walkers_byte_exact() {
     // Typeset-eligible span: `$5-$` becomes an <img>; the author's exact
     // bytes survive in alt, and the surrounding prose is untouched.
     let (html, plain) = render_email_html(
-        "Prices range $5-$10 today.\n",
+        "Prices range $5-$x today.\n",
         "https://example.com",
         "My Site",
         "",
@@ -154,17 +155,17 @@ fn currency_prose_survives_both_email_walkers_byte_exact() {
         "eligible span's img alt must carry the author's exact bytes: {html}"
     );
     assert!(
-        html.contains("Prices range <img") && html.contains("10 today."),
+        html.contains("Prices range <img") && html.contains("x today."),
         "prose around the span must be untouched: {html}"
     );
     assert!(
-        plain.contains("Prices range `$5-$`10 today."),
+        plain.contains("Prices range `$5-$`x today."),
         "plain walker lost characters: {plain}"
     );
 
     // CJK-refused span: stays the escaped-source <code> form byte-exact.
     let (html, plain) = render_email_html(
-        "一个$5，两个$10。\n",
+        "一个$a，两个$b。\n",
         "https://example.com",
         "My Site",
         "",
@@ -176,7 +177,7 @@ fn currency_prose_survives_both_email_walkers_byte_exact() {
         "",
         None,
     );
-    let want_html = format!("一个{CODE_OPEN}$5，两个$</code>10。");
+    let want_html = format!("一个{CODE_OPEN}$a，两个$</code>b。");
     assert!(
         html.contains(&want_html),
         "refused span must keep the code form.\n  want: {want_html}\n  got:  {html}"
@@ -186,7 +187,7 @@ fn currency_prose_survives_both_email_walkers_byte_exact() {
         "refused math must never reference a PNG that was not emitted: {html}"
     );
     assert!(
-        plain.contains("一个`$5，两个$`10。"),
+        plain.contains("一个`$a，两个$`b。"),
         "plain walker lost characters: {plain}"
     );
 
@@ -196,7 +197,7 @@ fn currency_prose_survives_both_email_walkers_byte_exact() {
         want_html
             .replace(CODE_OPEN, "")
             .replace("</code>", "")
-            .contains("一个$5，两个$10。"),
+            .contains("一个$a，两个$b。"),
         "the expected html is not byte-identical to the author's text"
     );
 }
@@ -857,7 +858,7 @@ fn email_body_strips_frontmatter() {
 #[test]
 fn math_off_site_gets_dollar_prose_delivered_verbatim() {
     let (html, plain) = render_email_html(
-        "Prices range $5-$10 today.\n",
+        "Prices range $5-$x today.\n",
         "https://example.com",
         "My Site",
         "",
@@ -870,7 +871,7 @@ fn math_off_site_gets_dollar_prose_delivered_verbatim() {
         None,
     );
     assert!(
-        html.contains("Prices range $5-$10 today."),
+        html.contains("Prices range $5-$x today."),
         "math=false must leave `$` alone in email, as it does on the web: {html}"
     );
     assert!(
@@ -878,7 +879,7 @@ fn math_off_site_gets_dollar_prose_delivered_verbatim() {
         "no equation should be emitted: {html}"
     );
     assert!(
-        plain.contains("Prices range $5-$10 today."),
+        plain.contains("Prices range $5-$x today."),
         "plain-text part, same expectation: {plain}"
     );
 }

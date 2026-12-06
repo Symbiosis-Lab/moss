@@ -36,6 +36,7 @@ import { toRelative } from "@symbiosis-lab/moss-ui/ui/editor/path-domain";
 import { deliverEditorPosition, EditorHandshake, sourceTargetPosition, type EditorPosition } from "@symbiosis-lab/moss-ui/ui/editor/session/editor-position";
 import { openPreviewCtxMenu, type PreviewCtxPayload } from "@symbiosis-lab/moss-ui/ui/preview/preview-context-menu";
 import { PreviewFindController } from "@symbiosis-lab/moss-ui/ui/preview/preview-find";
+import { pointAvailable, setPointAvailable } from "@symbiosis-lab/moss-ui/ui/preview/marks/preview-point";
 import { IframeRPC } from "@symbiosis-lab/moss-ui/ui/preview/iframe-rpc";
 import { initializeDivider, showDivider, hideDivider, updateDividerPosition, animateEditorOpen, isDividerOpen, setOnSnapClose, setOnSnapFull, isPageFullWidth, setOnEdgeRestore, resyncActionPanelEdge, applyPreviewTiling, runPanelSwap, TWO_PANE_MIN_WIDTH } from "./divider";
 import { savedSplit, setPageFullWidth } from "./platform/action-panel";
@@ -797,10 +798,14 @@ export class MossApp {
    * save of it. A save heard before the read wins over it; a config that cannot
    * be read counts as off.
    */
+  private previewFeaturesOn = false;
+
   private followPreviewFeatures(): void {
     let heard = false;
     const set = (on: boolean) => {
+      this.previewFeaturesOn = on;
       this.previewManager?.setEditsOnPreview(on);
+      this.syncPoint();
     };
     void onMossEvent('PreviewFeatures', ({ payload }) => { heard = true; set(payload.on); });
     set(false);
@@ -1338,7 +1343,6 @@ export class MossApp {
    */
   private initializeEditButton(): void {
     this.editButtonEl = document.getElementById('moss-edit-button');
-
     this.actionPanelManager = new ActionPanelManager();
     this.editorPanelView = new EditorPanelView({
       onMountError: () => {
@@ -1743,6 +1747,12 @@ export class MossApp {
     this.editButtonEl.setAttribute('aria-pressed', 'false');
     const hidden = this.editorIsOpen() || this.otherOccupantHidesEdit;
     this.editButtonEl.style.display = hidden ? 'none' : '';
+    this.syncPoint();
+  }
+
+  /** Pointing is on while the editor is open and Preview features are on. */
+  private syncPoint(): void {
+    setPointAvailable(pointAvailable(this.editorIsOpen(), this.previewFeaturesOn));
   }
 
   private editorIsOpen(): boolean {

@@ -64,7 +64,7 @@ fn where_keeps_pages_whose_field_holds_the_value_one_item_of_a_list_enough() {
     assert_eq!(kept(&[w("region=East")]), ["p/a.md"]);
     assert_eq!(kept(&[w("status=Funded"), w("region=West")]), ["p/b.md"]);
     assert_eq!(kept(&[w("status=funded")]), ["p/a.md", "p/b.md"], "case is ignored, as in term names");
-    assert!(kept(&[w("status=Fund")]).is_empty(), "the whole value must match");
+    assert!(kept(&[w("status=Fund")]).is_empty(), "a value matches whole, not by prefix");
     assert_eq!(Where::parse("status"), None);
     assert_eq!(Where::parse("=x"), None);
 }
