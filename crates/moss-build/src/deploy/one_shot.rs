@@ -365,6 +365,28 @@ mod tests {
         assert!(!rebuilt.inputs_moved(dir.path()), "the same bytes written again moved nothing");
     }
 
+    /// A channel plugin writing its own state, as X's does when it asks the
+    /// network for the account's name while a publish waits, changes no page;
+    /// a processor's settings, or turning a plugin off, still do.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_channel_plugins_own_state_after_the_build_moves_nothing() {
+        let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = comment_site();
+        let channel = dir.path().join(".moss/plugins/xcom");
+        std::fs::create_dir_all(&channel).unwrap();
+        std::fs::write(channel.join("manifest.json"), r#"{"name":"xcom","version":"0.1.0","entry":"main.bundle.js","contributes":{"channel":{"display_name":"X"}}}"#).unwrap();
+        std::fs::write(channel.join("main.bundle.js"), "").unwrap();
+        let built = deploy_build_with(dir.path(), crate::build::PluginMode::Blocking).await;
+        assert!(!built.inputs_moved(dir.path()), "a fresh build is current");
+        std::fs::write(channel.join("config.json"), r#"{"nameTriedAt":"2026-12-06T15:01:19Z"}"#).unwrap();
+        assert!(!built.inputs_moved(dir.path()), "the channel's own state moved the build");
+        std::fs::write(channel.join("config.json"), r#"{"enabled":false}"#).unwrap();
+        assert!(built.inputs_moved(dir.path()), "turning the channel off moved nothing");
+        let rebuilt = deploy_build_with(dir.path(), crate::build::PluginMode::Blocking).await;
+        std::fs::write(dir.path().join(".moss/plugins/comment-writer/config.json"), r#"{"label":"Say"}"#).unwrap();
+        assert!(rebuilt.inputs_moved(dir.path()), "a processor's settings moved nothing");
+    }
+
     /// A seal taken while `state.toml` could not be read proves nothing about
     /// the account a later sign-in writes.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
