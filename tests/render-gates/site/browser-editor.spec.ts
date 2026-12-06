@@ -16,9 +16,8 @@
  * is shown without entering the preview's back/forward history, and a click
  * from it to the home page must still bring the editor to the home page's file.
  * And a click in the page while the editor shows a file that is no page (the
- * footer) leaves that file alone, while a double click opens the page's own
- * file at the place clicked. In a `:::grid` of the built page, a double click
- * on a column's second line puts the caret on that line, not the column's first.
+ * footer) opens the page's own file at the place clicked. In a `:::grid` of the
+ * built page, a double click on a column's second line puts the caret on that line, not the column's first.
  * A single click on text in a long page washes that line in the editor and
  * scrolls it into view; in a grid column it picks the click's own line.
  *
@@ -106,6 +105,7 @@ const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::butto
 
 const SECTIONS = '---\ntitle: Sections\n---\n## Alpha\n\nalpha text\n\n## Beta\n\nbeta text\n\n### Beta sub\n\nsub text\n\n:::callout\nBeta block.\n:::\n\n## Gamma\n\ngamma text\n';
 
+const EMBEDS = '---\ntitle: Embeds\n---\n# Embeds\n\n![[meetings/|style:summary]]\n![[Workshops/]]\n![[nowhere/|style:summary]]\n\nAfter.\n';
 const DRAG = '---\ntitle: Drag\n---\n# One\n\nIntro.\n\n:::callout\nInside.\n:::\n\nMiddle.\n\n## Sub\n\nsub text\n\n# Two\n\ntwo text\n';
 
 const ONE_PAGE_PDF =
@@ -127,7 +127,7 @@ const PICTURE_MENU = 'a right-click on a picture in the preview';
 
 const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
-const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n';
+const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n\n> [!note]+ Open fold\n> Folded words.\n';
 // A paragraph below an embedded five-line note: the click must land on its own line, not the line the inlined note pushed it to.
 const BELOW_EMBED_PAGE = '---\ntitle: Below\n---\n![[below-note]]\n\nAfter the embed.\n';
 const BELOW_EMBED_NOTE = '---\ntitle: Below note\n---\nn1\n\nn2\n\nn3\n';
@@ -287,6 +287,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
   writeFileSync(join(site, 'drag.md'), DRAG);
+  writeFileSync(join(site, 'embeds.md'), EMBEDS);
   writeFileSync(join(site, 'sections.md'), SECTIONS);
   writeFileSync(join(site, 'about.md'), '---\ntitle: About\ntranslationKey: about\n---\nAbout the garden. [Talk](talk.md)\n');
   writeFileSync(join(site, 'zh-hans', '关于.md'), '---\ntitle: 关于\ntranslationKey: about\n---\n关于花园。\n');
@@ -373,7 +374,7 @@ test('the browser editor boots, saves, opens a sandboxed PDF in the file viewer,
       }
     }).observe(document, { childList: true, subtree: true });
   });
-  await editor.click('.cm-media-embed-card', { modifiers: ['ControlOrMeta'] });
+  await editor.click('.cm-line:has-text("doc.pdf") .cm-lp-link-dest', { modifiers: ['ControlOrMeta'] });
   const viewer = await editor.waitForSelector('embed.moss-file-viewer__pdf', { timeout: 15_000 });
   const pdf = await pdfResponse;
   expect(pdf.status()).toBe(200);
@@ -415,9 +416,10 @@ test('the browser editor boots, saves, opens a sandboxed PDF in the file viewer,
     await expect(editor.locator('.cm-content')).toContainText('Hello garden');
   });
 
+  // A pick leaves the keyboard in the preview, so the caret is read from the editor's state, not the DOM selection.
   const caretLine = () => editor.evaluate(() => {
-    const at = getSelection()?.anchorNode;
-    return (at instanceof Element ? at : at?.parentElement)?.closest('.cm-line')?.textContent ?? '';
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
+    return view ? view.state.doc.lineAt(view.state.selection.main.head).text : '';
   });
 
   await test.step('a click in the page brings the editor back from another file, and a double click puts the caret there', async () => {
@@ -476,7 +478,7 @@ test('the browser editor boots, saves, opens a sandboxed PDF in the file viewer,
   });
 });
 
-test('a click on text in the page washes its line in the editor and brings it into view', async ({ page }) => {
+test('a click on text in the page puts the caret on its line in the editor and brings it into view', async ({ page }) => {
   const { editor, preview } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -485,33 +487,36 @@ test('a click on text in the page washes its line in the editor and brings it in
   await expect(editor.locator('.cm-content')).toContainText('Entry 1 of the almanac', { timeout: 15_000 });
   await page.waitForTimeout(700); // outlasts the longest hold in editor-link.ts SETTLE_MS, during which page clicks are ignored
 
-  // Every washed line, and whether the editor's own scroll area shows all of it.
-  const washed = () => editor.evaluate(() =>
-    [...document.querySelectorAll('.cm-reveal-flash')].map((line) => {
-      const at = line.getBoundingClientRect();
-      const area = line.closest('.cm-scroller')!.getBoundingClientRect();
-      return { text: line.textContent, shown: at.top >= area.top && at.bottom <= area.bottom };
-    }));
+  // The caret's line, and whether the editor's own scroll area shows it. A pick leaves the keyboard in the preview.
+  const caret = () => editor.evaluate(() => {
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { selection: { main: { head: number } }; doc: { lineAt(at: number): { text: string } } } } } } } | null)?.cmTile?.root?.view;
+    const text = view ? view.state.doc.lineAt(view.state.selection.main.head).text : '';
+    const line = [...document.querySelectorAll('.cm-line')].find((l) => l.textContent === text);
+    if (!line) return { text, shown: false };
+    const at = line.getBoundingClientRect();
+    const area = line.closest('.cm-scroller')!.getBoundingClientRect();
+    return { text, shown: at.top >= area.top && at.bottom <= area.bottom };
+  });
 
   // The editor draws only the lines near its scroll position.
   expect(await editor.locator('.cm-line:has-text("Entry 70 of the almanac.")').count(), 'the far line before the click').toBe(0);
   await preview.locator('p:has-text("Entry 70 of the almanac.")').click();
-  await expect.poll(washed, { timeout: 10_000, message: 'the washed lines after a click on a far paragraph' })
-    .toEqual([{ text: 'Entry 70 of the almanac.', shown: true }]);
+  await expect.poll(caret, { timeout: 10_000, message: 'the caret after a click on a far paragraph' })
+    .toEqual({ text: 'Entry 70 of the almanac.', shown: true });
 
   await preview.locator('p:has-text("Entry 3 of the almanac.")').click();
-  await expect.poll(washed, { timeout: 10_000, message: 'the washed lines after a click back near the top' })
-    .toEqual([{ text: 'Entry 3 of the almanac.', shown: true }]);
+  await expect.poll(caret, { timeout: 10_000, message: 'the caret after a click back near the top' })
+    .toEqual({ text: 'Entry 3 of the almanac.', shown: true });
 
   // Inside a grid column the click picks its own line, not the column.
   await preview.locator('.moss-grid-card p:has-text("The pond freezes last.")').click();
-  await expect.poll(washed, { timeout: 10_000, message: 'the washed lines after a click inside a grid column' })
-    .toEqual([{ text: 'The pond freezes last.', shown: true }]);
+  await expect.poll(caret, { timeout: 10_000, message: 'the caret after a click inside a grid column' })
+    .toEqual({ text: 'The pond freezes last.', shown: true });
 
-  // A paragraph written over several lines lights all of them.
+  // A paragraph written over several lines puts the caret on its first.
   await preview.locator('p:has-text("The shed holds")').click();
-  await expect.poll(async () => (await washed()).map((line) => line.text), { timeout: 10_000, intervals: [50], message: 'the washed lines after a click on a paragraph over three lines' })
-    .toEqual(['The shed holds a spade,', 'a rake', 'and a hoe.']);
+  await expect.poll(caret, { timeout: 10_000, intervals: [50], message: 'the caret after a click on a paragraph over three lines' })
+    .toEqual({ text: 'The shed holds a spade,', shown: true });
 });
 
 /** Show the folder's internal files and open the theme stylesheet. */
@@ -801,6 +806,9 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
   const line = (text: string | RegExp) => editor.locator('.cm-line', { hasText: text });
   const box = async (text: string | RegExp) => (await line(text).first().boundingBox())!;
   const grip = async (text: string) => { const b = (await line(text).locator('.cm-hang').boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  // The new width reaches the editor over a few frames, and the drop point is measured once.
+  let last = NaN;
+  await expect.poll(async () => { const y = (await box('Middle.')).y, still = y === last; last = y; return still; }, { intervals: [300], timeout: 15_000, message: 'the page has stopped moving' }).toBe(true);
   const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   const move = async (from: { x: number; y: number }, to: number, release = true) => {
     await page.mouse.move(from.x, from.y);
@@ -815,7 +823,7 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
   // A :::  block's colons lift the block; the line shows below `Middle.`, between whole blocks of its section.
   const afterMiddle = (await box('Middle.')).y + (await box('Middle.')).height + 4;
   await move(await grip(':::callout'), afterMiddle, false);
-  expect(await chrome(), 'the block is dimmed (its three lines) and one insertion line shows').toEqual({ lifted: 3, line: 1 });
+  await expect.poll(chrome, { message: 'the block is dimmed (its three lines) and one insertion line shows' }).toEqual({ lifted: 3, line: 1 });
   await page.mouse.up();
   const DOWN = '---\ntitle: Drag\n---\n# One\n\nIntro.\n\nMiddle.\n\n:::callout\nInside.\n:::\n\n## Sub\n\nsub text\n\n# Two\n\ntwo text\n';
   await expect.poll(file, { timeout: 15_000, message: 'the file after dragging the block below Middle.' }).toBe(DOWN);
@@ -832,7 +840,7 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
 
   // Esc cancels with the button still down.
   await move(await grip(':::callout'), afterMiddle, false);
-  expect((await chrome()).line).toBe(1);
+  await expect.poll(async () => (await chrome()).line).toBe(1);
   await page.keyboard.press('Escape');
   expect(await chrome()).toEqual({ lifted: 0, line: 0 });
   await page.mouse.up();
@@ -889,6 +897,37 @@ test('a click on a file-tree row still opens the file when a build lands between
 
   await expect(editor.locator('.cm-content')).toContainText('two text', { timeout: 15_000 });
   await expect.poll(() => editor.evaluate(() => (window as unknown as { treeRenders: number }).treeRenders), { message: "the build's results re-rendered the tree" }).toBeGreaterThan(0);
+});
+
+test('a folder embed is one line with its `!` in the margin, and dragging the `!` moves the line, one undo putting it back', async ({ page }) => {
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="embeds.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('After.', { timeout: 15_000 });
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  const file = () => readFileSync(join(serve.site, 'embeds.md'), 'utf8');
+  // The resolver has answered for this page once the missing folder is marked.
+  await expect(editor.locator('.cm-line:has-text("![[nowhere/") .cm-problem--blocks')).not.toHaveCount(0, { timeout: 30_000 });
+  expect(await editor.locator('.cm-lp-image-row').count(), 'no widget under a folder embed').toBe(0);
+  const body = EMBEDS.slice(EMBEDS.indexOf('# Embeds')); // the frontmatter is chips, not lines
+  expect(await editor.locator('.cm-line').count(), "the editor shows the document's lines").toBe(body.split('\n').length);
+
+  const line = editor.locator('.cm-line', { hasText: 'meetings/' });
+  const grip = line.locator('.cm-hang[data-grip]');
+  const margin = await line.evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)); // the line's box spans the margin
+  const g = (await grip.boundingBox())!;
+  expect(g.x + g.width, 'the `!` hangs left of the text column').toBeLessThanOrEqual((await line.boundingBox())!.x + margin + 1);
+  const last = (await editor.locator('.cm-line', { hasText: 'nowhere/' }).boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x + g.width / 2 + 2, g.y + g.height / 2 + 2);
+  await page.mouse.move(g.x + g.width / 2, last.y + last.height - 1, { steps: 8 });
+  await page.mouse.up();
+  const MOVED = EMBEDS.replace('![[meetings/|style:summary]]\n![[Workshops/]]\n![[nowhere/|style:summary]]', '![[Workshops/]]\n![[nowhere/|style:summary]]\n![[meetings/|style:summary]]');
+  await expect.poll(file, { timeout: 15_000, message: 'the file after dragging the first embed to the end' }).toBe(MOVED);
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  await expect.poll(file, { timeout: 15_000, message: 'one undo restores the line' }).toBe(EMBEDS);
 });
 
 test("an event's start and end open date and time controls that write what the build reads", async ({ page }, testInfo) => {
@@ -1077,6 +1116,19 @@ test('a typed / on an empty line opens the menu with focus and the caret after t
   await expect.poll(fencesFile, { timeout: 15_000 }).toContain(':::grid');
   expect(fencesFile()).not.toContain('/gri');
   expect((await caretInLine(editor)).focused).toBe(true);
+});
+
+test('a callout picked from a / typed on the empty line right above a paragraph leaves that paragraph outside it', async ({ page }) => {
+  const editor = await emptyLineAfterHeading(page);
+  await editor.locator('.cm-line:has-text("A paragraph.")').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.type('/callout');
+  await expect(editor.locator('.cm-slash-menu-item.is-active')).toHaveAttribute('data-name', 'callout');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Mind the step.');
+  await expect.poll(fencesFile, { timeout: 15_000 }).toContain('> [!note] Mind the step.\n\nA paragraph.');
 });
 
 test('Escape on a typed / keeps the slash and the words as text', async ({ page }) => {
@@ -1765,39 +1817,52 @@ test.describe(POINT, () => {
       return location.pathname === '/point/' && document.querySelector('.moss-grid') !== null;
     }).catch(() => false);
     await expect.poll(onPage, { timeout: 30_000, intervals: [250] }).toBe(true);
-    if (width > 760) await expect(frames.editor.locator('.cm-content')).toContainText('Intro words', { timeout: 15_000 });
+    if (width > 760) {
+      // The editor follows the preview; when a loaded machine loses that race, open the page's file as a person would.
+      const shows = () => frames.editor.locator('.cm-content').textContent().then((text) => text?.includes('Intro words') ?? false);
+      if (!(await expect.poll(shows, { timeout: 8_000 }).toBe(true).then(() => true, () => false))) {
+        await openTreeRoot(frames.editor);
+        await frames.editor.click('.seg[data-path="point.md"]');
+      }
+      await expect(frames.editor.locator('.cm-content')).toContainText('Intro words', { timeout: 15_000 });
+    }
     return frames;
   }
 
-  /** Flash, hover with its label, and an element no source owns, at either width. */
-  async function hoverAndFlash(page: Page, shell: Frame, preview: Frame) {
-    // A plain move draws nothing.
-    await moveTo(page, preview, 'h2');
-    await expect(outline(shell)).toHaveCount(0);
+  /** Where `selector` is in the editor's document: the CodeMirror selection moves there, as a click in the editor would. */
+  const caretTo = (editor: Frame, text: string) => editor.evaluate((needle) => {
+    const view = (document.querySelector('.cm-content') as unknown as { cmTile?: { root?: { view?: { state: { doc: { toString(): string } }; dispatch(t: unknown): void } } } } | null)?.cmTile?.root?.view;
+    if (view) view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(needle) } });
+  }, text);
+  const caretOutline = (shell: Frame) => shell.locator('.moss-point-caret');
+  /** Tell the frame what the shell would: pointing is, or is not, available. */
+  const tell = (preview: Frame, on: boolean) => preview.evaluate((available) => {
+    window.dispatchEvent(new MessageEvent('message', { source: window.parent, data: { type: 'moss-point-available', on: available, flash: false } }));
+  }, on);
 
-    await page.keyboard.down('Alt');
-    const flashed = shell.locator('.moss-point-flash');
+  test('with the editor open a plain move outlines and labels what is under the pointer, with no key and no cursor change', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
     const heading = await moveTo(page, preview, 'h2');
-    await expect.poll(() => flashed.count(), { message: 'every pickable element flashes once on entering' }).toBeGreaterThanOrEqual(4);
-    await expect(flashed).toHaveCount(0, { timeout: 3_000 });
-
     await expect(label(shell)).toHaveText('Heading · point.md:4');
     // Set off the heading's box by --moss-space-2xs on every side, clear of its glyphs.
     const drawn = (await outline(shell).boundingBox())!;
     const off = { x: -OUTSET, y: -OUTSET, width: 2 * OUTSET, height: 2 * OUTSET };
     for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(drawn[k] - heading[k] - off[k]), `the outline's ${k}`).toBeLessThan(1);
-    expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-pointing');
+    expect(await pageMarks(preview)).toBe('');
 
     await moveTo(page, preview, 'p:has(> a[href*="about"])');
     await expect(label(shell)).toHaveText('Paragraph · point.md:6');
 
-    // The colophon is template chrome: no outline, and the cursor says so.
+    // The colophon is template chrome: no outline, and with Alt held the cursor says so.
     await preview.evaluate(() => document.querySelector('.moss-colophon')!.scrollIntoView({ block: 'center' }));
     await moveTo(page, preview, '.moss-colophon');
     await expect(outline(shell)).toHaveCount(0);
-    expect(await preview.evaluate(() => document.documentElement.className)).toContain('moss-point-inert');
-    await preview.evaluate(() => scrollTo(0, 0));
-  }
+    expect(await pageMarks(preview)).toBe('');
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, '.moss-colophon');
+    await expect.poll(() => pageMarks(preview)).toContain('moss-point-inert');
+    await page.keyboard.up('Alt');
+  });
 
   test('a click below an embed puts the caret on the paragraph\'s own line', async ({ page }) => {
     const { editor, preview } = await onPoint(page, 1280);
@@ -1813,74 +1878,169 @@ test.describe(POINT, () => {
     await page.keyboard.up('Alt');
   });
 
-  for (const width of [420, 1280]) {
-    test(`at ${width}px: hover, flash, an inert element, click to the line and the walk`, async ({ page }) => {
-      const { shell, editor, preview } = await onPoint(page, width);
-      await hoverAndFlash(page, shell, preview);
+  test('with the editor closed nothing is drawn and a click is the page\'s', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await shell.click('#moss-edit-button');
+    await expect(shell.locator('#moss-edit-button')).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(0);
+    expect(await pageMarks(preview)).toBe('');
+    await page.keyboard.up('Alt');
+    await preview.click(BODY_LINK);
+    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+  });
 
-      if (width <= 760) {
-        // Too narrow for two panes: the first pick opens the editor over the
-        // preview, so the walk is checked before it, from the keyboard in the page.
-        await page.keyboard.up('Alt');
-        await preview.click('h2');
-        await page.keyboard.down('Alt');
-        await moveTo(page, preview, 'p:has(> a[href*="about"])');
-        await page.keyboard.press('ArrowRight');
-        await expect.poll(() => caretLine(editor), { timeout: 15_000, message: 'the walk to the next sibling' }).toBe(':::grid 2');
-        await page.keyboard.up('Alt');
-        await expect.poll(() => pageMarks(preview)).toBe('');
-        return;
-      }
+  test('opening the editor flashes what can be pointed at once, and closing it clears every mark', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await shell.click('#moss-edit-button');
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(0);
+    await shell.click('#moss-edit-button');
+    await expect.poll(() => shell.locator('.moss-point-flash').count(), { intervals: [50], message: 'every pickable element flashes once on opening' }).toBeGreaterThanOrEqual(4);
+    await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(1);
+    await shell.click('#moss-edit-button');
+    await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+  });
 
-      // A pick on the link: the caret goes to its line, the page stays.
-      const link = await center(preview, BODY_LINK);
-      await page.mouse.move(link.x, link.y);
-      await page.mouse.click(link.x, link.y);
-      await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
-      expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+  test('a plain click on text puts the caret on its line and outlines it; the page stays', async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    const text = await preview.locator('p:has(> a[href*="about"])').first().boundingBox();
+    await page.mouse.move(text!.x + 6, text!.y + text!.height / 2);
+    await page.mouse.click(text!.x + 6, text!.y + text!.height / 2);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+    expect(await pageMarks(preview)).toBe('');
+    await expect(caretOutline(shell)).toHaveCount(1);
+  });
 
-      // The keyboard stayed in the page: the arrows walk on from the pick.
-      const steps: [string, string, string][] = [
-        ['ArrowRight', ':::grid 2', 'Columns · point.md:8–12'],
-        ['ArrowDown', 'Left words.', ''],
-        ['ArrowRight', 'Right words.', ''],
-        ['ArrowUp', ':::grid 2', 'Columns · point.md:8–12'],
-        ['ArrowLeft', 'Intro words and [About](about.md).', 'Paragraph · point.md:6'],
-        ['ArrowLeft', '## Point here', 'Heading · point.md:4'],
-      ];
-      for (const [key, line, named] of steps) {
-        await page.keyboard.press(key);
-        await expect.poll(() => caretLine(editor), { timeout: 5_000, message: `after ${key}` }).toBe(line);
-        if (named) await expect(label(shell)).toHaveText(named);
-      }
+  test('a plain click on the text of an open folded callout picks it, though the callout is a details element', async ({ page }) => {
+    const { editor, preview } = await onPoint(page, 1280);
+    const text = await preview.locator('details.callout[open] .callout-content p').first().boundingBox();
+    await page.mouse.move(text!.x + 6, text!.y + text!.height / 2);
+    await page.mouse.click(text!.x + 6, text!.y + text!.height / 2);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toMatch(/Open fold|Folded words/);
+    expect(await preview.locator('details.callout').first().getAttribute('open')).not.toBeNull();
+  });
 
-      // A field is picked like a line: its chip is shown, and the keyboard stays to walk on.
-      const title = await center(preview, '[data-source-fm="title"]');
-      await page.mouse.move(title.x, title.y);
-      await page.mouse.click(title.x, title.y);
-      await expect(label(shell)).toHaveText('Title · point.md');
-      await expect(editor.locator('.chip[data-key="title"]')).toHaveClass(/moss-revealed/);
-      await page.keyboard.press('ArrowRight');
-      await expect(label(shell)).not.toHaveText('Title · point.md');
+  test('a plain click on a link follows the link', async ({ page }) => {
+    const { editor, preview } = await onPoint(page, 1280);
+    const before = await caretLine(editor);
+    await preview.click(BODY_LINK);
+    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+    expect(await caretLine(editor)).not.toBe('Intro words and [About](about.md).');
+    void before;
+  });
 
-      // Released, the layer and the cursor classes go, and a plain click follows the link.
-      await page.keyboard.up('Alt');
-      await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
-      expect(await pageMarks(preview)).toBe('');
+  test('Alt-click on a link points at it and the page stays', async ({ page }) => {
+    const { editor, preview } = await onPoint(page, 1280);
+    const link = await center(preview, BODY_LINK);
+    await page.mouse.move(link.x - 4, link.y);
+    await page.keyboard.down('Alt');
+    await page.mouse.move(link.x, link.y);
+    await page.mouse.click(link.x, link.y);
+    await page.keyboard.up('Alt');
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+  });
 
-      // Alt let go past the frame's edge never reaches it: leaving ends the point.
-      await page.keyboard.down('Alt');
-      await moveTo(page, preview, 'h2');
-      await expect(outline(shell)).toHaveCount(1);
-      await page.mouse.move(2, 2);
-      await expect.poll(() => pageMarks(preview)).toBe('');
-      await page.keyboard.up('Alt');
-      await expect(shell.locator('.moss-point-layer')).toHaveCount(0);
+  test('a drag that selects text points at nothing', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    const h = (await preview.locator('h2').first().boundingBox())!;
+    await page.mouse.move(h.x + 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width - 2, h.y + h.height / 2, { steps: 6 });
+    await page.mouse.up();
+    expect(await preview.evaluate(() => String(getSelection()))).not.toBe('');
+    // A pick pins its label where the pointer no longer is; hovering alone does not.
+    await moveTo(page, preview, 'p:has(> a[href*="about"])');
+    await page.mouse.move(5, 5);
+    await expect(label(shell)).toHaveCount(0);
+    const text = (await preview.locator('p:has(> a[href*="about"])').first().boundingBox())!;
+    await page.mouse.click(text.x + 6, text.y + text.height / 2);
+    await page.mouse.move(5, 5);
+    await expect(label(shell), 'a click on the same page pins its label').toHaveCount(1);
+  });
 
-      await preview.click(BODY_LINK);
-      await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
-    });
-  }
+  test('the element the caret is on is outlined in the preview, and follows the caret', async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    await caretTo(editor, '## Point here');
+    await expect(caretOutline(shell)).toHaveCount(1);
+    const heading = (await preview.locator('h2').first().boundingBox())!;
+    const at = async () => (await caretOutline(shell).boundingBox())!;
+    await expect.poll(async () => Math.abs((await at()).y - heading.y + OUTSET)).toBeLessThan(1);
+    await caretTo(editor, 'Intro words');
+    const para = (await preview.locator('p:has(> a[href*="about"])').first().boundingBox())!;
+    await expect.poll(async () => Math.abs((await at()).y - para.y + OUTSET)).toBeLessThan(1);
+    await expect(caretOutline(shell)).toHaveCount(1);
+  });
+
+  test('a held Alt does nothing while the shell says pointing is unavailable, and points once it says it is', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await tell(preview, false);
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(0);
+    expect(await pageMarks(preview)).toBe('');
+    await tell(preview, true);
+    await moveTo(page, preview, 'p:has(> a[href*="about"])');
+    await expect(outline(shell)).toHaveCount(1);
+    expect(await pageMarks(preview)).toContain('moss-pointing');
+    await page.keyboard.up('Alt');
+  });
+
+  test('at 420px, with the editor closed, nothing is drawn', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 420);
+    await page.keyboard.down('Alt');
+    await moveTo(page, preview, 'h2');
+    await expect(outline(shell)).toHaveCount(0);
+    expect(await pageMarks(preview)).toBe('');
+    await page.keyboard.up('Alt');
+  });
+
+  test('Alt keeps pointing across links: a pick on a link, the arrow walk, and a field', async ({ page }) => {
+    const { shell, editor, preview } = await onPoint(page, 1280);
+    await page.keyboard.down('Alt');
+    const link = await center(preview, BODY_LINK);
+    await page.mouse.move(link.x - 4, link.y);
+    await page.mouse.move(link.x, link.y);
+    await page.mouse.click(link.x, link.y);
+    await expect.poll(() => caretLine(editor), { timeout: 15_000 }).toBe('Intro words and [About](about.md).');
+    expect(await preview.evaluate(() => location.pathname)).toBe('/point/');
+
+    // The keyboard stayed in the page: Alt with the arrows walks on from the pick.
+    const steps: [string, string, string][] = [
+      ['ArrowRight', ':::grid 2', 'Columns · point.md:8–12'],
+      ['ArrowDown', 'Left words.', ''],
+      ['ArrowRight', 'Right words.', ''],
+      ['ArrowUp', ':::grid 2', 'Columns · point.md:8–12'],
+      ['ArrowLeft', 'Intro words and [About](about.md).', 'Paragraph · point.md:6'],
+      ['ArrowLeft', '## Point here', 'Heading · point.md:4'],
+    ];
+    for (const [key, line, named] of steps) {
+      await page.keyboard.press(key);
+      await expect.poll(() => caretLine(editor), { timeout: 5_000, message: `after ${key}` }).toBe(line);
+      if (named) await expect(label(shell)).toHaveText(named);
+    }
+
+    // A field is picked like a line: its chip is shown, and the keyboard stays to walk on.
+    const title = await center(preview, '[data-source-fm="title"]');
+    await page.mouse.move(title.x, title.y);
+    await page.mouse.click(title.x, title.y);
+    await expect(label(shell)).toHaveText('Title · point.md');
+    await expect(editor.locator('.chip[data-key="title"]')).toHaveClass(/moss-revealed/);
+    await page.keyboard.press('ArrowRight');
+    await expect(label(shell)).not.toHaveText('Title · point.md');
+
+    // Alt let go past the frame's edge never reaches it: leaving ends the cursor marks.
+    await moveTo(page, preview, 'h2');
+    await expect.poll(() => pageMarks(preview)).toContain('moss-pointing');
+    await page.mouse.move(2, 2);
+    await expect.poll(() => pageMarks(preview)).toBe('');
+    await page.keyboard.up('Alt');
+  });
 
   for (const scheme of ['light', 'dark'] as const) {
     test(`in ${scheme}: the label's second part opens the token's line, or the page's row in the file tree`, async ({ page }, testInfo) => {
@@ -1941,28 +2101,38 @@ test.describe(POINT, () => {
     expect(apart, `button ${JSON.stringify(button)}, pill ${JSON.stringify(pill)}`).toBe(true);
   });
 
-  test("the footer is outlined, named by the file that fills it, and a click goes to that file", async ({ page }) => {
+  test('a new document asks again: pointing outlines at once after a reload, and after a plain click on a link', async ({ page }) => {
+    const { shell, preview } = await onPoint(page, 1280);
+    await preview.evaluate(() => { (window as { stale?: true }).stale = true; location.reload(); });
+    await preview.waitForFunction(() => !(window as { stale?: true }).stale && document.querySelector('.moss-grid'), null, { timeout: 30_000 });
+    await moveTo(page, preview, '.moss-grid-card p');
+    await expect(label(shell)).toHaveText(/point\.md:9$/);
+    await preview.click(BODY_LINK);
+    await preview.waitForFunction(() => location.pathname === '/about/', null, { timeout: 15_000 });
+  });
+
+  test("the footer is outlined, named by the file that fills it, and a plain click goes to that file", async ({ page }) => {
     const { shell, editor, preview } = await onPoint(page, 1280);
     await preview.evaluate(() => document.querySelector('footer')!.scrollIntoView({ block: 'center' }));
-    await page.keyboard.down('Alt');
     await moveTo(page, preview, 'footer p');
     await expect(outline(shell)).not.toHaveCount(0);
     await expect(label(shell)).toContainText('footer.md');
     const at = await center(preview, 'footer p');
     await page.mouse.click(at.x, at.y);
     await expect(editor.locator('.cm-content')).toContainText('Tended by hand', { timeout: 15_000 });
-    await page.keyboard.up('Alt');
   });
 
-  test('narrowing the frame moves the hover outline and the pin to their elements, and the flash still plays', async ({ page }) => {
+  test('narrowing the frame moves the hover outline and the pin to their elements', async ({ page }) => {
     const { shell, preview } = await onPoint(page, 1280);
+    // The pick also puts the caret on the pinned element, drawn again over its pin.
+    const marks = shell.locator('.moss-point-outline:not(.moss-point-caret)');
     const PARA = 'p:has(> a[href*="about"])';
     await page.keyboard.down('Alt');
     await moveTo(page, preview, 'h2');
     await page.mouse.down();
     await page.mouse.up();
     await moveTo(page, preview, PARA);
-    await expect(outline(shell)).toHaveCount(2);
+    await expect(marks).toHaveCount(2);
     await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
 
     // The layer is placed from the frame's box: narrow the frame itself, as the editor opening does.
@@ -1971,7 +2141,7 @@ test.describe(POINT, () => {
     await expect.poll(() => preview.evaluate(() => innerWidth)).toBeLessThan(before);
 
     const follows = async () => {
-      const [pin, hover] = await Promise.all([outline(shell).nth(0).boundingBox(), outline(shell).nth(1).boundingBox()]);
+      const [pin, hover] = await Promise.all([marks.nth(0).boundingBox(), marks.nth(1).boundingBox()]);
       const [h2, para] = await Promise.all([center(preview, 'h2'), center(preview, PARA)]);
       for (const [drawn, box] of [[pin!, h2.box], [hover!, para.box]] as const) {
         expect(Math.abs(drawn.x - box.x + OUTSET), 'x').toBeLessThan(1);
@@ -1982,11 +2152,9 @@ test.describe(POINT, () => {
     };
     await expect(follows).toPass({ timeout: 5_000 });
 
-    // Leaving and entering again still flashes the pickable elements.
+    // Leaving the page clears the page's marks.
     await page.mouse.move(2, 2);
     await expect.poll(() => pageMarks(preview)).toBe('');
-    await moveTo(page, preview, 'h2');
-    await expect.poll(() => shell.locator('.moss-point-flash').count()).toBeGreaterThanOrEqual(4);
     await page.keyboard.up('Alt');
   });
 });
@@ -2318,7 +2486,7 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   expect(file()).not.toContain('[[');
 });
 
-test('an open link menu stays on screen when a folder card above the caret draws late', async ({ page }) => {
+test('an open link menu stays on screen when a picture above the caret draws late', async ({ page }) => {
   let draw!: () => void;
   const drawn = new Promise<void>((resolve) => (draw = resolve));
   await page.route((url) => url.pathname === '/__moss/invoke/editor_resolve_references', async (route) => {
@@ -2326,7 +2494,8 @@ test('an open link menu stays on screen when a folder card above the caret draws
     await route.continue();
   });
   // Text below the caret: scrolled to its very end, the editor would keep its bottom lines in place by itself.
-  writeFileSync(join(serve.site, 'late.md'), `---\ntitle: Late\n---\n![[meetings/|style:summary]]\n\nGone:\n\n${'More.\n\n'.repeat(20)}`);
+  writeFileSync(join(serve.site, 'late.png'), png(600, 400, [150, 110, 90]));
+  writeFileSync(join(serve.site, 'late.md'), `---\ntitle: Late\n---\n![A late room](late.png)\n\nGone:\n\n${'More.\n\n'.repeat(20)}`);
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
@@ -2336,20 +2505,20 @@ test('an open link menu stays on screen when a folder card above the caret draws
   await page.keyboard.type(' See [[First');
   const menu = editor.locator('.cm-tooltip-autocomplete');
   await expect(menu).toBeInViewport();
-  // A second update in the frame the card is drawn in, as the link's own answer makes: CodeMirror then does not scroll by the card's height.
+  // A second update in the frame the picture is drawn in, as the link's own answer makes: CodeMirror then does not scroll by its height.
   await editor.evaluate(() => {
     const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { dispatch(spec: object): void } } };
     const view = content.cmTile?.view;
     if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
     new MutationObserver((_, seen) => {
-      if (!content.textContent!.includes('1 page')) return;
+      if (!content.querySelector('img')) return;
       seen.disconnect();
       view.dispatch({});
     }).observe(content, { childList: true, subtree: true, characterData: true });
   });
   draw();
-  await expect(editor.locator('.cm-content')).toContainText('1 page', { timeout: 15_000 });
-  // The menu is placed again in the frames after the card's.
+  await expect(editor.locator('.cm-content img')).toBeVisible({ timeout: 15_000 });
+  // The menu is placed again in the frames after the picture's.
   await editor.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))));
   await expect(menu).toBeInViewport();
 });

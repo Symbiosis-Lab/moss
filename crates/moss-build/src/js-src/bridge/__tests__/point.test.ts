@@ -3,24 +3,47 @@
  * toggle make, the walk over source owners, and what a pick or hover posts.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { installPoint, nextMode, ownerNode, ownerTree, pointing, walk, type PointInput, type PointMode, type Tree } from "../point";
+import { installPoint, isInteractive, nextMode, ownerNode, ownerOfLine, ownerTree, pointing, walk, widened, type PointInput, type PointMode, type Tree } from "../point";
 
-const run = (inputs: PointInput[], from: PointMode = { held: false, available: true }) => inputs.reduce(nextMode, from);
+const run = (inputs: PointInput[], from: PointMode = { available: false, held: false }) => inputs.reduce(nextMode, from);
+const on: PointInput = { kind: "shell", available: true, flash: false };
 
 describe("the pointing mode", () => {
-  it("engages a held Alt only when the pointer moves, and releases it on any event without Alt", () => {
-    expect(pointing(run([{ kind: "key", alt: true }]))).toBe(false);
-    expect(pointing(run([{ kind: "pointer", alt: true }]))).toBe(true);
-    expect(pointing(run([{ kind: "pointer", alt: true }, { kind: "key", alt: false }]))).toBe(false);
-    expect(pointing(run([{ kind: "pointer", alt: true }, { kind: "pointer", alt: false }]))).toBe(false);
-    expect(pointing(run([{ kind: "pointer", alt: true }, { kind: "leave" }]))).toBe(false);
+  it("points while the shell says it is available, and not otherwise", () => {
+    expect(pointing(run([]))).toBe(false);
+    expect(pointing(run([on]))).toBe(true);
+    expect(pointing(run([on, { kind: "shell", available: false, flash: false }]))).toBe(false);
   });
 
-  it("stays off, Alt held or not, while the shell says pointing is unavailable", () => {
-    const off = run([{ kind: "shell", available: false }, { kind: "pointer", alt: true }]);
-    expect(pointing(off)).toBe(false);
-    expect(pointing(nextMode(off, { kind: "shell", available: true }))).toBe(true);
+  it("widens to every element only while Alt is held over the frame, never while unavailable", () => {
+    expect(widened(run([on, { kind: "key", alt: true }]))).toBe(false);
+    expect(widened(run([on, { kind: "pointer", alt: true }]))).toBe(true);
+    expect(widened(run([on, { kind: "pointer", alt: true }, { kind: "key", alt: false }]))).toBe(false);
+    expect(widened(run([on, { kind: "pointer", alt: true }, { kind: "leave" }]))).toBe(false);
+    const held = run([{ kind: "pointer", alt: true }]);
+    expect(widened(held)).toBe(false);
+    expect(widened(nextMode(held, on))).toBe(true);
   });
+});
+
+describe("what the page keeps the click of", () => {
+  const html = (markup: string) => { document.body.innerHTML = markup; return document.getElementById("t")!; };
+  it.each([
+    '<a id="t" href="/x">link</a>', '<a href="/x"><b id="t">inside a link</b></a>', '<button id="t">b</button>', '<input id="t">',
+    '<label id="t">l</label>', '<details><summary id="t">s</summary></details>', '<video id="t" controls></video>', '<audio id="t"></audio>',
+    '<iframe id="t"></iframe>', '<div id="t" contenteditable="true">x</div>', '<span id="t" role="tab">x</span>',
+    // An ARIA widget role counts whatever the tabindex; so does a pointer cursor, which is how the country map's paths and an equation show they take a click.
+    '<div id="t" role="button" tabindex="-1">x</div>', '<svg><path id="t" style="cursor:pointer" d="M0 0"/></svg>',
+    '<svg id="t" class="moss-math" style="cursor:pointer"></svg>',
+  ])("%s is interactive", (markup) => expect(isInteractive(html(markup))).toBe(true));
+  it.each([
+    '<p id="t">words</p>', '<a id="t">no href</a>', '<video id="t"></video>', '<div id="t" tabindex="-1">x</div>', '<input id="t" type="hidden">',
+    '<div id="t" contenteditable="false">x</div>', '<div id="t" role="region">x</div>', '<img id="t" src="x.png">',
+    '<svg><path id="t" class="moss-country" d="M0 0"/></svg>',
+    // Focusable for scrolling or opening, while the text inside stays plain content.
+    '<details open><summary>s</summary><p id="t">callout text</p></details>', '<div tabindex="0"><table><tr><td id="t">cell</td></tr></table></div>',
+    '<figure tabindex="0"><svg><text id="t">diagram</text></svg></figure>',
+  ])("%s is plain content", (markup) => expect(isInteractive(html(markup))).toBe(false));
 });
 
 describe("the walk", () => {
@@ -77,6 +100,21 @@ describe("the walk", () => {
   });
 });
 
+describe("the element a source line produced", () => {
+  it("is the owner of the nearest element that starts at or above the line and still covers it", () => {
+    document.body.innerHTML =
+      '<p id="p" data-source-line="4">a</p><div id="grid" data-source-range="8-12"><p id="in" data-source-line="9">b</p><p id="in2" data-source-line="11">c</p></div>' +
+      '<footer data-source-file="footer.md"><p id="f" data-source-line="2">f</p></footer>';
+    const $ = (id: string) => document.getElementById(id)!;
+    expect(ownerOfLine(document, 4, null)).toBe($("p"));
+    expect(ownerOfLine(document, 6, null)).toBeNull();
+    expect(ownerOfLine(document, 9, null)).toBe($("in"));
+    expect(ownerOfLine(document, 10, null)).toBe($("grid"));
+    expect(ownerOfLine(document, 2, "footer.md")).toBe($("f"));
+    expect(ownerOfLine(document, 2, null)).toBeNull();
+  });
+});
+
 describe("installPoint", () => {
   let posted: { type: string; [k: string]: unknown }[];
   // installPoint listens on the window for good; earlier installs would answer too.
@@ -88,11 +126,13 @@ describe("installPoint", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     for (const [type, fn, opts] of added.splice(0)) window.removeEventListener(type, fn, opts as never);
+    window.getSelection()?.removeAllRanges();
   });
   beforeEach(() => {
     posted = [];
     document.body.innerHTML =
-      '<h2 id="h" data-source-line="4">Head</h2><p id="p" data-source-line="6"><a id="a" href="#x">link</a></p><div id="inert">no owner</div>';
+      '<h2 id="h" data-source-line="4">Head</h2><p id="p" data-source-line="6">words <a id="a" href="#x">link</a></p><div id="inert">no owner</div>';
+    Element.prototype.scrollIntoView = () => {};
   });
   const fire = (el: Element, type: string, init: MouseEventInit & KeyboardEventInit = {}) => {
     const Ctor = type.startsWith("key") ? KeyboardEvent : MouseEvent;
@@ -100,98 +140,153 @@ describe("installPoint", () => {
     el.dispatchEvent(e);
     return e;
   };
-
-  it("hovers, picks and walks while Alt is held, and leaves a plain click to the page", () => {
-    const win = window;
-    Element.prototype.scrollIntoView = () => {};
-    vi.spyOn(win.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
-    installPoint(win);
-    const $ = (id: string) => document.getElementById(id)!;
-
-    const plain = fire($("a"), "click");
-    expect(plain.defaultPrevented).toBe(false);
-
-    fire($("a"), "pointermove", { altKey: true });
-    expect(posted.find((m) => m.type === "moss-point")).toMatchObject({ on: true });
-    expect(posted.filter((m) => m.type === "moss-point-hover").at(-1)).toMatchObject({ at: { target: { kind: "body-line", line: 6, element: "p" } } });
-    expect(document.documentElement.classList.contains("moss-pointing")).toBe(true);
-
-    fire($("inert"), "pointermove", { altKey: true });
-    expect(posted.filter((m) => m.type === "moss-point-hover").at(-1)).toMatchObject({ at: null });
-    expect(document.documentElement.classList.contains("moss-point-inert")).toBe(true);
-
-    const pick = fire($("a"), "click", { altKey: true });
-    expect(pick.defaultPrevented).toBe(true);
-    expect(posted.filter((m) => m.type === "moss-point-pick").at(-1)).toMatchObject({ target: { line: 6 } });
-
-    fire(document.body, "keydown", { key: "ArrowLeft", altKey: true });
-    expect(posted.filter((m) => m.type === "moss-point-pick").at(-1)).toMatchObject({ target: { line: 4, element: "h2" } });
-
-    fire(document.body, "keyup", { key: "Alt" });
-    expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
-    expect(document.documentElement.className).toBe("");
-    expect(fire($("a"), "click").defaultPrevented).toBe(false);
-  });
-
-  it("ends a held point when the pointer leaves the frame, where Alt may come up unseen", () => {
+  const shell = (data: object) => window.dispatchEvent(new MessageEvent("message", { source: window.parent, data }));
+  const $ = (id: string) => document.getElementById(id)!;
+  const picks = () => posted.filter((m) => m.type === "moss-point-pick");
+  const hovers = () => posted.filter((m) => m.type === "moss-point-hover");
+  /** Install the bridge in a page whose editor is open. */
+  function open() {
     vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
     installPoint(window);
-    fire(document.getElementById("inert")!, "pointermove", { altKey: true });
-    expect(document.documentElement.classList.contains("moss-point-inert")).toBe(true);
+    shell({ type: "moss-point-available", on: true, flash: true });
+  }
 
-    document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
-    expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
-    expect(document.documentElement.className).toBe("");
-  });
-
-  it("answers neither a held Alt nor a click once the shell replies to its request that pointing is unavailable", () => {
+  it("asks the shell, and points at nothing until it says the editor is open", () => {
     vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
     installPoint(window);
     expect(posted.at(-1)).toMatchObject({ type: "moss-point-request" });
-    window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: { type: "moss-point-available", on: false } }));
-
-    const a = document.getElementById("a")!;
-    fire(a, "pointermove", { altKey: true });
-    expect(fire(a, "click", { altKey: true }).defaultPrevented).toBe(false);
-    expect(posted.filter((m) => m.type === "moss-point" || m.type === "moss-point-pick")).toEqual([]);
+    fire($("p"), "pointermove", { altKey: true });
+    expect(fire($("p"), "click", { altKey: true }).defaultPrevented).toBe(false);
+    expect(posted.filter((m) => m.type !== "moss-point-request")).toEqual([]);
     expect(document.documentElement.className).toBe("");
   });
 
+  it("outlines on hover and flashes once when the editor opens, with no key held", () => {
+    open();
+    expect(posted.find((m) => m.type === "moss-point")).toMatchObject({ on: true });
+    fire($("p"), "pointermove");
+    expect(hovers().at(-1)).toMatchObject({ at: { target: { kind: "body-line", line: 6, element: "p" } } });
+    expect(document.documentElement.className).toBe("");
+  });
+
+  it("puts a plain click on text on its line, and leaves the click itself to the page", () => {
+    open();
+    const click = fire($("p"), "click");
+    expect(picks().at(-1)).toMatchObject({ target: { line: 6 } });
+    expect(click.defaultPrevented).toBe(false);
+  });
+
+  it("leaves a plain click on a link to the page", () => {
+    open();
+    const seen = vi.fn();
+    document.addEventListener("click", seen);
+    const click = fire($("a"), "click");
+    document.removeEventListener("click", seen);
+    expect(seen).toHaveBeenCalled();
+    expect(click.defaultPrevented).toBe(false);
+    expect(picks()).toEqual([]);
+  });
+
+  it("points at a link on an Alt-click and keeps the page from following it", () => {
+    open();
+    fire($("a"), "pointermove", { altKey: true });
+    expect(document.documentElement.classList.contains("moss-pointing")).toBe(true);
+    const click = fire($("a"), "click", { altKey: true });
+    expect(click.defaultPrevented).toBe(true);
+    expect(picks().at(-1)).toMatchObject({ target: { line: 6 } });
+  });
+
+  it("does nothing for a click that ends a drag with text selected", () => {
+    open();
+    const range = document.createRange();
+    range.selectNodeContents($("h"));
+    window.getSelection()!.addRange(range);
+    fire($("p"), "click");
+    expect(picks()).toEqual([]);
+  });
+
+  it("leaves a click on content no source owns to the page, and says so with the cursor while Alt is held", () => {
+    open();
+    expect(fire($("inert"), "click").defaultPrevented).toBe(false);
+    expect(picks()).toEqual([]);
+    fire($("p"), "pointermove", { altKey: true });
+    fire($("inert"), "pointermove", { altKey: true });
+    expect(hovers().at(-1)).toMatchObject({ at: null });
+    expect(document.documentElement.classList.contains("moss-point-inert")).toBe(true);
+  });
+
+  it("walks from the pick while Alt is held, and not on a bare arrow key, which scrolls", () => {
+    open();
+    fire($("p"), "click");
+    const before = picks().length;
+    const bare = fire(document.body, "keydown", { key: "ArrowLeft" });
+    expect(bare.defaultPrevented).toBe(false);
+    expect(picks().length).toBe(before);
+    fire(document.body, "keydown", { key: "ArrowLeft", altKey: true });
+    expect(picks().at(-1)).toMatchObject({ target: { line: 4, element: "h2" } });
+  });
+
+  it("ends a held Alt when the pointer leaves the frame, where Alt may come up unseen", () => {
+    open();
+    fire($("inert"), "pointermove", { altKey: true });
+    expect(document.documentElement.classList.contains("moss-point-inert")).toBe(true);
+    document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
+    expect(document.documentElement.className).toBe("");
+    expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: true });
+  });
+
+  it("ends everything when the editor closes, whatever is held", () => {
+    open();
+    fire($("p"), "pointermove", { altKey: true });
+    fire($("p"), "click", { altKey: true });
+    shell({ type: "moss-point-available", on: false });
+    expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
+    expect(document.documentElement.className).toBe("");
+    const before = posted.length;
+    fire($("p"), "pointermove", { altKey: true });
+    expect(fire($("a"), "click", { altKey: true }).defaultPrevented).toBe(false);
+    expect(posted.length).toBe(before);
+  });
+
+  it("answers a caret line with the box of the element it produced, and nothing when the editor is closed", () => {
+    vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
+    installPoint(window);
+    $("p").getBoundingClientRect = () => ({ left: 1, top: 2, width: 30, height: 4, right: 31, bottom: 6, x: 1, y: 2, toJSON() {} });
+    const caret = () => posted.filter((m) => m.type === "moss-point-caret").at(-1);
+    shell({ type: "moss-point-line", line: 6 });
+    expect(caret()).toMatchObject({ at: null });
+    shell({ type: "moss-point-available", on: true });
+    expect(caret()).toMatchObject({ at: { left: 1, top: 2, width: 30, height: 4 } });
+    shell({ type: "moss-point-line", line: 5 });
+    expect(caret()).toMatchObject({ at: null });
+    shell({ type: "moss-point-line", line: 6 });
+    shell({ type: "moss-point-available", on: false });
+    expect(caret()).toMatchObject({ at: null });
+  });
+
   describe("a pick pins the label", () => {
-    const hovers = () => posted.filter((m) => m.type === "moss-point-hover");
     function pinned() {
-      vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
-      installPoint(window);
-      fire(document.getElementById("a")!, "pointermove", { altKey: true });
-      fire(document.getElementById("a")!, "click", { altKey: true });
+      open();
+      fire($("p"), "pointermove");
+      fire($("p"), "click");
     }
 
     it("keeps the label on the picked owner while hover outlines another", () => {
       pinned();
       expect(hovers().at(-1)).toMatchObject({ at: null, pin: { target: { line: 6 } } });
-      fire(document.getElementById("h")!, "pointermove", { altKey: true });
+      fire($("h"), "pointermove");
       expect(hovers().at(-1)).toMatchObject({ at: { target: { line: 4 } }, pin: { target: { line: 6 } } });
     });
 
     it("ends on Escape, and on another pick", () => {
       pinned();
-      fire(document.body, "keydown", { key: "Escape", altKey: true });
+      fire(document.body, "keydown", { key: "Escape" });
       expect(hovers().at(-1)).toMatchObject({ pin: null });
 
-      fire(document.getElementById("h")!, "click", { altKey: true });
+      fire($("h"), "click");
       expect(hovers().at(-1)).toMatchObject({ pin: { target: { line: 4 } } });
-      fire(document.getElementById("a")!, "click", { altKey: true });
+      fire($("p"), "click");
       expect(hovers().at(-1)).toMatchObject({ pin: { target: { line: 6 } } });
-    });
-
-    it("ends with pointing, without a hover message that would pull the label from the pointer", () => {
-      pinned();
-      const before = hovers().length;
-      document.documentElement.dispatchEvent(new MouseEvent("pointerleave"));
-      expect(posted.filter((m) => m.type === "moss-point").at(-1)).toMatchObject({ on: false });
-      expect(hovers().length).toBe(before);
-      fire(document.getElementById("a")!, "pointermove", { altKey: true });
-      expect(hovers().at(-1)).toMatchObject({ pin: null });
     });
   });
 });

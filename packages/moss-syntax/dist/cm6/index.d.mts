@@ -185,15 +185,6 @@ declare function parseFolderParams(raw: string): FolderEmbedParams;
  * nothing and a card must not claim otherwise.
  */
 declare function folderParamsFromEmbed(parts: EmbedParts): FolderEmbedParams | null;
-/**
- * Canonical `key:value` chips for a parsed pothole.
- *
- * Derived from the PARSED params, never from the raw text: a token the build
- * silently drops produces no chip, and that absence is the diagnostic.
- * `limit:0` is omitted because the build's truncation guard is `n > 0` — a
- * zero limit does nothing.
- */
-declare function folderChips(p: FolderEmbedParams): string[];
 /** A `[…](url)` link whose entire text is one embed — ONE clickable image. */
 interface LinkedEmbed {
   /** The embed that is the link's whole text. */
@@ -697,4 +688,4 @@ declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: Edit
 /** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
 declare function openStyleAid(view: EditorView): boolean;
 //#endregion
-export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

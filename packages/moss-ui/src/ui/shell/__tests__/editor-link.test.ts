@@ -188,6 +188,13 @@ describe('EditorLink', () => {
     expect(host.openTarget).toHaveBeenCalledWith({ kind: 'body-line', line: 4, element: 'h2', focus: false, from: 'point' });
   });
 
+  test('a plain pick opens the file the label names, even when the editor shows another', () => {
+    const { host } = link();
+    const target = { kind: 'body-line', line: 3, path: 'footer.md' };
+    post({ type: 'moss-point-pick', target });
+    expect(host.openTarget).toHaveBeenCalledWith({ ...target, focus: false, from: 'point' });
+  });
+
   test('a click in the open file reveals its lines; a closed editor hears nothing', () => {
     let open = false;
     link({ editorIsOpen: () => open });
@@ -206,15 +213,16 @@ describe('EditorLink', () => {
   });
 
   test.each([
-    ['click', { kind: 'body-line', line: 70 }],
-    ['select', { kind: 'body-range', startLine: 70, endLine: 71, text: 'Entry 70' }],
-  ])("a preview scroll report arriving just after a %s does not move the editor off the revealed line", (interaction, target) => {
+    ['click', { type: 'moss-source-target', interaction: 'click', target: { kind: 'body-line', line: 70 } }],
+    ['select', { type: 'moss-source-target', interaction: 'select', target: { kind: 'body-range', startLine: 70, endLine: 71, text: 'Entry 70' } }],
+    ['pick', { type: 'moss-point-pick', target: { kind: 'body-line', line: 70 } }],
+  ])("a preview scroll report arriving just after a %s does not move the editor off the revealed line", (_gesture, message) => {
     link();
     const synced: unknown[] = [];
     host.bus.on('scroll-sync:preview-to-editor', (payload) => synced.push(payload));
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
-    post({ type: 'moss-source-target', target, interaction });
+    post(message);
     clock.mockReturnValue(now + 90);
     post({ type: 'moss-scroll-position', line: 68 });
     expect(synced).toEqual([]);

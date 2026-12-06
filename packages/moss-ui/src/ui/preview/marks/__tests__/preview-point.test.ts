@@ -3,7 +3,8 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { host } from '../../../host';
-import { bindPreviewPoint, isPointPick, originLabel, originTarget, pointLabel, setPointAvailable } from '../preview-point';
+import { bindPreviewPoint, isPointAvailable, isPointPick, originLabel, originTarget, pointAvailable, pointLabel, setPointAvailable } from '../preview-point';
+import { CARET_LINE } from '../../../editor/session/instrument-events';
 
 describe('pointLabel', () => {
   test('names the thing, its file and its line', () => {
@@ -52,20 +53,66 @@ test('isPointPick takes only a pick with a target', () => {
   expect(isPointPick({ type: 'moss-source-target', target: { kind: 'body-line' } })).toBe(false);
 });
 
-test('whether pointing is available is what the frame hears on each request and change', () => {
-  const iframe = document.createElement('iframe');
-  document.body.append(iframe);
-  const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
-  const point = bindPreviewPoint(iframe, () => null, async () => 0);
-  setPointAvailable(false);
-  sent.mockClear();
-  window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data: { type: 'moss-point-request' } }));
-  expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false }, '*');
+test('pointing is available while the editor is open and preview features are on, and not otherwise', () => {
+  expect(pointAvailable(true, true)).toBe(true);
+  expect(pointAvailable(true, false)).toBe(false);
+  expect(pointAvailable(false, true)).toBe(false);
+  expect(pointAvailable(false, false)).toBe(false);
+});
 
-  setPointAvailable(true);
-  expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
-  point.destroy();
-  iframe.remove();
+describe('the frame is told whether pointing is available', () => {
+  function bound() {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
+    const point = bindPreviewPoint(iframe, () => 'index.md', async () => 0);
+    const fromFrame = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { source: iframe.contentWindow, data }));
+    return { iframe, sent, point, fromFrame, end: () => { point.destroy(); iframe.remove(); setPointAvailable(false); } };
+  }
+
+  test('on each request, without a flash, and on each change, with one', () => {
+    const { sent, fromFrame, end } = bound();
+    setPointAvailable(false);
+    fromFrame({ type: 'moss-point-request' });
+    expect(sent).toHaveBeenCalledWith({ type: 'moss-point-available', on: false, flash: false }, '*');
+    setPointAvailable(true);
+    expect(isPointAvailable()).toBe(true);
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true, flash: true }, '*');
+    setPointAvailable(true);
+    expect(sent.mock.calls.filter(([m]) => (m as { flash?: boolean }).flash)).toHaveLength(1);
+    fromFrame({ type: 'moss-point-request' });
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'moss-point-line' }), '*');
+    end();
+  });
+
+  test('the caret line goes to the frame as the editor reports it, with the file when it is not the shown page', () => {
+    const heard = new Map<string, (payload: unknown) => void>();
+    const was = host.bus;
+    host.bus = { ...was, on: ((name: string, cb: (payload: unknown) => void) => { heard.set(name, cb); return () => heard.delete(name); }) as typeof was.on };
+    const { sent, end } = bound();
+    host.bus = was;
+    heard.get(CARET_LINE)!({ path: 'index.md', line: 6 });
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 6 }, '*');
+    heard.get(CARET_LINE)!({ path: 'footer.md', line: 2 });
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: 2, file: 'footer.md' }, '*');
+    heard.get(CARET_LINE)!({ path: '', line: null });
+    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-line', line: null }, '*');
+    end();
+  });
+
+  test('the element the caret line produced is outlined where the frame says, and drawn once for one box', () => {
+    const { fromFrame, end } = bound();
+    const box = { left: 4, top: 8, width: 40, height: 12 };
+    fromFrame({ type: 'moss-point-caret', at: box });
+    fromFrame({ type: 'moss-point-caret', at: box });
+    expect(document.querySelectorAll('.moss-point-caret')).toHaveLength(1);
+    fromFrame({ type: 'moss-point-caret', at: null });
+    expect(document.querySelectorAll('.moss-point-caret')).toHaveLength(0);
+    fromFrame({ type: 'moss-point-caret', at: box });
+    fromFrame({ type: 'moss-point', on: false });
+    expect(document.querySelectorAll('.moss-point-caret')).toHaveLength(0);
+    end();
+  });
 });
 
 describe('the drawn label', () => {

@@ -25,14 +25,13 @@ function el(tag: string, className: string, height: number): HTMLElement {
 }
 
 /** A `.cm-content` stand-in holding one rendered widget of each shape. */
-function contentWith(opts: { audio?: number; card?: number } = {}) {
+function contentWith(opts: { audio?: number } = {}) {
   const content = document.createElement('div');
   if (opts.audio !== undefined) {
     const player = el('div', 'cm-media-embed-player', opts.audio);
     player.appendChild(withHeight(document.createElement('audio'), opts.audio));
     content.appendChild(player);
   }
-  if (opts.card !== undefined) content.appendChild(el('div', 'cm-media-embed-card', opts.card));
   return content;
 }
 
@@ -52,7 +51,6 @@ describe('every root height includes that root’s own padding', () => {
   test('media rows are ROW_PADDING + the chrome height, per shape', () => {
     expect(m.mediaRowHeight('audio')).toBe(m.ROW_PADDING + 54);
     expect(m.mediaRowHeight('video')).toBe(m.ROW_PADDING + 150);
-    expect(m.mediaRowHeight('card')).toBe(m.ROW_PADDING + 44);
   });
 
   test('an image row is ROW_PADDING + the scaled image box', () => {
@@ -75,9 +73,6 @@ describe('mediaRowHeight distinguishes the shapes it estimates', () => {
     expect(m.mediaRowHeight('video', { src: 'moss-source://x/v.mp4' })).toBe(m.ROW_PADDING + 150);
   });
 
-  test('a placeholder card is a single label row, shorter than either player', () => {
-    expect(m.mediaRowHeight('card')).toBe(52);
-  });
 });
 
 // Once a video has played anywhere in the session we know its real ratio, and
@@ -234,23 +229,19 @@ describe('sampleBlockChromeHeights', () => {
   test('is a no-op when nothing of that shape is on screen', () => {
     m.sampleBlockChromeHeights(document.createElement('div'));
     expect(m.mediaRowHeight('audio')).toBe(62);
-    expect(m.mediaRowHeight('card')).toBe(52);
   });
 
   test('refuses an implausibly short measurement rather than collapsing the estimate', () => {
     // A detached, display:none or mid-teardown element measures ~0. Latching it
     // would make every off-viewport row estimate collapse to its padding for the
     // rest of the session — there is no later event that would undo it.
-    m.sampleBlockChromeHeights(contentWith({ audio: 0, card: 3 }));
+    m.sampleBlockChromeHeights(contentWith({ audio: 0 }));
     expect(m.mediaRowHeight('audio')).toBe(62);
-    expect(m.mediaRowHeight('card')).toBe(52);
   });
 
   test('adopts real measurements, so another engine or font size self-corrects', () => {
-    // WKWebView and WebKitGTK draw a different control bar; the card is
-    // font-metric derived and moves with the user's text size.
-    m.sampleBlockChromeHeights(contentWith({ audio: 71, card: 60 }));
+    // WKWebView and WebKitGTK draw a different control bar.
+    m.sampleBlockChromeHeights(contentWith({ audio: 71 }));
     expect(m.mediaRowHeight('audio')).toBe(m.ROW_PADDING + 71);
-    expect(m.mediaRowHeight('card')).toBe(m.ROW_PADDING + 60);
   });
 });

@@ -5,6 +5,7 @@
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { shortcodeFences } from '@symbiosis-lab/moss-syntax/cm6';
+import { blockEmbedsIn } from './cm/embed-lines';
 
 // ── What is a hang ───────────────────────────────────────────────────────
 //
@@ -22,12 +23,17 @@ export interface Hang {
   from: number;
   to: number;
   atomFrom: number;
-  /** What the indicator says about its line, and how deep: a heading's `#` count, a quote's `>` count, a paired fence's nesting depth. */
-  kind: 'heading' | 'quote' | 'fence-open' | 'fence-close';
+  /** What the indicator says about its line, and how deep: a heading's `#` count, a quote's `>` count, a paired fence's nesting depth (0 for an embed's `!`). */
+  kind: 'heading' | 'quote' | 'fence-open' | 'fence-close' | 'embed';
   level: number;
 }
 
 const isHeading = (name: string): boolean => /^ATXHeading[1-6]$/.test(name);
+
+const inListItem = (node: { name: string; parent: unknown }): boolean => {
+  for (let n = node.parent as typeof node | null; n; n = n.parent as typeof node | null) if (n.name === 'ListItem') return true;
+  return false;
+};
 
 /**
  * The hung indicators of the lines in `[from, to]`, from the syntax tree: a
@@ -38,7 +44,8 @@ const isHeading = (name: string): boolean => /^ATXHeading[1-6]$/.test(name);
  * `iterate`'s top-down visit guarantees lands in nesting order. A heading inside
  * a quote (`> ## x`) is a second hang on the same line, after the quote's.
  * A paired `:::` fence hangs too: an opening fence's colons, a closing fence
- * whole (an unpaired one stays text). Nothing else hangs: a list marker or a
+ * whole (an unpaired one stays text). The `!` of an embed alone on its line hangs
+ * too, unless a link wraps it or a list item holds it. Nothing else hangs: a list marker or a
  * footnote definition stays in the text column. `from`/`to` must be line boundaries.
  */
 export function hangsIn(state: EditorState, from: number, to: number): Hang[] {
@@ -79,6 +86,9 @@ export function hangsIn(state: EditorState, from: number, to: number): Hang[] {
     const f = fences[lo];
     span(f.from, f.to, f.role === 'open' ? 'fence-open' : 'fence-close', f.depth);
   }
+  for (const b of blockEmbedsIn(state, from, to)) {
+    if (!b.unit && !inListItem(b.treeNode)) span(b.from, b.from + 1, 'embed', 0);
+  }
   for (const run of runs.values()) span(run.from, run.to, 'quote', (state.doc.sliceString(run.from, run.to).match(/>/g) ?? []).length);
   return out.sort((a, b) => a.from - b.from);
 }
@@ -103,8 +113,8 @@ export function indicatorEndingAt(state: EditorState, pos: number): Hang | null 
   return textStartOf(hangs) === pos ? hangs[hangs.length - 1] : null;
 }
 
-/** A hung opening fence or heading `#` that starts its line: the handle for dragging its block or section. A heading after a quote's `>` or a list marker is not one. */
-export const isGrip = (h: Hang, lineFrom: number): boolean => (h.kind === 'fence-open' || h.kind === 'heading') && h.atomFrom === lineFrom;
+/** A hung opening fence, heading `#` or embed `!` that starts its line: the handle for dragging its block, section or line. A heading after a quote's `>` or a list marker is not one. */
+export const isGrip = (h: Hang, lineFrom: number): boolean => (h.kind === 'fence-open' || h.kind === 'heading' || h.kind === 'embed') && h.atomFrom === lineFrom;
 
 /** Line starts of the empty lines in `[from, to]` (whitespace only): where the margin offers `+`. A blank line inside a code block is code, so it gets none. `from`/`to` must be line boundaries. */
 export function emptyLinesIn(state: EditorState, from: number, to: number): number[] {

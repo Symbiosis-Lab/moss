@@ -19,6 +19,7 @@ import { t } from "../i18n/index";
 import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
 import { hangsOnLine, indicatorEndingAt, type Hang } from './cm-hangs';
+import { blockEmbedsIn } from './cm/embed-lines';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';
@@ -309,6 +310,7 @@ export function indentListItems(view: EditorView, outdent = false): boolean {
 //     same or a higher level;
 //   - a `:::` block, from either fence line: the block, fence to fence; a line in
 //     its body is a unit of that body;
+//   - an embed on a line of its own inside a paragraph of several lines: that line;
 //   - any other top-level block (paragraph, fenced code, `$$`, quote or callout,
 //     table, rule, ...): its own lines.
 // Its siblings are the units one level up the same parent: the items of one list,
@@ -317,7 +319,7 @@ export function indentListItems(view: EditorView, outdent = false): boolean {
 // its list, so a move cannot change anything's depth.
 
 /** Whole lines: `from` is a line start, `to` a line end. */
-export interface Span { from: number; to: number }
+export interface Span { from: number; to: number; /** A line of a multi-line paragraph, standing in the run in place of the paragraph. */ para?: true }
 
 /** A unit and the sibling run it sits in; `key` names the run so two units can be told to share it. */
 interface Level { key: string; siblings: Span[]; at: number }
@@ -397,6 +399,21 @@ function levelOf({ state, tree, kids, where }: Blocks, lineFrom: number): Level 
   while (found && found.parent?.parent) found = found.parent; // the child of the Document
   if (!found || found.name === 'Document') return null;
   const block: SyntaxNode = found;
+  const base = blockLevel({ state, tree, kids, where }, block);
+  // Embeds on consecutive lines are one paragraph, and each line is its own unit: the paragraph's lines stand in the section's run in place of the paragraph, so an embed line can leave it by a drag or Alt-arrow.
+  const para = linesOf(state, block);
+  const first = state.doc.lineAt(para.from).number, last = state.doc.lineAt(para.to).number;
+  if (base && block.name === 'Paragraph' && first < last && blockEmbedsIn(state, line.from, line.to).length) {
+    const lines: Span[] = [];
+    for (let n = first; n <= last; n++) lines.push({ from: state.doc.line(n).from, to: state.doc.line(n).to, para: true });
+    const siblings = [...base.siblings.slice(0, base.at), ...lines, ...base.siblings.slice(base.at + 1)];
+    return { key: `${base.key}/P${block.from}`, siblings, at: base.at + line.number - first };
+  }
+  return base;
+}
+
+/** The block's own unit and its siblings: the items of its section, or its section among those of its heading level. */
+function blockLevel({ state, kids, where }: Blocks, block: SyntaxNode): Level | null {
   const k = kids.findIndex((c) => c.from === block.from && c.name === block.name);
   if (k < 0) return null;
   const { c: { key: box, items }, at } = where[k];
@@ -473,6 +490,10 @@ export function siblingsAt(state: EditorState, lineFrom: number): { siblings: Sp
 export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi: number, gap: number): boolean {
   if (view.state.readOnly || gap < 0 || gap > run.length || (gap >= lo && gap <= hi + 1)) return false;
   const { doc, selection } = view.state;
+  if (run[lo].para) {
+    const paraAt = run.map((r, i) => (r.para ? i : -1)).filter((i) => i >= 0);
+    if (gap < paraAt[0] || gap > paraAt[paraAt.length - 1] + 1) return lo === hi && moveOutOfParagraph(view, run, lo, gap);
+  }
   const moving = { from: run[lo].from, to: run[hi].to };
   const passed = gap < lo ? { from: run[gap].from, to: run[lo - 1].to } : { from: run[hi + 1].from, to: run[gap - 1].to };
   const [a, b] = gap < lo ? [passed, moving] : [moving, passed]; // a is the earlier span
@@ -482,6 +503,30 @@ export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi
   view.dispatch({
     changes: { from: a.from, to: b.to, insert: doc.sliceString(b.from, b.to) + sep + doc.sliceString(a.from, a.to) },
     selection: EditorSelection.single(at(selection.main.anchor), at(selection.main.head)),
+    userEvent: 'move.line',
+    annotations: isolateHistory.of('full'),
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+/** One line of a paragraph to gap `gap` outside it: it lands as a block of its own, a blank line on each side where it touches text, and the selection goes with it. */
+function moveOutOfParagraph(view: EditorView, run: readonly Span[], at: number, gap: number): boolean {
+  const { state } = view;
+  const { doc } = state;
+  const line = run[at];
+  const text = doc.sliceString(line.from, line.to);
+  const gone = line.to === doc.length ? { from: line.from - 1, to: line.to } : { from: line.from, to: line.to + 1 };
+  const end = gap === run.length;
+  const pad = !end && gap > 0 && doc.sliceString(run[gap - 1].to, run[gap].from) === '\n' ? '\n' : '';
+  const lead = end ? '\n\n' : pad;
+  const insert = { from: end ? run[gap - 1].to : run[gap].from, insert: `${lead}${text}${end ? '' : '\n\n'}` };
+  const changes = state.changes([gone, insert]);
+  const start = changes.mapPos(insert.from, -1) + lead.length;
+  const follow = (pos: number): number => start + Math.min(Math.max(pos - line.from, 0), text.length);
+  view.dispatch({
+    changes,
+    selection: EditorSelection.single(follow(state.selection.main.anchor), follow(state.selection.main.head)),
     userEvent: 'move.line',
     annotations: isolateHistory.of('full'),
     scrollIntoView: true,
@@ -527,6 +572,8 @@ const PARAGRAPH: LineType = { kind: 'paragraph' };
 
 /** A fence has no line type: retyping one would orphan its partner. */
 const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fence-close';
+/** A fence or an embed's `!` has no line type: turning it into a heading would orphan its partner or break the embed. */
+const hasNoLineType = (h: Hang): boolean => isFence(h) || h.kind === 'embed';
 
 /** A hung fence the partial parse has not paired: the key does nothing, since falling through would delete a colon or move one fence line. */
 const hungUnpairedFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)): boolean => {
@@ -562,7 +609,7 @@ const isType = (h: Hang, type: LineType): boolean =>
 export function setLineType(view: EditorView, lineFrom: number, type: LineType, target?: Hang): boolean {
   const { state } = view;
   const hangs = hangsOnLine(state, lineFrom);
-  if (hangs.some(isFence)) return false;
+  if (hangs.some(hasNoLineType)) return false;
   const slot = target ?? (type.kind === 'paragraph' ? undefined : hangs.find((h) => h.kind === type.kind));
   if (slot && isType(slot, type)) return false;
   const insert = prefixFor(type);
@@ -696,7 +743,7 @@ function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
-  if (!h || isFence(h)) return;
+  if (!h || hasNoLineType(h)) return;
   view.dispatch({ selection: { anchor: hangs[hangs.length - 1].to } });
   view.focus();
   openIndicatorMenu(view, el, view.state.doc.lineAt(pos).from, h.kind);

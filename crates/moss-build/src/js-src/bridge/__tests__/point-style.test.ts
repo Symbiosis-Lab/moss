@@ -17,6 +17,7 @@ it("looks up the picked owner's style origin once, however often the pin is post
   const posted: { type: string; at?: unknown; pin?: unknown }[] = [];
   vi.spyOn(window.parent, "postMessage").mockImplementation((m: unknown) => void posted.push(m as never));
   installPoint(window);
+  window.dispatchEvent(new MessageEvent("message", { source: window.parent, data: { type: "moss-point-available", on: true } }));
   const on = (id: string, type: string) => document.getElementById(id)!.dispatchEvent(new MouseEvent(type, { bubbles: true, altKey: true }));
   const last = () => posted.filter((m) => m.type === "moss-point-hover").at(-1);
 

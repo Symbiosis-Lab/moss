@@ -1,8 +1,9 @@
 /**
  * The shell's half of pointing at the page. The frame finds what is under the
  * pointer and walks it (the bridge's `point.ts`); this draws the outline, the
- * label naming the thing and its source line, and the flash on entering, in a
- * layer above the frame, so the previewed page stays the published one.
+ * label naming the thing and its source line, the flash on opening the editor,
+ * and the outline of the element the editor's caret line produced, in a layer
+ * above the frame, so the previewed page stays the published one.
  * A pick goes to the editor through `EditorLink`, as a caret on the line, and
  * pins the label on the picked element: a hover label cannot be reached, a
  * pinned one can, and its second part is the only part that takes the pointer.
@@ -12,19 +13,29 @@
  */
 
 import { engine } from '../../engine';
+import { CARET_LINE, type CaretLine } from '../../editor/session/instrument-events';
 import { host } from '../../host';
 import { t } from '../../i18n/index';
 import { THEME_STYLE_PATH, fileName, sourceKind, type PreviewSourceTarget, type SourceKind } from '../preview-context-menu';
 import { frameOverlay, type Box } from './frame-overlay';
 
-let available = true;
-const availableListeners = new Set<() => void>();
+let available = false;
+const availableListeners = new Set<(on: boolean) => void>();
 
-/** Whether a held Alt can point at all. */
+/** Pointing is available while the editor is open and preview features are on; each shell asks for it through this one rule. */
+export const pointAvailable = (editorOpen: boolean, previewFeatures: boolean): boolean => editorOpen && previewFeatures;
+
 export function setPointAvailable(on: boolean): void {
   if (on === available) return;
   available = on;
-  availableListeners.forEach((listener) => listener());
+  availableListeners.forEach((listener) => listener(on));
+}
+
+export const isPointAvailable = (): boolean => available;
+
+function onPointAvailable(listener: (on: boolean) => void): () => void {
+  availableListeners.add(listener);
+  return () => availableListeners.delete(listener);
 }
 
 /** The frame's message for a pick: the source target of what was clicked or walked to. */
@@ -100,6 +111,9 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   let hovered: HTMLElement[] = [];
   /** The pinned owner's marks: its outline, and its label once the file's frontmatter is known. */
   let pinned: { key: string; rect: string; outline: HTMLElement; label: HTMLElement | null; secondPart: boolean } | null = null;
+  /** The caret's outline, and the line it was asked for, which a new document asks for again. */
+  let caretMark: { rect: string; outline: HTMLElement } | null = null;
+  let caretAt: CaretLine | null = null;
   let hovers = 0;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
   // Per document: a rebuild can change a file's frontmatter.
@@ -111,14 +125,30 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
 
   const fromFrame = (e: MessageEvent) => e.source !== null && e.source === iframe.contentWindow;
-  const sendAvailable = () => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available }, '*');
+  const sendAvailable = (flash: boolean) => iframe.contentWindow?.postMessage({ type: 'moss-point-available', on: available, flash }, '*');
+  /** The caret's line, with the file whose elements it names: null is the shown page's own. */
+  const sendCaret = () => {
+    const line = caretAt?.line ?? null;
+    const file = pageFile();
+    const other = caretAt !== null && file !== null && caretAt.path !== file;
+    iframe.contentWindow?.postMessage({ type: 'moss-point-line', line, ...(line !== null && other && { file: caretAt!.path }) }, '*');
+  };
 
   function clear(): void {
     clearTimeout(dropTimer);
     overlay.clear();
     hovered = [];
     pinned = null;
+    caretMark = null;
     above.clear();
+  }
+
+  /** The caret's element: outlined where the frame says it is, and gone when no element produced the line. */
+  function caret(at: Box | null): void {
+    const rect = JSON.stringify(at);
+    if (caretMark?.rect === rect) return;
+    caretMark?.outline.remove();
+    caretMark = at ? { rect, outline: overlay.outline(at, 'moss-point-outline moss-point-caret') } : null;
   }
 
   /** Remove what `drop` removes now, or, while the pinned label has a second part to reach, after a grace. */
@@ -227,7 +257,8 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
     const data = e.data as { type?: unknown; on?: unknown; flash?: unknown; at?: unknown; pin?: unknown } | null;
     if (!fromFrame(e) || typeof data?.type !== 'string') return;
     switch (data.type) {
-      case 'moss-point-request': above.clear(); sendAvailable(); break;
+      case 'moss-point-request': above.clear(); sendAvailable(false); sendCaret(); break;
+      case 'moss-point-caret': caret((data.at ?? null) as Box | null); break;
       case 'moss-point':
         if (data.on === true && Array.isArray(data.flash)) flash(data.flash as Box[]);
         else leave(clear);
@@ -238,13 +269,15 @@ export function bindPreviewPoint(iframe: HTMLIFrameElement, pageFile: () => stri
   };
   window.addEventListener('message', onMessage);
   window.addEventListener('resize', clear);
-  availableListeners.add(sendAvailable);
+  const offAvailable = onPointAvailable(() => sendAvailable(true));
+  const offCaret = host.bus.on<CaretLine>(CARET_LINE, (at) => { caretAt = at; sendCaret(); });
 
   return {
     destroy: () => {
       window.removeEventListener('message', onMessage);
       window.removeEventListener('resize', clear);
-      availableListeners.delete(sendAvailable);
+      offAvailable();
+      offCaret();
       clear();
     },
   };

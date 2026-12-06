@@ -87,17 +87,17 @@ const TOP_THRESHOLD = 4;
 const BOTTOM_THRESHOLD = 4;
 
 /**
- * The annotated blocks either side of a line of the page: `best`, the first
- * with the nearest line at or before it, and `next`, the first after it.
- * Lines are the page's (`linesOf(doc, null)`), so a block embedded from
- * another file stands at its embed's line, never at its own.
+ * The annotated blocks either side of a line of `file` (null: the page):
+ * `best`, the first with the nearest line at or before it, and `next`, the
+ * first after it. Lines are `linesOf(doc, file)`'s, so on the page a block
+ * embedded from another file stands at its embed's line, never at its own.
  */
-export function anchorsAround(doc: Document, targetLine: number): { best: Element | null; bestLine: number; next: Element | null; nextLine: number } {
+export function anchorsAround(doc: Document, targetLine: number, file: string | null = null): { best: Element | null; bestLine: number; next: Element | null; nextLine: number } {
   let best: Element | null = null;
   let bestLine = 0;
   let next: Element | null = null;
   let nextLine = Infinity;
-  for (const { el, line } of linesOf(doc, null)) {
+  for (const { el, line } of linesOf(doc, file)) {
     if (line <= targetLine && line > bestLine) {
       bestLine = line;
       best = el;

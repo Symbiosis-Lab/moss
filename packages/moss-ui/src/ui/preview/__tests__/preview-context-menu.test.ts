@@ -222,6 +222,27 @@ describe('buildPreviewCtxEntries', () => {
     expect(d.openTarget).toHaveBeenCalledWith(null);
   });
 
+  it('groups the edit rows by what they change: words, style, order and nav, the page\'s settings; nearest first inside each', () => {
+    const entries = buildPreviewCtxEntries(
+      ctx({
+        styles: [{ selector: 'h3', property: 'colour', token: null }],
+        targets: [
+          { kind: 'frontmatter', field: 'nav', path: 'posts/a.md', element: 'a' },
+          { kind: 'body-line', line: 9, element: 'p' },
+          { kind: 'body-line', line: 4, element: 'h2' },
+          { kind: 'frontmatter', field: 'date', element: 'time' },
+        ],
+      }),
+      deps({ pageFile: '/site/index.md' }),
+    );
+    expect(labels(entries).slice(0, 9)).toEqual([
+      'Edit paragraph', 'Edit heading', '---',
+      'Text colour', '---',
+      'Nav settings', '---',
+      'Edit a page', 'Edit date',
+    ]);
+  });
+
   it('chrome (a none target) offers nothing to edit, not even the page; an unannotated element still offers the page', () => {
     const chrome = buildPreviewCtxEntries(ctx({ targets: [{ kind: 'none' }] }), deps({ canEdit: true }));
     expect(labels(chrome)).toEqual(['Copy page address', '---', 'Open in browser']);
@@ -246,13 +267,13 @@ describe('buildPreviewCtxEntries', () => {
     ]);
   });
 
-  it('nav entry: a settings row, then the named page row that opens the page itself', () => {
+  it('nav entry: a settings row, then in their own group the named page row that opens the page itself', () => {
     const d = deps();
     const entries = buildPreviewCtxEntries(
       ctx({ targets: [{ kind: 'frontmatter', field: 'nav', path: 'About.md', element: 'a' }] }),
       d,
     );
-    expect(labels(entries).slice(0, 2)).toEqual(['Nav settings', 'Edit About page']);
+    expect(labels(entries).slice(0, 3)).toEqual(['Nav settings', '---', 'Edit About page']);
     expect(item(entries, 'Nav settings').detail).toBe('About.md');
     expect(item(entries, 'Edit About page').detail).toBe('About.md');
     item(entries, 'Nav settings').action(click);
@@ -281,7 +302,7 @@ describe('buildPreviewCtxEntries', () => {
       }),
       deps({ pageFile: '/site/index.md' }),
     );
-    expect(labels(entries).slice(0, 3)).toEqual(['Edit title', 'Edit a page', 'Edit line']);
+    expect(labels(entries).slice(0, 4)).toEqual(['Edit title', 'Edit line', '---', 'Edit a page']);
   });
 
   it('offers no Reload/Back/Forward — navigation belongs to the shell chrome', () => {
@@ -298,14 +319,15 @@ describe('buildPreviewCtxEntries', () => {
 describe('buildPreviewCtxEntries style group', () => {
   const rule = (selector: string, property: PreviewThemeRule['property'] = null): PreviewThemeRule => ({ selector, property, token: null });
 
-  it('offers one row per theme rule after the edit rows, named for what its declaration changes, opening that rule', () => {
+  it('offers one row per theme rule after the words and before the page settings, named for what its declaration changes, opening that rule', () => {
     const d = deps({ pageFile: 'posts/a.md' });
     const entries = buildPreviewCtxEntries(
       ctx({ styles: [rule('.moss-hero h1', 'colour'), rule('.moss-hero', 'background'), rule('h1', 'font'), rule('.moss-hero h1 a')], targets: [{ kind: 'page', path: 'posts/a.md' }] }),
       d,
     );
-    expect(labels(entries).filter((l) => /colour|Background|Font|Style/.test(l))).toStrictEqual(['Text colour', 'Background', 'Font', 'Style .moss-hero h1 a']);
-    expect(labels(entries).indexOf('Text colour')).toBeGreaterThan(labels(entries).indexOf('Edit a page'));
+    expect(labels(entries).filter((l) => /colour|Background|Font|Style/.test(l))).toStrictEqual(['Text colour', 'Background', 'Font', 'Style']);
+    expect(item(entries, 'Style').detail).toBe('.moss-hero h1 a');
+    expect(labels(entries).indexOf('Text colour')).toBeLessThan(labels(entries).indexOf('Edit a page'));
     expect(item(entries, 'Text colour').detail).toBe('.moss-hero h1');
     item(entries, 'Font').action(new MouseEvent('click'));
     expect(d.openTarget).toHaveBeenLastCalledWith({ kind: 'style', path: '.moss/theme/style.css', selector: 'h1' });
@@ -313,7 +335,7 @@ describe('buildPreviewCtxEntries style group', () => {
 
   it('adds no style group when the element has no theme rule', () => {
     const entries = buildPreviewCtxEntries(ctx({ styles: [] }), deps());
-    expect(entries.some((e) => 'detail' in e && e.detail === 'style.css')).toBe(false);
+    expect(labels(entries)).not.toContain('Style');
   });
 });
 
@@ -332,7 +354,7 @@ describe('a right-click on a picture', () => {
     ['a gallery picture', { targets: [p(9, 'div.moss-gallery-item')] }, ['Replace picture…', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
     ['a hero', { targets: [hero] }, ['Replace picture…', 'Set focus point', 'Show in file list', '---', 'Edit this page', ...tail]],
     ["a listing card's cover", { targets: [{ kind: 'page', path: 'notes/first.md' }] }, ['Edit first page', ...tail]],
-    ["a picture in another file's text shown on the page", { targets: [{ ...p(4), path: 'footer.md' }] }, ['Edit paragraph', 'Edit footer page', ...tail]],
+    ["a picture in another file's text shown on the page", { targets: [{ ...p(4), path: 'footer.md' }] }, ['Edit paragraph', '---', 'Edit footer page', ...tail]],
     ['a folder cover from the front matter', { targets: [{ kind: 'frontmatter', field: 'cover', element: 'div.moss-collection-cover' }] }, ['Edit cover', ...tail]],
     ['a picture the theme draws', { targets: [{ kind: 'none' }] }, tail.slice(1)],
   ])('%s: the rows it can act on, each once, no grid rows', (_kind, over, expected) => {

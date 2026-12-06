@@ -82,23 +82,22 @@ describe('resize commit resolves position at gesture time', () => {
     const onSetWidth = vi.fn();
     const w = new MediaEmbedBlockWidget({
       kind: 'video',
-      name: 'demo.mp4',
       target: 'demo.mp4',
       intraLineOffset: 0,
       onSetWidth,
-      resizable: true,
+      src: 'moss-source://localhost/demo.mp4',
     });
     const dom = w.toDOM(fakeView(() => state, 2));
 
     state = state.update({ changes: { from: 0, insert: 'LONG PREFIX ' } }).state;
     const freshFrom = state.doc.toString().indexOf(embed);
 
-    // Drag: content basis 600px, card 300px, +60px → 60%.
+    // Drag: content basis 600px, player 300px, +60px → 60%.
     (dom as any).getBoundingClientRect = () => ({
       width: 600, height: 56, left: 0, top: 0, right: 600, bottom: 56, x: 0, y: 0, toJSON() {},
     });
-    const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-    card.getBoundingClientRect = () => ({
+    const player = dom.querySelector('.cm-media-embed-player') as HTMLElement;
+    player.getBoundingClientRect = () => ({
       width: 300, height: 56, left: 0, top: 0, right: 300, bottom: 56, x: 0, y: 0, toJSON() {},
     } as DOMRect);
     const handle = dom.querySelector('.cm-lp-image-handle') as HTMLElement;

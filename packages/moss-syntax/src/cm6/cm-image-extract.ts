@@ -310,29 +310,6 @@ export function folderParamsFromEmbed(parts: EmbedParts): FolderEmbedParams | nu
   return parseFolderParams(parts.pothole ?? '');
 }
 
-/** Chip order is fixed so two embeds with identical semantics render
- *  identically regardless of typing order. */
-const CHIP_ORDER = ['style', 'sort', 'depth', 'group', 'limit'] as const;
-
-/**
- * Canonical `key:value` chips for a parsed pothole.
- *
- * Derived from the PARSED params, never from the raw text: a token the build
- * silently drops produces no chip, and that absence is the diagnostic.
- * `limit:0` is omitted because the build's truncation guard is `n > 0` — a
- * zero limit does nothing.
- */
-export function folderChips(p: FolderEmbedParams): string[] {
-  const out: string[] = [];
-  for (const key of CHIP_ORDER) {
-    const v = p[key];
-    if (v === undefined) continue;
-    if (key === 'limit' && v === 0) continue;
-    out.push(`${key}:${v}`);
-  }
-  return out;
-}
-
 // ── The linked-embed unit ────────────────────────────────────────────
 
 /** A `[…](url)` link whose entire text is one embed — ONE clickable image. */

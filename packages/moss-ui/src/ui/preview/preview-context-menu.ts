@@ -218,28 +218,33 @@ function rowLabel(target: PreviewSourceTarget): string {
   return t(EDIT_ROW[kind]);
 }
 
+/** What an edit row changes: the words, where the page sits (order and nav), or the page's own settings. */
+interface EditGroups { words: CtxMenuEntry[]; order: CtxMenuEntry[]; page: CtxMenuEntry[] }
+
 /**
- * The edit group: one row per source target, nearest first. After the last
- * target in a file, a page row for that file is added unless the targets
- * already name it. An unannotated element (no targets) offers the page itself;
- * chrome (a `none` target) offers nothing to edit.
+ * The edit rows, one per source target, nearest first, each in the group of
+ * what it changes. After the last target in a file, a page row for that file
+ * is added unless the targets already name it. An unannotated element (no
+ * targets) offers the page itself; chrome (a `none` target) offers nothing to
+ * edit.
  */
-function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): CtxMenuEntry[] {
-  if (ctx.targets.some((x) => x.kind === 'none')) return [];
+function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): EditGroups {
+  const groups: EditGroups = { words: [], order: [], page: [] };
+  if (ctx.targets.some((x) => x.kind === 'none')) return groups;
   if (ctx.targets.length === 0) {
-    return deps.canEdit
-      ? [{ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(null) }]
-      : [];
+    if (deps.canEdit) groups.page.push({ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(null) });
+    return groups;
   }
-  const rows: CtxMenuEntry[] = [];
   ctx.targets.forEach((target, i) => {
     // The grid's row belongs to its own area: nothing nearer than its cells was hit.
     if (target.element === 'div.moss-grid' && !ctx.targets.slice(0, i).every((x) => x.element === 'div.moss-grid-card')) return;
     const file = target.path ?? deps.pageFile;
     const name = fileName(file);
+    const kind = sourceKind(target);
     // Nav membership is the file tree's: the row shows the page there.
-    const row = sourceKind(target) === 'nav' && file ? { kind: 'tree', reveal: file } : target;
-    rows.push({
+    const row = kind === 'nav' && file ? { kind: 'tree', reveal: file } : target;
+    const group = kind === 'nav' ? groups.order : kind === 'field' || kind === 'page' ? groups.page : groups.words;
+    group.push({
       label: rowLabel(target),
       ...(name ? { detail: name } : {}),
       action: () => deps.openTarget(row),
@@ -250,13 +255,13 @@ function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): CtxMenuEntry
     const hasPageRow = ctx.targets.some((x) => x.kind === 'page' && x.path === path);
     if (!isLastInFile || hasPageRow) return;
     const page: PreviewSourceTarget = { kind: 'page', path };
-    rows.push({
+    groups.page.push({
       label: t('preview.ctx_edit_named_page', { name: pageName(path) }),
       detail: fileName(path)!,
       action: () => deps.openTarget(page),
     });
   });
-  return rows;
+  return groups;
 }
 
 const STYLE_ROW: Record<NonNullable<PreviewThemeRule['property']>, UiKey> = {
@@ -266,8 +271,8 @@ const STYLE_ROW: Record<NonNullable<PreviewThemeRule['property']>, UiKey> = {
 /** The style group: one row per theme rule that styles the element, named for what its declaration changes. */
 function styleEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): CtxMenuEntry[] {
   return (ctx.styles ?? []).map(({ selector, property }) => ({
-    label: property ? t(STYLE_ROW[property]) : t('preview.ctx_style_rule', { selector }),
-    detail: property ? selector : 'style.css',
+    label: property ? t(STYLE_ROW[property]) : t('preview.ctx_style'),
+    detail: selector,
     action: () => deps.openTarget({ kind: 'style', path: THEME_STYLE_PATH, selector }),
   }));
 }
@@ -314,8 +319,8 @@ export function buildPreviewCtxEntries(
 ): CtxMenuEntry[] {
   const picture = pictureEntries(ctx, deps);
   // On a picture one row edits the page, at the picture's line.
-  const edit = picture
-    ? [{ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(picture.at) }]
+  const edit: EditGroups = picture
+    ? { words: [{ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(picture.at) }], order: [], page: [] }
     : editEntries(ctx, deps);
   const style = styleEntries(ctx, deps);
 
@@ -357,7 +362,7 @@ export function buildPreviewCtxEntries(
     },
   ];
 
-  return joinCtxGroups([picture?.rows ?? [], edit, style, copies, open]);
+  return joinCtxGroups([picture?.rows ?? [], edit.words, style, edit.order, edit.page, copies, open]);
 }
 
 /**

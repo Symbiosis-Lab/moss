@@ -16,7 +16,7 @@
 import { type EditorState, type Extension, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { isolateHistory } from '@codemirror/commands';
-import { blockEmbedsIn } from '../cm-block-embeds';
+import { blockEmbedsIn } from '../cm/embed-lines';
 import {
   DERIVATIONS_REFRESHED, changesFor, derivedFragmentOf, diffLines, hunksForLine, maskLines, readyLines,
 } from './plan';

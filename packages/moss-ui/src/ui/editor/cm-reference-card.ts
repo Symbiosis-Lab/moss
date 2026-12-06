@@ -11,7 +11,8 @@ import { childrenNamed, extractImageTargets, footnoteIndex, folderParamsFromEmbe
 import { syntaxTree } from '@codemirror/language';
 import { charAtPointer, hitSiteAt, navigateToReference, referenceSiteAt } from './cm-link-nav';
 import { linkTextRange, type LinkTextNode } from './cm-markdown-style';
-import { blockEmbedOnLine, drawnPictureBelow, embedAt } from './cm-block-embeds';
+import { drawnPictureBelow, embedAt } from './cm-block-embeds';
+import { blockEmbedOnLine } from './cm/embed-lines';
 import { buildHoverDom, type AssetReferenceEnvelope } from './asset-preview';
 import type { ApplyEmbedWidthFn } from './embed-width';
 import { pickAssetRef } from './asset-picker/browse-button';

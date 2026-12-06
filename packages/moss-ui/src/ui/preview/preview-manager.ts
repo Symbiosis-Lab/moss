@@ -39,7 +39,7 @@ import { t } from "../i18n/index";
 import { PreviewZoomController, ZoomBadge } from './preview-zoom';
 import { toAbsolute, toRelative } from '../editor/path-domain';
 import { bindPreviewInstruments, type PreviewInstruments } from './preview-instruments';
-import { bindPreviewPoint, linesAboveBody, setPointAvailable, type PreviewPoint } from './marks/preview-point';
+import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './marks/preview-point';
 import { bindPreviewReach, type PreviewReach } from './marks/preview-reach';
 import { count as diagCount } from "../lib/diag";
 import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
@@ -746,11 +746,10 @@ export class PreviewManager {
   }
 
   /**
-   * The preview-features setting. Turning it off clears what an instrument drew
-   * and ends a held Alt's pointing in the frame.
+   * The preview-features setting. Turning it off clears what an instrument
+   * drew. Pointing reads it through the shell, which sets `setPointAvailable`.
    */
   setEditsOnPreview(on: boolean): void {
-    setPointAvailable(on);
     if (this.editsOnPreview === on) return;
     this.editsOnPreview = on;
     this.instruments?.refresh();

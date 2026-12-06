@@ -270,10 +270,10 @@ export const roomBelowLastLine = ViewPlugin.fromClass(class {
 
 /**
  * Keep an open completion menu on screen when the page grows above the caret,
- * as a folder card does when its facts arrive. CM6 hides a menu whose caret
+ * as a picture does when it draws late. CM6 hides a menu whose caret
  * line has left the visible part, and scrolls back to the caret only on a key:
  * its own scroll anchor is lost when a second update lands in the frame that
- * draws the card. A caret the person scrolled away from is left alone.
+ * draws it. A caret the person scrolled away from is left alone.
  */
 export const menuStaysInView = ViewPlugin.fromClass(class {
   /** The caret's height in the document when it was last visible; null with no menu, or scrolled away from. */

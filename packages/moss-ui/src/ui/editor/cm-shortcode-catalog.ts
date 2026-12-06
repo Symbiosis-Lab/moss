@@ -374,24 +374,31 @@ export interface BlockCommandSpec {
 
 export type SlashCommandSpec = ShortcodeSpec | BlockCommandSpec;
 
+/** A list item directly below a new list item is its sibling, not lazy text. */
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
+
 /**
- * Helper: replace [triggerFrom, triggerTo] with a line-prefix at line.from.
- * Used by heading / list / quote block commands.
- *
- * Strategy: replace [line.from, triggerTo] with prefix + text-before-slash.
- * This is a single, non-overlapping range change, so CM6 accepts it cleanly.
+ * Replace the /query with a line prefix at the line's start, caret after it.
+ * A container prefix (quote, callout, list) would take in a text line right
+ * below it as lazy continuation, so a blank line goes between unless that line
+ * is one `joins` matches.
  */
 function applyLinePrefix(
   view: EditorView,
   triggerFrom: number,
   triggerTo: number,
   prefix: string,
+  container?: { joins?: RegExp },
 ): void {
-  const line = view.state.doc.lineAt(triggerFrom);
-  const textBeforeSlash = line.text.slice(0, triggerFrom - line.from);
-  const insert = prefix + textBeforeSlash;
+  const { doc } = view.state;
+  const line = doc.lineAt(triggerFrom);
+  const below = line.number < doc.lines ? doc.line(line.number + 1).text : '';
+  const apart = container && below.trim() !== '' && !container.joins?.test(below);
   view.dispatch({
-    changes: { from: line.from, to: triggerTo, insert },
+    changes: [
+      { from: line.from, to: triggerTo, insert: prefix + line.text.slice(0, triggerFrom - line.from) },
+      ...(apart ? [{ from: line.to, insert: '\n' }] : []),
+    ],
     selection: { anchor: line.from + prefix.length },
   });
 }
@@ -419,19 +426,19 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
   },
   {
     kind: 'block', name: 'ul', labelKey: 'slash.ul.label',
-    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '- '); },
+    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '- ', { joins: LIST_ITEM }); },
   },
   {
     kind: 'block', name: 'task', labelKey: 'slash.task.label',
-    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '- [ ] '); },
+    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '- [ ] ', { joins: LIST_ITEM }); },
   },
   {
     kind: 'block', name: 'ol', labelKey: 'slash.ol.label',
-    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '1. '); },
+    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '1. ', { joins: LIST_ITEM }); },
   },
   {
     kind: 'block', name: 'bq', labelKey: 'slash.bq.label',
-    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '> '); },
+    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '> ', {}); },
   },
   {
     // `> [!type]` callouts (cm-callout.ts) rendered but were reachable only by
@@ -439,7 +446,7 @@ export const BLOCK_COMMAND_CATALOG: BlockCommandSpec[] = [
     // the cursor after "> [!note] ", ready for the callout text; the type word
     // is plain text the author can retype (tip/warning/…).
     kind: 'block', name: 'callout', labelKey: 'slash.callout.label',
-    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '> [!note] '); },
+    apply(view, triggerFrom, triggerTo) { applyLinePrefix(view, triggerFrom, triggerTo, '> [!note] ', {}); },
   },
   {
     kind: 'block', name: 'code', labelKey: 'slash.code.label',

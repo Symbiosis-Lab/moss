@@ -4,7 +4,7 @@
  *
  * The legacy extension-sniffing `EmbedCardWidget` (cm-embed-cards.ts) was
  * superseded by the kind-routed `MediaEmbedBlockWidget` (the shared
- * embed renderer in cm-media-embed.ts) but stayed registered alongside it in
+ * embed renderer in cm-block-embed-widgets.ts) but stayed registered alongside it in
  * cm-editor.ts — so once the reference batch classified the target, the same
  * embed got TWO cards (legacy above the line, kind-routed below it).
  *
@@ -22,7 +22,7 @@ import { CmEditor } from '../cm-editor';
 vi.mock('../../engine', () => ({
   engine: {
     setImageWidth: vi.fn(),
-    // Classify every embed target as a video — the kind-routed media-card path.
+    // Classify every embed target as a video — the kind-routed player path.
     editorResolveReferences: vi.fn(
       async (targets: Array<{ text: string; is_embed: boolean }>) => ({
         status: 'ok',
@@ -30,7 +30,7 @@ vi.mock('../../engine', () => ({
           target: t.text,
           is_embed: t.is_embed,
           kind: { kind: 'video' },
-          resolved: null,
+          resolved: { request_url: `moss-source://localhost/${t.text}` },
           url: null,
           anchor: null,
           resolved_path: null,
@@ -56,7 +56,7 @@ function countBlockWidgets(view: EditorView): number {
   return count;
 }
 
-describe('media embed renders exactly one card', () => {
+describe('media embed renders exactly one player', () => {
   let container: HTMLElement;
 
   beforeEach(() => {

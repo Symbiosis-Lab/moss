@@ -82,6 +82,17 @@ describe('applyInsert (block commands)', () => {
     container.remove();
   });
 
+  test('a list item put in right above another list item joins it; above a paragraph it stands apart', () => {
+    const ul = BLOCK_COMMAND_CATALOG.find(s => s.name === 'ul')!;
+    for (const [below, want] of [['- next', '- \n- next'], ['A paragraph.', '- \n\nA paragraph.']]) {
+      const { view, container } = makeView('\n' + below, 0);
+      applyInsert(view, ul);
+      expect(view.state.doc.toString()).toBe(want);
+      view.destroy();
+      container.remove();
+    }
+  });
+
   test('hr: replaces current line with "---", cursor on next line', () => {
     // doc = "/hr\nnext line", cursor at 3
     const { view, container } = makeView('\nnext line', 0);
@@ -288,6 +299,19 @@ describe('one menu behind + and the insert shortcut', () => {
     runScopeHandlers(view, new KeyboardEvent('keydown', { key: name, ctrlKey: mod }), 'editor');
 
   const modJ = { ctrlKey: true, metaKey: false };
+
+  test('a callout picked from a "/" typed on the empty line right above a paragraph leaves that paragraph outside it', async () => {
+    const { view, cleanup } = mountMenu('\nThe paragraph.', undefined, 0);
+    view.state.facet(SlashEditorView.inputHandler).some((h) => h(view, 0, 0, '/', () => view.state.update({})));
+    type(view, 'callout');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rowNames()[0]).toBe('callout');
+    key(view, 'Enter');
+    expect(view.state.doc.toString()).toBe('> [!note] \n\nThe paragraph.');
+    expect(view.state.selection.main.head).toBe('> [!note] '.length);
+    cleanup();
+  });
 
   test('pressing the + opens the menu with no header row and writes nothing to the file', async () => {
     const { view, cleanup } = mountMenu('');

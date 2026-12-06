@@ -305,20 +305,6 @@ describe('PreviewManager', () => {
     vi.restoreAllMocks();
   });
 
-  test('the preview-features setting read as off is what a frame hears when it asks whether it can point', () => {
-    const iframe = document.createElement('iframe');
-    document.body.append(iframe);
-    const sent = vi.spyOn(iframe.contentWindow!, 'postMessage');
-    const point = bindPreviewPoint(iframe, () => null, async () => 0);
-    previewManager = new PreviewManager('moss-preview-iframe');
-    previewManager.setEditsOnPreview(false);
-    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: false }, '*');
-    previewManager.setEditsOnPreview(true);
-    expect(sent).toHaveBeenLastCalledWith({ type: 'moss-point-available', on: true }, '*');
-    point.destroy();
-    iframe.remove();
-  });
-
   describe('Editing instruments', () => {
     const fire = (name: string, payload: unknown) => busDeliver(name, payload);
     const PAGE = 'index.md';

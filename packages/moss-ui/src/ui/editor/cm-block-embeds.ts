@@ -1,77 +1,24 @@
-// Block embeds: the picture, player or card drawn BELOW an embed's own source line.
+// Block embeds: the picture or player drawn BELOW an embed's own source line.
 //
 // An embed alone on its line keeps its source line as visible text, and
-// `buildBlockEmbedDecorations` places the rendered block after it (`blockEmbedsIn`
-// is the one enumerator both the decoration builder and the click/hover paths
-// walk). Nothing in the markdown editor is replaced by a widget: a picture in a
-// line of prose, a link, a task and a comment are all just their styled
-// characters. The widget
-// classes the decorations place live in `cm-block-embed-widgets.ts`.
+// `buildBlockEmbedDecorations` places the rendered block after it. A page or folder
+// embed is only that line of text: what it brings in is shown elsewhere, never drawn
+// under it. The widget classes the decorations place live in `cm-block-embed-widgets.ts`.
 
 import { EditorState, StateField, type Extension } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import {
-  embedParts, extractImageTargets, isEmbedNode, folderParamsFromEmbed, linkUnitOfEmbed, type EmbedParts,
+  embedParts, extractImageTargets, isEmbedNode, type EmbedParts,
   shortcodeBodyRanges, inShortcodeBody, shortcodeBlockField,
 } from '@symbiosis-lab/moss-syntax/cm6';
-import { folderCardDetail, type MediaEmbedKind, type FolderListingFacts } from './cm-media-embed';
+import { blockEmbedsIn, blockEmbedOnLine, type BlockEmbed, type EmbedTreeNode } from './cm/embed-lines';
 import { refsResolvedEffect } from './cm-reference-resolver';
-import { refreshEditorColumnWidth, sampleBlockChromeHeights } from './block-row-height';
+import { refreshEditorColumnWidth, sampleBlockChromeHeights, type MediaRowShape } from './block-row-height';
 import {
   ImageBlockWidget, MediaEmbedBlockWidget,
   type ResolveImageFn, type SetImageWidthFn,
 } from './cm-block-embed-widgets';
-
-/** An embed node's placement: its parts, the link it is the sole content of
- *  (`[![[x]]](url)` reads as one clickable unit), and whether nothing but
- *  whitespace shares its line outside that unit. */
-interface EmbedSite {
-  parts: EmbedParts;
-  unit: ReturnType<typeof linkUnitOfEmbed>;
-  line: { from: number; to: number };
-  alone: boolean;
-}
-
-function embedSite(state: EditorState, node: Parameters<typeof embedParts>[0] & { node: unknown }): EmbedSite | null {
-  const parts = embedParts(node, state.doc);
-  if (!parts) return null;
-  const line = state.doc.lineAt(node.from);
-  const unit = linkUnitOfEmbed(node.node as EmbedTreeNode, state.doc);
-  const unitFrom = unit ? unit.link.from : node.from;
-  const unitTo = unit ? unit.link.to : node.to;
-  const rest = state.doc.sliceString(line.from, unitFrom) + state.doc.sliceString(unitTo, line.to);
-  return { parts, unit, line: { from: line.from, to: line.to }, alone: rest.trim() === '' };
-}
-
-/** An embed alone on its line: its source stays as text and `buildBlockEmbedDecorations`
- *  draws the picture/player as a block widget below the line. */
-export interface BlockEmbed extends EmbedSite {
-  /** The embed node's own span (the `![[…]]` / `![…](…)`, not the link around it). */
-  from: number;
-  to: number;
-  treeNode: EmbedTreeNode;
-}
-
-export function blockEmbedsIn(state: EditorState, from: number, to: number): BlockEmbed[] {
-  const out: BlockEmbed[] = [];
-  syntaxTree(state).iterate({
-    from, to,
-    enter(node) {
-      if (!isEmbedNode(node.name)) return;
-      const site = embedSite(state, node);
-      if (site?.alone) out.push({ ...site, from: node.from, to: node.to, treeNode: node.node as unknown as EmbedTreeNode });
-      return false;
-    },
-  });
-  return out;
-}
-
-/** The block embed whose line holds `pos` (the rendered block's own position is its line end). */
-export function blockEmbedOnLine(state: EditorState, pos: number): BlockEmbed | null {
-  const line = state.doc.lineAt(pos);
-  return blockEmbedsIn(state, line.from, line.to)[0] ?? null;
-}
 
 /** The picture drawn below the line that holds `pos`, or null when none is drawn there. */
 export function drawnPictureBelow(view: EditorView, pos: number): HTMLElement | null {
@@ -86,7 +33,7 @@ export function drawnPictureBelow(view: EditorView, pos: number): HTMLElement | 
   return null;
 }
 
-/** The embed a caret or hover at `pos` is on, Any position of a block embed's line counts; an inline embed counts over any of its own characters, either edge included. An inline picture is only its source text: nothing is drawn for it, so this is how its card is found. */
+/** The embed a caret or hover at `pos` is on, Any position of a block embed's line counts; an inline embed counts over any of its own characters, either edge included. An inline picture is only its source text: nothing is drawn for it, so this is how the reference card finds it. */
 export function embedAt(state: EditorState, pos: number): { from: number; to: number; inline: boolean; parts: EmbedParts } | null {
   const block = blockEmbedOnLine(state, pos);
   if (block) return { from: block.from, to: block.to, inline: false, parts: block.parts };
@@ -111,38 +58,13 @@ type ReferenceKindTag =
 export type ResolveEmbedFn = (target: string) => {
   kind: ReferenceKindTag;
   src?: string;
-  folder?: FolderListingFacts | null;
-  follow?: () => void;
 } | undefined;
 export type NavigateLinkFn = (href: string) => boolean;
 export type CanFollowLinkFn = (href: string) => boolean;
 
-/**
- * Map a `ReferenceKindTag` to the `MediaEmbedBlockWidget` kind icon/label set
- * and whether the card is resizable. Ported verbatim from
- * cm-live-preview.ts:139-162 (`mediaEmbedFromKind`).
- */
-function mediaEmbedFromKind(
-  tag: ReferenceKindTag,
-): { kind: MediaEmbedKind; resizable: boolean } | null {
-  switch (tag) {
-    case 'folder-index-iframe': return { kind: 'app', resizable: true };
-    case 'iframe':              return { kind: 'html', resizable: true };
-    case 'pdf':                 return { kind: 'pdf', resizable: true };
-    case 'video':               return { kind: 'video', resizable: true };
-    case 'audio':               return { kind: 'audio', resizable: true };
-    case 'model':                return { kind: '3d', resizable: true };
-    case 'external':            return { kind: 'external', resizable: true };
-    case 'folder-listing':      return { kind: 'folder', resizable: false };
-    case 'transclusion':        return { kind: 'embed', resizable: false };
-    case 'notebook':            return { kind: 'notebook', resizable: false };
-    case 'table':               return { kind: 'table', resizable: false };
-    case 'image':
-    case 'link':
-    case 'anchor':
-    case 'not-found': case 'ambiguous': case 'moved':
-      return null;
-  }
+/** Only a resolved video or audio file is drawn, as a player; every other kind is its source line alone. */
+function playerKind(tag: ReferenceKindTag, src: string | undefined): MediaRowShape | null {
+  return (tag === 'video' || tag === 'audio') && src ? tag : null;
 }
 
 /**
@@ -151,7 +73,7 @@ function mediaEmbedFromKind(
  * (`EmbedTargetClassification`/`classifyEmbedTarget`).
  */
 type EmbedTargetClassification =
-  | { kind: 'media'; media: { kind: MediaEmbedKind; resizable: boolean }; classified: NonNullable<ReturnType<ResolveEmbedFn>> }
+  | { kind: 'media'; media: MediaRowShape; src: string }
   | { kind: 'image'; img: NonNullable<ReturnType<ResolveImageFn>> }
   | { kind: 'unrenderable' }
   | { kind: 'pending' };
@@ -163,20 +85,11 @@ function classifyEmbedTarget(
 ): EmbedTargetClassification {
   const classified = resolveEmbed?.(target);
   if (classified && classified.kind !== 'image') {
-    const media = mediaEmbedFromKind(classified.kind);
-    return media ? { kind: 'media', media, classified } : { kind: 'unrenderable' };
+    const media = playerKind(classified.kind, classified.src);
+    return media ? { kind: 'media', media, src: classified.src! } : { kind: 'unrenderable' };
   }
   const img = resolveImage?.(target);
   return img ? { kind: 'image', img } : { kind: 'pending' };
-}
-
-/** Display name for an embed card: the basename of the target text. Ported
- *  verbatim from cm-live-preview.ts:205-210. */
-function embedDisplayName(target: string): string {
-  const trimmed = target.replace(/\/+$/, '');
-  const slash = trimmed.lastIndexOf('/');
-  const base = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
-  return base || target;
 }
 
 export interface BlockEmbedsOptions {
@@ -230,7 +143,7 @@ function blockEmbedDecoration(
   // A `:::` fence body is STRUCTURE, not reading matter: a gallery or grid lists
   // one embed per cell, so a full picture below every source line would turn six
   // cells into six full-column photographs (~3000px against six lines). A picture
-  // there is drawn small and a player or card not at all; the preview pane draws
+  // there is drawn small and a player not at all; the preview pane draws
   // them in their real layout.
   const structure = inShortcodeBody(fenceBodies, b.from);
 
@@ -241,23 +154,13 @@ function blockEmbedDecoration(
   const unit = b.unit;
   let widget: ImageBlockWidget | MediaEmbedBlockWidget;
   if (classification.kind === 'media') {
-    const { media, classified } = classification;
     widget = new MediaEmbedBlockWidget({
-      kind: media.kind,
-      name: embedDisplayName(target),
+      kind: classification.media,
       target,
       intraLineOffset,
       onSetWidth: opts.onSetWidth ?? (() => {}),
-      resizable: media.resizable,
-      width: media.kind === 'folder' ? undefined : widthToken,
-      src: classified.src,
-      folder: folderCardDetail(classified.folder, media.kind === 'folder' ? folderParamsFromEmbed(b.parts) : null),
-      linkHref: unit?.href,
-      onFollow: unit
-        ? (opts.navigateLink && opts.canFollowLink?.(unit.href)
-            ? () => { opts.navigateLink!(unit.href); }
-            : undefined)
-        : classified.follow,
+      width: widthToken,
+      src: classification.src,
     });
   } else {
     const { img } = classification;
@@ -278,16 +181,6 @@ function blockEmbedDecoration(
   // After the line's end, in the gap before the next line: the source line is
   // untouched, so the caret walks through every character of it.
   return { from: line.to, to: line.to, deco: Decoration.widget({ widget, block: true, side: 1 }) };
-}
-
-/** Structural slice of a Lezer SyntaxNode (matches `linkUnitOfEmbed`'s
- *  `TreeNode` parameter — `.parent`/`.getChild`, not just `.from`/`.to`). */
-interface EmbedTreeNode {
-  name: string;
-  from: number;
-  to: number;
-  parent: EmbedTreeNode | null;
-  getChild(name: string): EmbedTreeNode | null;
 }
 
 /**

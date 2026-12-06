@@ -11,6 +11,7 @@ import { EditorPanelView } from '../ui/editor/editor-panel-view';
 import { openFileInEditor } from '../ui/editor/session/open-file-request';
 import { deliverEditorPosition, EditorHandshake, sourceTargetPosition, type EditorPosition } from '../ui/editor/session/editor-position';
 import { openPreviewCtxMenu } from '../ui/preview/preview-context-menu';
+import { pointAvailable, setPointAvailable } from '../ui/preview/marks/preview-point';
 import { toRelative } from '../ui/editor/path-domain';
 import type { PreviewManager } from '../ui/preview/preview-manager';
 import { framesApi } from './frames';
@@ -29,16 +30,19 @@ export async function startShell(
   const panels = new ActionPanelManager();
   const editor = new EditorPanelView({ onMountError: () => setLayout('closed') });
   const editorIsOpen = () => panels.getCurrentView() === editor && framesApi().layout() !== 'closed';
+  let syncPoint = () => {};
 
   const openPreviewedPage = async () => {
     editor.setNode(link.openNode());
     // Reopening a hidden editor mounts it again, so it shows this page.
     if (panels.getCurrentView() === editor) editor.mount();
     else await panels.switchTo(editor);
+    syncPoint();
   };
   const close = async () => {
     await panels.close();
     setLayout('closed');
+    syncPoint();
   };
 
   const handshake = new EditorHandshake((path) => toRelative(path, folder.path));
@@ -82,6 +86,9 @@ export async function startShell(
   const edit = document.getElementById('moss-edit-button');
   edit?.addEventListener('click', () => void (editorIsOpen() ? close() : openPreviewedPage()));
   mountDevicePanel(document.getElementById('moss-device-button'), config);
+  // The browser has no preview-features setting: pointing is available whenever the editor is open.
+  syncPoint = () => setPointAvailable(pointAvailable(editorIsOpen(), true));
+  new MutationObserver(syncPoint).observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ['data-editor'] });
 
   preview = createPreview({ onEmptyFolder: () => void (editorIsOpen() || openPreviewedPage()) });
   await preview.initialize();

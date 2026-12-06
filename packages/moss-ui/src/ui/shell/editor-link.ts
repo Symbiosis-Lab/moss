@@ -173,8 +173,11 @@ export class EditorLink {
       const data = event.data;
       if (data?.type === 'moss-scroll-position') this.scrollEditorToPreview(data);
       else if (data?.type === 'moss-source-target') this.onSourceTarget(data);
-      // The keyboard stays in the preview, where the arrows walk on from the pick.
-      else if (isPointPick(data)) this.open({ ...data.target, focus: false, from: 'point' });
+      else if (isPointPick(data)) {
+        this.hold('scrollSync');
+        // The keyboard stays in the preview, where the arrows walk on from the pick.
+        this.open({ ...data.target, focus: false, from: 'point' });
+      }
       // Not gated on the editor: copying a link needs none.
       else if (isPreviewCtxMessage(data)) this.host.openContextMenu(data);
     });

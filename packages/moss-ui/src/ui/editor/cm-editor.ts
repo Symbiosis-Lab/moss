@@ -26,7 +26,7 @@ import {
   type StyleAidOptions,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
-import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
+import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
 import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
@@ -56,12 +56,17 @@ import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
 import { BOTTOM_BAND, menuStaysInView, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
 import { dropExtension, type RefFor } from './cm-drop';
-import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
+import { caretLineExtension } from './cm/caret-line';
+import { focusPointExtension } from './cm/focus-point';
+import { heroWordsExtension } from './cm/hero-words';
+import { pictureActExtension } from './cm/picture-act';
+import { pictureAtCaretField } from './cm/picture-context';
+import { sourceMarkdownExtensions } from './cm/source-extensions';
 import { host as uiHost } from "../host";
 import { tokenReach } from './cm/token-reach';
 import { engine } from '../engine';
 
-export { MARKDOWN_EXTENSIONS } from './cm';
+export { MARKDOWN_EXTENSIONS } from './cm/source-extensions';
 
 /** Resolve a unified-cache reference envelope to a renderable image, or
  *  undefined. Reads the `resolved` ResolvedAsset off the (text, is_embed:true)
@@ -452,28 +457,18 @@ export class CmEditor {
           fileEvents: options.fileEvents,
         });
         extensions.push(...refResolver.extension);
-        // `kind`-routing for the live-preview: look up the embed-context
-        // envelope and hand the classified tag (+ resolved source URL for
-        // video/audio) to the image-block builder. The `src` field enables the
-        // native player path in MediaEmbedBlockWidget. It is always a
-        // moss-source:// URL produced by sourceAssetUrl — never raw user input.
+        // The classified tag, plus the resolved source URL for video/audio so the
+        // widget can draw a native player. The URL is always a moss-source://
+        // URL produced by sourceAssetUrl, never raw user input.
         resolveEmbed = (target) => {
           const env = refResolver.resolvedCache.get(target, true);
           if (!env) return undefined;
           const kind = env.kind.kind;
-          // Forward the source URL for playable media kinds so the widget can
-          // render a native <video>/<audio> element. Other kinds get no `src`
-          // (the placeholder card path).
-          // Followable exactly when the envelope names a source file — one
-          // predicate, so the card's affordance and the click agree.
-          const follow = followFilePath(env)
-            ? () => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); }
-            : undefined;
           if ((kind === 'video' || kind === 'audio') && env.resolved?.request_url) {
             const bustQuery = assetBustQuery(env.resolved.request_url);
-            return { kind, src: sourceAssetUrl(env.resolved.request_url, bustQuery), follow };
+            return { kind, src: sourceAssetUrl(env.resolved.request_url, bustQuery) };
           }
-          return { kind, folder: env.folder, follow };
+          return { kind };
         };
 
         // Every content problem (missing, moved, mismatched, ambiguous) as one
@@ -573,6 +568,7 @@ export class CmEditor {
       extensions.push(pictureAtCaretField);
       extensions.push(focusPointExtension({ path: currentFile, host, resolveImage }));
       extensions.push(heroWordsExtension(currentFile, host));
+      extensions.push(caretLineExtension(currentFile, host));
       extensions.push(expandDerivedExtension({ label: () => t('editor.expand_derived'), getFrontmatter: options.getFrontmatter, applyFrontmatter: options.applyFrontmatter, onFacts: options.onDerivedFacts, expand: expandViaBackend(engine.expandDerived, () => options.getFromFile?.()) }));
       extensions.push(actAtCaretExtension());
       extensions.push(shortcodeBlockExtension({

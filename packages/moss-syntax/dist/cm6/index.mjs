@@ -281,33 +281,6 @@ function folderParamsFromEmbed(parts) {
 	if (parts.syntax !== "wikilink-embed") return null;
 	return parseFolderParams(parts.pothole ?? "");
 }
-/** Chip order is fixed so two embeds with identical semantics render
-*  identically regardless of typing order. */
-const CHIP_ORDER = [
-	"style",
-	"sort",
-	"depth",
-	"group",
-	"limit"
-];
-/**
-* Canonical `key:value` chips for a parsed pothole.
-*
-* Derived from the PARSED params, never from the raw text: a token the build
-* silently drops produces no chip, and that absence is the diagnostic.
-* `limit:0` is omitted because the build's truncation guard is `n > 0` — a
-* zero limit does nothing.
-*/
-function folderChips(p) {
-	const out = [];
-	for (const key of CHIP_ORDER) {
-		const v = p[key];
-		if (v === void 0) continue;
-		if (key === "limit" && v === 0) continue;
-		out.push(`${key}:${v}`);
-	}
-	return out;
-}
 /**
 * Recognise `[![[x.png]]](/url)` / `[![alt](x.png)](/url)` — a link whose text
 * is exactly one embed, which live preview renders as one clickable image.
@@ -2538,4 +2511,4 @@ const colourAidTheme = EditorView.baseTheme({
 });
 
 //#endregion
-export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

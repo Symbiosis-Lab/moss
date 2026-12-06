@@ -1,39 +1,43 @@
 /**
  * The frame's half of pointing at the page.
  *
- * While pointing is on, the pointer picks instead of clicking: hover reports
- * the source owner under it (its target and box) to the shell, which draws the
- * outline and the label above the frame; a click reports the pick and does
- * nothing else; arrow keys walk the owners. A pick pins: the label stays on the
- * picked owner, where its second part can be clicked, while hover goes on
- * outlining other owners; Escape, leaving pointing or another pick ends it. Nothing is drawn in the page: its
- * only marks are a cursor stylesheet and, while pointing, two classes on `<html>`.
+ * While pointing is available (the shell says so while the editor is open)
+ * hover reports the source owner under the pointer (its target and box) to the
+ * shell, which draws the outline and the label above the frame, and a plain
+ * click on content the page gives no click of its own reports a pick: the
+ * editor's caret goes to that line, and nothing is written. Links, controls and
+ * anything else interactive keep their click; Alt-click picks any of them, and
+ * is the only click that is swallowed whole. A click that ends a drag with text
+ * selected is no pick. A pick pins: the label stays on the picked owner, where
+ * its second part can be clicked, while hover goes on outlining other owners;
+ * Escape, the editor closing or another pick ends it. Alt with the arrow keys
+ * walks the owners from the pick or the hover. Nothing is drawn in the page: its
+ * only marks are a cursor stylesheet and, while Alt is held, two classes on `<html>`.
  *
- * Pointing is on while Alt is held over the frame, and never while the shell
- * says pointing is unavailable. Alt is read
- * from pointer events, which carry the modifiers whichever document has the
- * keyboard, so a held Alt engages only once the pointer moves over the page:
- * Alt pressed for a chord elsewhere (word moves, typed accents) with the
- * pointer at rest shows nothing. Arrows reach the walk only while the
- * keyboard is in the frame, where Alt with an arrow means nothing else.
+ * The shell also gives the editor's caret line; the frame answers with the box
+ * of the element that line produced, which the shell outlines.
  *
- * An owner is an annotated element whose target its nearest annotated ancestor
- * does not carry as well; what it reports is `resolveSourceTargets`'s first.
+ * Alt is read from pointer events, which carry the modifiers whichever
+ * document has the keyboard, so a held Alt engages only once the pointer moves
+ * over the page. An owner is an annotated element whose target its nearest
+ * annotated ancestor does not carry as well; what it reports is
+ * `resolveSourceTargets`'s first.
  */
 
+import { anchorsAround } from "./scroll-interpolate";
 import { ANNOTATED, resolveSourceTargets, sameTarget, styleOrigin, targetOnNode, type SourceTarget } from "./source-target";
 
 export type Located = Exclude<SourceTarget, { kind: "none" }>;
 
 export interface PointMode {
-  /** The shell allows pointing at all. */
+  /** The shell allows pointing: the editor is open and preview features are on. */
   available: boolean;
   /** Alt is down, as the last pointer event over the frame saw it. */
   held: boolean;
 }
 
 export type PointInput =
-  | { kind: "shell"; available: boolean }
+  | { kind: "shell"; available: boolean; flash: boolean }
   /** A pointer event: the one input that can engage a held Alt. */
   | { kind: "pointer"; alt: boolean }
   /** A key event: it can only release Alt, since a pointer at rest is no pointing. */
@@ -41,7 +45,9 @@ export type PointInput =
   /** The frame lost the keyboard or the pointer, so it will not see Alt come up. */
   | { kind: "leave" };
 
-export const pointing = (m: PointMode): boolean => m.available && m.held;
+export const pointing = (m: PointMode): boolean => m.available;
+/** Alt is held while pointing: every element can be picked, and the cursor says so. */
+export const widened = (m: PointMode): boolean => m.available && m.held;
 
 export function nextMode(m: PointMode, input: PointInput): PointMode {
   switch (input.kind) {
@@ -51,6 +57,26 @@ export function nextMode(m: PointMode, input: PointInput): PointMode {
     case "leave": return { ...m, held: false };
   }
 }
+
+const INTERACTIVE = [
+  "a[href]", "button", "input:not([type=hidden])", "select", "textarea", "label", "summary",
+  "video[controls]", "audio", "iframe", "embed", "object", "[contenteditable]:not([contenteditable=false])",
+  ...["button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "checkbox", "radio", "switch", "option", "slider", "spinbutton", "textbox", "searchbox", "combobox", "treeitem"].map((r) => `[role=${r}]`),
+].join(",");
+
+/**
+ * HTML's interactive content, as the page's own click goes to it: a plain click
+ * on it is not a pick. So is anything the page shows as clickable (a pointer
+ * cursor) without native semantics, such as a country on the map. A focusable
+ * scroller or folded callout is not: its text is plain content. A picture the
+ * viewer script took (`data-viewer`) is the exception: the preview already
+ * withholds that click from the viewer.
+ */
+export const isInteractive = (el: Element | null): boolean => {
+  const hit = el?.closest(INTERACTIVE);
+  if (hit) return !hit.hasAttribute("data-viewer");
+  return el != null && el.ownerDocument.defaultView?.getComputedStyle(el).cursor === "pointer";
+};
 
 export type Step = "parent" | "child" | "prev" | "next";
 
@@ -117,13 +143,27 @@ const CURSOR_CSS =
   "html.moss-pointing,html.moss-pointing *{cursor:crosshair!important;user-select:none!important;-webkit-user-select:none!important}" +
   "html.moss-pointing.moss-point-inert,html.moss-pointing.moss-point-inert *{cursor:not-allowed!important}";
 
+/** The last line an owner or element covers: a range's end, a block's end, else its own line. */
+const endLine = (n: Element): number => {
+  const t = targetOnNode(n);
+  return t?.kind === "body-range" ? t.endLine : t?.kind === "body-line" ? t.endLine ?? t.line : 0;
+};
+
+/** The owner that produced source line `line` of `file` (null: the page's own file), or null when no element did. */
+export function ownerOfLine(doc: Document, line: number, file: string | null): Element | null {
+  for (let n = anchorsAround(doc, line, file).best; n; n = annotatedAbove(n)) if (endLine(n) >= line) return ownerNode(n);
+  return null;
+}
+
 export function installPoint(win: Window): void {
   const doc = win.document;
   const post = (msg: object) => win.parent.postMessage(msg, "*");
-  let mode: PointMode = { held: false, available: true };
+  let mode: PointMode = { available: false, held: false };
   let current: Element | null = null;
   /** The picked owner, with where its style comes from, which only the pinned label's second part uses. */
   let pinned: { el: Element; target: Located | undefined; style: ReturnType<typeof styleOrigin> } | null = null;
+  /** The editor's caret line, which the shell outlines the element of. */
+  let caret: { line: number; file: string | null } | null = null;
   let scrollFrame = 0;
 
   const style = doc.createElement("style");
@@ -132,8 +172,8 @@ export function installPoint(win: Window): void {
 
   const marks = (inert: boolean) => {
     const html = doc.documentElement.classList;
-    html.toggle("moss-pointing", pointing(mode));
-    html.toggle("moss-point-inert", inert && pointing(mode));
+    html.toggle("moss-pointing", widened(mode));
+    html.toggle("moss-point-inert", inert && widened(mode));
   };
   /** The hovered owner, unless it is the pinned one, which `pin` carries. */
   const postHover = () => post({
@@ -141,6 +181,10 @@ export function installPoint(win: Window): void {
     at: current && current !== pinned?.el ? describeOwner(current) : null,
     pin: pinned && { target: pinned.target, rect: boxOf(pinned.el), style: pinned.style },
   });
+  const postCaret = () => {
+    const owner = caret && pointing(mode) ? ownerOfLine(doc, caret.line, caret.file) : null;
+    post({ type: "moss-point-caret", at: owner && boxOf(owner) });
+  };
   const pick = (el: Element) => {
     const target = ownersOf(el)[0];
     current = el;
@@ -150,15 +194,15 @@ export function installPoint(win: Window): void {
   };
 
   function apply(input: PointInput): void {
-    const was = pointing(mode);
+    const was = mode;
     mode = nextMode(mode, input);
-    const now = pointing(mode);
-    if (was === now) return;
-    marks(false);
-    if (!now) current = pinned = null;
-    // Entering flashes every owner in view once, so the person sees what can be picked.
-    const flash = now ? Array.from(doc.body?.querySelectorAll(ANNOTATED) ?? []).filter(ownsItself).map(boxOf).filter(inView) : [];
-    post({ type: "moss-point", on: now, flash });
+    if (widened(was) !== widened(mode)) marks(false);
+    if (was.available === mode.available) return;
+    if (!mode.available) current = pinned = null;
+    // Opening the editor flashes every owner in view once, so the person sees what can be picked.
+    const flash = mode.available && input.kind === "shell" && input.flash ? Array.from(doc.body?.querySelectorAll(ANNOTATED) ?? []).filter(ownsItself).map(boxOf).filter(inView) : [];
+    post({ type: "moss-point", on: mode.available, flash });
+    postCaret();
   }
   const inView = (b: Box) => b.width > 0 && b.height > 0 && b.top < win.innerHeight && b.top + b.height > 0;
 
@@ -177,26 +221,32 @@ export function installPoint(win: Window): void {
 
   doc.documentElement.addEventListener("pointerleave", () => {
     apply({ kind: "leave" });
-    // Pointing that just ended told the shell, which keeps the label a moment for the pointer to reach it.
     if (current) { current = null; if (pointing(mode)) postHover(); }
   });
 
   // Window capture runs before the document-capture link interceptor, the viewer guard and site scripts.
-  const swallow = (e: MouseEvent) => {
+  const altOnly = (e: MouseEvent) => {
     apply({ kind: "pointer", alt: e.altKey });
-    if (!pointing(mode)) return false;
+    if (!pointing(mode) || !e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    return true;
   };
   win.addEventListener("click", (e) => {
-    if (!swallow(e)) return;
-    current = ownerNode(e.target instanceof Element ? e.target : null);
-    if (current) pick(current);
+    apply({ kind: "pointer", alt: e.altKey });
+    if (!pointing(mode)) return;
+    const el = e.target instanceof Element ? e.target : null;
+    // The page's own click, or the end of a drag that selected text, is no pick.
+    if (!e.altKey && (isInteractive(el) || win.getSelection()?.isCollapsed === false)) return;
+    const owner = ownerNode(el);
+    if (e.altKey) e.preventDefault();
+    else if (!owner) return;
+    e.stopImmediatePropagation();
+    current = owner;
+    if (owner) pick(owner);
     else postHover();
   }, true);
-  win.addEventListener("dblclick", swallow, true);
-  win.addEventListener("auxclick", swallow, true);
+  win.addEventListener("dblclick", altOnly, true);
+  win.addEventListener("auxclick", altOnly, true);
 
   win.addEventListener("keydown", (e) => {
     apply({ kind: "key", alt: e.altKey });
@@ -206,10 +256,11 @@ export function installPoint(win: Window): void {
       return;
     }
     const step = STEPS[e.key];
-    if (!step || !pointing(mode) || !current || !doc.body) return;
+    const from = pinned?.el ?? current;
+    if (!step || !e.altKey || !pointing(mode) || !from || !doc.body) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    const next = walk(ownerTree(doc.body), current, step);
+    const next = walk(ownerTree(doc.body), from, step);
     next.scrollIntoView({ block: "nearest" });
     pick(next);
   }, true);
@@ -217,15 +268,21 @@ export function installPoint(win: Window): void {
   win.addEventListener("blur", () => apply({ kind: "leave" }));
 
   const repost = () => {
-    if (!(current || pinned) || scrollFrame) return;
-    scrollFrame = win.requestAnimationFrame(() => { scrollFrame = 0; postHover(); });
+    if (!(current || pinned || caret) || scrollFrame) return;
+    scrollFrame = win.requestAnimationFrame(() => { scrollFrame = 0; postHover(); postCaret(); });
   };
   win.addEventListener("scroll", repost, { passive: true });
   win.addEventListener("resize", repost, { passive: true });
 
   win.addEventListener("message", (e: MessageEvent) => {
-    if (e.source === win.parent && e.data?.type === "moss-point-available") apply({ kind: "shell", available: e.data.on === true });
+    if (e.source !== win.parent) return;
+    const d = e.data as { type?: unknown; on?: unknown; flash?: unknown; line?: unknown; file?: unknown } | null;
+    if (d?.type === "moss-point-available") apply({ kind: "shell", available: d.on === true, flash: d.flash === true });
+    else if (d?.type === "moss-point-line") {
+      caret = typeof d.line === "number" && Number.isInteger(d.line) && d.line > 0 ? { line: d.line, file: typeof d.file === "string" ? d.file : null } : null;
+      postCaret();
+    }
   });
-  // A new document starts with pointing available; ask whether it is.
+  // A new document starts unavailable; ask whether pointing is, and for the caret's line.
   post({ type: "moss-point-request" });
 }
