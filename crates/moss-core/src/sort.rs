@@ -110,8 +110,10 @@ impl ResolvedSort {
         self.scope.as_ref().is_some_and(|scope| matches!(scope.pins, Some(Pins::Prefix | Pins::Sequence)))
     }
 
-    pub fn is_pin(&self, folder: Option<&str>, url: &str, order: Option<i32>) -> bool {
-        self.has_pins() && self.order_in(folder, url, order).is_some()
+    /// Pins can lead a regular listing or the earlier run of an event listing,
+    /// but never the upcoming run.
+    pub fn is_pin(&self, folder: Option<&str>, url: &str, order: Option<i32>, in_upcoming_run: bool) -> bool {
+        !in_upcoming_run && self.has_pins() && self.order_in(folder, url, order).is_some()
     }
 
     // Only an explicit Order axis uses raw order across folder boundaries.
@@ -129,6 +131,17 @@ impl ResolvedSort {
         sort.explicit_order = None;
         if let Some(scope) = &mut sort.scope {
             scope.pins = None;
+        }
+        sort
+    }
+
+    /// The earlier run still displays dates, even if all its pages are pinned.
+    pub(crate) fn earlier_run(&self, has_pins: bool) -> Self {
+        let mut sort = self.chronological(SortAxis::Date);
+        if has_pins {
+            if let Some(scope) = &mut sort.scope {
+                scope.pins = Some(Pins::Prefix);
+            }
         }
         sort
     }

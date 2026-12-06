@@ -113,8 +113,8 @@ fn first_page<'a>(
             return None;
         }
     };
-    // A hero reads one slot. The upcoming listing reserves it for the next
-    // event, even when the folder also has pins.
+    // A hero reads one slot. The upcoming run starts with the next event,
+    // ahead of any pins in the earlier run.
     let group = parsed
         .group
         .clone()

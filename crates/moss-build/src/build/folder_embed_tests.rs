@@ -3424,7 +3424,7 @@ fn children_count_with_an_empty_form_hides_just_that_count() {
 }
 
 #[test]
-fn upcoming_limits_reserve_the_next_event_and_keep_admitted_pins_first() {
+fn upcoming_limits_cut_the_chronology_before_the_pinned_earlier_run() {
     use moss_core::event::EventTime::Date;
     let mut folder = make_folder_doc("events/index.html", "Events");
     folder.direct_children_sort = None;
@@ -3433,28 +3433,77 @@ fn upcoming_limits_reserve_the_next_event_and_keep_admitted_pins_first() {
     later.order = Some(2);
     let mut past = dated_event("events/past.html", "Past Show", Date(2020, 1, 1));
     past.order = Some(1);
-    let docs = [folder, later, next, past];
+    let recent = dated_event("events/recent.html", "Recent Past", Date(2022, 1, 1));
+    let docs = [folder, later, next, past, recent];
 
     for style in ["list", "grid"] {
         for (limit, expected) in [
             (Some(1), vec!["Next Show"]),
-            (Some(2), vec!["Past Show", "Next Show"]),
-            (Some(3), vec!["Past Show", "Later Show", "Next Show"]),
-            (None, vec!["Past Show", "Later Show", "Next Show"]),
+            (Some(2), vec!["Next Show", "Later Show"]),
+            (Some(3), vec!["Next Show", "Later Show", "Past Show"]),
+            (None, vec!["Next Show", "Later Show", "Past Show", "Recent Past"]),
         ] {
             let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
                 limit, group: Some("upcoming".into()), style: Some(style.into()), ..Default::default()
             };
             let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
             let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
-            let mut shown: Vec<_> = ["Next Show", "Later Show", "Past Show"].into_iter()
+            let mut shown: Vec<_> = ["Next Show", "Later Show", "Past Show", "Recent Past"].into_iter()
                 .filter_map(|title| html.find(title).map(|at| (at, title))).collect();
             shown.sort_unstable();
             assert_eq!(shown.into_iter().map(|(_, title)| title).collect::<Vec<_>>(), expected, "{style}, limit {limit:?}");
-            if style == "list" && expected.len() > 1 {
+            if style == "list" {
                 let group = html.find("data-group=\"upcoming\"").unwrap();
-                assert!(html.find("Past Show").unwrap() < group && group < html.find("Next Show").unwrap(), "{html}");
+                assert!(group < html.find("Next Show").unwrap(), "{html}");
+                if expected.contains(&"Past Show") {
+                    let earlier = html.find("data-group=\"earlier\"").unwrap();
+                    assert!(html.find("Later Show").unwrap() < earlier && earlier < html.find("Past Show").unwrap(), "{html}");
+                }
             }
         }
     }
+}
+
+#[test]
+fn standalone_upcoming_filter_ignores_pins_and_keeps_event_dates() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    let soon = dated_event("events/soon.html", "Soon Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(1);
+    let docs = [folder, later, soon];
+    let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
+        when: Some("upcoming".into()), style: Some("list".into()), ..Default::default()
+    };
+    let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
+    let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+    let (soon, later) = (html.find("Soon Show").unwrap(), html.find("Later Show").unwrap());
+    assert!(soon < later, "the standalone upcoming filter is chronological: {html}");
+    assert!(html.contains("data-list-axis=\"date\"") && html.contains("datetime=\"2099-03-01\"")
+        && html.contains("datetime=\"2099-06-01\""), "numbering half must not hide event dates: {html}");
+}
+
+#[test]
+fn grouped_upcoming_keeps_chronology_and_pins_only_the_earlier_run() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    folder.children_group = Some(moss_core::Resolved::frontmatter("upcoming".to_string()));
+    folder.children_style = Some(moss_core::Resolved::frontmatter("list".to_string()));
+    let soon = dated_event("events/soon.html", "Soon Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(1);
+    let mut pin = dated_event("events/pinned.html", "Earlier Pin", Date(2020, 1, 1));
+    pin.order = Some(2);
+    let recent = dated_event("events/recent.html", "Recent Past", Date(2022, 1, 1));
+    let marker = synthesize_children_marker(&folder, "/events/", "index.md");
+    let docs = [folder, later, recent, soon, pin];
+    let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+    let pos = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing: {html}"));
+    let positions = [
+        pos("data-group=\"upcoming\""), pos("Soon Show"), pos("Later Show"),
+        pos("data-group=\"earlier\""), pos("Earlier Pin"), pos("Recent Past"),
+    ];
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "each pin belongs to its own run: {html}");
 }

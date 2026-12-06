@@ -336,27 +336,25 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         member_sort(ask.folder, target, pages, ask.flatten)
     };
     let (style, group) = listing_config(pages, ask.style, ask.group, is_rich);
-    let group = effective_group(&group, &resolved);
-    let sorted = crate::sort::sort_by_resolved(pages, &resolved);
-    // Upcoming events lead whatever the folder's sort is, so `limit` cuts from
-    // that order.
-    let soonest_first = group != "upcoming"
+    // A standalone upcoming filter is already an authored date order,
+    // including for presentation. It must not carry the inferred sequence.
+    let soonest_first = group.value != "upcoming"
         && ask.when == Some("upcoming")
         && ask.sort.is_none()
         && target.is_none_or(|t| t.declared_sort().is_none());
-    let upcoming = group == "upcoming" || soonest_first;
-    let sorted = if upcoming {
-        let keep_order = !resolved.is_inferred()
-            && (!resolved.axis.shows_date() || resolved.explicit_order.is_some()) && !soonest_first;
-        upcoming_first(sorted, ask.now, &resolved, keep_order, ask.limit)
+    let (resolved, sorted) = if group.value == "upcoming" {
+        upcoming_order(pages, ask.now, resolved)
     } else {
-        sorted
+        let sort = if soonest_first { resolved.chronological(SortAxis::DateAsc) } else { resolved };
+        let sorted = crate::sort::sort_by_resolved(pages, &sort);
+        (sort, sorted)
     };
+    let group = effective_group(&group, &resolved);
     let (limited, truncated) = match ask.limit {
         Some(n) if n > 0 && n < sorted.len() => (sorted[..n].to_vec(), true),
         _ => (sorted, false),
     };
-    let pre_ordered = soonest_first || (upcoming && resolved.has_pins());
+    let pre_ordered = soonest_first || (group == "upcoming" && resolved.has_pins());
     Ordered { folder: ask.folder.to_string(), resolved, style, group, pre_ordered, limited, truncated }
 }
 
@@ -372,32 +370,22 @@ pub(super) fn member_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: 
     crate::sort::resolve_listing_sort(folder, declared, pages)
 }
 
-/// Keep the next event in the cut, then give any remaining slots to pins
-/// before filling them with the usual upcoming and earlier runs.
-fn upcoming_first<'a, P: SitePage>(pages: Vec<&'a P>, now: &str, sort: &ResolvedSort, keep_order: bool, limit: Option<usize>) -> Vec<&'a P> {
-    let (soon, rest): (Vec<_>, Vec<_>) = pages.iter().copied().partition(|p| is_upcoming(*p, now));
-    if keep_order {
-        return soon.into_iter().chain(rest).collect();
-    }
-    let soon = crate::sort::sort_by_resolved(&soon, &sort.chronological(SortAxis::DateAsc));
-    let rest = crate::sort::sort_by_resolved(&rest, &sort.chronological(SortAxis::Date));
-    if !sort.has_pins() {
-        return soon.into_iter().chain(rest).collect();
-    }
+/// Resolve the two runs before applying a limit. Only the earlier run can
+/// contain pins. Explicit non-date sorts still control each run as before.
+fn upcoming_order<'a, P: SitePage>(pages: &[&'a P], now: &str, sort: ResolvedSort) -> (ResolvedSort, Vec<&'a P>) {
+    use crate::sort::sort_by_resolved;
 
-    let pinned = |p: &P| sort.is_pin(None, p.url_path(), p.order());
-    let nearest = soon.first().map(|p| p.url_path());
-    let mut sorted: Vec<_> = pages.into_iter().filter(|p| pinned(*p))
-        .chain(soon.iter().copied().chain(rest).filter(|p| !pinned(*p)))
-        .collect();
-    if let (Some(n), Some(nearest)) = (limit.filter(|n| *n > 0), nearest) {
-        if let Some(at) = sorted.iter().position(|p| p.url_path() == nearest).filter(|at| *at >= n) {
-            // The nearest event displaces the last page that would have fit.
-            // The preceding pins stay in numeric order, including at limit 1.
-            sorted[n - 1..=at].rotate_right(1);
-        }
+    let (soon, earlier): (Vec<_>, Vec<_>) = pages.iter().copied().partition(|p| is_upcoming(*p, now));
+    let inferred = sort.is_inferred();
+    if !inferred && (!sort.axis.shows_date() || sort.explicit_order.is_some()) {
+        let ordered = sort_by_resolved(&soon, &sort).into_iter().chain(sort_by_resolved(&earlier, &sort)).collect();
+        return (sort, ordered);
     }
-    sorted
+    let has_earlier_pins = earlier.iter().any(|p| sort.is_pin(None, p.url_path(), p.order(), false));
+    let earlier_sort = sort.earlier_run(has_earlier_pins);
+    let soon_sort = sort.chronological(SortAxis::DateAsc);
+    let ordered = sort_by_resolved(&soon, &soon_sort).into_iter().chain(sort_by_resolved(&earlier, &earlier_sort)).collect();
+    (if inferred { earlier_sort } else { sort }, ordered)
 }
 
 /// A listing's style and group: the author's (frontmatter or cascade) when

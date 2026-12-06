@@ -79,7 +79,7 @@ All notable changes to moss will be documented here.
 - In the app, a ready-made site to start from is a starter folder; "template" now only means a page to start new pages from. The column of channels beside the preview has a name for screen readers: channel bar.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
 - With no `sort:`, a page's `order:` pins it in its own folder's listing. The rest keep their own date or title order, and a listing with at least half its pages numbered shows no dates or year headings. A page from another folder doesn't bring its number unless the listing explicitly uses `sort: order`. Folder cards share the same pin run and count toward that half. An index moss generates without pins still lists newest first and groups by year when the style calls for it. A series reads its numbered steps first, then reads its dated remainder forward in time.
-- A limited upcoming listing reserves one slot for the next event, then fills the remaining slots with numbered pins before other pages. When both fit, pins stay above the event groups. With just one slot, the next event wins.
+- Upcoming events list soonest first without pins or hidden dates when the author uses `when:upcoming` without an explicit sort. With `group:upcoming`, pins lead only the earlier run. A limited list takes the upcoming events first, so its one-slot version still shows the next event.
 
 ### Fixed
 

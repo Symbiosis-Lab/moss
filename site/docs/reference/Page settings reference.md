@@ -198,7 +198,9 @@ A page with `start:` is an event. `date:` stays the day you posted it.
 
 Write the time as the clock reads where it happens (`14:00`, no offset), and name the zone in `timezone:`. moss warns when `end` comes before `start`.
 
-With `children_group: upcoming` (or `group:upcoming` in an embed) and no explicit sort, a limited list reserves one slot for the next event, then admits pins in numeric order before filling any remaining slots. Admitted pins still appear above the event groups. If the limit is one, the next event wins. If there is no upcoming event, pins can take every slot.
+Without an explicit sort, `children_when: upcoming` (or `when:upcoming` in an embed) lists only upcoming events, soonest first. Numbering those events does not pin them or hide their dates.
+
+With `children_group: upcoming` (or `group:upcoming`) and no explicit sort, the upcoming run is shown first, soonest first. Pins apply only to the earlier run. A limit counts from the start of the upcoming run, so a single slot shows the next event if there is one.
 
 ### Places
 
