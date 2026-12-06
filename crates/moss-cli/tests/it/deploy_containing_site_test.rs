@@ -1,6 +1,7 @@
+use std::path::Path;
 use std::process::Command;
 
-fn refusal(folder: &str, site: &str, json: bool) -> String {
+fn assert_refusal_in_both_modes(folder: &str, site: &str, check: impl Fn(&str)) {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
     for dir in ["AppData/Roaming", "AppData/Local"] {
@@ -16,16 +17,22 @@ fn refusal(folder: &str, site: &str, json: bool) -> String {
     std::fs::write(notes.join("Public/welcome.md"), "# Welcome\n").unwrap();
     std::fs::write(notes.join("Private/journal.md"), "# Journal\n").unwrap();
 
+    for json in [false, true] {
+        check(&refusal(folder, &notes, &home, json));
+    }
+}
+
+fn refusal(folder: &str, notes: &Path, home: &Path, json: bool) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_moss-cli"));
     cmd.args(["deploy", folder, "--dry-run"]);
     if json {
         cmd.arg("--json");
     }
     let out = cmd
-        .current_dir(&notes)
-        .env("MOSS_HOME", &home)
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
+        .current_dir(notes)
+        .env("MOSS_HOME", home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .env_remove("MOSS_ENV")
         .env_remove("MOSS_SETA_URL")
         .output()
@@ -56,23 +63,15 @@ fn assert_safe_refusal(message: &str) {
 }
 
 #[test]
-fn deploy_public_refuses_to_publish_the_containing_site_in_plain_text() {
-    assert_safe_refusal(&refusal("Public", "", false));
+fn deploy_public_refuses_to_publish_the_containing_site() {
+    assert_refusal_in_both_modes("Public", "", assert_safe_refusal);
 }
 
 #[test]
-fn deploy_public_refuses_to_publish_the_containing_site_in_json() {
-    assert_safe_refusal(&refusal("Public", "", true));
-}
-
-#[test]
-fn deploy_refuses_a_missing_folder_in_plain_text() {
-    assert_eq!(refusal("Missing", "", false), "folder does not exist: Missing");
-}
-
-#[test]
-fn deploy_refuses_a_missing_folder_in_json() {
-    assert_eq!(refusal("Missing", "", true), "folder does not exist: Missing");
+fn deploy_refuses_a_missing_folder() {
+    assert_refusal_in_both_modes("Missing", "", |message| {
+        assert_eq!(message, "folder does not exist: Missing");
+    });
 }
 
 fn assert_nested_site_guidance(message: &str) {
@@ -83,11 +82,6 @@ fn assert_nested_site_guidance(message: &str) {
 }
 
 #[test]
-fn deploy_points_to_the_nested_site_in_plain_text() {
-    assert_nested_site_guidance(&refusal(".", "Public", false));
-}
-
-#[test]
-fn deploy_points_to_the_nested_site_in_json() {
-    assert_nested_site_guidance(&refusal(".", "Public", true));
+fn deploy_points_to_the_nested_site() {
+    assert_refusal_in_both_modes(".", "Public", assert_nested_site_guidance);
 }
