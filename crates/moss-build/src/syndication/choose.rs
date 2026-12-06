@@ -56,6 +56,9 @@ pub struct ChannelChoice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_draft: Option<super::signals::ResumeDraft>,
     pub blocked_draft: bool,
+    /// Whether its send hands the copy to the network's editor, so the shell
+    /// can open that panel on the press, before the build.
+    pub opens_editor: bool,
 }
 
 /// Whether the post was on the site before this publish.
@@ -233,11 +236,12 @@ pub fn read_post_with(folder: &Path, source: &str, channels: &BTreeMap<String, C
     let kept_back = kept_back(folder, post);
     Some(channels.iter().map(|(id, info)| {
         if let Some(reason) = kept_back {
-            return view.choice(id, info, Verdict::Unavailable { reason: reason.into() });
+            return view.choice(id, info, Verdict::Unavailable { reason: reason.into() }, None);
         }
         let opts = super::shape::ShapeOptions::new(&config, folder, &map, post, id, None);
         let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false, None);
-        view.choice(id, info, plan::assess_verdict(verdict, post, info, &view.records, id, config.site_str("url"), &opts))
+        let (verdict, form) = plan::assess_verdict(verdict, post, info, &view.records, id, config.site_str("url"), &opts);
+        view.choice(id, info, verdict, form)
     }).collect())
 }
 
@@ -254,7 +258,7 @@ struct PostView<'a> {
 
 impl PostView<'_> {
     /// A channel that cannot take the page reads so whether or not it is named.
-    fn choice(&self, id: &str, info: &ChannelInfo, verdict: Verdict) -> ChannelChoice {
+    fn choice(&self, id: &str, info: &ChannelInfo, verdict: Verdict, form: Option<super::channel::Form>) -> ChannelChoice {
         let record = self.records.get(self.facts.uid, id);
         let rest = |edited| match (&record, &verdict) {
             (_, Verdict::Adopt { url }) => Rest::Out { url: Some(url.clone()), since: None, scheduled: false, gone: false },
@@ -268,7 +272,7 @@ impl PostView<'_> {
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, blocked_draft: false };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, blocked_draft: false, opens_editor: false };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -284,7 +288,8 @@ impl PostView<'_> {
         let verified = waiting.and_then(|r| super::signals::ResumeDraft::of(r, info));
         let blocked_draft = waiting.is_some() && verified.is_none();
         let resume_draft = verified.filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }));
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, blocked_draft }
+        let opens_editor = on && form.is_some_and(|f| info.spec.waits_in_editor(Some(f)));
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, blocked_draft, opens_editor }
     }
 }
 

@@ -146,14 +146,15 @@ pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFact
     adopt().unwrap_or(if post.already_live && !post.own.iter().any(|c| c == channel) { Verdict::LiveBeforeNamed } else { Verdict::Due })
 }
 
-/// Apply content constraints only after identity and adoption have been checked.
-pub(super) fn assess_verdict(verdict: Verdict, post: &ArticleInfo, info: &ChannelInfo, records: &Records, channel: &str, site: Option<&str>, opts: &super::shape::ShapeOptions) -> Verdict {
-    if !matches!(verdict, Verdict::Due | Verdict::Update) { return verdict; }
+/// Apply content constraints only after identity and adoption have been checked;
+/// a copy that goes comes back with the form it is shaped in.
+pub(super) fn assess_verdict(verdict: Verdict, post: &ArticleInfo, info: &ChannelInfo, records: &Records, channel: &str, site: Option<&str>, opts: &super::shape::ShapeOptions) -> (Verdict, Option<super::channel::Form>) {
+    if !matches!(verdict, Verdict::Due | Verdict::Update) { return (verdict, None); }
     let uid = post.uid.as_deref().unwrap_or_default();
     let record = records.get(uid, channel).unwrap_or_else(|| CopyRecord::due(uid, channel, &post.source_path, &post.url_path));
     match super::shape::assess(post, &info.spec, site, opts, &record) {
-        Ok(_) => verdict,
-        Err(reason) => Verdict::Unavailable { reason },
+        Ok(shaped) => (verdict, Some(shaped.form)),
+        Err(reason) => (Verdict::Unavailable { reason }, None),
     }
 }
 
@@ -196,7 +197,7 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
             let mut verdict = verdict(channel, info, &facts, records, edited, Some(&live));
             if let Some(info) = info {
                 let opts = super::shape::ShapeOptions::new(inputs.config, inputs.folder, inputs.articles, post, channel, None);
-                verdict = assess_verdict(verdict, post, info, records, channel, inputs.site_url, &opts);
+                verdict = assess_verdict(verdict, post, info, records, channel, inputs.site_url, &opts).0;
             }
             let Some(action) = verdict.into_action(channel) else { continue };
             entries.push(entry(channel, action));

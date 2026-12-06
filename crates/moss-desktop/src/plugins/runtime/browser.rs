@@ -676,9 +676,20 @@ pub(crate) fn destroy_browser_panel(app: &tauri::AppHandle, reason: BrowserClose
     if matches!(reason, BrowserCloseReason::User) {
         load::end_look();
     }
+    // A panel opened on a press waits with no webview until a page comes.
+    let waiting = with_panel_load(|s| matches!(*s, PanelLoad::Loading { navigation: None }));
     // Ended after the webview closes, so the next channel's page never
     // navigates the closing one in place.
-    destroy_left(app, reason, change_page(None, closer, PanelRecord::close))
+    destroy_left(app, reason, change_page(None, closer, PanelRecord::close)) || (waiting && end_wait(app))
+}
+
+/// Close a loading panel that never got its page: no webview to close and no
+/// plugin waiting on `browser-closed`.
+fn end_wait(app: &tauri::AppHandle) -> bool {
+    if let Some(state) = app.try_state::<DividerState>() {
+        state.set_full_width_and_visible(false, false);
+    }
+    true
 }
 
 fn destroy_left(app: &tauri::AppHandle, reason: BrowserCloseReason, leaving: Leaving) -> bool {

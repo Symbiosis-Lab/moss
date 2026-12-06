@@ -66,6 +66,7 @@ vi.mock("../../../bindings", () => ({
     readProjectFile: vi.fn().mockResolvedValue({ status: "ok", data: "body" }),
     // Guard against closing the ordinary editor during a publish abort.
     closeActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    openActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // buildOnionPressCommands' register adapter (site_url and onion_name
     // persistence).
     onionpressNameRegister: vi.fn(),
@@ -4656,6 +4657,14 @@ describe("DeployHandler", () => {
         expect((commands.pushSite as any).mock.calls).toHaveLength(pushes);
       });
 
+      test("skips a place turned off on the rail after the stop", async () => {
+        const asked = await stopAtLinkedin();
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website", "linkedin", "xcom"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+        await vi.advanceTimersByTimeAsync(3000);
+        await press();
+        expect(asked.map((x) => x.channel)).toEqual(["xcom"]);
+      });
+
       test.each(["folder", "publish"] as const)("belongs to its run: a switch of folder or a new publish takes it away: %s", async (how) => {
         const asked = await stopAtLinkedin();
         // Publish is off until the ring has drained; the notice is still up.
@@ -5539,6 +5548,41 @@ describe("DeployHandler", () => {
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.pushSite).not.toHaveBeenCalled();
         expect(asked()).toHaveLength(1);
+      });
+
+      // The owner's build 43: X turned on, its panel showed 9 s after the press.
+      test("a send to X opens its editor panel on the press, before the folder is read", async () => {
+        let ready!: (v: unknown) => void;
+        (commands.readyToPublishFolder as any).mockReturnValueOnce(new Promise((r) => { ready = r; }));
+        await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
+        deployHandler.sendOnly("xcom");
+        expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
+        expect((commands.openActionPanel as any).mock.calls[0][0]).toBeNull();
+        let answer!: (v: unknown) => void;
+        (commands.sendCopies as any).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        ready({ status: "ok", data: null });
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        (commands.sendCopies as any).mock.calls[0][4].onmessage({ source_path: "posts/test.md", channel: "xcom", outcome: "open" });
+        answer({ status: "ok", data: sent([{ ...POSTED[0], source_path: "posts/test.md", channel: "xcom" }]) });
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+        expect(commands.closeActionPanel).not.toHaveBeenCalled();
+      });
+
+      test("a press's editor panel closes when the send ends with no page in it", async () => {
+        await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
+        deployHandler.sendOnly("xcom");
+        expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
+      });
+
+      test("a send whose network posts by itself opens no panel", async () => {
+        await show({ enabledPlatforms: ["website", "matters", "bluesky"], editors: [] });
+        deployHandler.sendOnly("bluesky");
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+        expect(commands.openActionPanel).not.toHaveBeenCalled();
+        expect(commands.closeActionPanel).not.toHaveBeenCalled();
       });
 
       test("ordinary Publish carries the selected draft only to its source and channel", async () => {

@@ -921,6 +921,7 @@ export class PublicationManager {
       // send consumes it directly (no url→source re-derivation at publish).
       articleSourcePath: this.currentSourcePath,
       copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
+      editors: this.isOnArticle ? going.filter((p) => this.choices.of(p)?.opens_editor) : [],
       ...(this.linkedinIntent?.ready && this.linkedinIntent.target && going.includes(this.linkedinIntent.target.channel) ? { resumeDraft: this.linkedinIntent.target } : {}),
       byName: !!this.linkedinIntent || !!linkedin?.resume_draft || !!linkedin?.blocked_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
         || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),

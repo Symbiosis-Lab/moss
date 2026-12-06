@@ -600,7 +600,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -681,7 +681,7 @@ export class DeployHandler {
   /** Send the post on screen to one network and nothing else, a refused or uncertain copy too. */
   public sendOnly(channel: string): void {
     if (this.publishBusy()) return this.clickHandler();
-    void this.handleDeployClick({ ...this.page, platforms: [channel], copiesDue: [channel], byName: true, resumeDraft: undefined, retry: [channel] });
+    void this.handleDeployClick({ ...this.page, platforms: [channel], copiesDue: [channel], editors: this.page.editors?.filter((c) => c === channel), byName: true, resumeDraft: undefined, retry: [channel] });
   }
 
   private async handleDeployClick(scope: PublishScope = this.page): Promise<void> {
@@ -705,6 +705,7 @@ export class DeployHandler {
     // the double-click guard, since it sets `isDeploying` itself, and every
     // gate that stops the publish calls `setNormalState()` before its modal.
     this.setLoadingState();
+    this.openEditorOnPress(scope);
     const deploySeq = ++this.deploySeq;
     dropLeftNotice();
     // The last run's sheet is not this one's, even when this run has no ship to forget it at.
@@ -1468,7 +1469,26 @@ export class DeployHandler {
   /**
    * Set button to normal state
    */
+  /** The channel whose editor panel this run opened on the press, until its page is up. */
+  private pressPanel: string | null = null;
+
+  /** A send that hands its copy to a network's editor opens that panel at once, loading, so the press answers before the build. */
+  private openEditorOnPress(scope: PublishScope): void {
+    const channel = scope.editors?.find((c) => scope.copiesDue.includes(c));
+    if (!channel) return;
+    this.pressPanel = channel;
+    void commands.openActionPanel(null, placeName(channel), null).catch(() => { this.pressPanel = null; });
+  }
+
+  /** The run ended with no editor page in the panel it opened on the press. */
+  private closePressPanel(): void {
+    if (!this.pressPanel) return;
+    this.pressPanel = null;
+    void commands.closeActionPanel().catch(() => {});
+  }
+
   private setNormalState(): void {
+    if (!this.shipInProgress) this.closePressPanel();
     this.isDeploying = false;
     // NOT cleared here: see `pendingArticleSend`'s doc comment.
     this.button.classList.remove("loading", "success");
@@ -1653,11 +1673,13 @@ export class DeployHandler {
       // A page in the panel is the author's turn, so the watchdog waits with them.
       const latest = new Map(told.map((x) => [x.channel, x.outcome]));
       const open = platforms.find((p) => latest.get(p) === 'open');
+      if (open) this.pressPanel = null;
       this.turnOf(open, source);
       if (open) this.clearShipSealTimer();
       else if (s.outcome !== 'sending') this.armShipSealWatchdog();
     }).then((answer) => withoutSkipped(answer, this.skipped)).then((sent) => {
       note(sent);
+      this.closePressPanel();
       this.turnOf(undefined, source);
       if (typeof window !== 'undefined') window.mossPublicationManager?.refreshChannels();
       const left = Array.isArray(sent) ? platforms.filter((p) => sent.some((s) => s.channel === p && s.outcome === 'held' && s.why === 'stopped')) : [];
@@ -1677,8 +1699,11 @@ export class DeployHandler {
   private goOn(left?: string[], copies?: ShipCopies): void {
     PublishReceiptModal.getOpen()?.stepAside();
     if (!left || !copies || !this.runScope || this.publishBusy()) return this.clickHandler();
+    // The rail may have changed since the stop; another page's rail says nothing about this post.
+    const still = this.page.sourcePath === this.runScope.sourcePath ? left.filter((p) => this.page.platforms.includes(p)) : left;
+    if (still.length === 0) return;
     this.pendingArticleSend = null;
-    this.shipStart({ ...this.runScope, platforms: left, copiesDue: left, left: true });
+    this.shipStart({ ...this.runScope, platforms: still, copiesDue: still, left: true });
     this.shipCopies = copies;
     this.beginSyndicatorLeg();
   }
@@ -1961,6 +1986,7 @@ export class DeployHandler {
     // More than one step may find the ring complete; the unseal fires once.
     if (!this.shipInProgress) return;
     this.shipInProgress = false;
+    this.closePressPanel();
     this.clearShipSealTimer();
     // A walk that never ran must not run later — live-after-finish is
     // structurally toast-only.

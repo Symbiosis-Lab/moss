@@ -39,7 +39,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
 }
 
 fn chip(view: &PostView<'_>, info: &ChannelInfo) -> ChannelChoice {
-    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None))
+    view.choice("bluesky", info, plan::verdict("bluesky", Some(info), &view.facts, &view.records, false, None), None)
 }
 
 fn record(records: &Records, state: Option<State>) {
@@ -206,6 +206,27 @@ fn a_channel_that_cannot_take_the_page_reads_unavailable_with_the_reason() {
         assert_eq!((chips[0].on, chips[0].origin), (false, ChoiceOrigin::Unavailable), "{own:?}: {chips:?}");
         assert!(chips[0].reason.is_some(), "{chips:?}");
     }
+}
+
+/// The chip says the send opens the network's editor only for the form the
+/// copy is shaped in, so the shell can open that panel on the press.
+#[test]
+fn a_chip_opens_the_editor_only_for_the_shape_its_copy_takes() {
+    use super::super::channel::Form;
+    let dir = site("---\ntitle: A\n---\n\nBody.\n");
+    let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
+    map.articles.get_mut(URL).unwrap().content = "word ".repeat(100);
+    map.save(&dir.path().join(".moss")).unwrap();
+    let opens = |editor: Vec<Form>, max_chars: Option<u32>| {
+        let mut channels = channels();
+        let spec = &mut channels.get_mut("bluesky").unwrap().spec;
+        (spec.editor, spec.max_chars) = (editor, max_chars);
+        read_post_with(dir.path(), SOURCE, &channels).unwrap()[0].opens_editor
+    };
+    assert!(opens(vec![Form::Short], None), "a short copy its editor takes");
+    assert!(!opens(Vec::new(), None), "a channel that posts by itself");
+    assert!(!opens(vec![Form::Long], None), "an editor for another shape");
+    assert!(!opens(vec![Form::Short], Some(300)), "a copy the channel cannot take");
 }
 
 fn page_of(dir: &tempfile::TempDir, rel: &str) -> String {
@@ -611,7 +632,7 @@ fn resume_draft_unverified_article_is_blocked_only_while_waiting() {
         record.state = state;
         record.handoff = Some(Handoff { scheduled, ..Default::default() });
         view.records.save(&record).unwrap();
-        let choice = view.choice("linkedin", &ChannelInfo::default(), Verdict::Settled(Some(state)));
+        let choice = view.choice("linkedin", &ChannelInfo::default(), Verdict::Settled(Some(state)), None);
         assert_eq!((choice.blocked_draft, choice.resume_draft), (blocked, None), "{state:?}, scheduled={scheduled}");
     }
 }
