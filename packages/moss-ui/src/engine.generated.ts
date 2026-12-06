@@ -877,12 +877,7 @@ message: string | null;
 /**
  * For Ambiguous: all candidate paths.
  */
-candidates: string[]; 
-/**
- * For FolderListing embeds: what the last build listed. None for every
- * other kind, and for a folder the article map does not know.
- */
-folder: FolderEmbedInfo | null }
+candidates: string[] }
 
 /**
  * Result of editor-side shortcode scanning.
@@ -1205,30 +1200,6 @@ stubs_missing: number; skipped: SkippedDerivedFile[]; failed: FailedDerivedFile[
  * derivation, or keep them as files.
  */
 export type FolderDerivationChoice = { show: string } | "keep"
-
-/**
- * What the LAST BUILD listed under a folder, read from the build's URL map.
- * Attached to `FolderListing` embeds so the editor's card can state what will
- * be listed and how, without reimplementing the build's selection.
- * 
- * The fidelity limits of the underlying derivation are documented on
- * [`super::urls::FolderFacts`]; the editor renders these
- * counts as a bare number and makes no prose claim about build output.
- */
-export type FolderEmbedInfo = { 
-/**
- * Title of the folder's index page. None when there is no index source or
- * it cannot be read.
- */
-title: string | null; 
-/**
- * Pages listed at `depth:direct` (articles + sub-folder index pages).
- */
-direct_child_count: number; 
-/**
- * Pages listed at `depth:all` (articles only, at any depth).
- */
-descendant_count: number }
 
 export type FolderPathArgs = { folderPath: VaultPath }
 

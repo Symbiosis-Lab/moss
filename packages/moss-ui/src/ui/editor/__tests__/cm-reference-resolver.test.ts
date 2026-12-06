@@ -46,7 +46,6 @@ function envelope(target: string, isEmbed: boolean, kind: ReferenceKind): Editor
     resolved_path: null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -218,7 +217,6 @@ function resolvedImageEnvelope(target: string): EditorReferenceResolution {
     resolved_path: null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 

@@ -95,7 +95,6 @@ function linkEnvelope(target: string, resolvedPath: string | null): EditorRefere
     resolved_path: resolvedPath,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -119,7 +118,6 @@ function embedEnvelope(
     resolved_path: opts.resolvedPath ?? null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 
@@ -460,7 +458,7 @@ describe('following an embed', () => {
   test('Mod-Enter on a folder embed opens its index source', () => {
     const doc = 'x\n\n![[/annals/|style:grid]]\n';
     // The folder publishes at /annals/ but its source is the CJK file — the
-    // slug-override case the backend resolves through FolderFacts.
+    // slug-override case the backend resolves through the build's map.
     store.set('/annals/ true', embedEnvelope('/annals/', {
       resolvedPath: '/project/獎項/獎項.md',
     }));

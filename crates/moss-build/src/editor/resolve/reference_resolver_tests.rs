@@ -69,59 +69,25 @@ fn batch_routes_each_kind_through_classifier() {
     assert!(out[2].resolved.is_none(), "missing should have no asset");
 }
 
-/// A folder-listing embed carries what the LAST BUILD listed there; every other
-/// kind carries `None`. Proves the envelope arm is wired to `FolderFacts`, not
-/// just that `FolderFacts` works in isolation.
+/// Following a folder-listing embed opens the folder's INDEX SOURCE, a file,
+/// found through the last build's map.
 #[test]
-fn folder_listing_carries_folder_detail() {
+fn folder_listing_follows_to_its_index_source() {
     let dir = scratch_root();
     let root = dir.path();
     std::fs::create_dir_all(root.join("notes")).expect("mkdir");
     std::fs::write(root.join("notes/index.md"), "---\ntitle: My Notes\n---\n").expect("write");
-    std::fs::write(root.join("notes/a.md"), "# a").expect("write");
-    std::fs::write(root.join("photo.png"), b"\x89PNGfakebytes").expect("write");
 
     let mut map = ArticleMap::new();
     map.pages.insert("notes/".into(), "notes/index.md".into());
-    // The title comes from the scan's record, never from re-reading the
-    // index file: what the card names is what the last build published.
-    map.page_titles.insert("notes/".into(), "My Notes".into());
-    map.articles.insert(
-        "notes/a".into(),
-        crate::build::scan::article_map::ArticleInfo {
-            source_path: "notes/a.md".into(),
-            title: "A".into(),
-            content: String::new(),
-            html_content: None,
-            frontmatter: std::collections::HashMap::new(),
-            url_path: "notes/a".into(),
-            date: None,
-            tags: vec![],
-            uid: None,
-            syndicate: None,
-            untitled: false,
-            hidden_from_search_engines: false,
-        },
-    );
     let moss_dir = root.join(".moss");
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
     map.save(&moss_dir).expect("save article map");
 
-    let targets = vec![
-        RefTarget { text: "/notes/".into(), is_embed: true },
-        RefTarget { text: "photo.png".into(), is_embed: true },
-    ];
+    let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
-    let folder = out[0].folder.as_ref().expect("folder listing carries facts");
-    assert_eq!(folder.direct_child_count, 1);
-    assert_eq!(folder.title.as_deref(), Some("My Notes"));
-
-    assert_eq!(out[1].kind, ReferenceKind::Image);
-    assert!(out[1].folder.is_none(), "only folder listings carry folder facts");
-
-    // Following the card opens the folder's INDEX SOURCE — a file.
     let canonical = root.canonicalize().expect("canonical root");
     assert_eq!(
         out[0].resolved_path.as_deref(),
@@ -131,7 +97,7 @@ fn folder_listing_carries_folder_detail() {
 }
 
 /// The slug-override case, which is the whole reason `resolved_path` goes
-/// through `FolderFacts` instead of joining the target to the project root.
+/// through the build's map instead of joining the target to the project root.
 ///
 /// A folder whose index is `年鑑/年鑑.md` publishes at `annals/`, so an author
 /// writing `![[/annals/]]` names a URL that exists and a directory that does
@@ -428,10 +394,6 @@ fn folder_embed_with_a_synthesized_index_has_nothing_to_follow() {
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing, "got {:?}", out[0].kind);
     assert!(
-        out[0].folder.is_some(),
-        "the card still states the count it knows"
-    );
-    assert!(
         out[0].resolved_path.is_none(),
         "nothing to open: {:?}",
         out[0].resolved_path
@@ -462,14 +424,13 @@ fn a_folder_as_embed_and_as_link_stay_separate() {
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
 
     assert_eq!(out[0].kind, ReferenceKind::FolderListing);
-    assert!(out[0].folder.is_some(), "the embed carries folder facts");
+    assert!(out[0].resolved_path.is_some(), "the embed follows to its index source");
 
     assert!(
         matches!(out[1].kind, ReferenceKind::Link { .. }),
         "the same text as a LINK is never a folder listing, got {:?}",
         out[1].kind
     );
-    assert!(out[1].folder.is_none(), "a link carries no folder facts");
 }
 
 #[test]

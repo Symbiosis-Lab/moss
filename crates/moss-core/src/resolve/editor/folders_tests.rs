@@ -103,7 +103,7 @@ fn stale_map_entry_whose_source_vanished_falls_back_to_the_listing() {
 fn article_urls_are_not_folders() {
     let mut map = UrlMap::default();
     // The trailing slash: a non-index page's URL is `{parent}/{slug}/` too.
-    map.articles.insert("posts/hello/".into(), Article { source_path: "posts/hello.md".into(), ..Default::default() });
+    map.articles.insert("posts/hello/".into(), Article { source_path: "posts/hello.md".into() });
     let idx = index(&["posts/hello.md"], Some(map));
 
     assert!(!idx.dir_has_markdown_index("posts/hello"));

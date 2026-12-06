@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Source lines after a fenced div (`::: {.class}`) are the author's lines; they were two lines late, one inside the div.
 - A note transcluded inside a callout, blockquote, list item or task item (`> ![[note]]`, `- ![[note]]`, `- [ ] ![[note]]`) is spliced inside it; the page showed nothing there. A transcluded note is a block of its own, with a blank line between it and a neighbouring line, so a `---` under it no longer turns its last paragraph into a heading; `moss expand` writes a note out the same way.
 
+### Removed
+
+- **BREAKING:** `resolve::editor::FolderEmbedInfo` and the `folder` field of `EditorReferenceResolution`, with `urls::FolderFacts` and `ChildCounts` that filled them: nothing read the counts or the title once a folder embed became one line of text. A folder embed's `resolved_path` now comes from `ArticleMapIndex::folder_index_source`. `UrlMap` loses `page_titles` and `Article` loses `frontmatter`, which only the counts read.
+
 ## [0.30.0] - 2026-11-27
 
 ### Added

@@ -334,7 +334,7 @@ export const mockCommands = {
         url: null,
         anchor: null,
         // A folder embed follows to its INDEX SOURCE (never the directory) —
-        // mirroring what FolderFacts::index_source_for returns in prod.
+        // mirroring what ArticleMapIndex::folder_index_source returns in prod.
         //
         // …except for a folder whose index the build SYNTHESIZES (articles, no
         // index source of its own), which resolves to null and is therefore not
@@ -347,9 +347,6 @@ export const mockCommands = {
           : null,
         message: null,
         candidates: [],
-        folder: isFolder
-          ? { title: 'Notes', direct_child_count: 12, descendant_count: 30 }
-          : null,
       };
     });
     return { status: 'ok' as const, data };

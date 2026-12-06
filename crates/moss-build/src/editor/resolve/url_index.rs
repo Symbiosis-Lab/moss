@@ -5,9 +5,9 @@ use moss_core::resolve::editor::urls::{UrlMap, Article};
 pub fn reference_map(map: &ArticleMap) -> UrlMap {
     UrlMap {
         articles: map.articles.iter().map(|(url, a)| (url.clone(), Article {
-            source_path: a.source_path.clone(), frontmatter: a.frontmatter.clone(),
+            source_path: a.source_path.clone(),
         })).collect(),
-        pages: map.pages.clone(), page_titles: map.page_titles.clone(),
+        pages: map.pages.clone(),
         dir_overrides: map.dir_overrides.clone(), generated: map.generated.clone(),
         moved: map.terms.iter().filter_map(|(key, term)| term.claimed_by.as_ref().map(|claim| (key.clone(), claim.clone()))).collect(),
         folder_indexes: map.folder_indexes.iter().map(|(dir, url)| (dir.clone(), url.clone())).collect(),

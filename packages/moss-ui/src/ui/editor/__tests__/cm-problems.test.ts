@@ -21,7 +21,7 @@ type Env = NonNullable<ReturnType<ReferenceCacheRead['get']>>;
 function env(kind: string, extra: Partial<Env> = {}): Env {
   return {
     target: '', is_embed: false, kind: { kind }, resolved: null, url: null, anchor: null,
-    resolved_path: null, message: null, candidates: [], folder: null, ...extra,
+    resolved_path: null, message: null, candidates: [], ...extra,
   };
 }
 

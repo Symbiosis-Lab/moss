@@ -458,8 +458,6 @@ interface EditorReferenceResolution {
   message: string | null;
   /** For Ambiguous: all candidate paths. */
   candidates: string[];
-  /** For FolderListing embeds: what the last build listed. */
-  folder: unknown;
 }
 /** The (text, is_embed)-keyed lookup a host's reference cache exposes. */
 interface ReferenceCacheRead {

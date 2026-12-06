@@ -126,7 +126,7 @@ describe('cm-editor wiring', () => {
     host.bus = { emit, on: <T,>(name: string, handler: (payload: T) => void) => (acts.set(name, handler as (payload: unknown) => void), () => {}) };
     vi.spyOn(engine, 'editorResolveReferences').mockImplementation(async (targets) => ({
       status: 'ok',
-      data: targets.map((t) => ({ target: t.text, is_embed: t.is_embed, kind: { kind: 'image' }, resolved: null, url: null, anchor: null, resolved_path: `/x/${t.text}`, message: null, candidates: [], folder: null })),
+      data: targets.map((t) => ({ target: t.text, is_embed: t.is_embed, kind: { kind: 'image' }, resolved: null, url: null, anchor: null, resolved_path: `/x/${t.text}`, message: null, candidates: [] })),
     }) as Awaited<ReturnType<typeof engine.editorResolveReferences>>);
     const revealFile = vi.fn();
     const container = document.createElement('div');

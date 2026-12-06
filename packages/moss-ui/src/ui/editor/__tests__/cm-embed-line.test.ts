@@ -262,7 +262,7 @@ describe('an embed line leaves its paragraph as a block of its own', () => {
 describe('Cmd-click on the embed', () => {
   test('opens the original', () => {
     const src = '![[/annals/|style:list]]';
-    const env = { target: '/annals/', is_embed: true, kind: { kind: 'folder-listing' }, resolved: null, url: null, anchor: null, resolved_path: '/project/annals/index.md', message: null, candidates: [], folder: null } as unknown as EditorReferenceResolution;
+    const env = { target: '/annals/', is_embed: true, kind: { kind: 'folder-listing' }, resolved: null, url: null, anchor: null, resolved_path: '/project/annals/index.md', message: null, candidates: [] } as unknown as EditorReferenceResolution;
     const cache: ReferenceCacheRead = { get: (text, isEmbed) => (text === '/annals/' && isEmbed ? env : undefined) };
     mount(src, [linkNavExtension(cache)]);
     const opened: string[] = [];

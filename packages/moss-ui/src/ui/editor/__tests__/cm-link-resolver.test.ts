@@ -64,7 +64,6 @@ function linkEnv(target: string, found: boolean): EditorReferenceResolution {
     resolved_path: found ? `/project/${target}.md` : null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 

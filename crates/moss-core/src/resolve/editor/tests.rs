@@ -70,9 +70,9 @@ fn a_whole_folder_listing_resolves_only_over_what_the_build_reads() {
 fn a_map_cannot_open_a_file_that_is_not_in_the_site() {
     let mut i = input(&["notes/Page.md"], "index.md", &[("Page", false), ("Outside", false), ("Renamed", false)]);
     i.url_index = Some(UrlMap { articles: [
-        ("page/".into(), Article { source_path: "notes/Page.md".into(), ..Default::default() }),
-        ("outside/".into(), Article { source_path: "../Outside.md".into(), ..Default::default() }),
-        ("renamed/".into(), Article { source_path: "notes/Renamed.md".into(), ..Default::default() }),
+        ("page/".into(), Article { source_path: "notes/Page.md".into() }),
+        ("outside/".into(), Article { source_path: "../Outside.md".into() }),
+        ("renamed/".into(), Article { source_path: "notes/Renamed.md".into() }),
     ].into(), ..Default::default() });
     let out = resolve_references(&i);
     assert_eq!(out[0].resolved_path.as_deref(), Some("notes/Page.md"));
@@ -95,7 +95,7 @@ fn links_without_builds_open_sources_and_keep_anchors() {
 #[test]
 fn links_with_builds_answer_the_deployed_url() {
     let mut i = input(&["notes/Page.md"], "index.md", &[("Page#heading", false)]);
-    i.url_index = Some(UrlMap { articles: [("custom/".into(), Article { source_path: "notes/Page.md".into(), ..Default::default() })].into(), ..Default::default() });
+    i.url_index = Some(UrlMap { articles: [("custom/".into(), Article { source_path: "notes/Page.md".into() })].into(), ..Default::default() });
     let out = resolve_references(&i);
     assert_eq!(out[0].url.as_deref(), Some("/custom/#heading"));
     assert_eq!(out[0].resolved_path.as_deref(), Some("notes/Page.md"));
