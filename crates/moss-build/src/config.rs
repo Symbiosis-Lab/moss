@@ -48,7 +48,7 @@ use moss_core::page::site_config::{ConfigValue, CoreConfig};
 use toml::Value;
 
 /// The keys a `[fields.<name>]` table may set.
-pub(crate) const FIELD_KEYS: &[&str] = &["type", "of", "place", "label", "text", "in", "card", "pictures"];
+pub(crate) const FIELD_KEYS: &[&str] = &["type", "of", "place", "label", "text", "in", "card", "until", "pictures"];
 
 /// The parsed contents of one `.moss/config.toml`.
 ///
@@ -535,7 +535,14 @@ impl ConfigFile {
             };
             let scope = Self::string_list(sub, "in", &format!("fields.{name}"), &mut problems);
             let card = Self::declared_card(sub, name, kind, &mut problems);
-            decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, pictures });
+            let until = Self::declared_until(sub, name, kind == FieldKind::Url && card && !text.is_empty(), &mut problems);
+            decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, until, pictures });
+        }
+        let dates: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Date).map(|d| d.name.clone()).collect();
+        for d in &mut decls {
+            if let Some(until) = d.until.take_if(|u| !dates.contains(u)) {
+                problems.push(format!("[fields.{}] `until` names \"{until}\", which is not a declared date field; ignoring it", d.name));
+            }
         }
         let declared: Vec<String> = decls.iter().filter(|d| d.kind != FieldKind::Group).map(|d| d.name.clone()).collect();
         let groups: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Group).map(|d| d.name.clone()).collect();
@@ -632,6 +639,23 @@ impl ConfigFile {
             Some(_) => {
                 problems.push(format!("[fields.{name}] `card` must be true or false; ignoring it"));
                 false
+            }
+        }
+    }
+
+    /// A declaration's `until`: the date field whose day, once past, hides a card action. Only a url field with
+    /// `card = true` and `text` is drawn as one.
+    fn declared_until(sub: &toml::Table, name: &str, is_action: bool, problems: &mut Vec<String>) -> Option<String> {
+        match sub.get("until") {
+            None => None,
+            Some(_) if !is_action => {
+                problems.push(format!("[fields.{name}] has `until`, which only a url field with `card = true` and `text` takes; ignoring it"));
+                None
+            }
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => {
+                problems.push(format!("[fields.{name}] `until` must name a date field; ignoring it"));
+                None
             }
         }
     }

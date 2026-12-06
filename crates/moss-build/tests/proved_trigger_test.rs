@@ -519,6 +519,28 @@ fn a_later_build_day_renders_every_page_again() {
     assert!(carried.is_empty(), "carried pages into a new day:\n{}", carried.join("\n"));
 }
 
+/// A card's action link with an `until` date shows through that day and is
+/// gone from the listing on a build the next day, though no file changed.
+#[test]
+fn a_card_action_past_its_until_day_leaves_the_listing_on_the_next_build() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write(
+        ".moss/config.toml",
+        "[site]\ndomain = \"example.com\"\n\n[fields.signup]\ntype = \"url\"\ncard = true\ntext = \"Sign up\"\nuntil = \"deadline\"\n\n[fields.deadline]\ntype = \"date\"\n",
+    );
+    site.write("calls/index.md", "---\ntitle: Calls\n---\n");
+    site.write("calls/prize.md", "---\ntitle: Prize\nsignup: https://example.org/signup\ndeadline: 2026-03-14\n---\n\nOpen.\n");
+    let listing = |root: &Path| String::from_utf8(published(root)["calls/index.html"].clone()).unwrap();
+    std::env::set_var("SOURCE_DATE_EPOCH", "1773446400"); // 2026-03-14 UTC
+    site.sealed();
+    assert!(listing(site.root()).contains("https://example.org/signup"), "the deadline day still shows it");
+    std::env::set_var("SOURCE_DATE_EPOCH", "1773532800"); // 2026-03-15 UTC
+    build(site.root(), BuildTrigger::Unobserved);
+    std::env::remove_var("SOURCE_DATE_EPOCH");
+    assert!(!listing(site.root()).contains("https://example.org/signup"), "the day after drops it");
+}
+
 /// A carried page's bytes come from the last generation, not from staging, so
 /// a build after staging is cleared still publishes what a full render would.
 #[test]

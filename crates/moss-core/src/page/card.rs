@@ -240,6 +240,49 @@ pub trait CardHost<P> {
     fn pictures_after_cover(&self, _page: &P, _n: usize) -> Vec<String> {
         Vec::new()
     }
+    /// The page's declared url fields a card draws as actions
+    /// ([`crate::fields::FieldDecl::card_action`]), each with the last day it
+    /// shows on (its `until` date), if any.
+    fn field_actions(&self, _page: &P) -> Vec<(CardAction, Option<String>)> {
+        Vec::new()
+    }
+}
+
+/// A link a listing card draws after its meta, beside the title link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardAction {
+    pub href: String,
+    pub kind: CardActionKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardActionKind {
+    /// An event's `tickets:` address while it is open.
+    Tickets,
+    /// An event's `online:` address.
+    Online,
+    /// A declared url field with `text`; the text is its label.
+    Field(String),
+}
+
+impl CardActionKind {
+    /// The link's classes, shared by the event page and its listing card.
+    pub fn class(&self) -> &'static str {
+        match self {
+            Self::Tickets => "moss-event-link moss-event-tickets",
+            Self::Online => "moss-event-link moss-event-online",
+            Self::Field(_) => "",
+        }
+    }
+
+    /// The link's label, as markup.
+    pub fn label(&self, lang: Language) -> String {
+        match self {
+            Self::Tickets => crate::i18n::t(lang, "event_tickets").to_string(),
+            Self::Online => crate::i18n::t(lang, "event_online").to_string(),
+            Self::Field(text) => html_escape(text),
+        }
+    }
 }
 
 /// Properties for rendering a child list item (article or folder)
@@ -297,11 +340,9 @@ pub struct ChildItemProps {
     /// pre-rendered `moss-card-credits` span. Shown in a leaf's meta after its
     /// date and place; `None` for a folder.
     pub credits: Option<String>,
-    /// An event's `tickets:` address while it is open. A card with a web
-    /// address here gets its own Tickets link and its title is the page link.
-    pub tickets: Option<String>,
-    /// An event's `online:` address; like `tickets`, its own link after Tickets.
-    pub online: Option<String>,
+    /// The card's own links, in order: tickets, online, then declared url
+    /// fields. A card with any gets its title as the page link.
+    pub actions: Vec<CardAction>,
     /// The accent colour of the section the page sits in, published on the
     /// card as `--moss-section-color` so a theme can tint cards by section.
     pub section_color: Option<SectionAccent>,
@@ -492,8 +533,13 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         }),
         when: event.map(|e| EventWhen::of(e, now).zoned(|at| host.event_offset(page, at))),
         credits: host.credits(page),
-        tickets: event.and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now)).map(str::to_string),
-        online: event.and(facts.online.clone()),
+        actions: event
+            .and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now))
+            .map(|href| CardAction { href: href.to_string(), kind: CardActionKind::Tickets })
+            .into_iter()
+            .chain(event.and(facts.online.clone()).map(|href| CardAction { href, kind: CardActionKind::Online }))
+            .chain(host.field_actions(page).into_iter().filter(|(_, until)| !until.as_deref().is_some_and(|d| when::day_has_passed(d, now))).map(|(a, _)| a))
+            .collect(),
         section_color: host.section(page),
         source_file: page.source_path().map(str::to_string),
         subtitle: facts.subtitle.clone(),

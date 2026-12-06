@@ -383,6 +383,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub card_extras: Option<String>,
+    /// The declared url fields a card draws as its own action links
+    /// (`field_places::set_card_fields`), each with the last day it shows on.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub card_actions: Vec<(moss_core::page::card::CardAction, Option<String>)>,
     /// True for a folder-index page sitting exactly at a place-typed term
     /// namespace root — an authored `places/index.md` with no `place_page:`
     /// claim, or a synthetic one when no such file exists. An authored page

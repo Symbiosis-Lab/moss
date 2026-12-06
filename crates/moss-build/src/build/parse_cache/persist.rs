@@ -232,6 +232,8 @@ impl SavedDoc {
             author_urls: _,
             place_names,
             card_extras,
+            // Drawn only from declared fields, and a page with any is not cached.
+            card_actions: _,
             is_place_namespace_root: _,
             explorer_places_hash,
             passthrough_root,

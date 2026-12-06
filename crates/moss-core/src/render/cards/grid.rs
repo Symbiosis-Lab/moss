@@ -6,7 +6,7 @@
 //! The input is [`ChildItemProps`], the one reading of a page every card
 //! surface shares (`crate::page::card::props_for`).
 
-use super::{event_card_links, CardPictures};
+use super::{card_links, CardPictures};
 use crate::i18n::Language;
 use crate::media::html_escape;
 use crate::page::card::{ChildItemProps, CoverType};
@@ -138,12 +138,13 @@ pub fn render_item_with_typesetting(
         .map(|d| format!(r#"<p class="moss-card-description"{}>{}</p>"#, super::lang_attr(props.lang.as_ref()), render_description_html_in_link(d)))
         .unwrap_or_default();
 
-    // An event with `tickets:` or `online:` is a `<div>` whose title is the
-    // page link, with its own action links after the meta (see
-    // `event_card_links`). Otherwise the card is one link, whose accessible
+    // A card with its own action links (an event's `tickets:` or `online:`,
+    // a url card field with `text`) is a `<div>` whose title is the page
+    // link, with those links after the meta (see
+    // `card_links`). Otherwise the card is one link, whose accessible
     // name is the title alone: meta, description and the cover's quote are not
     // part of it. An empty title leaves the link unnamed.
-    let event = event_card_links(props, lang);
+    let event = card_links(props, lang);
     let (open, close, title_html, actions_html) = match &event {
         Some(links) => (
             format!(r#"<div class="moss-card"{}{}>"#, props.root_attrs(), cover_color_attrs),

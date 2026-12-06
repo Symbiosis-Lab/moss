@@ -3597,12 +3597,14 @@ body > header .site-name {
 .moss-event-status {
   font-weight: 600;
 }
-.moss-event-link {
+.moss-event-link,
+.moss-card-action {
   color: inherit;
   text-decoration: none;
   border-bottom: 1px solid var(--moss-border-light);
 }
-.moss-event-link:hover {
+.moss-event-link:hover,
+.moss-card-action:hover {
   border-bottom-color: currentColor;
 }
 
@@ -7505,9 +7507,9 @@ article a:where(:not(.moss-btn)):focus {
   display: none;
 }
 
-/* Event card with `tickets:` or `online:` (see child_list::event_card_links):
- * the title is the one link, stretched over the whole card by its ::after, and
- * the card's own Tickets and Online links sit above that stretch. */
+/* A card with its own actions (tickets, online, a url field with `text`; see
+ * render::cards::card_links): the title is the one link, stretched over the
+ * whole card by its ::after, and the actions sit above that stretch. */
 .moss-card:has(.moss-card-link) {
   position: relative;
 }
@@ -7524,8 +7526,7 @@ article a:where(:not(.moss-btn)):focus {
   outline: 2px solid var(--moss-color-accent);
   outline-offset: -2px;
 }
-.moss-card .moss-event-tickets,
-.moss-card .moss-event-online {
+.moss-card .moss-card-action {
   position: relative;
   z-index: 1;
 }
@@ -8086,10 +8087,11 @@ span.moss-embed-missing {
   padding: 2.5rem var(--moss-space-sm) var(--moss-space-sm);
   background: var(--moss-poster-scrim, linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8)));
 }
-.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content :is(.moss-card-title, .moss-card-subtitle, .moss-card-meta, .moss-card-kicker, .moss-card-description) {
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content :is(.moss-card-title, .moss-card-subtitle, .moss-card-meta, .moss-card-kicker, .moss-card-description, .moss-card-action) {
   color: var(--moss-poster-ink, #fff);
   opacity: 1;
 }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content .moss-card-action { border-color: currentColor; }
 .moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content .moss-lang-mark {
   color: inherit;
   border-color: currentColor;

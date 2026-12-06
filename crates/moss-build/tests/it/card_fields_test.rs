@@ -378,3 +378,77 @@ fn summary_rows_sorted_by_weight_still_draw_card_fields() {
         assert!(page.contains(&span("holder", holder)), "{holder} is drawn:\n{page}");
     }
 }
+
+const ACTION_CONFIG: &str = r#"schema_version = 6
+
+[site]
+lang = "zh-Hant"
+
+[fields."報名連結"]
+type = "url"
+card = true
+text = "前往報名系統註冊"
+until = "截止日期"
+
+[fields."截止日期"]
+type = "date"
+
+[fields."網站"]
+type = "url"
+card = true
+"#;
+
+const SIGNUP: &str = r#"<a class="moss-card-action" href="https://example.org/signup">前往報名系統註冊<span class="visually-hidden">：漫畫獎第三季</span></a>"#;
+
+fn anchor_depth(html: &str) -> usize {
+    let (mut depth, mut max) = (0usize, 0usize);
+    for (i, _) in html.match_indices('<') {
+        let rest = html.get(i..).unwrap_or_default();
+        if rest.starts_with("<a ") {
+            depth += 1;
+            max = max.max(depth);
+        } else if rest.starts_with("</a>") {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    max
+}
+
+/// An open call's signup address, declared once as a url field with `text`
+/// and `until`, is its card's own link on every card kind; past its deadline
+/// it is gone, and a url field without `text` stays plain meta.
+#[test]
+fn a_url_card_field_with_text_is_the_cards_own_action_until_its_deadline() {
+    for style in ["summary", "grid", "list"] {
+        let (_guard, out) = build_site("actions", &[
+            (".moss/config.toml", ACTION_CONFIG),
+            ("index.md", "---\ntitle: 首頁\n---\n\n首頁。\n"),
+            ("獎項/index.md", &format!("---\ntitle: 獎項\nchildren_style: {style}\nchildren_group: none\n---\n\n獎項。\n")),
+            ("獎項/漫畫獎第三季.md", "---\ntitle: 漫畫獎第三季\ndate: 2026-11-01\n報名連結: https://example.org/signup\n截止日期: 2999-12-31\n---\n\n徵件中。\n"),
+            ("獎項/漫畫獎第二季.md", "---\ntitle: 漫畫獎第二季\ndate: 2025-11-01\n報名連結: https://example.org/closed\n截止日期: 2000-01-01\n---\n\n已截止。\n"),
+            ("獎項/講座.md", "---\ntitle: 講座\ndate: 2026-10-01\n網站: https://example.org/site\n---\n\n講座。\n"),
+        ]);
+        let page = fs::read_to_string(out.join("獎項/index.html")).unwrap();
+        assert!(page.contains(SIGNUP), "{style}: the signup link is the card's own action:\n{page}");
+        assert!(page.contains(r#"class="moss-card-link""#), "{style}: the title is the page link:\n{page}");
+        assert_eq!(anchor_depth(&page), 1, "{style}: no anchor inside another:\n{page}");
+        assert!(!page.contains("https://example.org/closed"), "{style}: a past deadline draws no action:\n{page}");
+        assert!(!page.contains("前往報名系統註冊</span>"), "{style}: an action is not also meta text:\n{page}");
+        assert!(
+            page.contains(r#"<span class="moss-card-field" data-field="網站" data-value="https://example.org/site">https://example.org/site</span>"#),
+            "{style}: a url field without text stays plain meta:\n{page}"
+        );
+    }
+}
+
+#[test]
+fn until_on_a_field_that_is_not_a_card_action_or_naming_no_date_warns() {
+    let cfg = format!("{ACTION_CONFIG}\n[fields.\"其他\"]\ntype = \"text\"\nuntil = \"截止日期\"\n\n[fields.\"錯\"]\ntype = \"url\"\ncard = true\ntext = \"Go\"\nuntil = \"網站\"\n");
+    let (decls, problems) = moss_build::config::ConfigFile::parse(&cfg).unwrap().field_decls();
+    let until = |n: &str| decls.iter().find(|d| d.name == n).unwrap().until.clone();
+    assert_eq!(until("報名連結").as_deref(), Some("截止日期"));
+    assert_eq!(until("其他"), None);
+    assert_eq!(until("錯"), None);
+    assert!(problems.iter().any(|p| p.contains("[fields.其他] has `until`")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("[fields.錯] `until` names \"網站\"")), "{problems:?}");
+}

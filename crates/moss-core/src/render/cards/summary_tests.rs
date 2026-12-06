@@ -32,7 +32,6 @@ fn an_event_card_wraps_its_place_after_the_time() {
     );
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         place: Some("Example Hall".to_string()),
         when_html: Some(when),
         ..article_props("Opening", "/events/opening/")
@@ -705,7 +704,6 @@ fn meta_shows_the_resolved_place_next_to_the_date() {
 fn meta_never_shows_a_place_beside_a_folders_count() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         place: Some("Kyoto".into()),
         when_html: None,
         ..folder_props("Kyoto Walk", "/works/kyoto-walk/", 2)
@@ -847,7 +845,7 @@ fn non_event_summary_card_is_unchanged_by_the_event_time() {
 fn event_summary_props(tickets: Option<&str>) -> ChildItemProps {
     ChildItemProps {
         credits: None,
-        tickets: tickets.map(str::to_string),
+        actions: tickets.map(|href| CardAction { href: href.into(), kind: CardActionKind::Tickets }).into_iter().collect(),
         date_display: None,
         date_raw: None,
         ..article_props("Spring Gala", "spring-gala.html")
@@ -893,11 +891,11 @@ fn event_summary_card_with_tickets_links_title_and_carries_its_own_tickets_link(
         "got: {html}"
     );
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"
     );
     let title_at = html.find(r#"<a class="moss-card-link""#).unwrap();
-    let tickets_at = html.find(r#"<a class="moss-event-link moss-event-tickets""#).unwrap();
+    let tickets_at = html.find(r#"<a class="moss-card-action moss-event-link moss-event-tickets""#).unwrap();
     let description_at = html.find(r#"<p class="moss-card-description">"#).unwrap();
     assert!(title_at < tickets_at && description_at < tickets_at, "got: {html}");
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
@@ -906,13 +904,13 @@ fn event_summary_card_with_tickets_links_title_and_carries_its_own_tickets_link(
 #[test]
 fn event_summary_card_with_only_online_links_title_and_carries_its_online_link() {
     let props = ChildItemProps {
-        online: Some("https://example.test/live".to_string()),
+        actions: vec![CardAction { href: "https://example.test/live".into(), kind: CardActionKind::Online }],
         ..event_summary_props(None)
     };
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
     assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"
     );
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");

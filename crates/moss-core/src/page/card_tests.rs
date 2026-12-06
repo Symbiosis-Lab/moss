@@ -45,10 +45,36 @@ fn an_event_card_carries_its_time_place_and_open_tickets() {
     e.card = CardFacts { location: vec!["Harbor".into()], tickets: Some("https://t.test".into()), ..CardFacts::default() };
     let props = props_for(&e, std::slice::from_ref(&e), &Host, None);
     assert_eq!(props.place.as_deref(), Some("Harbor"));
-    assert_eq!(props.tickets.as_deref(), Some("https://t.test"));
+    assert_eq!(props.actions, vec![CardAction { href: "https://t.test".into(), kind: CardActionKind::Tickets }]);
     assert!(props.when_html.unwrap().contains("moss-event-upcoming"));
     assert!(matches!(props.when, Some(EventWhen::Upcoming { .. })));
     assert_eq!(props.url.as_deref(), Some("/events/talk"));
+}
+
+/// A host whose page has two url card fields: one past its `until` day, one on it.
+struct Signups;
+
+impl CardHost<PageFacts> for Signups {
+    fn resolve_url(&self, path: &str) -> String { Host.resolve_url(path) }
+    fn typesetting(&self) -> Option<&str> { None }
+    fn now(&self) -> &str { Host.now() }
+    fn term_card(&self, _: &PageFacts) -> Option<TermCardFacts> { None }
+    fn place_names(&self, _: &PageFacts) -> Option<String> { None }
+    fn credits(&self, _: &PageFacts) -> Option<String> { None }
+    fn section(&self, _: &PageFacts) -> Option<SectionAccent> { None }
+    fn field_actions(&self, _: &PageFacts) -> Vec<(CardAction, Option<String>)> {
+        let field = |href: &str| CardAction { href: href.into(), kind: CardActionKind::Field("Sign up".into()) };
+        vec![(field("https://closed.test"), Some("2026-10-31".into())), (field("https://open.test"), Some("2026-11-01".into()))]
+    }
+}
+
+#[test]
+fn a_card_draws_tickets_then_online_then_its_field_actions_still_open() {
+    let mut e = page("events/talk.html", false);
+    e.event = crate::event::EventSpan::from_fields(Some("2026-11-01 14:00"), Some("2026-11-01 16:00"));
+    e.card = CardFacts { tickets: Some("https://t.test".into()), online: Some("https://live.test".into()), ..CardFacts::default() };
+    let hrefs: Vec<String> = props_for(&e, std::slice::from_ref(&e), &Signups, None).actions.into_iter().map(|a| a.href).collect();
+    assert_eq!(hrefs, ["https://t.test", "https://live.test", "https://open.test"]);
 }
 
 #[test]

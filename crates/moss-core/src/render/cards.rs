@@ -323,39 +323,42 @@ pub fn meta_text(
     }
 }
 
-/// The links of an event card whose page has a web `tickets:` or `online:`
-/// address. Such a card is not one anchor: its title links to the page, and
-/// the action links sit beside it. Every card kind (summary, grid, list row)
-/// builds its markup from these two strings, so the shape is decided here once.
-pub struct EventCardLinks {
+/// The links of a card with its own actions (an event's `tickets:` or
+/// `online:`, a declared url field with `text`). Such a card is not one anchor:
+/// its title links to the page, and the action links sit beside it. Every card
+/// kind (summary, grid, list row) builds its markup from these two strings, so
+/// the shape is decided here once.
+pub struct CardLinks {
     /// `<a class="moss-card-link">` around the escaped title.
     pub title: String,
-    /// The Tickets and Online links, in that order, each naming the event for
+    /// The `moss-card-action` links in order, each naming the page for
     /// assistive technology.
     pub actions: String,
 }
 
-/// `None` for every card without a web `tickets:` or `online:` address; those
-/// keep their whole-card anchor.
-pub fn event_card_links(props: &ChildItemProps, lang: crate::i18n::Language) -> Option<EventCardLinks> {
-    let tickets = props
-        .tickets
-        .as_deref()
-        .and_then(|u| crate::event::when::tickets_link(u, lang, Some(&props.title)));
-    let online = props
-        .online
-        .as_deref()
-        .and_then(|u| crate::event::when::online_link(u, lang, Some(&props.title)));
-    if tickets.is_none() && online.is_none() {
+/// `None` for every card without an action holding a web address; those keep
+/// their whole-card anchor.
+pub fn card_links(props: &ChildItemProps, lang: crate::i18n::Language) -> Option<CardLinks> {
+    use crate::event::when::action_link;
+    let actions: String = props
+        .actions
+        .iter()
+        .filter_map(|a| {
+            let class = format!("moss-card-action {}", a.kind.class());
+            let label = a.kind.label(lang);
+            action_link(&a.href, class.trim_end(), &label, Some(&props.title), lang)
+        })
+        .collect();
+    if actions.is_empty() {
         return None;
     }
     let title = html_escape(&props.title);
-    Some(EventCardLinks {
+    Some(CardLinks {
         title: match props.url.as_deref() {
             Some(url) => format!(r#"<a class="moss-card-link" href="{}">{title}</a>"#, html_escape(url)),
             None => title,
         },
-        actions: format!("{}{}", tickets.unwrap_or_default(), online.unwrap_or_default()),
+        actions,
     })
 }
 

@@ -6269,13 +6269,13 @@ typesetting: vertical
 const POSTER_WHITE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#fff"/></svg>
 `;
 
-const posterFilm = (slug: string, title: string, date: string, cover: boolean, subtitle = "") => [
+const posterFilm = (slug: string, title: string, date: string, cover: boolean, subtitle = "", tickets = false) => [
   `films/${slug}.md`,
   `---
 title: ${title}
 ${subtitle ? `subtitle: ${subtitle}\n` : ""}uid: "poster${slug}"
 date: ${date}
-${cover ? "cover: white.svg\n" : ""}---
+${cover ? "cover: white.svg\n" : ""}${tickets ? "start: 2099-03-01 19:30\ntickets: https://tickets.example.com/harbour\n" : ""}---
 
 A film.
 `,
@@ -6302,7 +6302,7 @@ Films.
 `,
     ...Object.fromEntries([
       posterFilm("one", "A long title for a film that wraps onto a second line", "2026-04-01", true),
-      posterFilm("two", "Harbour", "2026-03-01", true, "A short film"),
+      posterFilm("two", "Harbour", "2026-03-01", true, "A short film", true),
       posterFilm("three", "No picture", "2026-02-01", false),
     ]),
   },

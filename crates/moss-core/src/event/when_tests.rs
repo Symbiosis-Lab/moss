@@ -104,3 +104,11 @@ fn only_web_addresses_become_links() {
     assert!(link.starts_with(r#"<a class="moss-event-link moss-event-online" href="https://example.test/live">"#), "{link}");
     assert!(link.contains(r#"<span class="visually-hidden">"#), "{link}");
 }
+
+#[test]
+fn a_day_has_passed_only_once_the_whole_day_is_behind_now() {
+    let now = "2026-03-14T09:30";
+    for (day, passed) in [("2026-03-13", true), ("2026-03-14", false), ("2026-03-15", false), ("2026-02", true), ("2026-03", false), ("2025", true), ("2026", false), ("", false), (" 2026-03-13 ", true)] {
+        assert_eq!(day_has_passed(day, now), passed, "{day:?}");
+    }
+}

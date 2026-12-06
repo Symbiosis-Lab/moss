@@ -344,7 +344,8 @@ Declares a page setting of your own, such as a year, a role or a place, so moss 
 | `label` | The name shown beside the value; a string, or a table with one per language. |
 | `text` | For a `url`, the link's text. |
 | `in` | The folders whose pages take the field. |
-| `card` | `true` also shows it on the page's card in listings. Not on a `group`. |
+| `card` | `true` also shows it on the page's card in listings. Not on a `group`. A `url` with `text` is drawn there as its own link (`.moss-card-action`). |
+| `until` | For a `url` with `card = true` and `text`, a `date` field: the card's link is gone after that day. |
 | `pictures` | With `place = "end"`, how many pictures each linked page shows, 1 to 12. |
 
 What a page writes for each type, and what plugins receive:

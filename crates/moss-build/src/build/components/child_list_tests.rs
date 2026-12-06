@@ -371,8 +371,8 @@ fn a_past_event_card_carries_no_tickets_link() {
     }];
     let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
     let props_at = |now| props_at(&d[0], &d, &HashMap::new(), now);
-    assert!(props_at(at("2026-11-21 23:59")).tickets.is_some());
-    assert_eq!(props_at(at("2026-11-22 00:00")).tickets, None);
+    assert_eq!(props_at(at("2026-11-21 23:59")).actions.len(), 1);
+    assert!(props_at(at("2026-11-22 00:00")).actions.is_empty());
 }
 
 // ── data-source-file ───────────────────────────────────────────────────
@@ -470,7 +470,6 @@ fn a_grids_first_covers_load_with_the_page_and_only_the_first_at_high_priority()
 fn a_card_takes_its_band_color_from_the_covers_color_override() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Research".to_string(),
         url: Some("/research/".to_string()),
         child_count: Some(3),

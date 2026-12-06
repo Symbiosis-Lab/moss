@@ -393,7 +393,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0.16",
-        description: "The title link of an event card whose page has `tickets:` or `online:`, which then is not one whole-card anchor. Its `::after` stretches over the card, so the card is still one click target; the card carries `position: relative`.",
+        description: "The title link of a card with its own `.moss-card-action` links, which then is not one whole-card anchor. Its `::after` stretches over the card, so the card is still one click target; the card carries `position: relative`.",
     },
     ComponentEntry {
         class: "moss-card-cover",
@@ -666,6 +666,17 @@ const CORE: &[ComponentEntry] = &[
         description: "One credited name on a listing card, with its role inside. `data-term` is the term kind's key and `data-value` the slug of the name, the one its term page has in its address, so `.moss-card:has(.moss-credit[data-term=\"marks\"][data-value=\"wanted\"])` selects the cards that credit the term `Wanted` in the `marks` kind.",
     },
     ComponentEntry {
+        class: "moss-card-action",
+        kind: "instance",
+        parent: "moss-card",
+        data_attrs: &[],
+        example_html: r#"<a class="moss-card-action" href="https://example.org/apply">Apply<span class="visually-hidden"> for Spring Prize</span></a>"#,
+        example_markdown: "",
+        status: Status::Confirmed,
+        since: "1",
+        description: "A card's own link after its meta, beside the title link (`.moss-card-link`): an open event's `tickets:` and its `online:` (which keep `.moss-event-link .moss-event-tickets` / `.moss-event-online`), then each declared url field with `card = true` and `text` that holds a web address, labelled with that text. A field with `until` names a date field, and its link is gone once that day has passed.",
+    },
+    ComponentEntry {
         class: "moss-card-field",
         kind: "instance",
         parent: "moss-card-meta",
@@ -674,7 +685,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link; a text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
+        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
     },
     ComponentEntry {
         class: "moss-credit-role",
@@ -2888,7 +2899,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0.16",
-        description: "The `tickets` link, which also carries `.moss-event-link`. An event card with `tickets:` in a listing carries one too, after its meta.",
+        description: "The `tickets` link, which also carries `.moss-event-link`. An event card with `tickets:` in a listing carries one too, after its meta, as a `.moss-card-action`.",
     },
     ComponentEntry {
         class: "moss-event-online",

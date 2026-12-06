@@ -1,6 +1,6 @@
 //! A listing's one-line rows: a date or count, then the title.
 
-use super::{event_card_links, lang_attr, lang_mark, leaf_meta, link_or_box, meta_text, subtitle_html, EventCardLinks};
+use super::{card_links, lang_attr, lang_mark, leaf_meta, link_or_box, meta_text, subtitle_html, CardLinks};
 use crate::i18n::dates as date_formatters;
 use crate::media::html_escape;
 use crate::page::card::{root_attrs, ChildItemProps, RowLang};
@@ -177,7 +177,7 @@ pub fn render(
 /// ordinary row is one anchor around its whole text; an event row keeps the
 /// same flex box as a `<div>`, links only its title, and carries its action
 /// links after the title.
-fn row_parts(props: &ChildItemProps, event: Option<&EventCardLinks>, row_class: &str, title_class: &str) -> (String, String, String) {
+fn row_parts(props: &ChildItemProps, event: Option<&CardLinks>, row_class: &str, title_class: &str) -> (String, String, String) {
     match event {
         Some(links) => (
             format!(r#"<div class="{row_class}">"#),
@@ -210,7 +210,7 @@ fn row_parts(props: &ChildItemProps, event: Option<&EventCardLinks>, row_class: 
 ///   [`meta_text`].
 /// - For articles without date: renders title only
 pub fn render_child(props: &ChildItemProps, lang: crate::i18n::Language, typesetting: Option<&str>) -> String {
-    let event = event_card_links(props, lang);
+    let event = card_links(props, lang);
     let event = event.as_ref();
 
     if props.child_count.is_some() {

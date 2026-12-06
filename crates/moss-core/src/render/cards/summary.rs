@@ -4,7 +4,7 @@
 //! The meta slot is sort-driven: it surfaces a date on Date-axis listings
 //! and is omitted entirely on Weight/Title axes (no empty div).
 
-use super::{event_card_links, CardPictures};
+use super::{card_links, CardPictures};
 use crate::i18n::dates::extract_year;
 use crate::media::html_escape;
 use crate::page::card::{ChildItemProps, CoverType};
@@ -112,11 +112,11 @@ pub fn render_with_sort(
         _ => String::new(),
     };
 
-    // An event with `tickets:` or `online:` is not one anchor (see
-    // `event_card_links`): its title is the page link and it carries its own
+    // A card with its own action links is not one anchor (see
+    // `card_links`): its title is the page link and it carries its own
     // action links. Linkblog cards keep their own per-part anchors and do not
     // take this shape.
-    let event_links = if is_linkblog { None } else { event_card_links(props, lang) };
+    let event_links = if is_linkblog { None } else { card_links(props, lang) };
 
     // Title: wrapped in an anchor for linkblog cards (so it stays
     // clickable now that the outer card is a `<div>`, not an `<a>`);

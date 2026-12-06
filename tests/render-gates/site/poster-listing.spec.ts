@@ -52,6 +52,17 @@ test("every line of a poster card's words takes the poster ink, the subtitle too
   expect(colors.subtitle).toBe(colors.ink);
 });
 
+test("a poster card's action link takes the poster ink, its rule too", async ({ page }) => {
+  await page.goto("/films/");
+  const content = page.locator(`${covered} .moss-card-content`).filter({ has: page.locator(".moss-card-action") });
+  const colors = await content.evaluate((el) => {
+    const action = getComputedStyle(el.querySelector(".moss-card-action")!);
+    return { ink: getComputedStyle(el.querySelector(".moss-card-title")!).color, color: action.color, rule: action.borderBottomColor };
+  });
+  expect(colors.color).toBe(colors.ink);
+  expect(colors.rule).toBe(colors.ink);
+});
+
 test("a card with no picture keeps its quote and its words below it", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/films/");

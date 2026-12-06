@@ -75,8 +75,10 @@ pub struct FieldDecl {
     pub scope: Vec<String>,
     /// For a group: the fields it draws, in order.
     pub of: Vec<String>,
-    /// Whether every listing card and row draws this field's value for a page (never a link).
+    /// Whether every listing card and row draws this field's value for a page; see [`Self::card_action`].
     pub card: bool,
+    /// For a url card action: the declared `date` field whose day, once past, hides the action.
+    pub until: Option<String>,
     /// For a page field placed at `end`: how many of each linked page's pictures its card draws; 0 or 1 = the cover alone.
     pub pictures: usize,
 }
@@ -90,6 +92,15 @@ impl FieldDecl {
     /// The link text a url field draws in `lang`, when the declaration names one.
     pub fn text_for(&self, lang: &str) -> Option<&str> {
         label_in(&self.text, lang)
+    }
+
+    /// The address a card draws as its own action link: a `card = true` url field with `text`, holding a web address.
+    /// Any other card field is drawn as plain text.
+    pub fn card_action<'v>(&self, value: &'v TypedValue) -> Option<&'v str> {
+        match value {
+            TypedValue::Url(u) if self.card && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
+            _ => None,
+        }
     }
 }
 
