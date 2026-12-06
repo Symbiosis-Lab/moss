@@ -39,6 +39,8 @@ pub struct FolderEmbedParams {
     /// `repeat:none`: leave out the pages a listing earlier on the same page
     /// already shows, before `limit` counts.
     pub skip_repeats: bool,
+    /// `dates:none`: the cards keep their order but show no date.
+    pub no_dates: bool,
     /// Raw sizing token (e.g. `"80%"`, `"800x600"`). Parsed to a `Sizing`
     /// at render time and applied ONLY to the static-index iframe branch
     /// (the card-grid listing branch ignores it). Stored raw so the
@@ -131,7 +133,7 @@ pub fn picture_count(raw: &str) -> Result<usize, String> {
 }
 
 /// Recognized keys for the keyed (`key:value` / `key=value`) grammar.
-pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "where", "by", "pictures", "motion", "more", "size", "repeat"];
+pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "where", "by", "pictures", "motion", "more", "size", "repeat", "dates"];
 
 /// A segment is keyed when it has at least one known key.
 /// Unknown keys beside a known one are ignored and reported.
@@ -209,6 +211,10 @@ fn merge_keyed_params(out: &mut FolderEmbedParams, raw: &str) {
                 "repeat" => match v.trim() {
                     "none" => out.skip_repeats = true,
                     other => out.unknown_keys.push(format!("repeat:{other}")),
+                },
+                "dates" => match v.trim() {
+                    "none" => out.no_dates = true,
+                    other => out.unknown_keys.push(format!("dates:{other}")),
                 },
                 "more" => {
                     let v = v.trim();
@@ -393,6 +399,9 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
     }
     if params.skip_repeats {
         parts.push("repeat=none".to_string());
+    }
+    if params.no_dates {
+        parts.push("dates=none".to_string());
     }
     if let Some(ref m) = params.more {
         parts.push(format!("more={}", marker_encode(m)));

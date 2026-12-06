@@ -454,6 +454,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "`object-fit` for card covers. `contain` for artwork whose edges carry meaning; `cover` stays right for photography.",
     },
     CustomProp {
+        name: "--moss-picture-ground",
+        owner: "moss-card-cover",
+        default: "var(--moss-color-surface)",
+        description: "The colour behind a picture that does not fill its box: a card cover fitted with `contain` or `auto`, a card's empty cover slot, and a collage picture shown whole. One setting gives every such picture the same ground.",
+    },
+    CustomProp {
         name: "--moss-card-pictures-ratio",
         owner: "moss-card-pictures",
         default: "5 / 3",

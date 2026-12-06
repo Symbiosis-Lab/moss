@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `schema::AppliesWhen::holds` and `any_holds` evaluate a field's `applies_when` on a page, from its position, its folders and its frontmatter; a `set` condition does not hold for `false`, null or empty text, and an `in` condition holds while the folders are not known.
 - `terms::kinds::TermKind::default_flags` and `KindFlags` hold what a kind's `explorer`, `line` and `cards` are when its table leaves them out.
 - `i18n::passage::PassageMarks` marks the passages of one page that are written in another script than the page: `lang` on the `<p>` or `<li>`, and `data-address` on a Chinese one that holds a web or e-mail address. A host makes one per page render, with the detector it wants, and lends it through `RenderHooks::passages`; a render without one marks nothing.
+- `FolderEmbedParams::no_dates`, from the embed option `dates:none` (written `dates=none` in the listing marker), and `RowsAsk::no_dates`: the cards keep their order but show no date. Any other `dates:` value is reported with the unknown keys.
 
 ### Changed
 

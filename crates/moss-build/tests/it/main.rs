@@ -124,6 +124,7 @@ mod listing_same_date_weight_test;
 mod map_terms_test;
 mod mark_sync_test;
 mod marquee_test;
+mod list_without_dates_test;
 mod math_wiring_invariant_test;
 mod missing_marked_picture_test;
 mod nav_island_rule_test;

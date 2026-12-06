@@ -34,6 +34,8 @@ pub struct RowsAsk<'a> {
     pub placement: &'a crate::media::Placement,
     /// The card grid's covers all load lazily.
     pub lazy_cards: bool,
+    /// The cards keep their order but show no date (`dates:none`).
+    pub no_dates: bool,
 }
 
 impl RowsAsk<'_> {
@@ -120,7 +122,14 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
     if items.is_empty() {
         return String::new();
     }
-    arranged_html(&arrange(items, ask), items, ask, pictures, lang, typesetting)
+    let arranged = arrange(items, ask);
+    if !ask.no_dates {
+        return arranged_html(&arranged, items, ask, pictures, lang, typesetting);
+    }
+    // Stripped after `arrange`, which places a dated folder by its date.
+    let undated = |run: &[&ChildItemProps]| -> Vec<ChildItemProps> { run.iter().map(|i| ChildItemProps { date_display: None, ..(*i).clone() }).collect() };
+    let (folders, articles) = (undated(&arranged.folders), undated(&arranged.articles));
+    arranged_html(&Arranged { folders: folders.iter().collect(), articles: articles.iter().collect() }, items, ask, pictures, lang, typesetting)
 }
 
 /// [`rows_html`] over cards already [`arrange`]d; `items` are all of them.
@@ -134,7 +143,7 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     let summary = lead || ask.style == "summary";
     let row = |item: &ChildItemProps| {
         if summary {
-            super::summary::render_with_sort(item, lang, typesetting, pictures, axis)
+            super::summary::render_with_sort(item, lang, typesetting, pictures, if ask.no_dates { SortAxis::Order } else { axis })
         } else {
             render_child(item, lang, typesetting)
         }
@@ -166,14 +175,14 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
             // Not by date: the author's order must survive the year sections.
             let sections: Vec<String> = bucket_by_year(articles)
                 .into_iter()
-                .map(|(year, arts)| minimal_year_section(year, &arts, lang, typesetting))
+                .map(|(year, arts)| minimal_year_section(year, &arts, ask.no_dates, lang, typesetting))
                 .collect();
             html.push_str(&sections.join("\n"));
         } else {
             // By date: the year-group renderer re-sorts (url-path tiebreak on
             // equal dates, as the series chain) and buckets in one pass.
             let props: Vec<ArticleListItemProps> = articles.iter().map(|item| ArticleListItemProps::from(*item)).collect();
-            html.push_str(&super::year_group::render(&props, true, lang, typesetting, matches!(axis, SortAxis::DateAsc)));
+            html.push_str(&super::year_group::render(&props, true, ask.no_dates, lang, typesetting, matches!(axis, SortAxis::DateAsc)));
         }
     } else {
         for article in articles {
@@ -241,10 +250,10 @@ fn bucket_by_year<'a>(articles: &[&'a ChildItemProps]) -> Vec<(Option<i32>, Vec<
 
 /// One `list` year section in the year-group renderer's markup, so the
 /// minimal row CSS applies; the undated run has no heading.
-fn minimal_year_section(year: Option<i32>, arts: &[&ChildItemProps], lang: Language, typesetting: Option<&str>) -> String {
+fn minimal_year_section(year: Option<i32>, arts: &[&ChildItemProps], no_date: bool, lang: Language, typesetting: Option<&str>) -> String {
     let rows = arts
         .iter()
-        .map(|a| render_row(&ArticleListItemProps::from(*a), true, false, lang, typesetting))
+        .map(|a| render_row(&ArticleListItemProps::from(*a), true, no_date, lang, typesetting))
         .collect::<Vec<_>>()
         .join("\n");
     match year {

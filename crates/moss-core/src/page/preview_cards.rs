@@ -128,6 +128,7 @@ impl SitePages {
             is_embed: false,
             placement: &Default::default(),
             lazy_cards: false,
+            no_dates: false,
         };
         let rows = listing::rows_html(&items, &ask, &(), host.lang, typesetting);
         // A folder home's own listing draws only a `children_more:` link: the default one would lead back here.

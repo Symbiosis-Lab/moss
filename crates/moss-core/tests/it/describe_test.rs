@@ -196,6 +196,8 @@ fn the_hooks_customized_themes_rely_on_are_discoverable() {
         "--moss-grid-image-fit",
         "--moss-card-cover-ratio",
         "--moss-card-cover-fit",
+        // the ground behind contained pictures, which two themes defined themselves
+        "--moss-picture-ground",
         // the cap on a hero's height
         "--moss-hero-max-height",
         // structural attributes both themes scoped to

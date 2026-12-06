@@ -7375,7 +7375,7 @@ article a:where(:not(.moss-btn)):focus {
   position: relative;
   aspect-ratio: var(--moss-card-cover-ratio, 4 / 3);
   overflow: hidden;
-  background-color: var(--moss-color-surface);
+  background-color: var(--moss-picture-ground, var(--moss-color-surface));
 }
 
 /* Cover media sit in the box's flow and fill it. A ratio set on the box crops
@@ -9748,7 +9748,7 @@ a.moss-grid-card:hover {
 .moss-grid[data-collage] .moss-grid-card img[data-fit="contain"] {
   box-sizing: border-box;
   padding: 0.75rem;
-  background-color: var(--moss-color-surface);
+  background-color: var(--moss-picture-ground, var(--moss-color-surface));
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .moss-grid[data-collage] .moss-grid-card img { transition: transform 0.3s ease-out; }

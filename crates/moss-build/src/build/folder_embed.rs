@@ -99,6 +99,8 @@ struct ParsedMarker<'a> {
     marquee: bool,
     /// `repeat:none` (`FolderEmbedParams::skip_repeats`).
     skip_repeats: bool,
+    /// `dates:none` (`FolderEmbedParams::no_dates`).
+    no_dates: bool,
     /// Internal filter: root homepage's own listing — scope to the default language
     /// tree (drop language-prefix subtrees) when the site is multilingual (homepage only).
     scope_default_tree: bool,
@@ -174,6 +176,7 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
                 "pictures" => out.pictures = folder_list::picture_count(v).ok(),
                 "motion" => out.marquee = v.trim() == "marquee",
                 "repeat" => out.skip_repeats = v.trim() == "none",
+                "dates" => out.no_dates = v.trim() == "none",
                 "width" => out.placement.width = moss_core::media::match_width_token(v.trim()),
                 "align" => {
                     out.placement.align = match v.trim() {
@@ -374,6 +377,7 @@ pub(crate) fn generate_children(
         is_embed: rows.is_embed,
         placement: &rows.placement,
         lazy_cards: rows.lazy_cards,
+        no_dates: rows.no_dates,
     };
     if style == "stream" {
         return stream::render(&listing::arrange(&items, &ask).flat(), folder_docs, typesetting, rows, true);
@@ -401,6 +405,8 @@ pub(crate) struct ListingRowOptions<'a> {
     pub pictures: Option<usize>,
     /// The strip slides sideways in a loop (`motion:marquee`).
     pub marquee: bool,
+    /// The cards show no date (`dates:none`).
+    pub no_dates: bool,
     /// The address of the page the listing is drawn on; `style:stream` rebases
     /// each page's body to its directory.
     pub host_url_path: &'a str,
@@ -1043,7 +1049,8 @@ fn order_listed<'a>(
     now: chrono::NaiveDateTime,
 ) -> members::Ordered<'a> {
     let style = parsed.style.as_ref().filter(|style| style.as_str() != "map").map(|s| moss_core::Resolved::frontmatter(s.clone()));
-    let group = parsed.group.as_ref().map(|g| moss_core::Resolved::frontmatter(g.clone()));
+    // Year headings are dates too: `dates:none` drops them unless `group:` asks.
+    let group = parsed.group.clone().or_else(|| parsed.no_dates.then(|| "none".to_string())).map(moss_core::Resolved::frontmatter);
     let now = upcoming::minute(now);
     let ask = moss_core::page::listing::OrderAsk { flatten: is_flatten, sort: parsed.sort, style: style.as_ref(), group: group.as_ref(), limit: parsed.limit, when: parsed.when, now: &now };
     members::order(pages, target_doc, &ask)
@@ -1151,6 +1158,7 @@ fn render_one(
         listing_tag: Some(&host.lang_tag),
         pictures: parsed.pictures,
         marquee: parsed.marquee,
+        no_dates: parsed.no_dates,
         host_url_path: &host.url_path,
         id_scopes: Some(&host.id_scopes),
     };
@@ -1325,31 +1333,23 @@ pub(crate) fn synthesize_children_marker_for(
     let depth = doc.children_depth.clone().or_else(|| home.depth_all.then(|| "all".to_string()));
     let params = FolderEmbedParams {
         limit: doc.children_limit.map(|n| n as usize),
-        sort: None,  // sort comes from target doc's direct_children_sort cache
         style: doc.children_style.as_ref().map(|r| r.value.clone()),
         depth,
         group: doc.children_group.as_ref().map(|r| r.value.clone()),
-        // `children:` frontmatter listings always render the card-grid branch,
-        // never an iframe, so size is irrelevant here.
-        size: None,
         covers: doc.children_covers.clone(),
-        when: doc.children_when.clone(), wheres: Vec::new(), by: None,
+        when: doc.children_when.clone(),
         pictures: doc.children_pictures.map(|n| n as usize),
         marquee: doc.children_motion.is_some(),
-        // `repeat:none` is an embed option only: no frontmatter key opts in.
-        skip_repeats: false,
         // An empty `children_more` is absent, so the default link is drawn.
         more: doc.children_more.clone().filter(|s| !s.is_empty()),
         scope_default_tree: scoped,
         exclude_nav: scoped,
-        // A frontmatter listing has no pothole to read placement or a
-        // caption out of; both are body-embed vocabulary.
-        placement: Default::default(),
-        caption: None,
-        unknown_keys: Vec::new(),
         // The page's own listing shares the page's one eager slot with its
         // hero or leading image.
         lazy_cards: doc.body_claims_eager,
+        // Sort comes from the target's own cache; size, filters, placement,
+        // caption, `repeat:none` and `dates:none` are body-embed vocabulary.
+        ..Default::default()
     };
     // Always emit an absolute path (leading /) so resolve_folder_id doesn't
     // interpret the path as relative to from_md_path's parent directory.

@@ -19,6 +19,7 @@ Each proposal is a folder here: a `README.md` with the design, and its screens b
 | [Country maps: colour whole countries from a table](country-maps/README.md) | In progress |
 | [Counts from pages: a number, bars and a region map that follow the pages](counts-from-pages/README.md) | In progress |
 | [A position ruler for a row along an ordered axis](position-ruler/README.md) | Proposed |
+| [Three defaults site themes keep writing for themselves](theme-defaults-from-site-themes/README.md) | Proposed |
 | [Plugin accounts: one Sign in button for every channel](plugin-accounts/README.md) | Proposed |
 | [Duplicate stores in a synced folder: heal them, and stop making them](synced-store-duplicates/README.md) | Shipped |
 | [Keep what a build reads downloaded, in a cloud site folder](keep-site-downloaded/README.md) | Proposed |

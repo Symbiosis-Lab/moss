@@ -269,6 +269,7 @@ pub(crate) fn page_thread(
             listing_tag: None,
             pictures: None,
             marquee: false,
+            no_dates: false,
             host_url_path: &doc.url_path,
             id_scopes: None,
         };
