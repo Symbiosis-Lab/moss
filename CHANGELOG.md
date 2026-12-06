@@ -4,6 +4,8 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.33] - 2026-12-06
+
 ### Added
 
 - In the editor, the + list offers the fields your site declares under `[fields.<name>]` and no longer calls them unknown. A `choice` is a menu: it lists its labels from `of`, in the language moss is set to, and writes the value. A field declared `in` some folders is offered only on the pages in them, and the editor calls a field by its `label`.
