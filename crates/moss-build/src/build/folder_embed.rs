@@ -93,6 +93,8 @@ struct ParsedMarker<'a> {
     wheres: Vec<moss_core::page::listing::Where>,
     /// `by:<field>`: the field `style:bars` splits each row by.
     by: Option<String>,
+    /// `count:<kind>`: the kind whose term each `style:bars` row counts.
+    count: Option<String>,
     /// Pictures per `summary` row (`FolderEmbedParams::pictures`).
     pictures: Option<usize>,
     /// `motion:marquee`: the strip slides sideways (`FolderEmbedParams::marquee`).
@@ -173,18 +175,13 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
                 "when" => out.when = Some(v.trim()),
                 "where" => out.wheres.extend(moss_core::page::listing::Where::parse(&marker_decode(v))),
                 "by" => out.by = Some(marker_decode(v.trim())),
+                "count" => out.count = Some(marker_decode(v.trim())),
                 "pictures" => out.pictures = folder_list::picture_count(v).ok(),
                 "motion" => out.marquee = v.trim() == "marquee",
                 "repeat" => out.skip_repeats = v.trim() == "none",
                 "dates" => out.no_dates = v.trim() == "none",
                 "width" => out.placement.width = moss_core::media::match_width_token(v.trim()),
-                "align" => {
-                    out.placement.align = match v.trim() {
-                        "left" => Some(moss_core::media::AlignSide::Left),
-                        "right" => Some(moss_core::media::AlignSide::Right),
-                        _ => None,
-                    }
-                }
+                "align" => out.placement.align = moss_core::media::AlignSide::from_keyword(v.trim()),
                 "pct" => out.placement.size = Some(v.trim().to_string()),
                 "caption" => out.caption = Some(marker_decode(v.trim())),
                 "unknown" => out.unknown_keys = Some(marker_decode(v.trim())),
@@ -1026,12 +1023,14 @@ fn list_pages<'a>(
     // "all" flattens all descendants; "direct" (default) is one level only.
     let is_flatten = parsed.depth.as_deref() == Some("all");
     let host = all_docs.iter().find(|d| d.source_path.as_deref() == Some(from));
+    // Bars keep `where:` for the pages inside each group, not the groups.
+    let wheres: &[_] = if parsed.style.as_deref() == Some("bars") { &[] } else { &parsed.wheres };
     let pages = members::select(
         &folder_id_slug,
         is_flatten,
         parsed.scope_default_tree,
         parsed.exclude_nav,
-        moss_core::page::listing::KeepFilter { covers_only: parsed.covers == Some("only"), when: parsed.when, wheres: &parsed.wheres },
+        moss_core::page::listing::KeepFilter { covers_only: parsed.covers == Some("only"), when: parsed.when, wheres },
         now,
         host,
         all_docs,

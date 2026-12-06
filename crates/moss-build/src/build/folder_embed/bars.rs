@@ -4,6 +4,7 @@
 use moss_core::page::listing::KeepFilter;
 use moss_core::sort::{sort_by_resolved, ResolvedSort, SortAxis, SortField, SortableDoc, SortableLabel};
 use moss_core::terms::index::TermIndex;
+use moss_core::terms::kinds::TermKind;
 use moss_core::terms::term_slug;
 
 use super::{html_escape, members, ParsedMarker};
@@ -42,8 +43,14 @@ pub(super) fn draw(
         Some(order) => moss_core::sort::sort_by_resolved(&groups, order),
         None => groups,
     };
+    let counted = match parsed.count.as_deref() {
+        Some(name) => Some(counted_kind(name, terms)?),
+        None => None,
+    };
     let host = all_docs.iter().find(|d| d.source_path.as_deref() == Some(from));
-    let mut rows = group_members(&groups, parsed, host, all_docs, project, now);
+    let mut rows = group_members(&groups, parsed, counted, from, host, all_docs, project, now);
+    // A bar is a share of its group's pages: a group with none has nothing to show.
+    rows.retain(|(_, members)| !members.is_empty());
     if declared.is_none() {
         rows.sort_by(|(a, am), (b, bm)| bm.len().cmp(&am.len()).then_with(|| a.title.cmp(&b.title)));
     }
@@ -51,21 +58,63 @@ pub(super) fn draw(
     render(&rows, parsed.by.as_deref(), terms, lang)
 }
 
+/// The kind `count:<kind>` names, by its config key.
+fn counted_kind<'t>(name: &str, terms: Option<&'t TermIndex>) -> Result<(&'t TermIndex, &'t TermKind), String> {
+    let terms = terms.ok_or_else(|| format!("`count:{name}` names a kind, and this site declares none"))?;
+    let kinds = terms.kinds();
+    kinds.iter().find(|k| k.key == name).map(|k| (terms, k)).ok_or_else(|| {
+        let known: Vec<&str> = kinds.iter().map(|k| k.key.as_str()).collect();
+        format!("`count:{name}` names no kind; the kinds are {}", known.join(", "))
+    })
+}
+
 /// The pages each group lists, as `(group, members)`, kept by the embed's `where:`.
-pub(super) fn group_members<'a>(
+/// With `count:<kind>`, a group lists its namesake term in that kind instead.
+#[allow(clippy::too_many_arguments)]
+fn group_members<'a>(
     groups: &[&'a ParsedDocument],
     parsed: &ParsedMarker<'_>,
+    counted: Option<(&TermIndex, &TermKind)>,
+    from: &str,
     host: Option<&ParsedDocument>,
     all_docs: &'a [ParsedDocument],
     project: &ProjectStructure,
     now: chrono::NaiveDateTime,
 ) -> Vec<(&'a ParsedDocument, Vec<&'a ParsedDocument>)> {
     let filter = KeepFilter { wheres: &parsed.wheres, ..Default::default() };
-    groups
+    let mut termless = Vec::new();
+    let rows = groups
         .iter()
         .filter_map(|g| Some((*g, group_key(g)?)))
-        .map(|(g, key)| (g, members::select(key, false, false, false, filter, now, host, all_docs, project)))
-        .collect()
+        .map(|(g, key)| {
+            let key = match counted {
+                None => Some(key.to_string()),
+                Some((terms, kind)) => {
+                    let name = terms.display(key).unwrap_or(&g.title);
+                    Some(kind.key_in(&g.edition, name)).filter(|k| terms.display(k).is_some())
+                }
+            };
+            let members = match key {
+                Some(key) => members::select(&key, false, false, false, filter, now, host, all_docs, project),
+                None => {
+                    termless.push(g.title.as_str());
+                    Vec::new()
+                }
+            };
+            (g, members)
+        })
+        .collect::<Vec<_>>();
+    // A group without a term in the counted kind is a true zero; only a kind
+    // that names none of the groups is a mistake.
+    if let (Some((_, kind)), false) = (counted, termless.len() < rows.len() || rows.is_empty()) {
+        crate::build::cli_output::log_warn_problem!(
+            "[{from}] `style:bars` of {} counts `{}`, which has no term for any of {}, so every bar is empty",
+            parsed.path,
+            kind.key,
+            termless.join(", ")
+        );
+    }
+    rows
 }
 
 /// The values of `field` across every counted page, in the order of the term

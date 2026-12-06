@@ -211,3 +211,59 @@ fn a_kinds_sort_in_another_case_orders_its_root_and_the_bars_key_alike() {
     let key = home.split("<p class=\"moss-bars-key\">").nth(1).unwrap_or_else(|| panic!("no key in {home}"));
     assert!(key.find("Waiting") < key.find("Funded"), "the key follows the sort as the root does: {key}");
 }
+
+/// Land pages that claim the seat kind; the entries are seated in one Land
+/// and work in another.
+const ATLAS: &str = "[terms.seat]\ntype = \"place\"\nfields = [\"location\"]\n\n[terms.stage]\nfields = [\"stage\"]\nsort = [\"Invited\", \"Not invited\"]\n\n[terms.works]\nfields = [\"works in\"]\n";
+
+fn atlas_with(home: &str) -> LoggedSite {
+    let mut files: Vec<(String, String)> = vec![
+        ("lands/index.md".into(), "---\ntitle: Lands\n---\n".into()),
+        ("lands/Sachsen.md".into(), "---\ntitle: Sachsen\nplace_page: Sachsen\n---\n".into()),
+        ("lands/Bremen.md".into(), "---\ntitle: Bremen\nplace_page: Bremen\n---\n".into()),
+        ("lands/Hamburg.md".into(), "---\ntitle: Hamburg\nplace_page: Hamburg\n---\n".into()),
+        ("lands/Brandenburg.md".into(), "---\ntitle: Brandenburg\nplace_page: Brandenburg\n---\n".into()),
+        ("index.md".into(), format!("---\ntitle: Home\n---\n\n{home}\n")),
+    ];
+    for i in 0..19 {
+        let (seat, stage) = (if i < 3 { "Sachsen" } else { "Bayern" }, if i < 2 { "Invited" } else { "Not invited" });
+        files.push((format!("entries/e{i}.md"), format!("---\ntitle: Entry {i}\nlocation: [\"{seat}\"]\nstage: {stage}\nworks in: [\"Sachsen\"]\n---\n")));
+    }
+    files.push(("entries/brandenburg.md".into(), "---\ntitle: Working in Brandenburg\nlocation: [\"Bayern\"]\nstage: Not invited\nworks in: [\"Brandenburg\"]\n---\n".into()));
+    files.push(("entries/bremen.md".into(), "---\ntitle: Seated in Bremen\nlocation: [\"Bremen\"]\nstage: Invited\nworks in: [\"Bayern\"]\n---\n".into()));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    LoggedSite::with_config(ATLAS, &files)
+}
+
+#[test]
+fn bars_count_the_term_of_another_kind_than_the_groups_claim() {
+    let site = atlas_with("![[/lands/|style:bars,by:stage,count:works]]");
+    let html = site.html("index.html");
+    assert_eq!(bar_rows(&html), ["Sachsen 2 of 19", "Brandenburg 0 of 1"], "Sachsen counts the pages working there, not the three seated there; Bremen and Hamburg, where nothing works, get no row, and Brandenburg's zero is drawn");
+    assert!(html.contains("<a href=\"/lands/sachsen/\">"), "the row still links to the Land's own page: {html}");
+    assert!(site.problems.iter().all(|p| !p.contains("`works`")), "Bremen's empty bar is a true zero, not a problem: {:?}", site.problems);
+}
+
+#[test]
+fn bars_drop_a_group_with_nothing_to_count_and_keep_the_kinds_order() {
+    let config = "[terms.stage]\nfields = [\"stage\"]\n\n[terms.regions]\nfields = [\"regions\"]\nsort = [\"the east\", \"Sachsen\", \"Bayern\"]\n";
+    let mut files = projects();
+    files.push(("index.md".into(), "---\ntitle: Home\n---\n\n![[/regions/|style:bars,where:stage=Funded]]\n".into()));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    let site = Site::with_config(config, &files);
+    assert_eq!(bar_rows(&site.html("index.html")), ["Sachsen 1", "Bayern 2"], "the east has no funded project, and the rest keep the kind's order");
+}
+
+#[test]
+fn bars_counting_a_kind_that_names_none_of_the_groups_are_a_problem() {
+    let site = atlas_with("![[/lands/|style:bars,count:stage]]");
+    let problem = site.problems.iter().find(|p| p.contains("`stage`, which has no term for any of")).unwrap_or_else(|| panic!("{:?}", site.problems));
+    assert!(problem.contains("Sachsen") && problem.contains("Bremen"), "the message lists the termless groups: {problem}");
+}
+
+#[test]
+fn bars_counting_a_kind_the_site_lacks_are_a_problem() {
+    let site = atlas_with("![[/lands/|style:bars,count:workz]]");
+    assert!(site.problems.iter().any(|p| p.contains("`count:workz` names no kind")), "{:?}", site.problems);
+    assert!(!site.html("index.html").contains("moss-bars\""), "nothing is drawn");
+}

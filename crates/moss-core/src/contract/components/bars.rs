@@ -37,7 +37,7 @@ pub(super) const ENTRIES: &[ComponentEntry] = &[
         example_markdown: r#"![[regions/|style:bars,by:status]]"#,
         status: Status::Emerging,
         since: "1",
-        description: "Bars drawn by `style:bars`: one row per group of the listing's pages (a term of a kind, or a subfolder), each a link to the group with its label, a bar as long as its count and the count. `by:` splits each bar into a segment per value of that field.",
+        description: "Bars drawn by `style:bars`: one row per group of the listing's pages (a term of a kind, or a subfolder), each a link to the group with its label, a bar as long as its count and the count. `by:` splits each bar into a segment per value of that field, and `count:<kind>` counts each group's namesake term in that kind.",
     },
     ComponentEntry {
         class: "moss-bar-label",

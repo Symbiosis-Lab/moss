@@ -31,6 +31,8 @@ pub struct FolderEmbedParams {
     pub wheres: Vec<crate::page::listing::Where>,
     /// `by:<field>`: split each row of `style:bars` by that field's values.
     pub by: Option<String>,
+    /// `count:<kind>`: each row of `style:bars` counts the group's term in that kind.
+    pub count: Option<String>,
     /// How many of a page's own pictures a `style:summary` row draws as a
     /// strip, in place of its one cover: [`MIN_PICTURES`] to [`MAX_PICTURES`].
     pub pictures: Option<usize>,
@@ -133,7 +135,7 @@ pub fn picture_count(raw: &str) -> Result<usize, String> {
 }
 
 /// Recognized keys for the keyed (`key:value` / `key=value`) grammar.
-pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "where", "by", "pictures", "motion", "more", "size", "repeat", "dates"];
+pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "where", "by", "count", "pictures", "motion", "more", "size", "repeat", "dates"];
 
 /// A segment is keyed when it has at least one known key.
 /// Unknown keys beside a known one are ignored and reported.
@@ -199,6 +201,7 @@ fn merge_keyed_params(out: &mut FolderEmbedParams, raw: &str) {
                     None => out.unknown_keys.push(format!("where:{}", v.trim())),
                 },
                 "by" => out.by = Some(v.trim().to_string()).filter(|f| !f.is_empty()),
+                "count" => out.count = Some(v.trim().to_string()).filter(|k| !k.is_empty()),
                 "pictures" => match picture_count(v) {
                     Ok(n) => out.pictures = Some(n),
                     // Reported with the unknown keys: the value, not the key, is what moss cannot use.
@@ -390,6 +393,9 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
     }
     if let Some(ref by) = params.by {
         parts.push(format!("by={}", marker_encode(by)));
+    }
+    if let Some(ref kind) = params.count {
+        parts.push(format!("count={}", marker_encode(kind)));
     }
     if let Some(n) = params.pictures {
         parts.push(format!("pictures={}", n));
