@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelChoice } from "../../../bindings";
-import { channelMark, channelQuestion, type ChannelAsk } from "../channel-mark";
+import { channelMark, channelQuestion, copyOf, type ChannelAsk } from "../channel-mark";
 
-const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false, gone: false } as const;
+const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false } as const;
+const REMOVING = { at: "removing", url: "https://x.example/1" } as const;
 const FAILED = { at: "needs", failed: true, url: null, reason: "timeout", cause: "network" } as const;
 const choice = (over: Partial<ChannelChoice>): ChannelChoice => ({ channel: "threads", on: true, origin: "post", rest: { at: "goes", second: false }, edit_goes: true, blocked_draft: false, opens_editor: false, ...over });
 
@@ -28,6 +29,8 @@ describe("channelMark", () => {
     ["refused for the sign-in, signed in since", choice({ rest: { ...FAILED, cause: "auth" } }), false, false, "attention", "failed"],
     ["a draft moss can't read", choice({ rest: { ...FAILED, failed: false, url: "https://x.example/draft" }, edit_goes: false }), true, undefined, "attention", "draft"],
     ["a send with no answer", choice({ rest: { ...FAILED, failed: false }, edit_goes: false }), true, undefined, "attention", "unsure"],
+    ["a copy waiting to be deleted", choice({ on: false, rest: REMOVING }), false, undefined, "waiting", undefined],
+    ["the same, turned on: a fresh copy follows the deletion", choice({ rest: REMOVING }), false, undefined, "pending", undefined],
   ] as const)("%s", (_, c, edited, signedOut, lamp, about) => {
     const mark = channelMark(c, edited, signedOut);
     expect([mark.lamp, mark.ask?.about]).toEqual([lamp, about]);
@@ -38,8 +41,20 @@ describe("channelMark", () => {
   });
 });
 
+describe("copyOf", () => {
+  test.each([
+    ["a copy moss posted", choice({ rest: OUT }), { url: OUT.url, removing: false }],
+    ["a copy waiting to be deleted", choice({ on: false, rest: REMOVING }), { url: REMOVING.url, removing: true }],
+    ["an address the page gives but moss never posted", choice({ rest: { ...OUT, since: null } }), null],
+    ["a scheduled copy", choice({ rest: { ...OUT, scheduled: true } }), null],
+    ["a copy still due", choice({}), null],
+  ] as const)("%s", (_, c, copy) => {
+    expect(copyOf(c)).toEqual(copy);
+  });
+});
+
 describe("channelQuestion", () => {
-  const out: ChannelAsk = { about: "out", url: OUT.url, since: OUT.since, scheduled: false, gone: false };
+  const out: ChannelAsk = { about: "out", url: OUT.url, since: OUT.since, scheduled: false };
   const ask = (a: ChannelAsk) => {
     const { title, body, choices } = channelQuestion(a, "Threads");
     return [title, body, ...choices.map(([label]) => label)];
@@ -47,7 +62,6 @@ describe("channelQuestion", () => {
 
   test.each([
     [out, ["Already on Threads", "Posted Dec 3", "Cancel", "Post again", "Open post"]],
-    [{ ...out, gone: true }, ["Deleted on Threads", "Posted Dec 3", "Cancel", "Post again"]],
     [{ ...out, scheduled: true }, ["Scheduled in Threads", undefined, "Cancel", "Post again", "Open post"]],
     // moss has no record of its own to start over.
     [{ ...out, since: null }, ["Already on Threads", undefined, "Cancel", "Open post"]],

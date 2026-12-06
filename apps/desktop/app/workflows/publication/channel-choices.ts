@@ -3,12 +3,13 @@
  * are in the engine; this only carries a page across the seam.
  */
 
-import { postAgain, readPostChannels, setPostChannel, type ChannelChoice } from '../../platform/copies';
+import { postAgain, readPostChannels, removeCopy, setPostChannel, type ChannelChoice } from '../../platform/copies';
 import { postInFolder } from '../deploy/receipt-copies';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { warn } from '@symbiosis-lab/moss-ui/ui/log';
 import type { ChannelOrigin } from './channel-badge';
+import { copyOf } from './channel-mark';
 
 export type ChoicePage = { folder: string; source: string };
 
@@ -41,6 +42,16 @@ export class ChannelChoices {
 
   of(channel: string): ChannelChoice | undefined {
     return this.choices.get(channel);
+  }
+
+  /** Whether any channel holds a copy of this page, posted or waiting to be deleted. */
+  hasCopy(): boolean {
+    return [...this.choices.values()].some((c) => copyOf(c));
+  }
+
+  /** The channels whose copy waits to be deleted. */
+  removing(): string[] {
+    return [...this.choices.values()].filter((c) => c.rest.at === 'removing').map((c) => c.channel);
   }
 
   originOf(channel: string): ChannelOrigin | undefined {
@@ -79,6 +90,11 @@ export class ChannelChoices {
   /** Make its copy go out a second time with the next publish, or take that back. */
   again(channel: string, again: boolean): Promise<void> {
     return this.write((p) => postAgain(p.folder, p.source, channel, again));
+  }
+
+  /** Ask for its copy to be deleted from its network, or keep one whose deletion still waits. */
+  remove(channel: string, remove: boolean): Promise<void> {
+    return this.write((p) => removeCopy(p.folder, p.source, channel, remove));
   }
 
   private async write(send: (page: ChoicePage) => ReturnType<typeof setPostChannel>): Promise<void> {

@@ -95,6 +95,8 @@ macro_rules! command_list {
             plugins::syndicate::skip_copy,
             plugins::syndicate::stop_copies,
             plugins::syndicate::adopt_copy,
+            plugins::syndicate::remove_copy,
+            plugins::syndicate::check_copies,
             plugins::plugin_install::get_syndicator_plugins,
             plugins::plugin_install::get_available_channels,
             plugins::plugin_install::get_channel_icon,

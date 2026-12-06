@@ -235,6 +235,29 @@ pub async fn post_again(folder_path: String, source: String, channel: String, ag
     off_thread(move || choose::post_again(&PathBuf::from(folder_path), &source, &channel, again)).await?
 }
 
+/// Ask for a posted copy to be deleted from its network, or keep it while the
+/// deletion still waits. The next send deletes it. Returns what the post's
+/// buttons show after.
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_copy(folder_path: String, source: String, channel: String, remove: bool) -> Result<Vec<ChannelChoice>, String> {
+    off_thread(move || choose::remove_copy(&PathBuf::from(folder_path), &source, &channel, remove)).await?
+}
+
+/// Whether the page's posted copies are still on their networks, asked when it
+/// opens and before Publish. Returns the copies forgotten. A folder busy
+/// sending is checked the next time. A copy is looked up by its id, so the
+/// site's address matters only once it has a custom domain.
+#[tauri::command]
+#[specta::specta]
+pub async fn check_copies(app: tauri::AppHandle, folder_path: String, source: String) -> Result<Vec<Sent>, String> {
+    let turn = folder_turn(&folder_path);
+    let Ok(_turn) = turn.try_lock() else { return Ok(Vec::new()) };
+    let manager = super::tauri_app_host::managers(&app).get_or_create(&folder_path)?;
+    let site_url = copy_site_url(&folder_path, "");
+    Ok(moss_build::syndication::found::check_copies(Path::new(&folder_path), &manager, &source, &site_url).await)
+}
+
 /// Record a copy the author says already exists on a channel, at this address.
 #[tauri::command]
 #[specta::specta]

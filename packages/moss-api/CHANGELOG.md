@@ -23,6 +23,7 @@ release heading.
 ### Changed
 
 - `update_copy` answering `absent: true` for a draft no longer makes a new one by itself; the author's retry on that post does.
+- `update_copy` answering `absent: true` for a posted copy now forgets it, as `find_copy` does: its link leaves the page and its channel turns off for that page.
 
 ## [0.23.0] - 2026-11-27
 

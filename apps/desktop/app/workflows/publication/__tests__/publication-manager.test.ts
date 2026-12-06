@@ -35,7 +35,7 @@ initFolderTrust(() => "/Users/a/Sites/Notes");
 // the backend list (pill morph), so a fixture button for a channel the
 // backend doesn't report would be scaled out and detached mid-test.
 const { chosen } = vi.hoisted(() => ({ chosen: new Map<string, string>() }));
-const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false, gone: false };
+const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false };
 const choices = () => [...chosen].map(([channel, origin]) => ({
   channel, origin, on: !["left-out", "live-before", "not-included", "unknown"].includes(origin),
   rest: origin === "copied" ? OUT : { at: "goes", second: false }, edit_goes: origin !== "copied",
@@ -553,6 +553,120 @@ describe("PublicationManager", () => {
         await vi.waitFor(() => expect(find()).toBeDefined());
         find()!.click();
       };
+
+      describe("a copy's menu", () => {
+        let online: boolean;
+        let gone: unknown[];
+        const REMOVING = { at: 'removing', url: OUT.url };
+        const item = (id: string) => document.querySelector<HTMLElement>(`[data-action="${id}"]`);
+        const items = () => [...document.querySelectorAll<HTMLElement>('[data-action]')].map((e) => e.dataset.action).filter((a) => !a!.startsWith('choice-'));
+        const rightClick = () => button().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
+        beforeEach(() => {
+          online = true;
+          gone = [];
+          Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
+          const previous = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'remove_copy') { state.on = !args!.remove; state.rest = args!.remove ? REMOVING : OUT; return Promise.resolve([{ channel: 'matters', origin: 'post', ...state }]); }
+            // A forgotten copy leaves the page and turns its channel off.
+            if (cmd === 'check_copies') { if (gone.length) { state.on = false; state.rest = { at: 'goes', second: false }; } return Promise.resolve(gone); }
+            return previous(cmd, args);
+          });
+        });
+        afterEach(() => {
+          Reflect.deleteProperty(navigator, 'onLine');
+          document.querySelectorAll('.ctx-menu').forEach((e) => e.remove());
+        });
+
+        test("a posted copy's right-click offers Open copy and Remove copy, and settings stay reachable", async () => {
+          onPost();
+          await shows('check');
+          rightClick();
+          await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'remove-copy', 'settings']));
+        });
+
+        test("Remove copy deletes it after one confirm, at once when online", async () => {
+          onPost();
+          await shows('check');
+          rightClick();
+          await vi.waitFor(() => expect(item('remove-copy')).not.toBeNull());
+          item('remove-copy')!.click();
+          await vi.waitFor(() => expect(document.querySelector('.moss-modal--confirm')?.textContent).toContain('Its replies and likes go with it.'));
+          await pick(t('pubmgr.copy.delete'));
+          await vi.waitFor(() => expect(callsOf('remove_copy')).toEqual([{ folderPath: '/site', source: 'posts/hello.md', channel: 'matters', remove: true }]));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+        });
+
+        test("offline, a removal waits amber and can be kept; back online it runs", async () => {
+          online = false;
+          onPost();
+          await shows('check');
+          expect(callsOf('check_copies')).toEqual([]);
+          rightClick();
+          await vi.waitFor(() => expect(item('remove-copy')).not.toBeNull());
+          item('remove-copy')!.click();
+          await pick(t('pubmgr.copy.delete'));
+          await shows('circle');
+          expect(now.sendOnly).not.toHaveBeenCalled();
+
+          rightClick();
+          await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'keep-copy', 'settings']));
+          online = true;
+          window.dispatchEvent(new Event('online'));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+          expect(callsOf('check_copies')).toEqual([{ folderPath: '/site', source: 'posts/hello.md' }]);
+        });
+
+        test("back online, every removal that waited runs, in one send", async () => {
+          online = false;
+          state.on = false;
+          state.rest = REMOVING;
+          const previous = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'matters', login_capable: true }, { name: 'bluesky', login_capable: true }]);
+            if (cmd === 'read_post_channels') return Promise.resolve(['matters', 'bluesky'].map((channel) => ({ channel, origin: 'post', ...state })));
+            return previous(cmd, args);
+          });
+          await manager.reloadPlugins();
+          onPost();
+          await shows('circle');
+          online = true;
+          window.dispatchEvent(new Event('online'));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters', 'bluesky']]));
+        });
+
+        test("Keep the copy takes the removal back", async () => {
+          online = false;
+          state.on = false;
+          state.rest = REMOVING;
+          onPost();
+          await shows('circle');
+          rightClick();
+          await vi.waitFor(() => expect(item('keep-copy')).not.toBeNull());
+          item('keep-copy')!.click();
+          await vi.waitFor(() => expect(callsOf('remove_copy')).toEqual([{ folderPath: '/site', source: 'posts/hello.md', channel: 'matters', remove: false }]));
+          await shows('check');
+        });
+
+        test("a page opened online asks whether its copies are still there, and repaints a forgotten one", async () => {
+          gone = [{ channel: 'matters' }];
+          onPost();
+          await vi.waitFor(() => expect(callsOf('check_copies')).toEqual([{ folderPath: '/site', source: 'posts/hello.md' }]));
+          await shows(undefined);
+        });
+
+        /** Publish awaits this check, so a page without a copy must not wait on the network. */
+        test("a page with no copy asks no network before Publish", async () => {
+          state.on = true;
+          state.rest = { at: 'goes', second: false };
+          onPost();
+          await shows('dot');
+          await vi.waitFor(() => expect(callsOf('check_copies')).toHaveLength(1));
+          expect(await manager.checkCopies()).toBe(false);
+          expect(callsOf('check_copies')).toHaveLength(1);
+        });
+      });
 
       describe("LinkedIn with a recorded article", () => {
         const target = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };

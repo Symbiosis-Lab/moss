@@ -201,7 +201,7 @@ fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
         |r| r.handoff.as_mut().unwrap().id = Some("78".into()),
         |r| r.handoff.as_mut().unwrap().open_url = Some("https://elsewhere.example/edit/77".into()),
         |r| r.remote = Some(RemoteRef { id: "88".into(), url: "https://elsewhere.example/88".into() }),
-        |r| r.stays = Some(Stays::Deleted),
+        |r| r.stays = Some(Stays::Locked),
     ];
     for change in changes {
         let mut changed = record.clone();

@@ -37,12 +37,8 @@ pub(super) const INTERRUPTED: &str = "the last send stopped before the network a
 pub(super) const CANNOT_EDIT: &str = "the channel cannot edit the copy";
 
 /// What the author is told when a page changed under a copy that stays as posted.
-fn stays_posted(record: &CopyRecord, why: Stays) -> Outcome {
-    let url = record.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default();
-    match why {
-        Stays::Locked => Outcome::AlreadyPosted { url },
-        Stays::Deleted => Outcome::Deleted { url },
-    }
+fn stays_posted(record: &CopyRecord) -> Outcome {
+    Outcome::AlreadyPosted { url: record.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default() }
 }
 
 /// How one attempt on a copy ended.
@@ -441,11 +437,23 @@ impl Run<'_> {
             if !asked_for(&record, now, opts) {
                 continue;
             }
+            // A removal runs first, whatever the page names now; a publish of the
+            // same page then sends one fresh copy.
+            let removing = record.state == State::Removing;
+            if removing {
+                let uid = record.uid.clone();
+                let Some(gone) = super::found::remove(folder, manager, records, record, opts.site_url).await else { continue };
+                let Some(fresh) = records.get(&uid, &gone.channel) else { continue };
+                push(gone);
+                record = fresh;
+            }
+            let now = post_now(&record, &by_uid);
             // The latest build is the author's latest word: a channel the post no
             // longer names gets nothing more, and its record keeps its history.
             if now.is_some_and(|p| !super::Named::of_post(p, &channels, choices).is_some_and(|n| n.ids().contains(&record.channel))) {
-                // Asked about this one post, the channel answers rather than staying silent.
-                if opts.only_source.is_some() {
+                // Asked about this one post, the channel answers rather than
+                // staying silent; a removal has already answered.
+                if opts.only_source.is_some() && !removing {
                     push(sent(&record, Outcome::Held { why: HeldWhy::NotNamed, reason: "its page does not name this channel".into() }));
                 }
                 continue;
@@ -466,18 +474,17 @@ impl Run<'_> {
             let Some(op) = op else {
                 // The page changed under a copy that stays as posted: said on
                 // the run that meets the change, and again only after the next.
-                if let (Edit::Stays(why), true) = (record.edit(can_update), record.update_due) {
+                if let (Edit::Stays(_), true) = (record.edit(can_update), record.update_due) {
                     let news = record.stays().is_some() || record.reason.is_none();
                     if record.stays().is_some() { record.update_due = false; } else { record.reason = Some(CANNOT_EDIT.into()); }
-                    let outcome = stays_posted(&record, why);
+                    let outcome = stays_posted(&record);
                     let s = settle(&records, record, outcome);
                     if news { push(s); }
                 }
                 continue;
             };
             // The press would send the words already there: what changed waits for a publish.
-            // A copy the network no longer has says nothing, so it is posted again.
-            if opts.presses(&record) && record.stays() != Some(Stays::Deleted) {
+            if opts.presses(&record) {
                 let site = record.site(opts.site_url);
                 let behind = pages.of(&record, site, true).filter(|page| pages.ahead_of(page, &record.uid));
                 let same = behind.is_some_and(|page| build_job(&record, channel, &page.published.article, &page.shape(config, folder, &record.channel), Op::Update, site, None)
@@ -787,7 +794,7 @@ async fn send_one(
                 if press { return again(record); }
                 record.stays = Some(Stays::Locked);
                 record.update_due = false;
-                let outcome = stays_posted(&record, Stays::Locked);
+                let outcome = stays_posted(&record);
                 settle(records, record, outcome)
             } else if op != Op::Update && had_uncertain_attempt {
                 unknown(record, reason)
@@ -800,17 +807,14 @@ async fn send_one(
             }
         }
         CopyCall::Answered(result) => match result.copy {
-            // The network says the copy is gone: it is made again only when the author presses.
+            // The network no longer has the copy: its link and channel go, unless the author pressed to post it again.
             Some(CopyOutcome { absent: true, .. }) if op == Op::Update => {
                 if opts.pressed(&record) { return again(record); }
                 if record.state == State::HandedOff {
                     let outcome = Outcome::left_unread(&mut record, facts.filled);
                     return Step::Done(Some(settle(records, record, outcome)));
                 }
-                record.stays = Some(Stays::Deleted);
-                record.update_due = false;
-                let outcome = stays_posted(&record, Stays::Deleted);
-                settle(records, record, outcome)
+                super::found::forget(folder, records, record, true)
             }
             Some(CopyOutcome { handoff: Some(handoff), .. }) => {
                 let handoff = if handoff.id.is_none() { copying.name_draft(handoff) } else { handoff };
@@ -833,7 +837,7 @@ async fn send_one(
                 record.update_due = false;
                 record.reason = None;
                 record.handoff = None;
-                let write_back = write_back(folder, &record.source_path, &url).err();
+                let write_back = write_back(folder, &record.source_path, &url, true).err();
                 let outcome = if op == Op::Update { Outcome::Updated { url } } else { Outcome::Posted { url } };
                 let mut s = settle(records, record, outcome);
                 s.write_back = write_back;
@@ -851,7 +855,7 @@ async fn send_one(
             if press { return again(record); }
             let news = record.reason.is_none();
             record.reason = Some(CANNOT_EDIT.into());
-            let outcome = stays_posted(&record, Stays::Locked);
+            let outcome = stays_posted(&record);
             return Step::NoUpdate(Some(settle(records, record, outcome)).filter(|_| news));
         }
         CopyCall::NoExport if had_uncertain_attempt => unknown(record, "the channel exports no publish_copy".into()),
@@ -909,7 +913,7 @@ pub(super) fn adopt(folder: &Path, records: &Records, channel: &ChannelSpec, mut
     record.reason = None;
     record.handoff = None;
     let mut s = settle(records, record, Outcome::Posted { url: url.clone() });
-    s.write_back = write_back(folder, &s.source_path, &url).err();
+    s.write_back = write_back(folder, &s.source_path, &url, true).err();
     s
 }
 
@@ -963,8 +967,10 @@ fn sent(record: &CopyRecord, outcome: Outcome) -> Sent {
     Sent { source_path: record.source_path.clone(), channel: record.channel.clone(), outcome, write_back: None, left: None }
 }
 
-/// Add `url` to the page's `syndicated:` list, changing only that field.
-pub(super) fn write_back(folder: &Path, source_path: &str, url: &str) -> Result<(), String> {
+/// The one writer of a page's `syndicated:` list: lists `url`, or takes it
+/// off, changing only that field.
+pub(super) fn write_back(folder: &Path, source_path: &str, url: &str, listed: bool) -> Result<(), String> {
+    use moss_core::frontmatter::FieldEdit;
     crate::build::cloud_readiness::rewrite_input(&on_disk(folder, source_path), |bytes| {
         let content = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
         let mut list: Vec<serde_yaml::Value> = match moss_core::frontmatter::parse(content).frontmatter.get("syndicated") {
@@ -972,11 +978,17 @@ pub(super) fn write_back(folder: &Path, source_path: &str, url: &str) -> Result<
             Some(serde_yaml::Value::String(one)) => vec![serde_yaml::Value::String(one.clone())],
             _ => Vec::new(),
         };
-        if list.iter().any(|v| v.as_str() == Some(url)) {
+        if list.iter().any(|v| v.as_str() == Some(url)) == listed {
             return Ok(None);
         }
-        list.push(serde_yaml::Value::String(url.to_string()));
-        moss_core::frontmatter::edit_fields(content, &[moss_core::frontmatter::FieldEdit::Set { key: "syndicated".into(), value: serde_yaml::Value::Sequence(list) }]).map(Some)
+        let edit = if listed {
+            list.push(serde_yaml::Value::String(url.to_string()));
+            FieldEdit::Set { key: "syndicated".into(), value: serde_yaml::Value::Sequence(list) }
+        } else {
+            list.retain(|v| v.as_str() != Some(url));
+            if list.is_empty() { FieldEdit::Remove { key: "syndicated".into() } } else { FieldEdit::Set { key: "syndicated".into(), value: serde_yaml::Value::Sequence(list) } }
+        };
+        moss_core::frontmatter::edit_fields(content, &[edit]).map(Some)
     })
     .map(drop)
 }
@@ -995,6 +1007,9 @@ mod retry_tests;
 #[cfg(test)]
 #[path = "send_state_tests.rs"]
 mod state_tests;
+#[cfg(test)]
+#[path = "send_remove_tests.rs"]
+mod remove_tests;
 
 #[cfg(test)]
 #[path = "send_turn_tests.rs"]
@@ -1211,8 +1226,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let page = "---\ntitle: A  # kept\nsyndicated:\n  - https://matters.town/a/1\n---\nBody.\n";
         std::fs::write(dir.path().join("a.md"), page).unwrap();
-        write_back(dir.path(), "a.md", "https://bsky.app/x/1").unwrap();
-        write_back(dir.path(), "a.md", "https://bsky.app/x/1").unwrap();
+        write_back(dir.path(), "a.md", "https://bsky.app/x/1", true).unwrap();
+        write_back(dir.path(), "a.md", "https://bsky.app/x/1", true).unwrap();
         let after = std::fs::read_to_string(dir.path().join("a.md")).unwrap();
         assert!(after.starts_with("---\ntitle: A  # kept\n"), "{after}");
         assert_eq!(after.matches("https://bsky.app/x/1").count(), 1);
