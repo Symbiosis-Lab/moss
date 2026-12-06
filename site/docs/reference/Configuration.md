@@ -149,6 +149,7 @@ fields = ["author", "editor"]
 - `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 - `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
+- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.
 
 ### `[services.forms]`
 

@@ -250,17 +250,59 @@ pub struct Ordered<'a, P> {
     pub truncated: bool,
 }
 
+/// One `where:<field>=<value>`, shared by page listings and data-file rows: a
+/// field holding several values (a page's list) matches when one of them is
+/// the value, ignoring case and surrounding spaces as term names do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Where {
+    pub field: String,
+    pub value: String,
+}
+
+impl Where {
+    /// `status=Funded`; a value may hold spaces, never a comma or a `|`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (field, value) = text.split_once('=')?;
+        let (field, value) = (field.trim(), value.trim());
+        (!field.is_empty() && !value.is_empty()).then(|| Where { field: field.to_string(), value: value.to_string() })
+    }
+
+    pub fn matches<S: AsRef<str>>(&self, values: &[S]) -> bool {
+        let wanted = crate::terms::term_fold(&self.value);
+        values.iter().any(|v| crate::terms::term_fold(v.as_ref()) == wanted)
+    }
+}
+
+/// What a listing keeps of the pages its selector picked.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KeepFilter<'f> {
+    /// `covers:only`: only pages with a listing cover.
+    pub covers_only: bool,
+    /// `when:past` or `when:upcoming`.
+    pub when: Option<&'f str>,
+    /// Every `where:`; a page is kept when it matches all.
+    pub wheres: &'f [Where],
+}
+
 /// Of the pages the selector picked, those a host's listing keeps: never the
-/// host itself, only covered ones under `covers: only`, and only those its
-/// `when` keeps. `covered` says whether a page has a listing cover.
-pub fn keep<'a, P: SitePage>(picked: Vec<&'a P>, host: Option<&P>, covers_only: bool, when: Option<&str>, now: &str, covered: impl Fn(&P) -> bool) -> Vec<&'a P> {
+/// host itself, then what `filter` keeps. `covered` says whether a page has a
+/// listing cover, `values` what a page holds in a field.
+pub fn keep<'a, P: SitePage>(
+    picked: Vec<&'a P>,
+    host: Option<&P>,
+    filter: KeepFilter<'_>,
+    now: &str,
+    covered: impl Fn(&P) -> bool,
+    values: impl Fn(&P, &str) -> Vec<String>,
+) -> Vec<&'a P> {
     // A page that lists a folder it sits inside (a whole-site listing at the
     // root) is among the selector's pages; a folder's own index never is.
     picked
         .into_iter()
         .filter(|p| host.is_none_or(|h| p.url_path() != h.url_path()))
-        .filter(|p| !covers_only || covered(p))
-        .filter(|p| keeps(when, *p, now))
+        .filter(|p| !filter.covers_only || covered(p))
+        .filter(|p| keeps(filter.when, *p, now))
+        .filter(|p| filter.wheres.iter().all(|w| w.matches(&values(p, &w.field))))
         .collect()
 }
 
@@ -384,7 +426,8 @@ pub fn host_listing<'a, P: SitePage>(
 ) -> Option<Ordered<'a, P>> {
     let own = own_listing(host, pages)?;
     let picked = select(&own.scope(host.edition()), pages, site);
-    let kept = keep(picked, Some(host), host.children_covers() == Some("only"), host.children_when(), now, covered);
+    let filter = KeepFilter { covers_only: host.children_covers() == Some("only"), when: host.children_when(), wheres: &[] };
+    let kept = keep(picked, Some(host), filter, now, covered, |_, _| Vec::new());
     let target_url = if own.folder.is_empty() { "index.html".to_string() } else { format!("{}/index.html", own.folder) };
     let target = pages.iter().find(|p| p.is_folder_index() && p.url_path() == target_url);
     let ask = OrderAsk {

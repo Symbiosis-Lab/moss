@@ -28,6 +28,7 @@
 //! slugified. Source-side lookups (e.g. `project.html_files`) use the raw
 //! `folder_id` because those carry on-disk paths.
 
+mod bars;
 mod maps;
 pub(crate) use maps::ListPlacement;
 pub(crate) mod folder_rows;
@@ -88,6 +89,10 @@ struct ParsedMarker<'a> {
     covers: Option<&'a str>,
     /// `"past"` or `"upcoming"`: keeps only the pages whose event has ended, or has not.
     when: Option<&'a str>,
+    /// Every `where:<field>=<value>` (`FolderEmbedParams::wheres`).
+    wheres: Vec<moss_core::page::listing::Where>,
+    /// `by:<field>`: the field `style:bars` splits each row by.
+    by: Option<String>,
     /// Pictures per `summary` row (`FolderEmbedParams::pictures`).
     pictures: Option<usize>,
     /// `motion:marquee`: the strip slides sideways (`FolderEmbedParams::marquee`).
@@ -164,6 +169,8 @@ fn parse_marker_body(body: &str) -> Option<ParsedMarker<'_>> {
                 "more" => out.more = Some(marker_decode(v.trim())),
                 "covers" => out.covers = Some(v.trim()),
                 "when" => out.when = Some(v.trim()),
+                "where" => out.wheres.extend(moss_core::page::listing::Where::parse(&marker_decode(v))),
+                "by" => out.by = Some(marker_decode(v.trim())),
                 "pictures" => out.pictures = folder_list::picture_count(v).ok(),
                 "motion" => out.marquee = v.trim() == "marquee",
                 "repeat" => out.skip_repeats = v.trim() == "none",
@@ -407,7 +414,9 @@ pub(crate) const OWN_LISTING_PLACEHOLDER: &str = "<!--MOSS_OWN_LISTING-->";
 
 /// State the embeds of one body share while they expand, in document order.
 #[derive(Default)]
-struct EmbedRun {
+struct EmbedRun<'t> {
+    /// The build's terms, for the order of a kind's bars.
+    terms: Option<&'t moss_core::terms::index::TermIndex>,
     /// Numbers each embed, so SVG identities stay unique across the page.
     ordinal: std::cell::Cell<usize>,
     /// The page's own listing has been given its spot.
@@ -465,7 +474,7 @@ pub(crate) fn expand_markers_in_documents(
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
 ) {
-    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, &Default::default(), None, None, crate::build::inputs::now())
+    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, &Default::default(), None, None, None, crate::build::inputs::now())
 }
 
 /// Whether a folder-embed marker on the page asks for `motion:marquee`.
@@ -484,6 +493,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     site_typesetting: Option<&str>,
     counts: &ListingCounts,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
+    terms: Option<&moss_core::terms::index::TermIndex>,
     calendar: Option<(&crate::build::feeds::calendar::CalendarPlan, &crate::build::site_url::SiteUrl)>,
     now: chrono::NaiveDateTime,
 ) {
@@ -495,7 +505,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     }
     for i in 0..documents.len() {
         if has_marker(&documents[i]) {
-            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, calendar, now);
+            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, terms, calendar, now);
         }
         // The whole body of a members page takes the page's place for its
         // own expansion, so it lists what the page itself would.
@@ -503,7 +513,7 @@ pub fn expand_markers_in_documents_with_place_maps(
             if has_marker(&full) {
                 let public = std::mem::take(&mut documents[i]);
                 documents[i] = public.with_body_of(&full);
-                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, calendar, now);
+                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, terms, calendar, now);
                 let expanded = std::mem::replace(&mut documents[i], public);
                 documents[i].members_full = Some(Box::new(expanded));
             } else {
@@ -524,6 +534,7 @@ fn expand_document(
     site_typesetting: Option<&str>,
     counts: &ListingCounts,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
+    terms: Option<&moss_core::terms::index::TermIndex>,
     calendar: Option<(&crate::build::feeds::calendar::CalendarPlan, &crate::build::site_url::SiteUrl)>,
     now: chrono::NaiveDateTime,
 ) {
@@ -541,7 +552,7 @@ fn expand_document(
     let mut plan = documents[i].body_plan.take();
     // Every marker here came from an authored `![[folder/|…]]`, never from
     // `synthesize_children_marker`. One SVG identity sequence per page.
-    let run = EmbedRun::default();
+    let run = EmbedRun { terms, ..Default::default() };
     let shown = ListingHost::of(&documents[i], counts);
     // The markers still carry the authored options, so the page's script
     // gate is read from them before they are replaced by the listing.
@@ -670,7 +681,7 @@ fn resolve_markers_impl(
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
     is_embed: bool,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
-    run: &EmbedRun,
+    run: &EmbedRun<'_>,
     host: &ListingHost,
     now: chrono::NaiveDateTime,
 ) -> String {
@@ -694,14 +705,12 @@ fn resolve_markers_impl(
             break;
         };
 
-        let embed_ordinal = run.ordinal.get();
-        run.ordinal.set(embed_ordinal + 1);
         let rendered = match parse_marker_body(body) {
             Some(parsed) => {
                 warn_unknown_options(from_md_path, &parsed);
                 render_one(
                     &parsed,
-                    embed_ordinal,
+                    run,
                     from_md_path,
                     all_docs,
                     project,
@@ -713,7 +722,6 @@ fn resolve_markers_impl(
                     place_maps,
                     host,
                     now,
-                    !run.own_listing_placed.get(),
                 )
             }
             None => Err(format!("Invalid folder-embed marker: {body}")),
@@ -727,7 +735,6 @@ fn resolve_markers_impl(
                 format!(r#"<div class="moss-embed-missing">{}</div>"#, html_escape(&problem))
             }
         };
-        run.own_listing_placed.set(run.own_listing_placed.get() || rendered == OWN_LISTING_PLACEHOLDER);
         out.push_str(&rendered);
         remaining = rest;
     }
@@ -1018,8 +1025,7 @@ fn list_pages<'a>(
         is_flatten,
         parsed.scope_default_tree,
         parsed.exclude_nav,
-        parsed.covers == Some("only"),
-        parsed.when,
+        moss_core::page::listing::KeepFilter { covers_only: parsed.covers == Some("only"), when: parsed.when, wheres: &parsed.wheres },
         now,
         host,
         all_docs,
@@ -1050,7 +1056,7 @@ fn order_listed<'a>(
 #[allow(clippy::too_many_arguments)]
 fn render_one(
     parsed: &ParsedMarker<'_>,
-    ordinal: usize,
+    run: &EmbedRun<'_>,
     from_md_path: &str,
     all_docs: &[ParsedDocument],
     project: &ProjectStructure,
@@ -1062,8 +1068,8 @@ fn render_one(
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     host: &ListingHost,
     now: chrono::NaiveDateTime,
-    own_listing_open: bool,
 ) -> Result<String, String> {
+    let ordinal = run.ordinal.replace(run.ordinal.get() + 1);
     // Prefer the marker's `from=` (the original markdown source); the
     // page-level `from_md_path` is a safe fallback when older markers omit it.
     let from = if parsed.from.is_empty() {
@@ -1071,25 +1077,31 @@ fn render_one(
     } else {
         parsed.from
     };
-    if parsed.style.as_deref() == Some("levels") {
-        return Ok(maps::render_levels(parsed, all_docs));
-    }
-    if parsed.style.as_deref() == Some("map") {
-        if !parsed.path.ends_with('/') {
-            return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now));
-        }
-        if let Some(html) = place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps)) {
+    match parsed.style.as_deref() {
+        Some("levels") => return Ok(maps::render_levels(parsed, all_docs)),
+        Some("map") if !parsed.path.ends_with('/') => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
+        Some("map") => if let Some(html) = place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps)) {
             return Ok(html);
-        }
+        },
+        _ => {}
     }
     let (folder_id_slug, target_doc, is_flatten, folder_docs) =
         match list_pages(parsed, from, all_docs, project, dir_overrides, now)? {
             Listed::Iframe(html) => return Ok(html),
             Listed::Pages { folder_slug, target_doc, is_flatten, pages } => (folder_slug, target_doc, is_flatten, pages),
         };
+    members::warn_unknown_where_fields(from, &parsed.path, &parsed.wheres, all_docs);
+    // A count is text in the sentence that holds it: the number of pages the
+    // listing keeps, before `limit` and `repeat:none`, which only shape a drawing.
+    match parsed.style.as_deref() {
+        Some("count") => return Ok(folder_docs.len().to_string()),
+        Some("bars") => return bars::draw(parsed, from, target_doc, &folder_docs, all_docs, project, run.terms, site_lang, now),
+        _ => {}
+    }
     let folder_docs = if parsed.skip_repeats { host.not_yet_drawn(folder_docs) } else { folder_docs };
 
-    if is_embed && own_listing_open && is_own_listing_spot(parsed, target_doc, from, all_docs, place_maps) {
+    if is_embed && !run.own_listing_placed.get() && is_own_listing_spot(parsed, target_doc, from, all_docs, place_maps) {
+        run.own_listing_placed.set(true);
         return Ok(OWN_LISTING_PLACEHOLDER.to_string());
     }
     if folder_docs.is_empty() {
@@ -1321,7 +1333,7 @@ pub(crate) fn synthesize_children_marker_for(
         // never an iframe, so size is irrelevant here.
         size: None,
         covers: doc.children_covers.clone(),
-        when: doc.children_when.clone(),
+        when: doc.children_when.clone(), wheres: Vec::new(), by: None,
         pictures: doc.children_pictures.map(|n| n as usize),
         marquee: doc.children_motion.is_some(),
         // `repeat:none` is an embed option only: no frontmatter key opts in.

@@ -17,6 +17,7 @@ Each proposal is a folder here: a `README.md` with the design, and its screens b
 | [Request forms: a form written in markdown, sent to a form service](request-forms/README.md) | In progress |
 | [Syndication: one contract for posting copies to other networks](syndication/README.md) | In progress |
 | [Country maps: colour whole countries from a table](country-maps/README.md) | In progress |
+| [Counts from pages: a number, bars and a region map that follow the pages](counts-from-pages/README.md) | In progress |
 | [A position ruler for a row along an ordered axis](position-ruler/README.md) | Proposed |
 | [Plugin accounts: one Sign in button for every channel](plugin-accounts/README.md) | Proposed |
 | [Duplicate stores in a synced folder: heal them, and stop making them](synced-store-duplicates/README.md) | Shipped |

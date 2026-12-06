@@ -230,7 +230,7 @@ mod tests {
         // `derive_terms` itself (not `inherit_work_locations` directly) so
         // this also pins that `derive_terms` runs the inheritance pass
         // before its own membership derivation.
-        let kinds = vec![super::super::TermKind { roles: Default::default(),
+        let kinds = vec![super::super::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],

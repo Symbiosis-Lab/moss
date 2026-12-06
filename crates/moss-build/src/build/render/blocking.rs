@@ -192,6 +192,7 @@ fn synthetic_folder_doc(
         is_place_namespace_root: is_place_root,
         term_sections: term_index.sections(folder).map(|sections| sections.to_vec()),
         place_children: term_index.children(folder).map(|children| children.to_vec()),
+        direct_children_sort: term_index.kind_for(folder).filter(|_| term_root).and_then(|(kind, edition)| kind.root_order(edition)),
         ..Default::default()
     }
 }
@@ -1382,6 +1383,7 @@ pub fn generate_blocking_content_for_build(
                 site_config.typesetting.as_deref(),
                 &listing_counts,
                 site_config.place_maps.as_ref(),
+                Some(&term_index),
                 Some((&calendar, &site_url)),
                 now,
             )

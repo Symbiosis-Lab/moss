@@ -27,6 +27,10 @@ pub struct FolderEmbedParams {
     /// has ended, or has not. A page with no start or date is past; one
     /// whose start is empty or unreadable is in neither.
     pub when: Option<String>,
+    /// Listing filter: each `where:<field>=<value>`; a page is kept when it matches all.
+    pub wheres: Vec<crate::page::listing::Where>,
+    /// `by:<field>`: split each row of `style:bars` by that field's values.
+    pub by: Option<String>,
     /// How many of a page's own pictures a `style:summary` row draws as a
     /// strip, in place of its one cover: [`MIN_PICTURES`] to [`MAX_PICTURES`].
     pub pictures: Option<usize>,
@@ -127,7 +131,7 @@ pub fn picture_count(raw: &str) -> Result<usize, String> {
 }
 
 /// Recognized keys for the keyed (`key:value` / `key=value`) grammar.
-pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "pictures", "motion", "more", "size", "repeat"];
+pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "where", "by", "pictures", "motion", "more", "size", "repeat"];
 
 /// A segment is keyed when it has at least one known key.
 /// Unknown keys beside a known one are ignored and reported.
@@ -188,6 +192,11 @@ fn merge_keyed_params(out: &mut FolderEmbedParams, raw: &str) {
                 "group" => out.group = Some(v.trim().to_string()),
                 "covers" => out.covers = Some(v.trim().to_string()),
                 "when" => out.when = Some(v.trim().to_string()).filter(|w| matches!(w.as_str(), "past" | "upcoming")),
+                "where" => match crate::page::listing::Where::parse(v) {
+                    Some(filter) => out.wheres.push(filter),
+                    None => out.unknown_keys.push(format!("where:{}", v.trim())),
+                },
+                "by" => out.by = Some(v.trim().to_string()).filter(|f| !f.is_empty()),
                 "pictures" => match picture_count(v) {
                     Ok(n) => out.pictures = Some(n),
                     // Reported with the unknown keys: the value, not the key, is what moss cannot use.
@@ -341,7 +350,11 @@ pub fn listing_marker(inner: &str, source_path: &str) -> Option<String> {
         return None;
     }
     let options = inner.split_once('|').map_or("", |(_, options)| options);
-    Some(emit_marker(target, source_path, &classify_folder_segments(options)))
+    let params = classify_folder_segments(options);
+    let marker = emit_marker(target, source_path, &params);
+    // A line holding only a comment is a block of raw HTML; text around the
+    // marker keeps a lone number a paragraph, as it is inside a sentence.
+    Some(if crate::page::listing_style::draws_block(params.style.as_deref()) { marker } else { format!("<span class=\"moss-count\">{marker}</span>") })
 }
 
 /// The `key=value|…` body of a marker, without its delimiters.
@@ -365,6 +378,12 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
     }
     if let Some(ref w) = params.when {
         parts.push(format!("when={}", w));
+    }
+    for filter in &params.wheres {
+        parts.push(format!("where={}", marker_encode(&format!("{}={}", filter.field, filter.value))));
+    }
+    if let Some(ref by) = params.by {
+        parts.push(format!("by={}", marker_encode(by)));
     }
     if let Some(n) = params.pictures {
         parts.push(format!("pictures={}", n));

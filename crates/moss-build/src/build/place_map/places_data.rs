@@ -612,7 +612,7 @@ mod tests {
     fn context_from_gazetteer_toml(toml_str: &str) -> PlaceMapRenderContext {
         let table: toml::value::Table = toml::from_str(toml_str).unwrap();
         let gaz = crate::vault::places::parse_gazetteer(&table);
-        let mut kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
+        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -631,7 +631,7 @@ mod tests {
     /// links — Japan itself has no row, the roll-up-only case `parent_id`
     /// must still surface.
     fn parents() -> BTreeMap<String, String> {
-        let mut kinds = vec![crate::build::terms::TermKind { roles: Default::default(),
+        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],

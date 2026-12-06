@@ -140,6 +140,7 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "thread_label" => ["Thread", "Verlauf", "这一串", "這一串"],
         "thread_more" => ["{n} more", "{n} weitere", "还有 {n} 条", "還有 {n} 條"],
         "in_reply_to" => ["In reply to", "Antwort auf", "回复", "回覆"],
+        "bars_part_of" => ["{n} of {total}", "{n} von {total}", "{n}（共 {total}）", "{n}（共 {total}）"],
         "series_position" => ["{n} of {total}", "{n} von {total}", "第 {n} 篇，共 {total} 篇", "第 {n} 篇，共 {total} 篇"],
         // Floating nav island. All three name a control that has no
         // visible text of its own: the trail's landmark, the "…" that stands in

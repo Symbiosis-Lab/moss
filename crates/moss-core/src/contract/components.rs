@@ -22,6 +22,7 @@
 //! type-checked guarantee like BUILTIN_FIELDS' compile-time mirror. The
 //! limitation is documented in the spec § Source 2.
 
+mod bars;
 mod country_map;
 mod forms;
 mod places;
@@ -4863,11 +4864,11 @@ const CORE: &[ComponentEntry] = &[
     },
 ];
 
-const TOTAL: usize = CORE.len() + forms::ENTRIES.len() + country_map::ENTRIES.len() + places::ENTRIES.len();
+const TOTAL: usize = CORE.len() + bars::ENTRIES.len() + forms::ENTRIES.len() + country_map::ENTRIES.len() + places::ENTRIES.len();
 
 /// The family slices laid end to end, so the table keeps one public name and
 /// type while each family's rows live in a file of their own.
-const fn concat(parts: [&[ComponentEntry]; 4]) -> [ComponentEntry; TOTAL] {
+const fn concat(parts: [&[ComponentEntry]; 5]) -> [ComponentEntry; TOTAL] {
     let mut out = [parts[0][0]; TOTAL];
     let (mut at, mut part) = (0, 0);
     while part < parts.len() {
@@ -4882,7 +4883,7 @@ const fn concat(parts: [&[ComponentEntry]; 4]) -> [ComponentEntry; TOTAL] {
     out
 }
 
-const ALL: [ComponentEntry; TOTAL] = concat([CORE, forms::ENTRIES, country_map::ENTRIES, places::ENTRIES]);
+const ALL: [ComponentEntry; TOTAL] = concat([CORE, bars::ENTRIES, forms::ENTRIES, country_map::ENTRIES, places::ENTRIES]);
 
 pub const COMPONENTS: &[ComponentEntry] = &ALL;
 

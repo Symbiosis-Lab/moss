@@ -44,6 +44,10 @@ pub struct TermKind {
     /// [`Self::count_in`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub counts: Vec<(String, String)>,
+    /// `[terms.<key>] sort`: the kind's term names in the order its root
+    /// and bars draw them; names left out follow by title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sort: Vec<String>,
     /// Field → its `[fields.<field>] label` as language pairs, for the
     /// fields this kind lists that declare one.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -109,10 +113,18 @@ impl TermKind {
         scope(if self.is_place { "" } else { edition }, &slugged_key(&self.slugs, &self.key, name))
     }
 
+    /// The `sort` list as the order of the kind's root, matched the way a
+    /// folder's own `sort:` list is: by each term page's address leaf.
+    pub fn root_order(&self, edition: &str) -> Option<crate::sort::ResolvedSort> {
+        let leaf = |name: &String| self.key_in(edition, name).rsplit('/').next().unwrap_or_default().to_string();
+        (!self.sort.is_empty())
+            .then(|| crate::sort::ResolvedSort { axis: crate::sort::SortAxis::Title, explicit_order: Some(self.sort.iter().map(leaf).collect()) })
+    }
+
     /// A built-in kind as config would make it, for a map written before
     /// kinds were recorded.
     pub fn builtin(key: &str, field: &str, site_lang: &str) -> TermKind {
-        TermKind {
+        TermKind { sort: Vec::new(),
             key: key.to_string(),
             fields: vec![field.to_string()],
             title: kind_title(key, &[], site_lang),
@@ -202,7 +214,7 @@ pub fn resolve_kinds(
             // Ignored, not an error, on a kind with nothing for it to turn off.
             let explorer = is_place.then_some(kind.explorer).flatten();
             let roles = fields.iter().filter_map(|f| Some((f.clone(), field_labels.get(f)?.clone()))).collect();
-            TermKind { roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
+            TermKind { sort: kind.sort, roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
         })
         .collect();
     (kinds, warnings)

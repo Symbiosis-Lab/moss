@@ -130,6 +130,7 @@ fn shipping_note(sheet: &str) -> &'static str {
         "site/country-map.css" => "shipped only when some page is a country map (`country_map:` in its frontmatter)",
         "site/colophon-credit.css" => "shipped only when [site].credit is set and the colophon is on",
         "site/map-layers.css" => "shipped only when the site declares [map.layers]",
+        "site/bars.css" => "shipped only when some page draws `style:bars`",
         "site/diagrams.css" => "shipped only when some page has a mermaid diagram",
         "site/divider.css" => "shipped only when the theme stylesheet styles no `hr` itself",
         "comments.css" => "linked only when the site has synced comments",

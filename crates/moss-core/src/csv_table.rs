@@ -24,7 +24,7 @@ const KNOWN_KEYS: &[&str] = &["style", "where"];
 pub struct DataOptions {
     pub style: Style,
     /// Every `where:<column>=<value>`; a row is shown only when it matches all.
-    pub filters: Vec<(String, String)>,
+    pub filters: Vec<crate::page::listing::Where>,
     /// What the build should warn about: unknown keys and malformed values.
     pub problems: Vec<String>,
 }
@@ -42,8 +42,8 @@ impl DataOptions {
                 ("style", "table") => out.style = Style::Table,
                 ("style", "list") => out.style = Style::List,
                 ("style", other) => out.problems.push(format!("ignores `style:{other}`; a data file is drawn as `style:table` or `style:list`")),
-                ("where", _) => match value.split_once('=') {
-                    Some((column, wanted)) => out.filters.push((column.trim().to_string(), wanted.trim().to_string())),
+                ("where", _) => match crate::page::listing::Where::parse(value) {
+                    Some(filter) => out.filters.push(filter),
                     None => out.problems.push(format!("ignores `where:{value}`; write `where:<column>=<value>`")),
                 },
                 (other, _) => out.problems.push(format!("ignores unknown option `{other}`; known options: style:table, style:list, where:<column>=<value>")),
@@ -80,11 +80,11 @@ pub fn render(content: &str, separator: char, options: &DataOptions, item_separa
     let column = |name: &str| header.iter().position(|h| h.trim().eq_ignore_ascii_case(name));
     let mut wanted = Vec::with_capacity(options.filters.len());
     let mut missing_column = false;
-    for (name, value) in &options.filters {
-        match column(name) {
-            Some(i) => wanted.push((i, value.as_str())),
+    for filter in &options.filters {
+        match column(&filter.field) {
+            Some(i) => wanted.push((i, filter)),
             None => {
-                warnings.push(format!("has no column `{name}` for `where:{name}={value}`, so it shows no rows"));
+                warnings.push(format!("has no column `{}` for `where:{}={}`, so it shows no rows", filter.field, filter.field, filter.value));
                 missing_column = true;
             }
         }
@@ -92,7 +92,7 @@ pub fn render(content: &str, separator: char, options: &DataOptions, item_separa
     if missing_column {
         rows.clear();
     } else if !wanted.is_empty() {
-        rows.retain(|row| wanted.iter().all(|(i, v)| row.get(*i).is_some_and(|cell| cell.trim() == *v)));
+        rows.retain(|row| wanted.iter().all(|(i, filter)| row.get(*i).is_some_and(|cell| filter.matches(&[cell]))));
         if rows.is_empty() {
             warnings.push("shows no rows: none matches its `where:` filters".to_string());
         }

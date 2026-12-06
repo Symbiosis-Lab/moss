@@ -2819,7 +2819,7 @@ fn a_caption_with_marker_breaking_characters_reaches_the_page_intact() {
 /// resulting docs through the exact chain a body embed takes.
 #[test]
 fn pseudo_folder_place_embed_lists_its_derived_members() {
-    let kind = crate::build::terms::TermKind { roles: Default::default(),
+    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
         cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],
@@ -2850,7 +2850,7 @@ fn pseudo_folder_place_embed_lists_its_derived_members() {
 
 #[test]
 fn place_map_embed_emits_svg_with_placement_and_caption() {
-    let kind = crate::build::terms::TermKind { roles: Default::default(),
+    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
         cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],
@@ -2889,7 +2889,7 @@ fn place_map_embed_emits_svg_with_placement_and_caption() {
 /// still needs a listing of every doc that names it, transitively.
 #[test]
 fn pseudo_folder_rollup_ancestor_embed_lists_its_descendants() {
-    let kind = crate::build::terms::TermKind { roles: Default::default(),
+    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
         cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],

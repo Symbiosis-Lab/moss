@@ -21,6 +21,7 @@ fn all_on() -> SiteAssets {
         event_ends: true,
         video_ladder: true,
         places_explorer: true,
+        bars: true,
         map_layers: true,
         colophon_credit: false,
         field_places: true,

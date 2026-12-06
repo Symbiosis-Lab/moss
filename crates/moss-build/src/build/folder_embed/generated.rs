@@ -33,6 +33,12 @@ pub(crate) fn generated_folder_listing(
         host_url_path: &folder_doc.url_path,
         ..Default::default()
     };
+    // A kind's `sort` list is the one order a generated index is given.
+    let sort = folder_doc.direct_children_sort.as_ref().filter(|s| s.explicit_order.is_some());
+    let members = &match sort {
+        Some(sort) => moss_core::sort::sort_by_resolved(members, sort),
+        None => members.to_vec(),
+    };
     let render_group = |docs: &[&ParsedDocument]| {
         generate_children(
             docs,
@@ -45,8 +51,7 @@ pub(crate) fn generated_folder_listing(
             dir_overrides,
             typesetting,
             Some(media_lookup),
-            // No sort: a generated index lists by date and is never typed.
-            None,
+            sort,
             &rows,
             now,
         )

@@ -40,7 +40,7 @@ mod tests {
     }
 
     fn kind(key: &str, fields: &[&str]) -> TermKind {
-        TermKind { roles: Default::default(),
+        TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: key.to_string(),
             fields: fields.iter().map(|f| f.to_string()).collect(),
@@ -56,11 +56,11 @@ mod tests {
     }
 
     fn tags_with_line() -> TermKind {
-        TermKind { line: Some(true), ..kind("tags", &["tags"]) }
+        TermKind { sort: Vec::new(), line: Some(true), ..kind("tags", &["tags"]) }
     }
 
     fn places() -> TermKind {
-        TermKind { is_place: true, ..kind("places", &["location"]) }
+        TermKind { sort: Vec::new(), is_place: true, ..kind("places", &["location"]) }
     }
 
     fn tagged(url: &str, title: &str, tags: &[&str]) -> ParsedDocument {
@@ -97,7 +97,7 @@ mod tests {
         let mut page = doc("letters/a/index.html", "A");
         page.author = vec!["Ada Example".to_string()];
         page.editor = vec!["Ben Sample".to_string()];
-        let people = TermKind { line: Some(true), ..kind("people", &["author", "editor"]) };
+        let people = TermKind { sort: Vec::new(), line: Some(true), ..kind("people", &["author", "editor"]) };
         let docs = lines_of(vec![page], vec![people]);
         let fields: Vec<&str> = docs[0].term_lines.iter().map(|l| l.field.as_str()).collect();
         assert_eq!(fields, ["author", "editor"]);
@@ -168,7 +168,7 @@ mod tests {
     fn a_place_kind_fed_by_another_field_still_draws_one_location_line() {
         let mut page = doc("posts/a/index.html", "A");
         page.raw_frontmatter = serde_json::from_str(r#"{"place": "Kyoto"}"#).unwrap();
-        let docs = lines_of(vec![page], vec![TermKind { is_place: true, ..kind("places", &["place"]) }]);
+        let docs = lines_of(vec![page], vec![TermKind { sort: Vec::new(), is_place: true, ..kind("places", &["place"]) }]);
         assert_eq!(docs[0].term_lines.len(), 1);
         assert_eq!((docs[0].term_lines[0].field.as_str(), docs[0].term_lines[0].label.as_str()), ("location", "Location"));
     }
@@ -177,7 +177,7 @@ mod tests {
     fn only_the_first_place_kind_draws_a_line() {
         let mut page = doc("posts/a/index.html", "A");
         page.location = vec!["Kyoto".to_string()];
-        let docs = lines_of(vec![page], vec![places(), TermKind { is_place: true, ..kind("venues", &["location"]) }]);
+        let docs = lines_of(vec![page], vec![places(), TermKind { sort: Vec::new(), is_place: true, ..kind("venues", &["location"]) }]);
         assert_eq!(docs[0].term_lines.len(), 1);
     }
 
@@ -185,7 +185,7 @@ mod tests {
     fn line_false_drops_the_place_line_but_still_sets_place_names() {
         let mut page = doc("posts/a/index.html", "A");
         page.location = vec!["Kyoto".to_string()];
-        let docs = lines_of(vec![page], vec![TermKind { line: Some(false), ..places() }]);
+        let docs = lines_of(vec![page], vec![TermKind { sort: Vec::new(), line: Some(false), ..places() }]);
         assert!(docs[0].term_lines.is_empty());
         assert!(!docs[0].draws_place_line());
         assert_eq!(docs[0].place_names.as_deref(), Some("Kyoto"));

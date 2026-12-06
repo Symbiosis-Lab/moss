@@ -675,7 +675,7 @@ mod tests {
             .and_then(|tables| tables.iter().find(|t| t["name"] == "terms.<key>"))
             .unwrap_or_else(|| panic!("no [terms.<key>] entry: {}", json["config_tables"]));
         let rules = terms["rules"].to_string();
-        for key in ["fields", "title", "count", "type", "explorer", "line", "cards", "nav", "order", "landscape"] {
+        for key in ["fields", "title", "count", "type", "explorer", "line", "cards", "nav", "order", "landscape", "sort"] {
             assert!(rules.contains(&format!("`{key}`")), "{key} is missing: {rules}");
         }
     }

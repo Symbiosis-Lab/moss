@@ -435,8 +435,8 @@ mod tests {
     /// kinds table (task A4).
     fn both_kinds() -> Vec<TermKind> {
         vec![
-            TermKind { roles: Default::default(), cards: false, key: AUTHOR_NS.to_string(), fields: vec!["author".to_string()], title: "Authors".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
-            TermKind { roles: Default::default(), cards: false, key: TAGS_NS.to_string(), fields: vec!["tags".to_string()], title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: AUTHOR_NS.to_string(), fields: vec!["author".to_string()], title: "Authors".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: TAGS_NS.to_string(), fields: vec!["tags".to_string()], title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
         ]
     }
 
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn place_namespace_roots_are_the_bare_keys_whose_kind_is_place() {
         let kinds = vec![
-            TermKind { roles: Default::default(),
+            TermKind { sort: Vec::new(), roles: Default::default(),
                 cards: false,
                 key: "places".to_string(),
                 fields: vec!["location".to_string()],
@@ -497,7 +497,7 @@ mod tests {
                 titles: Vec::new(), counts: Vec::new(), is_place: true,
                 parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
             },
-            TermKind { roles: Default::default(),
+            TermKind { sort: Vec::new(), roles: Default::default(),
                 cards: false,
                 key: TAGS_NS.to_string(),
                 fields: vec!["tags".to_string()],
@@ -521,7 +521,7 @@ mod tests {
     /// term is reached through `term_listing` instead.
     #[test]
     fn a_real_index_at_the_place_root_is_flagged_a_deeper_one_is_not() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn claim_through_jury_page_hosts_the_listing() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["jury".to_string()],
@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn claim_through_place_page_hosts_the_listing() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -750,7 +750,7 @@ mod tests {
     // ── task A5: the roll-up ──────────────────────────────────────────────
 
     fn places_kind_with_parents(parents: &[(&str, &str)]) -> TermKind {
-        TermKind { roles: Default::default(),
+        TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -865,7 +865,7 @@ mod tests {
             let parent_name = format!("n{}", (i + 1) % 10);
             parents.insert(key, parent_name);
         }
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -914,7 +914,7 @@ mod tests {
         // `children_by_term` ends up with nothing
         // recorded for it — the emptiness check the render layer applies is
         // the only guard, replacing the dropped `is_place` gate.
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["jury".to_string()],
@@ -930,7 +930,7 @@ mod tests {
 
     #[test]
     fn members_by_field_records_which_field_a_member_came_through() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string(), "editor".to_string()],
@@ -959,7 +959,7 @@ mod tests {
 
     #[test]
     fn term_sections_keeps_a_trailing_group_for_hand_authored_also_in() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string()],
@@ -1009,7 +1009,7 @@ mod tests {
         // `[terms] author = false` leaves the built-in kind in the table with
         // no fields. A real `authors/` directory on that site is an ordinary
         // folder and keeps its own name.
-        let off = vec![TermKind { roles: Default::default(),
+        let off = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "authors".to_string(),
             fields: Vec::new(),
@@ -1024,7 +1024,7 @@ mod tests {
         );
 
         // The same kind, switched on and in use, does title its root.
-        let on = vec![TermKind { roles: Default::default(),
+        let on = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "authors".to_string(),
             fields: vec!["author".to_string()],
@@ -1044,7 +1044,7 @@ mod tests {
         // trailing unlabelled group, so counting groups would see two and
         // put "Author" over the derived half. develop renders one flat list,
         // and every such site's output is byte-identical or it is not.
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "authors".to_string(),
             fields: vec!["author".to_string()],
@@ -1068,7 +1068,7 @@ mod tests {
         // Three declared fields, one of them used: the page renders as a
         // plain listing with no heading, which is what keeps a single-field
         // kind byte-identical to any other folder index.
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string(), "editor".to_string(), "jury".to_string()],
@@ -1086,7 +1086,7 @@ mod tests {
 
     #[test]
     fn two_fields_with_members_split_into_labelled_groups_in_kind_order() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string(), "editor".to_string(), "jury".to_string()],
@@ -1116,7 +1116,7 @@ mod tests {
 
     #[test]
     fn a_generated_term_page_reads_the_same_sections_its_claimed_twin_would() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string(), "jury".to_string()],
@@ -1148,7 +1148,7 @@ mod tests {
         // different listing pipelines. They read the split from two places —
         // the claiming document, and the index — and both render it here, so
         // the same kind cannot come out headed differently on the two.
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string(), "editor".to_string()],
@@ -1212,9 +1212,9 @@ mod tests {
     /// the built-in loses the field, the declared kind gains it.
     fn author_moved_to_people() -> Vec<TermKind> {
         vec![
-            TermKind { roles: Default::default(), cards: false, key: "authors".to_string(), fields: Vec::new(), title: "Authors".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
-            TermKind { roles: Default::default(), cards: false, key: "tags".to_string(), fields: vec!["tags".to_string()], title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
-            TermKind { roles: Default::default(),
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: "authors".to_string(), fields: Vec::new(), title: "Authors".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: "tags".to_string(), fields: vec!["tags".to_string()], title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(),
                 cards: false,
                 key: "people".to_string(),
                 fields: vec!["author".to_string(), "editor".to_string()],
@@ -1289,9 +1289,9 @@ mod tests {
     #[test]
     fn a_moved_tags_namespace_root_also_gets_a_redirect() {
         let moved = vec![
-            TermKind { roles: Default::default(), cards: false, key: "authors".to_string(), fields: vec!["author".to_string()], title: "Authors".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
-            TermKind { roles: Default::default(), cards: false, key: "tags".to_string(), fields: Vec::new(), title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
-            TermKind { roles: Default::default(),
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: "authors".to_string(), fields: vec!["author".to_string()], title: "Authors".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: "tags".to_string(), fields: Vec::new(), title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(),
                 cards: false,
                 key: "topics".to_string(),
                 fields: vec!["tags".to_string()],
@@ -1316,14 +1316,14 @@ mod tests {
         // nothing is owed a forward. Nothing had to be un-recorded for that
         // — the pairs only ever existed while the config said so.
         let reverted = vec![
-            TermKind { roles: Default::default(),
+            TermKind { sort: Vec::new(), roles: Default::default(),
                 cards: false,
                 key: "authors".to_string(),
                 fields: vec!["author".to_string()],
                 title: "Authors".to_string(),
                 titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
             },
-            TermKind { roles: Default::default(), cards: false, key: "tags".to_string(), fields: vec!["tags".to_string()], title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
+            TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: "tags".to_string(), fields: vec!["tags".to_string()], title: "Tags".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default() },
         ];
         let mut docs = vec![doc("posts/a/index.html", "A")];
         docs[0].author = vec!["Ada Lin".to_string()];
@@ -1335,7 +1335,7 @@ mod tests {
     fn a_dimension_switched_off_is_not_a_move() {
         // `[terms] author = false` empties the built-in with no declared kind
         // taking the field. Those pages are gone, not relocated.
-        let off = vec![TermKind { roles: Default::default(),
+        let off = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "authors".to_string(),
             fields: Vec::new(),
@@ -1352,7 +1352,7 @@ mod tests {
 
     #[test]
     fn a_member_named_through_two_fields_of_one_kind_lists_only_once() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string(), "editor".to_string()],
@@ -1428,7 +1428,7 @@ mod tests {
         // declared kind (`[terms.people] fields = ["author"]`) silently
         // stopped linking, even though derive_terms itself already handled
         // the move correctly.
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string()],
@@ -1446,7 +1446,7 @@ mod tests {
 
     #[test]
     fn a_card_credit_names_its_term_kind_and_the_slug_of_its_term_page() {
-        let kinds = vec![TermKind { roles: Default::default(),
+        let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: true,
             key: "marks".to_string(),
             fields: vec!["mark".to_string()],

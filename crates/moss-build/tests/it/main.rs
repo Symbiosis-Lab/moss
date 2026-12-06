@@ -69,6 +69,7 @@ mod concurrent_build_problems_test;
 mod content_lock_test;
 mod contract_lock_test;
 mod copy_dir;
+mod counts_from_pages_test;
 mod country_map_contrast_test;
 mod country_map_search_test;
 mod cross_edition_listing_test;

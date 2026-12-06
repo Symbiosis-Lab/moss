@@ -1215,6 +1215,9 @@ pub struct SiteAssets {
     pub places_explorer: bool,
     /// Some page is a country map, so the panel script and the map's stylesheet ship.
     pub country_map: bool,
+    /// Some page draws `style:bars`. Read from the expanded body, since bars
+    /// come from an embed.
+    pub bars: bool,
     /// The site declares `[map.layers]`, so its map figures carry a credit line.
     pub map_layers: bool,
     /// The site shows its own credit before moss's mark in the colophon
@@ -1276,6 +1279,7 @@ impl SiteAssets {
             out.code |= page.features.code;
             out.stream |= page.features.stream || page.declared.contains_key(moss_core::fields::IN_REPLY_TO);
             out.country_map |= page.country_map.is_some();
+            out.bars |= page.html_content.contains("<ul class=\"moss-bars\">");
             out.field_places |= page.features.field_places || crate::build::components::field_places::title_block_beside_picture(page);
         }
         out

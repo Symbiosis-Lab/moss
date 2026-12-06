@@ -10,7 +10,7 @@ use super::{AUTHOR_NS, TAGS_NS};
 pub const BUILTIN_DEFAULT_FIELDS: [(&str, &str); 2] = [(AUTHOR_NS, "author"), (TAGS_NS, "tags")];
 
 /// The keys of a `[terms.<key>]` table, for `moss describe`.
-pub const KIND_KEY_RULES: [&str; 11] = [
+pub const KIND_KEY_RULES: [&str; 12] = [
     "`fields`: the frontmatter name-list fields that feed the kind. `[terms.tags]` and `[terms.authors]` may leave it out and keep their built-in field.",
     "`title`: the kind's name, text or a table of text per language.",
     "`count`: a term card's count wording with `{n}`, text, a table per language, or false to hide it.",
@@ -22,6 +22,7 @@ pub const KIND_KEY_RULES: [&str; 11] = [
     "`order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).",
     "`landscape`: `\"detail\"` makes a place-typed kind draw from the pack in `.moss/maps/`.",
     "`shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.",
+    "`sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.",
 ];
 
 /// One `[terms.<key>]` table, or a built-in kind no table declared, before
@@ -66,6 +67,8 @@ pub struct RawKind {
     pub landscape: Option<String>,
     /// `[terms.<key>] shapes`: the site's files of region borders, one or a list.
     pub shapes: Vec<String>,
+    /// `[terms.<key>] sort`, the term names in order. Empty when absent.
+    pub sort: Vec<String>,
 }
 
 impl RawKind {
@@ -103,6 +106,8 @@ impl RawKind {
                 Some(list) => list.iter().map(|f| f.text().cloned()).collect(),
                 None => v.text().map(|f| vec![f.clone()]),
             }, &format!("{path} shapes"), "a path or a list of paths", warnings).unwrap_or_default(),
+            sort: read(table.get("sort"), |v| v.array().map(|items| items.iter().filter_map(|i| i.text().cloned()).collect()),
+                &format!("{path} sort"), "a list of term names", warnings).unwrap_or_default(),
         })
     }
 }
@@ -128,7 +133,7 @@ pub(crate) fn with_builtins(declared: &[RawKind], disabled: &[String]) -> Vec<Ra
             titles: Vec::new(),
             counts: Vec::new(),
             kind_type: None,
-            explorer: None, line: None, cards: None, landscape: None, shapes: Vec::new(),
+            explorer: None, line: None, cards: None, landscape: None, shapes: Vec::new(), sort: Vec::new(),
         });
         let fields = if disabled.iter().any(|d| d == field) { Vec::new() } else { vec![field.to_string()] };
         kinds.push(RawKind { fields, ..base });

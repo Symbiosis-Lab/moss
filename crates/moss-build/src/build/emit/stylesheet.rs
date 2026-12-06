@@ -127,6 +127,11 @@ pub const CSS_PARTIALS: &[CssPartial] = &[
         gate: |a| a.colophon_credit,
     },
     CssPartial {
+        name: "bars",
+        source: include_str!("../../assets/css/site/bars.css"),
+        gate: |a| a.bars,
+    },
+    CssPartial {
         name: "diagrams",
         source: include_str!("../../assets/css/site/diagrams.css"),
         gate: |a| a.diagrams,

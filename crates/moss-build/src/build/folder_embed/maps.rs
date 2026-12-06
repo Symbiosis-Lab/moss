@@ -185,7 +185,7 @@ mod tests {
     fn expand(docs: &mut [ParsedDocument], maps: &PlaceMapRenderContext) {
         super::super::expand_markers_in_documents_with_place_maps(
             docs, &super::super::tests::test_project(), &Default::default(),
-            &crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &Default::default(), None, &Default::default()), None, &Default::default(), Some(maps), None,
+            &crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &Default::default(), None, &Default::default()), None, &Default::default(), Some(maps), None, None,
             crate::build::inputs::now(),
         );
     }
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn article_and_place_maps_share_a_unique_svg_sequence() {
         let (mut docs, maps) = fixture("![[story|style:map]]\n\n![[/places/kyoto/|style:map]]\n\n![[/places/kyoto/|style:map]]", "other.md");
-        let kind = crate::build::terms::TermKind { roles: Default::default(),
+        let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".into(), fields: vec!["location".into()], title: "Places".into(),
             titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),

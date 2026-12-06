@@ -79,6 +79,14 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp { name: "--moss-country-fill-6", owner: "moss-country-map", default: "mixed between fill-low and fill-high", description: "Overrides the colour of level 6 (counting from the lowest) on a country map." },
     CustomProp { name: "--moss-country-fill-7", owner: "moss-country-map", default: "mixed between fill-low and fill-high", description: "Overrides the colour of level 7 (counting from the lowest) on a country map." },
 
+    CustomProp { name: "--moss-bar-fill-1", owner: "moss-bars", default: "the accent", description: "Colour of segment 1 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-2", owner: "moss-bars", default: "the accent mixed 70% into the background", description: "Colour of segment 2 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-3", owner: "moss-bars", default: "the accent mixed 50% into the background", description: "Colour of segment 3 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-4", owner: "moss-bars", default: "the accent mixed 36% into the background", description: "Colour of segment 4 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-5", owner: "moss-bars", default: "the accent mixed 25% into the background", description: "Colour of segment 5 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-6", owner: "moss-bars", default: "the accent mixed 16% into the background", description: "Colour of segment 6 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-7", owner: "moss-bars", default: "the accent mixed 9% into the background", description: "Colour of segment 7 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+
     CustomProp {
         name: "--moss-title-size",
         owner: "moss-article-title",
