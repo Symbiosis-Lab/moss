@@ -45,6 +45,23 @@ pub(crate) fn populate_direct_children_sorts(docs: &mut [ParsedDocument]) {
     }
 }
 
+/// The order a kind's `sort` gives the folder at `folder`, when it is a kind's root.
+pub(crate) fn kind_root_order(term_index: &crate::build::terms::TermIndex, folder: &str) -> Option<moss_core::sort::ResolvedSort> {
+    term_index.kind_for(folder).and_then(|(kind, edition)| kind.root_order(edition))
+}
+
+/// A page that takes a kind root's address (`url: topics`) is that root: it
+/// lists in the kind's order unless it names its own.
+pub(crate) fn order_pages_on_kind_roots(documents: &mut [ParsedDocument], term_index: &crate::build::terms::TermIndex) {
+    // The page's own `sort:`, not one cascaded onto it from a folder above.
+    let declares_sort = |d: &ParsedDocument| d.raw_frontmatter.get("sort").is_some_and(|v| serde_json::from_value::<moss_core::sort::SortField>(v.clone()).is_ok());
+    for doc in documents.iter_mut().filter(|d| !declares_sort(d) && d.direct_children_sort.as_ref().map_or(true, |s| s.explicit_order.is_none())) {
+        if let Some(order) = doc.url_path.strip_suffix("/index.html").and_then(|folder| kind_root_order(term_index, folder)) {
+            doc.direct_children_sort = Some(order);
+        }
+    }
+}
+
 /// A folder whose pages moss before 0.15.30 linked to the previous and next
 /// page from its order alone, and that sets no `series:` to keep them.
 #[derive(Debug, Clone, PartialEq, Eq)]

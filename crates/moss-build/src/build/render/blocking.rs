@@ -192,7 +192,7 @@ fn synthetic_folder_doc(
         is_place_namespace_root: is_place_root,
         term_sections: term_index.sections(folder).map(|sections| sections.to_vec()),
         place_children: term_index.children(folder).map(|children| children.to_vec()),
-        direct_children_sort: term_index.kind_for(folder).filter(|_| term_root).and_then(|(kind, edition)| kind.root_order(edition)),
+        direct_children_sort: crate::build::scan::sort_inference::kind_root_order(term_index, folder),
         ..Default::default()
     }
 }
@@ -1274,6 +1274,7 @@ pub fn generate_blocking_content_for_build(
         // keys) and before the incremental verdict (so listing digests see
         // the derived membership).
         let term_index = crate::build::terms::derive_terms(&mut documents, site_config.term_kinds.clone());
+        crate::build::scan::sort_inference::order_pages_on_kind_roots(&mut documents, &term_index);
         // Design rule 3, byline surface: a name-list field's value that the
         // author also typed in a `byline:` row becomes a markdown link to
         // its term page. Before the verdict for the same reason as above —

@@ -107,6 +107,43 @@ fn bars_follow_the_kinds_sort_and_split_by_a_field_in_its_kinds_sort() {
 }
 
 #[test]
+fn bars_follow_the_kinds_sort_when_a_page_takes_the_roots_address() {
+    let reach_page = "---\ntitle: Reach\nurl: reach\nchildren: false\n---\n\n![[/reach/|style:bars]]\n";
+    let site = sorted_site_with(&[("Reach.md", reach_page)]);
+    assert_eq!(bar_rows(&site.html("reach/index.html")), ["one region 1", "nationwide 2"]);
+}
+
+#[test]
+fn a_list_follows_the_kinds_sort_when_a_page_takes_the_roots_address() {
+    let reach_page = "---\ntitle: Reach\nurl: reach\nchildren: false\n---\n\n![[/reach/|style:list]]\n";
+    let site = sorted_site_with(&[("Reach.md", reach_page)]);
+    let html = site.html("reach/index.html");
+    let at = |name: &str| html.find(name).unwrap_or_else(|| panic!("{name} is not listed in {html}"));
+    assert!(at("one region") < at("nationwide"), "the kind's sort puts `one region` first");
+}
+
+#[test]
+fn a_page_on_the_roots_address_keeps_the_sort_it_declares() {
+    let reach_page = "---\ntitle: Reach\nurl: reach\nsort: title\nchildren: false\n---\n\n![[/reach/|style:list]]\n";
+    let site = sorted_site_with(&[("Reach.md", reach_page)]);
+    let html = site.html("reach/index.html");
+    let at = |name: &str| html.find(name).unwrap_or_else(|| panic!("{name} is not listed in {html}"));
+    assert!(at("nationwide") < at("one region"), "the page's own `sort: title` beats the kind's sort");
+}
+
+#[test]
+fn a_folder_under_a_kind_root_keeps_its_own_order() {
+    let site = sorted_site_with(&[
+        ("reach/notes/index.md", "---\ntitle: Notes\nchildren: false\n---\n\n![[/reach/notes/|style:list]]\n"),
+        ("reach/notes/one-region.md", "---\ntitle: One region notes\n---\n"),
+        ("reach/notes/nationwide.md", "---\ntitle: Nationwide notes\n---\n"),
+    ]);
+    let html = site.html("reach/notes/index.html");
+    let at = |name: &str| html.find(name).unwrap_or_else(|| panic!("{name} is not listed in {html}"));
+    assert!(at("Nationwide notes") < at("One region notes"), "a folder below the root lists by title, not in the kind's order");
+}
+
+#[test]
 fn bars_on_an_address_of_pages_only_are_a_problem() {
     let mut files = projects();
     files.push(("index.md".into(), "---\ntitle: Home\n---\n\n![[/projects/|style:bars]]\n".into()));
