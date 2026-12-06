@@ -278,6 +278,11 @@ pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), String>
     crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "publish")
 }
 
+#[test]
+fn check_folder_keeps_the_host_exit_code_contract() {
+    let _: fn(&std::path::Path, &str) -> Result<(), i32> = check_folder;
+}
+
 /// Run a resolved route to completion on its own runtime.
 ///
 /// Both binaries call this, which is the point: since C4g the app's
