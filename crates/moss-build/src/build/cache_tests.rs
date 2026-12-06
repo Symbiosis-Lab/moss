@@ -3397,10 +3397,10 @@ fn availability_owned_merge_leaves_a_record_that_already_holds_it_unwritten() {
     });
 }
 
-/// A record in a managed folder whose next `reads` reads find it in the cloud,
+/// A record in a managed folder whose next read finds it in the cloud,
 /// holding only a `format-probe` entry. Returns the guards and its inode.
 #[cfg(unix)]
-pub(crate) fn cloud_held_owned_record(cache: &TransformCache, oid: &str, reads: u32) -> (impl Drop, impl Drop, u64) {
+fn cloud_held_owned_record(cache: &TransformCache, oid: &str) -> (impl Drop, impl Drop, u64) {
     use crate::build::cloud_readiness::{StorageOperation, storage::TestFault};
     use std::os::unix::fs::MetadataExt;
     let path = cache.record_path(oid);
@@ -3409,7 +3409,7 @@ pub(crate) fn cloud_held_owned_record(cache: &TransformCache, oid: &str, reads: 
     let seed = TransformRecord { source_oid: oid.to_string(), source_size: 1, transforms: [("format-probe".into(), entry)].into_iter().collect() };
     write_record_file_for_test(&path, &seed);
     let inode = fs::metadata(&path).unwrap().ino();
-    crate::build::io_utils::fault::fail_reads(&path, libc::EDEADLK, reads);
+    crate::build::io_utils::fault::fail_reads(&path, libc::EDEADLK, 1);
     (managed, crate::build::icloud::pretend::evicted_until_requested(&path), inode)
 }
 
@@ -3423,7 +3423,7 @@ fn media_meta_leaves_a_record_the_cloud_holds_unwritten() {
         let dir = tempfile::tempdir().unwrap();
         let cache = TransformCache::for_site(&crate::moss_paths::MossPaths::new(dir.path()));
         let oid = "e".repeat(64);
-        let (_managed, _in_cloud, inode) = cloud_held_owned_record(&cache, &oid, 1);
+        let (_managed, _in_cloud, inode) = cloud_held_owned_record(&cache, &oid);
         let meta = crate::build::cache::CachedMediaMeta { dimensions: Some((4, 3)), dominant_color: None, lqip_data_uri: None, is_animated: false };
 
         crate::build::scan::scan::write_media_meta(&cache, Some(&oid), None, "", 1, &meta);

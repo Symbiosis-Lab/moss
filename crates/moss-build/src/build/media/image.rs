@@ -360,7 +360,8 @@ fn image_magic(path: &Path) -> MagicVerdict {
 }
 
 /// Transform name under which `should_skip`'s cached verdict is stored in
-/// this computer's records ([`crate::build::cache::TransformCache::machine_local`]). Not a real converted-image
+/// this computer's records
+/// ([`crate::build::cache::TransformCache::machine_local`]). Not a real converted-image
 /// output — the "output blob" is a tiny JSON encoding of the `Option<SkipReason>`
 /// verdict itself, stored via `ObjectStore::store_bytes` so it can reuse the
 /// exact same content-addressed, params-aware, existence-verified cache
