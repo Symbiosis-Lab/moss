@@ -28,6 +28,9 @@
     ],
     "patchedDependencies": {
       "idiomorph@0.7.4": "patches/idiomorph@0.7.4.patch"
+    },
+    "overrides": {
+      "@types/node": "24.13.3"
     }
   }
 }
