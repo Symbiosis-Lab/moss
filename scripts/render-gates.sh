@@ -81,6 +81,7 @@ GATES_BUILD=(
   lead-listing
   poster-listing
   listing-picture-strip
+  listing-rows
   stream-listing
   marquee
   field-place-end

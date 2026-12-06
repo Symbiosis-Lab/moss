@@ -6330,3 +6330,84 @@ The programme follows.
 `,
   },
 };
+
+// Plain listings of rows, and a theme that centres a grid's short last row: the recipe is copied from
+// "Centre a short last row" in the guide's authoring reference; change both together.
+// Served by playwright/listing-rows.config.ts.
+const EVENT = (title: string, start: string) => `---
+title: ${title}
+start: ${start}
+location: Riverside Community Hall
+---
+
+Doors at seven.
+`;
+
+export const LISTING_ROWS_GATE: ScratchSiteSpec = {
+  name: "listing-rows-gate",
+  files: {
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+
+[terms.places]
+type = "place"
+fields = ["location"]
+`,
+    ".moss/places.toml": `["Riverside Community Hall"]
+lat = 40.7
+lng = -74.0
+precision = "city"
+
+["Harbour Pavilion"]
+lat = 40.71
+lng = -74.01
+precision = "city"
+`,
+    ".moss/theme/style.css": `.moss-cards[data-layout="grid"] { display: flex; flex-wrap: wrap; justify-content: center; }
+.moss-cards[data-layout="grid"] > .moss-card { display: block; flex: 0 1 var(--moss-card-min, 280px); min-inline-size: 0; }
+`,
+    "index.md": `---
+title: River Notes
+uid: "lrows0001"
+children: false
+---
+
+What is on this season.
+
+![[events/]]
+
+Every event is free; bring a friend.
+`,
+    "events/index.md": `---
+title: Events
+uid: "lrows0010"
+children_style: list
+children_group: none
+---
+`,
+    "events/reading.md": EVENT("An evening of readings from the winter anthology", "2026-03-14T19:00"),
+    "events/workshop.md": EVENT("Workshop", "2026-04-02T18:30"),
+    "events/film.md": EVENT("Film night: three short documentaries", "2026-05-20T20:00"),
+    // A folder with a description draws its date, places and count after the title.
+    "events/festival/index.md": `---
+title: Harbour festival
+uid: "lrows0011"
+date: 2026-06-13
+location: [Riverside Community Hall, Harbour Pavilion]
+description: Two days of music by the water.
+---
+`,
+    "events/festival/opening.md": EVENT("Opening concert", "2026-06-13T11:00"),
+    "season/index.md": `---
+title: Season
+uid: "lrows0020"
+children_style: grid
+---
+`,
+    ...Object.fromEntries(
+      ["First", "Second", "Third", "Fourth", "Fifth"].map((n) => [`season/${n.toLowerCase()}.md`, `---\ntitle: ${n} round\n---\n\nShortlist.\n`]),
+    ),
+  },
+};

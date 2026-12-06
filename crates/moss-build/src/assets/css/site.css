@@ -5199,13 +5199,16 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
    Shared Prefix-Link Pattern
    Used by moss-card (minimal variant) and moss-series-nav for consistent styling:
    - Flexbox with baseline alignment
-   - Prefix (date/arrow) stays fixed, doesn't wrap
+   - Prefix (date/arrow) keeps its width beside the title, and wraps only on a line of its own
    - Title wraps independently
    - Only title changes color on hover
    ========================================================================== */
 
+/* A prefix longer than half the line (an event's weekday, date, time and
+   place) puts the title on a line of its own. */
 .moss-prefix-link {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.5em;
   /* No rest-state underline (defeated the "underline only title on hover"
@@ -5214,7 +5217,6 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
 }
 
 .moss-prefix-link-prefix {
-  flex-shrink: 0;
   color: var(--moss-color-muted);
 }
 
@@ -5225,6 +5227,12 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
 
 .moss-prefix-link-title {
   color: var(--moss-color-text);
+  min-inline-size: 0;
+}
+
+/* The title claims half the line, so it is never squeezed to a letter a line. */
+.moss-prefix-link > :is(.moss-prefix-link-title, .moss-prefix-link-text) {
+  flex: 1 1 50%;
 }
 
 /* Only a row that links somewhere reacts; a row with no page stays still. */
@@ -5239,7 +5247,6 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
 }
 
 .moss-prefix-link-suffix {
-  flex-shrink: 0;
   color: var(--moss-color-muted);
   font-size: 0.875em;
 }
@@ -5381,6 +5388,12 @@ article .moss-cards[data-layout="minimal"] .moss-card a,
 .moss-cards-container:has(> .moss-cards[data-layout="minimal"] > .moss-cards-minimal-year-group:last-child) + .moss-cards-container:has(> .moss-cards[data-layout="list"]),
 .moss-collection-cover-row + .moss-cards-container:has(> .moss-cards[data-layout="list"]) {
   margin-block-start: 0;
+}
+
+/* A list carries no space below itself, so text after it takes the space
+   prose leaves above one. */
+.moss-cards-container:has(> .moss-cards[data-layout="list"]) + p {
+  margin-block-start: var(--moss-space-2xl);
 }
 
 .latest-list {
