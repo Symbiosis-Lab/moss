@@ -4,11 +4,29 @@ use super::*;
 use crate::build::manifest::{hold_back_for_tests, keep_articles_for_tests};
 use crate::config::deployment::DomainDeploymentConfig;
 use crate::syndication::channel::Form;
-use crate::syndication::record::{Handoff, Records, RemoteRef, State};
-use crate::syndication::send::{send_due, HeldWhy, Outcome, SendOptions, Sent};
+use crate::syndication::record::{Handoff, Records, RemoteRef, State, Stays};
+use crate::syndication::send::{after_live, send_due, HeldWhy, Outcome, SendOptions, Sent};
 
 const UID: &str = "aaaa0001";
 const SITE: &str = "https://www.example.org";
+
+/// Fake network: return the outbound job in the posted address.
+fn echo_channel(root: &Path, name: &str, idempotent: bool) {
+    let posted = "async function (job) { return { success: true, copy: { id: '1', url: 'https://network.example/' + encodeURIComponent(JSON.stringify(job)) } }; }";
+    let drafted = "async function (job) { return { success: true, copy: { handoff: { id: 'd-1', text: JSON.stringify(job), open_url: 'https://network.example/d-1' } } }; }";
+    let update = format!("async function (job) {{ return job.previous.id === 'd-1' ? await ({drafted})(job) : await ({posted})(job); }}");
+    let find = "async function () { return { success: true, copy: { handoff: { id: 'd-1', text: '', open_url: 'https://network.example/d-1' } } }; }";
+    crate::syndication::test_channel(root, name, &format!("{{ publish_copy: {posted}, update_copy: {update}, find_copy: {find} }}"));
+    let path = root.join(".moss/plugins").join(name).join("manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    manifest["contributes"]["channel"]["syndication"] = serde_json::json!({ "forms": [name], "idempotent": idempotent });
+    std::fs::write(path, manifest.to_string()).unwrap();
+}
+
+fn echoed_job(url: &str) -> String {
+    percent_encoding::percent_decode_str(url.strip_prefix("https://network.example/").unwrap())
+        .decode_utf8_lossy().into_owned()
+}
 
 /// The post as one build holds it: `words` are its title, text, description and cover.
 fn built(words: &str, dressed: bool) -> ArticleMap {
@@ -36,16 +54,8 @@ impl Site {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::write(root.join("a.md"), "---\ntitle: Folder\n---\nFolder text.\n").unwrap();
-        for (name, forms) in [("long", "long"), ("short", "short")] {
-            let posted = "async function (job) { return { success: true, copy: { id: '1', url: 'https://network.example/' + encodeURIComponent(JSON.stringify(job)) } }; }";
-            let drafted = "async function (job) { return { success: true, copy: { handoff: { id: 'd-1', text: JSON.stringify(job), open_url: 'https://network.example/d-1' } } }; }";
-            let update = format!("async function (job) {{ return job.previous.id === 'd-1' ? await ({drafted})(job) : await ({posted})(job); }}");
-            let find = "async function () { return { success: true, copy: { handoff: { id: 'd-1', text: '', open_url: 'https://network.example/d-1' } } }; }";
-            crate::syndication::test_channel(root, name, &format!("{{ publish_copy: {posted}, update_copy: {update}, find_copy: {find} }}"));
-            let path = root.join(".moss/plugins").join(name).join("manifest.json");
-            let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            manifest["contributes"]["channel"]["syndication"] = serde_json::json!({ "forms": [forms], "idempotent": idempotent });
-            std::fs::write(path, manifest.to_string()).unwrap();
+        for name in ["long", "short"] {
+            echo_channel(root, name, idempotent);
         }
         let site = Self { dir, folder: built("Folder", true) };
         site.publish("g2", Some(&built("Live", true)));
@@ -87,9 +97,7 @@ impl Site {
         let outcome = send_due(self.root(), &manager, &self.folder, &opts).await.pop().map(|s| s.outcome);
         let job = match &outcome {
             Some(Outcome::HandedOff { text, .. }) => text.clone(),
-            Some(Outcome::Posted { url } | Outcome::Updated { url }) => {
-                percent_encoding::percent_decode_str(url.trim_start_matches("https://network.example/")).decode_utf8_lossy().into_owned()
-            }
+            Some(Outcome::Posted { url } | Outcome::Updated { url }) => echoed_job(url),
             _ => String::new(),
         };
         (outcome, serde_json::from_str(&job).unwrap_or_default())
@@ -140,6 +148,73 @@ async fn a_first_copy_and_a_rewritten_one_carry_the_live_page() {
     site.each_sends("Live", true).await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_article() {
+    use crate::build::manifest::{published_article, SealedManifest};
+    use crate::deploy::one_shot::{build_and_seal, require_sealed};
+    use crate::moss_paths::MossPaths;
+    use crate::vault::deployment_state::{record_publish, PublishOutcome};
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path();
+    let root = crate::vault::paths::VaultRoot::resolve(folder);
+    let _session = crate::system::folder_session::register_session(root.as_str());
+    echo_channel(folder, "long", false);
+    std::fs::write(folder.join(".moss/state.toml"), "[deployment]\nsite_id = \"site-1\"\n").unwrap();
+    std::fs::write(folder.join("index.md"), "---\ntitle: Home\n---\nWelcome.\n").unwrap();
+    let write_article = |body: &str| {
+        std::fs::write(folder.join("a.md"), format!("---\ntitle: A note\nuid: {UID}\nsyndicate: [long]\n---\n{body}\n")).unwrap();
+    };
+    let build = || async {
+        let host = crate::cli::host::cli_host_ports(root.as_str());
+        require_sealed(build_and_seal(&root, host, crate::build::PluginMode::Skip, false).await.unwrap()).unwrap()
+    };
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let send = async |retry| {
+        let channels = ["long".to_string()];
+        let opts = SendOptions { only_source: Some("a.md"), retry: if retry { &channels } else { &[] }, ..SendOptions::test(SITE, &emit) };
+        let sent = after_live(folder, &opts, || cache.get_or_create(root.as_str())).await;
+        let [Sent { outcome: Outcome::Posted { url }, .. }] = sent.as_slice() else {
+            panic!("expected one posted copy, got {sent:?}");
+        };
+        serde_json::from_str::<serde_json::Value>(&echoed_job(url)).unwrap()
+    };
+
+    let published_words = "The published article.";
+    let unpublished_words = "The unpublished edit.";
+    write_article(published_words);
+    let published: SealedManifest = build().await;
+    crate::deploy::landed::tests::land(folder, &published).await;
+    record_publish(root.as_str(), "moss:site-1", PublishOutcome {
+        url: SITE.into(), generation_id: Some(published.generation_id().to_string()), ..Default::default()
+    }).unwrap();
+    let first = send(false).await;
+    assert!(first["article"]["html"].as_str().unwrap().contains(published_words), "{first}");
+
+    write_article(unpublished_words);
+    let rebuilt = build().await;
+    assert_ne!(rebuilt.generation_id(), published.generation_id());
+    let mp = MossPaths::new(folder);
+    let latest: ArticleMap = serde_json::from_slice(&std::fs::read(mp.article_map()).unwrap()).unwrap();
+    let latest_article = latest.articles.values().find(|a| a.source_path == "a.md").unwrap();
+    assert!(latest_article.content.contains(unpublished_words), "latest build: {latest_article:?}");
+    let live = crate::build::site_config::get_domain_config(root.as_str()).unwrap();
+    assert_eq!(live.last_deployed_generation_id.as_deref(), Some(published.generation_id()));
+    assert!(published_article(folder, "a.md").unwrap().content.contains(published_words));
+
+    let records = Records::in_vault(&mp);
+    let mut prior = records.get(UID, "long").unwrap();
+    assert_eq!((prior.state, prior.post.as_ref(), prior.update_due), (State::Posted, None, false));
+    // The remote copy is gone, so the retry posts again even if its text is unchanged.
+    prior.stays = Some(Stays::Deleted);
+    records.save(&prior).unwrap();
+    let resent = send(true).await;
+    let body = resent["article"]["html"].as_str().unwrap();
+    assert!(body.contains(published_words) && !body.contains(unpublished_words),
+        "expected the resend to carry {published_words:?}, but its outbound article was {body:?}");
+}
+
 /// The network may already hold the copy that was cut off, under this same key.
 #[tokio::test]
 async fn an_interrupted_attempt_is_finished_with_the_post_it_began_with() {
@@ -175,7 +250,6 @@ async fn a_draft_the_network_refused_to_rewrite_keeps_its_own_post() {
 /// A copy deleted there has none, and is posted again.
 #[tokio::test]
 async fn a_press_on_a_copy_that_already_says_what_the_site_says_waits_for_a_publish() {
-    use crate::syndication::record::Stays;
     for stays in [None, Some(Stays::Locked), Some(Stays::Deleted)] {
         let mut site = Site::new(false);
         site.record(State::Due, |_| {});
