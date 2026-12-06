@@ -25,6 +25,7 @@ mod data_file_list_test;
 mod dead_link_list_test;
 mod declared_fields_test;
 mod deleted_page_preview_test;
+mod deploy_containing_site_test;
 mod deploy_direct_target_test;
 mod deploy_site_dir_test;
 mod deploy_site_files_test;
