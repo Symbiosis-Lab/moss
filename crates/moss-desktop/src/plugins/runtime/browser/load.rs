@@ -108,6 +108,14 @@ fn next(answer: &Value, standing: Standing) -> Next {
     }
 }
 
+/// The page's other GETs, as the page script shaped them: log-safe words only,
+/// since the answer is the page's to write.
+fn others(answer: &Value) -> Vec<String> {
+    let shape = |s: &str| s.strip_prefix("GET ").is_some_and(|rest| rest.len() <= 512 && rest.bytes().all(|b| b.is_ascii_graphic()));
+    let all = answer["others"].as_array().map(Vec::as_slice).unwrap_or_default();
+    all.iter().filter_map(Value::as_str).filter(|s| shape(s)).take(12).map(str::to_owned).collect()
+}
+
 /// Before `fill` puts anything in: `Ok(None)` to go on, else its whole answer.
 pub(super) async fn before_fill(app: &tauri::AppHandle, fill: &EditorFill) -> Result<Option<Value>, FillError> {
     let Some(draft) = waiting_draft(app) else { return Ok(None) };
@@ -118,6 +126,9 @@ pub(super) async fn before_fill(app: &tauri::AppHandle, fill: &EditorFill) -> Re
     let seen: Vec<Seen> = serde_json::from_value(answer["seen"].clone()).unwrap_or_default();
     let standing = draft.standing(&seen);
     park::note(Line::Load(standing.clone()));
+    if matches!(standing, Standing::NotSeen { .. }) {
+        park::note(Line::LoadOthers(others(&answer)));
+    }
     match next(&answer, standing) {
         Next::Fill => Ok(None),
         Next::NoEditor(answer) => Ok(Some(answer)),

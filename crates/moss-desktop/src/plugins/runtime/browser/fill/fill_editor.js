@@ -567,7 +567,8 @@ async function watchTake(job) {
   return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: documentId(), missed: Math.max(0, w.timed - w.counted) };
 }
 
-// The lines `watch_page.js` kept of this page's load; null where it is not in.
+// What `watch_page.js` kept of this page's load: its matched lines and the
+// shapes of its other GETs; null where it is not in.
 function loadLines(panel) {
   var lines = null;
   var hear = function (e) {
@@ -576,7 +577,8 @@ function loadLines(panel) {
   document.addEventListener(panel + "-lines", hear);
   document.dispatchEvent(new CustomEvent(panel + "-read", { cancelable: true }));
   document.removeEventListener(panel + "-lines", hear);
-  return Array.isArray(lines) ? lines : null;
+  if (Array.isArray(lines)) return { lines: lines, others: [] };
+  return lines && Array.isArray(lines.lines) ? { lines: lines.lines, others: Array.isArray(lines.others) ? lines.others : [] } : null;
 }
 
 // What the page was answered as it loaded the draft `id`, once its editor
@@ -584,11 +586,13 @@ function loadLines(panel) {
 // no `target`, the answers alone are waited for.
 var LOADED_MS = 3000;
 async function loadRead(job) {
-  var editor = !job.target || !!(await waitFor(job.target, job.ms)), lines = [];
+  var editor = !job.target || !!(await waitFor(job.target, job.ms)), lines = [], others = [];
   var named = function (l) { return l.id === job.id || l.draft === job.id || String(l.path).split("/").indexOf(job.id) >= 0; };
   for (var until = Date.now() + (job.target ? LOADED_MS : job.ms); ; await sleep(200)) {
-    lines = loadLines(job.panel) || [];
-    if (!editor || lines.some(named) || Date.now() > until) return { editor: editor, seen: lines, url: location.href };
+    var read = loadLines(job.panel) || { lines: [], others: [] };
+    lines = read.lines;
+    others = read.others;
+    if (!editor || lines.some(named) || Date.now() > until) return { editor: editor, seen: lines, others: others, url: location.href };
   }
 }
 

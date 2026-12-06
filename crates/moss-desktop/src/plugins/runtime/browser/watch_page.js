@@ -9,6 +9,7 @@
   var MAX_NAMES = 64, MAX_NAME = 40, MAX_STATE = 8, MAX_NODES = 5000, MAX_DEPTH = 8;
   var MAX_FIELDS = 8, MAX_CANDIDATES = 200, MAX_PATH = 200;
   var MAX_LINES = 20, MAX_WORD = 60, MAX_ADDRESS = 512;
+  var MAX_OTHERS = 12, MAX_OTHER_PATHS = 3, READ_MAX = 512 * 1024;
   // How long a loading page is read when moss never says whether it holds the draft.
   var HOLD_MS = 10000;
   // How long shapes are held when moss never says that it watches the page.
@@ -43,14 +44,61 @@
     });
   }
 
+  // The id as a whole run of digits, not inside a longer one.
+  var hasId = function (text, id) {
+    for (var at = id ? text.indexOf(id) : -1; at >= 0; at = text.indexOf(id, at + 1)) {
+      if (!/\d/.test(text.charAt(at - 1)) && !/\d/.test(text.charAt(at + id.length))) return true;
+    }
+    return false;
+  };
+
+  // What a field's value looks like, where it could be the draft's id, state or address.
+  var kind = function (key, value) {
+    if (job.keys.indexOf(key.toLowerCase()) >= 0 && (typeof value === "boolean" || typeof value === "string" || Number.isSafeInteger(value))) return "state";
+    if (typeof value === "string" && /^https:\/\//i.test(value)) {
+      return quiet(function () { return onDomain(job.domains, new URL(value).hostname) ? "address" : null; }) || null;
+    }
+    if (!/(id|ids|urn|uuid)$/i.test(key) || typeof value === "boolean") return null;
+    if (/^\d{5,}$/.test(String(value))) return "digits";
+    return typeof value === "string" && /^[\w:(),.%-]{6,120}$/.test(value) ? "other" : null;
+  };
+  var RANK = ["state", "address", "digits", "other"];
+
+  // The names in an answer, the few state words moss knows, and the fields by which
+  // a declaration could read it: the address's own id first, one entry for each.
+  function shape(write, value, ids) {
+    var nodes = 0, fields = {}, count = 0;
+    (function walk(v, path, depth) {
+      if (!v || typeof v !== "object" || depth > MAX_DEPTH || ++nodes > MAX_NODES) return;
+      if (Array.isArray(v)) { v.slice(0, 20).forEach(function (x) { walk(x, path + "[]", depth + 1); }); return; }
+      Object.keys(v).slice(0, 200).forEach(function (key) {
+        var word = v[key], at = path ? path + "." + key : key;
+        if (key.length <= MAX_NAME && write.n.length < MAX_NAMES && write.n.indexOf(key) < 0) write.n.push(key);
+        if (job.keys.indexOf(key.toLowerCase()) >= 0 && write.v.length < MAX_STATE) {
+          if (typeof word === "boolean") write.v.push([key, word]);
+          else if (typeof word === "string" && job.values.indexOf(word.toLowerCase()) >= 0) write.v.push([key, word]);
+        }
+        var is = at.length <= MAX_PATH && count < MAX_CANDIDATES ? kind(key, word) : null;
+        if (is) {
+          var same = (is === "digits" || is === "other") && ids.some(function (id) { return hasId(String(word), id); }), name = is + " " + at;
+          if (!fields[name]) { fields[name] = [at, is, same]; count++; }
+          else if (same) fields[name][2] = true;
+        }
+        walk(word, at, depth + 1);
+      });
+    })(value, "", 0);
+    var rank = function (f) { return f[2] ? -1 : RANK.indexOf(f[1]); };
+    write.f = Object.keys(fields).map(function (k) { return fields[k]; }).sort(function (a, b) { return rank(a) - rank(b); }).slice(0, MAX_FIELDS);
+  }
+
   // The declared answers of a draft's load, as the engine's `Seen`.
   function loading() {
     var editor = job.editors.find(function (e) { return e.host === location.hostname && matches(e.path, location.pathname); });
     if (!editor) return null;
-    var lines = [], me, timer = setTimeout(stop, HOLD_MS);
+    var lines = [], others = [], held = {}, me, timer = setTimeout(stop, HOLD_MS);
     var heard = {
       "-hold": function () { clearTimeout(timer); },
-      "-read": function () { tell(job.panel + "-lines", JSON.stringify(lines)); },
+      "-read": function () { tell(job.panel + "-lines", JSON.stringify({ lines: lines, others: others.map(shown) })); },
       "-stop": stop,
     };
     var listen = function (e) {
@@ -65,12 +113,41 @@
     }
 
     // A value the engine may compare; never cut short, so nothing matches by its start.
-    var word = function (value, path, max) {
+    var walk = function (value, path) {
       path.split(".").forEach(function (key) {
         value = value !== null && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
       });
+      return value;
+    };
+    var word = function (value, path, max) {
+      value = walk(value, path);
       var plain = typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value);
       return plain && String(value).length <= max ? String(value) : null;
+    };
+    // The shape of a GET no declared answer matched, never what is in it: a
+    // segment that is not one plain word is `{id}` for a number, else `*`;
+    // the query is gone, so a log may carry it.
+    function other(to) {
+      var path = to.pathname.split("/").map(function (s) {
+        return s === "" || /^[A-Za-z]{1,40}$/.test(s) ? s : /^\d+$/.test(s) ? "{id}" : "*";
+      }).join("/");
+      var shape = "GET " + to.hostname + path;
+      if (others.length < MAX_OTHERS && others.indexOf(shape) < 0) others.push(shape);
+      return others.indexOf(shape) >= 0 && !held[shape] ? { other: shape, max: READ_MAX } : null;
+    }
+    // The draft's id as the editor's address names it.
+    var draftId = (function () {
+      var want = editor.path.replace(/^\/+|\/+$/g, "").split("/"), has = location.pathname.replace(/^\/+|\/+$/g, "").split("/");
+      return has[want.indexOf("{id}")];
+    })();
+    var holds = function (v) { return hasId(String(v), draftId); };
+    // Field paths as the watch names them, a key that is not one plain word `?`,
+    // so a log may carry them.
+    var plain = function (path) {
+      return path.split(".").map(function (k) { return /^\*?[A-Za-z_$]{1,40}(\[\])*$/.test(k) ? k : "?"; }).join(".");
+    };
+    var shown = function (shape) {
+      return (held[shape] || []).reduce(function (named, path, i) { return named + (i ? "," : "#") + path; }, shape);
     };
     return me = {
       max: 4 * 1024 * 1024,
@@ -78,16 +155,36 @@
       begin: function (method, to) {
         if (to.pathname.length > MAX_ADDRESS || !onDomain(editor.domains, to.hostname)) return null;
         var answer = editor.answers.find(function (a) { return a.method.toUpperCase() === method && matches(a.path, to.pathname); });
-        return answer && { answer: answer, line: { method: method, path: to.pathname } };
+        if (!answer) return method === "GET" ? other(to) : null;
+        return { answer: answer, line: { method: method, path: to.pathname } };
       },
+      // A list's `*` (one, mid-path) gives one line for each entry that has an
+      // id, each field read from that entry, the draft's own first so the cap
+      // never drops it; with none, one line says what the answer lacked.
       end: function (call, status, text) {
-        if (lines.length >= MAX_LINES) return;
-        var value = text === null ? null : quiet(function () { return JSON.parse(text); }), line = call.line;
-        line.status = status;
-        ["id", "draft", "state", "url"].forEach(function (field) {
-          if (call.answer[field]) line[field] = word(value, call.answer[field], field === "url" ? MAX_ADDRESS : MAX_WORD);
-        });
-        lines.push(line);
+        var value = text === null ? null : quiet(function () { return JSON.parse(text); }), answer = call.answer;
+        if (call.other) {
+          var write = { n: [], v: [], f: [] }, at = [];
+          if (draftId && !held[call.other] && value) shape(write, value, [draftId]);
+          write.f.forEach(function (f) { if (f[2] && at.indexOf(plain(f[0])) < 0) at.push(plain(f[0])); });
+          if (at.length) held[call.other] = at.slice(0, MAX_OTHER_PATHS);
+          return;
+        }
+        var fields = ["id", "draft", "state", "url"].filter(function (field) { return answer[field]; });
+        var names = answer.draft ? "draft" : answer.id ? "id" : null;
+        var list = names && answer[names].split(".*.")[0], star = list + ".*.";
+        var entries = names && answer[names].indexOf(star) === 0 ? walk(value, list) : null;
+        var lineOf = function (entry) {
+          var line = { method: call.line.method, path: call.line.path, status: status };
+          fields.forEach(function (field) {
+            var path = answer[field], max = field === "url" ? MAX_ADDRESS : MAX_WORD;
+            line[field] = entry !== undefined && path.indexOf(star) === 0 ? word(entry, path.slice(star.length), max) : word(value, path, max);
+          });
+          return line;
+        };
+        var found = Array.isArray(entries) ? entries.map(lineOf).filter(function (line) { return line[names] !== null; }) : [];
+        found.sort(function (x, y) { return holds(y[names]) - holds(x[names]); });
+        (found.length ? found : [lineOf(undefined)]).forEach(function (line) { if (lines.length < MAX_LINES) lines.push(line); });
       },
     };
   }
@@ -122,53 +219,6 @@
     var draftId = function () {
       return (location.pathname.match(/\d{5,}/g) || []).reduce(function (a, b) { return b.length >= a.length ? b : a; }, "");
     };
-    // The id as a whole run of digits, not inside a longer one.
-    var hasId = function (text, id) {
-      for (var at = id ? text.indexOf(id) : -1; at >= 0; at = text.indexOf(id, at + 1)) {
-        if (!/\d/.test(text.charAt(at - 1)) && !/\d/.test(text.charAt(at + id.length))) return true;
-      }
-      return false;
-    };
-
-    // What a field's value looks like, where it could be the draft's id, state or address.
-    var kind = function (key, value) {
-      if (job.keys.indexOf(key.toLowerCase()) >= 0 && (typeof value === "boolean" || typeof value === "string" || Number.isSafeInteger(value))) return "state";
-      if (typeof value === "string" && /^https:\/\//i.test(value)) {
-        return quiet(function () { return onDomain(job.domains, new URL(value).hostname) ? "address" : null; }) || null;
-      }
-      if (!/(id|ids|urn|uuid)$/i.test(key) || typeof value === "boolean") return null;
-      if (/^\d{5,}$/.test(String(value))) return "digits";
-      return typeof value === "string" && /^[\w:(),.%-]{6,120}$/.test(value) ? "other" : null;
-    };
-    var RANK = ["state", "address", "digits", "other"];
-
-    // The names in an answer, the few state words moss knows, and the fields by which
-    // a declaration could read it: the address's own id first, one entry for each.
-    function shape(write, value) {
-      var nodes = 0, fields = {}, count = 0, ids = location.href.match(/\d{5,}/g) || [];
-      (function walk(v, path, depth) {
-        if (!v || typeof v !== "object" || depth > MAX_DEPTH || ++nodes > MAX_NODES) return;
-        if (Array.isArray(v)) { v.slice(0, 20).forEach(function (x) { walk(x, path + "[]", depth + 1); }); return; }
-        Object.keys(v).slice(0, 200).forEach(function (key) {
-          var word = v[key], at = path ? path + "." + key : key;
-          if (key.length <= MAX_NAME && write.n.length < MAX_NAMES && write.n.indexOf(key) < 0) write.n.push(key);
-          if (job.keys.indexOf(key.toLowerCase()) >= 0 && write.v.length < MAX_STATE) {
-            if (typeof word === "boolean") write.v.push([key, word]);
-            else if (typeof word === "string" && job.values.indexOf(word.toLowerCase()) >= 0) write.v.push([key, word]);
-          }
-          var is = at.length <= MAX_PATH && count < MAX_CANDIDATES ? kind(key, word) : null;
-          if (is) {
-            var same = is === "digits" && ids.indexOf(String(word)) >= 0, name = is + " " + at;
-            if (!fields[name]) { fields[name] = [at, is, same]; count++; }
-            else if (same) fields[name][2] = true;
-          }
-          walk(word, at, depth + 1);
-        });
-      })(value, "", 0);
-      var rank = function (f) { return f[2] ? -1 : RANK.indexOf(f[1]); };
-      write.f = Object.keys(fields).map(function (k) { return fields[k]; }).sort(function (a, b) { return rank(a) - rank(b); }).slice(0, MAX_FIELDS);
-    }
-
     return me = {
       max: 512 * 1024,
       call: function () { calls++; if (channel) ask("-count", "1"); },
@@ -194,7 +244,7 @@
         line.j = text !== null && quiet(function () { value = JSON.parse(text); return true; }) === true;
         if (line.j) quiet(function () {
           line.i[3] = hasId(text, call.id);
-          shape(line, value);
+          shape(line, value, location.href.match(/\d{5,}/g) || []);
         });
         if (line.m === "GET") {
           if (!line.f.length) return;
@@ -216,11 +266,12 @@
     var wanted = readers.map(function (reader) {
       return { reader: reader, call: quiet(function () { return reader.begin(String(method).toUpperCase(), to, body); }) };
     }).filter(function (w) { return w.call; });
+    var limit = function (w) { return w.call.max || w.reader.max; };
     return wanted.length ? {
-      max: Math.max.apply(null, wanted.map(function (w) { return w.reader.max; })),
+      max: Math.max.apply(null, wanted.map(limit)),
       end: function (status, text) {
         wanted.forEach(function (w) {
-          if (readers.indexOf(w.reader) >= 0) quiet(function () { w.reader.end(w.call, status, text !== null && text.length > w.reader.max ? null : text); });
+          if (readers.indexOf(w.reader) >= 0) quiet(function () { w.reader.end(w.call, status, text !== null && text.length > limit(w) ? null : text); });
         });
       },
     } : null;

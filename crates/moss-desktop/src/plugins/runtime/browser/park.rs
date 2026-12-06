@@ -33,6 +33,8 @@ pub(super) enum Line {
     Load(Standing),
     /// The cover's own step, and whether the page showed what it needs.
     Cover { step: &'static str, found: bool },
+    /// The shapes of the other GETs a page made when its load was not seen.
+    LoadOthers(Vec<String>),
     CoverCutOff,
     /// Its dialog was left over the editor, so the page starts again.
     CoverLeftOpen,
@@ -56,6 +58,8 @@ impl std::fmt::Display for Line {
             Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
             Self::Cover { step, found } => write!(f, "cover step={step} found={}", yes_no(*found)),
+            Self::LoadOthers(shapes) if shapes.is_empty() => write!(f, "load others none"),
+            Self::LoadOthers(shapes) => write!(f, "load others {}", shapes.join(" · ")),
             Self::CoverCutOff => write!(f, "cover result=cut-off"),
             Self::CoverLeftOpen => write!(f, "cover result=left-open"),
             Self::HandOver { dialog, editable } => write!(f, "hand-over guard=off dialog={} editable={}", yes_no(*dialog), yes_no(*editable)),

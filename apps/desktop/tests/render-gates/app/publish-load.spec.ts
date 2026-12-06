@@ -22,20 +22,20 @@ const ID = '123456789';
 const HOST = 'www.news.example';
 const DRAFT = `https://${HOST}/publish/post/${ID}`;
 const PANEL = 'moss-panel-1';
-const SCRIPT = `${PAGE}(${JSON.stringify({
+const script = (answers: unknown) => `${PAGE}(${JSON.stringify({
   panel: PANEL, domains: ['news.example'], keys: ['is_published'], values: [],
-  editors: [{ host: HOST, path: '/publish/post/{id}', domains: ['news.example'], answers: RECORDED.signals.answers }],
+  editors: [{ host: HOST, path: '/publish/post/{id}', domains: ['news.example'], answers }],
 })})`;
 /** The page's own first script, before anything else of it: what it does at load. */
 const ASKS = `<script>window.kept = window.fetch; window.got = fetch('/api/v1/drafts/${ID}').then((r) => r.json());</script>`;
 const EDITOR = '<div id="ed" contenteditable="true"></div>';
 
-type Site = { html?: string; answer?: unknown; status?: number; delay?: number };
+type Site = { html?: string; answer?: unknown; status?: number; delay?: number; answers?: unknown };
 const scripted = new WeakSet<object>();
-async function open(page: Page, { html = ASKS + EDITOR, answer = RECORDED.cases.draft.answer, status = 200, delay = 0 }: Site = {}, url = DRAFT): Promise<void> {
+async function open(page: Page, { html = ASKS + EDITOR, answer = RECORDED.cases.draft.answer, status = 200, delay = 0, answers = RECORDED.signals.answers }: Site = {}, url = DRAFT): Promise<void> {
   const context = page.context();
   // A second copy would wrap the first, which could then not be put back.
-  if (!scripted.has(context)) await context.addInitScript(SCRIPT);
+  if (!scripted.has(context)) await context.addInitScript(script(answers));
   scripted.add(context);
   await context.route('**/*', async (route) => {
     if (route.request().resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><head>${html}` });
@@ -57,11 +57,74 @@ for (const [name, site] of Object.entries<any>(RECORDED.cases)) {
     await open(page, { answer: site.answer });
     expect(await step(page, { step: 'load-hold' })).toEqual({ heard: true });
     const answer = await read(page);
-    expect(answer).toEqual({ editor: true, seen: site.seen, url: DRAFT });
+    expect(answer).toEqual({ editor: true, seen: site.seen, others: [], url: DRAFT });
     expect(JSON.stringify(answer)).not.toContain('private');
     expect(await page.evaluate(() => (window as any).got)).toEqual(site.answer);
   });
 }
+
+test('a load whose answer never comes names the editor\'s other GETs by shape only', async ({ page }) => {
+  const asks = `<script>
+    fetch('/voyager/api/graphql?queryId=secret1');
+    fetch('/voyager/api/graphql?queryId=secret2');
+    fetch('/voyager/api/articles/urn%3Ali%3Afsd_article%3A7533200736374075395');
+    fetch('/voyager/api/items/7533200736374075395/parts');
+    fetch('/voyager/api/save', { method: 'POST', body: 'x' });
+    fetch('https://elsewhere.example/track');
+    fetch('/api/v1/drafts/${ID}');
+  </script>`;
+  await open(page, { html: asks + EDITOR, answer: {} });
+  const answer = await read(page);
+  expect(answer.others).toEqual([
+    `GET ${HOST}/voyager/api/graphql`,
+    `GET ${HOST}/voyager/api/articles/*`,
+    `GET ${HOST}/voyager/api/items/{id}/parts`,
+  ]);
+  expect(JSON.stringify(answer.others)).not.toMatch(/secret|7533/);
+});
+
+// LinkedIn's real load, before its path was known: the log must say which GET holds the draft and where.
+test('a load not seen names where another GET\'s answer holds the draft\'s id, by field path only', async ({ page }) => {
+  const asks = `<script>window.got = fetch('/voyager/api/graphql?queryId=secret1').then((r) => r.json());</script>`;
+  await open(page, { html: asks + EDITOR, answer: RECORDED.listed.answer });
+  await page.evaluate(() => (window as any).got);
+  await expect.poll(async () => (await read(page)).others).toEqual([
+    `GET ${HOST}/voyager/api/graphql#included[].entityUrn`,
+  ]);
+  expect(JSON.stringify((await read(page)).others)).not.toMatch(/private|secret|123456789/);
+});
+
+test('a GET asked again is named once, and no key or segment made of the page\'s own words reaches the log', async ({ page }) => {
+  const asks = `<script>window.got = Promise.all(['/voyager/api/graphql?queryId=a', '/voyager/api/graphql?queryId=b', '/in/my-secret-draft']
+    .map((u) => fetch(u).then((r) => r.json())));</script>`;
+  const answer = { ...RECORDED.listed.answer, byMember: { u42: { entityUrn: 'urn:li:fsd_firstPartyArticle:123456789' }, 9: 'x' } };
+  await open(page, { html: asks + EDITOR, answer });
+  await page.evaluate(() => (window as any).got);
+  await expect.poll(async () => (await read(page)).others).toEqual([
+    `GET ${HOST}/voyager/api/graphql#included[].entityUrn,byMember.?.entityUrn`,
+    `GET ${HOST}/in/*#included[].entityUrn,byMember.?.entityUrn`,
+  ]);
+  expect(JSON.stringify((await read(page)).others)).not.toMatch(/secret|u42|private/);
+});
+
+test('a list longer than the lines kept still reports the draft\'s own record', async ({ page }) => {
+  const { signals: { answers }, answer } = RECORDED.listed;
+  const crowd = Array.from({ length: 30 }, (_, i) => ({ entityUrn: `urn:li:fsd_profile:P${i}`, state: 'LIVE' }));
+  await open(page, { answers, answer: { ...answer, included: [...crowd, ...answer.included] } });
+  const seen = (await read(page)).seen;
+  expect(seen.length).toBe(20);
+  expect(seen).toContainEqual(RECORDED.listed.seen[0]);
+});
+
+// LinkedIn's draft load, as its manifest declares it: a list of records, only one of them the article.
+test('an answer that lists records reports one line for each record that has an id, read from that record', async ({ page }) => {
+  const { signals: { answers }, answer, seen } = RECORDED.listed;
+  await open(page, { answers, answer });
+  expect(await step(page, { step: 'load-hold' })).toEqual({ heard: true });
+  const read_ = await read(page);
+  expect(read_).toEqual({ editor: true, seen, others: [], url: DRAFT });
+  expect(JSON.stringify(read_)).not.toContain('private');
+});
 
 test('a site that is no channel has its page untouched', async ({ page }) => {
   await open(page, {}, `https://other.example/publish/post/${ID}`);
