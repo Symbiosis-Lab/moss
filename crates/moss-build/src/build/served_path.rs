@@ -63,16 +63,7 @@ pub fn is_public_address(path: &str) -> bool {
     !path.starts_with("_moss/") && !path.starts_with(GATED_PREFIX) && !name.starts_with(".moss-")
 }
 
-/// The URL an output path is served at. Only an `index.html` is served at its
-/// directory (`a/index.html` is `/a/`); every other output, a hand-made
-/// `x.html` included, is served at its full path, which is also the form the
-/// `[redirects]` table matches.
-pub fn served_address(output: &str) -> String {
-    match output.strip_suffix("index.html") {
-        Some(dir) if dir.is_empty() || dir.ends_with('/') => format!("/{dir}"),
-        _ => format!("/{output}"),
-    }
-}
+pub use moss_core::resolve::output_url::served_address;
 
 /// A page's address as the files the page scripts fetch key it: the form
 /// `linkPath` in `mount.ts` reads off a link.

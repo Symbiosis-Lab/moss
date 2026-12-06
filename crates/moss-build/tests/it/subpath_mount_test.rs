@@ -121,7 +121,7 @@ impl Served {
 }
 
 /// A page's identity, not a URL to load: kept as the site wrote it.
-const IDENTITY_ATTRS: [&str; 2] = ["data-path", "data-page-key"];
+const IDENTITY_ATTRS: [&str; 3] = ["data-path", "data-page-key", "data-list-folder"];
 
 /// Every URL a page names: any attribute whose value is a URL path (so a new
 /// URL attribute is crawled without being listed here), each `srcset`

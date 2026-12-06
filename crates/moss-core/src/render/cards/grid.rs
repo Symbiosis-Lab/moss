@@ -247,6 +247,7 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     lang: Language,
     typesetting: Option<&str>,
     sort_axis: crate::sort::SortAxis,
+    folder: Option<&str>,
     is_embed: bool,
     placement: &crate::media::Placement,
     // The page already has its one eager image elsewhere: no card here is
@@ -276,7 +277,7 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     // `.moss-cards-container` carries `container-type: inline-size`, which
     // cannot sit on the grid itself. The CSS picks `--moss-card-min` from the
     // axis and `data-list-has-covers`.
-    let list_attrs = super::list_attrs(sort_axis, super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())));
+    let list_attrs = super::list_attrs(super::ListFacts { axis: sort_axis, holds: super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())), folder });
     let cover_attr = if has_covers { " data-list-has-covers" } else { "" };
     let container_attr = if is_embed { " data-embed" } else { "" };
     // Same emit-nothing-when-empty rule as `components::cards_container`.

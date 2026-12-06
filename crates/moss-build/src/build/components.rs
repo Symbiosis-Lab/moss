@@ -21,7 +21,7 @@ pub mod nav;
 pub mod sidebar_nav;
 pub mod place_hierarchy;
 
-pub(crate) use moss_core::render::cards::{cards_container, ListHolds};
+pub(crate) use moss_core::render::cards::{cards_container, ListFacts, ListHolds};
 
 // Re-export commonly used items
 pub use child_list::ArticleListItemProps;

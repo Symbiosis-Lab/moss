@@ -260,19 +260,7 @@ pub(crate) fn page_thread(
             .map(|p| moss_core::page::card::props_for(*p, all_docs, &cards, None))
             .collect();
         let sorted: Vec<&ChildItemProps> = props.iter().collect();
-        let rows = ListingRowOptions {
-            is_embed: false,
-            placement: Default::default(),
-            lazy_cards: true,
-            count: None,
-            count_read: None,
-            listing_tag: None,
-            pictures: None,
-            marquee: false,
-            no_dates: false,
-            host_url_path: &doc.url_path,
-            id_scopes: None,
-        };
+        let rows = ListingRowOptions { lazy_cards: true, host_url_path: &doc.url_path, ..Default::default() };
         render(&sorted, pages, typesetting, &rows, false)
     };
     thread_parts(doc, all_docs, &draw)

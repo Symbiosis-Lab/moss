@@ -375,6 +375,7 @@ pub(crate) fn generate_children(
         placement: &rows.placement,
         lazy_cards: rows.lazy_cards,
         no_dates: rows.no_dates,
+        folder: rows.folder.as_deref(),
     };
     if style == "stream" {
         return stream::render(&listing::arrange(&items, &ask).flat(), folder_docs, typesetting, rows, true);
@@ -407,6 +408,8 @@ pub(crate) struct ListingRowOptions<'a> {
     /// The address of the page the listing is drawn on; `style:stream` rebases
     /// each page's body to its directory.
     pub host_url_path: &'a str,
+    /// The listed folder's address, which the cards' wrapper names.
+    pub folder: Option<String>,
     /// The id prefixes already taken on that page, shared by every listing on
     /// it so a page drawn whole twice keeps its ids apart.
     pub id_scopes: Option<&'a std::cell::RefCell<inline_body::IdScopes>>,
@@ -1148,6 +1151,7 @@ fn render_one(
         None => parsed.placement.clone(),
     };
 
+    let folder_home = if folder_id_slug.is_empty() { "index.html".to_string() } else { format!("{folder_id_slug}/index.html") };
     let rows = ListingRowOptions {
         is_embed,
         placement: container_placement,
@@ -1159,6 +1163,7 @@ fn render_one(
         marquee: parsed.marquee,
         no_dates: parsed.no_dates,
         host_url_path: &host.url_path,
+        folder: Some(crate::build::served_path::served_address(target_doc.map_or(folder_home.as_str(), |d| d.url_path.as_str()))),
         id_scopes: Some(&host.id_scopes),
     };
 
@@ -1213,7 +1218,6 @@ fn render_one(
     // is the folder's, which holds for a self-named embed like `![[Opera/]]`
     // from `Opera/Opera.md` and for a folder whose home renames it with `url:`.
     // A page not among the documents is judged by its source directory.
-    let folder_home = if folder_id_slug.is_empty() { "index.html".to_string() } else { format!("{folder_id_slug}/index.html") };
     let is_self_listing = match all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)) {
         Some(host) => host.url_path == folder_home,
         None => {
@@ -1353,11 +1357,7 @@ pub(crate) fn synthesize_children_marker_for(
     // Always emit an absolute path (leading /) so resolve_folder_id doesn't
     // interpret the path as relative to from_md_path's parent directory.
     // A relative "blog/" emitted from "blog/index.md" would resolve to "blog/blog".
-    let path_with_slash = if folder_path.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{}/", folder_path) // allow:served-path-url-construct
-    };
+    let path_with_slash = if folder_path.is_empty() { "/".to_string() } else { format!("/{folder_path}/") }; // allow:served-path-url-construct
     emit_marker(&path_with_slash, from_md_path, &params)
 }
 

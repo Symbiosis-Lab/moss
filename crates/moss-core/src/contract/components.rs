@@ -246,6 +246,12 @@ const CORE: &[ComponentEntry] = &[
                 description: "What the listing's cards stand for, on every layout: `entries` (pages), `collections` (folders and terms, each drawn with a count of what it holds), or `mixed`. A folder with nothing to count is drawn as a page and counts as an entry. Use it to style a listing of folders apart from a listing of pages: `.moss-cards[data-list-holds=\"collections\"]`.",
             },
             DataAttr {
+                name: "data-list-folder",
+                values: &[],
+                default: "",
+                description: "The address of the folder a folder listing lists, in the form `body[data-path]` takes (`/reading/`, `/de/reading/`), on every page that draws or embeds it; absent on a hand-picked `:::grid`. Scope a kind of listing by its folder, `.moss-cards[data-list-folder=\"/reading/\"]`, rather than by the page it sits on.",
+            },
+            DataAttr {
                 name: "data-list-has-covers",
                 values: &[],
                 default: "",
@@ -259,7 +265,7 @@ const CORE: &[ComponentEntry] = &[
             },
         ],
         example_html: r#"<div class="moss-cards-container">
-  <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-has-covers>
+  <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-folder="/reading/" data-list-has-covers>
     <a class="moss-card" href="...">...</a>
     <a class="moss-card" href="...">...</a>
   </div>

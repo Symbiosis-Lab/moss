@@ -36,6 +36,8 @@ pub struct RowsAsk<'a> {
     pub lazy_cards: bool,
     /// The cards keep their order but show no date (`dates:none`).
     pub no_dates: bool,
+    /// The listed folder's address, for `data-list-folder`.
+    pub folder: Option<&'a str>,
 }
 
 impl RowsAsk<'_> {
@@ -136,7 +138,7 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
 fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
     let axis = ask.axis();
     if ask.style == "grid" {
-        return super::grid::render_list_with_typesetting(&arranged.flat(), pictures, lang, typesetting, axis, ask.is_embed, ask.placement, ask.lazy_cards);
+        return super::grid::render_list_with_typesetting(&arranged.flat(), pictures, lang, typesetting, axis, ask.folder, ask.is_embed, ask.placement, ask.lazy_cards);
     }
     // `lead` is `summary` markup plus a hook on the container.
     let lead = ask.style == "lead";
@@ -196,7 +198,7 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     // rows are `data-layout="list"`.
     let data_layout = if summary { "list" } else { "minimal" };
     let holds = ListHolds::of(items.iter().map(ChildItemProps::is_collection));
-    cards_container(data_layout, lead, ask.is_embed, ask.placement, axis, holds, html.trim())
+    cards_container(data_layout, lead, ask.is_embed, ask.placement, super::ListFacts { axis, holds, folder: ask.folder }, html.trim())
 }
 
 /// Events that have not ended first (soonest first), then the rest (newest

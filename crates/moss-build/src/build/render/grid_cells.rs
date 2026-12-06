@@ -372,8 +372,7 @@ pub(crate) fn apply_summary_grids(plan: &mut BodyPlan, index: &BuildIndex<'_>) {
                 false,
                 true,
                 &Default::default(),
-                PICKED_CARD_AXIS,
-                crate::build::components::ListHolds::of(collections),
+                crate::build::components::ListFacts { axis: PICKED_CARD_AXIS, holds: crate::build::components::ListHolds::of(collections), folder: None },
                 &cards.join("\n"),
             )
         ));

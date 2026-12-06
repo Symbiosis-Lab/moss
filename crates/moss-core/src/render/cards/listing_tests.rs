@@ -36,7 +36,7 @@ fn folder(url_path: &str) -> ChildItemProps {
 }
 
 fn ask<'a>(style: &'a str, group: &'a str, upcoming: &'a HashSet<&'a str>, placement: &'a crate::media::Placement) -> RowsAsk<'a> {
-    RowsAsk { style, group, pre_ordered: false, sort: None, upcoming, is_embed: false, placement, lazy_cards: false, no_dates: false }
+    RowsAsk { style, group, pre_ordered: false, sort: None, upcoming, is_embed: false, placement, lazy_cards: false, no_dates: false, folder: None }
 }
 
 fn order(arranged: &Arranged<'_>) -> Vec<String> {

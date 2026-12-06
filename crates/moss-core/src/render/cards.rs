@@ -130,8 +130,7 @@ pub fn cards_container(
     lead: bool,
     is_embed: bool,
     placement: &crate::media::Placement,
-    axis: crate::sort::SortAxis,
-    holds: ListHolds,
+    facts: ListFacts<'_>,
     inner: &str,
 ) -> String {
     let place = crate::render::placement::placement_attrs(placement);
@@ -144,7 +143,7 @@ pub fn cards_container(
         if is_embed { " data-embed" } else { "" },
         layout,
         if lead { " data-lead" } else { "" },
-        list_attrs(axis, holds),
+        list_attrs(facts),
         inner,
     )
 }
@@ -173,10 +172,18 @@ impl ListHolds {
     }
 }
 
-/// The attributes every listing wrapper carries, so a theme can tell its
-/// listings apart by fact: the order (`data-list-axis`) and what the cards
-/// stand for (`data-list-holds`).
-pub fn list_attrs(axis: crate::sort::SortAxis, holds: ListHolds) -> String {
+/// What a listing wrapper says about its listing, so a theme can tell
+/// listings apart by fact: the order (`data-list-axis`), what the cards stand
+/// for (`data-list-holds`) and, on a folder's listing, the folder's address
+/// (`data-list-folder`, the form `body[data-path]` takes).
+#[derive(Clone, Copy, Debug)]
+pub struct ListFacts<'a> {
+    pub axis: crate::sort::SortAxis,
+    pub holds: ListHolds,
+    pub folder: Option<&'a str>,
+}
+
+pub(crate) fn list_attrs(ListFacts { axis, holds, folder }: ListFacts<'_>) -> String {
     use crate::sort::SortAxis;
     let axis = match axis {
         // DateAsc presents as Date: only the comparator's direction differs.
@@ -190,7 +197,8 @@ pub fn list_attrs(axis: crate::sort::SortAxis, holds: ListHolds) -> String {
         ListHolds::Collections => "collections",
         ListHolds::Mixed => "mixed",
     };
-    format!(r#" data-list-axis="{axis}" data-list-holds="{holds}""#)
+    let folder = folder.map(|f| format!(r#" data-list-folder="{}""#, html_escape(f))).unwrap_or_default();
+    format!(r#" data-list-axis="{axis}" data-list-holds="{holds}"{folder}"#)
 }
 
 

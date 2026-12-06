@@ -446,7 +446,7 @@ fn a_grids_first_covers_load_with_the_page_and_only_the_first_at_high_priority()
     let cards: Vec<ChildItemProps> = (1..=5)
         .map(|n| ChildItemProps { title: format!("Card {n}"), url: Some(format!("c{n}/")), cover: Some(format!("cover{n}.jpg")), ..ChildItemProps::default() })
         .collect();
-    let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, moss_core::sort::SortAxis::Title, false, &Default::default(), false);
+    let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, moss_core::sort::SortAxis::Title, None, false, &Default::default(), false);
     let img = |n: usize| {
         let at = html.find(&format!(r#"src="cover{n}.jpg""#)).unwrap_or_else(|| panic!("cover{n} missing: {html}"));
         let start = html[..at].rfind("<img").unwrap();

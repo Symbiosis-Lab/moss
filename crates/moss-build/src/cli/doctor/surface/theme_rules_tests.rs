@@ -196,3 +196,12 @@ fn a_nested_rule_is_matched_as_its_parent_reads_it() {
     let found = unmatched(css, &[("index.html", PAGE)], None);
     assert_eq!(found.iter().map(|r| (r.line, r.selector.as_str())).collect::<Vec<_>>(), vec![(4, ":is(.moss-eyebrow) .gone")]);
 }
+
+#[test]
+fn a_rule_for_a_folder_no_listing_lists_any_more_is_dead() {
+    let listing = "<html><body data-path=\"/\"><div class=\"moss-cards-container\"><div class=\"moss-cards\" data-layout=\"list\" data-list-axis=\"date\" data-list-holds=\"entries\" data-list-folder=\"/reading/\"></div></div></body></html>";
+    let css = ".moss-cards[data-list-folder=\"/reading/\"] { gap: 0; }\n.moss-cards[data-list-folder^=\"/gone/\"] { gap: 2rem; }\n";
+    let found = unmatched(css, &[("index.html", listing)], None);
+    assert_eq!(found.iter().map(|r| r.selector.as_str()).collect::<Vec<_>>(), [".moss-cards[data-list-folder^=\"/gone/\"]"]);
+    assert!(found[0].is_dead(), "a renamed folder leaves its rule used nowhere: {found:?}");
+}

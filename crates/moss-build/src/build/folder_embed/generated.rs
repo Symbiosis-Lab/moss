@@ -31,6 +31,7 @@ pub(crate) fn generated_folder_listing(
         count_read: Some(&count_read),
         listing_tag: Some(lang_tag),
         host_url_path: &folder_doc.url_path,
+        folder: Some(crate::build::served_path::served_address(&folder_doc.url_path)),
         ..Default::default()
     };
     // A kind's `sort` list is the one order a generated index is given.

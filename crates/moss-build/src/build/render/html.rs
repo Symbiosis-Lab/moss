@@ -857,7 +857,7 @@ pub(super) fn render_page<'d>(
             let content = if article_list.is_empty() {
                 String::new()
             } else {
-                crate::build::components::cards_container("minimal", false, false, &Default::default(), moss_core::sort::SortAxis::Date, crate::build::components::ListHolds::Entries, &article_list)
+                crate::build::components::cards_container("minimal", false, false, &Default::default(), crate::build::components::ListFacts { axis: moss_core::sort::SortAxis::Date, holds: crate::build::components::ListHolds::Entries, folder: None }, &article_list)
             };
             (site_title.clone(), content)
         }

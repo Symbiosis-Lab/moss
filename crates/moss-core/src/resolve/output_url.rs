@@ -104,6 +104,17 @@ pub fn reference_output_url(
 /// assert_eq!(to_pretty_url("news/article/index.html"), "news/article/");
 /// assert_eq!(to_pretty_url("posts/hello.html"), "posts/hello");
 /// ```
+/// The URL an output path is served at. Only an `index.html` is served at its
+/// directory (`a/index.html` is `/a/`); every other output, a hand-made
+/// `x.html` included, is served at its full path, which is also the form the
+/// `[redirects]` table matches.
+pub fn served_address(output: &str) -> String {
+    match output.strip_suffix("index.html") {
+        Some(dir) if dir.is_empty() || dir.ends_with('/') => format!("/{dir}"),
+        _ => format!("/{output}"),
+    }
+}
+
 pub fn to_pretty_url(file_path: &str) -> String {
     let path = file_path.trim_start_matches('/');
     if path == "index.html" {
