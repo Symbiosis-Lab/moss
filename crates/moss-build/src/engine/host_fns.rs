@@ -436,7 +436,7 @@ fn own_site_hosts(project_path: &str) -> Vec<String> {
         let served = typed.clone().served(recorded.cdn_status.as_deref() == Some("active")).ok();
         return std::iter::once(typed).chain(served).map(|url| url.host_name().to_string()).collect();
     }
-    let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.keeps_private_files() && crate::deploy::validate_site_id(id).is_ok()) else { return Vec::new() };
+    let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()) else { return Vec::new() };
     let hosts = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}"));
     let hosts: Vec<String> = hosts.collect();
     let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
@@ -2375,7 +2375,7 @@ mod tests {
         assert!(reach(&cdn, "https://www.example.org/assets/a.jpg"));
         assert!(reach(&cdn, "https://example.org/assets/a.jpg"));
         assert!(!reach(&cdn, "https://api.example.org/"));
-        let hosted = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.page\"\n");
+        let hosted = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.page\"\nlast_deployment_url = \"https://blog.mosspub.page\"\n");
         assert!(reach(&hosted, "https://blog.mosspub.page/assets/a.jpg"));
         assert!(!reach(&hosted, "https://other.mosspub.page/"));
         let crafted = folder("[site]\n", "[deployment]\nsite_id = \"evil.example/\"\nsite_url = \"https://evil.example/.mosspub.page\"\n");

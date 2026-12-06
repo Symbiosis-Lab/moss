@@ -271,6 +271,16 @@
   color: var(--moss-error, #c85450);
 }
 
+.moss-subscribe-form[data-confirm] > :not(.moss-btn-slot, .moss-subscribe-status) { display: none; }
+.moss-subscribe-form[data-confirm] .moss-subscribe-status {
+  order: -1;
+  flex: 1;
+  min-inline-size: 0;
+  margin-block-start: 0;
+  opacity: 1;
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .moss-subscribe-form[data-moss-hosted="true"] .moss-input,
   .moss-subscribe-form[data-moss-hosted="true"] .moss-btn,

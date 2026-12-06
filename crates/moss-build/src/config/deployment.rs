@@ -137,9 +137,8 @@ pub struct DomainObservation {
 /// [`DeploymentRecord`]), and `save_domain_config` splits it back out, so a
 /// publish to one target can never overwrite what moss knows about another.
 ///
-/// `deploy_method` is DERIVED on read, never stored: `[hooks] deploy` in
-/// config.toml is the user's selection, and a registered `site_id` with no
-/// hook means moss hosting. See [`derive_deploy_method`]. `domain` and the
+/// `deploy_method` is DERIVED on read, never stored: see
+/// [`DeploymentState::deploy_method`]. `domain` and the
 /// `dns_*` fields follow the same pattern since 2026-08-31: `domain` is
 /// the host of the address authored in config.toml (`[site].url`), the `dns_*` trio derives from
 /// [`DomainObservation`], and all four are dropped at write time — an
@@ -163,7 +162,7 @@ pub struct DomainDeploymentConfig {
     /// With `dns_configured`, what lets the pill seed a resting state.
     #[serde(default)]
     pub cdn_status: Option<String>,
-    /// The deploy method in effect NOW — derived by [`derive_deploy_method`]
+    /// The deploy method in effect NOW — derived by [`DeploymentState::deploy_method`]
     /// at read time, dropped at write time. Kept on the flat view so the
     /// ~50 existing read sites (Rust and frontend, over IPC) keep one field
     /// to consult; state.toml no longer carries a copy that could drift from
@@ -237,23 +236,22 @@ impl DomainDeploymentConfig {
         self.site_id.as_deref().filter(|id| !id.trim().is_empty())
     }
 
-    /// The moss host serves this site: it has a site id and no deploy plugin
-    /// pinned in its place. Only that host keeps members-only files and
-    /// `.moss-email/` private.
-    pub fn keeps_private_files(&self) -> bool {
-        self.seta_site_id().is_some() && self.deploy_method.as_deref().is_none_or(|m| m == MOSS_TARGET_ID)
+    /// The moss host serves this site. A site id alone says only that the
+    /// folder is signed in.
+    pub fn served_by_moss(&self) -> bool {
+        self.seta_site_id().is_some() && self.deploy_method.as_deref() == Some(MOSS_TARGET_ID)
     }
 
-    /// The publish target this project ships to now, or `None` when nothing
-    /// names one yet. Delegates to [`slot_for`] — the one identity function —
-    /// so the read side, both record-writing publish paths, and the
+    /// Where a publish of this project ships now: moss while no host is chosen,
+    /// as `moss publish` does, and `None` with no site id to name it by.
+    /// [`Self::deploy_method`] says whether one is chosen. Delegates to
+    /// [`slot_for`] — the one identity function — so the read side, both
+    /// record-writing publish paths, and the
     /// `DeploymentState::targets` key all agree byte for byte. A miss there
     /// means `published_record::load_for` (in the build tree's manifest
     /// module) degrades the change set to unclassified.
     pub fn publish_target(&self) -> Option<String> {
-        let method =
-            derive_deploy_method(self.deploy_method.as_deref(), self.site_id.as_deref())?;
-        slot_for(&method, self.site_id.as_deref())
+        slot_for(self.deploy_method.as_deref().unwrap_or(MOSS_TARGET_ID), self.site_id.as_deref())
     }
 
     /// `site_url` as a build for `env` may use it: a plugin's own address
@@ -262,8 +260,7 @@ impl DomainDeploymentConfig {
     /// otherwise bake the first one's address into every page.
     pub fn site_url_in(&self, env: &HostingEnvironment) -> Option<&str> {
         let url = self.site_url.as_deref()?;
-        let method = derive_deploy_method(self.deploy_method.as_deref(), self.site_id.as_deref());
-        let usable = method.as_deref() != Some(MOSS_TARGET_ID)
+        let usable = self.deploy_method.as_deref().is_some_and(|m| m != MOSS_TARGET_ID)
             || self.site_id.as_deref().is_some_and(|id| env.serves(id, url));
         usable.then_some(url)
     }
@@ -320,9 +317,14 @@ pub fn is_direct_target(id: &str) -> bool {
 /// if one ever needs to, it supplies its own durable id — nothing today does.
 pub fn slot_for(method: &str, site_id: Option<&str>) -> Option<String> {
     match method {
-        "moss" => site_id.map(|id| format!("moss:{id}")),
+        MOSS_TARGET_ID => site_id.map(moss_slot),
         _ => Some(method.to_string()),
     }
+}
+
+/// [`slot_for`] a site on moss hosting.
+pub fn moss_slot(site_id: &str) -> String {
+    format!("{MOSS_TARGET_ID}:{site_id}")
 }
 
 /// The method a slot names — `slot_for` read backwards, and it lives here so
@@ -334,28 +336,6 @@ pub fn target_for_slot(slot: &str) -> &str {
     match slot.split_once(':') {
         Some(("moss", _)) => "moss",
         _ => slot,
-    }
-}
-
-/// The deploy method in effect — derived, never stored. `[hooks] deploy` in
-/// config.toml is the user's decision and wins outright (pass the RAW key
-/// here, not `get_hook_config`'s output, which injects the build-time
-/// `DEFAULT_DEPLOYER` fallback); with no hook, a registered moss site
-/// (`site_id` present) means moss hosting; with neither, no target is
-/// configured and the next publish opens the first-publish flow.
-///
-/// state.toml used to carry a `deploy_method` copy of this decision, kept in
-/// sync by `set_deploy_target`. A cache of user intent drifts the moment
-/// someone hand-edits config.toml — a supported way to drive moss — so it
-/// was deleted rather than reconciled: with nothing stored, there is nothing
-/// left to drift.
-pub fn derive_deploy_method(
-    hooks_deploy: Option<&str>,
-    site_id: Option<&str>,
-) -> Option<String> {
-    match hooks_deploy.map(str::trim) {
-        Some(m) if !m.is_empty() => Some(m.to_string()),
-        _ => site_id.map(|_| MOSS_TARGET_ID.to_string()),
     }
 }
 
@@ -395,6 +375,12 @@ pub struct DeploymentRecord {
 impl DeploymentRecord {
     fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether a publish to this target ever landed. A first one that was
+    /// stopped can leave the address the host answered with, and nothing else.
+    fn landed(&self) -> bool {
+        self.last_deployment_url.is_some() || self.last_deployed_generation_id.is_some()
     }
 }
 
@@ -576,6 +562,23 @@ impl DeploymentState {
         }
     }
 
+    /// The deploy method in effect — derived, never stored. `[hooks] deploy` in
+    /// config.toml is the user's decision and wins outright (pass the RAW key
+    /// here, not `get_hook_config`'s output, which injects the build-time
+    /// `DEFAULT_DEPLOYER` fallback). With no hook, a site published to moss
+    /// stays on moss. A `site_id` without a publish is a sign-in, for
+    /// subscribers, visits or forms, and chooses no host: the next publish asks.
+    ///
+    /// Nothing stores a copy: one would drift the moment someone hand-edits
+    /// config.toml, a supported way to drive moss.
+    pub fn deploy_method(&self, hooks_deploy: Option<&str>) -> Option<String> {
+        if let Some(hook) = hooks_deploy.map(str::trim).filter(|m| !m.is_empty()) {
+            return Some(hook.to_string());
+        }
+        let hosted = slot_for(MOSS_TARGET_ID, self.site_id.as_deref())?;
+        self.targets.get(&hosted).is_some_and(DeploymentRecord::landed).then(|| MOSS_TARGET_ID.to_string())
+    }
+
     /// Any trace that a publish happened: a filed target record, or a legacy
     /// flat record that could not be filed under a slot. The nested-site
     /// guard reads this so an unfileable record still fails toward rename,
@@ -586,7 +589,7 @@ impl DeploymentState {
 
     /// Compose the flat view every caller reads: project-scoped fields plus
     /// the active target's record. `deploy_method` is the derived selector
-    /// (see [`derive_deploy_method`]); `domain` is the host of the address
+    /// (see [`Self::deploy_method`]); `domain` is the host of the address
     /// authored as config.toml `[site].url`, passed in by the reader that parsed that
     /// file; the `dns_*` trio derives from [`Self::observed`]. A target the
     /// selector names that has never published reads as an empty record,
@@ -596,9 +599,7 @@ impl DeploymentState {
         deploy_method: Option<String>,
         domain: Option<String>,
     ) -> DomainDeploymentConfig {
-        let record = deploy_method
-            .as_deref()
-            .and_then(|m| slot_for(m, self.site_id.as_deref()))
+        let record = slot_for(deploy_method.as_deref().unwrap_or(MOSS_TARGET_ID), self.site_id.as_deref())
             .and_then(|slot| self.targets.get(&slot))
             .cloned()
             .unwrap_or_default();
@@ -627,10 +628,7 @@ impl DeploymentState {
 
     /// Split a modified flat view back out: project-scoped fields overwrite
     /// in place, per-target fields land in the active target's record and
-    /// nowhere else. The slot re-derives from the flat view itself so a write
-    /// that just registered a `site_id` (first publish) files under the new
-    /// `moss:<id>` slot. With no active target the per-target fields are
-    /// dropped — nothing reachable writes them in that state.
+    /// nowhere else. With no target to name, the per-target fields are dropped.
     ///
     /// The derived fields — `deploy_method`, `domain`, and the `dns_*` trio —
     /// are dropped here: config.toml owns the first two, the observation owns

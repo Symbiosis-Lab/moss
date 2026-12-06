@@ -128,10 +128,13 @@ pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &st
 
 /// Record a publish that landed: the folder's deployment state, which is
 /// what reads as "published" afterwards, and what went live. `site_url` is
-/// the address the next build bakes in, when the host minted it.
+/// the address the next build bakes in, when the host minted it. `host` is
+/// the target as the folder's settings name it; a plugin may report its
+/// deployment under another word (the GitHub plugin says `github-pages`).
 pub async fn record_publish_landed(
     folder: &Path,
     sealed: &SealedManifest,
+    host: &str,
     deployment: &crate::plugins::types::DeploymentInfo,
     site_url: Option<String>,
     ports: &dyn crate::build::ports::deploy::DeployPorts,
@@ -145,7 +148,7 @@ pub async fn record_publish_landed(
         addresses: deployment.addresses.clone(),
         generation_id: Some(sealed.generation_id().to_string()),
     };
-    if let Err(e) = crate::vault::deployment_state::record_publish(&folder.to_string_lossy(), outcome) {
+    if let Err(e) = crate::vault::deployment_state::record_publish(&folder.to_string_lossy(), host, outcome) {
         log::warn!("failed to save deployment info to state.toml: {}", e);
     }
     // Keyed by `slot_for`, never the deployment URL: a target that re-mints
@@ -154,6 +157,48 @@ pub async fn record_publish_landed(
         let history = crate::deploy::history::HistoryStore::in_vault(folder);
         record_landed(folder, sealed, &Sent::default(), &target, ports, &history).await;
     }
+    settle_services(folder, sealed, &deployment.url).await;
+}
+
+/// What a folder signed in to moss owes its services once another host has the
+/// site: where it is now, so they answer it there, and the records its readers
+/// left, brought home. Best effort, as everything after a landing is.
+async fn settle_services(folder: &Path, sealed: &SealedManifest, address: &str) {
+    let folder_str = folder.to_string_lossy();
+    let Ok(config) = crate::build::site_config::get_domain_config(&folder_str) else { return };
+    let Some(site_id) = config.seta_site_id() else { return };
+    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
+        Ok(client) => client,
+        Err(e) => return log::warn!("not telling moss's service about {address}: {e}"),
+    };
+    // Only a public https address can be proven.
+    if address.starts_with("https://") {
+        let files = service_settings(&MossPaths::new(folder), sealed);
+        match client.declare_address(site_id, address, &files).await {
+            Ok(()) => log::info!("moss's service accepts {address} for {site_id}"),
+            // No answer at all: the pull below would wait for the same silence once per part.
+            Err(crate::seta::client::SetaError::Http(e)) => return log::warn!("moss's service did not answer about {address}: {e}"),
+            Err(e) => log::warn!("moss's service did not accept {address} yet: {e}"),
+        }
+    }
+    let environment = crate::build::site_config::resolve_environment(&folder_str);
+    crate::vault::read_back::pull_after_publish(&client, &environment, site_id, folder, None).await;
+}
+
+/// The settings moss's service reads, by the path its server reads them at,
+/// as the build wrote them: moss hosting reads them from its own copy of the
+/// site, and for a site on another host this is the copy.
+fn service_settings(mp: &MossPaths, sealed: &SealedManifest) -> serde_json::Map<String, serde_json::Value> {
+    use crate::build::served_path::ServedPath;
+    let generation = mp.generation_dir(sealed.generation_id());
+    let files = sealed.files();
+    let fixed = [ServedPath::for_commerce_json(), ServedPath::for_members_json(), ServedPath::for_comments_json(), ServedPath::for_site_tokens(), ServedPath::for_web_manifest()];
+    // allow:raw_read the generation this publish just built, never the vault
+    let read = |path: &str| serde_json::from_slice(&std::fs::read(generation.join(path)).ok()?).ok();
+    let served = fixed.iter().map(ServedPath::as_str).filter(|path| files.contains_key(*path));
+    let mut settings: serde_json::Map<_, _> = served.filter_map(|path| Some((path.to_string(), read(path)?))).collect();
+    settings.extend(crate::build::manifest::service_files(&mp.generations_dir(), sealed.generation_id()));
+    settings
 }
 
 /// Write the publish record, including which note ID is live at which page.

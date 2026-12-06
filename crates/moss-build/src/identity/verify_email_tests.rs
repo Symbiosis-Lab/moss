@@ -20,6 +20,9 @@ pub(crate) struct Seta {
     sign_in_replies: Arc<Mutex<std::collections::VecDeque<Reply>>>,
     /// The body of an unverified key's 403 on opening a deploy.
     sync_refusal: Arc<Mutex<&'static str>>,
+    /// Replies to the next questions about a site's generation, in order, as
+    /// (status line, body); an empty queue answers a 404 that is not seta's.
+    generation_replies: Arc<Mutex<std::collections::VecDeque<(&'static str, &'static str)>>>,
 }
 
 type Reply = (&'static str, &'static str, &'static str);
@@ -47,6 +50,8 @@ impl Seta {
         let sync_refusal = Arc::new(Mutex::new(r#"{"error":"Not authorized for this site"}"#));
         let (l, p, a, r, sr) = (log.clone(), polls.clone(), account.clone(), sign_in_replies.clone(), sync_refusal.clone());
         let named = open_names_account.clone();
+        let generation_replies: Arc<Mutex<std::collections::VecDeque<_>>> = Arc::default();
+        let g = generation_replies.clone();
         tokio::spawn(async move {
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
@@ -79,6 +84,9 @@ impl Seta {
                     } else {
                         ("403 Forbidden", sr.lock().unwrap().to_string())
                     }
+                } else if path.ends_with("/generation") {
+                    let (code, json) = g.lock().unwrap().pop_front().unwrap_or(("404 Not Found", "{}"));
+                    (code, json.to_string())
                 } else if path == "/auth/whoami" {
                     let email = a.lock().unwrap().map_or("null".to_string(), |e| format!("\"{e}\""));
                     ("200 OK", format!(r#"{{"pubkey":"pk","email":{email}}}"#))
@@ -98,7 +106,11 @@ impl Seta {
                 crate::test_respond_and_close(&mut stream, resp.as_bytes()).await;
             }
         });
-        Seta { log, polls, url, account, open_names_account, sign_in_replies, sync_refusal }
+        Seta { log, polls, url, account, open_names_account, sign_in_replies, sync_refusal, generation_replies }
+    }
+
+    pub(crate) fn reply_to_generation(&self, status: &'static str, body: &'static str) {
+        self.generation_replies.lock().unwrap().push_back((status, body));
     }
 
     fn reply_to_sign_in(&self, status: &'static str, headers: &'static str, body: &'static str) {
@@ -153,7 +165,7 @@ impl Folder {
         Folder { dir, _env: env, _publishing: publishing, prev_url }
     }
 
-    fn pubkey(&self) -> String {
+    pub(crate) fn pubkey(&self) -> String {
         crate::identity::Identity::read_pubkey(self.dir.path()).unwrap()
     }
 

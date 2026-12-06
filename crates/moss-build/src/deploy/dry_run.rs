@@ -419,7 +419,7 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
             answered(SiteAccess::NotSignedIn),
             at_upload(RefusalKind::NotSignedIn, crate::identity::verify_email::not_signed_in(folder, &address)),
         ),
-        Ok(Generation::NotFound) => (answered(SiteAccess::NotFound), none()),
+        Ok(Generation::NotFound { .. }) => (answered(SiteAccess::NotFound), none()),
         Err(e) => unchecked(format!("the server could not be asked ({e})")),
     }
 }

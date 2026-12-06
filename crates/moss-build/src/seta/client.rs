@@ -394,6 +394,9 @@ pub struct MossSetaClient {
     pub(super) base_url: String,
     pub(super) identity: Option<Identity>,
     pub(super) wire: std::sync::Arc<super::wire::WireCounters>,
+    /// Whether sends go gzipped: `deploys::GZIP_*`. A 415 to one is final for
+    /// the client, whatever later answers advertise.
+    pub(super) deploy_gzip: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
 
 /// Error types for seta operations.
@@ -758,6 +761,7 @@ impl MossSetaClient {
             base_url: url,
             identity: None,
             wire: super::wire::WireCounters::current(),
+            deploy_gzip: Default::default(),
         }
     }
 
@@ -805,6 +809,7 @@ impl MossSetaClient {
             base_url: url,
             identity: Some(identity.clone()),
             wire: super::wire::WireCounters::current(),
+            deploy_gzip: Default::default(),
         }
     }
 

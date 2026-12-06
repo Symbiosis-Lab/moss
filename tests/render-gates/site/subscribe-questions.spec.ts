@@ -103,6 +103,15 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(m.outside).toBe(0);
       });
 
+      test('a mailed link shows its line and the button, and none of the questions', async ({ page, context }) => {
+        await serve(context, json(200, {}));
+        await page.goto(`${ORIGIN}/en/#moss-subscribe=tok`, { waitUntil: 'load' });
+        const form = page.locator('.moss-subscribe-form');
+        await expect(form.getByText('Confirm your subscription.')).toBeInViewport();
+        await expect(form.getByRole('button')).toBeVisible();
+        for (const control of await form.locator('input, textarea').all()) await expect(control).toBeHidden();
+      });
+
       test('missing required answers are marked and listed, and nothing is sent', async ({ page, context }) => {
         const posts = await serve(context, json(200, {}));
         await page.goto(`${ORIGIN}/`, { waitUntil: 'load' });

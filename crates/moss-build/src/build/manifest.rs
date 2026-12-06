@@ -75,7 +75,7 @@ use std::path::Path;
 
 pub(crate) mod preview_originals;
 pub(crate) mod publish_view;
-pub use publish_view::{last_publish_state, published_article, published_pages, PublishState, PublishedPages};
+pub use publish_view::{last_publish_state, published_article, published_pages, service_files, PublishState, PublishedPages, ServiceFiles};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use publish_view::{hold_back_for_tests, keep_articles_for_tests};
 
@@ -250,6 +250,9 @@ pub struct PendingManifest {
     /// The article map this render built, which its generation's publish reads
     /// (`publish_view::read_articles`).
     articles: Option<std::sync::Arc<crate::build::scan::article_map::ArticleMap>>,
+    /// What only moss's service is sent, kept beside the generation and never
+    /// in it (`publish_view::service_files`). `None` leaves the record as it is.
+    service: Option<std::sync::Arc<publish_view::ServiceFiles>>,
     /// Output path → how `ship_phase` should resolve these staged bytes, for
     /// entries where a producer already knows more than "read `stage_dir`".
     /// Every entry inserted here is immutable, a [`ShipSource::Cas`] or a
@@ -430,6 +433,7 @@ impl PendingManifest {
             promised: std::collections::BTreeSet::new(),
             outcome: RenderOutcome::Complete,
             articles: None,
+            service: None,
             ship_sources: HashMap::new(),
             unwritten_pages: std::collections::BTreeMap::new(),
             carried_pages: Default::default(),
@@ -490,6 +494,10 @@ impl PendingManifest {
 
     pub(crate) fn record_articles(&mut self, articles: std::sync::Arc<crate::build::scan::article_map::ArticleMap>) {
         self.articles = Some(articles);
+    }
+
+    pub(crate) fn record_service_files(&mut self, files: publish_view::ServiceFiles) {
+        self.service = Some(std::sync::Arc::new(files));
     }
 
     /// Keep a page's already-published HTML alive when this build could not read
@@ -1131,6 +1139,7 @@ impl PendingManifest {
             unverified,
             outcome: self.outcome,
             articles: self.articles,
+            service: self.service,
             removed: HashSet::new(),
             ship_sources,
             late: self.late,
@@ -1172,6 +1181,7 @@ pub struct SealedManifest {
     /// The render's own article map, written beside the generation when it is
     /// materialized; never persisted with the manifest.
     articles: Option<std::sync::Arc<crate::build::scan::article_map::ArticleMap>>,
+    service: Option<std::sync::Arc<publish_view::ServiceFiles>>,
     /// Output path → how `ship_phase` resolves this entry's bytes. An entry
     /// carries a `Cas` source or a `Fingerprint`, never both — that is a
     /// property of the map itself now, rather than two same-keyed maps kept
@@ -1510,6 +1520,7 @@ impl SealedManifest {
             unverified: Default::default(),
             outcome: RenderOutcome::default(),
             articles: None,
+            service: None,
             removed: HashSet::new(),
             ship_sources: Default::default(),
             late: None,

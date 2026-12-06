@@ -312,7 +312,7 @@ pub async fn publish_sealed(
         dns_target: None,
         addresses: Vec::new(),
     };
-    crate::deploy::landed::record_publish_landed(folder, sealed, &deployment, None, ports).await;
+    crate::deploy::landed::record_publish_landed(folder, sealed, &deployment.method, &deployment, None, ports).await;
     Ok((deployment, published))
 }
 

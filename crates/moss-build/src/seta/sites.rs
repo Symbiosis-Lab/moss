@@ -46,8 +46,9 @@ pub enum Generation {
     NotOwner,
     /// The owner's key, not signed in to this site, named by its address.
     NotSignedIn { site: String },
-    /// A site the server does not have, or a server too old to have the route.
-    NotFound,
+    /// A 404: a site the server does not have (`by_service`, in its own words),
+    /// a server too old to have the route, or something in between.
+    NotFound { by_service: bool },
 }
 
 /// One live chunked-upload session, from GET /api/sites/{id}/uploads.
@@ -129,14 +130,14 @@ impl MossSetaClient {
         self.post_json("/api/sites", &serde_json::json!({ "id": site_id })).await
     }
 
-    /// Tell the service that another host publishes the site at `address`.
-    /// It is accepted once `<address>/_moss/commerce.json` names the site: a
-    /// 422 while the host still serves the previous files, a 502 while it
-    /// does not answer.
+    /// Tell the service that another host publishes the site at `address`, with
+    /// the settings it runs the site's services from (`files`, by served path).
+    /// It is accepted once `<address>/_moss/commerce.json` names the site; the
+    /// service keeps trying a host that does not answer yet.
     /// Bounded at 15 s, since it runs on the publish path.
-    pub async fn declare_address(&self, site_id: &str, address: &str) -> Result<(), SetaError> {
+    pub async fn declare_address(&self, site_id: &str, address: &str, files: &serde_json::Map<String, serde_json::Value>) -> Result<(), SetaError> {
         let path = format!("/api/sites/{}/addresses", urlencoding::encode(site_id));
-        let request = self.signed_json(Method::POST, &path, &serde_json::json!({ "address": address }))?;
+        let request = self.signed_json(Method::POST, &path, &serde_json::json!({ "address": address, "files": files }))?;
         let response = self.send(request.timeout(std::time::Duration::from_secs(15))).await?;
         if !response.status().is_success() {
             return Err(SetaError::from_failed_response(response).await);
@@ -240,7 +241,7 @@ impl MossSetaClient {
     pub async fn live_generation(&self, site_id: &str) -> Result<LiveGeneration, SetaError> {
         match self.generation(site_id, None).await? {
             Generation::Live(live) => Ok(live),
-            Generation::NotFound => Ok(LiveGeneration::default()),
+            Generation::NotFound { .. } => Ok(LiveGeneration::default()),
             Generation::NotOwner => Err(SetaError::Api { status: 403, message: NOT_OWNER.to_string() }),
             Generation::NotSignedIn { site } => Err(SetaError::NotSignedIn { site }),
         }
@@ -259,7 +260,9 @@ impl MossSetaClient {
         let response = self.send(request).await?;
         match response.status().as_u16() {
             200..=299 => Ok(Generation::Live(response.json().await.map_err(|e| SetaError::Parse(e.to_string()))?)),
-            404 => Ok(Generation::NotFound),
+            404 => Ok(Generation::NotFound {
+                by_service: response.json::<serde_json::Value>().await.is_ok_and(|body| body.get("error").is_some()),
+            }),
             _ => match SetaError::from_failed_response(response).await {
                 SetaError::Api { status: 403, message } if message == NOT_OWNER => Ok(Generation::NotOwner),
                 SetaError::NotSignedIn { site } => Ok(Generation::NotSignedIn { site }),

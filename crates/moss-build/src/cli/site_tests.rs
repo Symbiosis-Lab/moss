@@ -159,3 +159,14 @@ fn the_service_decides_whether_the_folder_keeps_publishing() {
     assert!(after_accept(true, &plan(false)).starts_with("The service can't hand this folder's key"));
     assert_eq!(after_accept(false, &plan(false)), "Once accepted, this folder can no longer publish the site.\n");
 }
+
+#[test]
+fn the_flags_take_a_value_either_way_and_are_checked() {
+    let p = |a: &[&str]| parse_sign_in(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let all = p(&["blog", "--email", "a@b.co", "--name=my-site", "--json"]).unwrap();
+    assert_eq!(all, SignInArgs { folder: Some("blog".into()), email: Some("a@b.co".into()), name: Some("my-site".into()), json: true });
+    assert_eq!(p(&[]).unwrap(), SignInArgs::default());
+    for bad in [&["--email"][..], &["--email", "nope"], &["--name", "No Such"], &["a", "b"], &["--to", "a@b.co"]] {
+        assert!(p(bad).is_err(), "{bad:?}");
+    }
+}

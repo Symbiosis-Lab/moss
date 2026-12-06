@@ -378,9 +378,9 @@ fn a_prebuilt_manifest_lists_files_under_well_known() {
 }
 
 #[test]
-fn a_prebuilt_folder_sends_nothing_under_the_members_only_prefix() {
+fn a_prebuilt_folder_sends_no_members_only_file_and_no_letter() {
     let tmp = tempfile::tempdir().unwrap();
-    for (path, body) in [("index.html", "home"), ("post/index.html", "public"), ("_gated/post/index.html", "members")] {
+    for (path, body) in [("index.html", "home"), ("post/index.html", "public"), ("_gated/post/index.html", "members"), (".moss-email/welcome.default.json", "{}")] {
         let full = tmp.path().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, body).unwrap();

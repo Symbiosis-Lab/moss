@@ -64,8 +64,8 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
         // Forward-slash-only on the wire; Windows-style backslashes break
         // server-side path joins.
         let rel_str = moss_core::slug::slashed(rel);
-        // A folder another tool built names no reader, so nothing in it is sent as members-only.
-        if crate::build::emit::members::gated_address(&rel_str).is_some() {
+        // A folder another tool built names no reader and no letter of its own.
+        if crate::build::emit::members::gated_address(&rel_str).is_some() || rel_str.starts_with(crate::build::emit::members::EMAIL_DIR) {
             continue;
         }
         // The same streaming xxh3_64 the normal build seals into its manifest,
@@ -170,9 +170,8 @@ pub(crate) fn removed_against_last_publish(
     manifest: &HashMap<String, String>,
 ) -> Option<(crate::build::manifest::change_set::PublishedSnapshot, Vec<String>)> {
     let mp = crate::moss_paths::MossPaths::new(project_folder);
-    let target = crate::config::deployment::slot_for("moss", Some(site_id));
-    let baseline =
-        crate::build::manifest::published_record::load_address_baseline(&mp, target.as_deref())?;
+    let target = crate::config::deployment::moss_slot(site_id);
+    let baseline = crate::build::manifest::published_record::load_address_baseline(&mp, Some(&target))?;
     let gone = crate::build::manifest::change_set::removed_public_paths(&baseline, manifest);
     Some((baseline, gone))
 }
@@ -258,6 +257,7 @@ async fn push_prebuilt_inner(
         client: &client,
         site_id,
         dir: prebuilt_dir,
+        held: &HashMap::new(),
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,
@@ -289,12 +289,12 @@ async fn push_prebuilt_inner(
     // The record a later `moss publish` compares the live site against, from
     // either route: without it, a folder that alternates the two routes reads
     // its own prebuilt publish as someone else's and is refused.
-    if let Some(target) = crate::config::deployment::slot_for("moss", Some(site_id)) {
-        crate::deploy::landed::record_prebuilt_landed(project_folder, &generation_id, &target, &manifest);
-    }
+    let target = crate::config::deployment::moss_slot(site_id);
+    crate::deploy::landed::record_prebuilt_landed(project_folder, &generation_id, &target, &manifest);
     let hosted = crate::deploy::hosted_address(&env, site_id, commit_result.url.as_deref().unwrap_or_default());
     if let Err(e) = crate::vault::deployment_state::record_publish(
         &folder_path_str,
+        &target,
         crate::vault::deployment_state::PublishOutcome {
             url: hosted.clone().unwrap_or_else(|| env.assumed_site_url(site_id)),
             deployed_at,

@@ -32,6 +32,8 @@ pub(crate) struct Transfer<'a> {
     pub site_id: &'a str,
     /// The generation directory the files are read from.
     pub dir: &'a Path,
+    /// Files sent from memory instead: what is kept beside the generation.
+    pub held: &'a HashMap<String, Vec<u8>>,
     pub sink: &'a Arc<dyn progress::DeploySink>,
     /// Publish even when the server finds it would remove most of the site
     /// ([`super::mass_remove::removal_accepted`]).
@@ -53,7 +55,8 @@ enum Piece {
 impl Transfer<'_> {
     /// The server's answer to `files`: live, or open with what it needs.
     pub(crate) async fn open(&self, files: &HashMap<String, String>) -> Result<DeployAnswer, SetaError> {
-        let sizes = upload::entry_sizes(self.dir, files).await.map_err(SetaError::Io)?;
+        let mut sizes = upload::entry_sizes(self.dir, files).await.map_err(SetaError::Io)?;
+        sizes.extend(self.held.iter().map(|(path, bytes)| (path.clone(), bytes.len() as u64)));
         // Something other than a file where the manifest names one would go
         // out as 0 bytes. A missing one goes unsized, which the server refuses.
         for path in files.keys().filter(|p| parse_entry(&files[*p]).0 == MODE_FILE && !sizes.contains_key(*p)) {
@@ -140,7 +143,7 @@ impl Transfer<'_> {
         // shell that spawns it needs every one.
         let hashes: Vec<_> = needed
             .iter()
-            .filter(|n| parse_entry(&n.entry).0 == MODE_FILE)
+            .filter(|n| parse_entry(&n.entry).0 == MODE_FILE && !self.held.contains_key(&n.path))
             .map(|need| async move {
                 let at = contained(base, &need.path).await?;
                 Ok(upload::settled_hash(&need.path, &at, parse_entry(&need.entry).1, throughput, heal_cap).await?.map(|hash| (need, hash)))
@@ -213,10 +216,13 @@ impl Transfer<'_> {
                 let mut parts = Vec::with_capacity(needs.len());
                 for need in &needs {
                     state.begin_file(&need.path, need.size);
-                    // allow:raw_read built output — dataless is absent
-                    let bytes = tokio::fs::read(contained(base, &need.path).await.map_err(io)?)
-                        .await
-                        .map_err(|e| SetaError::Io(format!("Failed to read {}: {e}", need.path)))?;
+                    let bytes = match self.held.get(&need.path) {
+                        Some(bytes) => bytes.clone(),
+                        // allow:raw_read built output — dataless is absent
+                        None => tokio::fs::read(contained(base, &need.path).await.map_err(io)?)
+                            .await
+                            .map_err(|e| SetaError::Io(format!("Failed to read {}: {e}", need.path)))?,
+                    };
                     upload::verify_bytes(&need.path, &bytes, parse_entry(&need.entry).1).map_err(io)?;
                     parts.push((need.entry.clone(), bytes));
                 }

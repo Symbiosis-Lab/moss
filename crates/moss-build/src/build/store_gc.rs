@@ -666,6 +666,7 @@ pub fn gc_old_generations(
                     crate::build::manifest::preview_originals::receipt_path(generations_dir, name),
                     crate::build::manifest::publish_view::receipt_path(generations_dir, name),
                     crate::build::manifest::publish_view::articles_path(generations_dir, name),
+                    crate::build::manifest::publish_view::service_path(generations_dir, name),
                     WholeGeneration::record_path(generations_dir, name),
                     crate::infra::folder_lock::promotion_record_path(generations_dir, name),
                 ] {

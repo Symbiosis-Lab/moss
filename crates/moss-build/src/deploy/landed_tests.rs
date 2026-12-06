@@ -829,6 +829,7 @@ async fn a_page_reads_back_as_its_landing_published_it_after_an_edit() {
     land(root, &landed).await;
     crate::vault::deployment_state::record_publish(
         &root.to_string_lossy(),
+        "moss:site-1",
         crate::vault::deployment_state::PublishOutcome { url: "https://example.org".into(), generation_id: Some(landed.generation_id().to_string()), ..Default::default() },
     )
     .unwrap();
@@ -875,4 +876,74 @@ async fn an_update_carries_the_text_its_landing_published() {
     let updated: Vec<&String> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Updated { url } => Some(url), _ => None }).collect();
     assert_eq!(updated.len(), 1, "{:?}", sent.iter().map(|s| &s.outcome).collect::<Vec<_>>());
     assert!(updated[0].contains("Revised") && !updated[0].contains("Edited"), "{updated:?}");
+}
+
+/// A folder signed in to moss and published to another host: moss's service is
+/// handed the settings that host is never sent, and what readers left there
+/// comes home with the publish.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_elsewhere_hands_moss_the_settings_and_brings_the_records_home() {
+    use crate::identity::verify_email::verify_email_tests::{Folder, Seta};
+    use mockito::Matcher;
+    let mut service = mockito::Server::new_async().await;
+    let letter = serde_json::json!({ "subject": "Welcome" });
+    let commerce = serde_json::json!({ "site_id": "my-site" });
+    let declared = service
+        .mock("POST", "/api/sites/my-site/addresses")
+        .match_body(Matcher::Json(serde_json::json!({
+            "address": "https://notes.example.org",
+            "files": { ".moss-email/welcome.default.json": letter, "_moss/commerce.json": commerce },
+        })))
+        .with_body("{}")
+        .expect(1)
+        .create_async()
+        .await;
+    let record = serde_json::json!({ "records": [{ "seq": 1, "type": "subscribed" }], "cursor": 1, "more": false });
+    service
+        .mock("GET", Matcher::Regex("^/api/sites/my-site/subscriber-events".into()))
+        .with_header("content-type", "application/json")
+        .with_body(record.to_string())
+        .create_async()
+        .await;
+    let mut seta = Seta::start(0, "verified").await;
+    seta.url = service.url();
+    let folder = Folder::new(&seta);
+    let root = folder.dir.path();
+    let folder_str = root.to_string_lossy();
+    let mut config = crate::build::site_config::get_domain_config(&folder_str).unwrap();
+    config.site_id = Some("my-site".to_string());
+    crate::vault::deployment_state::save_domain_config(&folder_str, &config).unwrap();
+
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    let files = [
+        (ServedPath::from_source("index.html").unwrap(), "home".to_string()),
+        (ServedPath::for_commerce_json(), commerce.to_string()),
+    ];
+    for (path, body) in &files {
+        pending.register(path, body.as_bytes(), crate::build::manifest::HashBucket::Files);
+    }
+    pending.record_service_files([(".moss-email/welcome.default.json".to_string(), letter.clone())].into());
+    let sealed = pending.seal();
+    std::fs::create_dir_all(MossPaths::new(root).generations_dir()).unwrap();
+    sealed.write_publish_view(&MossPaths::new(root).generations_dir()).unwrap();
+    let generation = MossPaths::new(root).generation_dir(sealed.generation_id());
+    for (path, body) in &files {
+        let at = generation.join(path.as_str());
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, body).unwrap();
+    }
+    let deployment = crate::plugins::types::DeploymentInfo {
+        method: crate::config::deployment::SERVER_TARGET_ID.into(),
+        url: "https://notes.example.org".into(),
+        deployed_at: "2026-12-03T00:00:00Z".into(),
+        metadata: Default::default(),
+        dns_target: None,
+        addresses: Vec::new(),
+    };
+
+    super::record_publish_landed(root, &sealed, &deployment.method, &deployment, None, &crate::deploy::one_shot::HeadlessDeployPorts).await;
+
+    declared.assert_async().await;
+    let held = std::fs::read_to_string(root.join(".moss/data/email/events.jsonl")).expect("the readers' records came home");
+    assert!(held.contains("subscribed"), "{held}");
 }

@@ -48,11 +48,15 @@ pub(crate) struct Seta {
     pub ray: Option<&'static str>,
     /// The address every answer to an open names, as hosting serves the site.
     pub url: Option<&'static str>,
+    /// Every answer says `Accept-Encoding: gzip`, and a gzip body is inflated.
+    pub accepts_gzip: bool,
+    /// How many sends an open answer invites at once.
+    pub concurrency: u32,
 }
 
 impl Default for Seta {
     fn default() -> Self {
-        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None }
+        Self { request_bytes: 4 << 20, generation: None, committed: serde_json::json!({}), already_live: false, ray: None, url: None, accepts_gzip: true, concurrency: 6 }
     }
 }
 
@@ -104,7 +108,8 @@ impl DeployStandIn {
                     Reply::Json(status, body) => {
                         let body = body.to_string();
                         let ray = seta.ray.map(|r| format!("cf-ray: {r}\r\n")).unwrap_or_default();
-                        let resp = format!("HTTP/1.1 {status} X\r\n{ray}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                        let gzip = if seta.accepts_gzip { "Accept-Encoding: gzip\r\n" } else { "" };
+                        let resp = format!("HTTP/1.1 {status} X\r\n{ray}{gzip}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
                         crate::test_respond_and_close(&mut stream, resp.as_bytes()).await;
                     }
                 }
@@ -146,7 +151,7 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
         }
         let needed: Vec<_> = state.needed.iter().map(|(p, (e, s))| serde_json::json!({ "entry": e, "path": p, "size": s })).collect();
         serde_json::json!({ "deploy": state.deploy, "state": "open", "needed": needed,
-            "limits": { "request_bytes": seta.request_bytes, "chunk_bytes": 50 << 20, "concurrency_hint": 6 }, "live_generation": null })
+            "limits": { "request_bytes": seta.request_bytes, "chunk_bytes": 50 << 20, "concurrency_hint": seta.concurrency }, "live_generation": null })
     };
     let answer_for = |state: &mut Pending| {
         let mut answer = answer_for_state(state);
@@ -195,11 +200,16 @@ fn answer(req: &Received, state: &Mutex<Pending>, seta: &Seta) -> Reply {
     }
 }
 
-/// The multipart parts of `req`: (name, bytes), `manifest` gunzipped.
-fn parts(req: &Received) -> Vec<(String, Vec<u8>)> {
+/// The multipart parts of `req`, its body inflated when it is gzip-encoded:
+/// (name, type, bytes as the part carries them).
+pub(crate) fn wire_parts(req: &Received) -> Vec<(String, String, Vec<u8>)> {
     let Some(boundary) = req.header("content-type").and_then(|c| c.split("boundary=").nth(1)) else { return Vec::new() };
     let delim = format!("--{boundary}");
-    let body = &req.body;
+    let mut body = req.body.clone();
+    if req.header("content-encoding") == Some("gzip") {
+        body.clear();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&req.body[..]), &mut body).unwrap();
+    }
     let mut out = Vec::new();
     let starts: Vec<usize> = body.windows(delim.len()).enumerate().filter(|(_, w)| *w == delim.as_bytes()).map(|(i, _)| i).collect();
     for pair in starts.windows(2) {
@@ -207,15 +217,23 @@ fn parts(req: &Received) -> Vec<(String, Vec<u8>)> {
         let Some(head_end) = chunk.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
         let head = String::from_utf8_lossy(&chunk[..head_end]).to_string();
         let name = head.split("name=\"").nth(1).and_then(|s| s.split('"').next()).unwrap_or("").to_string();
-        let mut bytes = chunk[head_end + 4..chunk.len().saturating_sub(2)].to_vec();
-        if bytes.starts_with(&[0x1f, 0x8b]) {
-            let mut inflated = Vec::new();
-            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut inflated).unwrap();
-            bytes = inflated;
-        }
-        out.push((name, bytes));
+        let ty = head.split("Content-Type: ").nth(1).unwrap_or("").trim().to_string();
+        out.push((name, ty, chunk[head_end + 4..chunk.len().saturating_sub(2)].to_vec()));
     }
     out
+}
+
+/// The parts of `req` as seta reads them: (name, bytes), an `application/gzip`
+/// part inflated.
+fn parts(req: &Received) -> Vec<(String, Vec<u8>)> {
+    wire_parts(req).into_iter().map(|(name, ty, bytes)| {
+        if ty != "application/gzip" {
+            return (name, bytes);
+        }
+        let mut inflated = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut inflated).unwrap();
+        (name, inflated)
+    }).collect()
 }
 
 pub(crate) fn manifest_part(req: &Received) -> serde_json::Value {
@@ -246,7 +264,7 @@ pub(crate) fn is_open(r: &Received) -> bool {
 fn generation(dir: &std::path::Path, files: &[(&str, &[u8])], links: &[(&str, &str)]) -> SealedManifest {
     let mut pending = PendingManifest::for_build(SiteHashes::default(), crate::build::cloud_ledger::InputEvidence::new(dir));
     for (p, bytes) in files {
-        let sp = ServedPath::from_source(p.trim_start_matches("_gated/")).unwrap();
+        let sp = ServedPath::from_cached(p.trim_start_matches("_gated/")).unwrap();
         let sp = if p.starts_with("_gated/") { sp.gated() } else { sp };
         pending.register(&sp, bytes, HashBucket::Files);
     }
@@ -481,21 +499,23 @@ fn refuse_gated(r: &Received, _: usize) -> Option<Reply> {
 }
 
 /// Old route: `deploy::push::tests::a_server_that_cannot_gate_is_sent_the_public_files_only`.
-/// A server that refuses members-only files is opened again with the public
-/// files, a deploy of their own; once those are live the same build sends nothing.
+/// A server that refuses members-only files is opened again without them, a
+/// deploy of its own that keeps the letters; once those are live the same build sends nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_server_that_cannot_gate_is_opened_again_with_the_public_files_only() {
+async fn a_server_that_cannot_gate_is_opened_again_without_the_members_only_files() {
     let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let seta = DeployStandIn::start(4 << 20, Box::new(refuse_gated)).await;
     let dir = tempfile::tempdir().unwrap();
     let sealed = generation(dir.path(), &[("index.html", b"home"), ("_gated/map/rows.csv", b"rows")], &[]);
+    let generations = MossPaths::new(dir.path()).generations_dir();
+    std::fs::write(crate::build::manifest::publish_view::service_path(&generations, sealed.generation_id()), r#"{".moss-email/sender.json":{}}"#).unwrap();
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
     let seen = seta.requests();
     assert_published(&result, &seen);
     let public = last_opened(&seen);
-    assert_eq!(public.as_object().unwrap().keys().collect::<Vec<_>>(), ["index.html"]);
+    assert_eq!(public.as_object().unwrap().keys().collect::<Vec<_>>(), [".moss-email/sender.json", "index.html"], "moss's own server still gets the letter");
     let gated_entry = seta.opened()["files"]["_gated/map/rows.csv"].as_str().unwrap().to_string();
     assert!(seen.iter().flat_map(part_entries).all(|e| e != gated_entry), "a members-only file was sent");
     let Ok(PushResult::Success { generation_id, .. }) = result else { unreachable!() };
@@ -821,4 +841,78 @@ async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes(
         assert!(sent.contains(entry), "{path}'s encode was never sent");
         assert_eq!(recorded_rendition(dir.path(), path), (entry.clone(), "k1".to_string()));
     }
+}
+
+/// The bytes the sends of `seen` put on the wire: what `sent_kb` counts.
+fn sent_bytes(seen: &[Received]) -> usize {
+    seen.iter().filter(|r| is_deploy_send(r)).map(|r| r.body.len()).sum()
+}
+
+/// A host that says `Accept-Encoding: gzip` gets each send as one gzip body
+/// that inflates to the parts; one that does not gets them plain.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_goes_gzipped_only_to_a_host_that_accepts_it() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let page = "<p class=\"moss-text\">a paragraph of a page</p>\n".repeat(200);
+    for accepts_gzip in [true, false] {
+        let seta = DeployStandIn::serve(Seta { accepts_gzip, ..Seta::default() }, Box::new(|_, _| None)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let sealed = generation(dir.path(), &[("index.html", page.as_bytes())], &[]);
+
+        let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+        let seen = seta.requests();
+        assert_published(&result, &seen);
+        let sends: Vec<_> = seen.iter().filter(|r| is_deploy_send(r)).collect();
+        assert!(sends.iter().all(|r| r.header("content-encoding") == accepts_gzip.then_some("gzip")), "accepts_gzip {accepts_gzip}");
+        assert_eq!(sent_bytes(&seen) < page.len() / 10, accepts_gzip);
+        assert!(sends.iter().flat_map(|r| parts(r)).any(|(_, b)| b == page.as_bytes()));
+    }
+}
+
+/// A host that answers 415 to a gzip body gets that send again plain, once,
+/// and every later send plain, though its answers still advertise gzip. One
+/// send at a time, since sends already in flight each meet the 415 themselves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_refusing_the_encoding_gets_the_send_again_plain() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let refuse = |r: &Received, _: usize| (is_deploy_send(r) && r.header("content-encoding").is_some())
+        .then(|| Reply::Json(415, serde_json::json!({ "error": "The body must be sent plain or gzip-encoded.", "code": "unsupported_encoding" })));
+    let seta = DeployStandIn::serve(Seta { request_bytes: 48 << 10, concurrency: 1, ..Seta::default() }, Box::new(refuse)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, c) = (vec![b'a'; 40 << 10], vec![b'b'; 40 << 10], vec![b'c'; 40 << 10]);
+    let sealed = generation(dir.path(), &[("a.html", &a), ("b.html", &b), ("c.html", &c)], &[]);
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+    let seen = seta.requests();
+    assert_published(&result, &seen);
+    let encoded: Vec<_> = seen.iter().filter(|r| is_deploy_send(r)).map(|r| r.header("content-encoding").is_some()).collect();
+    assert!(encoded.iter().filter(|e| !**e).count() >= 3, "{encoded:?}");
+    assert_eq!(encoded.iter().filter(|e| **e).count(), 1, "{encoded:?}");
+}
+
+/// A stylesheet-only publish of a 256-page site sent 320 files, 11,314 KB
+/// (`sent_kb`). Its files, rebuilt before and after the change and diffed,
+/// are read from `MOSS_RESTYLE_CASE`; gzip sends carry them in a third.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs MOSS_RESTYLE_CASE: a folder of the files a restyle publishes"]
+async fn a_restyle_publish_sends_a_third_of_its_bytes() {
+    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let case = std::path::PathBuf::from(std::env::var("MOSS_RESTYLE_CASE").expect("MOSS_RESTYLE_CASE"));
+    let files: Vec<(String, Vec<u8>)> = walkdir::WalkDir::new(&case).into_iter().map(Result::unwrap).filter(|e| e.file_type().is_file())
+        .map(|e| (e.path().strip_prefix(&case).unwrap().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap())).collect();
+    let seta = DeployStandIn::start(64 << 20, Box::new(|_, _| None)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let named: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
+    let sealed = generation(dir.path(), &named, &[]);
+
+    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
+
+    let seen = seta.requests();
+    assert_published(&result, &seen);
+    let raw_kb = files.iter().map(|(_, b)| b.len()).sum::<usize>().div_ceil(1024);
+    let sent_kb = sent_bytes(&seen).div_ceil(1024);
+    eprintln!("restyle case: {} files, {raw_kb} KB raw, {sent_kb} KB sent", files.len());
+    assert!(sent_kb * 3 <= 11_314, "{} files: sent {sent_kb} KB of {raw_kb} KB", files.len());
 }

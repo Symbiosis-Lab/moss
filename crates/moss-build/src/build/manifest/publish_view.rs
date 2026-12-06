@@ -1,6 +1,7 @@
-//! The publish view of a sealed manifest, and two records kept beside each
+//! The publish view of a sealed manifest, and three records kept beside each
 //! generation, like the original-identities receipt: which of its files are
-//! built for preview only, and the article map of the render that built it.
+//! built for preview only, the article map of the render that built it, and
+//! what only moss's service is sent.
 //!
 //! The generation directory holds draft pages so the preview can serve them,
 //! so anything that lists or reads that directory directly (a deploy plugin,
@@ -19,6 +20,22 @@ pub(crate) fn receipt_path(generations: &Path, generation: &str) -> PathBuf {
 
 pub(crate) fn articles_path(generations: &Path, generation: &str) -> PathBuf {
     generations.join(format!(".{generation}.articles.json"))
+}
+
+pub(crate) fn service_path(generations: &Path, generation: &str) -> PathBuf {
+    generations.join(format!(".{generation}.service.json"))
+}
+
+/// The files only moss's service is sent, by the path its server reads them
+/// at: the welcome letters and the Reply-to. They carry a personal address,
+/// so they stay out of the output, which a person or a hook may publish as it is.
+pub type ServiceFiles = std::collections::BTreeMap<String, serde_json::Value>;
+
+/// What `generation` sends moss's service; empty when it sends nothing, or
+/// was sealed before these were kept.
+pub fn service_files(generations: &Path, generation: &str) -> ServiceFiles {
+    // allow:raw_read regenerable build output under `.moss/build.nosync/`
+    std::fs::read(service_path(generations, generation)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
 impl SiteHashes {
@@ -103,6 +120,11 @@ impl SealedManifest {
         let json = serde_json::to_string(&withheld).map_err(std::io::Error::other)?;
         crate::infra::atomic_write::write_atomic(&receipt_path(generations, self.generation_id()), &json)
             .map_err(std::io::Error::other)?;
+        if let Some(service) = &self.service {
+            let json = serde_json::to_string(service.as_ref()).map_err(std::io::Error::other)?;
+            crate::infra::atomic_write::write_atomic(&service_path(generations, self.generation_id()), &json)
+                .map_err(std::io::Error::other)?;
+        }
         let Some(articles) = &self.articles else { return Ok(()) };
         let json = serde_json::to_string(articles.as_ref()).map_err(std::io::Error::other)?;
         crate::infra::atomic_write::write_atomic(&articles_path(generations, self.generation_id()), &json)

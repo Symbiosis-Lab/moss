@@ -1093,6 +1093,7 @@ fn auth_status_test_client(base_url: &str) -> MossSetaClient {
         base_url: MossSetaClient::validate_url(base_url),
         identity: None,
         wire: Default::default(),
+        deploy_gzip: Default::default(),
     }
 }
 

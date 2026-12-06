@@ -67,7 +67,7 @@ pub async fn publish(
     allow: Allow,
 ) -> Result<Published, String> {
     // A plain file host serves every file it holds to everyone.
-    let files = &crate::build::emit::members::public_files(files);
+    let files = &crate::build::emit::members::without_gated(files);
     if let Some(bad) = files.keys().find(|p| !plan::is_safe_path(p)) {
         return Err(format!("the site has a file moss cannot publish here: {bad:?}"));
     }

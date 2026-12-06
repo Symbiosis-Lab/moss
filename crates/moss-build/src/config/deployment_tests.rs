@@ -37,17 +37,39 @@ fn every_slot_reads_back_as_the_method_that_wrote_it() {
     }
 }
 
+/// A site id is a sign-in, for subscribers, visits or forms. Only the user's
+/// setting or a publish that landed on moss chooses a host.
 #[test]
-fn deploy_method_derives_from_hook_then_site_id() {
-    assert_eq!(derive_deploy_method(Some("onionpress"), None).as_deref(), Some("onionpress"));
-    assert_eq!(
-        derive_deploy_method(Some("onionpress"), Some("her-blog")).as_deref(),
-        Some("onionpress"),
-        "an explicit hook wins over a registered moss site"
-    );
-    assert_eq!(derive_deploy_method(None, Some("her-blog")).as_deref(), Some("moss"));
-    assert_eq!(derive_deploy_method(None, None), None);
-    assert_eq!(derive_deploy_method(Some("  "), Some("x")).as_deref(), Some("moss"));
+fn a_site_id_alone_chooses_no_host() {
+    let mut state = DeploymentState { site_id: Some("her-blog".into()), ..Default::default() };
+    assert_eq!(state.deploy_method(None), None);
+    assert_eq!(state.deploy_method(Some("  ")), None);
+    assert_eq!(state.deploy_method(Some("onionpress")).as_deref(), Some("onionpress"));
+    let view = state.flat_view(None, None);
+    assert!(!view.served_by_moss());
+    assert_eq!(view.publish_target().as_deref(), Some("moss:her-blog"), "`moss publish` still goes to moss");
+
+    state.targets.insert("github".into(), record("https://her.example.org"));
+    state.targets.insert("moss:an-older-site".into(), record("https://an-older-site.mosspub.com"));
+    assert_eq!(state.deploy_method(None), None, "a publish somewhere else is no publish of this site to moss");
+
+    state.targets.insert("moss:her-blog".into(), record("https://her-blog.mosspub.com"));
+    assert_eq!(state.deploy_method(None).as_deref(), Some("moss"));
+    assert_eq!(state.deploy_method(Some("onionpress")).as_deref(), Some("onionpress"), "the setting wins");
+}
+
+/// A first upload that was stopped after the host named its address: the next
+/// build reads that address, and the next publish still asks where.
+#[test]
+fn a_stopped_first_publish_keeps_its_address_and_chooses_no_host() {
+    let mut state = DeploymentState { site_id: Some("her-blog".into()), ..Default::default() };
+    let mut view = state.flat_view(None, None);
+    view.site_url = Some("https://her-blog.mosspub.page".into());
+    state.absorb(&view);
+    assert_eq!(state.deploy_method(None), None);
+    let view = state.flat_view(None, None);
+    assert_eq!(view.site_url_in(&HostingEnvironment::Production), Some("https://her-blog.mosspub.page"));
+    assert_eq!(view.site_url_in(&HostingEnvironment::Staging), None);
 }
 
 #[test]
@@ -351,6 +373,5 @@ fn live_custom_domain_url_none_for_blank_domain() {
 fn an_empty_site_id_is_no_site() {
     let state: DeploymentState = toml::from_str(r#"site_id = """#).unwrap();
     assert_eq!(state.site_id, None);
-    assert_eq!(derive_deploy_method(None, state.site_id.as_deref()), None, "no site, so not moss-hosted");
     assert_eq!(slot_for("moss", state.site_id.as_deref()), None, "and no moss target to file a record under");
 }

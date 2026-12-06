@@ -22,6 +22,10 @@ export interface SubscribeCopy {
   error: string;
   /** Shown when the bot check fails or never answers. */
   verifyFailed: string;
+  /** Shown in place of the field when the mailed link opened this page. */
+  confirm: string;
+  /** Shown over the empty field when that link was used before or is too old. */
+  linkSpent: string;
 }
 
 export const COPY: Record<Lang, SubscribeCopy> = {
@@ -32,6 +36,8 @@ export const COPY: Record<Lang, SubscribeCopy> = {
     subscribed: 'Subscribed',
     error: 'Something went wrong. Try again?',
     verifyFailed: 'Verification failed. Try again.',
+    confirm: 'Confirm your subscription.',
+    linkSpent: 'This link no longer works. Enter your email again.',
   },
   de: {
     placeholder: 'ihre@email.de',
@@ -40,6 +46,8 @@ export const COPY: Record<Lang, SubscribeCopy> = {
     subscribed: 'Abonniert',
     error: 'Es ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.',
     verifyFailed: 'Überprüfung fehlgeschlagen. Bitte versuchen Sie es erneut.',
+    confirm: 'Bitte bestätigen Sie Ihr Abonnement.',
+    linkSpent: 'Dieser Link funktioniert nicht mehr. Bitte geben Sie Ihre E-Mail erneut ein.',
   },
   'zh-hans': {
     placeholder: '邮箱',
@@ -48,6 +56,8 @@ export const COPY: Record<Lang, SubscribeCopy> = {
     subscribed: '已订阅',
     error: '出错了，请重试。',
     verifyFailed: '验证失败，请重试。',
+    confirm: '请确认订阅',
+    linkSpent: '链接已失效，请重新填写邮箱。',
   },
   'zh-hant': {
     placeholder: '電子郵件',
@@ -56,6 +66,8 @@ export const COPY: Record<Lang, SubscribeCopy> = {
     subscribed: '已訂閱',
     error: '出錯了，請重試。',
     verifyFailed: '驗證失敗，請重試。',
+    confirm: '請確認訂閱',
+    linkSpent: '連結已失效，請重新填寫電子郵件。',
   },
 };
 

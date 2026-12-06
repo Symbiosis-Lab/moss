@@ -234,10 +234,11 @@ pub async fn run_plugin_deploy_inner(
 
     drop(manifest_phase);
 
+    let plugin = crate::build::site_config::current_deploy_plugin(&folder_str);
     // GitHub Pages on a project repo serves the site from a subpath, where
     // moss's absolute paths (`/style.css`, `/article/`) 404.
     if refuses_subpath_pages(
-        crate::build::site_config::current_deploy_plugin(&folder_str).as_deref(),
+        plugin.as_deref(),
         domain.as_deref(),
         get_git_origin(&folder_str).ok().as_deref(),
     ) {
@@ -306,7 +307,7 @@ pub async fn run_plugin_deploy_inner(
                     // reachability verification is part of the publish and a
                     // restart during it costs the user the verdict.
                     onionpress_publish_lease(&folder_str);
-                    record_landing(cx, sealed, &folder_str, deployment).await;
+                    record_landing(cx, sealed, &folder_str, plugin.as_deref().unwrap_or(&deployment.method), deployment).await;
                 }
             }
             DeployResult::Completed { result: hook_result }
@@ -364,12 +365,12 @@ async fn record_landing(
     cx: &PluginDeployContext<'_>,
     sealed: &SealedManifest,
     folder_str: &str,
+    plugin: &str,
     deployment: &crate::plugins::types::DeploymentInfo,
 ) {
     // The plugin's own canonical URL (e.g. an OnionPress onion address), so
     // the next build bakes it into canonical/OG/RSS instead of localhost.
-    crate::deploy::landed::record_publish_landed(cx.folder, sealed, deployment, Some(deployment.url.clone()), cx.ports).await;
-    declare_address(cx.folder, &deployment.url).await;
+    crate::deploy::landed::record_publish_landed(cx.folder, sealed, plugin, deployment, Some(deployment.url.clone()), cx.ports).await;
 
     // The bytes are live; what is left is redirects/analytics/DNS.
     cx.sink.stage(
@@ -384,31 +385,10 @@ async fn record_landing(
     cx.ports.ensure_domain_ready(folder_str).await;
 }
 
-/// Tell moss's service where this host publishes the site, so it accepts
-/// subscribing, the visit counter and forms from that address. Best effort: a
-/// host that goes live minutes after the plugin returns is proven by the next
-/// publish, which declares again. Only a public https address can be proven.
-async fn declare_address(folder: &Path, address: &str) {
-    let folder_str = folder.to_string_lossy();
-    let Ok(config) = crate::build::site_config::get_domain_config(&folder_str) else { return };
-    let Some(site_id) = config.seta_site_id() else { return };
-    if !address.starts_with("https://") {
-        return;
-    }
-    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
-        Ok(client) => client,
-        Err(e) => return log::warn!("not declaring {address} to moss's service: {e}"),
-    };
-    match client.declare_address(site_id, address).await {
-        Ok(()) => log::info!("moss's service accepts {address} for {site_id}"),
-        Err(e) => log::warn!("moss's service did not accept {address} yet: {e}"),
-    }
-}
-
 /// The files a deploy plugin is handed. Its host serves every file it is
 /// given to everyone, so no members-only version is among them.
 pub(crate) fn plugin_site_files(sealed: &crate::build::manifest::SealedManifest) -> Vec<String> {
-    let mut site_files: Vec<String> = crate::build::emit::members::public_files(&sealed.files()).into_keys().collect();
+    let mut site_files: Vec<String> = crate::build::emit::members::without_gated(&sealed.files()).into_keys().collect();
     site_files.sort();
     site_files
 }

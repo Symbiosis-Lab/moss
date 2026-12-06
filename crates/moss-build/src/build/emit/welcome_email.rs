@@ -1,28 +1,21 @@
-//! `.moss-email/welcome.<edition>.json`: the welcome email an author writes as
-//! `welcome-email.md` at the root of a language tree.
+//! `.moss-email/welcome.<edition>.json` in the service record: the welcome
+//! email an author writes as `welcome-email.md` at the root of a language tree.
 //!
 //! The file is parsed but is never a page (see `footer::is_excluded_from_pages`).
-//! The hosting server reads the JSON, renders `body` and sends it once to each
-//! new subscriber of that edition, so the body ships as the author's markdown,
-//! unrendered. A file without `subject:` cannot be sent, so it emits nothing.
+//! moss's service renders `body` and sends it once to each new subscriber of
+//! that edition, so the body ships as the author's markdown, unrendered. A file
+//! without `subject:` cannot be sent, so it emits nothing.
 
-use std::path::Path;
-
-use crate::build::context::BuildContext;
+use crate::build::emit::members::EMAIL_DIR;
 use crate::build::footer::{language_tree_split, WELCOME_EMAIL_FILE};
-use crate::build::manifest::{HashBucket, PendingManifest};
-use crate::build::served_path::ServedPath;
+use crate::build::manifest::ServiceFiles;
 use crate::build::types::ParsedDocument;
 
 /// Edition name for the root language tree.
 const DEFAULT_EDITION: &str = "default";
 
-/// Emit one JSON file per `welcome-email.md` in `documents`.
-pub fn emit(
-    documents: &[ParsedDocument],
-    output_dir: &Path,
-    pending: &mut PendingManifest,
-) -> Result<(), String> {
+/// Add one letter per `welcome-email.md` in `documents` to `service`.
+pub fn emit(documents: &[ParsedDocument], service: &mut ServiceFiles) -> Result<(), String> {
     for doc in documents {
         let path = doc.source_path.as_deref().unwrap_or("");
         let (tree, within_tree) = language_tree_split(path);
@@ -44,6 +37,10 @@ pub fn emit(
             }
             continue;
         };
+        let edition = tree.as_deref().unwrap_or(DEFAULT_EDITION);
+        if edition.is_empty() || !edition.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err(format!("welcome email '{path}': the language-tree folder must be a bare name"));
+        }
         let json = serde_json::json!({
             "subject": subject,
             "preview": field("preview"),
@@ -51,11 +48,7 @@ pub fn emit(
             "reply_to": field("reply_to"),
             "body": doc.content,
         });
-        let served = ServedPath::for_welcome_email(tree.as_deref().unwrap_or(DEFAULT_EDITION))
-            .map_err(|e| format!("welcome email '{path}': {e:?}"))?;
-        BuildContext::for_render(output_dir, pending)
-            .emit_held(&served, json.to_string().into_bytes(), HashBucket::Files)
-            .map_err(|e| format!("Failed to emit {}: {}", served.as_str(), e))?;
+        service.insert(format!("{EMAIL_DIR}welcome.{edition}.json"), json);
     }
     Ok(())
 }
@@ -66,7 +59,7 @@ mod tests {
     use crate::types::services::BuildServices;
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_template_is_in_the_manifest_a_deploy_uploads() {
+    async fn the_letter_is_kept_beside_the_generation_a_deploy_reads() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let write = |rel: &str, body: &str| {
@@ -90,10 +83,9 @@ mod tests {
         .unwrap()
         .expect("the build seals a generation");
 
-        assert!(
-            sealed.files().contains_key(".moss-email/welcome.default.json"),
-            "{:?}",
-            sealed.files().keys().collect::<Vec<_>>()
-        );
+        assert!(!sealed.all_files().contains_key(".moss-email/welcome.default.json"), "a letter is never in the output");
+        let generations = crate::moss_paths::MossPaths::new(&root).generations_dir();
+        let service = crate::build::manifest::service_files(&generations, sealed.generation_id());
+        assert_eq!(service[".moss-email/welcome.default.json"]["subject"], "Welcome aboard");
     }
 }

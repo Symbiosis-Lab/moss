@@ -173,7 +173,7 @@ join = "open"
 ```
 
 - `join` is open (default) or invite. Invalid values stop the build.
-- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Written to /.moss-email/sender.json on the moss host only, never to members.json.
+- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Kept beside the build output, never in it, and sent to moss alone; never in members.json.
 - Members pages publish only the preview before <!--members-only-->; without a marker no body is public. Paid pages remain restricted.
 
 ### `[services.booking]`

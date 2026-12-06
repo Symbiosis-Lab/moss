@@ -149,6 +149,24 @@ struct SubscriberPull {
     entries: usize,
 }
 
+/// Bring every part home once a publish landed, on whichever host. The site is
+/// live whatever happens here, so a part that fails is only logged. `newest` is
+/// what moss hosting's commit said, where there was one.
+pub async fn pull_after_publish(
+    seta: &MossSetaClient,
+    env: &crate::config::environment::HostingEnvironment,
+    site_id: &str,
+    root: &Path,
+    newest: Option<BTreeMap<String, u64>>,
+) {
+    let sources = Sources { newest, ..Sources::new(seta, env, site_id, root) };
+    for (part, pulled) in pull(&sources, root, &Part::ALL).await {
+        if let Err(e) = pulled {
+            log::warn!(target: "deploy", "{} read-back after publish failed: {}", part.name(), e);
+        }
+    }
+}
+
 /// Pull each named part into `root`. One part's failure never stops another's.
 /// Newsletter and subscribe forms share one stream, read once; forms adds the request form entries.
 pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Outcome> {

@@ -1,6 +1,6 @@
 //! `welcome-email.md` at a language-tree root is parsed but never a page; the
-//! build writes it to `.moss-email/welcome.<edition>.json` for the hosting
-//! server to send to new subscribers.
+//! build keeps it as `.moss-email/welcome.<edition>.json` beside the output,
+//! for moss's service to send to new subscribers.
 
 use moss_build::moss_paths::MossPaths;
 use std::fs;
@@ -83,10 +83,14 @@ fn build_with_state(files: &[(&str, &str)], state: Option<&str>) -> (Cleanup, Pa
     (cleanup, stage)
 }
 
-fn json(stage: &Path, name: &str) -> serde_json::Value {
-    let raw = fs::read_to_string(stage.join(".moss-email").join(name))
-        .unwrap_or_else(|e| panic!("{name} missing: {e}"));
-    serde_json::from_str(&raw).unwrap()
+/// What the current generation sends moss's service.
+fn service(c: &Cleanup) -> moss_build::build::manifest::ServiceFiles {
+    let mp = MossPaths::new(&c.0);
+    moss_build::build::manifest::service_files(&mp.generations_dir(), &mp.current_generation_id().unwrap())
+}
+
+fn json(c: &Cleanup, name: &str) -> serde_json::Value {
+    service(c).remove(&format!(".moss-email/{name}")).unwrap_or_else(|| panic!("{name} missing"))
 }
 
 const ROOT_MAIL: &str = "---\nsubject: Welcome aboard\npreview: Glad you are here\nfrom: hello@example.com\n---\n\nHi {{email}},\n\nThanks for joining *{{site_name}}*.\n";
@@ -94,14 +98,14 @@ const ZH_MAIL: &str = "---\nsubject: 歡迎\nreply_to: me@example.com\n---\n\n�
 
 #[test]
 fn welcome_files_become_json_and_never_pages() {
-    let (_c, stage) = build(&[
+    let (c, stage) = build(&[
         ("welcome-email.md", ROOT_MAIL),
         ("zh-hans/welcome-email.md", ZH_MAIL),
         ("zh-hans/index.md", "---\ntitle: 首页\n---\n\n你好\n"),
         ("docs/welcome-email.md", "---\ntitle: Welcome Docs\n---\n\nAn ordinary page.\n"),
     ]);
 
-    let root = json(&stage, "welcome.default.json");
+    let root = json(&c, "welcome.default.json");
     assert_eq!(root["subject"], "Welcome aboard");
     assert_eq!(root["preview"], "Glad you are here");
     assert_eq!(root["from"], "hello@example.com");
@@ -112,7 +116,7 @@ fn welcome_files_become_json_and_never_pages() {
         "the body is the markdown after the frontmatter, unrendered"
     );
 
-    let zh = json(&stage, "welcome.zh-hans.json");
+    let zh = json(&c, "welcome.zh-hans.json");
     assert_eq!(zh["subject"], "歡迎");
     assert!(zh["preview"].is_null() && zh["from"].is_null());
     assert_eq!(zh["reply_to"], "me@example.com");
@@ -137,58 +141,73 @@ fn welcome_file_does_not_fill_the_footer() {
 
 #[test]
 fn welcome_file_without_subject_emits_nothing_and_warns() {
-    let (_c, stage) = build(&[("welcome-email.md", "---\npreview: x\n---\n\nBody\n")]);
-    assert!(!stage.join(".moss-email/welcome.default.json").exists());
+    let (c, _stage) = build(&[("welcome-email.md", "---\npreview: x\n---\n\nBody\n")]);
+    assert!(service(&c).is_empty());
     let warnings = WARNINGS.lock().unwrap();
     assert!(warnings.iter().any(|w| w.contains("welcome-email.md") && w.contains("subject")), "{warnings:?}");
 }
 
+/// moss's service mails for a site it knows, on any host.
 #[test]
-fn a_site_not_on_the_moss_host_emits_nothing() {
-    let (_c, stage) = build_with_state(&[("welcome-email.md", ROOT_MAIL)], None);
-    assert!(!stage.join(".moss-email").exists(), "any other host would publish the template");
-    assert!(!stage.join("welcome-email/index.html").exists());
+fn the_letter_and_the_reply_to_are_kept_only_for_a_site_moss_knows() {
+    let plugin = format!("{REPLY_TO_CONFIG}\n[hooks]\ndeploy = \"github-pages\"\n");
+    for (config, state, kept) in [(plugin.as_str(), Some(HOSTED), true), (REPLY_TO_CONFIG, None, false)] {
+        let (c, stage) = build_with_state(&[("welcome-email.md", ROOT_MAIL), (".moss/config.toml", config)], state);
+        let names: Vec<_> = service(&c).into_keys().collect();
+        let expected: &[&str] = if kept { &[".moss-email/sender.json", ".moss-email/welcome.default.json"] } else { &[] };
+        assert_eq!(names, expected);
+        assert!(!stage.join("welcome-email/index.html").exists());
+    }
 }
 
+/// A person or a hook may publish the output folder as it is, so neither the
+/// site's Reply-to nor a letter's own is anywhere in it.
 #[test]
-fn a_site_published_by_a_deploy_plugin_emits_nothing_though_it_keeps_a_site_id() {
-    let config = ("".to_string() + ".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n\n[hooks]\ndeploy = \"github-pages\"\n");
-    let (_c, stage) = build_with_state(&[(config.0.as_str(), config.1), ("welcome-email.md", ROOT_MAIL)], Some(HOSTED));
-    assert!(!stage.join(".moss-email").exists(), "a plugin host would publish the template");
+fn no_reply_address_is_in_the_output() {
+    let (c, stage) = build(&[(".moss/config.toml", REPLY_TO_CONFIG), ("zh-hans/welcome-email.md", ZH_MAIL), ("zh-hans/index.md", "---\ntitle: 首页\n---\n\n你好\n")]);
+    let mp = MossPaths::new(&c.0);
+    let generation = mp.generation_dir(&mp.current_generation_id().unwrap());
+    for dir in [&stage, &generation] {
+        for entry in walkdir::WalkDir::new(dir).follow_links(true).into_iter().filter_map(Result::ok).filter(|e| e.file_type().is_file()) {
+            let bytes = fs::read(entry.path()).unwrap();
+            for address in ["desk@harbor-mail.org", "me@example.com"] {
+                assert!(!bytes.windows(address.len()).any(|w| w == address.as_bytes()), "{address} in {}", entry.path().display());
+            }
+        }
+    }
+    assert_eq!(json(&c, "sender.json")["reply_to"], "desk@harbor-mail.org");
+    assert_eq!(json(&c, "welcome.zh-hans.json")["reply_to"], "me@example.com");
 }
 
 #[test]
 fn comments_in_the_body_do_not_reach_subscribers() {
-    let (_c, stage) = build(&[(
+    let (c, _stage) = build(&[(
         "welcome-email.md",
         "---\nsubject: Hi\n---\n\nHello %%private note%% there.\n",
     )]);
-    let body = json(&stage, "welcome.default.json")["body"].as_str().unwrap().to_string();
+    let body = json(&c, "welcome.default.json")["body"].as_str().unwrap().to_string();
     assert!(!body.contains("private note"), "{body}");
     assert!(body.contains("Hello"), "{body}");
 }
 
 #[test]
 fn a_subject_that_is_not_text_gets_its_own_warning() {
-    let (_c, stage) = build(&[("zh-hans/welcome-email.md", "---\nsubject: 2024\n---\n\nBody\n"), ("zh-hans/index.md", "---\ntitle: x\n---\n\nx\n")]);
-    assert!(!stage.join(".moss-email/welcome.zh-hans.json").exists());
+    let (c, _stage) = build(&[("zh-hans/welcome-email.md", "---\nsubject: 2024\n---\n\nBody\n"), ("zh-hans/index.md", "---\ntitle: x\n---\n\nx\n")]);
+    assert!(service(&c).is_empty());
     let warnings = WARNINGS.lock().unwrap();
     assert!(warnings.iter().any(|w| w.contains("zh-hans/welcome-email.md") && w.contains("must be text")), "{warnings:?}");
 }
 
 #[test]
-fn removing_the_file_removes_the_output_on_the_next_build() {
-    let (c, stage) = build(&[("welcome-email.md", ROOT_MAIL)]);
-    assert!(stage.join(".moss-email/welcome.default.json").exists());
+fn removing_the_file_removes_the_letter_on_the_next_build() {
+    let (c, _stage) = build(&[("welcome-email.md", ROOT_MAIL)]);
+    assert!(service(&c).contains_key(".moss-email/welcome.default.json"));
     let root = c.0.clone();
     assert!(root.join("welcome-email.md").exists());
     fs::remove_file(root.join("welcome-email.md")).unwrap();
     let result = build_sync(&root.to_string_lossy());
     assert!(result.is_ok(), "{result:?}");
-    assert!(
-        !stage.join(".moss-email/welcome.default.json").exists(),
-        "a deleted letter must not linger in the output"
-    );
+    assert!(service(&c).is_empty(), "a deleted letter must not linger");
     drop(c);
 }
 
@@ -196,17 +215,14 @@ const REPLY_TO_CONFIG: &str = "schema_version = 6\n\n[site]\nlang = \"en\"\n\n[m
 
 #[test]
 fn the_reply_to_goes_to_the_moss_host_privately() {
-    let (_c, stage) = build(&[(".moss/config.toml", REPLY_TO_CONFIG)]);
-    let sender = fs::read_to_string(stage.join(".moss-email/sender.json")).unwrap();
-    assert_eq!(sender, r#"{"reply_to":"desk@harbor-mail.org"}"#);
+    let (c, stage) = build(&[(".moss/config.toml", REPLY_TO_CONFIG)]);
+    assert_eq!(json(&c, "sender.json"), serde_json::json!({ "reply_to": "desk@harbor-mail.org" }));
     let policy = fs::read_to_string(stage.join("_moss/members.json")).unwrap();
     assert!(!policy.contains("desk@"), "{policy}");
 }
 
 #[test]
-fn no_reply_to_or_another_host_writes_no_sender_file() {
-    let (_c, stage) = build(&[]);
-    assert!(!stage.join(".moss-email/sender.json").exists());
-    let (_c, stage) = build_with_state(&[(".moss/config.toml", REPLY_TO_CONFIG)], None);
-    assert!(!stage.join(".moss-email").exists(), "any other host would publish the address");
+fn no_reply_to_keeps_no_sender_file() {
+    let (c, _stage) = build(&[]);
+    assert!(service(&c).is_empty());
 }

@@ -90,7 +90,10 @@ async fn test_generation_403_not_in_setas_words_stays_an_error() {
 async fn test_generation_404_is_not_found_and_401_stays_an_error() {
     let server = StandIn::json(404, r#"{"error":"Site not found"}"#).await;
     let result = client_for(&server).generation("her-blog", None).await;
-    assert!(matches!(result, Ok(crate::seta::sites::Generation::NotFound)), "{result:?}");
+    assert!(matches!(result, Ok(crate::seta::sites::Generation::NotFound { by_service: true })), "{result:?}");
+    let server = StandIn::new(404, &[("content-type", "text/html")], |_, _| "<html><body>Not found</body></html>".to_string()).await;
+    let result = client_for(&server).generation("her-blog", None).await;
+    assert!(matches!(result, Ok(crate::seta::sites::Generation::NotFound { by_service: false })), "{result:?}");
     let server = StandIn::json(401, r#"{"error":"Invalid signature"}"#).await;
     let result = client_for(&server).generation("her-blog", None).await;
     assert!(matches!(result, Err(crate::seta::client::SetaError::Api { status: 401, .. })), "{result:?}");

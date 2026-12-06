@@ -464,25 +464,6 @@ impl ServedPath {
         ServedPath(crate::build::emit::members::MEMBERS_PATH.to_string())
     }
 
-    /// The welcome email of one language tree, read by the hosting server
-    /// when a subscriber is confirmed. `edition` is the language-tree folder
-    /// name, or `default` for the root tree.
-    pub fn for_welcome_email(edition: &str) -> Result<Self, ServedPathError> {
-        if edition.is_empty() {
-            return Err(ServedPathError::Empty);
-        }
-        if !edition.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err(ServedPathError::InvalidInput("welcome-email edition must be a bare language-tree name"));
-        }
-        Ok(ServedPath(format!(".moss-email/welcome.{edition}.json")))
-    }
-
-    /// The site's own sender settings (its Reply-to), read by the hosting
-    /// server for every mail to the site's readers.
-    pub fn for_email_sender() -> Self {
-        ServedPath(".moss-email/sender.json".to_string())
-    }
-
     /// One file of the published source copy, `_moss/source/<rel>`, at the
     /// author's own relative path: not slugged, because the copy is read by
     /// path and its README names files as the author wrote them.

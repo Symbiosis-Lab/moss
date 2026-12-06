@@ -424,10 +424,10 @@ mod tests {
             generation_id: Some("g1".into()),
             ..Default::default()
         };
-        record::record_publish(&folder, outcome("2026-11-01T00:00:00Z", "a.example.net")).unwrap();
+        record::record_publish(&folder, "moss:site-1", outcome("2026-11-01T00:00:00Z", "a.example.net")).unwrap();
         let built = deploy_build(dir.path()).await;
         assert!(!built.inputs_moved(dir.path()), "a fresh build is current");
-        record::record_publish(&folder, outcome("2026-11-02T00:00:00Z", "b.example.net")).unwrap();
+        record::record_publish(&folder, "moss:site-1", outcome("2026-11-02T00:00:00Z", "b.example.net")).unwrap();
         record::record_dns_verified(&folder).unwrap();
         record::record_cdn_status(&folder, "pending").unwrap();
         assert!(!built.inputs_moved(dir.path()), "a publish's own record moved nothing a page reads");

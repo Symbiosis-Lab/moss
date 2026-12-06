@@ -68,13 +68,13 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         },
         CliCommandInfo {
             name: "site",
-            args: "transfer <folder> (--to <email> [--keep-publishing] [--dry-run] | --cancel) [--json]",
-            description: "Hand a project's hosted site to another email address. The receiver gets one link by email and accepts from it within 72 hours; the address, files, subscribers and history stay with the site, and this folder's key can no longer publish it. With `--keep-publishing` the receiver may also take this folder's key, on its own button, so this folder keeps publishing the site as them; it is refused when the key has published another site of yours. `--dry-run` shows what would move and sends nothing; `--cancel` withdraws a pending transfer.",
+            args: "sign-in [<folder>] [--email <address>] [--name <name>] [--json] | transfer <folder> (--to <email> [--keep-publishing] [--dry-run] | --cancel) [--json]",
+            description: "`sign-in` signs a folder in to moss, for subscribers, visits and forms on a site published anywhere; it uploads nothing. `transfer`: hand a project's hosted site to another email address. The receiver gets one link by email and accepts from it within 72 hours; the address, files, subscribers and history stay with the site, and this folder's key can no longer publish it. With `--keep-publishing` the receiver may also take this folder's key, on its own button, so this folder keeps publishing the site as them; it is refused when the key has published another site of yours. `--dry-run` shows what would move and sends nothing; `--cancel` withdraws a pending transfer.",
         },
         CliCommandInfo {
             name: "env",
             args: "<staging|production|local> <folder>  |  <folder>",
-            description: "Set or show which seta environment (staging / production / local) a project publishes to.",
+            description: "Set or show which moss hosting environment (staging / production / local) a project publishes to.",
         },
         CliCommandInfo {
             name: "describe",
@@ -244,6 +244,7 @@ const EXAMPLE_LINES: &[(&str, &str)] = &[
     ("provider", "moss provider status ~/blog/ --json  # Every part's provider and whether it is connected"),
     ("provider", "SENDGRID_API_KEY=… moss provider connect ~/blog/ newsletter --provider sendgrid --list <id>"),
     ("domain", "moss domain status ~/blog/ example.com # Check live DNS and certificate; exit 0 when live"),
+    ("site", "moss site sign-in ~/blog/ --email me@example.com # Subscribers, visits and forms on any host"),
     ("site", "moss site transfer ~/blog/ --to new@example.com --dry-run # What handing the site over would move"),
     ("env", "moss env staging ~/blog/             # Set the mosspub.com environment to staging"),
     ("env", "moss env ~/blog/                     # Show the mosspub.com environment"),

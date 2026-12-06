@@ -804,12 +804,10 @@ pub(crate) fn stale_copy_against(
 }
 
 pub fn publish_record_for(folder: &std::path::Path, site_id: &str) -> Option<crate::build::manifest::change_set::PublishedSnapshot> {
-    crate::config::deployment::slot_for("moss", Some(site_id)).and_then(|target| {
-        crate::build::manifest::published_record::load_for(
-            &crate::moss_paths::MossPaths::new(folder),
-            Some(&target),
-        )
-    })
+    crate::build::manifest::published_record::load_for(
+        &crate::moss_paths::MossPaths::new(folder),
+        Some(&crate::config::deployment::moss_slot(site_id)),
+    )
 }
 
 #[cfg(test)]
@@ -1290,8 +1288,8 @@ mod derive_site_id_tests {
 /// `.moss/state.toml`. Returns the confirmed id, which the server may differ
 /// from the requested one.
 ///
-/// Registration IS the selection: with no `[hooks] deploy` in config.toml, a
-/// present `site_id` derives `deploy_method = "moss"`.
+/// Registering signs the folder in and chooses no host: the publish that lands
+/// on moss does that, by its record.
 ///
 /// Crossed here at C4g. `setup_moss_host` looked app-bound and was not — it
 /// took an `tauri::AppHandle` that its body never once names, and every read it
@@ -1325,13 +1323,9 @@ pub async fn register_moss_host_site(
         Err(e) => return Err(register_failure(folder, site_id, e)),
     };
 
-    // NOT `unwrap_or_default()`: this read is followed by a write, so a
-    // `state.toml` that fails to parse — an evicted iCloud file, most often —
-    // would be replaced by a default carrying only the new `site_id`, silently
-    // dropping whatever else the folder had recorded.
-    let mut config = crate::build::site_config::get_domain_config(&folder_str)?;
-    config.site_id = Some(result.site_id.clone());
-    crate::vault::deployment_state::save_domain_config(&folder_str, &config)?;
+    // Refuses a `state.toml` it cannot parse (an evicted iCloud file, most
+    // often) rather than replacing what the folder had recorded.
+    crate::vault::deployment_state::record_site_id(&folder_str, &result.site_id)?;
 
     Ok(result.site_id)
 }

@@ -2463,9 +2463,14 @@ pub fn generate_blocking_content_for_build(
     if has_rss && site_config.ai.publishes_llms_txt() {
         site_files.llms();
     }
-    // Only the moss host keeps `.moss-email/` private; any other host would
-    // publish the templates and the Reply-to.
-    if deploy.keeps_private_files() { crate::build::emit::welcome_email::emit(&documents, output_dir, pending)?; crate::build::emit::members::emit_sender(&site_config.members, output_dir, pending)?; }
+    // Beside the output, never in it: they carry a personal address, and a person
+    // or a hook may publish the output as it is.
+    let mut service = crate::build::manifest::ServiceFiles::new();
+    if deploy.seta_site_id().is_some() {
+        crate::build::emit::welcome_email::emit(&documents, &mut service)?;
+        crate::build::emit::members::emit_sender(&site_config.members, &mut service);
+    }
+    pending.record_service_files(service);
     site_config.blocks.emit_assets(&documents, output_dir, pending)?;
     crate::plugins::contributions::public_data::emit(&site_config.public_data, output_dir, pending)?;
     crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), deploy.seta_site_id(), output_dir, pending)?;

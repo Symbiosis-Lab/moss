@@ -270,18 +270,20 @@ async fn a_landed_publish_declares_its_address_to_moss_for_a_signed_in_folder() 
     let landed = |url: &str| DeploymentInfo { method: "github-pages".to_string(), url: url.to_string(), ..deployment() };
     let declared = || seta.count_exact("POST /api/sites/my-site/addresses");
 
-    record_landing(&cx, &sealed, &folder_str, &landed("https://notes.example.org")).await;
+    record_landing(&cx, &sealed, &folder_str, "github", &landed("https://notes.example.org")).await;
     assert_eq!(seta.count("POST /api/sites"), 0, "no site on moss's service, nothing to declare");
 
     let mut config = crate::build::site_config::get_domain_config(&folder_str).unwrap();
     config.site_id = Some("my-site".to_string());
     crate::vault::deployment_state::save_domain_config(&folder_str, &config).unwrap();
 
-    record_landing(&cx, &sealed, &folder_str, &landed("http://example.onion")).await;
+    record_landing(&cx, &sealed, &folder_str, "github", &landed("http://example.onion")).await;
     assert_eq!(declared(), 0, "an address the service cannot prove");
 
-    record_landing(&cx, &sealed, &folder_str, &landed("https://notes.example.org")).await;
+    record_landing(&cx, &sealed, &folder_str, "github", &landed("https://notes.example.org")).await;
     assert_eq!(declared(), 1);
+    let state = crate::build::site_config::read_deployment_state(&folder_str).unwrap();
+    assert_eq!(state.targets.keys().collect::<Vec<_>>(), ["github"], "filed as the setting names the host, not as the plugin does");
     let body = seta.log.lock().unwrap().iter().rev().find(|(l, _)| l.ends_with("/addresses")).unwrap().1.clone();
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), serde_json::json!({ "address": "https://notes.example.org" }));
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), serde_json::json!({ "address": "https://notes.example.org", "files": {} }));
 }

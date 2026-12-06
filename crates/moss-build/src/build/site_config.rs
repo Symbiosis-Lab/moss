@@ -317,8 +317,8 @@ pub fn get_site_search(project_path: &str) -> Result<Option<bool>, String> {
 /// [deployment]` holds moss's own records (project identity + one
 /// [`crate::config::deployment::DeploymentRecord`] per target ever
 /// published), while the selector — which target is in effect NOW — derives
-/// from the user's `[hooks] deploy` in config.toml plus `site_id`
-/// ([`crate::config::deployment::derive_deploy_method`]). The returned
+/// from the user's `[hooks] deploy` in config.toml and the records
+/// ([`crate::config::deployment::DeploymentState::deploy_method`]). The returned
 /// view carries the ACTIVE target's record; the other targets' records stay
 /// on disk untouched, which is what lets a user switch hosts freely.
 pub fn get_domain_config(project_path: &str) -> Result<DomainDeploymentConfig, String> {
@@ -346,10 +346,7 @@ pub fn domain_config_read_with(project_path: &str, read: TomlReader) -> Result<D
         .site_address()?
         .and_then(|url| crate::build::site_url::SiteUrl::parse(&url).ok())
         .map(|url| url.host_name().to_string());
-    let method = crate::config::deployment::derive_deploy_method(
-        hooks_deploy.as_deref(),
-        state.site_id.as_deref(),
-    );
+    let method = state.deploy_method(hooks_deploy.as_deref());
     Ok(state.flat_view(method, domain))
 }
 

@@ -1868,6 +1868,18 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   color: var(--moss-error, #c85450);
 }
 
+/* --- confirm: the mailed link opened this page; one line and the button, the
+   questions of a longer form included. Through loading and an error too. --- */
+.moss-subscribe-form[data-confirm] > :not(.moss-btn-slot, .moss-subscribe-status) { display: none; }
+.moss-subscribe-form[data-confirm] .moss-subscribe-status {
+  order: -1;
+  flex: 1;
+  min-inline-size: 0;
+  margin-block-start: 0;
+  opacity: 1;
+  transform: none;
+}
+
 /* Reduced motion jump-cuts to end states. The spinner
    is deliberately NOT zeroed here — its exception lives on the family rule
    at .moss-btn__spinner::after above. */

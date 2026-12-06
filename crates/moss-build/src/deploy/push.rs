@@ -184,21 +184,20 @@ async fn settle_already_live(
 ) -> PushResult {
     let PushContext { folder_path, identity, site_id, ports, .. } = *cx;
     let folder = folder_path.to_string_lossy().to_string();
-    let target = crate::config::deployment::slot_for("moss", Some(site_id));
-    let record = target.and_then(|target| Some((crate::build::manifest::published_record::load_for(&MossPaths::new(folder_path), Some(&target))?, target)));
-    let summary = match record {
-        Some((record, target)) if !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).pages.is_empty() => {
+    let target = crate::config::deployment::moss_slot(site_id);
+    let summary = match crate::build::manifest::published_record::load_for(&MossPaths::new(folder_path), Some(&target)) {
+        Some(record) if !crate::build::manifest::change_set::classify(Some(&record), sealed.site_hashes_view()).pages.is_empty() => {
             let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
             landed::record_landed(folder_path, sealed, sent, &target, ports, &history).await
         }
-        Some((_, target)) if server_says.is_none_or(|live| live == sealed.generation_id()) => {
+        Some(_) if server_says.is_none_or(|live| sent.generation_id.as_deref() == Some(live)) => {
             landed::plan_unchanged(folder_path, sealed, &target);
             Default::default()
         }
         // With no record a plan would read every post as new and post the back catalogue.
         _ => Default::default(),
     };
-    if let Err(e) = crate::vault::deployment_state::record_live_build(&folder, sealed.generation_id()) {
+    if let Err(e) = crate::vault::deployment_state::record_live_build(&folder, &target, sealed.generation_id()) {
         log::warn!("Failed to save which build is live: {e}");
     }
     let generation_id = server_says.unwrap_or(sealed.generation_id()).to_string();
@@ -244,6 +243,12 @@ async fn push_site_inner_impl(
     let manifest_phase = crate::build::phase::PhaseTrace::start("manifest");
     let mut manifest = sealed.files().into_owned();
     let mut kept = keep_published_renditions(&mut manifest, sealed.derivations(), base);
+    // Only moss's service reads these, so they are kept beside the generation, not in it.
+    let held: HashMap<String, Vec<u8>> = crate::build::manifest::service_files(&MossPaths::new(folder_path).generations_dir(), sealed.generation_id())
+        .into_iter()
+        .map(|(path, json)| (path, json.to_string().into_bytes()))
+        .collect();
+    manifest.extend(held.iter().map(|(path, bytes)| (path.clone(), crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(bytes)))));
     super::profile::count("manifest_files", manifest.len() as u64);
     drop(manifest_phase);
 
@@ -255,6 +260,7 @@ async fn push_site_inner_impl(
         client: &client,
         site_id: &site_id,
         dir: &site_dir,
+        held: &held,
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,
@@ -266,7 +272,7 @@ async fn push_site_inner_impl(
     // their own hash, so no id ever stands for two sets of files.
     let mut opened = transfer.open(&manifest).await;
     if crate::build::emit::members::has_gated(&manifest) && matches!(opened, Err(crate::seta::client::SetaError::GatedNotEnforceable { .. })) {
-        manifest = crate::build::emit::members::public_files(&manifest);
+        manifest = crate::build::emit::members::without_gated(&manifest);
         opened = transfer.open(&manifest).await;
     }
     let mut opened = opened.map_err(super::profile::profiled_refusal)?;
@@ -315,12 +321,9 @@ async fn push_site_inner_impl(
     // `PageChangeSummary` it hands `after_landing`, so this must run BEFORE
     // the burst rather than after it (the order task 4-3 originally landed
     // in, when nothing downstream needed the summary yet).
-    let page_summary = if let Some(target) = crate::config::deployment::slot_for("moss", Some(&site_id)) {
-        let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
-        landed::record_landed(folder_path, sealed, &sent, &target, ports, &history).await
-    } else {
-        crate::deploy::change_record::PageChangeSummary::default()
-    };
+    let target = crate::config::deployment::moss_slot(&site_id);
+    let history = crate::deploy::history::HistoryStore::in_vault(folder_path);
+    let page_summary = landed::record_landed(folder_path, sealed, &sent, &target, ports, &history).await;
 
     // One-shot verification burst: does the origin now say this generation
     // is live, and does the public address reach the site (and, task 4-6,
@@ -373,13 +376,7 @@ async fn push_site_inner_impl(
         // Each part's paging loop is unbounded and bumps liveness per page,
         // so silence here is a genuine hang and the stall watchdog judges it.
         let _guard = events_lock.lock().await;
-        let mut sources = crate::vault::read_back::Sources::new(&client, &environment, &site_id, folder_path);
-        sources.newest = commit_result.newest.clone();
-        for (part, pulled) in crate::vault::read_back::pull(&sources, folder_path, &crate::vault::read_back::Part::ALL).await {
-            if let Err(e) = pulled {
-                log::warn!(target: "deploy", "{} read-back after publish failed: {}", part.name(), e);
-            }
-        }
+        crate::vault::read_back::pull_after_publish(&client, &environment, &site_id, folder_path, commit_result.newest.clone()).await;
     }
 
     // 10c. What the next build's rename detection diffs against used to be a
@@ -427,6 +424,7 @@ async fn push_site_inner_impl(
         .to_rfc3339();
     if let Err(e) = crate::vault::deployment_state::record_publish(
         &folder_path_str,
+        &target,
         crate::vault::deployment_state::PublishOutcome {
             url: subdomain_url,
             deployed_at,
@@ -1293,7 +1291,7 @@ mod tests {
 
         // A folder an older moss published holds the server's id in its state.
         // Publishing it again, unchanged, is the way out.
-        crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), &first).unwrap();
+        crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), "moss:behind-test", &first).unwrap();
         assert_eq!(states(), [PublishState::Unknown; 2]);
         assert_eq!(publish().await, first);
         assert_eq!(states(), found);

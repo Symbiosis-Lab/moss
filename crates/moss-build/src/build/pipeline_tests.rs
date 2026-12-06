@@ -7262,7 +7262,7 @@ fn the_build_after_a_publish_renders_the_published_generation() {
     let publish = |sealed: &crate::build::manifest::SealedManifest| {
         let ports = crate::deploy::one_shot::HeadlessDeployPorts;
         tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &Default::default(), "moss:site-1", &ports, &history));
-        crate::vault::deployment_state::record_publish(folder_path, crate::vault::deployment_state::PublishOutcome {
+        crate::vault::deployment_state::record_publish(folder_path, "moss:site-1", crate::vault::deployment_state::PublishOutcome {
             url: "https://site-1.example.org".to_string(),
             deployed_at: chrono::Utc::now().to_rfc3339(),
             generation_id: Some(sealed.generation_id().to_string()),
