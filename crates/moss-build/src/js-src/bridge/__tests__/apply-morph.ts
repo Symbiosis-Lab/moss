@@ -1,5 +1,5 @@
 import { Idiomorph } from "idiomorph";
-import { syncBodyAttributes, forceRepaint, morphCounter } from "../morph-guard";
+import { syncBodyAttributes, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing } from "../morph-guard";
 
 export /** Mirrors the iframe-bridge.ts moss-morph handler exactly.
  *  Keep in sync with the beforeNodeMorphed + beforeNodeRemoved +
@@ -42,11 +42,13 @@ function applyMorph(html: string): { added: number; removed: number } {
   };
   const tally = morphCounter();
   const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
+  holdOutgoingSheets(doc.head);
   Idiomorph.morph(document.head, fragmentOf(doc.head), {
     morphStyle: "innerHTML",
     ignoreActiveValue: true,
     callbacks,
   });
+  releaseOutgoing();
   const active = document.activeElement as HTMLElement | null;
   Idiomorph.morph(document.body, fragmentOf(doc.body), {
     morphStyle: "innerHTML",

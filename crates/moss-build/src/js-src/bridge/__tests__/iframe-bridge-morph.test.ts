@@ -183,12 +183,31 @@ describe("iframe-bridge morph handler (local harness)", () => {
     expect(document.getElementById("keep")).not.toBeNull();
   });
 
-  test("morphs <head> content (e.g. a changed stylesheet href) in place", () => {
-    document.head.innerHTML = `<link rel="stylesheet" href="/site.css?v=1">`;
+  test("a changed stylesheet keeps the old sheet applied until the new one has loaded", () => {
+    // Rewriting the href in place drops the old sheet, and with it a token's scrubbed value, before the
+    // new sheet applies: for a frame the page showed the core ink (latency lab, scrub confirm).
+    document.head.innerHTML = `<link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.A.css">`;
+    const core = document.head.querySelector('link[href="/_moss/style.c1.css"]');
+    const old = document.head.querySelector('link[href="/_moss/theme/style.A.css"]');
     applyMorph(
-      `<html><head><link rel="stylesheet" href="/site.css?v=2"></head><body></body></html>`,
+      `<html><head><link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.B.css"></head><body></body></html>`,
     );
-    expect(document.head.querySelector("link")!.getAttribute("href")).toBe("/site.css?v=2");
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.A.css", "/_moss/theme/style.B.css"]);
+    expect(document.head.querySelector('link[href="/_moss/style.c1.css"]')).toBe(core);
+    expect(document.head.querySelector('link[href="/_moss/theme/style.A.css"]')).toBe(old);
+    document.head.querySelector('link[href="/_moss/theme/style.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.B.css"]);
+  });
+
+  test("a sheet that fails to load still lets the old one go, and a rebuild before the load replaces it", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
+    applyMorph(`<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`);
+    applyMorph(`<html><head><link rel="stylesheet" href="/t.C.css"></head><body></body></html>`);
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/t.B.css", "/t.C.css"]);
+    document.head.querySelector('link[href="/t.C.css"]')!.dispatchEvent(new Event("error"));
+    expect(hrefs()).toEqual(["/t.C.css"]);
   });
 
   test("recreated elements keep correct-case localNames in every namespace (createNode uses localName, not tagName)", () => {

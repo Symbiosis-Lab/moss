@@ -14,7 +14,7 @@
 
 import { Idiomorph } from "idiomorph";
 import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
-import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter } from "./morph-guard";
+import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
 import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
@@ -1086,7 +1086,8 @@ import { installCaptureResponder } from "./capture/responder";
         // own child list and WebKit forbids (`NotSupportedError`). Per-region
         // keeps every mutation inside <head>/<body>. Unchanged nodes — the
         // injected bridge <script>, every <link>/<style> — are matched and
-        // REUSED (no script re-exec, no CSS reflash). See idiomorph's
+        // REUSED (no script re-exec, no CSS reflash); a renamed stylesheet is
+        // held until its successor loads (holdOutgoingSheets). See idiomorph's
         // morphOuterHTML + normalizeParent.
         //
         // Hand over a DocumentFragment, NOT an innerHTML STRING.
@@ -1113,11 +1114,13 @@ import { installCaptureResponder } from "./capture/responder";
         };
         const tally = morphCounter();
         const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
+        holdOutgoingSheets(doc.head);
         Idiomorph.morph(document.head, fragmentOf(doc.head), {
           morphStyle: "innerHTML",
           ignoreActiveValue: true,
           callbacks,
         });
+        releaseOutgoing();
         // idiomorph leaves the focused element's children unmorphed under
         // ignoreActiveValue; a click focuses <main tabindex="-1">, so keep it for typing only.
         const active = document.activeElement as HTMLElement | null;
