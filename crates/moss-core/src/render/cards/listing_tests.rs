@@ -81,3 +81,54 @@ fn a_summary_divides_folders_from_pages_and_a_lead_marks_its_container() {
     assert!(!list.contains("moss-child-section-divider") && list.contains("data-layout=\"minimal\""), "{list}");
 }
 
+
+#[test]
+fn scoped_listing_at_half_ordered_hides_dates_in_every_card_style() {
+    let docs = [
+        PageFacts { url_path: "course/one/index.html".into(), date: Some("2023-01-01".into()), order: Some(1), ..Default::default() },
+        PageFacts { url_path: "course/two/index.html".into(), date: Some("2024-01-01".into()), ..Default::default() },
+    ];
+    let refs: Vec<_> = docs.iter().collect();
+    let sort = crate::sort::resolve_listing_sort("course", None, &refs);
+    let items = [
+        ChildItemProps { order: Some(1), ..card(&docs[0].url_path, Some("2023-01-01")) },
+        ChildItemProps { kicker: Some("Notes".into()), ..card(&docs[1].url_path, Some("2024-01-01")) },
+    ];
+    let (none, place) = (HashSet::new(), Default::default());
+    for style in ["list", "summary", "lead", "grid", "poster"] {
+        let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, "year", &none, &place) };
+        let html = rows_html(&items, &ask, &(), Language::En, None);
+        assert!(html.find("/course/one/").unwrap() < html.find("/course/two/").unwrap(), "{style}: {html}");
+        assert!(!html.contains("2023") && !html.contains("2024") && !html.contains("<h2>"), "{style}: {html}");
+    }
+}
+
+#[test]
+fn scoped_listing_card_resort_preserves_pins_and_scoped_date_ties_before_years() {
+    let docs = [
+        PageFacts { url_path: "pinned.html".into(), date: Some("2000-01-01".into()), order: Some(1), ..Default::default() },
+        PageFacts { url_path: "alpha.html".into(), date: Some("2024-05-01".into()), ..Default::default() },
+        PageFacts { url_path: "nested/zeta.html".into(), date: Some("2025-05-01".into()), order: Some(-1), ..Default::default() },
+    ];
+    let refs: Vec<_> = docs.iter().collect();
+    let sort = crate::sort::resolve_listing_sort("", None, &refs);
+    let items = [
+        // Card date sources can differ from page facts. The foreign order must
+        // not break the tie, even after the card date re-sort.
+        ChildItemProps { order: Some(-1), ..card("nested/zeta.html", Some("2025-05-01")) },
+        card("alpha.html", Some("2025-05-01")),
+        ChildItemProps { order: Some(1), ..card("pinned.html", Some("2000-01-01")) },
+    ];
+    let (none, place) = (HashSet::new(), Default::default());
+    for style in ["list", "summary", "lead", "grid", "poster"] {
+        let ask = RowsAsk { sort: Some(&sort), folder: Some("/"), ..ask(style, "year", &none, &place) };
+        assert_eq!(order(&arrange(&items, &ask)), ["pinned.html", "alpha.html", "nested/zeta.html"], "{style}");
+        let html = rows_html(&items, &ask, &(), Language::En, None);
+        let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing: {html}"));
+        assert!(at("pinned.html") < at("alpha.html") && at("alpha.html") < at("nested/zeta.html"), "{style}: {html}");
+        if matches!(style, "list" | "summary" | "lead") {
+            assert!(at("pinned.html") < at("<h2>2025</h2>") && at("<h2>2025</h2>") < at("alpha.html"), "{style}: {html}");
+            assert!(!html.contains("<h2>2000</h2>"), "{style}: {html}");
+        }
+    }
+}

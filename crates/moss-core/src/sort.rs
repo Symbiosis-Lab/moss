@@ -55,15 +55,84 @@ pub enum SortField {
 pub struct ResolvedSort {
     pub axis: SortAxis,
     pub explicit_order: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scope: Option<SortScope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+struct SortScope {
+    folder: String,
+    pins: Option<Pins>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+enum Pins {
+    None,
+    Prefix,
+    Sequence,
 }
 
 impl ResolvedSort {
+    pub fn by(axis: SortAxis) -> Self {
+        Self { axis, explicit_order: None, scope: None }
+    }
+
+    pub fn with_list(axis: SortAxis, order: Vec<String>) -> Self {
+        Self { explicit_order: Some(order), ..Self::by(axis) }
+    }
+
+    fn scoped(mut self, folder: &str, pins: Option<Pins>) -> Self {
+        self.scope = Some(SortScope { folder: folder.to_string(), pins });
+        self
+    }
+
+    /// Reuse a declared plan in the selector's URL scope.
+    pub(crate) fn in_listing(mut self, folder: &str) -> Self {
+        if let Some(scope) = &mut self.scope {
+            scope.folder = folder.to_string();
+        } else if self.axis != SortAxis::Order || self.explicit_order.is_some() {
+            self = self.scoped(folder, None);
+        }
+        self
+    }
+
+    pub fn is_inferred(&self) -> bool {
+        self.scope.as_ref().is_some_and(|scope| scope.pins.is_some())
+    }
+
+    pub fn is_sequence(&self) -> bool {
+        self.scope.as_ref().is_some_and(|scope| scope.pins == Some(Pins::Sequence))
+    }
+
+    pub fn has_pins(&self) -> bool {
+        self.scope.as_ref().is_some_and(|scope| matches!(scope.pins, Some(Pins::Prefix | Pins::Sequence)))
+    }
+
+    pub fn is_pin(&self, folder: Option<&str>, url: &str, order: Option<i32>) -> bool {
+        self.has_pins() && self.order_in(folder, url, order).is_some()
+    }
+
+    // Only an explicit Order axis uses raw order across folder boundaries.
+    pub fn order_in(&self, folder: Option<&str>, url: &str, order: Option<i32>) -> Option<i32> {
+        if self.axis == SortAxis::Order && self.explicit_order.is_none() && self.scope.is_none() {
+            return order;
+        }
+        scoped_order(folder.or(self.scope.as_ref().map(|s| s.folder.as_str())), url, order)
+    }
+
+    pub fn pin_cmp(&self, a: &DateSortKey<'_>, b: &DateSortKey<'_>) -> Option<std::cmp::Ordering> {
+        (self.has_pins() && (a.order.is_some() || b.order.is_some()))
+            .then(|| cmp_order(a.order, b.order).then_with(|| a.url_path.cmp(b.url_path)))
+    }
+
     /// Axis driving card *presentation* (the meta slot), as opposed to
     /// ordering. An explicit-order listing is a curated sequence, not a
     /// chronological feed, so its cards present like an order listing —
     /// no per-card date — even when the ordering axis is Date.
     pub fn presentation_axis(&self) -> SortAxis {
-        if self.explicit_order.is_some() {
+        if self.explicit_order.is_some() || self.is_sequence() {
             SortAxis::Order
         } else {
             self.axis
@@ -117,11 +186,6 @@ pub trait SortableDoc {
     }
 }
 
-/// Half, not most: a page just added to a dated folder has no date yet, and one
-/// such page must not turn a small dated folder into a title list. Undated
-/// pages sort after the dated ones.
-const DATE_FRACTION_THRESHOLD: f32 = 0.5;
-
 pub fn resolve_folder_sort<D: SortableDoc>(
     folder: &D,
     children: &[&D],
@@ -172,78 +236,90 @@ pub fn direct_children_sorts<D: SortableDoc>(docs: &[D]) -> Vec<(usize, Resolved
         .collect()
 }
 
-/// [`resolve_folder_sort`] plus the children whose missing date made an
-/// undeclared sort fall back to title order: empty unless no `sort:` is
-/// declared, no child has an order, at least one child is dated (a folder of
-/// undated pages is title-ordered by nature) and too few are for the date axis.
-/// Derived from the same inference that picks the axis, so the two cannot drift.
+/// A page's own listing scope, in URL space (pretty or flat URLs).
+fn in_folder(folder: &str, url: &str) -> bool {
+    let leaf = url.strip_suffix("/index.html").unwrap_or(url);
+    leaf.rsplit_once('/').map_or("", |(dir, _)| dir) == folder.trim_matches('/')
+}
+
+pub fn scoped_order(folder: Option<&str>, url: &str, order: Option<i32>) -> Option<i32> {
+    order.filter(|_| folder.is_none_or(|dir| in_folder(dir, url)))
+}
+
+/// Resolve the order from the listed members, not the host's other children.
+pub fn resolve_listing_sort<D: SortableDoc>(
+    folder: &str,
+    declared: Option<&SortField>,
+    children: &[&D],
+) -> ResolvedSort {
+    match declared {
+        Some(SortField::Axis(axis)) => ResolvedSort::by(*axis).in_listing(folder),
+        Some(SortField::List(items)) => {
+            let stems = items.iter().map(|s| crate::frontmatter_typed::frontmatter_ref_to_stem(s)).collect();
+            let axis = legacy_axis(children, |d| in_folder(folder, d.url_path()) && d.order().is_some());
+            ResolvedSort::with_list(axis, stems).scoped(folder, None)
+        }
+        None => infer_axis(folder, children).0,
+    }
+}
+
+/// Also report undated pages when too few dated ones left an unpinned folder
+/// on title order. The scan uses this to suggest completing the dates.
 pub fn resolve_folder_sort_with_undated<'a, D: SortableDoc>(
     folder: &D,
     children: &[&'a D],
 ) -> (ResolvedSort, Vec<&'a D>) {
-    // Exclude subfolder indexes via the kind-aware trait method.
-    // The legacy URL-pattern filter (`!url.ends_with("/index.html")`) is
-    // wrong under pretty URLs — every article also ends with
-    // `<stem>/index.html` — so we delegate to the impl. The default
-    // `is_folder_index() == false` keeps moss-core's existing single-file
-    // tests (`a.url = "a.html"`) green; moss-build's `ParsedDocument`
-    // returns true when `kind == Folder`.
-    let article_children: Vec<&&D> = children
-        .iter()
-        .filter(|c| !c.is_folder_index())
-        .collect();
-
-    let (axis, explicit_order, partly_dated) = match folder.declared_sort() {
-        Some(SortField::Axis(a)) => (*a, None, false),
-        Some(SortField::List(items)) => {
-            // Entries may be written as Obsidian `[[Wikilinks]]`, quoted refs, or
-            // paths (`travel/foo.md`). Normalize each to the bare filename stem so
-            // it matches `clean_stem()` at sort time — otherwise the explicit
-            // order is silently ignored and children fall back to the axis sort.
-            let stems = items
-                .iter()
-                .map(|s| crate::frontmatter_typed::frontmatter_ref_to_stem(s))
-                .collect();
-            (infer_axis(children).0, Some(stems), false)
-        }
-        None => {
-            let (axis, partly_dated) = infer_axis(children);
-            (axis, None, partly_dated)
-        }
-    };
-
-    let undated = if partly_dated {
-        article_children.into_iter().filter(|c| c.date().is_none()).copied().collect()
+    let dir = folder.url_path().strip_suffix("index.html").unwrap_or(folder.url_path()).trim_end_matches('/');
+    if let Some(declared) = folder.declared_sort() {
+        return (resolve_listing_sort(dir, Some(declared), children), Vec::new());
+    }
+    let (sort, partly_dated) = infer_axis(dir, children);
+    let undated = if partly_dated && !sort.has_pins() {
+        children.iter().copied().filter(|c| !c.is_folder_index() && c.date().is_none()).collect()
     } else {
         Vec::new()
     };
-
-    (ResolvedSort { axis, explicit_order }, undated)
+    (sort, undated)
 }
 
-/// The sort a folder with no home page of its own resolves to: the axis
-/// inferred from its direct children.
+/// Nav labels without a folder plan keep their existing unscoped fallback.
 pub fn inferred_sort<D: SortableDoc>(children: &[&D]) -> ResolvedSort {
-    ResolvedSort { axis: infer_axis(children).0, explicit_order: None }
+    ResolvedSort::by(legacy_axis(children, |d| d.order().is_some()))
 }
 
-/// The inferred axis, and whether it is title only because some but too few
-/// children are dated. Pages decide first: an `order` on one, then the date
-/// fraction. A subfolder's `order` counts only where title would be left, so
-/// numbering a subfolder never takes a folder of dated posts off its dates.
-fn infer_axis<D: SortableDoc>(children: &[&D]) -> (SortAxis, bool) {
-    let pages: Vec<&&D> = children.iter().filter(|c| !c.is_folder_index()).collect();
-    if pages.iter().any(|c| c.order().is_some()) {
-        return (SortAxis::Order, false);
+fn legacy_axis<D: SortableDoc>(children: &[&D], ordered: impl Fn(&D) -> bool) -> SortAxis {
+    let pages = || children.iter().copied().filter(|c| !c.is_folder_index());
+    if pages().any(&ordered) {
+        SortAxis::Order
+    } else if half_dated(pages()) {
+        SortAxis::Date
+    } else if children.iter().copied().any(ordered) {
+        SortAxis::Order
+    } else {
+        SortAxis::Title
     }
-    let dated = pages.iter().filter(|c| c.date().is_some()).count();
-    if dated > 0 && dated as f32 / pages.len() as f32 >= DATE_FRACTION_THRESHOLD {
-        return (SortAxis::Date, false);
-    }
-    if children.iter().any(|c| c.order().is_some()) {
-        return (SortAxis::Order, false);
-    }
-    (SortAxis::Title, dated > 0)
+}
+
+fn half_dated<'a, D: SortableDoc + 'a>(pages: impl Iterator<Item = &'a D>) -> bool {
+    let (dated, total) = pages.fold((0, 0), |(dated, total), p| (dated + usize::from(p.date().is_some()), total + 1));
+    dated > 0 && dated * 2 >= total
+}
+
+fn infer_axis<D: SortableDoc>(folder: &str, children: &[&D]) -> (ResolvedSort, bool) {
+    let ordered = |d: &D| d.order().is_some() && in_folder(folder, d.url_path());
+    let pages = || children.iter().copied().filter(|c| !c.is_folder_index());
+    let pinned = pages().filter(|d| ordered(d)).count();
+    let rest = || pages().filter(|d| !ordered(d));
+    let chronological = half_dated(rest());
+    let axis = if chronological { SortAxis::Date } else { SortAxis::Title };
+    let pins = if pinned > 0 && pinned * 2 >= pages().count() {
+        Pins::Sequence
+    } else if children.iter().copied().any(ordered) {
+        Pins::Prefix
+    } else {
+        Pins::None
+    };
+    (ResolvedSort::by(axis).scoped(folder, Some(pins)), !chronological && rest().any(|d| d.date().is_some()))
 }
 
 #[cfg(test)]
@@ -372,12 +448,12 @@ mod inference_tests {
     }
 
     #[test]
-    fn weight_present_infers_weight() {
+    fn every_page_ordered_presents_as_a_sequence() {
         let f = folder("docs/index.html", None);
-        let a = art("intro", None, Some(10));
-        let b = art("advanced", None, Some(20));
+        let a = art("docs/intro", None, Some(10));
+        let b = art("docs/advanced", None, Some(20));
         let r = resolve_folder_sort(&f, &[&a, &b]);
-        assert_eq!(r.axis, SortAxis::Order);
+        assert_eq!(r.presentation_axis(), SortAxis::Order);
     }
 
     #[test]
@@ -416,12 +492,13 @@ mod inference_tests {
     }
 
     #[test]
-    fn weight_beats_date() {
+    fn half_ordered_presents_as_a_sequence_with_a_date_remainder() {
         let f = folder("hybrid/index.html", None);
-        let a = art("a", Some("2025-01-01"), Some(1));
-        let b = art("b", Some("2025-02-01"), None);
+        let a = art("hybrid/a", Some("2025-01-01"), Some(1));
+        let b = art("hybrid/b", Some("2025-02-01"), None);
         let r = resolve_folder_sort(&f, &[&a, &b]);
-        assert_eq!(r.axis, SortAxis::Order);
+        assert_eq!(r.axis, SortAxis::Date);
+        assert_eq!(r.presentation_axis(), SortAxis::Order);
     }
 
     #[test]
@@ -435,14 +512,14 @@ mod inference_tests {
     }
 
     #[test]
-    fn an_ordered_subfolder_makes_the_folder_hand_ordered_though_no_page_is() {
+    fn an_ordered_subfolder_can_be_pinned_without_making_a_sequence() {
         let f = folder("root/index.html", None);
         let article = art("welcome", None, None);
         let mut ordered = folder("root/news/index.html", None);
         ordered.order_v = Some(1);
         let plain = folder("root/projects/index.html", None);
-        assert_eq!(resolve_folder_sort(&f, &[&article, &plain, &ordered]).axis, SortAxis::Order);
-        assert_eq!(resolve_folder_sort(&f, &[&plain, &ordered]).axis, SortAxis::Order);
+        assert!(resolve_folder_sort(&f, &[&article, &plain, &ordered]).has_pins());
+        assert!(!resolve_folder_sort(&f, &[&plain, &ordered]).is_sequence());
         assert_eq!(inferred_sort(&[&plain, &ordered]).axis, SortAxis::Order);
     }
 
@@ -468,7 +545,7 @@ mod inference_tests {
         ordered.order_v = Some(1);
         children.push(&ordered);
         let (r, undated) = resolve_folder_sort_with_undated(&f, &children);
-        assert_eq!((r.axis, undated.len()), (SortAxis::Order, 0));
+        assert_eq!((r.axis, undated.len()), (SortAxis::Title, 0));
     }
 
     #[test]
@@ -583,14 +660,18 @@ where
         is_folder: d.is_folder_index(),
         label: d.label(),
         url_path: d.url_path(),
-        order: d.order(),
+        order: resolved.order_in(None, d.url_path(), d.order()),
     };
     let axis_cmp = |a: &&'a D, b: &&'a D| -> std::cmp::Ordering {
+        let (ak, bk) = (date_key(a), date_key(b));
+        if let Some(cmp) = resolved.pin_cmp(&ak, &bk) {
+            return cmp;
+        }
         match resolved.axis {
-            SortAxis::Date => cmp_date_axis(&date_key(a), &date_key(b), false),
-            SortAxis::DateAsc => cmp_date_axis(&date_key(a), &date_key(b), true),
-            SortAxis::Order => cmp_order(a.order(), b.order())
-                .then_with(|| if a.order().is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
+            SortAxis::Date => cmp_date_axis(&ak, &bk, false),
+            SortAxis::DateAsc => cmp_date_axis(&ak, &bk, true),
+            SortAxis::Order => cmp_order(ak.order, bk.order)
+                .then_with(|| if ak.order.is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
             SortAxis::Title => cmp_labels(a.label(), b.label()),
         }
         // Same settlement on every axis: two pages with one order or one
@@ -659,7 +740,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("a", Some("2025-01-01"), None, "A");
         let b = doc_with_label("b", Some("2025-03-01"), None, "B");
         let c = doc_with_label("c", Some("2025-02-01"), None, "C");
-        let r = ResolvedSort { axis: SortAxis::Date, explicit_order: None };
+        let r = ResolvedSort::by(SortAxis::Date);
         let sorted = sort_by_resolved(&[&a, &b, &c], &r);
         assert_eq!(sorted[0].clean_stem(), "b");
         assert_eq!(sorted[2].clean_stem(), "a");
@@ -673,7 +754,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("a", Some("2025-01-01"), None, "A");
         let b = doc_with_label("b", Some("2025-03-01"), None, "B");
         let c = doc_with_label("c", Some("2025-02-01"), None, "C");
-        let r = ResolvedSort { axis: SortAxis::DateAsc, explicit_order: None };
+        let r = ResolvedSort::by(SortAxis::DateAsc);
         let sorted = sort_by_resolved(&[&a, &b, &c], &r);
         assert_eq!(sorted[0].clean_stem(), "a");
         assert_eq!(sorted[1].clean_stem(), "c");
@@ -687,7 +768,7 @@ mod sort_dispatch_tests {
     fn date_asc_still_keeps_undated_entries_last() {
         let dated = doc_with_label("dated", Some("2025-01-01"), None, "Dated");
         let undated = doc_with_label("undated", None, None, "Undated");
-        let r = ResolvedSort { axis: SortAxis::DateAsc, explicit_order: None };
+        let r = ResolvedSort::by(SortAxis::DateAsc);
         let sorted = sort_by_resolved(&[&undated, &dated], &r);
         assert_eq!(sorted[0].clean_stem(), "dated");
         assert_eq!(sorted[1].clean_stem(), "undated");
@@ -704,7 +785,7 @@ mod sort_dispatch_tests {
         let c3 = doc_with_label("chapter-3", Some("1804"), None, "Chapter 3");
         let c4 = doc_with_label("chapter-4", Some("1804"), None, "Chapter 4");
         let later = doc_with_label("epilogue", Some("1805"), None, "Epilogue");
-        let r = ResolvedSort { axis: SortAxis::Date, explicit_order: None };
+        let r = ResolvedSort::by(SortAxis::Date);
         let order = |docs: &[&TestDocWithLabel]| -> Vec<String> {
             sort_by_resolved(docs, &r).iter().map(|d| d.clean_stem().to_string()).collect()
         };
@@ -720,7 +801,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("a", None, Some(1), "Same");
         let b = doc_with_label("b", None, Some(1), "Same");
         for axis in [SortAxis::Order, SortAxis::Title] {
-            let r = ResolvedSort { axis, explicit_order: None };
+            let r = ResolvedSort::by(axis);
             let order = |docs: &[&TestDocWithLabel]| -> Vec<String> {
                 sort_by_resolved(docs, &r).iter().map(|d| d.clean_stem().to_string()).collect()
             };
@@ -734,7 +815,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("a", None, Some(2), "A");
         let b = doc_with_label("b", None, None, "B");
         let c = doc_with_label("c", None, Some(1), "C");
-        let r = ResolvedSort { axis: SortAxis::Order, explicit_order: None };
+        let r = ResolvedSort::by(SortAxis::Order);
         let sorted = sort_by_resolved(&[&a, &b, &c], &r);
         assert_eq!(sorted[0].clean_stem(), "c");
         assert_eq!(sorted[1].clean_stem(), "a");
@@ -746,7 +827,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("zebra", None, None, "Zebra");
         let b = doc_with_label("apple", None, None, "Apple");
         let c = doc_with_label("mango", None, None, "Mango");
-        let r = ResolvedSort { axis: SortAxis::Title, explicit_order: None };
+        let r = ResolvedSort::by(SortAxis::Title);
         let sorted = sort_by_resolved(&[&a, &b, &c], &r);
         assert_eq!(sorted[0].clean_stem(), "apple");
         assert_eq!(sorted[2].clean_stem(), "zebra");
@@ -790,10 +871,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("a", Some("2025-03-01"), None, "A");
         let b = doc_with_label("b", Some("2025-02-01"), None, "B");
         let intro = doc_with_label("intro", Some("2025-01-01"), None, "Intro");
-        let r = ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: Some(vec!["intro".into()]),
-        };
+        let r = ResolvedSort::with_list(SortAxis::Date, vec!["intro".into()]);
         let sorted = sort_by_resolved(&[&a, &b, &intro], &r);
         assert_eq!(sorted[0].clean_stem(), "intro");  // listed first
         assert_eq!(sorted[1].clean_stem(), "a");      // newest in tail
@@ -831,10 +909,7 @@ mod sort_dispatch_tests {
         // what `ParsedDocument` derives from the URL, and what the author
         // wrote in `sort:` — is "appendix".
         let appendix = NamedDoc { base: doc_with_label("index", None, None, "Appendix"), order_name: "appendix" };
-        let r = ResolvedSort {
-            axis: SortAxis::Title,
-            explicit_order: Some(vec!["appendix".into(), "intro".into()]),
-        };
+        let r = ResolvedSort::with_list(SortAxis::Title, vec!["appendix".into(), "intro".into()]);
 
         let sorted = sort_by_resolved(&[&appendix, &intro], &r);
         assert_eq!(

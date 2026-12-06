@@ -202,7 +202,7 @@ pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P]
     let home = pages.iter().find(|p| p.edition() == edition && crate::home::is_language_root(p.url_path()));
     let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|mut sort| {
         let axis_declared = matches!(home.and_then(|h| h.declared_sort()), Some(SortField::Axis(_)));
-        if !axis_declared && items.iter().any(|i| i.order.is_some()) {
+        if !axis_declared && !sort.has_pins() && items.iter().any(|i| i.order.is_some()) {
             sort.axis = SortAxis::Order;
         }
         sort

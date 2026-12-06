@@ -1563,10 +1563,7 @@ mod tests {
             kind: moss_core::PageKind::Article,
             ..Default::default()
         };
-        let resolved = moss_core::sort::ResolvedSort {
-            axis: moss_core::sort::SortAxis::Title,
-            explicit_order: Some(vec!["京都・鎌倉".to_string(), "osaka".to_string()]),
-        };
+        let resolved = moss_core::sort::ResolvedSort::with_list(moss_core::sort::SortAxis::Title, vec!["京都・鎌倉".to_string(), "osaka".to_string()]);
         let docs: Vec<&ParsedDocument> = vec![&page, &folder];
         let facts: Vec<moss_core::page::site_page::PageFacts> = docs.iter().map(|d| moss_core::page::site_page::PageFacts::from_page(*d)).collect();
         let by_docs: Vec<&str> = moss_core::sort::sort_by_resolved(&docs, &resolved).iter().map(|d| d.url_path.as_str()).collect();
@@ -1608,10 +1605,7 @@ mod tests {
         // rather than a self-named one in the first place.
         let _ = &appendix_note;
 
-        let resolved = moss_core::sort::ResolvedSort {
-            axis: moss_core::sort::SortAxis::Title,
-            explicit_order: Some(vec!["appendix".to_string(), "intro".to_string()]),
-        };
+        let resolved = moss_core::sort::ResolvedSort::with_list(moss_core::sort::SortAxis::Title, vec!["appendix".to_string(), "intro".to_string()]);
         let docs: Vec<&ParsedDocument> = vec![&intro, &appendix, &closing];
         let sorted = moss_core::sort::sort_by_resolved(&docs, &resolved);
 

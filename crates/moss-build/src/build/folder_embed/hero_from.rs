@@ -102,8 +102,8 @@ fn first_page<'a>(
     warn_unknown_options(page_path, &parsed);
     let target = parsed.path;
 
-    let (target_doc, is_flatten, pages) = match list_pages(&parsed, page_path, documents, project, dir_overrides, now) {
-        Ok(Listed::Pages { target_doc, is_flatten, pages, .. }) => (target_doc, is_flatten, pages),
+    let (folder_slug, target_doc, is_flatten, pages) = match list_pages(&parsed, page_path, documents, project, dir_overrides, now) {
+        Ok(Listed::Pages { folder_slug, target_doc, is_flatten, pages }) => (folder_slug, target_doc, is_flatten, pages),
         Ok(Listed::Iframe(_)) => {
             crate::build::cli_output::log_warn_problem!("[{page_path}] hero from '{target}' names an app, not a listing");
             return None;
@@ -121,7 +121,7 @@ fn first_page<'a>(
         .or_else(|| (parsed.when == Some("upcoming")).then(|| "upcoming".to_string()))
         .map(moss_core::Resolved::frontmatter);
     let now = super::upcoming::minute(now);
-    let ask = moss_core::page::listing::OrderAsk { flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: None, when: None, now: &now };
+    let ask = moss_core::page::listing::OrderAsk { folder: &folder_slug, flatten: is_flatten, sort: parsed.sort, style: None, group: group.as_ref(), limit: None, when: None, now: &now };
     let ordered = members::order(&pages, target_doc, &ask);
     ordered.limited.first().copied()
 }

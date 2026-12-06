@@ -90,3 +90,58 @@ fn a_listing_across_editions_shows_a_translated_page_once_in_the_hosts_edition()
     assert_eq!(listed("zh"), ["notes/a-zh.md", "notes/b.md"]);
     assert_eq!(listed(""), ["notes/a.md", "notes/b.md"]);
 }
+
+#[test]
+fn scoped_listing_uses_the_target_not_the_host_and_order_opts_out() {
+    let mut site = pages(&[
+        ("index.md", "---\nchildren_source: notes\nchildren_depth: all\n---\n# Home\n"),
+        ("notes/index.md", "# Notes\n"),
+        ("notes/local.md", "---\ndate: 2024-01-01\norder: 1\n---\n# Local\n"),
+        ("notes/a.md", "---\ndate: 2025-02-01\n---\n# A\n"),
+        ("notes/deep/z.md", "---\ndate: 2025-02-01\norder: -2\n---\n# Nested\n"),
+        ("other/guest.md", "---\ndate: 2026-01-01\norder: -1\nalso_in: [notes]\n---\n# Guest\n"),
+    ]);
+    let listing_order = |site: &[PageFacts]| {
+        let host = site.iter().find(|p| p.url_path == "index.html").unwrap();
+        let ordered = super::host_listing(host, site, ListingSite::default(), NOW, |_| false, |_| false).unwrap();
+        assert_eq!(ordered.folder, "notes");
+        sources(&ordered.limited).into_iter().map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(listing_order(&site), ["notes/local.md", "other/guest.md", "notes/a.md", "notes/deep/z.md"]);
+
+    let declare = |site: &mut [PageFacts], axis| {
+        let target = site.iter_mut().find(|p| p.url_path == "notes/index.html").unwrap();
+        target.declared_sort = Some(crate::sort::SortField::Axis(axis));
+        target.direct_children_sort = None;
+    };
+    declare(&mut site, crate::sort::SortAxis::Date);
+    assert_eq!(listing_order(&site), ["other/guest.md", "notes/a.md", "notes/deep/z.md", "notes/local.md"]);
+    declare(&mut site, crate::sort::SortAxis::Order);
+    assert_eq!(listing_order(&site), ["notes/deep/z.md", "other/guest.md", "notes/local.md", "notes/a.md"]);
+}
+
+#[test]
+fn scoped_listing_sorts_the_remainder_on_its_own_before_cutting() {
+    let site = pages(&[
+        ("index.md", "---\nchildren_limit: 4\n---\n# Home\n"),
+        ("first.md", "---\norder: -5\n---\n# First\n"),
+        ("second.md", "---\norder: 10\n---\n# Second\n"),
+        ("a-older.md", "---\ndate: 2024-01-01\n---\n# Older\n"),
+        ("z-newest.md", "---\ndate: 2025-01-01\n---\n# Newest\n"),
+        ("x.md", "# Undated X\n"),
+        ("y.md", "# Undated Y\n"),
+    ]);
+    let host = site.iter().find(|p| p.url_path == "index.html").unwrap();
+    let listed = |site: &[PageFacts]| {
+        let ordered = super::host_listing(host, site, ListingSite::default(), NOW, |_| false, |_| false).unwrap();
+        assert!(ordered.truncated);
+        sources(&ordered.limited).into_iter().map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&site), ["first.md", "second.md", "z-newest.md", "a-older.md"]);
+
+    let mut fewer_dates = site.clone();
+    fewer_dates.iter_mut().find(|p| p.source_path.as_deref() == Some("a-older.md")).unwrap().date = None;
+    // Give the only dated page the last title so title order and date order differ.
+    fewer_dates.iter_mut().find(|p| p.source_path.as_deref() == Some("z-newest.md")).unwrap().label = "Zebra".into();
+    assert_eq!(listed(&fewer_dates), ["first.md", "second.md", "a-older.md", "x.md"]);
+}

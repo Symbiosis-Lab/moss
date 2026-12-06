@@ -23,6 +23,10 @@ pub(crate) fn generated_folder_listing(
     now: chrono::NaiveDateTime,
 ) -> String {
     let (style, group) = resolve_children_config(members, None, None);
+    let folder = folder_doc.url_path.trim_end_matches("index.html").trim_end_matches('/');
+    let inferred = moss_core::sort::resolve_listing_sort(folder, None, members);
+    let sort = folder_doc.direct_children_sort.as_ref().unwrap_or(&inferred);
+    let group = moss_core::page::listing::effective_group(&group, sort);
     let lang_tag = moss_core::page::site_page::SitePage::content_lang(folder_doc);
     let site_count = moss_core::frontmatter_union::ChildrenCount::in_lang(&counts.site, lang_tag);
     let count_read = std::cell::Cell::new(false);
@@ -34,25 +38,20 @@ pub(crate) fn generated_folder_listing(
         folder: Some(crate::build::served_path::served_address(&folder_doc.url_path)),
         ..Default::default()
     };
-    // A kind's `sort` list is the one order a generated index is given.
-    let sort = folder_doc.direct_children_sort.as_ref().filter(|s| s.explicit_order.is_some());
-    let members = &match sort {
-        Some(sort) => moss_core::sort::sort_by_resolved(members, sort),
-        None => members.to_vec(),
-    };
+    let members = &moss_core::sort::sort_by_resolved(members, sort);
     let render_group = |docs: &[&ParsedDocument]| {
         generate_children(
             docs,
             all_docs,
             project,
             &style.value,
-            &group.value,
+            &group,
             folder_doc.lang,
             false,
             dir_overrides,
             typesetting,
             Some(media_lookup),
-            sort,
+            Some(sort),
             &rows,
             now,
         )

@@ -339,6 +339,9 @@ pub(crate) fn generate_children(
             if takes_count {
                 rows.count_read.inspect(|read| read.set(true));
             }
+            if style == "stream" && sort.is_some_and(ResolvedSort::is_sequence) {
+                props.date_display = None;
+            }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
             props
@@ -1048,6 +1051,7 @@ fn order_listed<'a>(
     parsed: &ParsedMarker<'_>,
     pages: &[&'a ParsedDocument],
     target_doc: Option<&ParsedDocument>,
+    folder: &str,
     is_flatten: bool,
     now: chrono::NaiveDateTime,
 ) -> members::Ordered<'a> {
@@ -1055,7 +1059,7 @@ fn order_listed<'a>(
     // Year headings are dates too: `dates:none` drops them unless `group:` asks.
     let group = parsed.group.clone().or_else(|| parsed.no_dates.then(|| "none".to_string())).map(moss_core::Resolved::frontmatter);
     let now = upcoming::minute(now);
-    let ask = moss_core::page::listing::OrderAsk { flatten: is_flatten, sort: parsed.sort, style: style.as_ref(), group: group.as_ref(), limit: parsed.limit, when: parsed.when, now: &now };
+    let ask = moss_core::page::listing::OrderAsk { folder, flatten: is_flatten, sort: parsed.sort, style: style.as_ref(), group: group.as_ref(), limit: parsed.limit, when: parsed.when, now: &now };
     members::order(pages, target_doc, &ask)
 }
 
@@ -1132,8 +1136,8 @@ fn render_one(
         }
     }
 
-    let members::Ordered { resolved, style: style_resolved, group: effective_group, pre_ordered, limited, truncated } =
-        order_listed(parsed, &folder_docs, target_doc, is_flatten, now);
+    let members::Ordered { resolved, style: style_resolved, group: effective_group, pre_ordered, limited, truncated, .. } =
+        order_listed(parsed, &folder_docs, target_doc, &folder_id_slug, is_flatten, now);
     host.urls.borrow_mut().extend(limited.iter().map(|d| d.url_path.clone()));
     if style_resolved.value == "stream" {
         host.stream.set(true);
@@ -1164,7 +1168,7 @@ fn render_one(
         marquee: parsed.marquee,
         no_dates: parsed.no_dates,
         host_url_path: &host.url_path,
-        folder: Some(crate::build::served_path::served_address(target_doc.map_or(folder_home.as_str(), |d| d.url_path.as_str()))),
+        folder: Some(crate::build::served_path::served_address(&folder_home)),
         id_scopes: Some(&host.id_scopes),
     };
 

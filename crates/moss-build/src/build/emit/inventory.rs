@@ -212,7 +212,8 @@ fn resolved_values(
     values.insert("listed".into(), json!(doc.listed != Some(false)));
     values.insert("children".into(), json!(lists));
     if lists {
-        values.insert("sort".into(), json!(doc.resolve_for_direct_children().axis));
+        let sort = doc.resolve_for_direct_children();
+        values.insert("sort".into(), json!(if sort.is_sequence() { sort.presentation_axis() } else { sort.axis }));
         values.insert("children_depth".into(), json!(if is_home { "all" } else { "direct" }));
     }
     values

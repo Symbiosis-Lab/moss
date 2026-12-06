@@ -118,7 +118,7 @@ impl TermKind {
     pub fn root_order(&self, edition: &str) -> Option<crate::sort::ResolvedSort> {
         let leaf = |name: &String| self.key_in(edition, name).rsplit('/').next().unwrap_or_default().to_string();
         (!self.sort.is_empty())
-            .then(|| crate::sort::ResolvedSort { axis: crate::sort::SortAxis::Title, explicit_order: Some(self.sort.iter().map(leaf).collect()) })
+            .then(|| crate::sort::ResolvedSort::with_list(crate::sort::SortAxis::Title, self.sort.iter().map(leaf).collect()))
     }
 
     /// A built-in kind as config would make it, for a map written before

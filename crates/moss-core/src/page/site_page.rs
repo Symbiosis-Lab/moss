@@ -147,10 +147,7 @@ pub trait SitePage: SortableDoc + SortableLabel {
 
     /// The folder's sort for its direct children, by date when none was resolved.
     fn resolve_for_direct_children(&self) -> ResolvedSort {
-        self.direct_children_sort().cloned().unwrap_or(ResolvedSort {
-            axis: crate::sort::SortAxis::Date,
-            explicit_order: None,
-        })
+        self.direct_children_sort().cloned().unwrap_or(ResolvedSort::by(crate::sort::SortAxis::Date))
     }
 }
 

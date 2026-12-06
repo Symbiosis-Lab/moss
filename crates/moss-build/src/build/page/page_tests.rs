@@ -493,7 +493,7 @@ fn test_generate_children_pre_sorted_card_style() {
 }
 
 fn weight_sort() -> moss_core::sort::ResolvedSort {
-    moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Order, explicit_order: None }
+    moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Order)
 }
 
 #[test]

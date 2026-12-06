@@ -160,7 +160,7 @@ fn ordered_like_listing<'a>(
     // moves the auto style and never the order or the cut.
     let (style, group) = (host.children_style.as_ref(), host.children_group.as_ref());
     let now = upcoming::minute(now);
-    let ask = listing::OrderAsk { flatten: key.depth == Depth::All, sort: None, style, group, limit, when: host.children_when.as_deref(), now: &now };
+    let ask = listing::OrderAsk { folder: &key.folder_slug, flatten: key.depth == Depth::All, sort: None, style, group, limit, when: host.children_when.as_deref(), now: &now };
     Some(order(pages, target_doc, &ask))
 }
 

@@ -37,7 +37,7 @@ pub struct RowsAsk<'a> {
     pub lazy_cards: bool,
     /// The cards keep their order but show no date (`dates:none`).
     pub no_dates: bool,
-    /// The listed folder's address, for `data-list-folder`.
+    /// The listed folder's address, for order scope and `data-list-folder`.
     pub folder: Option<&'a str>,
 }
 
@@ -47,7 +47,33 @@ impl RowsAsk<'_> {
     }
 
     fn keeps_order(&self) -> bool {
-        self.pre_ordered || !self.sort.is_none_or(ResolvedSort::is_date_order)
+        self.pre_ordered || self.sort.is_some_and(|s| !s.axis.shows_date() || s.explicit_order.is_some())
+    }
+
+    fn group(&self) -> &str {
+        if self.group == "year" && self.is_sequence() { "none" } else { self.group }
+    }
+
+    fn is_sequence(&self) -> bool {
+        self.sort.is_some_and(ResolvedSort::is_sequence)
+    }
+
+    fn is_pin(&self, item: &ChildItemProps) -> bool {
+        self.sort.is_some_and(|s| s.is_pin(self.folder, &item.url_path, item.order))
+    }
+
+    fn date_cmp(&self, a: &ChildItemProps, b: &ChildItemProps, ascending: bool) -> std::cmp::Ordering {
+        let order = |k: &crate::sort::DateSortKey<'_>| {
+            if let Some(sort) = self.sort {
+                sort.order_in(self.folder, k.url_path, k.order)
+            } else {
+                crate::sort::scoped_order(self.folder, k.url_path, k.order)
+            }
+        };
+        let (mut a, mut b) = (a.date_sort_key(), b.date_sort_key());
+        (a.order, b.order) = (order(&a), order(&b));
+        self.sort.and_then(|sort| sort.pin_cmp(&a, &b))
+            .unwrap_or_else(|| crate::sort::cmp_date_axis(&a, &b, ascending))
     }
 }
 
@@ -91,28 +117,27 @@ impl<'a> Arranged<'a> {
 
 /// Orders `items` and splits the folders from the pages.
 ///
-/// Unless the caller already ordered them, every style lists by date through
-/// the comparator the folder's series chain uses. It re-sorts here because a
-/// card's date can come from somewhere the chain does not look: a folder's
+/// For a chronological remainder, every style re-sorts by card date without
+/// moving the pins. A card's date can come from somewhere the chain does not look: a folder's
 /// newest article, a date in the filename, the file's creation time.
 pub fn arrange<'a>(items: &'a [ChildItemProps], ask: &RowsAsk<'_>) -> Arranged<'a> {
     let axis = ask.axis();
     let keep = ask.keeps_order();
     let mut sorted: Vec<&ChildItemProps> = items.iter().collect();
     if !keep {
-        let ascending = matches!(axis, SortAxis::DateAsc);
-        sorted.sort_by(|a, b| crate::sort::cmp_date_axis(&a.date_sort_key(), &b.date_sort_key(), ascending));
+        let ascending = ask.sort.is_some_and(|s| s.axis == SortAxis::DateAsc);
+        sorted.sort_by(|a, b| ask.date_cmp(a, b, ascending));
     }
-    if ask.group == "upcoming" {
-        sorted = upcoming_first(sorted, ask.upcoming, keep);
+    if ask.group() == "upcoming" {
+        sorted = upcoming_first(sorted, ask, keep);
     }
     // Folders lead the pages in every style; a typed order is drawn as typed
     // unless the author asked for year sections. A dated folder on a date
     // order without year sections takes its place by date, since year
     // buckets hold only pages.
     let typed = ask.sort.is_some_and(|s| s.explicit_order.is_some());
-    let folders_lead = !typed || ask.group == "year";
-    let interleave_dated = ask.group != "year" && axis.shows_date();
+    let folders_lead = !typed || ask.group() == "year";
+    let interleave_dated = ask.group() != "year" && axis.shows_date();
     let (folders, articles) = sorted
         .into_iter()
         .partition(|i| folders_lead && i.subfolder && !(interleave_dated && i.date_display.is_some()));
@@ -126,11 +151,19 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
         return String::new();
     }
     let arranged = arrange(items, ask);
-    if !ask.no_dates {
+    if !ask.no_dates && !ask.is_sequence() {
         return arranged_html(&arranged, items, ask, pictures, lang, typesetting);
     }
     // Stripped after `arrange`, which places a dated folder by its date.
-    let undated = |run: &[&ChildItemProps]| -> Vec<ChildItemProps> { run.iter().map(|i| ChildItemProps { date_display: None, ..(*i).clone() }).collect() };
+    let undated = |run: &[&ChildItemProps]| -> Vec<ChildItemProps> {
+        run.iter().map(|i| {
+            let mut item = ChildItemProps { date_display: None, ..(*i).clone() };
+            if ask.is_sequence() {
+                item.when_html = None;
+            }
+            item
+        }).collect()
+    };
     let (folders, articles) = (undated(&arranged.folders), undated(&arranged.articles));
     arranged_html(&Arranged { folders: folders.iter().collect(), articles: articles.iter().collect() }, items, ask, pictures, lang, typesetting)
 }
@@ -161,32 +194,23 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     if summary && !folders.is_empty() && !articles.is_empty() {
         html.push_str("<hr class=\"moss-child-section-divider\" />\n");
     }
-    if ask.group == "upcoming" {
+    if ask.group() == "upcoming" {
         html.push_str(&upcoming_sections(articles, ask.upcoming, row));
-    } else if ask.group == "year" && !articles.is_empty() {
-        if summary {
-            let sections: Vec<String> = bucket_by_year(articles)
-                .into_iter()
-                .map(|(year, arts)| {
-                    let heading = year.map(|y| format!("<h2>{}</h2>\n", dates::format_year_heading(y, lang, typesetting))).unwrap_or_default();
-                    let rows = arts.iter().map(|a| row(a)).collect::<Vec<_>>().join("\n");
-                    format!("<section class=\"moss-cards-minimal-year-group moss-cards-minimal-year-group--summary\">\n{heading}{rows}\n</section>")
-                })
-                .collect();
-            html.push_str(&sections.join("\n"));
-        } else if ask.keeps_order() {
-            // Not by date: the author's order must survive the year sections.
-            let sections: Vec<String> = bucket_by_year(articles)
-                .into_iter()
-                .map(|(year, arts)| minimal_year_section(year, &arts, ask.no_dates, lang, typesetting))
-                .collect();
-            html.push_str(&sections.join("\n"));
-        } else {
-            // By date: the year-group renderer re-sorts (url-path tiebreak on
-            // equal dates, as the series chain) and buckets in one pass.
-            let props: Vec<ArticleListItemProps> = articles.iter().map(|item| ArticleListItemProps::from(*item)).collect();
-            html.push_str(&super::year_group::render(&props, true, ask.no_dates, lang, typesetting, matches!(axis, SortAxis::DateAsc)));
+    } else if ask.group() == "year" && !articles.is_empty() {
+        let (pins, remainder): (Vec<_>, Vec<_>) = articles.iter().copied().partition(|item| ask.is_pin(item));
+        for pin in pins {
+            html.push_str(&row(pin));
+            html.push('\n');
         }
+        let sections: Vec<String> = bucket_by_year(&remainder).into_iter().map(|(year, arts)| {
+            if !summary {
+                return minimal_year_section(year, &arts, ask.no_dates, lang, typesetting);
+            }
+            let heading = year.map(|y| format!("<h2>{}</h2>\n", dates::format_year_heading(y, lang, typesetting))).unwrap_or_default();
+            let rows = arts.iter().map(|a| row(a)).collect::<Vec<_>>().join("\n");
+            format!("<section class=\"moss-cards-minimal-year-group moss-cards-minimal-year-group--summary\">\n{heading}{rows}\n</section>")
+        }).collect();
+        html.push_str(&sections.join("\n"));
     } else {
         for article in articles {
             html.push_str(&row(article));
@@ -205,11 +229,11 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
 
 /// Events that have not ended first (soonest first), then the rest (newest
 /// first). With `keep_order` each part keeps its given order.
-fn upcoming_first<'a>(items: Vec<&'a ChildItemProps>, upcoming: &HashSet<&str>, keep_order: bool) -> Vec<&'a ChildItemProps> {
-    let (mut soon, mut rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| upcoming.contains(i.url_path.as_str()));
+fn upcoming_first<'a>(items: Vec<&'a ChildItemProps>, ask: &RowsAsk<'_>, keep_order: bool) -> Vec<&'a ChildItemProps> {
+    let (mut soon, mut rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| ask.upcoming.contains(i.url_path.as_str()));
     if !keep_order {
-        soon.sort_by(|a, b| crate::sort::cmp_date_axis(&a.date_sort_key(), &b.date_sort_key(), true));
-        rest.sort_by(|a, b| crate::sort::cmp_date_axis(&a.date_sort_key(), &b.date_sort_key(), false));
+        soon.sort_by(|a, b| ask.date_cmp(a, b, true));
+        rest.sort_by(|a, b| ask.date_cmp(a, b, false));
     }
     soon.into_iter().chain(rest).collect()
 }
@@ -239,7 +263,8 @@ fn upcoming_sections(articles: &[&ChildItemProps], upcoming: &HashSet<&str>, row
 fn bucket_by_year<'a>(articles: &[&'a ChildItemProps]) -> Vec<(Option<i32>, Vec<&'a ChildItemProps>)> {
     let mut buckets: Vec<(Option<i32>, Vec<&ChildItemProps>)> = Vec::new();
     for article in articles {
-        let year = article.date_raw.as_ref().and_then(|d| dates::extract_year(d));
+        let year = article.date_raw.as_deref().and_then(dates::extract_year)
+            .or_else(|| article.date_display.as_deref().and_then(dates::extract_year));
         match buckets.iter_mut().find(|(y, _)| *y == year) {
             Some((_, bucket)) => bucket.push(*article),
             None => buckets.push((year, vec![*article])),

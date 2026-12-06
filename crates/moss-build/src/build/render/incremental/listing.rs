@@ -170,7 +170,7 @@ impl ListingGroups {
                     documents,
                     project,
                 );
-                (id, digest_of(&members, &projections))
+                (id, digest_of(&key.folder_slug, &members, &projections))
             })
             .collect();
 
@@ -179,6 +179,7 @@ impl ListingGroups {
 }
 
 fn digest_of(
+    folder: &str,
     members: &[&ParsedDocument],
     projections: &HashMap<&str, Projected>,
 ) -> GroupDigest {
@@ -203,11 +204,11 @@ fn digest_of(
             .expect("every member was projected from the same documents")
             .rich
     });
-    // A default folder declares no `sort:`, so `resolve_folder_sort` reduces
-    // to `infer_axis` over the members — exactly the child-derived half.
-    let sort = moss_core::sort::resolve_folder_sort(&ParsedDocument::default(), members);
+    // Most host filters are not part of this shared key. Raw order stays
+    // in the contents hash so a pin change in any filtered subset is seen.
+    let sort = moss_core::sort::resolve_listing_sort(folder, None, members);
     let plan = (
-        sort.axis,
+        &sort,
         style.value.clone(),
         effective_group(&group, &sort),
     );

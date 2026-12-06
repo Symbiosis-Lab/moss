@@ -1,7 +1,7 @@
 use super::*;
 
 fn sorted_by(axis: moss_core::sort::SortAxis) -> moss_core::sort::ResolvedSort {
-    moss_core::sort::ResolvedSort { axis, explicit_order: None }
+    moss_core::sort::ResolvedSort::by(axis)
 }
 
 fn make_doc(url_path: &str, label: &str, date: Option<&str>) -> ParsedDocument {
@@ -23,10 +23,7 @@ pub(crate) fn make_folder_doc(url_path: &str, label: &str) -> ParsedDocument {
         title: label.to_string(),
         clean_stem: label.to_lowercase().replace(' ', "-"),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     }
 }
@@ -323,10 +320,7 @@ fn explicit_order_listing_omits_card_dates() {
     // date meta even though the inferred axis is Date. Control below pins
     // the ordinary Date-axis behavior (meta present).
     let mut folder = make_folder_doc("journal/index.html", "Journal");
-    folder.direct_children_sort = Some(ResolvedSort {
-        axis: SortAxis::Date,
-        explicit_order: Some(vec!["b".to_string(), "a".to_string()]),
-    });
+    folder.direct_children_sort = Some(ResolvedSort::with_list(SortAxis::Date, vec!["b".to_string(), "a".to_string()]));
     let a = make_doc("journal/a.html", "A", Some("2025-01-01"));
     let b = make_doc("journal/b.html", "B", Some("2025-03-01"));
     let docs = vec![folder, a, b];
@@ -363,10 +357,7 @@ fn explicit_order_listing_omits_card_dates() {
 
     // Control: same folder without the explicit list keeps the date meta.
     let mut docs_ctl = docs.clone();
-    docs_ctl[0].direct_children_sort = Some(ResolvedSort {
-        axis: SortAxis::Date,
-        explicit_order: None,
-    });
+    docs_ctl[0].direct_children_sort = Some(ResolvedSort::by(SortAxis::Date));
     let out_ctl = resolve_markers(
         &marker,
         "index.md",
@@ -1956,10 +1947,7 @@ fn root_self_embed_resolves_from_a_page_that_is_not_the_home() {
         title: "Garden Path".to_string(),
         clean_stem: "garden-path".to_string(),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     };
     let a = make_doc("writings/a.html", "A", Some("2026-01-01"));
@@ -3076,10 +3064,7 @@ fn trips_folder_note() -> ParsedDocument {
         title: "Trips".to_string(),
         clean_stem: "trips".to_string(),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     }
 }

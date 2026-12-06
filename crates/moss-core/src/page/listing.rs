@@ -223,6 +223,8 @@ pub fn named_edition_home<'a, P: SitePage>(reference: &str, pages: &'a [P]) -> O
 /// What a listing's order reads beyond its pages.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OrderAsk<'a> {
+    /// The listed folder, not the page hosting the listing.
+    pub folder: &'a str,
     /// The listing reaches every page below its folder.
     pub flatten: bool,
     /// A per-listing `sort:`, which wins over the folder's.
@@ -239,6 +241,7 @@ pub struct OrderAsk<'a> {
 /// A listing's pages in listing order, cut at the limit.
 #[derive(Debug, Clone)]
 pub struct Ordered<'a, P> {
+    pub folder: String,
     pub resolved: ResolvedSort,
     pub style: Resolved<String>,
     /// The group the listing draws, after the sort axis has had its say.
@@ -327,15 +330,11 @@ pub fn keeps<P: SitePage + ?Sized>(when: Option<&str>, page: &P, now: &str) -> b
 /// is the listed folder's home, `None` for a folder without one; `is_rich`
 /// says whether a page has a cover or an excerpt, which moves the detected style.
 pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAsk<'_>, is_rich: impl Fn(&P) -> bool) -> Ordered<'a, P> {
-    // A folder without a home has no sort intent: newest first.
-    let mut resolved = match target {
-        Some(t) if ask.flatten => crate::sort::resolve_folder_sort(t, pages),
-        Some(t) => t.resolve_for_direct_children(),
-        None => ResolvedSort { axis: SortAxis::Date, explicit_order: None },
+    let resolved = if let Some(axis) = ask.sort {
+        crate::sort::resolve_listing_sort(ask.folder, Some(&crate::sort::SortField::Axis(axis)), pages)
+    } else {
+        member_sort(ask.folder, target, pages, ask.flatten)
     };
-    if let Some(axis) = ask.sort {
-        resolved = ResolvedSort { axis, explicit_order: None };
-    }
     let (style, group) = listing_config(pages, ask.style, ask.group, is_rich);
     let group = effective_group(&group, &resolved);
     let sorted = crate::sort::sort_by_resolved(pages, &resolved);
@@ -346,7 +345,8 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         && ask.sort.is_none()
         && target.is_none_or(|t| t.declared_sort().is_none());
     let sorted = if group == "upcoming" || soonest_first {
-        upcoming_first(sorted, ask.now, !resolved.is_date_order() && !soonest_first)
+        let keep_order = (!resolved.axis.shows_date() || resolved.explicit_order.is_some()) && !soonest_first;
+        upcoming_first(sorted, ask.now, &resolved, keep_order)
     } else {
         sorted
     };
@@ -354,19 +354,34 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         Some(n) if n > 0 && n < sorted.len() => (sorted[..n].to_vec(), true),
         _ => (sorted, false),
     };
-    Ordered { resolved, style, group, pre_ordered: soonest_first, limited, truncated }
+    Ordered { folder: ask.folder.to_string(), resolved, style, group, pre_ordered: soonest_first, limited, truncated }
+}
+
+/// Explicit sorts may have been resolved already (including a term kind's
+/// typed list). Inference always reads the actual selector's members.
+pub(super) fn member_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: &[&P], flatten: bool) -> ResolvedSort {
+    let declared = target.and_then(|t| t.declared_sort());
+    if let Some(sort) = target.and_then(|t| t.direct_children_sort()) {
+        if !sort.is_inferred() && (!flatten || declared.is_none()) {
+            return sort.clone().in_listing(folder);
+        }
+    }
+    crate::sort::resolve_listing_sort(folder, declared, pages)
 }
 
 /// Upcoming events first (soonest first), then the rest (newest first). With
 /// `keep_order` (already ordered by a non-date axis) each part keeps its order.
-fn upcoming_first<'a, P: SitePage>(pages: Vec<&'a P>, now: &str, keep_order: bool) -> Vec<&'a P> {
+fn upcoming_first<'a, P: SitePage>(pages: Vec<&'a P>, now: &str, sort: &ResolvedSort, keep_order: bool) -> Vec<&'a P> {
     let (soon, rest): (Vec<_>, Vec<_>) = pages.into_iter().partition(|p| is_upcoming(*p, now));
     if keep_order {
         return soon.into_iter().chain(rest).collect();
     }
-    let by = |axis| ResolvedSort { axis, explicit_order: None };
-    let mut sorted = crate::sort::sort_by_resolved(&soon, &by(SortAxis::DateAsc));
-    sorted.extend(crate::sort::sort_by_resolved(&rest, &by(SortAxis::Date)));
+    let mut by = sort.clone();
+    by.axis = SortAxis::DateAsc;
+    by.explicit_order = None;
+    let mut sorted = crate::sort::sort_by_resolved(&soon, &by);
+    by.axis = SortAxis::Date;
+    sorted.extend(crate::sort::sort_by_resolved(&rest, &by));
     sorted
 }
 
@@ -401,11 +416,10 @@ pub fn listing_config<P: SitePage>(
     (style, group)
 }
 
-/// The group a listing draws: an explicit one always, a detected one only on
-/// a date order (a title, weight or typed order is a sequence, which year
-/// sections would regroup).
+/// A sequence inferred from pins never groups by year. Otherwise an explicit
+/// group wins and auto grouping is reserved for chronologies.
 pub fn effective_group(group: &Resolved<String>, sort: &ResolvedSort) -> String {
-    if !sort.is_date_order() && !group.is_explicit() {
+    if (sort.is_sequence() && group.value == "year") || (!sort.is_date_order() && !group.is_explicit()) {
         "none".to_string()
     } else {
         group.value.clone()
@@ -431,6 +445,7 @@ pub fn host_listing<'a, P: SitePage>(
     let target_url = if own.folder.is_empty() { "index.html".to_string() } else { format!("{}/index.html", own.folder) };
     let target = pages.iter().find(|p| p.is_folder_index() && p.url_path() == target_url);
     let ask = OrderAsk {
+        folder: &own.folder,
         flatten: own.flatten,
         sort: None,
         style: host.children_style(),

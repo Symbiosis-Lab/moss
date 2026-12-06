@@ -286,25 +286,26 @@ fn a_child_text_count_change_leaves_the_digest_unchanged() {
 
 // ---- Gate 2: the card-only-projection trap (§4a-ii) ----------------------
 
-/// Every card field is byte-identical and the listing still re-orders and
-/// loses its year headings. A projection built only from `ChildItemProps`
-/// gets this wrong, and the symptom is a stale order that renders perfectly.
 #[test]
-fn a_child_gaining_a_weight_moves_the_plan_while_every_card_stays_identical() {
-    let mut dated = vault();
-    for d in dated.iter_mut() {
-        d.date = Some("2025-01-01".into());
+fn scoped_listing_digest_tracks_local_pins_and_sequence_threshold() {
+    let mut docs = vault();
+    for doc in &mut docs {
+        doc.date = Some("2025-01-01".into());
     }
-    let before = digest(&dated, &key("writings"));
+    let group = key("writings");
+    let before = digest(&docs, &group);
 
-    let mut ordered = dated.clone();
-    ordered[ALPHA].order = Some(3);
-    let after = digest(&ordered, &key("writings"));
+    docs[7].order = Some(-1); // The guest is an also_in member, not a sibling.
+    let guest = digest(&docs, &group);
+    assert_eq!(guest.plan, before.plan, "foreign order cannot change inferred presentation");
+    assert_ne!(guest.contents, before.contents, "explicit sort: order can still read the guest's order");
 
-    assert_ne!(
-        after.plan, before.plan,
-        "infer_axis flips Date -> Order, which suppresses auto year grouping"
-    );
+    docs[ALPHA].order = Some(3);
+    let pinned = digest(&docs, &group);
+    assert_ne!(pinned.plan, guest.plan, "one of three pages pins a row within the chronology");
+    docs[3].order = Some(2);
+    let sequence = digest(&docs, &group);
+    assert_ne!(sequence.plan, pinned.plan, "two of three pages suppress dates without changing the tail axis");
 }
 
 /// The style half of the plan is body-derived: `resolve_children_config` calls
@@ -625,10 +626,7 @@ fn an_ordered_folder_that_leaves_series_unset_has_no_series_members() {
     let mut docs = series_vault();
     let parent_idx = docs.iter().position(|d| d.url_path == "series/index.html").unwrap();
     docs[parent_idx].series = None;
-    docs[parent_idx].direct_children_sort = Some(moss_core::sort::ResolvedSort {
-        axis: moss_core::sort::SortAxis::Order,
-        explicit_order: Some(vec!["part-1".to_string()]),
-    });
+    docs[parent_idx].direct_children_sort = Some(moss_core::sort::ResolvedSort::with_list(moss_core::sort::SortAxis::Order, vec!["part-1".to_string()]));
     let part1 = docs.iter().find(|d| d.url_path == "series/part-1/index.html").unwrap().clone();
     assert!(!is_series_member(&part1, &docs), "ordering a folder does not make it a series");
 }
