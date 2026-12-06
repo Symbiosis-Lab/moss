@@ -53,6 +53,14 @@ impl Site {
         Self { desk: Default::default(), articles, before: records.get(UID, "social").unwrap(), dir }
     }
 
+    /// Its draft was filled and shut before its page showed.
+    fn unseen(mut self) -> Self {
+        let records = Records::in_vault(&crate::moss_paths::MossPaths::new(self.dir.path()));
+        self.before.handoff.as_mut().unwrap().unseen = true;
+        records.save(&self.before).unwrap();
+        self
+    }
+
     async fn send(&self, retry: &[String]) -> Vec<Sent> {
         let (manager, emit) = (manager_at(self.dir.path(), &self.desk), |_: &Sent| {});
         let opts = SendOptions { only_source: Some("a.md"), retry, ..SendOptions::test("https://example.org", &emit) };
@@ -252,13 +260,23 @@ async fn a_draft_moss_cannot_place_keeps_its_hook_past_a_second_page() {
     assert_eq!(site.desk.log.lock().unwrap().iter().filter(|l| *l == "page social").count(), 3);
 }
 
-/// The author may have published it, and nothing here can tell.
+/// The author may have published a draft they saw, and nothing here can tell.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_draft_is_left_where_no_recording_proves_the_signals() {
+async fn a_draft_the_author_saw_is_left_where_no_recording_proves_the_signals() {
     let site = Site::new(loads("draft"), None);
     site.publish().await;
     assert!(site.desk.log.lock().unwrap().is_empty(), "its page is not opened");
     assert!(site.record().handoff.unwrap().unread);
+}
+
+/// One shut before it showed holds only what moss put there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_the_author_never_saw_is_filled_again_where_no_recording_proves_the_signals() {
+    let site = Site::new(loads("draft"), None).unseen();
+    site.publish().await;
+    assert!(site.filled(), "its page is opened and filled");
+    let handoff = site.record().handoff.unwrap();
+    assert_eq!((handoff.unread, handoff.unseen, handoff.open_url.as_deref()), (false, false, Some("refilled")));
 }
 
 /// An ordinary publish explicitly selects a recorded article after a previous

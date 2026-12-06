@@ -18,6 +18,8 @@ pub struct Facts {
     pub refused: bool,
     /// Its page was shut by anyone but its plugin.
     pub shut: bool,
+    /// Shut before the person saw it: what it holds is only moss's.
+    pub unseen: bool,
     /// It issued a request that may have changed something.
     pub wrote: bool,
     /// It filled an editor, in whole or in part.
@@ -126,9 +128,10 @@ impl CopyRuns {
         });
     }
 
-    /// `holder`'s page was shut by anyone but its plugin.
-    pub fn page_shut(&self, holder: &Holder) {
-        self.with_copy(holder, |c| c.facts.shut = true);
+    /// `holder`'s page was shut by anyone but its plugin; `seen`: it had
+    /// shown to the person.
+    pub fn page_shut(&self, holder: &Holder, seen: bool) {
+        self.with_copy(holder, |c| (c.facts.shut, c.facts.unseen) = (true, !seen));
     }
 
     /// Before `holder`'s copy sends a request that may change something.

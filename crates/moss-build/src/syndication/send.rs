@@ -670,9 +670,10 @@ async fn send_one(
     record.url_path.clone_from(&post.url_path);
     let check = if op == Op::Update { DraftCheck::of(&record, channel) } else { None };
     // The author may have published what waits in an editor. So moss writes into it
-    // only where this run reads it as a draft: the lookup has, or its page will.
+    // only where this run reads it as a draft (the lookup has, or its page will),
+    // or where the author never saw it.
     if op == Op::Update && record.state != State::Posted && channel.spec.waits_in_editor(record.form) {
-        let opens = check.is_some() && (opts.resume_for(&record).is_some() || opts.pressed(&record) || !record.handoff.as_ref().is_some_and(|h| h.unread));
+        let opens = record.handoff.as_ref().is_some_and(|h| h.unseen) || (check.is_some() && (opts.resume_for(&record).is_some() || opts.pressed(&record) || !record.handoff.as_ref().is_some_and(|h| h.unread)));
         if !opens && still_draft.is_none() {
             let outcome = Outcome::left_unread(&mut record, false);
             return Step::Done(Some(settle(records, record, outcome)));
@@ -764,7 +765,7 @@ async fn send_one(
     }
     // Whatever the author left in the editor is a draft, named or not.
     if !answered && facts.shut && facts.filled && record.state != State::Posted {
-        let draft = copying.name_draft(super::record::Handoff { unread: false, ..record.handoff.clone().unwrap_or_default() });
+        let draft = copying.name_draft(super::record::Handoff { unread: false, unseen: facts.unseen, ..record.handoff.clone().unwrap_or_default() });
         record.update_due = false;
         record.state = State::HandedOff;
         record.post = kept();
@@ -1548,7 +1549,7 @@ mod tests {
             r.state = *state;
             r.form = Some(super::super::channel::Form::Short);
             if *state == State::HandedOff {
-                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None, missing: vec![], scheduled: false, unread: false });
+                r.handoff = Some(super::super::record::Handoff { text: "Body".into(), open_url: Some("https://social.example.net/new".into()), id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
             }
             r.updated_at = (chrono::Utc::now() - chrono::Duration::days(i as i64)).to_rfc3339();
             records.save(&r).unwrap();

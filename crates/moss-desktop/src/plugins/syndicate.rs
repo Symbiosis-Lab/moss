@@ -136,9 +136,9 @@ pub(crate) fn ends_copy<'a>(opener: Option<&'a str>, by: Option<&str>) -> Option
 }
 
 /// End `plugin`'s running copy and stop its send: no other editor opens.
-pub(crate) fn end_copy(app: &tauri::AppHandle, plugin: Option<&str>) {
+pub(crate) fn end_copy(app: &tauri::AppHandle, plugin: Option<&str>, seen: bool) {
     let (Some(plugin), Some(manager)) = (plugin, open_manager(app)) else { return };
-    manager.cancel_copy(plugin);
+    manager.cancel_copy(plugin, seen);
 }
 
 /// The open folder's manager, if it has loaded.
@@ -156,7 +156,7 @@ pub(crate) fn open_manager(app: &tauri::AppHandle) -> Option<Arc<super::PluginMa
 pub async fn skip_copy(app: tauri::AppHandle, folder_path: String, source: String, channel: String) -> Result<Vec<ChannelChoice>, String> {
     let choices = set_post_channel(folder_path, source, channel.clone(), false).await?;
     if let Some(manager) = open_manager(&app) {
-        manager.skip_copy(&channel);
+        manager.skip_copy(&channel, super::runtime::browser::panel_seen_of(&channel));
     }
     super::runtime::browser::close_panel_of(&app, &channel);
     Ok(choices)

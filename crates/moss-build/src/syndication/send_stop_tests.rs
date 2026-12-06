@@ -104,7 +104,7 @@ async fn shutting_a_page_opens_no_other_and_leaves_the_rest_due() {
     posting_after(root, "quiet", 0);
     let (manager, send) = publish(root, &desk, &["alpha", "quiet", "zeta"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     let sent = ended(send).await;
     assert!(held(&sent, "alpha") && held(&sent, "zeta"), "{sent:?}");
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
@@ -139,7 +139,7 @@ async fn a_place_refused_its_page_is_due_though_its_plugin_names_a_draft() {
     until(&desk, &["page alpha"]).await;
     // Let the others reach the line for the panel.
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     let sent = ended(send).await;
     for name in behind {
         assert!(held(&sent, name), "{name}: {sent:?}");
@@ -151,7 +151,7 @@ async fn a_place_refused_its_page_is_due_though_its_plugin_names_a_draft() {
     let next = again(root, &manager, nobody());
     until(&desk, &["page alpha", "page alpha"]).await;
     tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-    manager.skip_copy("alpha");
+    manager.skip_copy("alpha", true);
     until(&desk, &["page alpha", "page alpha", "page zeta", "page beta", "page gamma"]).await;
     ended(next).await;
     assert!(behind.iter().all(|name| state(root, name) == State::HandedOff), "each was shown");
@@ -185,14 +185,14 @@ async fn a_waiting_draft_refused_its_page_keeps_its_record() {
     let send = again(root, &manager, nobody());
     until(&desk, &["page alpha"]).await;
     tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     assert!(held(&ended(send).await, "zeta"));
     let after = records.get(UID, "zeta").unwrap();
     assert_eq!((after.state, after.update_due, after.hash, after.handoff), (before.state, before.update_due, before.hash, before.handoff));
 
     let next = again(root, &manager, nobody());
     until(&desk, &["page alpha", "page alpha"]).await;
-    manager.skip_copy("alpha");
+    manager.skip_copy("alpha", true);
     until(&desk, &["page alpha", "page alpha", "page zeta"]).await;
     ended(next).await;
 }
@@ -205,7 +205,7 @@ async fn a_draft_the_author_pasted_is_one() {
     channel(root, "alpha", true, &format!("{} {} return {{ success: true, copy: {{ handoff: {{ text: '', open_url: 'https://alpha.example.net/9' }} }} }};", page("alpha"), after_ms(300)));
     let (manager, send) = publish(root, &desk, &["alpha"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     ended(send).await;
     assert_eq!(state(root, "alpha"), State::HandedOff);
 }
@@ -220,11 +220,11 @@ async fn publish_after_a_stop_opens_the_first_place_not_done() {
     channel(root, "zeta", true, &page("zeta"));
     let (manager, send) = publish(root, &desk, &["alpha", "mid", "zeta"], nobody());
     until(&desk, &["page alpha", "page mid", "fill mid"]).await;
-    manager.cancel_copy("mid");
+    manager.cancel_copy("mid", true);
     ended(send).await;
     let next = again(root, &manager, nobody());
     until(&desk, &["page alpha", "page mid", "fill mid", "page mid", "fill mid"]).await;
-    manager.cancel_copy("mid");
+    manager.cancel_copy("mid", true);
     ended(next).await;
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha", "page mid", "fill mid", "page mid", "fill mid"]);
 }
@@ -237,7 +237,7 @@ async fn skipping_a_place_goes_on_to_the_next() {
     channel(root, "zeta", true, &page("zeta"));
     let (manager, send) = publish(root, &desk, &["alpha", "zeta"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.skip_copy("alpha");
+    manager.skip_copy("alpha", true);
     let sent = ended(send).await;
     assert!(sent.iter().any(|s| s.channel == "alpha" && matches!(s.outcome, Outcome::Held { why: HeldWhy::NotNamed, .. })), "{sent:?}");
     assert_eq!(posted(&sent), [("zeta", "https://zeta.example.net/1")]);
@@ -252,7 +252,7 @@ async fn a_stop_reaches_no_other_folder() {
     until(&desk, &["page alpha"]).await;
     let (_, second) = publish(two.path(), &desk, &["zeta"], nobody());
     runs(&desk, "zeta", "publish_copy").await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     ended(first).await;
     assert_eq!(posted(&ended(second).await), [("zeta", "https://zeta.example.net/1")]);
 }
@@ -270,7 +270,7 @@ async fn a_stop_ends_the_wait_for_another_folders_panel() {
     manager.stop_send();
     assert!(held(&ended(second).await, "zeta"));
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
-    first_manager.cancel_copy("alpha");
+    first_manager.cancel_copy("alpha", true);
     ended(first).await;
 }
 
@@ -300,7 +300,7 @@ async fn a_copy_in_line_for_the_panel_is_refused_by_a_stop() {
     until(&desk, &["page alpha"]).await;
     // Let the other copy reach the line.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     let sent = ended(send).await;
     assert!(held(&sent, "inline"), "{sent:?}");
     assert_eq!(*desk.log.lock().unwrap(), ["page alpha"]);
@@ -320,7 +320,7 @@ async fn a_request_made_after_the_page_is_shut_is_refused_and_the_copy_is_due() 
     channel(root, "alpha", true, &format!("{} await new Promise(r => setTimeout(r, 1000)); {POSTS} {WAITS}", page("alpha")));
     let (manager, send) = publish(root, &desk, &["alpha"], nobody());
     until(&desk, &["page alpha"]).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     assert!(held(&ended(send).await, "alpha"));
     assert_eq!(state(root, "alpha"), State::Due);
 }
@@ -332,7 +332,7 @@ async fn a_request_made_before_the_page_is_shut_leaves_the_copy_uncertain() {
     channel(root, "alpha", true, &format!("{} {POSTS} {CLOSES} {WAITS}", page("alpha")));
     let (manager, send) = publish(root, &desk, &["alpha"], nobody());
     until(&desk, &["page alpha", "close alpha"]).await;
-    manager.cancel_copy("alpha");
+    manager.cancel_copy("alpha", true);
     ended(send).await;
     assert_eq!(state(root, "alpha"), State::Unconfirmed);
 }
@@ -361,9 +361,26 @@ async fn only_a_page_with_something_put_in_is_a_waiting_draft() {
         let (manager, send) = publish(root, &desk, &["alpha"], nobody());
         let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "page alpha") { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
         tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect(what);
-        manager.cancel_copy("alpha");
+        manager.cancel_copy("alpha", true);
         ended(send).await;
         assert_eq!(state(root, "alpha"), left, "{what}");
+    }
+}
+
+/// A draft shut before its page showed holds only what moss put in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_shut_before_its_page_showed_is_marked_unseen() {
+    for seen in [false, true] {
+        let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+        let root = dir.path();
+        channel(root, "alpha", true, &format!("{} {} {WAITS}", fills("{ title: 'A', parts: [], answer: { result: 'filled' } }"), page("alpha")));
+        let (manager, send) = publish(root, &desk, &["alpha"], nobody());
+        let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "page alpha") { tokio::time::sleep(std::time::Duration::from_millis(20)).await; } };
+        tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.unwrap();
+        manager.cancel_copy("alpha", seen);
+        ended(send).await;
+        let record = Records::in_vault(&crate::moss_paths::MossPaths::new(root)).get(UID, "alpha").unwrap();
+        assert_eq!((record.state, record.handoff.map(|h| h.unseen)), (State::HandedOff, Some(!seen)), "seen {seen}");
     }
 }
 

@@ -6123,7 +6123,12 @@ scheduled: boolean;
  * moss could not tell whether it is still a draft, so it was left as it
  * was. moss's word: a plugin's is dropped.
  */
-unread: boolean }
+unread: boolean; 
+/**
+ * moss filled it and its page was shut before the person saw it, so a
+ * later send fills it again where nothing can read it. moss's word too.
+ */
+unseen: boolean }
 export type HeadingsRule = "two-levels"
 /**
  * Why a copy was left for a later run.

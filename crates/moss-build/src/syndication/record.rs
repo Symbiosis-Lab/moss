@@ -64,6 +64,10 @@ pub struct Handoff {
     /// was. moss's word: a plugin's is dropped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// moss filled it and its page was shut before the person saw it, so a
+    /// later send fills it again where nothing can read it. moss's word too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -380,6 +384,7 @@ impl CopyRecord {
         self.update_due = false;
         let draft = self.handoff.get_or_insert_default();
         draft.unread = !draft.scheduled;
+        draft.unseen = false;
         draft.clone()
     }
 
@@ -823,7 +828,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

@@ -63,6 +63,8 @@ struct PanelRecord {
     watch: u64,
     /// The document the article is in, with no fill to follow: its `documentId` in `fill_editor.js`.
     filled: Option<f64>,
+    /// Its opener's page has shown to the person since that opener took the panel.
+    seen: bool,
 }
 impl PanelRecord {
     fn open(&mut self, url: Option<String>, title: Option<String>, login: Option<LoginKind>) {
@@ -95,6 +97,7 @@ static PANEL: Mutex<PanelRecord> = Mutex::new(PanelRecord {
     identity: chrome::Identity::new(),
     watch: 0,
     filled: None,
+    seen: false,
 });
 /// Source of navigation ids. A deadline or Finished for an older id is ignored.
 static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -102,13 +105,17 @@ static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
 const LOAD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn with_panel_load<T>(f: impl FnOnce(&mut PanelLoad) -> T) -> T {
-    let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut record.load)
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).change_load(f)
 }
 
 /// The page the browser panel shows now, if any.
 pub(crate) fn panel_url() -> Option<String> {
     PANEL.lock().unwrap_or_else(|e| e.into_inner()).url.clone()
+}
+
+/// Whether `opener`'s page has shown to the person; see `PanelRecord::seen_of`.
+pub(crate) fn panel_seen_of(opener: &str) -> bool {
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).seen_of(opener)
 }
 
 pub(crate) fn has_panel_origin(origin: &url::Origin) -> bool {

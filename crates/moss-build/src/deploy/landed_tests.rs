@@ -704,7 +704,7 @@ async fn sent_with_the_first_panel_closed(publish: &str) -> (Option<crate::syndi
     // The hook becomes cancellable a moment after the send reports it started.
     let sent = tokio::time::timeout(wait, async move {
         while !send.is_finished() {
-            manager.cancel_copy("first");
+            manager.cancel_copy("first", true);
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         send.await.unwrap()

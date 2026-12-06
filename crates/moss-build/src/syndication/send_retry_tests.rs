@@ -49,7 +49,7 @@ pub(super) fn posted(r: &mut CopyRecord) {
 }
 
 pub(super) fn drafted(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
 }
 
 /// A run; `press` is the retry of this one post's copy on the channel.
@@ -201,7 +201,7 @@ async fn a_one_post_publish_says_why_it_sends_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (_, articles) = site(root, state, |r| if state == State::HandedOff {
-            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false });
+            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
         });
         channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, {lookup}"));
         let out = run(root, &articles, false, Some(SOURCE)).await;
@@ -225,7 +225,7 @@ async fn a_changed_page_says_a_gone_draft_waits_once() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::HandedOff, |r| {
-        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false });
+        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
         r.update_due = true;
     });
     channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, find_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}"));
@@ -240,7 +240,7 @@ const NO_ID: &str = "{ success: true, copy: { handoff: { text: '', open_url: 'ht
 
 /// A changed page whose copy was handed off with no draft id.
 fn undrafted(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some(COMPOSE.into()), id: None, missing: vec![], scheduled: false, unread: false });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some(COMPOSE.into()), id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
     r.update_due = true;
 }
 

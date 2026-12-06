@@ -118,7 +118,7 @@ impl Site {
 }
 
 fn draft(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://network.example/d-1".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://network.example/d-1".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
 }
 
 fn posted(r: &mut CopyRecord) {

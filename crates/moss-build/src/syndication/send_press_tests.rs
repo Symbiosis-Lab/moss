@@ -39,11 +39,11 @@ async fn pressing(site: &Site, answers: &[serde_json::Value], shut: bool) -> Vec
     tokio::time::timeout(std::time::Duration::from_secs(10), filled).await.expect("the draft is filled");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     if shut {
-        manager.cancel_copy("social");
+        manager.cancel_copy("social", true);
     }
     let said: Vec<bool> = answers.iter().map(|a| manager.pressed("social", &serde_json::from_value(a.clone()).unwrap())).collect();
     if !said.contains(&true) {
-        manager.cancel_copy("social");
+        manager.cancel_copy("social", true);
     }
     tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends").unwrap()
 }

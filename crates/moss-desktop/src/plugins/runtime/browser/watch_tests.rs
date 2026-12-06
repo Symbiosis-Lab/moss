@@ -5,7 +5,7 @@ use super::*;
 const DRAFT_PAGE: &str = "https://www.news.example/publish/post/123456789";
 
 fn record() -> PanelRecord {
-    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None };
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None, seen: false };
     record.identity.instance = 1;
     record.hand_to(Some("substack".into()), None, |r| r.identity.reset(true));
     assert!(record.identity.commit(1, DRAFT_PAGE));

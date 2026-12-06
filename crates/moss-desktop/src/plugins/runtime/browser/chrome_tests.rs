@@ -150,3 +150,37 @@ fn stale_native_reads_cannot_replace_a_commit_or_new_instance() {
     assert!(!identity.refresh_same_document(token, Some("https://a.test/stale")));
     assert!(!identity.commit(1, "https://old.test/"));
 }
+
+/// Seen is what a shut of the copy tells moss: a page that showed once,
+/// even between parks, is seen; the next plugin's page starts unseen.
+#[test]
+fn a_page_that_showed_once_is_seen_until_another_plugin_takes_the_panel() {
+    use super::super::{PanelLoad, PanelRecord};
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: Identity::new(), watch: 0, filled: None, seen: false };
+    let _ = record.hand_to(Some("alpha".into()), Some("alpha"), |_| {});
+    record.change_load(|s| s.begin_parked_navigation(1));
+    record.change_load(|s| s.fill_started());
+    assert!(!record.hand_to(None, None, |_| {}).seen, "shut while parked");
+
+    let _ = record.hand_to(Some("alpha".into()), Some("alpha"), |_| {});
+    record.change_load(|s| s.begin_parked_navigation(2));
+    record.change_load(|s| s.fill_ended(None));
+    record.change_load(|s| s.begin_parked_navigation(3));
+    let own = record.hand_to(Some("alpha".into()), Some("alpha"), |_| {});
+    assert!(own.seen && own.ends().is_none(), "its own page change keeps it");
+    assert!(record.hand_to(None, None, |_| {}).seen, "shown before it parked again");
+
+    let _ = record.hand_to(Some("beta".into()), Some("beta"), |_| {});
+    assert!(!record.hand_to(None, None, |_| {}).seen, "the next plugin starts unseen");
+}
+
+/// Skip of a channel whose page is not the open one answers seen, so its draft
+/// is never filled again over what the person may have read.
+#[test]
+fn a_skipped_channel_is_not_answered_by_another_channels_page() {
+    use super::super::{PanelLoad, PanelRecord};
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: Identity::new(), watch: 0, filled: None, seen: false };
+    let _ = record.hand_to(Some("alpha".into()), Some("alpha"), |_| {});
+    assert!(!record.seen_of("alpha"), "alpha's own page never showed");
+    assert!(record.seen_of("beta"), "beta is skipped while alpha's page is up");
+}

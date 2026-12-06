@@ -126,7 +126,7 @@ impl PluginManager {
     pub async fn send_copy(&self, job: &CopyJob) -> CopyCall {
         let mut call = self.call_channel(&job.channel, job.op.hook(), job).await;
         if let CopyCall::Answered(HookResult { copy: Some(CopyOutcome { handoff: Some(draft), .. }), .. }) = &mut call {
-            draft.unread = false;
+            (draft.unread, draft.unseen) = (false, false);
         }
         call
     }
@@ -135,9 +135,9 @@ impl PluginManager {
     /// it waits on. The hook hears of the close too, and one that answers in
     /// the grace keeps its answer (a draft's address). The send opens no other
     /// editor; the copies it has not come to stay due.
-    pub fn cancel_copy(&self, channel: &str) {
+    pub fn cancel_copy(&self, channel: &str, seen: bool) {
         self.stop_send();
-        self.skip_copy(channel);
+        self.skip_copy(channel, seen);
     }
 
     /// Open no more editors in this folder's send.
@@ -146,8 +146,8 @@ impl PluginManager {
     }
 
     /// [`cancel_copy`](Self::cancel_copy), the send going on with its other channels.
-    pub fn skip_copy(&self, channel: &str) {
-        self.host.state.hooks.copies.page_shut(&self.holder(channel));
+    pub fn skip_copy(&self, channel: &str, seen: bool) {
+        self.host.state.hooks.copies.page_shut(&self.holder(channel), seen);
         self.end_hook(channel);
     }
 
