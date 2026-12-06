@@ -97,6 +97,7 @@ GATES_BUILD=(
   hero-tone
   theme-floor-hooks
   hero-overlay-legibility
+  hero-image-property
   heading-anchor
   code-copy
   path-menu

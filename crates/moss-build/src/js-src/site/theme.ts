@@ -427,11 +427,13 @@ import "./nav/nav-island";
 // no-ops on a page whose <body> carries no `data-header-scroll`.
 import "./nav/header-scroll";
 
-// The blurred placeholder an image is painted with until it loads. Its own
-// module so the scan and the load listener can be tested without this
-// bundle's side effects; wired here because theme.js is on every page.
-import { initImagePlaceholders } from "./image-placeholder";
+// The blurred placeholder an image is painted with until it loads, and
+// `--moss-hero-image` once the hero's picture has. Their own module so the
+// load listeners can be tested without this bundle's side effects; wired here
+// because theme.js is on every page.
+import { initHeroImage, initImagePlaceholders } from "./image-placeholder";
 initImagePlaceholders();
+initHeroImage();
 
 // ==========================================================================
 // Vertical typesetting: remap wheel/trackpad to horizontal scroll

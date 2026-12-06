@@ -6307,3 +6307,29 @@ Films.
     ]),
   },
 };
+
+/**
+ * A picture hero wide enough for the webp ladder, and a theme that paints the
+ * same picture again as the page's ground through `--moss-hero-image`.
+ */
+export const HERO_IMAGE_PROPERTY_GATE: ScratchSiteSpec = {
+  name: "hero-image-property-gate",
+  files: {
+    "cover.png": syntheticBusyImage(2000, 1125),
+    "index.md": `---
+title: Example Cinema
+uid: "hip00101"
+---
+
+:::hero {image=cover.png}
+# A season of films
+:::
+
+The programme follows.
+`,
+    ".moss/theme/style.css": `body {
+  background: #16232b var(--moss-hero-image, none) center top / 100vw auto repeat-y;
+}
+`,
+  },
+};

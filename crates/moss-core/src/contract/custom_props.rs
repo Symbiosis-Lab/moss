@@ -93,6 +93,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         default: "an article's title: --moss-read-title (40px); a folder's title: 2rem, and no more than that on a phone",
         description: "Font size of a page's title and a folder's title, at every width: set it once (a length, or `clamp()`) and the defaults no longer apply. Without it a folder's title is 2rem from 48rem up and follows the reading size below that, capped at 2rem so a phone's title is never larger than a desktop's.",
     },
+    CustomProp { name: "--moss-hero-image", owner: ":root", default: "unset (no picture hero, before it loads, or with scripts off)", description: "Set by the script on `<html>` once the opening hero's picture has loaded: `url()` of the file the browser chose from its srcset. A theme that paints the hero a second time (a ground behind the page) uses `background-image: var(--moss-hero-image, none)` over a `background-color`, and the picture downloads once. Read-only for a theme; moss's own stylesheet does not read it." },
     CustomProp {
         name: "--moss-hero-max-height",
         owner: "moss-hero",
