@@ -258,16 +258,11 @@ pub fn run(args: &[String]) -> i32 {
 
     let root = VaultRoot::resolve(&parsed.folder);
     let path = root.path();
-    if let Err(code) = check_folder_with_json(path, &parsed.folder, parsed.flags.json) {
-        return code;
-    }
-
-    let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
-    report(
-        publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags),
-        &parsed.folder,
-        parsed.flags.json,
-    )
+    let result = check_folder(path, &parsed.folder).and_then(|()| {
+        let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
+        publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags)
+    });
+    report(result, &parsed.folder, parsed.flags.json)
 }
 
 /// The folder refusals that precede route selection, shared with the app binary.
@@ -275,33 +270,12 @@ pub fn run(args: &[String]) -> i32 {
 /// `display` is the folder as the user typed it, because a resolved absolute
 /// path in an error about a folder that does not exist names something the
 /// user never wrote.
-pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), i32> {
-    check_folder_with_json(path, display, false)
-}
-
-fn check_folder_with_json(path: &std::path::Path, display: &str, json: bool) -> Result<(), i32> {
+pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), String> {
     if !path.is_dir() {
-        eprintln!("error: folder does not exist: {}", display);
-        return Err(1);
+        return Err(format!("folder does not exist: {display}"));
     }
 
-    let home = crate::infra::home::account_home();
-    if let Some(site) = VaultRoot::find_containing_below(path, path, home.as_deref()).filter(|site| site.path() != path) {
-        let folder = path.display();
-        let error = format!(
-            "'{folder}' belongs to the site at '{}'. Publishing that site would publish the whole folder, \
-             including other folders that may contain private notes.\n       \
-             To publish only '{folder}', move or copy it outside that site.",
-            site.as_str(),
-        );
-        return Err(report(Err(error), display, json));
-    }
-
-    if let Err(msg) = crate::cli::site_guard::guard_cli_open_in(&path.to_string_lossy(), "publish", home.as_deref()) {
-        eprintln!("error: {}", msg);
-        return Err(1);
-    }
-    Ok(())
+    crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "publish")
 }
 
 /// Run a resolved route to completion on its own runtime.
