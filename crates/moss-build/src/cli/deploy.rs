@@ -257,8 +257,8 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     let root = VaultRoot::resolve(&parsed.folder);
-    let path = std::path::Path::new(root.as_str());
-    if let Err(code) = check_folder(path, &parsed.folder) {
+    let path = root.path();
+    if let Err(code) = check_folder_with_json(path, &parsed.folder, parsed.flags.json) {
         return code;
     }
 
@@ -270,20 +270,34 @@ pub fn run(args: &[String]) -> i32 {
     )
 }
 
-/// The two refusals that precede any route decision, shared so the app binary
-/// cannot answer them differently.
+/// The folder refusals that precede route selection, shared with the app binary.
 ///
 /// `display` is the folder as the user typed it, because a resolved absolute
 /// path in an error about a folder that does not exist names something the
 /// user never wrote.
 pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), i32> {
+    check_folder_with_json(path, display, false)
+}
+
+fn check_folder_with_json(path: &std::path::Path, display: &str, json: bool) -> Result<(), i32> {
     if !path.is_dir() {
         eprintln!("error: folder does not exist: {}", display);
         return Err(1);
     }
-    // Refuse a folder that belongs to an existing vault, contains moss sites
-    // below it, or is drive/home-shaped.
-    if let Err(msg) = crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "publish") {
+
+    let home = crate::infra::home::account_home();
+    if let Some(site) = VaultRoot::find_containing_below(path, path, home.as_deref()).filter(|site| site.path() != path) {
+        let folder = path.display();
+        let error = format!(
+            "'{folder}' belongs to the site at '{}'. Publishing that site would publish the whole folder, \
+             including other folders that may contain private notes.\n       \
+             To publish only '{folder}', move or copy it outside that site.",
+            site.as_str(),
+        );
+        return Err(report(Err(error), display, json));
+    }
+
+    if let Err(msg) = crate::cli::site_guard::guard_cli_open_in(&path.to_string_lossy(), "publish", home.as_deref()) {
         eprintln!("error: {}", msg);
         return Err(1);
     }
