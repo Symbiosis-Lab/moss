@@ -1493,26 +1493,16 @@ fn a_picture_made_with_an_older_recipe_keeps_its_bytes() {
     };
 
     let planted = plant(1.0);
+    let planted_record = fs::read(h.transforms.record_path(&source_oid)).unwrap();
     let second = convert();
     assert_eq!(second.webp_oid.as_ref(), planted.get("image/webp"), "the base keeps its bytes");
     for rung in &second.rungs {
         assert_eq!(rung.oid.as_ref(), planted.get(&format!("image/webp-w{}", rung.width)), "rung {} keeps its bytes", rung.width);
     }
 
-    // The verdict is recorded, so the next build's skip path serves the kept
-    // files without sending the picture to the worker again.
-    let params = cfg.to_params();
-    let record = h.transforms.get_with(&source_oid, Request);
-    let mut links = staged_links(&h);
-    let skip = h._tmp.path().join("skip");
-    fs::create_dir_all(&skip).unwrap();
-    let mut healed = 0;
-    for (name, oid) in &planted {
-        assert_eq!(record.as_ref().unwrap().transforms[name].kept_for.as_ref(), Some(&params), "{name} records its verdict");
-        let path = skip.join(name.replace('/', "_"));
-        let (served, got) = heal_and_verify_variant(&h.objects, record.as_ref(), &params, &mut links, &path, name, false, &mut healed);
-        assert!(served && got.as_ref() == Some(oid), "{name} is served from the skip path");
-    }
+    // A keep is worked out again by each build and never written: in a synced
+    // folder a record write is an upload on every computer that opens it.
+    assert_eq!(fs::read(h.transforms.record_path(&source_oid)).unwrap(), planted_record, "keeping a picture leaves its record unwritten");
 
     let planted = plant(0.5);
     let third = convert();
@@ -5097,7 +5087,9 @@ fn kept_recipe_a_sized_raster_of_todays_size_keeps_its_bytes() {
 
     let planted = plant(1);
     assert_ne!(planted, first);
+    let planted_record = fs::read(transforms.record_path(&source_oid)).unwrap();
     assert_eq!(size(), planted, "a fallback of today's size keeps its bytes");
+    assert_eq!(fs::read(transforms.record_path(&source_oid)).unwrap(), planted_record, "keeping a fallback leaves its record unwritten");
     let planted = plant(2);
     assert_ne!(size(), planted, "a fallback of another size is made again");
 }
