@@ -237,22 +237,13 @@ impl CoverLoading {
 /// CJK numeral formatting is applied when `typesetting == Some("vertical")`
 /// and `lang.is_cjk()`.
 ///
-/// `is_embed` — see `folder_embed::generate_children`'s doc comment — stamps
-/// a bare `data-embed` attribute on the `.moss-cards-container` this
-/// function builds, distinguishing a body embed from the frontmatter-
-/// synthesized listing for CSS block-rhythm purposes.
+/// `style:poster` draws the same cards, flagged `data-poster`.
 pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     cards: &[C],
     pictures: &dyn CardPictures,
     lang: Language,
     typesetting: Option<&str>,
-    sort_axis: crate::sort::SortAxis,
-    folder: Option<&str>,
-    is_embed: bool,
-    placement: &crate::media::Placement,
-    // The page already has its one eager image elsewhere: no card here is
-    // marked eager, not even the first covered one.
-    lazy_cards: bool,
+    ask: &super::listing::RowsAsk<'_>,
 ) -> String {
     if cards.is_empty() {
         return String::new();
@@ -263,7 +254,7 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     // quote slot — see `render_item`'s `list_has_covers` doc.
     let has_covers = cards.iter().any(|c| c.borrow().cover.is_some());
 
-    let mut loading = CoverLoading::new(lazy_cards);
+    let mut loading = CoverLoading::new(ask.lazy_cards);
     let items: String = cards
         .iter()
         .map(|c| {
@@ -277,17 +268,9 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     // `.moss-cards-container` carries `container-type: inline-size`, which
     // cannot sit on the grid itself. The CSS picks `--moss-card-min` from the
     // axis and `data-list-has-covers`.
-    let list_attrs = super::list_attrs(super::ListFacts { axis: sort_axis, holds: super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())), folder });
-    let cover_attr = if has_covers { " data-list-has-covers" } else { "" };
-    let container_attr = if is_embed { " data-embed" } else { "" };
-    // Same emit-nothing-when-empty rule as `components::cards_container`.
-    let place = crate::render::placement::placement_attrs(placement);
-    let align = place.align_suffix();
-
-    format!(
-        r#"<div class="moss-cards-container{}"{}{}{}><div class="moss-cards" data-layout="grid"{}{}>{}</div></div>"#,
-        align, place.data_width_attr, place.size_style_attr, container_attr, list_attrs, cover_attr, items
-    )
+    let facts = super::ListFacts { axis: ask.axis(), holds: super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())), folder: ask.folder, has_covers };
+    let variant = if ask.style == "poster" { super::ListVariant::Poster } else { super::ListVariant::Plain };
+    super::cards_container("grid", variant, ask.is_embed, ask.placement, facts, &items)
 }
 
 /// Renders a bare external grid-cell link through the SAME `.moss-card`

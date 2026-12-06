@@ -127,7 +127,7 @@ pub fn cover_html(
 /// that match silently stop matching with no test going red.
 pub fn cards_container(
     layout: &str,
-    lead: bool,
+    variant: ListVariant,
     is_embed: bool,
     placement: &crate::media::Placement,
     facts: ListFacts<'_>,
@@ -142,7 +142,7 @@ pub fn cards_container(
         place.size_style_attr,
         if is_embed { " data-embed" } else { "" },
         layout,
-        if lead { " data-lead" } else { "" },
+        variant.attr(),
         list_attrs(facts),
         inner,
     )
@@ -172,18 +172,40 @@ impl ListHolds {
     }
 }
 
+/// How a listing draws its cards beyond its layout: `lead` (the first summary
+/// row leads) or `poster` (the words over each grid card's cover).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListVariant {
+    #[default]
+    Plain,
+    Lead,
+    Poster,
+}
+
+impl ListVariant {
+    fn attr(self) -> &'static str {
+        match self {
+            Self::Plain => "",
+            Self::Lead => " data-lead",
+            Self::Poster => " data-poster",
+        }
+    }
+}
+
 /// What a listing wrapper says about its listing, so a theme can tell
 /// listings apart by fact: the order (`data-list-axis`), what the cards stand
 /// for (`data-list-holds`) and, on a folder's listing, the folder's address
-/// (`data-list-folder`, the form `body[data-path]` takes).
+/// (`data-list-folder`, the form `body[data-path]` takes), and whether any card
+/// has a cover (`data-list-has-covers`).
 #[derive(Clone, Copy, Debug)]
 pub struct ListFacts<'a> {
     pub axis: crate::sort::SortAxis,
     pub holds: ListHolds,
     pub folder: Option<&'a str>,
+    pub has_covers: bool,
 }
 
-pub(crate) fn list_attrs(ListFacts { axis, holds, folder }: ListFacts<'_>) -> String {
+pub(crate) fn list_attrs(ListFacts { axis, holds, folder, has_covers }: ListFacts<'_>) -> String {
     use crate::sort::SortAxis;
     let axis = match axis {
         // DateAsc presents as Date: only the comparator's direction differs.
@@ -198,7 +220,8 @@ pub(crate) fn list_attrs(ListFacts { axis, holds, folder }: ListFacts<'_>) -> St
         ListHolds::Mixed => "mixed",
     };
     let folder = folder.map(|f| format!(r#" data-list-folder="{}""#, html_escape(f))).unwrap_or_default();
-    format!(r#" data-list-axis="{axis}" data-list-holds="{holds}"{folder}"#)
+    let covers = if has_covers { " data-list-has-covers" } else { "" };
+    format!(r#" data-list-axis="{axis}" data-list-holds="{holds}"{folder}{covers}"#)
 }
 
 

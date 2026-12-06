@@ -446,7 +446,9 @@ fn a_grids_first_covers_load_with_the_page_and_only_the_first_at_high_priority()
     let cards: Vec<ChildItemProps> = (1..=5)
         .map(|n| ChildItemProps { title: format!("Card {n}"), url: Some(format!("c{n}/")), cover: Some(format!("cover{n}.jpg")), ..ChildItemProps::default() })
         .collect();
-    let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, moss_core::sort::SortAxis::Title, None, false, &Default::default(), false);
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Title, explicit_order: None }, std::collections::HashSet::new());
+    let ask = moss_core::render::cards::listing::RowsAsk { style: "grid", group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+    let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, &ask);
     let img = |n: usize| {
         let at = html.find(&format!(r#"src="cover{n}.jpg""#)).unwrap_or_else(|| panic!("cover{n} missing: {html}"));
         let start = html[..at].rfind("<img").unwrap();
@@ -510,4 +512,24 @@ fn a_picture_cover_publishes_its_shape() {
     assert!(!card("prints/unread.jpg").contains("--item-cover-ratio"));
     assert!(!card("prints/flat.jpg").contains("--item-cover-ratio"));
     assert!(!card("prints/clip.mp4").contains("--item-cover-ratio"));
+}
+
+/// A poster listing is the grid flagged `data-poster`, so every grid rule still
+/// applies; a card with no cover is drawn exactly as in a plain grid.
+#[test]
+fn a_poster_listing_is_the_grid_flagged_data_poster_and_a_coverless_card_is_unchanged() {
+    let cards = vec![
+        ChildItemProps { title: "Covered".into(), url: Some("a/".into()), cover: Some("a.jpg".into()), ..ChildItemProps::default() },
+        ChildItemProps { title: "Bare".into(), url: Some("b/".into()), ..ChildItemProps::default() },
+    ];
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Title, explicit_order: None }, std::collections::HashSet::new());
+    let draw = |style| {
+        let ask = moss_core::render::cards::listing::RowsAsk { style, group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+        render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: None }, Language::En, None, &ask)
+    };
+    let (poster, grid) = (draw("poster"), draw("grid"));
+    assert!(poster.contains(r#"<div class="moss-cards" data-layout="grid" data-poster"#), "{poster}");
+    assert!(!grid.contains("data-poster"), "{grid}");
+    let bare = |html: &str| html[html.find(r#"href="b/""#).unwrap()..].split("</a>").next().unwrap().to_string();
+    assert_eq!(bare(&poster), bare(&grid));
 }

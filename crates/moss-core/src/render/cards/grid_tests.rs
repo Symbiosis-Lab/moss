@@ -73,17 +73,7 @@ fn test_render_item_escapes_html() {
 #[test]
 fn test_render_list_empty() {
     let cards: Vec<ChildItemProps> = vec![];
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(html.is_empty());
 }
 
@@ -109,17 +99,7 @@ fn test_render_list_multiple() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(html.contains("5 articles"));
     assert!(html.contains("3 articles"));
 }
@@ -275,17 +255,7 @@ fn coverless_card_in_covered_list_gets_quote_slot() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
 
     let letter_start = html
         .find(r#"href="letter/""#)
@@ -340,17 +310,7 @@ fn coverless_card_without_description_gets_empty_quote_slot() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
 
     let note_start = html.find(r#"href="note/""#).expect("note card present");
     let note_html = &html[note_start..];
@@ -387,17 +347,7 @@ fn coverless_card_in_coverless_list_keeps_no_cover_placeholder() {
         ..blank()
     }];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(
         html.contains("moss-card-no-cover"),
         "Got: {}",
@@ -651,17 +601,7 @@ fn single_card_list_gets_eager_loading() {
         ..blank()
     }];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(
         html.contains(r#"loading="eager""#),
         "Single card should have loading=eager. Got: {}",
@@ -691,17 +631,7 @@ fn first_card_with_cover_gets_eager_even_if_not_first_overall() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            None,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     // The first card with a cover should get eager loading
     assert!(
         html.contains(r#"loading="eager""#),
@@ -997,4 +927,12 @@ fn event_grid_card_with_tickets_links_title_and_carries_its_own_tickets_link() {
     let description_at = html.find(r#"<p class="moss-card-description">"#).unwrap();
     assert!(title_at < description_at && description_at < tickets_at, "got: {html}");
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
+}
+
+/// A title-sorted `grid` listing of `cards`, nothing else asked.
+fn titled_grid(cards: &[ChildItemProps]) -> String {
+    let sort = crate::sort::ResolvedSort { axis: crate::sort::SortAxis::Title, explicit_order: None };
+    let upcoming = std::collections::HashSet::new();
+    let ask = crate::render::cards::listing::RowsAsk { style: "grid", group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+    render_list_with_typesetting(cards, &(), Language::En, None, &ask)
 }

@@ -222,7 +222,7 @@ fn end_html(placed: &[Placed], lang: Language, card: &dyn Fn(&FieldDecl, &PageLi
                     String::new()
                 } else {
                     let holds = crate::build::components::ListHolds::of(collections);
-                    crate::build::components::cards_container("list", false, false, &Default::default(), crate::build::components::ListFacts { axis: moss_core::sort::SortAxis::Order, holds, folder: None }, &cards.join("\n")) + "\n"
+                    crate::build::components::cards_container("list", crate::build::components::ListVariant::Plain, false, &Default::default(), crate::build::components::ListFacts { axis: moss_core::sort::SortAxis::Order, holds, folder: None, has_covers: false }, &cards.join("\n")) + "\n"
                 };
                 let links = if outside.is_empty() { String::new() } else { format!("<ul class=\"moss-field-end-links\">{}</ul>\n", outside.concat()) };
                 format!("<section class=\"moss-field-end\" data-field=\"{}\">\n<h2 class=\"moss-field-end-label\">{label}</h2>\n{list}{links}</section>\n", html_escape(&decl.name))

@@ -16,7 +16,7 @@ pub struct FolderEmbedParams {
     pub lazy_cards: bool,
     pub limit: Option<usize>,
     pub sort: Option<SortAxis>,
-    pub style: Option<String>,   // "list" | "summary" | "lead" | "grid" | "stream"
+    pub style: Option<String>,   // "list" | "summary" | "lead" | "grid" | "poster" | "stream"
     pub depth: Option<String>,   // "direct" | "all"
     pub group: Option<String>,   // "year" | "none" | "upcoming"
     /// Listing filter: "only" keeps pages that have a cover. Applied after

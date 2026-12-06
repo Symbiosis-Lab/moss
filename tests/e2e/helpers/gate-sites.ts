@@ -6263,3 +6263,47 @@ typesetting: vertical
 `,
   },
 };
+
+// An all-white picture is the worst case for white words over a cover. Served
+// by playwright/poster-listing.config.ts.
+const POSTER_WHITE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#fff"/></svg>
+`;
+
+const posterFilm = (slug: string, title: string, date: string, cover: boolean, subtitle = "") => [
+  `films/${slug}.md`,
+  `---
+title: ${title}
+${subtitle ? `subtitle: ${subtitle}\n` : ""}uid: "poster${slug}"
+date: ${date}
+${cover ? "cover: white.svg\n" : ""}---
+
+A film.
+`,
+] as const;
+
+export const POSTER_LISTING_GATE: ScratchSiteSpec = {
+  name: "poster-listing-gate",
+  files: {
+    "films/white.svg": POSTER_WHITE_SVG,
+    "index.md": `---
+title: Poster Listing
+uid: "poster0001"
+---
+
+![[films/|style:poster,limit:1]]
+`,
+    "films/index.md": `---
+title: Films
+uid: "poster0010"
+children_style: poster
+---
+
+Films.
+`,
+    ...Object.fromEntries([
+      posterFilm("one", "A long title for a film that wraps onto a second line", "2026-04-01", true),
+      posterFilm("two", "Harbour", "2026-03-01", true, "A short film"),
+      posterFilm("three", "No picture", "2026-02-01", false),
+    ]),
+  },
+};

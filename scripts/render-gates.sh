@@ -82,6 +82,7 @@ GATES_BUILD=(
   card-cover-ratio
   card-cover-auto
   lead-listing
+  poster-listing
   listing-picture-strip
   stream-listing
   marquee

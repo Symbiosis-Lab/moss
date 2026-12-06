@@ -1143,7 +1143,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         name: "children_style",
         field_type: FieldType::String,
         widget: Widget::Select,
-        enum_values: Some(&["list", "summary", "lead", "grid", "stream"]),
+        enum_values: Some(&["list", "summary", "lead", "grid", "poster", "stream"]),
         default_json: None,
         // Frequency=3, Importance=3 → score=70
         score: 70,

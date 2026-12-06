@@ -526,6 +526,18 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Text colour on a card's tinted content band (title, and the kicker, meta and description derived from it at 75%, 70% and 85% opacity), and on the text block of a hero stacked below its image on a phone. Pairs with `--moss-cover-color`: `--moss-cover-color: transparent; --moss-cover-ink: var(--moss-color-text)` gives plain cards on the page background with readable text and no class selectors. Set it on `:root`, or on `.moss-card` for one scope.",
     },
     CustomProp {
+        name: "--moss-poster-scrim",
+        owner: "moss-cards",
+        default: "linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8))",
+        description: "The shade under a poster card's words (`style:poster`), drawn over the lower edge of its picture so the words stay readable over any picture. Set it on `.moss-cards[data-poster]`.",
+    },
+    CustomProp {
+        name: "--moss-poster-ink",
+        owner: "moss-cards",
+        default: "#fff",
+        description: "The colour of a poster card's words (`style:poster`) over its picture. Change it together with `--moss-poster-scrim`, keeping 4.5:1 between them.",
+    },
+    CustomProp {
         name: "--moss-header-bg",
         owner: "body > header",
         default: "transparent",

@@ -31,7 +31,7 @@ fn classes_of_lab(style: &str, event_start: &str) -> BTreeSet<String> {
 
 #[test]
 fn every_class_an_upcoming_listing_adds_is_a_listing_class() {
-    for style in ["summary", "list", "grid", "minimal"] {
+    for style in ["summary", "list", "lead", "grid", "poster", "minimal"] {
         let with_entries = classes_of_lab(style, "2099-03-01 19:30");
         let empty = classes_of_lab(style, "2001-03-01 19:30");
         let added: Vec<&String> = with_entries.difference(&empty).collect();

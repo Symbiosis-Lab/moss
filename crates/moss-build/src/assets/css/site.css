@@ -8065,6 +8065,39 @@ span.moss-embed-missing {
   .moss-cards[data-lead] > .moss-card:not(:first-child) .moss-card-description { -webkit-line-clamp: 3; }
 }
 
+/* Poster (`style:poster`): the grid, with each cover filling its card and the
+   words over its lower edge. Cards take their own height, not the shared
+   subgrid rows, so a covered card is all picture; the scrim replaces a
+   cover-colour band. A card with no picture (empty, quote or missing cover)
+   stays a plain grid card. The scrim
+   reaches 0.6 black where the words start, which keeps white words above
+   4.5:1 over an all-white picture. */
+.moss-cards[data-poster] { grid-auto-rows: auto; }
+.moss-cards[data-poster] > .moss-card { display: block; grid-row: auto; }
+/* A covered card keeps its picture's height, so a taller plain card beside it
+   never pushes the words off the picture. */
+.moss-cards[data-poster] > .moss-card:has(> .moss-card-cover:not(.moss-card-no-cover, [data-cover])) { position: relative; align-self: start; }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) { aspect-ratio: var(--moss-card-cover-ratio, 3 / 4); }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content {
+  position: absolute;
+  inset: auto 0 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 2.5rem var(--moss-space-sm) var(--moss-space-sm);
+  background: var(--moss-poster-scrim, linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8)));
+}
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content :is(.moss-card-title, .moss-card-subtitle, .moss-card-meta, .moss-card-kicker, .moss-card-description) {
+  color: var(--moss-poster-ink, #fff);
+  opacity: 1;
+}
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-content .moss-lang-mark {
+  color: inherit;
+  border-color: currentColor;
+}
+/* One poster is a banner across the listing, not one column of many. */
+.moss-cards[data-poster]:has(> .moss-card:only-child) { grid-template-columns: 1fr; }
+.moss-cards[data-poster] > .moss-card:only-child > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) { aspect-ratio: var(--moss-card-cover-ratio, 16 / 9); }
+
 /* External grid-cell links render through the same `.moss-card` shell an
  * internal page card uses (see `.moss-grid .moss-card` above) — the owner's
  * "one card kind" decision. The retired `.link-preview*` shell (a

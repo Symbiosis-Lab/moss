@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// The ids moss draws itself. A plugin cannot claim them: `children_style:
 /// list` must keep meaning the same thing on every install.
-pub const BUILTIN_STYLE_IDS: [&str; 9] = ["list", "summary", "lead", "grid", "stream", "map", "levels", "count", "bars"];
+pub const BUILTIN_STYLE_IDS: [&str; 10] = ["list", "summary", "lead", "grid", "poster", "stream", "map", "levels", "count", "bars"];
 
 /// Whether `children_style` names one of moss's own styles.
 pub fn is_builtin_style(id: &str) -> bool {

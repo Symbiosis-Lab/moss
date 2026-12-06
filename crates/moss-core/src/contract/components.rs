@@ -263,6 +263,12 @@ const CORE: &[ComponentEntry] = &[
                 default: "",
                 description: "Boolean presence flag: emitted on a `data-layout=\"list\"` listing drawn with `children_style: lead`. The first card leads (picture beside its words on a wide screen, stacked on a phone) and the rest form a register of three columns with no pictures. Use `[data-lead]` in CSS to restyle it.",
             },
+            DataAttr {
+                name: "data-poster",
+                values: &[],
+                default: "",
+                description: "Boolean presence flag: emitted on a `data-layout=\"grid\"` listing drawn with `children_style: poster` or `style:poster`. Each card's cover fills it and the words sit over the cover's lower edge on `--moss-poster-scrim` in `--moss-poster-ink`; a card with no cover stays a plain grid card. Use `[data-poster]` in CSS to restyle it.",
+            },
         ],
         example_html: r#"<div class="moss-cards-container">
   <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-folder="/reading/" data-list-has-covers>
