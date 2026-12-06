@@ -90,4 +90,29 @@ for (const [state, found] of [['the records to add', false], ['a refused acceler
       await page.locator('[data-field="domain"]').screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-domain-${found ? 'refused' : 'records'}-de.png`) });
     }
     expect(await misfits(page)).toEqual({ past: [], cut: [] });
+    if (found) expect(await textUnderNext(page, '[data-domain-region="quiet"]')).toEqual([]);
   });
+
+// The text of `selector` ends inside its own box and above the next box drawn after it.
+async function textUnderNext(page: Page, selector: string): Promise<string[]> {
+  return page.locator(selector).evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const textBottom = Math.max(...[...range.getClientRects()].map((r) => r.bottom));
+    const own = el.getBoundingClientRect();
+    const walker = document.createTreeWalker(document.querySelector('.moss-settings-content')!, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = el;
+    let next: Element | null = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const e = n as HTMLElement;
+      if (el.contains(e) || !e.checkVisibility({ visibilityProperty: true })) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height > 0 && r.width > 0) { next = e; break; }
+    }
+    const out: string[] = [];
+    if (textBottom > own.bottom + 1) out.push(`text ends ${Math.round(textBottom - own.bottom)}px below its box`);
+    if (next && textBottom > next.getBoundingClientRect().top + 1)
+      out.push(`text runs ${Math.round(textBottom - next.getBoundingClientRect().top)}px under ${next.tagName.toLowerCase()}.${next.className}`);
+    return out;
+  });
+}
