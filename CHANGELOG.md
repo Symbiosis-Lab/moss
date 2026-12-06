@@ -96,6 +96,7 @@ All notable changes to moss will be documented here.
 - Adjacent prices such as `$5–$10` and `一个$5，两个$10` stay text instead of becoming an equation. Bold and linked prices keep their formatting.
 - Article metadata now names its authors and links to their author pages when available.
 - On a Chinese page, an English paragraph, list item, quotation or note is no longer stretched to the full width of the column, which opened wide gaps between its words on a phone, and no Chinese line is pulled apart before a web or e-mail address. A passage written in another script than its page now carries its own `lang`, which screen readers read it by; a `lang` you set on an element around it is kept.
+- The first open after an update no longer rewrites a cache record for every picture in the synced folder. moss keeps what it learns about each picture's format on this computer, so Google Drive or iCloud has nothing to upload.
 
 ## [0.15.33] - 2026-12-06
 
