@@ -1556,17 +1556,18 @@
 /* The label sits on the PILL's line, whatever the body height.
    `.moss-info-grid` already sets `align-items: baseline` — baseline, not
    start, so the label lands on the pill's own text rather than on the top edge
-   of its padding box. What is added here is the body: it must be a grid whose
-   FIRST baseline is the pill's, or a tall body (a records block, a ledger)
-   drags "Domain" to the vertical middle and it stops reading as the pill's
-   label.
+   of its padding box. What is added here is the body: its FIRST baseline must
+   be the pill's, or a tall body (a records block, a ledger) drags "Domain" to
+   the vertical middle and it stops reading as the pill's label. A column, not
+   a grid: WebKit keeps a grid row at the min-height a region holds under the
+   pointer, so text that grows while held runs into the box below.
 
    `min-width: 0` (against the ledger's longest step label setting a
    min-content floor) applies to every body in the grid, up where the grid
    is declared. */
 .moss-field[data-field='domain'] > .moss-field-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 .moss-domain-pill-row {
