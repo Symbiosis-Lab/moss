@@ -655,7 +655,7 @@ fn produce_sized_raster(
             record.transforms.insert(
                 SIZED_RASTER_TRANSFORM.to_string(),
                 TransformEntry {
-                    kept_for: None, validation: None,
+                    validation: None,
                     oid: out_oid.clone(),
                     size: out_size,
                     params: params.clone(),

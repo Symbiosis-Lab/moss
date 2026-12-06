@@ -264,7 +264,7 @@ impl TransformCache {
                 return;
             }
         };
-        let entry = |oid: String, size: u64| super::TransformEntry { kept_for: None, validation: None, oid, size, params: params.clone() };
+        let entry = |oid: String, size: u64| super::TransformEntry { validation: None, oid, size, params: params.clone() };
         let merged = self.merge(source_oid, source_size, RecordMode::Request, |rec| {
             rec.transforms.insert(transform.to_string(), entry(oid, size));
             if let Some((page_oid, page_size)) = page {
@@ -294,7 +294,7 @@ impl TransformCache {
             Ok(summary) => summary,
             Err(e) => return log::info!("Failed to encode the {transform} summary: {e}"),
         };
-        let entry = super::TransformEntry { kept_for: None, validation: None, oid: page.0.to_string(), size: page.1, params: serde_json::json!({ "key": params, "summary": summary }) };
+        let entry = super::TransformEntry { validation: None, oid: page.0.to_string(), size: page.1, params: serde_json::json!({ "key": params, "summary": summary }) };
         if let Err(e) = self.merge(source_oid, source_size, RecordMode::Request, |rec| { rec.transforms.insert(transform.to_string(), entry); }) {
             log::info!("Failed to write {transform} transform record: {e}");
         }
@@ -447,7 +447,7 @@ mod tests {
     }
 
     fn entry(tag: &str) -> TransformEntry {
-        TransformEntry { kept_for: None, validation: None, oid: tag.to_string(), size: 1, params: serde_json::Value::Null }
+        TransformEntry { validation: None, oid: tag.to_string(), size: 1, params: serde_json::Value::Null }
     }
 
     fn seeded(dir: &Path, entries: &[&str]) -> TransformCache {

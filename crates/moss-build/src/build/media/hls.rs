@@ -596,7 +596,7 @@ fn link_members(
         entries.push((
             transform_name(name),
             TransformEntry {
-                kept_for: None, validation: None,
+                validation: None,
                 oid: oid.clone(),
                 size,
                 params: params.clone(),

@@ -2011,7 +2011,7 @@ fn a_pre_fix_media_meta_entry_is_not_reused_after_the_version_bump() {
     let json_bytes = serde_json::to_vec(&stale).unwrap();
     let meta_oid = fx.objects.store_bytes(&json_bytes).unwrap();
     let old_entry = TransformEntry {
-        kept_for: None, validation: None,
+        validation: None,
         oid: meta_oid,
         size: json_bytes.len() as u64,
         params: serde_json::json!({}),
@@ -2056,7 +2056,7 @@ fn a_version_2_media_meta_entry_is_kept_for_a_jpeg_only() {
 fn seed_media_meta(fx: &ScanFixture, hash: &str, version: u32, meta: CachedMediaMeta) {
     let json_bytes = serde_json::to_vec(&meta).unwrap();
     let oid = fx.objects.store_bytes(&json_bytes).unwrap();
-    let entry = TransformEntry { kept_for: None, validation: None, oid, size: json_bytes.len() as u64, params: serde_json::json!({ "v": version }) };
+    let entry = TransformEntry { validation: None, oid, size: json_bytes.len() as u64, params: serde_json::json!({ "v": version }) };
     let record = TransformRecord { source_oid: hash.to_string(), source_size: 1, transforms: HashMap::from([(MEDIA_META_TRANSFORM.to_string(), entry)]) };
     fx.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
 }
@@ -2902,7 +2902,7 @@ fn media_metadata_is_not_written_over_a_record_that_cannot_be_read() {
         .merge(hash, 10, crate::build::cache::RecordMode::Request, |record| {
             record.transforms.insert(
                 "image/webp".to_string(),
-                crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: "w".into(), size: 1, params: serde_json::Value::Null },
+                crate::build::cache::TransformEntry { validation: None, oid: "w".into(), size: 1, params: serde_json::Value::Null },
             );
         })
         .unwrap();

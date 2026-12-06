@@ -317,7 +317,7 @@ fn produce_hero_poster(
             transforms,
             source_oid,
             source_file,
-            [("video/poster".to_string(), TransformEntry { kept_for: None, validation: None, oid: oid.clone(), size, params })],
+            [("video/poster".to_string(), TransformEntry { validation: None, oid: oid.clone(), size, params })],
         );
     }
     Ok(oid.filter(|_| linked))
@@ -510,7 +510,7 @@ pub(crate) fn convert_single_video(
     let stored_entry = |oid: &String, params: &serde_json::Value, validated: bool| {
         let size = objects.get_path(oid).and_then(|p| fs::metadata(p).ok()).map_or(0, |m| m.len());
         TransformEntry {
-            kept_for: None, validation: validated.then_some(crate::build::cache::BlobValidation { version: VALIDATOR_VERSION, size }),
+            validation: validated.then_some(crate::build::cache::BlobValidation { version: VALIDATOR_VERSION, size }),
             oid: oid.clone(),
             size,
             params: params.clone(),
@@ -2410,7 +2410,7 @@ pub(crate) mod tests {
             ObjectStore::new(dir.path().join("objects")),
         );
         let entry = |tag: &str| TransformEntry {
-            kept_for: None, validation: None,
+            validation: None,
             oid: format!("oid-{tag}"),
             size: 1,
             params: serde_json::json!({}),
@@ -2480,7 +2480,7 @@ pub(crate) mod tests {
             source_size: 0,
             transforms: [(
                 "video/mp4".to_string(),
-                TransformEntry { kept_for: None, validation: None, oid: "oid-mp4".to_string(), size: 1, params: serde_json::json!({}) },
+                TransformEntry { validation: None, oid: "oid-mp4".to_string(), size: 1, params: serde_json::json!({}) },
             )]
             .into_iter()
             .collect(),
@@ -2807,7 +2807,7 @@ pub(crate) mod tests {
         let transforms = TransformCache::for_site(&paths);
         let source_oid = ObjectStore::hash_file(&source).unwrap();
         let entry = |bytes: &[u8], params: serde_json::Value| TransformEntry {
-            kept_for: None, validation: None,
+            validation: None,
             oid: objects.store_bytes(bytes).unwrap(),
             size: bytes.len() as u64,
             params,
@@ -2897,7 +2897,7 @@ pub(crate) mod tests {
             record.transforms.insert(
                 format!("video/hls/{name}"),
                 TransformEntry {
-                    kept_for: None, validation: None,
+                    validation: None,
                     oid: objects.store_bytes(bytes.as_bytes()).unwrap(),
                     size: bytes.len() as u64,
                     params: params.clone(),
@@ -2980,7 +2980,7 @@ pub(crate) mod tests {
             record.transforms.insert(
                 format!("video/hls/{name}"),
                 TransformEntry {
-                    kept_for: None, validation: None,
+                    validation: None,
                     oid: objects.store_bytes(bytes.as_bytes()).unwrap(),
                     size: bytes.len() as u64,
                     params: params.clone(),
@@ -4727,11 +4727,11 @@ pub(crate) mod tests {
                     transforms: std::collections::HashMap::from([
                         (
                             "video/mp4".to_string(),
-                            TransformEntry { kept_for: None, validation: None, oid: mp4_oid, size: 1, params: mp4_params.clone() },
+                            TransformEntry { validation: None, oid: mp4_oid, size: 1, params: mp4_params.clone() },
                         ),
                         (
                             "video/thumbnail".to_string(),
-                            TransformEntry { kept_for: None, validation: None, oid: thumb_oid, size: 1, params: thumb_params.clone() },
+                            TransformEntry { validation: None, oid: thumb_oid, size: 1, params: thumb_params.clone() },
                         ),
                     ]),
                 }, crate::build::cache::RecordMode::Request)
@@ -4913,7 +4913,7 @@ pub(crate) mod tests {
                 transforms: std::collections::HashMap::from([
                     (
                         "video/mp4".to_string(),
-                        TransformEntry { kept_for: None, validation: None, oid: mp4_oid, size: 1, params: mp4_params.clone() },
+                        TransformEntry { validation: None, oid: mp4_oid, size: 1, params: mp4_params.clone() },
                     ),
                 ]),
             }, crate::build::cache::RecordMode::Request)
@@ -5076,8 +5076,8 @@ pub(crate) mod tests {
             source_oid: "oid-clip".to_string(),
             source_size: std::fs::metadata(&source).unwrap().len(),
             transforms: [
-                Some(("video/mp4".to_string(), TransformEntry { kept_for: None, validation: None, oid: mp4_oid.clone(), size: 1, params: mp4_params.clone() })),
-                Some(("video/thumbnail".to_string(), TransformEntry { kept_for: None, validation: None, oid: thumb_oid.clone(), size: 1, params: thumb_params.clone() })),
+                Some(("video/mp4".to_string(), TransformEntry { validation: None, oid: mp4_oid.clone(), size: 1, params: mp4_params.clone() })),
+                Some(("video/thumbnail".to_string(), TransformEntry { validation: None, oid: thumb_oid.clone(), size: 1, params: thumb_params.clone() })),
                 extra,
             ]
             .into_iter()
@@ -5150,7 +5150,7 @@ pub(crate) mod tests {
             // Probed by an earlier build, so the web file needs no ffprobe.
             let validation = (name == "video/mp4").then_some(BlobValidation { version: VALIDATOR_VERSION, size });
             let params = if name == older { serde_json::json!({ "older": true }) } else { params };
-            record.transforms.insert(name.to_string(), TransformEntry { kept_for: None, validation, oid: oid.clone(), size, params });
+            record.transforms.insert(name.to_string(), TransformEntry { validation, oid: oid.clone(), size, params });
             oids.insert(name.to_string(), oid);
         }
         transforms.put(&record, RecordMode::Request).unwrap();
@@ -5513,7 +5513,7 @@ mod validation_tests {
     #[test]
     fn validation_marker_requires_at_least_this_version_and_the_size() {
         let mut entry = crate::build::cache::TransformEntry {
-            oid: "blob".into(), size: 12, params: serde_json::Value::Null, kept_for: None, validation: None,
+            oid: "blob".into(), size: 12, params: serde_json::Value::Null, validation: None,
         };
         assert!(!validation_matches(&entry, 12, VALIDATOR_VERSION));
         entry.validation = Some(crate::build::cache::BlobValidation { version: VALIDATOR_VERSION, size: 12 });

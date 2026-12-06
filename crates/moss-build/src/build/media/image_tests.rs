@@ -1305,7 +1305,7 @@ fn convert_single_image_leaves_a_complete_placeholder_entry_unwritten() {
     let stat_key = "stat:photo.jpg:1000:2000";
     let meta = crate::build::cache::CachedMediaMeta { dimensions: Some((400, 300)), dominant_color: Some("#010203".into()), lqip_data_uri: Some("data:image/jpeg;base64,AA".into()), is_animated: false };
     let bytes = serde_json::to_vec(&meta).unwrap();
-    let entry = crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": 4 }) };
+    let entry = crate::build::cache::TransformEntry { validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": 4 }) };
     let record = crate::build::cache::TransformRecord { source_oid: stat_key.into(), source_size: 1, transforms: HashMap::from([("media/meta".to_string(), entry.clone())]) };
     h.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
 
@@ -1321,7 +1321,7 @@ const CURRENT: u64 = crate::build::scan::scan::MEDIA_META_VERSION as u64;
 /// Writes a `media/meta` record under `key` as a moss writing `version` would.
 fn put_placeholder_record(h: &TestHarness, key: &str, version: u64, meta: &crate::build::cache::CachedMediaMeta) -> crate::build::cache::TransformEntry {
     let bytes = serde_json::to_vec(meta).unwrap();
-    let entry = crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": version }) };
+    let entry = crate::build::cache::TransformEntry { validation: None, oid: h.objects.store_bytes(&bytes).unwrap(), size: bytes.len() as u64, params: serde_json::json!({ "v": version }) };
     let record = crate::build::cache::TransformRecord { source_oid: key.into(), source_size: 1, transforms: HashMap::from([("media/meta".to_string(), entry.clone())]) };
     h.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
     entry
@@ -1485,7 +1485,6 @@ fn a_picture_made_with_an_older_recipe_keeps_its_bytes() {
             entry.oid = h.objects.store_bytes(&bytes).unwrap();
             entry.size = bytes.len() as u64;
             entry.params = serde_json::json!({ "quality": 79 });
-            entry.kept_for = None;
             planted.insert(name.clone(), entry.oid.clone());
         }
         h.transforms.put(&record, Request).unwrap();
@@ -1531,7 +1530,7 @@ fn convert_single_image_ignores_legacy_sentinel_and_writes_webp() {
     record.transforms.insert(
         "image/webp".to_string(),
         TransformEntry {
-            kept_for: None, validation: None,
+            validation: None,
             oid: String::new(),
             size: 0,
             params: serde_json::Value::Null,
@@ -2028,7 +2027,7 @@ fn should_skip_ignores_legacy_sentinel() {
     record.transforms.insert(
         "image/webp".to_string(),
         TransformEntry {
-            kept_for: None, validation: None,
+            validation: None,
             oid: String::new(),
             size: 0,
             params: serde_json::Value::Null,
@@ -2487,7 +2486,7 @@ fn a_stale_pre_fix_format_probe_entry_is_not_reused_after_the_version_bump() {
         transforms: std::collections::HashMap::from([(
             FORMAT_PROBE_TRANSFORM.to_string(),
             crate::build::cache::TransformEntry {
-                kept_for: None, validation: None,
+                validation: None,
                 oid: blob_oid,
                 size: json_bytes.len() as u64,
                 params: old_params,
@@ -2523,7 +2522,7 @@ fn a_reprobe_after_an_update_rewrites_no_synced_record() {
             transforms: std::collections::HashMap::from([(
                 FORMAT_PROBE_TRANSFORM.to_string(),
                 crate::build::cache::TransformEntry {
-                    kept_for: None, validation: None,
+                    validation: None,
                     oid: cache.objects().store_bytes(verdict).unwrap(),
                     size: verdict.len() as u64,
                     params: serde_json::json!({"min_size_kb": cfg.min_size_kb, "max_edge": cfg.max_edge, "ext": "jpg", "v": FORMAT_PROBE_VERSION - 1}),
@@ -2739,7 +2738,7 @@ fn prime_cached_transform(
     });
     record.transforms.insert(
         transform.to_string(),
-        crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: blob_oid.clone(), size: webp_bytes.len() as u64, params: params.clone() },
+        crate::build::cache::TransformEntry { validation: None, oid: blob_oid.clone(), size: webp_bytes.len() as u64, params: params.clone() },
     );
     transforms.put(&record, crate::build::cache::RecordMode::Request).expect("test transform-cache put");
     blob_oid
@@ -5079,7 +5078,6 @@ fn kept_recipe_a_sized_raster_of_todays_size_keeps_its_bytes() {
         entry.oid = objects.store_bytes(&bytes).unwrap();
         entry.size = bytes.len() as u64;
         entry.params = serde_json::json!({ "quality": 30 });
-        entry.kept_for = None;
         let oid = entry.oid.clone();
         transforms.put(&record, Request).unwrap();
         oid
@@ -5152,7 +5150,6 @@ fn a_source_over_the_cap_is_served_resized_even_when_not_smaller() {
             record.transforms.insert(
                 crate::build::media::fallback_raster::SIZED_RASTER_TRANSFORM.to_string(),
                 crate::build::cache::TransformEntry {
-                    kept_for: None,
                     validation: None,
                     oid: source_oid.clone(),
                     size: low_q.len() as u64,

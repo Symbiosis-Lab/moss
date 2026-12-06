@@ -35,7 +35,7 @@ fn sweep(mp: &MossPaths) -> GcResult {
 fn encode(mp: &MossPaths, source: &str, transform: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
     let cache = TransformCache::for_site(mp);
     let oid = cache.objects().store_bytes(bytes).unwrap();
-    let entry = TransformEntry { kept_for: None, validation: None, oid: oid.clone(), size: 1, params: serde_json::json!({}) };
+    let entry = TransformEntry { validation: None, oid: oid.clone(), size: 1, params: serde_json::json!({}) };
     let record = TransformRecord {
         source_oid: source.to_string(),
         source_size: 1,
@@ -236,7 +236,7 @@ fn convert_over_a_wrong_size(s: &Shared, original: &Path) -> (PathBuf, Transform
     let source = ObjectStore::hash_file(original).unwrap();
     let cache = TransformCache::for_site(&s.b);
     let oid = cache.objects().store_bytes(b"a's encode").unwrap();
-    let entry = |params, size| TransformEntry { kept_for: None, validation: None, oid: oid.clone(), size, params };
+    let entry = |params, size| TransformEntry { validation: None, oid: oid.clone(), size, params };
     let record = TransformRecord {
         source_oid: source.clone(),
         source_size: 1,

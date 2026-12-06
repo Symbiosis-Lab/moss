@@ -593,7 +593,7 @@ pub(crate) fn should_skip(
                     record.transforms.insert(
                         FORMAT_PROBE_TRANSFORM.to_string(),
                         crate::build::cache::TransformEntry {
-                            kept_for: None, validation: None,
+                            validation: None,
                             oid: blob_oid,
                             size: json_bytes.len() as u64,
                             params,
@@ -1313,7 +1313,7 @@ pub(crate) fn convert_single_image(
         record.transforms.insert(
             "image/webp".to_string(),
             TransformEntry {
-                kept_for: None, validation: None,
+                validation: None,
                 oid: oid.clone(),
                 size: encoded_len,
                 params: params.clone(),
@@ -2644,9 +2644,9 @@ fn heal_and_verify_variant(
     if suppressed {
         return (crate::build::io_utils::output_present(staging_path), None);
     }
-    // Today's recipe, or a variant the worker already found to fit it; one
-    // not yet measured is sent to the worker, which checks its pixel size.
-    match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Kept(&|| None), staged, staging_path, transform) {
+    // Today's recipe only; a kept variant goes to the worker, which measures
+    // it each build and writes nothing.
+    match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Exact, staged, staging_path, transform) {
         HealOutcome::Healed { oid } => {
             *healed_count += 1;
             (true, Some(oid))

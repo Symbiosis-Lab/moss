@@ -620,10 +620,6 @@ pub struct TransformEntry {
     /// Stored as opaque JSON so any transform can define its own config
     /// shape.
     pub params: serde_json::Value,
-    /// Today's params under which this entry, made with `params`, was last
-    /// found to fit, so a later build serves it without measuring it again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kept_for: Option<serde_json::Value>,
 }
 
 /// A validator revision and the size of the blob it accepted.
@@ -804,9 +800,8 @@ impl TransformCache {
     }
 
     /// [`find_cached_entry`](Self::find_cached_entry) under [`kept_entry`](Self::kept_entry)'s rule.
-    /// An entry kept from another recipe has the verdict recorded on it, so
-    /// only a kind whose need the source and `current_params` fully fix may
-    /// look up through here (pictures: the bound and rung width are keyed).
+    /// The keep is measured on every call and never written to the record:
+    /// in a synced folder a write is an upload on every computer.
     pub fn find_kept_entry(
         &self,
         source_oid: &str,
@@ -816,15 +811,7 @@ impl TransformCache {
         fit: Fit<'_>,
     ) -> Option<TransformEntry> {
         let record = self.get_with(source_oid, mode)?;
-        let entry = self.kept_entry(&record, transform, current_params, fit)?;
-        if entry.params != *current_params && entry.kept_for.as_ref() != Some(current_params) {
-            let _ = self.merge(source_oid, record.source_size, mode, |r| {
-                if let Some(e) = r.transforms.get_mut(transform).filter(|e| e.oid == entry.oid) {
-                    e.kept_for = Some(current_params.clone());
-                }
-            });
-        }
-        Some(entry)
+        self.kept_entry(&record, transform, current_params, fit)
     }
 
     /// Compute the path where a transform record is stored on disk, under the

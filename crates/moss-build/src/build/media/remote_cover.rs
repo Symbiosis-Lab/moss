@@ -513,7 +513,6 @@ mod tests {
             entry.oid = objects.store_bytes(&bytes).unwrap();
             entry.size = bytes.len() as u64;
             entry.params = serde_json::json!({ "quality": 10 });
-            entry.kept_for = None;
             transforms.put(&record, Request).unwrap();
             bytes
         };
