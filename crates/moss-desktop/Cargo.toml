@@ -64,7 +64,7 @@ required-features = ["dev-tools"]
 
 [build-dependencies]
 tauri-build = { version = "2.4", features = [] }
-toml = "0.8"
+toml = "1.1"
 serde = { version = "1.0", features = ["derive"] }
 ureq = "2"
 serde_json = "1.0"
@@ -128,7 +128,7 @@ tauri-plugin-log = "2.9"
 time = { version = "0.3.47", default-features = false, features = ["formatting", "macros"] }
 log = "0.4"
 walkdir = "2.4"
-toml = "0.8"
+toml = "1.1"
 serde_yaml = "0.9"
 sys-locale = "0.3"
 tokio = { version = "1.0", features = ["rt-multi-thread", "net", "process", "io-util", "sync", "time", "signal"] }
@@ -136,9 +136,9 @@ chrono = { version = "0.4", features = ["serde"] }
 urlencoding = "2.1"
 percent-encoding = "2"
 url = "2.4"
-dirs = "5.0"
+dirs = "6.0"
 ureq = { version = "2", features = ["json", "tls", "socks-proxy"] }
-base64 = "0.21"
+base64 = "0.23"
 tempfile = "3.0"
 # No exporter features here: `typescript` (and the specta-typescript crate it
 # pulls) is dev-only codegen, enabled via the `dev-tools` feature below so the
@@ -161,7 +161,7 @@ dotenvy = "0.15"
 
 # Identity and the server integration
 k256 = { version = "0.14", features = ["schnorr", "ecdsa"] }
-rand = "0.8"
+rand = "0.10"
 sha2 = "0.10"
 fs2 = "0.4.3"
 # Note: "blocking" feature removed - code uses ureq for sync HTTP instead
@@ -179,7 +179,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 # `reqwest::Error`'s coarse `is_connect()`/`is_timeout()` flags. `default-features
 # = false` + explicit `std`: a type-naming dependency selects no provider.
 rustls = { version = "0.23", default-features = false, features = ["std"] }
-thiserror = "1.0"
+thiserror = "2.0"
 
 # DNS probing for deployment status panel (queries 1.1.1.1/8.8.8.8/9.9.9.9
 # directly; system resolver via tokio::net::lookup_host).
@@ -226,7 +226,7 @@ rust-embed = { version = "8", features = ["debug-embed"] }
 # the plist 1.8 tauri already links (no duplicate — `cargo tree -d`), so macOS
 # gains nothing new; Linux/Windows compile one small pure-Rust crate.
 plist = "1"
-sentry = { version = "0.48", default-features = false, features = ["backtrace", "contexts", "panic", "ureq", "rustls"] }
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "ureq", "rustls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", features = ["relax-sign-encoding"] }
@@ -261,7 +261,7 @@ block2 = "0.6"
 # they were typed into (platform::attach_parent_console). Win32_System_Registry
 # for reading the user's Path behind App Settings' terminal switch.
 # Win32_System_Com for CoTaskMemFree: the browser panel address reads WebView2 Source.
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Com"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Com"] }
 
 [target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
 # Child-webview placement in platform/other.rs: the version Tauri and wry already pull in.
@@ -278,22 +278,22 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 moss-build = { path = "../moss-build", features = ["test-fixtures"] }
 tokio = { version = "1.0", features = ["rt", "macros", "test-util"] }
 filetime = "0.2"
-notify = "6.1"
-scraper = "0.20"
+notify = "9.0"
+scraper = "0.29"
 # The math and OG-card tests rasterize and typeset the build's SVG themselves,
 # at moss-build's versions and features.
-resvg = { version = "0.42", default-features = false, features = ["text", "system-fonts"] }
-usvg = { version = "0.42", default-features = false, features = ["text", "system-fonts"] }
-tiny-skia = "0.11"
-ratex-parser = "=0.1.13"
-ratex-layout = "=0.1.13"
-ratex-svg = { version = "=0.1.13", features = ["standalone", "embed-fonts"] }
+resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
+usvg = { version = "0.50", default-features = false, features = ["text", "system-fonts"] }
+tiny-skia = "0.12"
+ratex-parser = "=0.1.14"
+ratex-layout = "=0.1.14"
+ratex-svg = { version = "=0.1.14", features = ["standalone", "embed-fonts"] }
 walkdir = "2.4"
 regex = "1.12"
 uuid = { version = "1.11", features = ["v4"] }
 futures = "0.3"
 mockito = "1.4"
-axum = "0.7"
+axum = "0.8"
 hex = "0.4"
 pulldown-cmark = "0.13"
 
