@@ -1040,8 +1040,8 @@ pub(super) fn render_page<'d>(
     // Build the date-line HTML once for article pages with a date.
     // We splice it into homepage_content (just below the title block) so the
     // reader sees: H1 → optional blockquote-deck → date row + reading prefs →
-    // optional text count → body. Leave the template's legacy {date_line}
-    // token empty.
+    // body. The {date_line} template token is left empty so the template's
+    // legacy "above the body" position is no longer used.
     // An event page shows its event facts here instead of the posted date.
     // Its "Add to calendar" link goes in this meta line when the page has one,
     // and closes the body otherwise (a Page-shell event has no meta line). Only
@@ -1081,19 +1081,23 @@ pub(super) fn render_page<'d>(
         None
     };
 
-    // Splice article metadata and the `after-title` slot after the title
-    // block (H1 + optional blockquote deck). Emit the marker even without a
-    // date so dateless reviews keep their colophon.
+    // Splice the date-line AND the `after-title` slot marker into the content
+    // so both land after the title block (H1 + optional blockquote deck). The
+    // enhance hook injects the review colophon / book block into the marker,
+    // so emitting it directly below the date row makes that block the first
+    // thing after the title and date. The marker is emitted for every article
+    // page, dated or not, so dateless reviews keep their colophon; an unfilled
+    // marker is stripped by inject_slots.
     let homepage_content = if is_article_page {
-        let mut after_title_block = [facts.fields.subtitle.as_str(), article_date_line_html.as_deref().unwrap_or_default()].concat();
-        // Byline rows (frontmatter `byline:`) sit between the metadata and the
+        let mut after_title_block = facts.fields.subtitle.clone();
+        after_title_block.push_str(&article_date_line_html.unwrap_or_default());
+        // Byline rows (frontmatter `byline:`) sit between the date row and the
         // after-title slot: they belong to the masthead but not to
         // `.date-line`, a single flex row owning the reading-size control that
         // is emitted only when the page has a date. Byline and place line only,
         // not `render_page_masthead`: on an article the locator is already in
         // the body, before its first text block.
         if let Some(d) = doc {
-            after_title_block.push_str(&credits::article_count_html(d, page_lang_tag));
             if let Some(masthead) =
                 credits::render_byline_html(&d.byline, emit_source_lines, &d.term_lines)
             {
