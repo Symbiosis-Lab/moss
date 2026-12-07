@@ -1,4 +1,4 @@
-//! `moss guide [topic]` — print the agent guidance this binary ships.
+//! `moss guide` — read or search the agent guidance this binary ships.
 //!
 //! The guidance used to be copied onto disk, into `.claude/skills/moss/` and
 //! friends. It no longer is: those files name this command instead, so the
@@ -9,45 +9,250 @@
 //! Needs no project and no network — it reads nothing but itself, which is what
 //! lets an agent orient in a folder it has not built yet.
 
-use super::agents::skill_package;
+use std::fmt::Write;
+
+use super::agents::skill_package::{self, guide_sections, GuideSection};
+use crate::config::site_settings::nearest_known_key;
+
+const TOPIC_WORD_LIMIT: usize = 1_500;
+type Answer = Result<(String, Option<String>), String>;
 
 /// Returns an exit code.
 pub fn run(args: &[String]) -> i32 {
-    match args.first().map(String::as_str) {
-        Some("--list") | Some("-l") => {
-            for (name, line) in skill_package::topic_listing() {
-                println!("{name:<20} {line}");
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let topics = skill_package::guide_topics();
+    let topics: Vec<_> = topics
+        .iter()
+        .map(|(name, body)| (name.as_str(), *body))
+        .collect();
+    match answer(&args, &topics) {
+        Ok((text, note)) => {
+            print!("{text}");
+            if let Some(note) = note {
+                eprintln!("{note}");
             }
             0
         }
-        Some(flag) if flag.starts_with('-') => {
-            eprintln!("unknown flag: {flag}");
-            eprintln!("usage: moss guide [<topic>|all|--list]");
+        Err(message) => {
+            eprintln!("{message}");
             1
         }
-        topic => match skill_package::guide_text(topic) {
-            Some(text) => {
-                println!("{text}");
-                0
+    }
+}
+
+fn answer(args: &[&str], topics: &[(&str, &str)]) -> Answer {
+    if args.len() > 2 {
+        return Err("moss guide takes at most two arguments".into());
+    }
+    if let Some(flag) = args
+        .iter()
+        .find(|arg| arg.starts_with('-') && !matches!(**arg, "--list" | "-l" | "--find" | "--full"))
+    {
+        return Err(format!("unknown flag: {flag}"));
+    }
+    let topic = |name: &str| {
+        topics
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+    };
+    let value = |arg: &str| !arg.starts_with('-') && !arg.trim().is_empty();
+    match args {
+        [] | ["all"] => Ok((
+            format!(
+                "{}\n",
+                skill_package::guide_text(args.first().copied()).unwrap_or_default()
+            ),
+            None,
+        )),
+        ["--list" | "-l"] => {
+            let mut text = String::new();
+            for (name, line) in skill_package::topic_listing() {
+                let _ = writeln!(text, "{name:<20} {line}");
             }
-            // Naming the topics beats "unknown topic": the caller is one word
-            // away from what they wanted, and `--list` is a round trip they do
-            // not need to spend.
-            None => {
-                eprintln!(
-                    "unknown guide topic: {}\n\navailable: {}, all",
-                    topic.unwrap_or(""),
-                    skill_package::topics().join(", ")
-                );
-                1
-            }
+            Ok((text, None))
+        }
+        ["--find", query] if value(query) => {
+            let docs = section_topics(topics);
+            Ok((heading_list(find_sections(&docs, query)), None))
+        }
+        [name, "--full"] | ["--full", name] if value(name) => topic(name)
+            .map(|(_, text)| (format!("{text}\n"), None))
+            .ok_or_else(|| format!("unknown guide topic: {name}")),
+        [query] if value(query) => match topic(query) {
+            Some((name, text)) => Ok(topic_output(name, text)),
+            None => heading_output(topics, None, query).map(|text| (text, None)),
         },
+        [name, query] if value(name) && value(query) => {
+            let (name, _) = topic(name).ok_or_else(|| format!("unknown guide topic: {name}"))?;
+            heading_output(topics, Some(name), query).map(|text| (text, None))
+        }
+        _ => Err("invalid guide arguments. See `moss guide --help`.".into()),
+    }
+}
+
+fn topic_output(name: &str, text: &str) -> (String, Option<String>) {
+    let words = text.split_whitespace().count();
+    if words <= TOPIC_WORD_LIMIT {
+        return (format!("{text}\n"), None);
+    }
+    let (opening, sections) = guide_sections(text);
+    let mut outline = opening.map_or_else(String::new, |p| format!("{p}\n\n"));
+    outline.push_str(&heading_list(sections.iter().map(|section| ("", section))));
+    let note =
+        format!("{words} words in {name}. Read with \"<heading>\", --find <word>, or --full.");
+    (outline, Some(note))
+}
+
+fn section_topics<'a>(topics: &[(&'a str, &'a str)]) -> Vec<(&'a str, Vec<GuideSection<'a>>)> {
+    std::iter::once(("(no topic)", skill_package::guide_entry()))
+        .chain(topics.iter().copied())
+        .map(|(name, text)| (name, guide_sections(text).1))
+        .collect()
+}
+
+fn heading_list<'a>(sections: impl IntoIterator<Item = (&'a str, &'a GuideSection<'a>)>) -> String {
+    let mut out = String::new();
+    for (topic, section) in sections {
+        let _ = write!(out, "- ");
+        if !topic.is_empty() {
+            let _ = write!(out, "{topic}: ");
+        }
+        let words = section.text.split_whitespace().count();
+        let _ = writeln!(out, "{} ({words} words)", section.name);
+    }
+    out
+}
+
+fn find_sections<'a>(
+    docs: &'a [(&str, Vec<GuideSection<'_>>)],
+    query: &str,
+) -> Vec<(&'a str, &'a GuideSection<'a>)> {
+    let query = query.to_lowercase();
+    let terms: Vec<_> = words(&query).collect();
+    docs.iter()
+        .flat_map(|(topic, sections)| {
+            sections.iter().filter_map(|section| {
+                let text = section.text.to_lowercase();
+                (!terms.is_empty()
+                    && terms
+                        .iter()
+                        .all(|term| words(&text).any(|word| word == *term)))
+                .then_some((*topic, section))
+            })
+        })
+        .collect()
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+fn heading_output(
+    topics: &[(&str, &str)],
+    scope: Option<&str>,
+    query: &str,
+) -> Result<String, String> {
+    let docs = section_topics(topics);
+    let key = query.to_lowercase();
+    let mut matches = Vec::new();
+    for (topic, sections) in &docs {
+        if scope.is_some_and(|name| name != *topic) {
+            continue;
+        }
+        for (i, section) in sections.iter().enumerate() {
+            if section.matches_heading(&key) {
+                matches.push((*topic, section, sections.iter().skip(i + 1)));
+            }
+        }
+    }
+    match matches.as_slice() {
+        [(_, section, following)] => {
+            let children = following
+                .clone()
+                .take_while(|next| next.level > section.level);
+            let list = heading_list(children.map(|child| ("", child)));
+            if list.is_empty() {
+                Ok(format!("{}\n", section.text))
+            } else {
+                Ok(format!("{}\n\n{list}", section.text))
+            }
+        }
+        [] => {
+            let mut suggestions = find_sections(&docs, query);
+            if suggestions.is_empty() {
+                let names: Vec<_> = docs
+                    .iter()
+                    .filter(|(topic, _)| scope.is_none_or(|name| name == *topic))
+                    .flat_map(|(topic, sections)| {
+                        sections
+                            .iter()
+                            .map(|section| (section.name.to_lowercase(), *topic, section))
+                    })
+                    .collect();
+                let keys: Vec<_> = names.iter().map(|(name, _, _)| name.as_str()).collect();
+                if let Some(nearest) = nearest_known_key(&key, &keys) {
+                    suggestions.extend(
+                        names
+                            .iter()
+                            .filter(|(name, _, _)| name == nearest)
+                            .map(|(_, topic, section)| (*topic, *section)),
+                    );
+                }
+            }
+            Err(with_headings(
+                format!("no guide heading matches {query:?}"),
+                heading_list(suggestions),
+            ))
+        }
+        _ => Err(with_headings(
+            format!("ambiguous guide heading: {query:?}"),
+            heading_list(matches.iter().map(|(topic, section, _)| (*topic, *section))),
+        )),
+    }
+}
+
+fn with_headings(message: String, list: String) -> String {
+    if list.is_empty() {
+        message
+    } else {
+        format!("{message}\n{}", list.trim_end())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_topic_name_takes_precedence_over_a_heading() {
+        let topics = [
+            ("notes", "# Introduction\n\nTopic body."),
+            ("other", "## Notes\n\nDifferent body."),
+        ];
+        let (text, note) = answer(&["notes"], &topics).expect("topic");
+        assert_eq!(text, "# Introduction\n\nTopic body.\n");
+        assert!(note.is_none());
+    }
+
+    #[test]
+    fn a_topic_at_the_word_limit_is_not_outlined() {
+        let text = "word ".repeat(1_500);
+        let (out, note) = topic_output("notes", &text);
+        assert_eq!(out, format!("{text}\n"));
+        assert!(note.is_none());
+    }
+
+    #[test]
+    fn fenced_examples_do_not_start_sections() {
+        let topics = [("notes", "## Real\n\n````md\n# Fake\n```\n## Also fake\n````\n\n~~~\n### Still fake\n~~~\n\n## Next\n\nNext body.")];
+        let (out, _) = answer(&["notes", "Real"], &topics).expect("real heading");
+        assert!(out.contains("### Still fake\n~~~"));
+        assert!(!out.contains("Next body."));
+        for heading in ["Fake", "Also fake", "Still fake"] {
+            assert!(answer(&["notes", heading], &topics).is_err());
+        }
+    }
 
     #[test]
     fn the_entry_point_is_the_skill_body_without_its_frontmatter() {

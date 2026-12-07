@@ -11,6 +11,7 @@
 //! agent that happened to have a skill mechanism.
 
 use include_dir::{include_dir, Dir};
+use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
 /// The authored, tool-neutral skill package, embedded at compile time.
 /// Precedent: `plugins::bundled` embeds `bundled-plugins/` the same way.
@@ -40,7 +41,14 @@ fn skill_file(path: &str) -> &'static str {
 /// [`super::sync`], which writes the package into a project rather than into
 /// `$HOME`.
 pub(crate) fn package_files() -> Vec<(String, String)> {
-    fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, String)>) {
+    package_sources()
+        .into_iter()
+        .map(|(name, text)| (name, text.to_string()))
+        .collect()
+}
+
+fn package_sources() -> Vec<(String, &'static str)> {
+    fn walk(dir: &Dir<'static>, prefix: &str, out: &mut Vec<(String, &'static str)>) {
         for file in dir.files() {
             let Some(name) = file.path().file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -53,7 +61,7 @@ pub(crate) fn package_files() -> Vec<(String, String)> {
             } else {
                 format!("{prefix}/{name}")
             };
-            out.push((rel, contents.to_string()));
+            out.push((rel, contents));
         }
         for sub in dir.dirs() {
             let Some(name) = sub.path().file_name().and_then(|n| n.to_str()) else {
@@ -100,10 +108,10 @@ pub(crate) fn render_flat() -> String {
          file, below — you are already holding it. -->\n\n",
     );
     out.push_str(&strip_frontmatter(skill_file("SKILL.md")));
-    for (name, body) in package_files() {
+    for (name, body) in package_sources() {
         if name.starts_with("references/") {
             out.push_str("\n\n---\n\n");
-            out.push_str(&body);
+            out.push_str(body);
         }
     }
     out.push('\n');
@@ -145,15 +153,19 @@ pub(crate) fn render_cursor_mdc() -> String {
 /// same way — except worse, because a topic that is missing from the table is
 /// unreachable rather than merely unmentioned.
 pub fn topics() -> Vec<String> {
-    let mut out: Vec<String> = package_files()
+    guide_topics().into_iter().map(|(name, _)| name).collect()
+}
+
+pub(in crate::cli) fn guide_topics() -> Vec<(String, &'static str)> {
+    let mut out: Vec<_> = package_sources()
         .into_iter()
-        .filter_map(|(name, _)| {
+        .filter_map(|(name, text)| {
             name.strip_prefix("references/")
                 .and_then(|n| n.strip_suffix(".md"))
-                .map(str::to_string)
+                .map(|n| (n.to_string(), text))
         })
         .collect();
-    out.sort();
+    out.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
     out
 }
 
@@ -189,21 +201,80 @@ pub fn topic_listing() -> Vec<(String, &'static str)> {
     out
 }
 
-/// The text `moss guide [topic]` prints.
-///
-/// `None` is the entry point (SKILL.md, frontmatter stripped — it is Claude
-/// Code's discovery metadata, not prose anyone reads). `Some(topic)` is one
-/// reference. An unknown topic returns `None` so the caller can name the ones
-/// that exist rather than printing nothing.
+/// The complete entry, reference topic or flattened package, before any outlining.
 pub fn guide_text(topic: Option<&str>) -> Option<String> {
     match topic {
-        None => Some(strip_frontmatter(skill_file("SKILL.md")).to_string()),
+        None => Some(guide_entry().to_string()),
         Some("all") => Some(render_flat()),
-        Some(t) if topics().iter().any(|k| k == t) => {
-            Some(skill_file(&format!("references/{t}.md")).to_string())
-        }
-        Some(_) => None,
+        Some(t) => guide_topics()
+            .into_iter()
+            .find(|(name, _)| name == t)
+            .map(|(_, text)| text.to_string()),
     }
+}
+
+pub(in crate::cli) fn guide_entry() -> &'static str {
+    strip_frontmatter(skill_file("SKILL.md"))
+}
+
+pub(in crate::cli) struct GuideSection<'a> {
+    pub name: String,
+    pub level: HeadingLevel,
+    pub text: &'a str,
+}
+
+impl GuideSection<'_> {
+    pub fn matches_heading(&self, query: &str) -> bool {
+        self.name.to_lowercase() == query
+    }
+}
+
+/// Read the opening paragraph and split at every Markdown heading. Parser
+/// offsets keep the section text as written and leave fenced examples intact.
+pub(in crate::cli) fn guide_sections(text: &str) -> (Option<&str>, Vec<GuideSection<'_>>) {
+    let mut opening = None;
+    let mut headings = Vec::new();
+    let mut events = Parser::new(text).into_offset_iter();
+    while let Some((event, range)) = events.next() {
+        // allow:math-events-ignored Offsets preserve equations in the section source.
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                let mut name = String::new();
+                for (part, _) in events.by_ref() {
+                    // allow:math-events-ignored The default parser leaves math as text in headings.
+                    match part {
+                        Event::Text(text) | Event::Code(text) => name.push_str(&text),
+                        Event::SoftBreak | Event::HardBreak => name.push(' '),
+                        Event::End(TagEnd::Heading(_)) => break,
+                        _ => {}
+                    }
+                }
+                if !name.trim().is_empty() {
+                    headings.push((range.start, level, name.trim().to_string()));
+                }
+            }
+            Event::Start(Tag::Paragraph)
+                if opening.is_none()
+                    && (headings.is_empty()
+                        || matches!(headings.as_slice(), [(_, HeadingLevel::H1, _)])) =>
+            {
+                opening = text.get(range).map(str::trim);
+            }
+            _ => {}
+        }
+    }
+    let mut headings = headings.into_iter().peekable();
+    let mut sections = Vec::new();
+    while let Some((start, level, name)) = headings.next() {
+        let end = headings.peek().map_or(text.len(), |(next, _, _)| *next);
+        let body = text.get(start..end).expect("Markdown parser offsets");
+        sections.push(GuideSection {
+            name,
+            level,
+            text: body.trim_end(),
+        });
+    }
+    (opening, sections)
 }
 
 /// What moss writes to disk: a pointer at the binary, not a copy of the prose.

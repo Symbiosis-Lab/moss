@@ -115,7 +115,7 @@ fn the_only_exemption_is_the_one_we_reasoned_about() {
 
     assert_eq!(
         marked,
-        Vec::<String>::new(),
+        ["src/cli/agents/skill_package.rs"],
         "The set of math-blind walkers in this crate changed. Adding one is a real decision — \
          confirm the code inspects event kinds for control flow or side effects and the \
          payload survives elsewhere, then update this list in the same commit as the marker."

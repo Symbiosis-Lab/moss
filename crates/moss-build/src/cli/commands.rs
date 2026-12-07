@@ -113,8 +113,8 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         },
         CliCommandInfo {
             name: "guide",
-            args: "[<topic>|all|--list]",
-            description: "Print moss's agent guidance: project conventions, the four styling rungs, the hard rules, and the checks that tell you whether a change worked. No argument prints the entry point; `--list` names each topic with the line saying when to read it; `all` prints every topic as one document. Reads nothing but the binary, so it needs neither a project nor a network — and unlike a copy written into a project folder, it cannot describe a different moss than the one running it.",
+            args: "[<topic> [<heading>|--full] | <heading> | all | --list | --find <word>]",
+            description: "Read moss's guide offline. No argument prints the entry point. `--list` names the topics. A long topic prints its opening paragraph and headings with word counts. Add `--full` to read it all, or give a heading to read just that section. Quote headings that contain spaces. `--find <word>` lists matching headings without their text. `all` prints the whole guide.",
         },
         CliCommandInfo {
             name: "rename",

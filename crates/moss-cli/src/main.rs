@@ -69,11 +69,7 @@ fn main() {
     if let Some(typed) = args.get(1) {
         moss_build::cli::commands::note_retired_name(typed);
     }
-    // `moss-cli <subcommand> --help` from the same table the app binary reads,
-    // so the two cannot describe a command differently. Before this, `guide
-    // --help` reached `guide`, which rejects unknown flags — the app exited 0
-    // with usage, this binary exited 1 with an error. Caught by
-    // `cli_binary_parity_test.rs` on its first run.
+    // Subcommand help comes from the same command table as the app.
     if args.len() > 2 && args[2..].iter().any(|a| a == "--help" || a == "-h") {
         if let Some(text) = moss_build::cli::commands::help_for(&args[1]) {
             println!("{text}");
