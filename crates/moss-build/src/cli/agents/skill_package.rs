@@ -219,7 +219,7 @@ pub(in crate::cli) fn guide_entry() -> &'static str {
 
 pub(in crate::cli) struct GuideSection<'a> {
     pub name: String,
-    pub level: HeadingLevel,
+    pub descendant_count: usize,
     pub text: &'a str,
 }
 
@@ -249,28 +249,36 @@ pub(in crate::cli) fn guide_sections(text: &str) -> (Option<&str>, Vec<GuideSect
                         _ => {}
                     }
                 }
-                if !name.trim().is_empty() {
-                    headings.push((range.start, level, name.trim().to_string()));
-                }
+                headings.push((range.start, level, name.trim().to_string()));
             }
             Event::Start(Tag::Paragraph)
                 if opening.is_none()
                     && (headings.is_empty()
-                        || matches!(headings.as_slice(), [(_, HeadingLevel::H1, _)])) =>
+                        || matches!(headings.as_slice(), [(_, HeadingLevel::H1, name)] if !name.is_empty())) =>
             {
                 opening = text.get(range).map(str::trim);
             }
             _ => {}
         }
     }
-    let mut headings = headings.into_iter().peekable();
+    let mut headings = headings.into_iter();
     let mut sections = Vec::new();
     while let Some((start, level, name)) = headings.next() {
-        let end = headings.peek().map_or(text.len(), |(next, _, _)| *next);
+        // Unnamed headings are boundaries, but do not become guide entries.
+        if name.is_empty() {
+            continue;
+        }
+        let following = headings.as_slice();
+        let end = following.first().map_or(text.len(), |(next, _, _)| *next);
         let body = text.get(start..end).expect("Markdown parser offsets");
+        let descendant_count = following
+            .iter()
+            .take_while(|(_, child_level, _)| *child_level > level)
+            .filter(|(_, _, child_name)| !child_name.is_empty())
+            .count();
         sections.push(GuideSection {
             name,
-            level,
+            descendant_count,
             text: body.trim_end(),
         });
     }

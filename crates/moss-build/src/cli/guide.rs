@@ -168,9 +168,7 @@ fn heading_output(
     }
     match matches.as_slice() {
         [(_, section, following)] => {
-            let children = following
-                .clone()
-                .take_while(|next| next.level > section.level);
+            let children = following.clone().take(section.descendant_count);
             let list = heading_list(children.map(|child| ("", child)));
             if list.is_empty() {
                 Ok(format!("{}\n", section.text))
@@ -251,6 +249,33 @@ mod tests {
         assert!(!out.contains("Next body."));
         for heading in ["Fake", "Also fake", "Still fake"] {
             assert!(answer(&["notes", heading], &topics).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_atx_headings_cut_sections_without_display_names() {
+        let samples = ["# \t", "## \t"].map(|marker| {
+            format!(
+                "## Selected\n\nSelected body.\n\n### Child\n\nChild body.\n\n{marker}\n\nmossfixtureanonymousword\n\n### Later\n\nLater body."
+            )
+        });
+        let children = samples.each_ref().map(|text| {
+            answer(&["notes", "Child"], &[("notes", text.as_str())])
+                .expect("named child")
+                .0
+        });
+        assert_eq!(children, ["### Child\n\nChild body.\n"; 2]);
+
+        for text in &samples {
+            let topics = [("notes", text.as_str())];
+            let (parent, _) = answer(&["notes", "Selected"], &topics).expect("named parent");
+            assert!(parent.contains("- Child (4 words)"));
+            assert!(!parent.contains("Later"));
+            let (_, sections) = guide_sections(text);
+            let names: Vec<_> = sections.iter().map(|section| section.name.as_str()).collect();
+            assert_eq!(names, ["Selected", "Child", "Later"]);
+            let (search, _) = answer(&["--find", "mossfixtureanonymousword"], &topics).unwrap();
+            assert!(search.is_empty());
         }
     }
 
