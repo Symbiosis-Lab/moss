@@ -25,7 +25,8 @@ const MARK = '⟦moss-picture-';
 // It keeps its own selection, at the draft's end once loaded, and takes the
 // page's only from a selectionchange while it has focus. A hidden panel's engine
 // sends no selectionchange; ignoring trusted ones stands in for that here.
-type Editor = { files: boolean; refuses?: boolean; draft?: string };
+// `files: 'preview'`: a pasted file shows as a local preview the editor never uploads, as LinkedIn's does.
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string };
 
 async function editor(page: Page, { files, refuses = false, draft }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
@@ -61,6 +62,7 @@ async function editor(page: Page, { files, refuses = false, draft }: Editor): Pr
           if (!files) return;
           const img = document.createElement('img');
           img.alt = file.name;
+          if (files === 'preview') img.src = 'data:image/png;base64,';
           range.deleteContents();
           put(range, img);
           return;
@@ -666,5 +668,72 @@ test.describe('host steps', () => {
     expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: false });
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input type="password">'));
     expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: true });
+  });
+
+  // LinkedIn's article editor: a pasted picture stays a preview it never uploads.
+  // Its toolbar's picture button, which has no label, opens a dialog with a file
+  // field, and the dialog's Next puts the uploaded picture at the caret.
+  const PICTURE = { open: '#picture-button', field: '#picture-file', confirm: 'text:Next', done: 'figure img[data-media-urn]' };
+  const pictureDialog = (page: Page) => page.evaluate(() => {
+    const button = document.createElement('button');
+    button.id = 'picture-button';
+    button.style.cssText = 'width:24px;height:24px';
+    button.addEventListener('mousedown', (e) => e.preventDefault());
+    document.getElementById('ed')!.before(button);
+    let urn = 0;
+    button.onclick = () => {
+      const range = getSelection()!.getRangeAt(0).cloneRange();
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.innerHTML = '<input id="picture-file" type="file"><button disabled>Next</button>';
+      document.body.append(dialog);
+      const [field, next] = [dialog.querySelector('input')!, dialog.querySelector('button')!];
+      field.onchange = () => setTimeout(() => next.removeAttribute('disabled'), 300);
+      next.onclick = () => {
+        dialog.remove();
+        const figure = document.createElement('figure');
+        figure.innerHTML = `<img alt="${field.files![0].name}" data-media-urn="urn:li:digitalmediaAsset:${++urn}" src="data:image/png;base64,">`;
+        range.insertNode(figure);
+      };
+    };
+  });
+
+  test('pictures an editor only previews when pasted go in through its picture control, each where it was', async ({ page }) => {
+    await editor(page, { files: 'preview' });
+    await pictureDialog(page);
+    const pictures = [picture('a.png'), picture('b.png')];
+    const parts = [article[0], pictures[0], article[1], pictures[1]];
+    const answer = await fill(page, { editor: { ...target, picture: PICTURE }, parts, picture_ms: 2000 }) as Answer & { left: { picture: number; mark: string }[] };
+    expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: [] });
+    expect(answer.left.map((l) => l.picture)).toEqual([1, 2]);
+    // What the host does for each, in `pictures::drop_left`.
+    const click = async (target: string) => {
+      const at = await step(page, { step: 'locate', target, ms: 2000 });
+      await page.mouse.click(at.x as number, at.y as number);
+    };
+    for (const [i, left] of answer.left.entries()) {
+      await step(page, { step: 'spot', target: '#ed', mark: left.mark, caret: true });
+      const { count } = await step(page, { step: 'count', target: PICTURE.done });
+      expect(count).toBe(i);
+      await click(PICTURE.open);
+      expect(await step(page, { step: 'file', target: PICTURE.field, ms: 500, picture: pictures[i].picture })).toEqual({ placed: true });
+      await click(PICTURE.confirm);
+      expect(await step(page, { step: 'wait', target: PICTURE.done, than: count, ms: 2000 })).toEqual({ found: true });
+    }
+    await step(page, { step: 'unmark', target: '#ed', marks: answer.left.map((l) => l.mark) });
+    const html = await body(page);
+    expect(html).not.toContain(MARK);
+    expect(html.split('Section').length - 1).toBe(1);
+    expect(html.match(/<img[^>]*>/g)!.every((img) => img.includes('data-media-urn'))).toBe(true);
+    expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
+    expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('Sub'));
+    expect(html.indexOf('Sub')).toBeLessThan(html.indexOf('alt="b.png"'));
+  });
+
+  test('a picture control waits for one more placed picture than before, not for the first', async ({ page }) => {
+    await controls(page);
+    await page.evaluate(() => document.getElementById('ed')!.insertAdjacentHTML('beforeend', '<figure><img data-media-urn="u1"></figure>'));
+    expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 1, ms: 300 })).toEqual({ found: false });
+    expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 0, ms: 0 })).toEqual({ found: true });
   });
 });

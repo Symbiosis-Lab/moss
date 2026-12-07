@@ -5702,10 +5702,15 @@ export type EditorFill = { editor: EditorFillTarget; title?: string | null; part
  */
 more: boolean; cover?: EditorFillCover | null }
 /**
- * The article's cover, placed through the editor's own control before the
- * body. A control is a CSS selector or `text:<words>` (`control` in `fill_editor.js`).
+ * An editor's own control that takes one picture: `open` it, give `field` the
+ * picture, click `confirm`, and wait for one more `done`. Each is a CSS selector
+ * or `text:<words>` (`control` in `fill_editor.js`).
  */
-export type EditorFillCover = { open: string; field: string; confirm?: string | null; done: string; picture: EditorFillPicture }
+export type EditorFillControl = { open: string; field: string; confirm?: string | null; done: string }
+/**
+ * The article's cover, placed through the editor's own control before the body.
+ */
+export type EditorFillCover = ({ open: string; field: string; confirm?: string | null; done: string }) & { picture: EditorFillPicture }
 export type EditorFillPart = { html: string } | { picture: EditorFillPicture }
 export type EditorFillPicture = { url: string; name: string; type: string; base64: string }
 /**
@@ -5728,7 +5733,12 @@ rehosts: boolean;
 /**
  * What the editor's addresses begin with. Nothing is put in anywhere else.
  */
-at?: string[] | null }
+at?: string[] | null; 
+/**
+ * The editor's own control for a picture at the caret, for an editor that
+ * only previews a pasted one.
+ */
+picture?: EditorFillControl | null }
 /**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label

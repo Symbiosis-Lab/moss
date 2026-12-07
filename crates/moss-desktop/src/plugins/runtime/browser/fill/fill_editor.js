@@ -263,13 +263,15 @@ function unmark(el, marks) {
 
 // Where the host drops a picture: its mark's place, which the mark leaves first,
 // since a drop inside its text would cut it in two. A drop the page itself leaves
-// alone does nothing: WebKit would open the file over the draft.
+// alone does nothing: WebKit would open the file over the draft. For the
+// editor's own picture control (`caret`), the caret is left there instead.
 function spot(job) {
   var el = document.querySelector(job.target);
   if (!el || !selectText(el, job.mark)) return {};
   getSelection().getRangeAt(0).startContainer.parentElement.scrollIntoView({ block: "center", behavior: "instant" });
   var r = getSelection().getRangeAt(0).getBoundingClientRect(), x = r.left + 2, y = r.top + r.height / 2;
   unmark(el, [job.mark]);
+  if (job.caret) { select(el, getSelection().getRangeAt(0)); return { x: x, y: y }; }
   var hit = document.elementFromPoint(x, y);
   if (!hit || !el.contains(hit)) return {};
   var until = Date.now() + PASS_MS;
@@ -360,8 +362,9 @@ async function fill(job) {
     paste(body, shaped);
     if (!(await changed(body, before, 3000))) { answer.result = "refused"; return answer; }
     // An editor that shows no change within this long after a picture's paste
-    // does not take pasted files, so the rest are not pasted.
-    var takes = true;
+    // does not take pasted files, so the rest are not pasted. One with a picture
+    // control may only preview a pasted file, so none is pasted.
+    var takes = !job.editor.picture;
     for (var i = 0; i < pictures.length; i++) {
       var m = mark(i + 1);
       var picture = pictures[i];
@@ -375,8 +378,9 @@ async function fill(job) {
         answer.pastes.push(took ? "placed" : takes ? "slow" : "ignored");
         if (took) { answer.placed++; continue; }
       } else answer.pastes.push(takes ? "no-mark" : "skipped");
-      // The host drops what a paste leaves, and the rest go to it at once.
-      if (job.drops && (body.textContent || "").indexOf(m) >= 0) {
+      // The host drops what a paste leaves, or puts it in through the editor's
+      // picture control, and the rest go to it at once.
+      if ((job.drops || job.editor.picture) && (body.textContent || "").indexOf(m) >= 0) {
         takes = false;
         answer.left.push({ picture: i + 1, mark: m, url: picture.url });
         continue;
@@ -407,8 +411,9 @@ async function fill(job) {
 // Nothing on a page outside the editor's addresses (`job.at`) is the editor's:
 // a public page's comment field can match its selectors.
 var DIALOG = "dialog[open], [role=dialog], [aria-modal=true]";
+var outside = function () { return job.at && !job.at.some(function (at) { return location.href.indexOf(at) === 0; }); };
 function control(target) {
-  if (job.at && !job.at.some(function (at) { return location.href.indexOf(at) === 0; })) return null;
+  if (outside()) return null;
   if (target.indexOf("text:") !== 0) return document.querySelector(target);
   var words = target.slice(5).trim();
   var named = Array.from(document.querySelectorAll("button, a, [role=button]")).filter(function (el) {
@@ -597,6 +602,12 @@ async function loadRead(job) {
   }
 }
 
+// How many of `target` the page shows; a `text:` control is one or none.
+function matches(target) {
+  if (target.indexOf("text:") === 0) return control(target) ? 1 : 0;
+  return outside() ? 0 : document.querySelectorAll(target).length;
+}
+
 // Say `what` to the load reader in the page at `job.url`. The host's word for
 // one document can arrive in the next, which it is not about.
 function loadSay(job, what) {
@@ -630,6 +641,15 @@ async function step(job) {
     for (var end = Date.now() + job.ms; ; await sleep(200)) {
       var first = job.targets.findIndex(control);
       if (first >= 0 || Date.now() > end || signIn()) return { first: first };
+    }
+  }
+  // A picture control's `done` matches every picture placed before this one,
+  // so the host counts them first and waits for one more.
+  if (job.step === "count") return { count: matches(job.target) };
+  if (job.step === "wait" && job.than) {
+    for (var by = Date.now() + job.ms; ; await sleep(100)) {
+      if (matches(job.target) > job.than) return { found: true };
+      if (Date.now() > by) return { found: false };
     }
   }
   if (job.step === "locate" && window.__mossGuard) window.__mossGuard.pass = null;

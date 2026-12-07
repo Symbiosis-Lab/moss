@@ -494,6 +494,13 @@ export interface EditorFill {
      */
     upload?: string;
     /**
+     * The editor's own control for a picture at the caret, for an editor that
+     * only previews a pasted picture and never uploads it. Each picture goes
+     * in through it where its place in the article is; an app without it
+     * pastes them.
+     */
+    picture?: EditorFillControl;
+    /**
      * The network keeps pasted pictures at addresses of its own, so one left at
      * the site's address is answered as `missing`.
      */
@@ -532,13 +539,24 @@ export interface EditorFill {
    * open dialog's own comes before the page's. A draft that shows `done`
    * already keeps its cover.
    */
-  cover?: {
-    open: string;
-    field: string;
-    confirm?: string;
-    done: string;
+  cover?: EditorFillControl & {
     picture: { url: string; name: string; type: string; base64: string };
   };
+}
+
+/**
+ * An editor's own control that takes one picture: moss clicks `open` as the
+ * person would, gives `field` (an `input[type=file]`) the picture, clicks
+ * `confirm` if given, and waits for one more `done` than before. Each is a CSS
+ * selector or `text:<words>`, a button or link whose text or label is those
+ * words and which a click would reach; an open dialog's own comes before the page's.
+ * @category Browser
+ */
+export interface EditorFillControl {
+  open: string;
+  field: string;
+  confirm?: string;
+  done: string;
 }
 
 /**

@@ -55,15 +55,23 @@ pub struct EditorFill {
     pub cover: Option<EditorFillCover>,
 }
 
-/// The article's cover, placed through the editor's own control before the
-/// body. A control is a CSS selector or `text:<words>` (`control` in `fill_editor.js`).
+/// An editor's own control that takes one picture: `open` it, give `field` the
+/// picture, click `confirm`, and wait for one more `done`. Each is a CSS selector
+/// or `text:<words>` (`control` in `fill_editor.js`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
-pub struct EditorFillCover {
+pub struct EditorFillControl {
     pub open: String,
     pub field: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<String>,
     pub done: String,
+}
+
+/// The article's cover, placed through the editor's own control before the body.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFillCover {
+    #[serde(flatten)]
+    pub control: EditorFillControl,
     pub picture: EditorFillPicture,
 }
 
@@ -85,6 +93,10 @@ pub struct EditorFillTarget {
     /// What the editor's addresses begin with. Nothing is put in anywhere else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<Vec<String>>,
+    /// The editor's own control for a picture at the caret, for an editor that
+    /// only previews a pasted one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<EditorFillControl>,
 }
 
 impl EditorFillTarget {
@@ -248,31 +260,50 @@ where
     S: std::future::Future<Output = Result<serde_json::Value, String>>,
     C: std::future::Future<Output = Result<bool, String>>,
 {
-    let told = |step, found| {
-        note(step, found);
-        found
-    };
-    let first = serde_json::json!({ "step": "first", "targets": [cover.done, cover.open], "ms": COVER_OPEN_MS });
+    let control = &cover.control;
+    let first = serde_json::json!({ "step": "first", "targets": [control.done, control.open], "ms": COVER_OPEN_MS });
     if step(first, COVER_OPEN_MS + STEP_MARGIN_MS).await?["first"] == 0 {
-        told("already", true);
+        note("already", true);
         return Ok(if bare.load(Ordering::Relaxed) { Cover::Placed } else { Cover::Kept });
     }
     bare.store(true, Ordering::Relaxed);
-    if !told("open", click(cover.open.clone(), CLICK_AGAIN_MS).await?) {
-        return Ok(Cover::Missing);
+    Ok(if through_control(control, &cover.picture, &step, &click, &note).await?.is_ok() { Cover::Placed } else { Cover::Missing })
+}
+
+/// One picture through the editor's own control: open it, give its field the
+/// picture, confirm, and wait for one more `done` than before. `note` hears each
+/// step as it ends, and whether it found what it needed; the answer names the
+/// step that did not.
+pub(super) async fn through_control<S, C>(
+    control: &EditorFillControl,
+    picture: &EditorFillPicture,
+    step: &impl Fn(serde_json::Value, u64) -> S,
+    click: &impl Fn(String, u64) -> C,
+    note: &impl Fn(&'static str, bool),
+) -> Result<Result<(), &'static str>, String>
+where
+    S: std::future::Future<Output = Result<serde_json::Value, String>>,
+    C: std::future::Future<Output = Result<bool, String>>,
+{
+    let told = |step, found| {
+        note(step, found);
+        if found { Ok(()) } else { Err(step) }
+    };
+    let before = step(serde_json::json!({ "step": "count", "target": control.done }), STEP_MARGIN_MS).await?["count"].as_u64().unwrap_or(0);
+    if let Err(step) = told("open", click(control.open.clone(), CLICK_AGAIN_MS).await?) {
+        return Ok(Err(step));
     }
-    let file = serde_json::json!({ "step": "file", "target": cover.field, "ms": COVER_FIELD_MS, "picture": cover.picture });
-    if !told("file", step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?["placed"] == true) {
-        return Ok(Cover::Missing);
+    let file = serde_json::json!({ "step": "file", "target": control.field, "ms": COVER_FIELD_MS, "picture": picture });
+    if let Err(step) = told("file", step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?["placed"] == true) {
+        return Ok(Err(step));
     }
-    if let Some(confirm) = &cover.confirm {
-        if !told("confirm", click(confirm.clone(), COVER_PREVIEW_MS).await?) {
-            return Ok(Cover::Missing);
+    if let Some(confirm) = &control.confirm {
+        if let Err(step) = told("confirm", click(confirm.clone(), COVER_PREVIEW_MS).await?) {
+            return Ok(Err(step));
         }
     }
-    let done = serde_json::json!({ "step": "wait", "target": cover.done, "ms": COVER_DONE_MS });
-    let found = step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true;
-    Ok(if told("done", found) { Cover::Placed } else { Cover::Missing })
+    let done = serde_json::json!({ "step": "wait", "target": control.done, "than": before, "ms": COVER_DONE_MS });
+    Ok(told("done", step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true))
 }
 
 /// A cover that failed can leave its dialog over the editor. Nothing is in the
@@ -356,7 +387,8 @@ async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration
     });
     let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, fill), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
     // Outside the steps that start again: a second text would go in over the pictures.
-    Ok(pictures::drop_left(fill, answer, |job, ms| fill_step(app, fill, job, ms), |drag| drag_file(app, drag), |number, result| park::note(Line::Picture { number, result })).await)
+    let click = |target: String, ms| async move { click(app, fill, &target, ms).await };
+    Ok(pictures::drop_left(fill, answer, |job, ms| fill_step(app, fill, job, ms), |drag| drag_file(app, drag), click, |number, result| park::note(Line::Picture { number, result })).await)
 }
 
 async fn drag_file(app: &tauri::AppHandle, drag: crate::platform::FileDrag) {
@@ -469,7 +501,8 @@ mod tests {
 
     fn cover_job() -> EditorFillCover {
         let picture = EditorFillPicture { url: String::new(), name: String::new(), mime: String::new(), base64: String::new() };
-        EditorFillCover { open: "open".into(), field: "file".into(), confirm: Some("confirm".into()), done: "done".into(), picture }
+        let control = EditorFillControl { open: "open".into(), field: "file".into(), confirm: Some("confirm".into()), done: "done".into() };
+        EditorFillCover { control, picture }
     }
 
     /// Places a cover on a page that shows its control at `first`, and lacks `missing`.

@@ -28,7 +28,7 @@ use crate::system::utils::{
 mod loading;
 mod fill;
 mod park;
-pub use fill::{CodeRule, EditorFill, EditorFillCover, EditorFillPart, EditorFillPicture, EditorFillRules, EditorFillTarget, HeadingsRule, TablesRule};
+pub use fill::{CodeRule, EditorFill, EditorFillControl, EditorFillCover, EditorFillPart, EditorFillPicture, EditorFillRules, EditorFillTarget, HeadingsRule, TablesRule};
 pub(crate) use fill::deadline;
 /// Public so that `tests/panel_input_native.rs` runs the app's own drops.
 pub use fill::pictures;
