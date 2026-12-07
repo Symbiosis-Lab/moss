@@ -374,7 +374,7 @@ fn collect_images_in_shortcode<'a>(
     out: &mut Vec<BlockImage<'a>>,
 ) {
     match sc {
-        Shortcode::Subscribe(_) | Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
+        Shortcode::Buttons(_) | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         Shortcode::Gallery(args) => out.extend(args.items.first().map(|item| BlockImage { src: &item.src, alt: &item.alt })),
         // The hero image itself is a `Url` on the shortcode, not an
         // `Inline::Image`: the cover chain reads `hero_image_url` for it.

@@ -186,7 +186,7 @@ pub fn stamp_inline_subscribe_scopes(
         let mut stamped = false;
         for form in plan.subscribe_forms_mut() {
             form.html = render_subscribe_block(&form.args, &form.form_id, site_id, lang, &scope, seta_base);
-            if let (Some(members), Some(id)) = (form.args.members, &form.members_lead) {
+            if let (Some(members), Some(id)) = (form.args.members(), &form.members_lead) {
                 form.html = with_members_lead(&form.html, lang, members, id);
             } else if let Some(id) = &form.labelled_by {
                 form.html = label_subscribe_input(&form.html, id);
@@ -408,7 +408,7 @@ pub fn render_hosted_subscribe_form(
 ///
 /// `id` prefixes the ids of the questions form's elements, unique on the page.
 pub fn render_subscribe_block(
-    args: &moss_core::ast::SubscribeShortcode,
+    args: &moss_core::ast::FormShortcode,
     id: &str,
     site_id: Option<&str>,
     lang: Language,
@@ -416,7 +416,7 @@ pub fn render_subscribe_block(
     seta_base: &str,
 ) -> String {
     if args.fields.is_empty() {
-        return render_hosted_subscribe_form(site_id, lang, scope, args.placeholder.as_deref(), args.button.as_deref(), seta_base);
+        return render_hosted_subscribe_form(site_id, lang, scope, args.placeholder(), args.button.as_deref(), seta_base);
     }
     render_subscribe_with_questions(args, id, site_id, lang, scope, seta_base)
 }
@@ -426,7 +426,7 @@ pub fn render_subscribe_block(
 /// keeps the subscribe form's classes and states, so the one script and the
 /// site's own rules for `.moss-subscribe` still apply.
 fn render_subscribe_with_questions(
-    args: &moss_core::ast::SubscribeShortcode,
+    args: &moss_core::ast::FormShortcode,
     id: &str,
     site_id: Option<&str>,
     lang: Language,
@@ -437,8 +437,8 @@ fn render_subscribe_with_questions(
     let site = site_id.map(str::trim).filter(|s| !s.is_empty());
     let (action, pending_attr) =
         super::hosted_action(site.map(|id| format!("{}/sites/{}/subscribe", seta_base, html_escape(id))));
-    let override_attr = override_attrs(args.placeholder.as_deref(), args.button.as_deref());
-    let placeholder = args.placeholder.as_deref().filter(|p| !p.is_empty()).map(|p| format!(r#" placeholder="{}""#, html_escape(p))).unwrap_or_default();
+    let override_attr = override_attrs(args.placeholder(), args.button.as_deref());
+    let placeholder = args.placeholder().filter(|p| !p.is_empty()).map(|p| format!(r#" placeholder="{}""#, html_escape(p))).unwrap_or_default();
     // The list's first email item is the subscribe field, in its place and with
     // its words; with none, a field labelled in the site's language comes first.
     let email_at = args.fields.iter().position(|f| f.kind == moss_core::ast::FieldKind::Email || f.name == "email");
@@ -1130,10 +1130,10 @@ mod tests {
             "must use zh-hans default button label: {html}");
     }
 
-    fn questions() -> moss_core::ast::SubscribeShortcode {
+    fn questions() -> moss_core::ast::FormShortcode {
         let md = ":::subscribe {button=\"訂閱\"}\n- 如何稱呼您 *\n- 電子郵件 * {type=email}\n- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n- 想留的話 {type=textarea}\n:::\n";
         match moss_core::ast::shortcode_extract::extract_shortcodes(md).extracted.remove(0).shortcode {
-            moss_core::ast::Shortcode::Subscribe(s) => s,
+            moss_core::ast::Shortcode::Form(s) => s,
             other => panic!("{other:?}"),
         }
     }
@@ -1156,7 +1156,7 @@ mod tests {
 
     #[test]
     fn a_subscribe_block_with_no_questions_renders_as_before() {
-        let plain = moss_core::ast::SubscribeShortcode { button: Some("Go".into()), ..Default::default() };
+        let plain = moss_core::ast::FormShortcode { button: Some("Go".into()), ..moss_core::ast::FormShortcode::subscribe() };
         assert_eq!(
             render_subscribe_block(&plain, "f", Some("s"), Language::En, "en", "https://api.test"),
             render_hosted_subscribe_form(Some("s"), Language::En, "en", None, Some("Go"), "https://api.test")

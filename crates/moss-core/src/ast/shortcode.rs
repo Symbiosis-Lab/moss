@@ -9,14 +9,13 @@
 use serde::{Deserialize, Serialize};
 
 use super::document::BlockMeta;
-use super::extract_form::FormShortcode;
+use super::extract_form::{FormAction, FormShortcode};
 use super::node::{Block, Inline};
 use super::url::Url;
 
 /// A typed shortcode block.
 ///
 /// Variants:
-/// - [`Shortcode::Subscribe`] — inline subscribe form (description + button)
 /// - [`Shortcode::Buttons`] — list of action buttons with markdown links
 /// - [`Shortcode::Gallery`] — image gallery with optional column count
 /// - [`Shortcode::Hero`] — full-width hero section with media + overlay
@@ -27,12 +26,6 @@ use super::url::Url;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Shortcode {
-    /// `:::subscribe` — inline newsletter signup form.
-    ///
-    /// Configuration is via attributes (`placeholder`, `button`); body
-    /// must be empty under the unified grammar. Description text and
-    /// any framing prose live in the surrounding markdown.
-    Subscribe(SubscribeShortcode),
     /// `:::buttons {.classname}` — list of action buttons.
     ///
     /// Body is one link per line (`[text](url)` or `[[page|text]]`). The first
@@ -80,26 +73,9 @@ pub enum Shortcode {
     /// `:::<name>` naming a block a plugin declares. The element wraps the
     /// fence's body, which stays the content when the script never runs.
     Block(BlockShortcode),
-    /// `:::form {#name next=/path/}` — a request form written as a list; see
-    /// [`FormShortcode`].
+    /// `:::form {#name next=/path/}` or `:::subscribe` — a form written as a
+    /// list; see [`FormShortcode`].
     Form(FormShortcode),
-}
-
-/// Arguments for [`Shortcode::Subscribe`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SubscribeShortcode {
-    /// Optional override for the email input's placeholder text.
-    pub placeholder: Option<String>,
-    /// Optional override for the submit button label.
-    pub button: Option<String>,
-    /// Who a members page is for; the renderer puts that line, in the
-    /// site's language, above the form.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub members: Option<crate::frontmatter::members::Members>,
-    /// Questions asked beside the email, in `:::form`'s list grammar; the
-    /// answers travel with the subscription.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fields: Vec<crate::ast::FormField>,
 }
 
 /// Arguments for [`Shortcode::Buttons`].
@@ -647,13 +623,15 @@ impl Shortcode {
     /// which is not one of moss's own.
     pub fn kind(&self) -> Option<ShortcodeKind> {
         Some(match self {
-            Shortcode::Subscribe(_) => ShortcodeKind::Subscribe,
             Shortcode::Buttons(_) => ShortcodeKind::Buttons,
             Shortcode::Gallery(_) => ShortcodeKind::Gallery,
             Shortcode::Hero(_) => ShortcodeKind::Hero,
             Shortcode::Grid(_) => ShortcodeKind::Grid,
             Shortcode::Recent(_) => ShortcodeKind::Recent,
-            Shortcode::Form(_) => ShortcodeKind::Form,
+            Shortcode::Form(f) => match f.action {
+                FormAction::Subscribe { .. } => ShortcodeKind::Subscribe,
+                FormAction::Entry { .. } => ShortcodeKind::Form,
+            },
             Shortcode::Block(_) => return None,
         })
     }
@@ -696,42 +674,20 @@ mod tests {
     }
 
     #[test]
-    fn subscribe_kind_method_returns_subscribe() {
-        let sc = Shortcode::Subscribe(SubscribeShortcode::default());
-        assert_eq!(sc.kind(), Some(ShortcodeKind::Subscribe));
-    }
-
-    #[test]
-    fn subscribe_with_placeholder_and_button() {
-        let sc = Shortcode::Subscribe(SubscribeShortcode {
-            placeholder: Some("you@example.com".to_string()),
-            button: Some("Subscribe".to_string()),
-            members: None,
-            ..Default::default()
-        });
-        match &sc {
-            Shortcode::Subscribe(args) => {
-                assert_eq!(args.placeholder.as_deref(), Some("you@example.com"));
-                assert_eq!(args.button.as_deref(), Some("Subscribe"));
-            }
-            other => panic!("expected Subscribe, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn subscribe_default_has_none_placeholder_and_button() {
-        let args = SubscribeShortcode::default();
-        assert!(args.placeholder.is_none());
-        assert!(args.button.is_none());
+    fn form_kind_follows_the_action() {
+        assert_eq!(Shortcode::Form(FormShortcode::subscribe()).kind(), Some(ShortcodeKind::Subscribe));
+        assert_eq!(Shortcode::Form(FormShortcode::default()).kind(), Some(ShortcodeKind::Form));
     }
 
     #[test]
     fn subscribe_round_trips_through_serde() {
-        let sc = Shortcode::Subscribe(SubscribeShortcode {
-            placeholder: Some("p".to_string()),
+        let sc = Shortcode::Form(FormShortcode {
+            action: FormAction::Subscribe {
+                placeholder: Some("p".to_string()),
+                members: Some(crate::frontmatter::members::Members::Paid),
+            },
             button: Some("b".to_string()),
-            members: Some(crate::frontmatter::members::Members::Paid),
-            ..Default::default()
+            fields: Vec::new(),
         });
         let s = serde_json::to_string(&sc).expect("serialize");
         let back: Shortcode = serde_json::from_str(&s).expect("deserialize");

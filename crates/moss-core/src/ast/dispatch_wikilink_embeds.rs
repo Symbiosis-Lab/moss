@@ -182,8 +182,7 @@ fn dispatch_in_shortcode(
 ) {
     match sc {
         // Variants with no typed block body — nothing to descend into.
-        Shortcode::Subscribe(_)
-        | Shortcode::Buttons(_)
+        Shortcode::Buttons(_)
         | Shortcode::Gallery(_)
         | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         Shortcode::Hero(args) => {
@@ -606,8 +605,7 @@ mod tests {
             // (`Recent` carries `fallback_markdown: String`, not typed blocks;
             // see `fix(ast): cover Shortcode::Recent in dispatch_wikilink_embeds`
             // commit 747b8f2b0 for the production-side rationale.)
-            Shortcode::Subscribe(_)
-            | Shortcode::Buttons(_)
+            Shortcode::Buttons(_)
             | Shortcode::Gallery(_)
             | Shortcode::Recent(_) | Shortcode::Form(_) => false,
             Shortcode::Hero(args) => args.overlay.iter().any(block_has_wikilink_image),

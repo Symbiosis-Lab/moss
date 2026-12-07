@@ -16,8 +16,8 @@ fn extracts_subscribe_block_with_placeholder_and_button_attrs() {
     let result = extract_shortcodes(md);
     assert_eq!(result.extracted.len(), 1);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("you@domain.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("you@domain.com"));
             assert_eq!(args.button.as_deref(), Some("Sign me up"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -35,8 +35,8 @@ fn extracts_subscribe_block_with_only_placeholder_attr() {
 "#;
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("hi@example.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("hi@example.com"));
             assert!(args.button.is_none());
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -48,8 +48,8 @@ fn extracts_subscribe_block_with_no_args() {
     let md = ":::subscribe\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert!(args.placeholder.is_none());
+        Shortcode::Form(args) => {
+            assert!(args.placeholder().is_none());
             assert!(args.button.is_none());
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -66,8 +66,8 @@ fn extracts_subscribe_block_with_multi_line_attrs() {
 "#;
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("you@domain.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("you@domain.com"));
             assert_eq!(args.button.as_deref(), Some("Request access"));
         }
         other => panic!("expected Subscribe, got {other:?}"),
@@ -82,9 +82,9 @@ fn subscribe_legacy_body_keys_no_longer_parsed() {
     let md = ":::subscribe\ndescription: Get updates\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
+        Shortcode::Form(args) => {
             assert!(
-                args.placeholder.is_none(),
+                args.placeholder().is_none(),
                 "old description body must not populate placeholder"
             );
             assert!(args.button.is_none());
@@ -98,7 +98,7 @@ fn subscribe_takes_questions_in_the_form_grammar() {
     let md = ":::subscribe {button=\"訂閱\"}\n- 如何稱呼您 *\n- 電子郵件 * {type=email}\n- 從何處得知 *\n  - [ ] 朋友\n  - [ ] 其他\n    - 從哪裡\n:::\n";
     let result = extract_shortcodes(md);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(args) => {
+        Shortcode::Form(args) => {
             let names: Vec<_> = args.fields.iter().map(|f| f.name.as_str()).collect();
             assert_eq!(names, ["如何稱呼您", "電子郵件", "從何處得知"]);
             assert_eq!(args.button.as_deref(), Some("訂閱"));
@@ -1714,7 +1714,7 @@ fn higher_arity_wrapper_recursively_extracts_typed_subscribe() {
         .contains("<div class=\"wrapper\""));
     assert_eq!(result.extracted.len(), 1);
     match &result.extracted[0].shortcode {
-        Shortcode::Subscribe(_) => {}
+        Shortcode::Form(_) => {}
         _ => panic!("expected Subscribe"),
     }
     // Source `:::subscribe` is replaced by a sentinel — must not
@@ -3274,7 +3274,7 @@ fn every_shortcode_kind_url_slot_is_accounted_for() {
     fn classify(sc: &Shortcode) -> Tracking {
         match sc {
             // `visit.rs`: no URLs.
-            Shortcode::Subscribe(_) | Shortcode::Recent(_) | Shortcode::Form(_) => Tracking::None,
+            Shortcode::Recent(_) | Shortcode::Form(_) => Tracking::None,
             // `visit.rs`: item.url — buttons items are `[label](url)` lines.
             Shortcode::Buttons(_) => Tracking::GenericOnly,
             // `visit.rs`: cells are typed blocks; every URL in them came from
@@ -3290,7 +3290,7 @@ fn every_shortcode_kind_url_slot_is_accounted_for() {
     }
 
     let all = [
-        Shortcode::Subscribe(Default::default()),
+        Shortcode::Form(super::super::extract_form::FormShortcode::subscribe()),
         Shortcode::Buttons(Default::default()),
         Shortcode::Gallery(Default::default()),
         Shortcode::Hero(Default::default()),

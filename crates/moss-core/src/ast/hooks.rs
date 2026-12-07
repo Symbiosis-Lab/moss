@@ -17,6 +17,7 @@
 //! Hooks fire during the AST walk and every CommonMark-native attribute
 //! reaches the hook, so the consumer owns rendering decisions.
 
+use super::extract_form::FormAction;
 use super::grid_parts::GridParts;
 use super::shortcode::{GridShortcode, Shortcode};
 use super::url::{ResolvedUrl, UrlKind};
@@ -185,7 +186,7 @@ pub trait RenderHooks {
 
     /// The production HTML for a `:::subscribe` form, when the host supplies
     /// one; `None` leaves `render_shortcode` on its skeleton.
-    fn subscribe_form_html(&self, _args: &crate::ast::shortcode::SubscribeShortcode) -> Option<String> {
+    fn subscribe_form_html(&self, _args: &crate::ast::extract_form::FormShortcode) -> Option<String> {
         None
     }
 
@@ -203,7 +204,7 @@ pub trait RenderHooks {
     /// paths) that moss-core doesn't have.
     fn render_shortcode(&self, out: &mut String, sc: &Shortcode, source_line: Option<usize>) {
         match sc {
-            Shortcode::Subscribe(args) => {
+            Shortcode::Form(args) if matches!(args.action, FormAction::Subscribe { .. }) => {
                 if let Some(html) = self.subscribe_form_html(args) {
                     out.push_str(&html);
                     return;
@@ -217,7 +218,10 @@ pub trait RenderHooks {
                 // the COMPONENTS contract round-trip test (and
                 // ShortcodeKind::root_class()) can assert the root class
                 // without depending on the full pipeline.
-                let placeholder = args.placeholder.as_deref().unwrap_or("you@example.com");
+                let placeholder = match &args.action {
+                    FormAction::Subscribe { placeholder: Some(p), .. } => p.as_str(),
+                    _ => "you@example.com",
+                };
                 out.push_str(r#"<div class="moss-subscribe">"#);
                 out.push_str(r#"<div class="moss-subscribe-form">"#);
                 out.push_str(r#"<input type="email" placeholder=""#);
@@ -892,7 +896,7 @@ impl std::fmt::Debug for RequestFormFn<'_> {
 
 /// Renders a `:::subscribe` shortcode to its production HTML.
 #[derive(Clone, Copy)]
-pub struct SubscribeFormFn<'a>(pub &'a dyn Fn(&crate::ast::shortcode::SubscribeShortcode) -> String);
+pub struct SubscribeFormFn<'a>(pub &'a dyn Fn(&crate::ast::extract_form::FormShortcode) -> String);
 
 impl std::fmt::Debug for SubscribeFormFn<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1023,7 +1027,7 @@ impl Default for HookStrings<'_> {
 }
 
 impl<'a> RenderHooks for DefaultHooks<'a> {
-    fn subscribe_form_html(&self, args: &crate::ast::shortcode::SubscribeShortcode) -> Option<String> {
+    fn subscribe_form_html(&self, args: &crate::ast::extract_form::FormShortcode) -> Option<String> {
         self.subscribe_form.map(|render| (render.0)(args))
     }
 
@@ -2448,13 +2452,9 @@ mod tests {
 
     #[test]
     fn render_shortcode_accepts_source_line_param() {
-        use crate::ast::shortcode::{Shortcode, SubscribeShortcode};
-        let sc = Shortcode::Subscribe(SubscribeShortcode {
-            placeholder: None,
-            button: None,
-            members: None,
-            ..Default::default()
-        });
+        use crate::ast::extract_form::FormShortcode;
+        use crate::ast::shortcode::Shortcode;
+        let sc = Shortcode::Form(FormShortcode::subscribe());
         let mut out = String::new();
         let hooks = DefaultHooks::new();
         // Compiles only after the signature change.

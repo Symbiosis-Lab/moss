@@ -66,7 +66,7 @@ pub use dispatch_wikilink_embeds::{dispatch_wikilink_embeds, WikilinkDispatchRes
 pub use document::{BlockMeta, Document};
 pub use extract_hero::{extract_hero, is_comment, promote_wide_banner, HeroDrawnFrom, HeroExtraction};
 pub use grid_parts::{card_parts, render_grid_parts, GridCellParts, GridParts};
-pub use extract_form::{FieldKind, FormField, FormShortcode, OtherBox};
+pub use extract_form::{FieldKind, FormAction, FormField, FormShortcode, OtherBox};
 pub use crate::heading::contents_rule::wants_contents_list;
 pub use hooks::{DefaultHooks, HeadingAnchors, HookStrings, RenderHooks, RequestFormFn, SubscribeFormFn};
 pub use node::{is_link_row, is_text_link_row, without_marks, Block, CalloutKind, Fold, HeadingNumber, Inline};
@@ -77,7 +77,7 @@ pub use render::{render_block_with_meta, render_blocks, render_plugin_block, ren
 pub use resolve_urls::{classify_remaining_urls, classify_url, resolve_document, resolve_urls, transform_markdown_link, UrlResolution};
 pub use shortcode::{
     BlockShortcode, ButtonItem, ButtonsShortcode, GalleryItem, GalleryShortcode, GridShortcode, HeroShortcode,
-    RecentShortcode, Shortcode, ShortcodeKind, ShortcodeSource, SourceFragment, SubscribeShortcode,
+    RecentShortcode, Shortcode, ShortcodeKind, ShortcodeSource, SourceFragment,
 };
 pub use tags::extract_inline_tags;
 pub use url::{ResolvedUrl, Url, UrlKind};

@@ -9,7 +9,7 @@
       "value": {
         "crates/moss-build/src/build/cache.rs": 1000,
         "crates/moss-build/src/build/folder_embed.rs": 900,
-        "crates/moss-build/src/build/markdown/pipeline.rs": 1400,
+        "crates/moss-build/src/build/markdown/pipeline.rs": 1300,
         "crates/moss-build/src/build/media/ffmpeg.rs": 900,
         "crates/moss-build/src/build/media/image.rs": 1700,
         "crates/moss-build/src/build/media/pipeline.rs": 1200,
@@ -306,9 +306,9 @@
         "crates/moss-core/src/page/excerpt.rs:358": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:301": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:304": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:861": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:862": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:2171": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:855": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:856": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2135": 1,
         "crates/moss-core/src/page.rs:256": 1,
         "crates/moss-core/src/resolve/embeds/derived/tests.rs:386": 1
       }

@@ -2038,7 +2038,7 @@ impl<'a> PipelineHooks<'a> {
     /// (`email::stamp_inline_subscribe_scopes`); a form inside a grid cell
     /// keeps the root audience. Unpublished sites (empty site_id) render the
     /// pending form, consistent with the auto-injected footer form.
-    fn render_subscribe_form(&self, args: &moss_core::ast::SubscribeShortcode) -> String {
+    fn render_subscribe_form(&self, args: &moss_core::ast::FormShortcode) -> String {
         use moss_core::frontmatter::members::Members;
         use sha2::Digest;
         // A stream listing shows many pages' forms on one page.
@@ -2053,7 +2053,7 @@ impl<'a> PipelineHooks<'a> {
             self.seta_base,
         );
         self.form_id.set(Some(form_id));
-        let Some(members) = args.members.filter(|m| *m != Members::Public) else {
+        let Some(members) = args.members().filter(|m| *m != Members::Public) else {
             self.members_lead.set(None);
             return form;
         };
@@ -2122,7 +2122,7 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         args: &moss_core::ast::GridShortcode,
         source_line: Option<usize>,
     ) -> moss_core::ast::GridParts {
-        let subscribe = |a: &moss_core::ast::SubscribeShortcode| self.render_subscribe_form(a);
+        let subscribe = |a: &moss_core::ast::FormShortcode| self.render_subscribe_form(a);
         let form = |f: &moss_core::ast::FormShortcode| self.render_request_form(f);
         let hooks = moss_core::ast::DefaultHooks::card_titles(self.assets, self.heading_anchors.then_some(self.permalink_section_label))
             .with_strings(crate::i18n::hook_strings(self.lang))
@@ -2219,12 +2219,10 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         source_line: Option<usize>,
     ) {
         match sc {
-            moss_core::ast::Shortcode::Subscribe(args) => {
-                out.push_str(&self.render_subscribe_form(args));
-            }
-            moss_core::ast::Shortcode::Form(args) => {
-                out.push_str(&self.render_request_form(args));
-            }
+            moss_core::ast::Shortcode::Form(args) => match args.action {
+                moss_core::ast::FormAction::Subscribe { .. } => out.push_str(&self.render_subscribe_form(args)),
+                moss_core::ast::FormAction::Entry { .. } => out.push_str(&self.render_request_form(args)),
+            },
             moss_core::ast::Shortcode::Block(args) => moss_core::ast::render_plugin_block(self, out, args),
             moss_core::ast::Shortcode::Grid(args) => {
                 // moss-core's own Grid arm, verbatim: the asset binding lives

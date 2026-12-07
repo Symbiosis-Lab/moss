@@ -53,13 +53,64 @@ pub struct OtherBox {
     pub name: String,
 }
 
-/// Arguments and fields of [`super::Shortcode::Form`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Arguments and fields of [`super::Shortcode::Form`]: a `:::form` or a
+/// `:::subscribe`, which share one field list and differ in what happens on send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormShortcode {
-    pub name: Option<String>,
-    pub next: Option<String>,
+    pub action: FormAction,
     pub button: Option<String>,
     pub fields: Vec<FormField>,
+}
+
+/// What sending the form does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FormAction {
+    /// `:::form #name {next=…}`: store an entry.
+    Entry { name: Option<String>, next: Option<String> },
+    /// `:::subscribe`: double opt-in, then the newsletter.
+    Subscribe {
+        placeholder: Option<String>,
+        /// Who a members page is for; the renderer puts that line above the form.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        members: Option<crate::frontmatter::members::Members>,
+    },
+}
+
+impl Default for FormShortcode {
+    fn default() -> Self {
+        Self { action: FormAction::Entry { name: None, next: None }, button: None, fields: Vec::new() }
+    }
+}
+
+impl FormShortcode {
+    /// A subscribe form with no overrides and no questions.
+    pub fn subscribe() -> Self {
+        Self { action: FormAction::Subscribe { placeholder: None, members: None }, button: None, fields: Vec::new() }
+    }
+
+    /// A subscribe form's placeholder override.
+    pub fn placeholder(&self) -> Option<&str> {
+        match &self.action {
+            FormAction::Subscribe { placeholder, .. } => placeholder.as_deref(),
+            FormAction::Entry { .. } => None,
+        }
+    }
+
+    /// Who a subscribe form's members page is for.
+    pub fn members(&self) -> Option<crate::frontmatter::members::Members> {
+        match &self.action {
+            FormAction::Subscribe { members, .. } => *members,
+            FormAction::Entry { .. } => None,
+        }
+    }
+
+    /// The entry form's name; `None` for a subscribe or an unnamed entry form.
+    pub fn entry_name(&self) -> Option<&str> {
+        match &self.action {
+            FormAction::Entry { name, .. } => name.as_deref(),
+            FormAction::Subscribe { .. } => None,
+        }
+    }
 }
 
 /// A lowercase letter of any script, then up to 39 lowercase letters, digits
@@ -247,35 +298,40 @@ fn kind_of(word: &str) -> Option<FieldKind> {
     })
 }
 
-/// Reads `:::form {…}` and its list. The second value is the build problems,
-/// each a sentence naming what to change; a field with a problem that leaves
-/// it unsendable is left out.
-pub fn parse_form(args: &str, body: &str) -> (FormShortcode, Vec<String>) {
+/// Reads `:::form {…}` or `:::subscribe {…}` and its list. The second value is
+/// the build problems, each a sentence naming what to change; a field with a
+/// problem that leaves it unsendable is left out.
+pub fn parse_form(subscribe: bool, args: &str, body: &str) -> (FormShortcode, Vec<String>) {
     let mut problems = Vec::new();
     let block = parse_attrs(args).unwrap_or_default();
-    let mut form = FormShortcode {
-        name: block.id.clone(),
-        next: block.get("next").map(str::to_string),
-        button: block.get("button").filter(|b| !b.is_empty()).map(str::to_string),
-        fields: Vec::new(),
-    };
-    match form.name.as_deref() {
+    let button = block.get("button").filter(|b| !b.is_empty()).map(str::to_string);
+    if subscribe {
+        let action = FormAction::Subscribe {
+            placeholder: block.get("placeholder").filter(|s| !s.is_empty()).map(str::to_string),
+            members: block.get("members").and_then(crate::frontmatter::members::Members::restricted),
+        };
+        let fields = parse_fields("`:::subscribe`", &["scope", "lang", "return", "_hp"], body, &mut problems);
+        return (FormShortcode { action, button, fields }, problems);
+    }
+    let name = block.id.clone();
+    let next = block.get("next").map(str::to_string);
+    match name.as_deref() {
         None => problems.push("`:::form` needs a name to post to: write it as `:::form {#booking next=/booking/received/}`.".to_string()),
         Some(n) if !is_form_name(n) => problems.push(format!(
             "`:::form {{#{n}}}` is not a valid form name: use 1 to 40 lowercase letters, digits and hyphens."
         )),
         Some(_) => {}
     }
-    let who = form.name.clone().unwrap_or_default();
-    match form.next.as_deref() {
+    let who = name.clone().unwrap_or_default();
+    match next.as_deref() {
         None => problems.push(format!("`:::form` {who} needs `next=` , the page the reader lands on after sending, such as `next=/booking/received/`.")),
         Some(n) if !is_site_path(n) => problems.push(format!(
             "`:::form` {who} has `next={n}`, which is not a path in the site: write it with a leading `/`, such as `next=/booking/received/`."
         )),
         Some(_) => {}
     }
-    form.fields = parse_fields(&format!("`:::form` {who}"), &["_next", "_hp"], body, &mut problems);
-    (form, problems)
+    let fields = parse_fields(&format!("`:::form` {who}"), &["_next", "_hp"], body, &mut problems);
+    (FormShortcode { action: FormAction::Entry { name, next }, button, fields }, problems)
 }
 
 /// The fields of a form's list. `at` names the block in a problem's sentence;

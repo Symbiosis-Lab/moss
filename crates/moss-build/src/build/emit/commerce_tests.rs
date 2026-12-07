@@ -3,6 +3,7 @@ use moss_core::ast::extract_form::parse_form;
 
 fn booking() -> FormShortcode {
     parse_form(
+        false,
         "{#booking next=/booking/received/}",
         "- Your name *\n- Session * {type=radio}\n  - Portrait\n  - Family\n- Notes {type=textarea}\n  Help words.\n",
     )
@@ -42,6 +43,13 @@ fn a_repeated_form_name_and_a_missing_endpoint_are_problems() {
 }
 
 #[test]
+fn a_subscribe_with_questions_is_not_a_request_form_without_an_endpoint() {
+    let doc = moss_core::ast::parse(":::subscribe\n- Name *\n:::\n");
+    let forms = moss_core::ast::forms_recursive(&doc);
+    assert!(problems(&forms, &HashSet::new(), Err(FormsOff::NoEndpoint), None, None).is_empty(), "{forms:?}");
+}
+
+#[test]
 fn a_form_named_like_a_subscribe_edition_is_a_problem_once() {
     let scopes = HashSet::from(["booking"]);
     let shared = problems(&[booking(), booking()], &scopes, Ok("https://f.example"), None, None);
@@ -68,7 +76,7 @@ fn a_booking_offer_sits_beside_the_forms() {
     assert!(none.get("booking").is_none(), "no offer, no booking key");
 }
 
-fn subscribe(scope: &str, page: &str, body: &str) -> (String, String, SubscribeShortcode) {
+fn subscribe(scope: &str, page: &str, body: &str) -> (String, String, FormShortcode) {
     let doc = moss_core::ast::parse(&format!(":::subscribe\n{body}:::\n"));
     let sub = moss_core::ast::question_subscribes_recursive(&doc).remove(0);
     (scope.to_string(), page.to_string(), sub)

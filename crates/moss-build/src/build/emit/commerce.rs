@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use moss_core::ast::{FieldKind, FormField, FormShortcode, SubscribeShortcode};
+use moss_core::ast::{FieldKind, FormAction, FormField, FormShortcode};
 
 use crate::build::context::BuildContext;
 use crate::build::manifest::{link_audit, HashBucket, PendingManifest, SealedManifest};
@@ -29,7 +29,7 @@ pub const COMMERCE_PATH: &str = "_moss/commerce.json";
 /// Every form of every page, in page order, repeated names included; and every
 /// subscribe form that asks questions, with its page's edition scope and URL
 /// path. Each page is parsed once for both.
-fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, SubscribeShortcode)>) {
+fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, FormShortcode)>) {
     let scopes = crate::build::features::email::site_scopes(documents);
     let mut forms = Vec::new();
     let mut subscribes = Vec::new();
@@ -63,7 +63,7 @@ fn described(fields: &[&FormField]) -> Vec<serde_json::Value> {
 /// subscribe address left out. Choices are the union across the forms and a
 /// question is required only where every form asks it as required; forms that
 /// disagree on a question's kind or choices are a problem.
-fn subscribe_fields(subscribes: &[(String, String, SubscribeShortcode)]) -> (serde_json::Value, Vec<String>) {
+fn subscribe_fields(subscribes: &[(String, String, FormShortcode)]) -> (serde_json::Value, Vec<String>) {
     let mut by_scope: BTreeMap<&str, (usize, Vec<(serde_json::Value, usize, &str)>)> = BTreeMap::new();
     let mut problems = Vec::new();
     for (scope, page, sub) in subscribes {
@@ -113,10 +113,13 @@ fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter
     let mut seen = HashSet::new();
     let described: serde_json::Map<String, serde_json::Value> = forms
         .iter()
-        .filter_map(|f| f.name.as_ref().filter(|n| seen.insert((*n).clone())).map(|n| (n, f)))
-        .map(|(name, f)| {
+        .filter_map(|f| match &f.action {
+            FormAction::Entry { name: Some(name), next } if seen.insert(name) => Some((name, next, f)),
+            _ => None,
+        })
+        .map(|(name, next, f)| {
             let fields = described(&f.fields.iter().collect::<Vec<_>>());
-            (name.clone(), serde_json::json!({"fields": fields, "next": f.next, "turnstile": hosted}))
+            (name.clone(), serde_json::json!({"fields": fields, "next": next, "turnstile": hosted}))
         })
         .collect();
     let mut out = serde_json::json!({ "forms": described });
@@ -143,12 +146,12 @@ fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&s
     let mut seen = HashSet::new();
     let mut out: Vec<String> = forms
         .iter()
-        .filter_map(|f| f.name.as_deref())
+        .filter_map(|f| f.entry_name())
         .filter(|n| !seen.insert(*n))
         .map(|n| format!("`:::form {{#{n}}}` is used by more than one form; a form name must be unique in the site."))
         .collect();
     let mut reported = HashSet::new();
-    let shared = forms.iter().filter_map(|f| f.name.as_deref()).filter(|n| scopes.contains(n) && reported.insert(*n));
+    let shared = forms.iter().filter_map(|f| f.entry_name()).filter(|n| scopes.contains(n) && reported.insert(*n));
     out.extend(shared.map(|n| format!("`:::form {{#{n}}}` has the name of the `{n}` edition's subscribe form, and both keep their entries in .moss/data/forms/{n}.csv; rename the form.")));
     match endpoint {
         _ if forms.is_empty() => {}

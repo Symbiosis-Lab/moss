@@ -8,7 +8,7 @@
 
 use super::{html_escape, CHECK_SVG};
 use crate::i18n::{t, Language};
-use moss_core::ast::{FieldKind, FormField, FormShortcode};
+use moss_core::ast::{FieldKind, FormAction, FormField, FormShortcode};
 
 fn input_type(kind: FieldKind) -> &'static str {
     match kind {
@@ -113,9 +113,9 @@ pub(crate) fn render_field(form: &str, f: &FormField, lang: Language) -> String 
 /// The form's HTML. With no `endpoint` the form is marked pending: a published
 /// page hides it, and moss's preview shows it with sending simulated.
 pub fn render_form(form: &FormShortcode, lang: Language, endpoint: Option<&str>) -> String {
-    let Some(name) = form.name.as_deref() else { return String::new() };
+    let FormAction::Entry { name: Some(name), next } = &form.action else { return String::new() };
     let (action, pending) = super::hosted_action(endpoint.map(|e| format!("{e}/{name}")));
-    let next = html_escape(form.next.as_deref().unwrap_or(""));
+    let next = html_escape(next.as_deref().unwrap_or(""));
     let label = form.button.as_deref().filter(|b| !b.is_empty()).map(html_escape).unwrap_or_else(|| t(lang, "form_send").to_string());
     let fields = form.fields.iter().map(|f| render_field(name, f, lang)).collect::<Vec<_>>().join("\n");
     let keys: Vec<(&str, &str)> = REFUSAL_COPY

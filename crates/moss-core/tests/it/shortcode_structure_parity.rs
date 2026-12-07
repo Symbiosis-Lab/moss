@@ -11,7 +11,7 @@
 //! drift from the build (the `+++` divider / nested `::::buttons` rendering bugs)
 //! without turning one of these red.
 
-use moss_core::ast::{parse, Block, Shortcode};
+use moss_core::ast::{parse, Block, FormAction, Shortcode};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -57,9 +57,11 @@ fn summarize(blocks: &[Block]) -> Vec<ExpectedBlock> {
             Shortcode::Buttons(_) => simple("buttons"),
             Shortcode::Hero(_) => simple("hero"),
             Shortcode::Gallery(_) => simple("gallery"),
-            Shortcode::Subscribe(_) => simple("subscribe"),
             Shortcode::Recent(_) => simple("recent"),
-            Shortcode::Form(_) => simple("form"),
+            Shortcode::Form(f) => match f.action {
+                FormAction::Subscribe { .. } => simple("subscribe"),
+                FormAction::Entry { .. } => simple("form"),
+            },
             Shortcode::Block(_) => simple("block"),
         };
         out.push(node);

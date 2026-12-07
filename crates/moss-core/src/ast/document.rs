@@ -171,7 +171,7 @@ impl Document {
             .map(|f| f.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).chain(['-']).collect())
             .unwrap_or_default();
         self.subscribe_labels = (1..self.blocks.len())
-            .filter(|&i| matches!(self.blocks[i], Block::Shortcode(super::shortcode::Shortcode::Subscribe(_))))
+            .filter(|&i| matches!(&self.blocks[i], Block::Shortcode(super::shortcode::Shortcode::Form(f)) if matches!(f.action, super::extract_form::FormAction::Subscribe { .. })))
             .filter_map(|i| match &self.blocks[i - 1] {
                 Block::Paragraph(text) if super::plain_text::inlines_to_plain_text(text).chars().count() <= 120 => {
                     Some((i, format!("moss-subscribe-prompt-{scope}{}", i - 1)))

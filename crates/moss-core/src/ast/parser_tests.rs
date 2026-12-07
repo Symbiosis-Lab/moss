@@ -1407,8 +1407,8 @@ fn parses_subscribe_block_into_typed_shortcode() {
     }
     let sc = found.expect("expected Block::Shortcode");
     match sc {
-        Shortcode::Subscribe(args) => {
-            assert_eq!(args.placeholder.as_deref(), Some("you@domain.com"));
+        Shortcode::Form(args) => {
+            assert_eq!(args.placeholder(), Some("you@domain.com"));
             assert_eq!(args.button.as_deref(), Some("Sign me up"));
         }
         other => panic!("expected Subscribe, got {other:?}"),

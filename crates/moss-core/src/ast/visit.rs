@@ -13,6 +13,7 @@
 //! one-off transformations belong inline as `match block { ... }`.
 
 use super::document::Document;
+use super::extract_form::{FormAction, FormShortcode};
 use super::node::{Block, Inline};
 use super::shortcode::{Shortcode, ShortcodeKind};
 use super::url::Url;
@@ -179,7 +180,6 @@ where
 {
     use super::shortcode::Shortcode;
     match sc {
-        Shortcode::Subscribe(_) => {} // No URLs.
         Shortcode::Buttons(args) => {
             for item in &mut args.items {
                 v.url(&mut item.url);
@@ -320,7 +320,7 @@ pub fn for_each_child_sequence(block: &Block, mut f: impl FnMut(&[Block]) -> boo
         Block::Shortcode(Shortcode::Hero(args)) => f(&args.overlay),
         Block::Shortcode(Shortcode::Block(args)) => f(&args.body),
         Block::Shortcode(
-            Shortcode::Subscribe(_) | Shortcode::Buttons(_) | Shortcode::Gallery(_) | Shortcode::Recent(_) | Shortcode::Form(_),
+            Shortcode::Buttons(_) | Shortcode::Gallery(_) | Shortcode::Recent(_) | Shortcode::Form(_),
         ) => true,
         // No block children. Inline children of headings, paragraphs, terms,
         // tables and figures are visited by inline visitors, not block ones.
@@ -366,36 +366,34 @@ pub fn has_shortcode_recursive(doc: &Document, kind: ShortcodeKind) -> bool {
 /// `:::subscribe` that asks questions. Gates the form styles.
 pub fn has_form_fields_recursive(doc: &Document) -> bool {
     any_block(doc, |block| match block {
-        Block::Shortcode(Shortcode::Form(_)) => true,
-        Block::Shortcode(Shortcode::Subscribe(s)) => !s.fields.is_empty(),
+        Block::Shortcode(Shortcode::Form(f)) => matches!(f.action, FormAction::Entry { .. }) || !f.fields.is_empty(),
         _ => false,
     })
 }
 
-/// Every `:::form` in the document, nested ones included, in source order.
-pub fn forms_recursive(doc: &Document) -> Vec<super::extract_form::FormShortcode> {
+/// The document's forms, nested ones included, in source order, that `keep` accepts.
+fn forms_where(doc: &Document, keep: impl Fn(&FormShortcode) -> bool) -> Vec<FormShortcode> {
     let mut forms = Vec::new();
     visit_blocks(doc, |block| {
         if let Block::Shortcode(Shortcode::Form(f)) = block {
-            forms.push(f.clone());
+            if keep(f) {
+                forms.push(f.clone());
+            }
         }
         true
     });
     forms
 }
 
+/// Every `:::form` in the document, nested ones included, in source order.
+/// A `:::subscribe` is not one: it posts to the newsletter, not to an entry.
+pub fn forms_recursive(doc: &Document) -> Vec<FormShortcode> {
+    forms_where(doc, |f| matches!(f.action, FormAction::Entry { .. }))
+}
+
 /// Every `:::subscribe` that asks questions, nested ones included, in source order.
-pub fn question_subscribes_recursive(doc: &Document) -> Vec<super::shortcode::SubscribeShortcode> {
-    let mut subscribes = Vec::new();
-    visit_blocks(doc, |block| {
-        if let Block::Shortcode(Shortcode::Subscribe(s)) = block {
-            if !s.fields.is_empty() {
-                subscribes.push(s.clone());
-            }
-        }
-        true
-    });
-    subscribes
+pub fn question_subscribes_recursive(doc: &Document) -> Vec<FormShortcode> {
+    forms_where(doc, |f| matches!(f.action, FormAction::Subscribe { .. }) && !f.fields.is_empty())
 }
 
 /// True if any `:::grid` in the document is a scroll row at all — see

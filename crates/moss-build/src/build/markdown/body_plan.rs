@@ -39,8 +39,8 @@ mod sections;
 pub use sections::{HeadingName, SectionEmission, SectionPart};
 
 use moss_core::ast::{
-    grid_parts::TileKind, Block, Document, GridCellParts, GridParts, GridShortcode, RenderHooks, Shortcode,
-    SubscribeShortcode,
+    grid_parts::TileKind, Block, Document, FormAction, FormShortcode, GridCellParts, GridParts, GridShortcode, RenderHooks,
+    Shortcode,
 };
 
 /// Where a page's place-map locator goes, chosen once per page.
@@ -118,7 +118,7 @@ pub enum BodySegment {
 /// rendered to.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SubscribeEmission {
-    pub args: SubscribeShortcode,
+    pub args: FormShortcode,
     pub html: String,
     /// The id of the text that names the form's email input, when there is one.
     pub labelled_by: Option<String>,
@@ -709,7 +709,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
                     None => buf.push_str(&html),
                 }
             }
-            Block::Shortcode(Shortcode::Subscribe(args)) => {
+            Block::Shortcode(Shortcode::Form(args)) if matches!(args.action, FormAction::Subscribe { .. }) => {
                 flush(&mut buf, &mut segments);
                 let mut html = String::new();
                 moss_core::ast::render_block_with_meta(hooks, &mut html, block, &meta, &doc.source_files, &mut fnotes);

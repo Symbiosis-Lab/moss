@@ -580,8 +580,7 @@ pub(crate) fn unwrap_implicit_figure(block: &mut Block) {
                     unwrap_implicit_figure(child);
                 }
             }
-            Shortcode::Subscribe(_)
-            | Shortcode::Buttons(_)
+            Shortcode::Buttons(_)
             | Shortcode::Gallery(_)
             | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         },
@@ -2392,11 +2391,10 @@ fn collect_heading_id_slots<'a>(
                 Shortcode::Hero(args) => {
                     collect_heading_id_slots(&mut args.overlay, sink, hoisted, notes, scope.inside_shortcode());
                 }
-                // No block children: Subscribe bodies must be empty,
-                // Buttons/Gallery carry typed item lists, and Recent's
-                // fallback is unparsed markdown.
-                Shortcode::Subscribe(_)
-                | Shortcode::Buttons(_)
+                // No block children: Buttons/Gallery carry typed item lists,
+                // Form fields are parsed out, and Recent's fallback is unparsed
+                // markdown.
+                Shortcode::Buttons(_)
                 | Shortcode::Gallery(_)
                 | Shortcode::Recent(_) | Shortcode::Form(_) => {}
             },
