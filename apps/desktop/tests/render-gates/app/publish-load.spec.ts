@@ -198,3 +198,18 @@ test('a page with no editor answers with what was read, and a sign-in does not w
   expect(await read(page, 20_000)).toMatchObject({ editor: false, seen: [] });
   expect(Date.now() - before).toBeLessThan(5_000);
 });
+
+test('LinkedIn\'s editor, which carries its draft in the page and fetches nothing, reports the draft from the page', async ({ page }) => {
+  const li = JSON.parse(readFileSync(resolve(BROWSER, 'recorded/linkedin_load.json'), 'utf8'));
+  const url = `https://www.linkedin.com/article/edit/${li.id}/`;
+  await page.context().addInitScript(`${PAGE}(${JSON.stringify({
+    panel: PANEL, domains: ['linkedin.com'], keys: ['state'], values: [],
+    editors: [{ host: 'www.linkedin.com', path: '/article/edit/{id}', domains: ['linkedin.com'], answers: li.signals.answers }],
+  })})`);
+  await page.context().route('**/*', (route) => route.request().resourceType() === 'document'
+    ? route.fulfill({ contentType: 'text/html', body: `<!doctype html><head></head><body>${li.page}${EDITOR}</body>` })
+    : route.fulfill({ status: 404, body: '' }));
+  await page.goto(url);
+  const answer = await step(page, { step: 'load-read', id: li.id, target: '#ed', ms: 1000 });
+  expect(answer.seen).toEqual(li.seen);
+});

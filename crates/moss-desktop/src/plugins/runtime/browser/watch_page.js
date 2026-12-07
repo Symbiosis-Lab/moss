@@ -98,7 +98,7 @@
     var lines = [], others = [], held = {}, me, timer = setTimeout(stop, HOLD_MS);
     var heard = {
       "-hold": function () { clearTimeout(timer); },
-      "-read": function () { tell(job.panel + "-lines", JSON.stringify({ lines: lines, others: others.map(shown) })); },
+      "-read": function () { carried(); tell(job.panel + "-lines", JSON.stringify({ lines: lines, others: others.map(shown) })); },
       "-stop": stop,
     };
     var listen = function (e) {
@@ -109,8 +109,26 @@
     function stop() {
       clearTimeout(timer);
       Object.keys(heard).forEach(function (kind) { document.removeEventListener(job.panel + kind, listen); });
+      document.removeEventListener("DOMContentLoaded", carried);
       drop(me);
     }
+    // A page may carry an answer in its own HTML and never fetch it: LinkedIn's
+    // editor puts its draft in a hidden <code id="datalet-X"> naming the request,
+    // with the body in <code id="X">. Each is read once, as if it had been fetched.
+    var taken = {};
+    function carried() {
+      document.querySelectorAll('code[id^="datalet-"]').forEach(function (named) {
+        quiet(function () {
+          if (taken[named.id]) return;
+          taken[named.id] = true;
+          var said = JSON.parse(named.textContent), body = document.getElementById(said.body), to = new URL(said.request, location.href);
+          if (!body || !editor.answers.some(function (a) { return matches(a.path, to.pathname); })) return;
+          var call = me.begin(String(said.method || "GET").toUpperCase(), to);
+          if (call && !call.other) me.end(call, said.status, body.textContent);
+        });
+      });
+    }
+    document.addEventListener("DOMContentLoaded", carried);
 
     // A value the engine may compare; never cut short, so nothing matches by its start.
     var walk = function (value, path) {
