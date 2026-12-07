@@ -2984,8 +2984,8 @@ body > header .site-name {
   flex-wrap: wrap;
   /* A line shorter than the box (the phone band holds a trail masthead's rows at the toggles' height) centres in it, level with the toggles. */
   align-content: center;
-  --moss-nav-link-gap: clamp(var(--moss-space-sm), 2vw, var(--moss-space-md));
-  gap: var(--moss-space-xs) var(--moss-nav-link-gap);
+  --_nav-link-gap: clamp(var(--moss-space-sm), 2vw, var(--moss-space-md));
+  gap: var(--moss-space-xs) var(--moss-nav-link-gap, var(--_nav-link-gap));
 }
 
 .nav-links a,
@@ -3232,7 +3232,7 @@ body > header .site-name {
   }
 
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) .nav-links > .nav-logo-strut {
-    margin-inline-end: calc(-1 * var(--moss-nav-link-gap));
+    margin-inline-end: calc(-1 * var(--moss-nav-link-gap, var(--_nav-link-gap)));
   }
 
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) .nav-links > .nav-logo-strut::before {
@@ -6778,7 +6778,7 @@ article a:where(:not(.moss-btn)):focus {
 @media (width < 48rem), (pointer: coarse) {
   .nav-links {
     row-gap: var(--moss-space-lg);
-    --moss-nav-link-gap: 19px;
+    --_nav-link-gap: 19px;
   }
 
   .nav-links a {

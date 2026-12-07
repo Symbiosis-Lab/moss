@@ -31,6 +31,7 @@ All notable changes to moss will be documented here.
 - `MOSS_IDENTITY_DIR` gives a folder its sign-in key from outside it, so a folder other people write in can publish without holding the key. moss only reads it there: when it holds no key, a publish or sign-in is refused with the path named, and no key is made.
 - `moss doctor --surface` names a theme rule on a card that reaches only some of its cards because it also names what the card sits in, with how many it reaches and the first page it misses.
 - Every card says its shape wherever moss draws it: `data-shape="grid"`, `"list"` or `"minimal"` on `.moss-card`, in a folder's listing, a folder embedded in a page, a `:::grid` and a link card alike. A theme rule on `.moss-card[data-shape=list] .moss-card-title` styles that part on every page. A tile's text part is `.moss-card-body`, as a row's is; `.moss-card-content` still works. A theme rule on a bare `.moss-card-body` now reaches tiles too; add `[data-shape=list]` to the card to keep it on rows.
+- A theme sets the space between the header's links with `--moss-nav-link-gap` on `:root`, and the logo's spacer follows it.
 
 ### Changed
 

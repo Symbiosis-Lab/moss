@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `i18n::passage::PassageMarks` marks the passages of one page that are written in another script than the page: `lang` on the `<p>` or `<li>`, and `data-address` on a Chinese one that holds a web or e-mail address. A host makes one per page render, with the detector it wants, and lends it through `RenderHooks::passages`; a render without one marks nothing.
 - `FolderEmbedParams::no_dates`, from the embed option `dates:none` (written `dates=none` in the listing marker), and `RowsAsk::no_dates`: the cards keep their order but show no date. Any other `dates:` value is reported with the unknown keys.
 - `frontmatter::plain_folders::PlainFolders` holds the folders `[build] plain` and `guest` name, and `frontmatter::plain_text::clean` writes a page of theirs again as text, links and pictures. `SourcePolicy::plain_source` is the door every reader of a page's source goes through; `CoreConfig::plain_folders` reads the settings. **BREAKING:** `SiteBundle` and `page_map::SlugEntry` have a `plain` field.
+- `contract::custom_props` lists `--moss-nav-link-gap`, the space between the header's links. A theme sets it on `:root` (in a media query for some widths only); moss's own value moved to a private property, so the theme's wins and the logo's spacer follows it.
 
 ### Changed
 
