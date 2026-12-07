@@ -1,18 +1,22 @@
-//! Effective access from source hierarchy, resolved before body-derived data.
+//! What a reader may see of a page's source, resolved before body-derived data.
 //!
 //! Every reader of page source that derives public output goes through
-//! [`MemberCascade::public_source`]; a new derived output is added to
+//! [`SourcePolicy::public_source`]; a new derived output is added to
 //! moss-build's `members_public_test`, which searches all output for a
 //! private sentinel.
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use serde_yaml::Value;
 use super::members::{Members, public_source};
+use crate::frontmatter::plain_folders::PlainFolders;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MemberCascade {
+pub struct SourcePolicy {
     // Declaring path -> (descendant source prefix, access).
     declarations: BTreeMap<String, (String, Members)>,
+    plain: PlainFolders,
+    // The pictures the site publishes; kept only where a plain folder asks.
+    pictures: BTreeSet<String>,
 }
 
 /// The access a page's `cascade:` gives the pages beneath it. Front matter
@@ -43,7 +47,7 @@ pub enum HomeCascade {
     Unreadable,
 }
 
-impl MemberCascade {
+impl SourcePolicy {
     /// `homes` are the folder homes the build elected. A home's declaration
     /// covers its folder's subtree, never the home itself, and no other
     /// page's `cascade:` has a scope.
@@ -65,7 +69,37 @@ impl MemberCascade {
             let prefix = home.rsplit_once('/').map_or(String::new(), |(folder, _)| format!("{folder}/"));
             Some((home.to_string(), (prefix, access)))
         }).collect();
-        Self { declarations }
+        Self { declarations, plain: PlainFolders::default(), pictures: BTreeSet::new() }
+    }
+
+    /// The same policy on a site whose settings name these folders. A page in one
+    /// shows only the `pictures` the site publishes, paths under the site folder:
+    /// a missing one would refuse the publish, so one visitor could stop the site.
+    pub fn with_plain<'a>(self, plain: PlainFolders, pictures: impl IntoIterator<Item = &'a str>) -> Self {
+        let pictures = if plain.is_empty() { BTreeSet::new() } else { pictures.into_iter().map(composed).collect() };
+        Self { plain, pictures, ..self }
+    }
+
+    /// The same policy with the plain folders and pictures of `other`.
+    pub fn with_plain_of(self, other: &Self) -> Self {
+        Self { plain: other.plain.clone(), pictures: other.pictures.clone(), ..self }
+    }
+
+    /// The page's source as moss reads it: cleaned in a plain folder, and as
+    /// written elsewhere. Whoever reads a page's source from disk asks this
+    /// before anything in it is believed; [`Self::public_source`] does as well.
+    pub fn plain_source<'a>(&self, path: &str, content: &'a str) -> Cow<'a, str> {
+        if !self.plain.is_plain(path) { return Cow::Borrowed(content); }
+        let folder = crate::resolve::parent_dir(path);
+        let has_picture = |at: &str| {
+            let at = composed(at);
+            self.pictures.contains(&at) || self.pictures.contains(&composed(&format!("{folder}/{at}")))
+        };
+        Cow::Owned(super::plain_text::clean(content, self.plain.is_guest(path), &has_picture))
+    }
+
+    pub fn plain(&self) -> &PlainFolders {
+        &self.plain
     }
 
     pub fn inherited(&self, path: &str) -> Option<Members> {
@@ -74,9 +108,23 @@ impl MemberCascade {
         }).max_by_key(|(_, (prefix, _))| prefix.len()).map(|(_, (_, access))| *access)
     }
 
+    /// [`Self::plain_source`] of a page, and [`Self::public_source`] of that.
+    pub fn read<'a>(&self, path: &str, content: &'a str) -> (Cow<'a, str>, Cow<'a, str>) {
+        let plain = self.plain_source(path, content);
+        let public = match &plain {
+            Cow::Borrowed(content) => self.public_part(path, content),
+            Cow::Owned(content) => Cow::Owned(self.public_part(path, content).into_owned()),
+        };
+        (plain, public)
+    }
+
     /// Explicit page access wins, including public. A declaration never applies
     /// to its own page. Reprojection retains the public boundary marker.
     pub fn public_source<'a>(&self, path: &str, content: &'a str) -> Cow<'a, str> {
+        self.read(path, content).1
+    }
+
+    fn public_part<'a>(&self, path: &str, content: &'a str) -> Cow<'a, str> {
         let projected = public_source(content);
         let mut fields: BTreeMap<_, _> = super::frontmatter_map(&projected).into_iter().collect();
         if fields.contains_key("members") { return projected; }
@@ -92,12 +140,16 @@ impl MemberCascade {
     }
 }
 
+fn composed(path: &str) -> String {
+    unicode_normalization::UnicodeNormalization::nfc(path).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn homes(sources: &[(&str, String)]) -> MemberCascade {
-        MemberCascade::from_homes(sources.iter().map(|(path, text)| (*path, HomeCascade::Read(declared_cascade(text)))), false)
+    fn homes(sources: &[(&str, String)]) -> SourcePolicy {
+        SourcePolicy::from_homes(sources.iter().map(|(path, text)| (*path, HomeCascade::Read(declared_cascade(text)))), false)
     }
 
     #[test]
@@ -177,7 +229,7 @@ mod tests {
 
     #[test]
     fn an_unread_home_and_a_textual_cascade_restrict_the_folder() {
-        let unread = MemberCascade::from_homes([("notes/index.md", HomeCascade::Pending)], true);
+        let unread = SourcePolicy::from_homes([("notes/index.md", HomeCascade::Pending)], true);
         assert!(!unread.public_source("notes/article.md", "private-word").contains("private-word"));
         for source in [
             "cascade: {members: public}\n---\nSimplified",
@@ -194,15 +246,15 @@ mod tests {
     #[test]
     fn a_pending_home_restricts_only_on_a_site_that_uses_members() {
         let unread = ("notes/index.md", HomeCascade::Pending);
-        assert_eq!(MemberCascade::from_homes([unread], false).inherited("notes/article.md"), None);
+        assert_eq!(SourcePolicy::from_homes([unread], false).inherited("notes/article.md"), None);
         let unreadable = ("notes/index.md", HomeCascade::Unreadable);
-        assert_eq!(MemberCascade::from_homes([unreadable], false).inherited("notes/article.md"), Some(Members::Subscribers));
-        assert_eq!(MemberCascade::from_homes([unread], true).inherited("notes/article.md"), Some(Members::Subscribers));
+        assert_eq!(SourcePolicy::from_homes([unreadable], false).inherited("notes/article.md"), Some(Members::Subscribers));
+        assert_eq!(SourcePolicy::from_homes([unread], true).inherited("notes/article.md"), Some(Members::Subscribers));
         for declared in [Members::Public, Members::Paid] {
-            let policy = MemberCascade::from_homes([unread, ("essays/index.md", HomeCascade::Read(Some(declared)))], false);
+            let policy = SourcePolicy::from_homes([unread, ("essays/index.md", HomeCascade::Read(Some(declared)))], false);
             assert_eq!(policy.inherited("notes/article.md"), Some(Members::Subscribers), "{declared:?}");
         }
-        let plain = MemberCascade::from_homes([unread, ("essays/index.md", HomeCascade::Read(None))], false);
+        let plain = SourcePolicy::from_homes([unread, ("essays/index.md", HomeCascade::Read(None))], false);
         assert_eq!(plain.inherited("notes/article.md"), None);
     }
 }

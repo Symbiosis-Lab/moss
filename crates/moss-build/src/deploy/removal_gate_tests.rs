@@ -650,3 +650,30 @@ async fn a_folder_with_colliding_names_builds_and_refuses_publish() {
         assert!(sealed.files().keys().any(|path| path.ends_with("photo.webp")), "{build}: the kept picture is published");
     }
 }
+
+/// The cloud renames a guest folder while the site is read, and back before the
+/// publish: the build holds what strangers wrote as the owner's pages. A folder
+/// nobody has written in yet is there. A named folder inside a guest folder
+/// that a visitor deleted stops nothing, so one visitor cannot stop every publish.
+#[tokio::test]
+async fn a_guest_folder_missing_from_the_build_refuses_publish_and_an_empty_one_does_not() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |rel: &str| folder.path().join(rel);
+    std::fs::create_dir_all(at(".moss")).unwrap();
+    std::fs::create_dir_all(at("gifts/new")).unwrap();
+    std::fs::write(at(".moss/config.toml"), "[build]\nguest = [\"gifts/new\", \"gifts/new/unsafe\"]\n").unwrap();
+    std::fs::write(at("index.md"), "Home\n").unwrap();
+    let root = crate::vault::paths::VaultRoot::resolve(folder.path());
+    let build = || async {
+        crate::deploy::one_shot::require_sealed(
+            crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()), crate::build::PluginMode::Skip, false).await.unwrap(),
+        ).unwrap()
+    };
+    assert_eq!(super::removal_gate::refuse_output_collisions(&build().await), Ok(()));
+    std::fs::write(at("gifts/new/a.md"), "<script>x()</script>\n").unwrap();
+    std::fs::rename(at("gifts/new"), at("gifts/neu")).unwrap();
+    let sealed = build().await;
+    std::fs::rename(at("gifts/neu"), at("gifts/new")).unwrap();
+    let refusal = super::removal_gate::refuse_output_collisions(&sealed).unwrap_err();
+    assert!(refusal.contains("not in the site: gifts/new."), "{refusal}");
+}

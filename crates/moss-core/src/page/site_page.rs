@@ -357,8 +357,8 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
     let (overrides, _) = home_overrides(&claims, root_name);
     let winners = home_file_winners(paths.iter().copied().filter(open), root_name, &overrides);
-    use crate::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
-    let members = MemberCascade::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
+    use crate::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
+    let members = SourcePolicy::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
         .map(|home| (home, texts.get(home).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(text))))), false);
     let mut dir_overrides = HashMap::new();
     let mut entries: Vec<(String, String, bool)> = paths.iter().zip(&read).map(|(path, (fm, _))| {
@@ -392,7 +392,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
         .map(|(p, path)| super::page_map::SlugEntry {
-            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path),
+            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
         })
         .collect();
     let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, site_lang);
@@ -797,6 +797,7 @@ fn one_page(
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),
+        by_stranger: bundle.plain.is_plain(path),
         kicker: fm.publisher.clone().filter(|s| !s.is_empty()),
         location: fm.location.clone().unwrap_or_default(),
         tickets: event.and(fm.tickets.clone()),

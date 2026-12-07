@@ -1136,8 +1136,10 @@ mod tests {
     /// A generation that restricted a page publishes only once the site names
     /// the moss its members pages need; a config that cannot take the floor
     /// refuses the publish before any network call.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_members_generation_refuses_when_the_floor_cannot_be_written() {
+        use std::os::unix::fs::PermissionsExt;
         let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         let prev_url = std::env::var("MOSS_SETA_URL").ok();
         let closed_addr = {
@@ -1152,8 +1154,9 @@ mod tests {
         pending.mark_restricts_pages();
         let sealed = pending.seal();
         std::fs::create_dir_all(MossPaths::new(dir.path()).generation_dir(sealed.generation_id())).unwrap();
-        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
-        std::fs::write(dir.path().join(".moss/config.toml"), "[site\n").unwrap();
+        let moss = dir.path().join(".moss");
+        std::fs::create_dir_all(&moss).unwrap();
+        std::fs::write(moss.join("config.toml"), "[site]\n").unwrap();
 
         let sink = progress::silent();
         let spy = SpyPorts::default();
@@ -1162,7 +1165,9 @@ mod tests {
             folder_path: dir.path(), identity: &identity, site_id: "members-floor-test",
             sink: &sink, ports: &spy, events_lock: &events_lock,
         };
+        std::fs::set_permissions(&moss, std::fs::Permissions::from_mode(0o555)).unwrap();
         let result = push_without_rebuild(&sealed, &cx).await;
+        std::fs::set_permissions(&moss, std::fs::Permissions::from_mode(0o755)).unwrap();
         match prev_url {
             Some(u) => std::env::set_var("MOSS_SETA_URL", u),
             None => std::env::remove_var("MOSS_SETA_URL"),

@@ -236,6 +236,18 @@ impl FolderIndexPlan {
             FolderIndexEntry { folder, document_index }
         }).collect();
         crate::build::types::mark_hidden_folders(documents);
+        let guest_folders: HashSet<String> = folder_index_keys(&project.dirs, dir_overrides)
+            .filter(|(dir, _)| project.plain.is_guest_folder(dir)).map(|(_, key)| key).collect();
+        for doc in documents.iter_mut() {
+            doc.guest = match &doc.source_path {
+                Some(path) => project.plain.is_guest(path),
+                None => doc.url_path.strip_suffix("/index.html").is_some_and(|key| guest_folders.contains(key)),
+            };
+            // The listing of a guest folder holds the pages of the guest folders named below it.
+            if doc.guest && matches!(doc.kind, moss_core::PageKind::Folder) {
+                doc.children_depth = Some("all".to_string());
+            }
+        }
         // A storage folder's listing is not written; its address forwards home.
         passthrough_stubs.extend(project.storage_folders.iter().map(|f| (format!("{f}/"), "/".to_string()))); // allow:served-path-url-construct (the address the listing had, the redirect source)
         Self { entries, passthrough_stubs }

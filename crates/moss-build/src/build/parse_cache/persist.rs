@@ -107,6 +107,8 @@ struct Rest {
     embed_deps: Vec<(String, String)>,
     missing_reference_occurrences: Vec<crate::build::types::ReferenceOccurrence>,
     remote_picture_occurrences: Vec<crate::build::types::ReferenceOccurrence>,
+    #[serde(default)]
+    plain: bool,
 }
 
 /// A body plan of HTML, folder-embed sections and inline subscribe forms. A plan
@@ -206,6 +208,7 @@ impl SavedDoc {
             listed: _,
             search_engines: _,
             hidden_home: _,
+            guest: _,
             slot: _,
             slot_only: _,
             description: _,
@@ -312,6 +315,7 @@ impl SavedDoc {
             embed_deps,
             missing_reference_occurrences,
             remote_picture_occurrences,
+            plain,
         } = doc;
         if !translations.is_empty() || !placed_fields.is_empty() || !declared.is_empty() || hero_from.is_some() {
             return None;
@@ -395,6 +399,7 @@ impl SavedDoc {
                 embed_deps: embed_deps.clone(),
                 missing_reference_occurrences: missing_reference_occurrences.clone(),
                 remote_picture_occurrences: remote_picture_occurrences.clone(),
+                plain: *plain,
             },
         })
     }
@@ -467,6 +472,7 @@ impl SavedDoc {
             embed_deps,
             missing_reference_occurrences,
             remote_picture_occurrences,
+            plain,
         } = rest;
         doc.logo = logo;
         doc.card_cover = card_cover;
@@ -533,6 +539,7 @@ impl SavedDoc {
         doc.embed_deps = embed_deps;
         doc.missing_reference_occurrences = missing_reference_occurrences;
         doc.remote_picture_occurrences = remote_picture_occurrences;
+        doc.plain = plain;
         doc
     }
 }

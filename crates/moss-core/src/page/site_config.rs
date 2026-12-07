@@ -2,6 +2,7 @@
 //! to the host; malformed values must not erase their valid neighbours.
 use std::collections::BTreeMap;
 use serde::Deserialize;
+use crate::frontmatter::plain_folders::PlainFolders;
 use crate::terms::config::RawKind;
 
 /// One deserialization shape for config.toml, independent of the typed contract.
@@ -105,6 +106,16 @@ pub(crate) fn read_count(value: Option<&ConfigValue>, key: &str, warnings: &mut 
     }, key, "text, a table of text per language, or false", warnings).unwrap_or_default()
 }
 
+fn plain_folders(build: Option<&BTreeMap<String, ConfigValue>>) -> Result<PlainFolders, String> {
+    let names = |key: &str| -> Result<Vec<String>, String> {
+        let Some(value) = build.and_then(|b| b.get(key)) else { return Ok(Vec::new()) };
+        value.array().and_then(|names| names.iter().map(|n| n.text().cloned()).collect())
+            .ok_or_else(|| format!("[build] {key} must be a list of folders, such as [\"Gifts\"]."))
+    };
+    PlainFolders::new(&names("plain")?, &names("guest")?)
+        .map_err(|name| format!("[build] plain and guest name folders inside the site, such as \"Gifts\"; \"{name}\" is not one."))
+}
+
 /// Narrow typed config shared across hosts. Plugin contributions come from the
 /// separately supplied manifests, through `plugin_source::read_manifest`; the
 /// config's `[plugins]` settings (including arrays of tables) are host-owned.
@@ -119,6 +130,8 @@ pub struct CoreConfig {
     series_position: Option<bool>,
     children_count: Vec<(String, String)>,
     passthrough: Vec<String>,
+    plain: PlainFolders,
+    plain_problem: Option<String>,
     /// The `[fields.<name>]` tables, read for their `label` and what the editor's schema takes.
     fields: BTreeMap<String, ConfigValue>,
 }
@@ -142,6 +155,10 @@ impl CoreConfig {
         config.passthrough = build.and_then(|b| read(b.get("passthrough"), ConfigValue::array,
             "[build] passthrough", "a list", &mut warnings))
             .into_iter().flatten().filter_map(|v| v.text().cloned()).collect();
+        match plain_folders(build) {
+            Ok(plain) => config.plain = plain,
+            Err(problem) => { warnings.push(problem.clone()); config.plain_problem = Some(problem); }
+        }
         config.fields = table.get("fields").and_then(ConfigValue::table).cloned().unwrap_or_default();
         let terms = read(table.get("terms"), ConfigValue::table, "[terms]", "a table", &mut warnings);
         for (key, value) in terms.into_iter().flatten() {
@@ -188,6 +205,12 @@ impl CoreConfig {
     /// `[build].passthrough` in order; entries that are not text are dropped.
     pub fn passthrough(&self) -> &[String] {
         &self.passthrough
+    }
+
+    /// `[build].plain` and `[build].guest`. A value that names no folder is an error,
+    /// never an empty list: read as absent it would publish what strangers wrote whole.
+    pub fn plain_folders(&self) -> Result<&PlainFolders, &str> {
+        self.plain_problem.as_deref().map_or(Ok(&self.plain), Err)
     }
 
     pub fn terms_kinds(&self) -> Vec<RawKind> {

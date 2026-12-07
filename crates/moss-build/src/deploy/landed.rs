@@ -338,10 +338,13 @@ struct Stamps {
 /// Only a file that still holds the bytes that were published is stamped: one
 /// edited since the build may carry a newer uid, or an edit the record must
 /// still read as unpublished. It keeps the record's uid until a later publish
-/// stamps it.
+/// stamps it. A file in a plain folder is never written: a visitor may be
+/// typing in it, and a curator copies it. The record alone holds its uid.
 async fn stamp_published_uids(folder: &Path, sealed: &SealedManifest) -> Stamps {
+    let plain = crate::build::scan::members::plain_folders(folder);
     let pages: Vec<(String, String, String)> = sealed
         .published_uids()
+        .filter(|(source, _)| !plain.is_plain(source))
         .filter_map(|(source, meta)| Some((source.to_string(), meta.uid.clone()?, sealed.sources().get(source)?.hash.clone())))
         .collect();
     let root = folder.to_path_buf();

@@ -65,6 +65,7 @@ mod partial_pages_test;
 mod picture_viewer_test;
 mod plain_tab_reload_test;
 mod plugin_hash_cli_test;
+mod publish_identity_dir_test;
 mod rename_help_test;
 mod render_cli_test;
 mod request_forms_test;

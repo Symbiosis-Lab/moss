@@ -90,6 +90,9 @@ pub struct SiteBundle {
     /// `[build].passthrough`, in order.
     #[serde(default)]
     pub passthrough: Vec<String>,
+    /// `[build].plain` and `[build].guest`.
+    #[serde(default)]
+    pub plain: crate::frontmatter::plain_folders::PlainFolders,
 }
 
 /// One installed plugin's frontmatter fields, as a bundle carries them.

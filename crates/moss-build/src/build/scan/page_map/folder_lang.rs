@@ -152,7 +152,7 @@ pub(super) fn resolve_folder_languages_with(
                 match stat_then(&abs_path, |p| std::fs::read_to_string(p)) {
                     (Some(stat), Ok(c)) => {
                         stats.push((f.path.clone(), stat));
-                        bodies.push(moss_core::frontmatter::body(&declarations.members_policy.public_source(&f.path, &c)).to_string());
+                        bodies.push(moss_core::frontmatter::body(&declarations.source_policy.public_source(&f.path, &c)).to_string());
                     }
                     _ => read_whole = false,
                 }

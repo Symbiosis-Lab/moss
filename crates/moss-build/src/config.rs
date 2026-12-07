@@ -285,6 +285,11 @@ impl ConfigFile {
             .unwrap_or_default()
     }
 
+    /// [`CoreConfig::plain_folders`].
+    pub fn plain_folders(&self) -> Result<moss_core::frontmatter::plain_folders::PlainFolders, String> {
+        self.core.plain_folders().cloned().map_err(str::to_string)
+    }
+
     /// `[build].keep_generations` — how many generation directories survive
     /// retention. `None` when absent or not an integer; a malformed knob means
     /// "use the default", never "stop the build".

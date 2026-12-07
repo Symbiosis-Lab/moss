@@ -164,11 +164,8 @@ fn closing_strip_with_credit() -> String {
 
 /// The core stylesheet — everything not behind a gate.
 ///
-/// Aliases `template::DEFAULT_CSS` rather than `include_str!`-ing the same
-/// file a second time: two embeddings of one file are two things to keep in
-/// step, and the template module's constant is the one the render tests
-/// already read.
-pub const CORE_CSS: &str = crate::build::page::shell::DEFAULT_CSS;
+/// One `static`, so the binary holds the sheet once however the crate is split.
+pub use crate::build::page::shell::DEFAULT_CSS as CORE_CSS;
 
 /// The mark and the name beside it — ink colour, the green drop's dark lift,
 /// the Chinese face — shared with the launcher, which `@import`s the same

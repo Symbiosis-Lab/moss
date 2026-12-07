@@ -98,6 +98,8 @@ pub struct CardFacts {
     /// Where the card links instead of the page: a valid `external_url:`, or
     /// for a page-less entry also a path on the site.
     pub outlet: Option<String>,
+    /// A stranger wrote the page, and so where its card links.
+    pub by_stranger: bool,
     /// `publisher:`, shown above the title.
     pub kicker: Option<String>,
     pub location: Vec<String>,
@@ -321,6 +323,8 @@ pub struct ChildItemProps {
     /// The summary row links it from a `★` mark; the minimal row has no slot
     /// for a second anchor.
     pub permalink: Option<String>,
+    /// The `rel` attribute of every link to `url`, with a space before it, or nothing.
+    pub rel_attr: &'static str,
     /// The page's own `url_path`. Unlike `url`, neither `external_url:` nor a
     /// directory override changes it, so it is what breaks a tie between two
     /// cards on the same date.
@@ -517,6 +521,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         cover,
         kicker: facts.kicker.clone(),
         permalink,
+        rel_attr: if facts.by_stranger { crate::frontmatter::plain_text::LINK_REL_ATTR } else { "" },
         url_path: page.url_path().to_string(),
         order: page.order(),
         count_setting,

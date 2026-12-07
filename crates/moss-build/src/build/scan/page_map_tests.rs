@@ -1372,7 +1372,7 @@ mod frontmatter_scan_cache_tests {
 
         let cache_path = dir.path().join("frontmatter-scan.json");
         cache.save(&cache_path).expect("save must succeed");
-        let reloaded = FrontmatterScanCache::load(&cache_path);
+        let reloaded = FrontmatterScanCache::load(&cache_path, &Default::default(), []);
         assert_eq!(
             reloaded.entries.get("about.md").map(|e| &e.url_override),
             Some(&Some("custom-slug".to_string())),
@@ -1402,7 +1402,7 @@ mod frontmatter_scan_cache_tests {
 
         let cache_path = dir.path().join("frontmatter-scan.json");
         cache.save(&cache_path).expect("save must succeed");
-        let mut reloaded = FrontmatterScanCache::load(&cache_path);
+        let mut reloaded = FrontmatterScanCache::load(&cache_path, &Default::default(), []);
         assert_eq!(reloaded.declared_lang("index.md"), Some("zh-hant"), "lost in save/load");
 
         // Second build, file untouched: served from the entry, and the file
@@ -1428,7 +1428,7 @@ mod frontmatter_scan_cache_tests {
         )
         .unwrap();
         assert!(
-            FrontmatterScanCache::load(&path).entries.is_empty(),
+            FrontmatterScanCache::load(&path, &Default::default(), []).entries.is_empty(),
             "a schema-less cache must be discarded, not read as 'declares nothing'"
         );
     }
@@ -1436,7 +1436,7 @@ mod frontmatter_scan_cache_tests {
     #[test]
     fn load_of_a_missing_file_is_a_cold_empty_cache_not_an_error() {
         let dir = tempfile::tempdir().expect("failed to create temp dir");
-        let cache = FrontmatterScanCache::load(&dir.path().join("does-not-exist.json"));
+        let cache = FrontmatterScanCache::load(&dir.path().join("does-not-exist.json"), &Default::default(), []);
         assert!(cache.entries.is_empty());
     }
 }

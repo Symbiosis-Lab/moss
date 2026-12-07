@@ -1223,7 +1223,7 @@ fn copy_asset_entry(
     // A file beneath a members cascade is published only as its gated copy.
     // A link there is not published: its target would be served to everyone.
     let access = file_path.strip_prefix(source_root).ok()
-        .and_then(|rel| crate::build::scan::members::file_access(&ctx.members_policy, &logical_path(rel)).gated());
+        .and_then(|rel| crate::build::scan::members::file_access(&ctx.source_policy, &logical_path(rel)).gated());
     if access.is_some() && file_type.is_symlink() {
         run.stats.skipped_symlinks += 1;
         return;
@@ -1526,11 +1526,11 @@ pub(crate) fn copy_deferred_assets(
     let mut copy = html.copy;
     let mut run = AssetWalkTally { stats: html.stats, cloud_held_rasters: Some(Vec::new()), ..Default::default() };
     let encodes_before = crate::build::media::encodes_on_this_thread();
-    let layer_sources = crate::config::map_layers::declared_sources(source_root);
+    let walk = crate::build::scan::classify::SiteWalk::new(source_root, ctx.source_policy.plain());
     for entry in WalkDir::new(source_root)
         .sort_by(crate::build::scan::path_collision::nfc_name_order)
         .into_iter()
-        .filter_entry(|e| crate::build::scan::classify::left_out_with_layer_sources(e, source_root, &layer_sources).is_none())
+        .filter_entry(|e| walk.left_out(e).is_none())
     {
         if stop() {
             return walk_superseded(&tx, run.stats, encodes_before);

@@ -81,8 +81,8 @@ pub struct ArticleInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub untitled: bool,
 
-    /// A page reached only by its link (`search_engines: false`): no copy of
-    /// it goes anywhere, whatever its channel choices say.
+    /// A page reached only by its link (`search_engines: false`), or one of a
+    /// plain folder: no copy of it goes anywhere, whatever its channel choices say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden_from_search_engines: bool,
 }
@@ -555,7 +555,7 @@ pub fn build_article_map(
             uid: doc.uid.clone(),
             syndicate: doc.channels(),
             untitled: doc.untitled,
-            hidden_from_search_engines: doc.hidden_from_search_engines(),
+            hidden_from_search_engines: doc.kept_from_channels(),
         };
         map.articles.insert(pretty_url, article_info);
     }

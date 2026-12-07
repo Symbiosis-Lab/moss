@@ -177,6 +177,7 @@ pub fn resolve_duplicate_slugs_with_lang(
         lang: d.lang,
         slot_only: d.slot_only,
         source_path: d.source_path.as_deref(),
+        plain: d.plain,
     }).collect();
     let (moved, collisions) = moss_core::page::page_map::resolve_duplicate_slugs(&entries, site_lang);
     for (i, url_path) in moved {

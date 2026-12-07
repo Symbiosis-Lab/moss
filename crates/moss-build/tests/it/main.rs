@@ -15,6 +15,7 @@ const OWN_PROCESS: &[&str] = &[
     "first_picture_cover_test",
     "folder_trust_test",
     "ghost_import_test",
+    "guest_folder_test",
     "hash_index_tally_test",
     "hero_caption_links_test",
     "image_alt_warning_test",

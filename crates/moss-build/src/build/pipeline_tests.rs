@@ -7386,6 +7386,23 @@ fn an_unreadable_config_toml_withholds_the_complete_generation() {
     assert!(matches!(promotion, crate::build::ship::Promotion::Withheld(crate::build::ship::WithholdReason::SourcesDownloading)));
 }
 
+/// Settings that arrive while a site is read would otherwise publish what
+/// strangers wrote as the owner's pages.
+#[test]
+fn a_guest_folder_named_after_the_scan_stops_the_build() {
+    let (test_dir, _cleanup) = create_test_dir();
+    let folder_path = test_dir.to_str().unwrap();
+    fs::write(test_dir.join("index.md"), "Hello.\n").unwrap();
+    fs::create_dir_all(test_dir.join("gifts")).unwrap();
+    fs::write(test_dir.join("gifts/a.md"), "<script>x()</script>\n").unwrap();
+    let scanned = scan_folder(folder_path).unwrap();
+    fs::create_dir_all(test_dir.join(".moss")).unwrap();
+    fs::write(test_dir.join(".moss/config.toml"), "[build]\nguest = [\"gifts\"]\n").unwrap();
+    let err = build_test_with_structure(folder_path, scanned).unwrap_err();
+    assert!(err.contains("changed while the site was being read"), "{err}");
+    build_test_promoted_or_withheld(folder_path).unwrap();
+}
+
 /// `footer.md` is the fourth structural source, and the odd one of this
 /// group: it owns no page output of its own (`footer.rs`'s own
 /// last-known-good cache is what keeps the chrome from vanishing off every

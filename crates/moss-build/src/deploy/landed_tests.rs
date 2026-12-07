@@ -1003,3 +1003,16 @@ async fn a_publish_elsewhere_hands_moss_the_settings_and_brings_the_records_home
     let held = std::fs::read_to_string(root.join(".moss/data/email/events.jsonl")).expect("the readers' records came home");
     assert!(held.contains("subscribed"), "{held}");
 }
+
+/// A visitor may be typing in the file, and a curator copies it: a stamp would
+/// collide with the one and give the other a second page with its id.
+#[tokio::test]
+async fn a_page_in_a_guest_folder_is_never_written_and_keeps_its_uid_in_the_record() {
+    let pages = [("gifts/a.md", "aabbccdd"), ("posts/b.md", "bbccddee")];
+    let (vault, sealed) = stamped_vault(&[("gifts/a.md", "A gift\n"), ("posts/b.md", "A post\n"),
+        (".moss/config.toml", "schema_version = 7\n[build]\nguest = [\"gifts\"]\n")], &pages, &[], &["gifts/a.md", "posts/b.md"]);
+    let record = land(vault.path(), &sealed).await;
+    assert_eq!(read(vault.path(), "gifts/a.md"), "A gift\n");
+    assert!(read(vault.path(), "posts/b.md").contains("bbccddee"));
+    assert!(record.sources.contains_key("gifts/a.md"));
+}

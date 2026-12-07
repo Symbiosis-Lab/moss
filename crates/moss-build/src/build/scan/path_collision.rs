@@ -170,22 +170,30 @@ fn rename_advice(a: &str, b: &str) -> String {
 
 /// Leaves the second file of each colliding pair, the decomposed spelling or
 /// else the later in [`nfc_order`], out of
-/// `found`, so the folder builds alike on every machine, and returns the
-/// problems naming both files of each pair. A recorded problem refuses
-/// publish. The accent pairs `spellings` saw were left out by the walk.
-pub(crate) fn leave_out_colliding_files(found: &mut ProjectStructure, spellings: &Spellings) -> Vec<String> {
+/// `found`, so the folder builds alike on every machine, and adds to its
+/// `path_collisions` the problems naming both files of each pair outside the
+/// plain folders. A recorded problem refuses publish. The accent pairs `spellings` saw were left out by the walk.
+pub(crate) fn leave_out_colliding_files(found: &mut ProjectStructure, spellings: &Spellings) {
     let files = [&found.markdown_files, &found.html_files, &found.notebook_files, &found.other_files];
     let others = files.into_iter().flatten().map(|f| (f.path.as_str(), false));
     let media = found.image_files.iter().chain(&found.video_files).map(|f| (f.path.as_str(), true));
     // The composed spelling is kept, as `rename_advice` names the other.
     let order = |a: &str, b: &str| unicode_normalization::is_nfc(b).cmp(&unicode_normalization::is_nfc(a)).then_with(|| nfc_order(a, b));
     let kept_first = |(a, b, name): (String, String, String)| if order(&a, &b).is_gt() { (b, a, name) } else { (a, b, name) };
-    let (mut same_name, shared): (Vec<_>, Vec<_>) =
+    let (mut same_name, mut shared): (Vec<_>, Vec<_>) =
         colliding_pairs(others.chain(media)).into_iter().map(kept_first).partition(|(a, b, _)| fold(a) == fold(b));
     let left_out: HashMap<String, String> = same_name.iter().chain(&shared).map(|(kept, out, _)| (out.clone(), kept.clone())).collect();
     same_name.extend(spellings.pairs.iter().map(|(a, b)| (a.clone(), b.clone(), String::new())));
+    // The names in a plain folder are strangers' choice, and no reason to hold the site.
+    for pairs in [&mut same_name, &mut shared] {
+        pairs.retain(|(kept, out, _)| {
+            let plain = found.plain.is_plain(out);
+            if plain { crate::build::cli_output::log_note!("{out} is left out: {kept} has the same name on the site"); }
+            !plain
+        });
+    }
     let outs = |pairs: &[(String, String, String)]| pairs.iter().map(|(_, out, _)| format!("`{out}`")).collect::<Vec<_>>().join(", ");
-    let mut problems = Vec::new();
+    let problems = &mut found.path_collisions;
     if !same_name.is_empty() {
         let fixes: Vec<String> = same_name.iter().map(|(a, b, _)| rename_advice(a, b)).collect();
         problems.push(format!(
@@ -214,7 +222,6 @@ pub(crate) fn leave_out_colliding_files(found: &mut ProjectStructure, spellings:
     if let Some(kept) = found.homepage_file.as_ref().and_then(|home| left_out.get(home)) {
         found.homepage_file = Some(kept.clone());
     }
-    problems
 }
 
 #[cfg(test)]
@@ -281,11 +288,13 @@ mod tests {
         let image = |path: &str| crate::types::content::MediaMetadata { path: path.into(), ..Default::default() };
         let paths = |found: &ProjectStructure| found.image_files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
         let mut found = ProjectStructure { image_files: vec![image("images/caf\u{e9}.png"), image("images/plain.png")], total_files: 2, ..Default::default() };
-        assert!(leave_out_colliding_files(&mut found, &Spellings::default()).is_empty());
+        leave_out_colliding_files(&mut found, &Spellings::default());
+        assert!(found.path_collisions.is_empty());
         assert_eq!(paths(&found).len(), 2);
         found.image_files.insert(0, image("images/Cafe\u{301}.png"));
         found.total_files = 3;
-        let problems = leave_out_colliding_files(&mut found, &Spellings::default()).join(" ");
+        leave_out_colliding_files(&mut found, &Spellings::default());
+        let problems = found.path_collisions.join(" ");
         assert!(problems.contains("leaves out `images/Cafe\u{301}.png`"), "{problems}");
         assert!(problems.contains("rename `images/Cafe\u{301}.png`, whose accent is stored as two characters, not `images/caf\u{e9}.png`"), "{problems}");
         assert_eq!(paths(&found), ["images/caf\u{e9}.png", "images/plain.png"]);
@@ -303,7 +312,9 @@ mod tests {
         assert_eq!(spellings.logical(&decomposed, Path::new("images/cafe\u{301}.png")), None);
         assert_eq!(spellings.logical(&composed, Path::new("images/caf\u{e9}.png")).as_deref(), Some("images/caf\u{e9}.png"));
         assert_eq!(spellings.logical(&index, Path::new("index.md")).as_deref(), Some("index.md"));
-        let problems = leave_out_colliding_files(&mut ProjectStructure::default(), &spellings).join(" ");
+        let mut found = ProjectStructure::default();
+        leave_out_colliding_files(&mut found, &spellings);
+        let problems = found.path_collisions.join(" ");
         assert!(problems.contains("leaves out `images/cafe\u{301}.png`"), "{problems}");
         assert!(problems.contains("rename `images/cafe\u{301}.png`, whose accent is stored as two characters, not `images/caf\u{e9}.png`"), "{problems}");
         assert_eq!(problems.matches("rename").count(), 1, "{problems}");
@@ -379,7 +390,8 @@ mod tests {
         let image = |path: &str| crate::types::content::MediaMetadata { path: path.into(), ..Default::default() };
         let names = ["photo.jpg", "photo.png", "logo.gif", "Logo.gif"];
         let mut found = ProjectStructure { image_files: names.map(image).to_vec(), total_files: 4, ..Default::default() };
-        let problems = leave_out_colliding_files(&mut found, &Spellings::default()).join(" ");
+        leave_out_colliding_files(&mut found, &Spellings::default());
+        let problems = found.path_collisions.join(" ");
         assert!(problems.contains("rename `Logo.gif` or `logo.gif`") && problems.contains("which are both published as `photo.webp`"), "{problems}");
         let kept: Vec<_> = found.image_files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(kept, ["photo.jpg", "Logo.gif"]);

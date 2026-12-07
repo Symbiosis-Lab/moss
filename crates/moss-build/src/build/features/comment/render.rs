@@ -7,6 +7,7 @@ use serde::Serialize;
 use super::{CommentI18n, NormalizedComment};
 use crate::build::features::{html_escape, inactive_label, CHECK_SVG};
 use crate::i18n::Language;
+use moss_core::frontmatter::plain_text::LINK_REL_ATTR;
 
 /// Format a comment count string using i18n.
 pub fn format_comment_count(count: usize, i18n: &CommentI18n) -> String {
@@ -273,7 +274,7 @@ fn render_comment_item(
     // Author (with link only for http(s) URLs — see is_safe_http_url).
     if let Some(url) = comment.author.url.as_deref().filter(|u| is_safe_http_url(u)) {
         html.push_str(&format!(
-            "{}    <a href=\"{}\" class=\"comment-author\" rel=\"nofollow ugc noopener\" target=\"_blank\">{}</a>\n",
+            "{}    <a href=\"{}\" class=\"comment-author\"{LINK_REL_ATTR} target=\"_blank\">{}</a>\n",
             pad, html_escape(url), html_escape(author_label)
         ));
     } else {

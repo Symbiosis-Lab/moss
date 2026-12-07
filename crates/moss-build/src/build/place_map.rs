@@ -81,7 +81,8 @@ const MAX_LABELS_BYTES: usize = 4_000_000;
 // moss binary uncompressed, which is exactly the budget this pack is
 // measured against (scripts/place-map/README.md). `raw_pack_bytes` is the
 // only thing that decompresses it, once, behind `embedded`'s cache below.
-const PACK_BROTLI: &[u8] = include_bytes!(concat!(
+// `static`, not `const`: a constant is copied into every codegen unit that reads it.
+static PACK_BROTLI: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/data/place-map/place-map-v1.bin.br"
 ));

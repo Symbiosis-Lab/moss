@@ -594,7 +594,7 @@ impl Default for ShellProcessor {
 /// The embedded CSS ensures consistent styling in generated static sites across
 /// different environments. For reliable rebuilds when CSS changes, see build.rs
 /// which uses rerun-if-changed to track asset dependencies.
-pub const DEFAULT_CSS: &str = include_str!("../../assets/css/site.css");
+pub static DEFAULT_CSS: &str = include_str!("../../assets/css/site.css");
 
 /// Minifies CSS by removing comments, collapsing whitespace, and removing
 /// unnecessary characters. This is a simple, regex-free minifier that covers

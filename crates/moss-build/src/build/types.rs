@@ -828,6 +828,15 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub remote_picture_occurrences: Vec<ReferenceOccurrence>,
+    /// The page lies in a plain folder (`[build] plain` or `guest`).
+    #[serde(skip)]
+    #[specta(skip)]
+    pub plain: bool,
+    /// The page, or the folder a generated one lists, lies in a guest folder.
+    /// Set for every page by `FolderIndexPlan::resolve`.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub guest: bool,
 }
 
 pub use moss_core::resolve::folder_within;
@@ -972,10 +981,31 @@ impl ParsedDocument {
 
     /// A public page that does not ask to be left out of search
     /// (`search_engines: false`, its own or its folder home's). It alone
-    /// decides the page's `noindex`, its place in the site's search, the
-    /// hover-preview file, the places map and the photography and video pages.
+    /// decides the page's place in the site's search, the hover-preview file,
+    /// the places map and the photography and video pages.
     pub fn is_indexable(&self) -> bool {
         self.is_public_page() && !self.hidden_from_search_engines()
+    }
+
+    /// Whether the files that name pages outside the site (`sitemap.xml`,
+    /// `llms.txt` and the feeds) hold the page: one the lists hold and no guest
+    /// wrote. A feed reader keeps an entry after the page is deleted.
+    pub fn is_named_outside(&self) -> bool {
+        self.is_listable() && !self.guest
+    }
+
+    /// Whether the page is `noindex`. A guest's page always is, though the site's
+    /// own lists and search show it: it goes live before its owner has read it,
+    /// and a search result outlives the file.
+    pub fn is_noindex(&self) -> bool {
+        self.guest || !self.is_indexable()
+    }
+
+    /// A copy posted elsewhere names the page to everyone and speaks for the
+    /// site, so one reached only by its link posts none, and neither does one
+    /// that strangers write, whatever a folder cascades.
+    pub fn kept_from_channels(&self) -> bool {
+        self.plain || self.hidden_from_search_engines()
     }
 
     /// `search_engines: false`, the page's own or its folder home's.
@@ -983,11 +1013,9 @@ impl ParsedDocument {
         self.search_engines == Some(false) || self.hidden_home.is_some()
     }
 
-    /// Where this page's copies go. A copy posted elsewhere names the page to
-    /// everyone, so a page reached only by its link posts none, whatever a
-    /// folder cascades.
+    /// Where this page's copies go.
     pub fn channels(&self) -> Option<Vec<String>> {
-        if self.hidden_from_search_engines() { Some(Vec::new()) } else { self.syndicate.clone() }
+        if self.kept_from_channels() { Some(Vec::new()) } else { self.syndicate.clone() }
     }
 }
 
@@ -1367,6 +1395,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
             cover: self.cover.clone(),
             cover_type: self.cover_type.clone(),
             outlet: moss_core::page::card::outlet_href(str_field("external_url"), self.is_pageless_entry()),
+            by_stranger: self.plain,
             kicker: str_field("publisher").filter(|s| !s.is_empty()).map(str::to_string),
             location: self.location.clone(),
             tickets: self.event.as_ref().and_then(|e| e.tickets.clone()),

@@ -548,3 +548,18 @@ fn a_choice_never_sends_a_page_reached_only_by_its_link() {
     assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(HIDDEN.to_string()));
     assert_eq!(choice_files(&dir), vec![format!("{UID}.xcom")], "a refused click records nothing");
 }
+
+#[test]
+fn a_page_in_a_guest_folder_goes_to_no_channel_and_says_why() {
+    let dir = site_with_x("---\ntitle: A\n---\n\nBody stays.\n");
+    let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
+    map.articles.get_mut(URL).unwrap().hidden_from_search_engines = true;
+    map.save(&dir.path().join(".moss")).unwrap();
+    let config = dir.path().join(".moss/config.toml");
+    let before = std::fs::read_to_string(&config).unwrap_or_default();
+    let folder = SOURCE.split_once('/').unwrap().0;
+    std::fs::write(&config, format!("{before}\n[build]\nguest = [\"{folder}\"]\n")).unwrap();
+    let chips = read_post(dir.path(), SOURCE).unwrap();
+    assert!(chips.iter().all(|c| c.reason.as_deref() == Some(PLAIN)), "{chips:?}");
+    assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(PLAIN.to_string()));
+}

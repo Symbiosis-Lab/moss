@@ -161,7 +161,7 @@ pub fn render_item_with_typesetting(
             let (open, close) = super::link_or_box(
                 props.url.as_deref(),
                 "div",
-                &format!(r#" class="moss-card"{}{}{}"#, label_attr, props.root_attrs(), cover_color_attrs),
+                &format!(r#" class="moss-card"{}{}{}{}"#, props.rel_attr, label_attr, props.root_attrs(), cover_color_attrs),
             );
             (
                 open,

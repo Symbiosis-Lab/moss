@@ -16,7 +16,9 @@
 //! so callers can do surgical replacement without re-serializing.
 
 pub mod members;
-pub mod member_cascade;
+pub mod plain_folders;
+pub mod plain_text;
+pub mod source_policy;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

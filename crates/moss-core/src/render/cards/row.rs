@@ -20,6 +20,7 @@ pub struct ArticleListItemProps {
     /// The page's own `url_path`, which breaks a tie between two rows on the
     /// same date — the same key the folder's series links use.
     pub url_path: String,
+    pub rel_attr: &'static str,
     /// The page's `order:`, which orders rows on one date.
     pub order: Option<i32>,
     /// The page's resolved place, plain and unlinked (`ParsedDocument::place_names`)
@@ -50,6 +51,7 @@ impl From<&ChildItemProps> for ArticleListItemProps {
             url: item.url.clone(),
             title: item.title.clone(),
             url_path: item.url_path.clone(),
+            rel_attr: item.rel_attr,
             order: item.order,
             place: item.place.clone(),
             when_html: item.when_html.clone(),
@@ -118,7 +120,7 @@ pub fn render(
     typesetting: Option<&str>,
 ) -> String {
     if no_date {
-        let (open, close) = link_or_box(props.url.as_deref(), "span", r#" class="moss-prefix-link""#);
+        let (open, close) = link_or_box(props.url.as_deref(), "span", &format!(r#" class="moss-prefix-link"{}"#, props.rel_attr));
         return format!(
             r#"<p class="moss-card"{}>{open}{}{close}</p>"#,
             root_attrs(props.source_file.as_deref(), props.when.as_ref()),
@@ -161,7 +163,7 @@ pub fn render(
             date_display
         )
     };
-    let (open, close) = link_or_box(props.url.as_deref(), "span", r#" class="moss-prefix-link""#);
+    let (open, close) = link_or_box(props.url.as_deref(), "span", &format!(r#" class="moss-prefix-link"{}"#, props.rel_attr));
     format!(
         r#"<p class="moss-card"{}>{open}{}{}{close}</p>"#,
         root_attrs(props.source_file.as_deref(), props.when.as_ref()),
@@ -189,7 +191,7 @@ fn row_parts(props: &ChildItemProps, event: Option<&CardLinks>, row_class: &str,
             "</div>".to_string(),
         ),
         None => {
-            let (open, close) = link_or_box(props.url.as_deref(), "div", &format!(r#" class="{row_class}""#));
+            let (open, close) = link_or_box(props.url.as_deref(), "div", &format!(r#" class="{row_class}"{}"#, props.rel_attr));
             (
                 open,
                 title_with_subtitle(format!(r#"<span class="{title_class}"{}>{}{}</span>"#, lang_attr(props.lang.as_ref()), html_escape(&props.title), lang_mark(props.lang.as_ref())), props.subtitle.as_deref()),

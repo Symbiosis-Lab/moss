@@ -91,6 +91,9 @@ pub enum LeftOut {
     /// A folder a `[map.layers.<name>]` table names as its `source`: the
     /// layer's raw plates, read by the build and never published.
     LayerSource,
+    /// A file in a `[build] plain` or `guest` folder that is neither a page nor
+    /// a picture as those folders take them, and why.
+    NotPlain(&'static str),
 }
 
 /// The site walk's rule for one entry, `depth` levels below the site folder (a

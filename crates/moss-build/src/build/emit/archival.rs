@@ -77,7 +77,7 @@ pub(crate) struct Rendered {
 /// name order. A map layer's source folder is out of the scanned structure but
 /// is source a rebuilt folder needs, so all its files join the copy here, scans
 /// included: the published site carries a scan only as warped tiles.
-fn source_files(structure: &ProjectStructure, members_policy: &moss_core::frontmatter::member_cascade::MemberCascade) -> Vec<String> {
+fn source_files(structure: &ProjectStructure, source_policy: &moss_core::frontmatter::source_policy::SourcePolicy) -> Vec<String> {
     let root = Path::new(&structure.root_path);
     let layer_files = crate::config::map_layers::declared_sources(root).into_iter().flat_map(|source| {
         walkdir::WalkDir::new(on_disk(root, &source))
@@ -95,7 +95,7 @@ fn source_files(structure: &ProjectStructure, members_policy: &moss_core::frontm
         .map(|file| file.path.clone())
         .chain(layer_files)
         .filter(|path| !path.split('/').any(|segment| segment == "_moss" || segment == "node_modules"))
-        .filter(|path| crate::build::scan::members::file_access(members_policy, path).gated().is_none())
+        .filter(|path| crate::build::scan::members::file_access(source_policy, path).gated().is_none())
         .collect();
     files.sort_unstable_by(|a, b| crate::build::scan::path_collision::nfc_order(a, b));
     files.dedup();
@@ -112,13 +112,13 @@ pub struct SiteFacts<'a> {
     pub lang: &'a str,
     pub folder_name: Option<&'a str>,
     pub now: chrono::NaiveDateTime,
-    pub members_policy: &'a moss_core::frontmatter::member_cascade::MemberCascade,
+    pub source_policy: &'a moss_core::frontmatter::source_policy::SourcePolicy,
 }
 
 /// What the build knows about the site, for the README and the citation.
 struct EditionInputs<'a> {
     structure: &'a ProjectStructure,
-    members_policy: &'a moss_core::frontmatter::member_cascade::MemberCascade,
+    source_policy: &'a moss_core::frontmatter::source_policy::SourcePolicy,
     documents: &'a [ParsedDocument],
     site_url: Option<&'a SiteUrl>,
     author: Option<String>,
@@ -150,7 +150,7 @@ pub fn from_build(
     );
     let inputs = EditionInputs {
         structure: site.structure,
-        members_policy: site.members_policy,
+        source_policy: site.source_policy,
         documents: site.documents,
         site_url: site_url.as_ref(),
         author: site.author,
@@ -168,12 +168,12 @@ fn emit_source_copy(inputs: EditionInputs<'_>, stage_dir: &Path, pending: &mut P
     let root = Path::new(&inputs.structure.root_path);
     let mut inventory = String::new();
     let mut copied = Vec::new();
-    for rel in source_files(inputs.structure, inputs.members_policy) {
+    for rel in source_files(inputs.structure, inputs.source_policy) {
         // A file the sync client has not materialised yet is left out of this
         // edition rather than failing the build.
         let Ok(bytes) = std::fs::read(on_disk(root, &rel)) else { continue };
         let bytes = if moss_core::source_edit::policy::is_page_path(Path::new(&rel)) {
-            inputs.members_policy.public_source(&rel, &String::from_utf8_lossy(&bytes)).into_owned().into_bytes()
+            inputs.source_policy.public_source(&rel, &String::from_utf8_lossy(&bytes)).into_owned().into_bytes()
         } else { bytes };
         let Ok(served) = ServedPath::for_source_copy(&rel) else { continue };
         BuildContext::for_render(stage_dir, pending).emit(&served, &bytes, HashBucket::Files)?;

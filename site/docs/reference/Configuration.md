@@ -454,6 +454,8 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 | Key | Meaning |
 |---|---|
 | `[build] passthrough` | Paths copied into the site as they are, such as a folder of HTML; a leading `!` leaves one out. |
+| `[build] guest` | Folders anyone may write in, such as a shared cloud folder: `guest = ["Gifts/New"]`. A page there is its name, its text and its http and https links, and stays out of search engines; a folder inside one publishes only when it is named too. |
+| `[build] plain` | Folders whose pages hold text, links and pictures only: `plain = ["Gifts"]`. They are the site's own otherwise, with index pages and a place in search engines. |
 | `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2. |
 | `[build] prune_orphaned_images` | `false` keeps processed pictures no page uses any more. |
 | `[history] enabled` | `false` stops each publish from saving a version in `.moss/history/`. |

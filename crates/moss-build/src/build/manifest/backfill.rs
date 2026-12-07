@@ -154,7 +154,15 @@ pub fn removed_for_seal(mp: &MossPaths, sealed: &SiteHashes) -> Vec<change_set::
     let Some(baseline) = published_record::load_address_baseline(mp, publish_target(mp).as_deref()) else {
         return Vec::new();
     };
-    change_set::removed_addresses(&baseline, sealed, |src| mp.project_root().join(src).symlink_metadata().is_ok())
+    let mut removed = change_set::removed_addresses(&baseline, sealed, |src| mp.project_root().join(src).symlink_metadata().is_ok());
+    // Strangers' pages come and go: one that was emptied, grew too large or lost
+    // its address to another is gone as if deleted, so no visitor can stop a publish.
+    // A page its owner moved to a plain folder is protected like any other.
+    let folders = crate::build::scan::members::plain_folders(mp.project_root());
+    for page in removed.iter_mut().filter(|page| page.source.as_deref().is_some_and(|source| folders.is_guest(source))) {
+        if page.reason == change_set::RemovalReason::Unexplained { page.reason = change_set::RemovalReason::AuthorRemoved; }
+    }
+    removed
 }
 
 /// Output-path → manifest entry for the generation `state.toml` names as the

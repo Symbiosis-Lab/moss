@@ -384,6 +384,28 @@ Where a file goes follows what owns it. `.moss/theme/` is the site's theme, for 
 
 A markdown page can own a script and a stylesheet too: put `essay.js` and `essay.css` in the same folder as `essay.md`, with the same name, and that page, and no other, links them. The stylesheet goes into the page's `<head>` after the theme's, in the same `themes` layer, so at equal specificity the page's rule wins; the script loads as a module after the theme's script. Both files are still served at their own address, byte for byte, and a folder's home page owns `index.js` and `index.css` beside it by the same rule (the file name is the page's source file name, so `notes/notes.md` owns `notes/notes.js`). A language edition's page owns the files in its own folder. A raw HTML page owns its whole document and gets nothing added.
 
+## A folder other people write in
+
+A shared cloud folder lets visitors add pages with no account and no moss. Name it in `.moss/config.toml`, because whatever they write becomes part of the site:
+
+```toml
+[build]
+guest = ["Gifts/New"]
+plain = ["Gifts"]
+```
+
+A **plain** folder is one its owner sorts, such as the folder they move a visitor's page to. A page there is text, links and pictures: headings, lists, quotes, emphasis and code stay, and HTML, fences, embeds, wikilinks, math, tags and every other sign moss reads show as they were typed. The front matter keeps `title`, `cover`, `external_url`, `order`, `weight` and `draft`. A picture is shown if it lies in the site folder; one on another site becomes a link. Only pages and pictures are taken from the folder, and a script, a stylesheet, an HTML page or any other file is left out, as are a page over 64 KB and a picture over 10 MB or 64 million pixels, each with a line in the build's output. A link says `rel="nofollow ugc noopener"`.
+
+A **guest** folder is one anyone may write in, so it gives even less: a page is its name, its text and its links to http and https addresses. Its front matter is dropped, and a picture, an HTML tag or a link to any other kind of address (`javascript:`, `mailto:`, another page) shows as it was typed. Only markdown pages are taken from it, and only from the folders named: a subfolder publishes when it is named too, so a folder a visitor makes adds no pages and no addresses.
+
+- A page needs no front matter: its file name is its title, and when it holds one link, its card leads there. `Honey.md` with a link and a sentence is a whole entry.
+- A guest folder has no index page of its own, since a visitor could write it. An `index.md` in it is left out; one in a plain folder works as usual. moss's listing of the folder holds its pages and those of the guest folders named below it, and is not in the menu: link to it from a page you own. A named folder that holds no page gets no listing.
+- Guest pages are in the site's lists and its search, and never in search engines, the sitemap, `llms.txt` or the feeds: they go live before anyone has read them, and a feed reader keeps an entry after its page is deleted. No setting or front matter changes that. Move a page into a plain folder to have it found.
+- Pages in either folder are never posted to a channel.
+- Two visitors may give their files one name; the second page gets a numbered address.
+
+A publish is refused while a folder named here is not in the site, so a renamed folder can't put visitors' files on the site whole, and while the folders hold more than 1,000 files. A named folder inside a guest folder is the exception: a visitor could delete it, so when it is gone it publishes nothing and the publish goes on. The site then needs the moss version that reads these settings, which the publish writes into `min_moss_version`.
+
 ## Your own JavaScript and drawings
 
 `.moss/theme/script.js` is one classic script, emitted as a plain `<script src>` at the end of `<body>` on every page that uses the moss shell, after moss's own scripts. It has no `type="module"`, no `defer` and no `async`, so a top-level `import … from` statement is a syntax error. A dynamic `import("./vendor/kernel.js")` works: it resolves against the script's own address, and every other file under `.moss/theme/` is served byte for byte at `/_moss/theme/<path>`, so `.moss/theme/vendor/kernel.js` is `/_moss/theme/vendor/kernel.js` and the relative path above reaches it. Every `.js` and `.mjs` file in `.moss/theme/` is served from a content-hashed URL through an import map in `<head>`; `script.mjs` also loads as a module. So `import("./vendor/kernel.js")` in `script.js`, or `import { drawFigure } from "./figures.js"` in `script.mjs` (or in a file it imports), loads `/_moss/theme/…/figures.<hash>.js`, and editing `figures.js` changes only that address, not the entry's. `script.js` still runs first as a classic script; the module is deferred, strict and scoped to its file, so hand a value to the page with `window.x = …`, and a page opened straight from disk with `file://` will not run it. Every script file is published twice, plain (the verbatim mirror above) and hashed, so a large vendored library is uploaded twice; a file that is not UTF-8 is left unhashed with a warning. Images, fonts, wasm and other non-script files stay unhashed under `/_moss/theme/`, and a theme with no script file besides `script.js` gets no import map.

@@ -88,6 +88,16 @@ fn project_config_read_with(project_path: &str, read: TomlReader) -> Result<Conf
     }
 }
 
+/// The settings a build goes by, refused when the scan read the folder under
+/// other plain folders: what strangers wrote may be in its result whole.
+pub(crate) fn parse_as_scanned(text: &str, scanned: &moss_core::frontmatter::plain_folders::PlainFolders) -> Result<ConfigFile, String> {
+    let config = ConfigFile::parse(text)?;
+    if config.plain_folders()? != *scanned {
+        return Err("`[build] plain` or `guest` changed while the site was being read. Build it again.".into());
+    }
+    Ok(config)
+}
+
 /// Why this moss is too old for a site. An older engine meeting newer syntax
 /// renders it wrong without an error, so the folder has to say so: preview
 /// still renders (with a notice), while every door that reaches an audience
@@ -193,17 +203,22 @@ pub fn ensure_config_current(project_path: &str) -> Result<(), String> {
 }
 
 /// The config checks every publish route runs first: this moss is new enough
-/// for the site ([`ensure_config_current`]), and when the generation being
-/// published restricted a page, the site names the first moss with members as
-/// its floor, so a moss without them refuses to publish it rather than publish
-/// those pages whole. A floor that cannot be written refuses the publish.
+/// for the site ([`ensure_config_current`]), and a site that names plain or
+/// guest folders, or whose generation being published restricted a page,
+/// carries the first moss that reads them as its floor. Settings that cannot be
+/// read and a floor that cannot be written refuse the publish.
 pub fn publish_door(project_path: &Path, restricts_pages: bool) -> Result<(), String> {
-    ensure_config_current(&project_path.to_string_lossy())?;
-    if restricts_pages {
-        crate::vault::config::require_members_moss(project_path)
-            .map_err(|e| format!("moss could not write .moss/config.toml. {e}"))?;
-    }
-    Ok(())
+    use crate::vault::config::{require_moss, MEMBERS_MOSS, PLAIN_MOSS};
+    let site = project_path.to_string_lossy();
+    ensure_config_current(&site)?;
+    let floor = if !read_project_config(&site)?.plain_folders()?.is_empty() {
+        PLAIN_MOSS
+    } else if restricts_pages {
+        MEMBERS_MOSS
+    } else {
+        return Ok(());
+    };
+    require_moss(project_path, floor).map_err(|e| format!("moss could not write .moss/config.toml. {e}"))
 }
 
 /// The most origins `[site] embeddable_on` may name; the host refuses more.
@@ -755,14 +770,31 @@ mod version_ahead_guard_tests {
 
     /// The publish door names the members floor only for a generation that
     /// restricted a page, and refuses when it cannot write it.
+    #[cfg(unix)]
     #[test]
     fn publish_door_refuses_a_members_generation_whose_floor_cannot_be_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let moss = dir.path().join(".moss");
+        std::fs::create_dir_all(&moss).unwrap();
+        std::fs::write(moss.join("config.toml"), "[site]\n").unwrap();
+        let allow = |mode| std::fs::set_permissions(&moss, std::fs::Permissions::from_mode(mode)).unwrap();
+        allow(0o555);
+        let (open, members) = (publish_door(dir.path(), false), publish_door(dir.path(), true));
+        allow(0o755);
+        assert_eq!(open, Ok(()));
+        let err = members.unwrap_err();
+        assert!(err.starts_with("moss could not write .moss/config.toml."), "got: {err}");
+    }
+
+    /// They may name a guest folder.
+    #[test]
+    fn publish_door_refuses_settings_it_cannot_read() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
-        std::fs::write(dir.path().join(".moss/config.toml"), "[site\n").unwrap();
-        assert!(publish_door(dir.path(), false).is_ok());
-        let err = publish_door(dir.path(), true).unwrap_err();
-        assert!(err.starts_with("moss could not write .moss/config.toml."), "got: {err}");
+        assert_eq!(publish_door(dir.path(), false), Ok(()), "a site without settings has none to read");
+        std::fs::write(dir.path().join(".moss/config.toml"), "[build]\nguest = [\"gifts\"\n").unwrap();
+        assert!(publish_door(dir.path(), false).is_err());
     }
 
     #[test]
