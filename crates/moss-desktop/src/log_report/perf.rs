@@ -213,7 +213,7 @@ mod tests {
         use moss_build::syndication::record::Cause;
         use moss_build::syndication::send::{HeldWhy, Outcome as Copy, Sent};
         let shipped = crate::plugins::bundled_embed::seed().names[0];
-        let sent = |channel: &str, outcome| Sent { source_path: "posts/tide.md".into(), channel: channel.into(), outcome, write_back: None };
+        let sent = |channel: &str, outcome| Sent { source_path: "posts/tide.md".into(), channel: channel.into(), outcome, write_back: None, left: None };
         let held = sent(shipped, Copy::Held { why: HeldWhy::SignedOut, reason: "mira@example.org".into() });
         assert_eq!(format_copy(&held).0, format!("syndication.copy channel={shipped} outcome=held why=signed_out"));
         let refused = sent("my-private-blog", Copy::Refused { cause: Cause::Auth, reason: "token for mira".into() });

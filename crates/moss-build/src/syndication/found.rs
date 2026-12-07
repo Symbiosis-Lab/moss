@@ -206,7 +206,7 @@ pub async fn look<F: Future<Output = Vec<Seen>>>(folder: &Path, manager: &Arc<Pl
     }
     // The author may have published, skipped or stopped meanwhile.
     let _folder = records.turn()?;
-    Some(settle_found(folder, &records, &channel.spec, left.record(&records)?, standing))
+    Some(settle_found(folder, &records, &channel.spec, left.record(&records)?, standing, false))
 }
 
 /// By the draft's id, so the post is read only for its address and title.

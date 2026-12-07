@@ -547,7 +547,7 @@ impl Run<'_> {
             let mut shape = page.shape(config, folder, &record.channel);
             // An uncertain copy is looked up before anything is sent again.
             let (op, still_draft) = if op == Op::Find {
-                let found = reconcile(manager, &record, channel, &page.published.article, &shape, opts).await;
+                let found = reconcile(manager, &record, channel, &page.published.article, &shape, opts.site_url).await;
                 let ask = Ask { retry, asked, rests, pressed: opts.pressed(&record) };
                 match ask.next(&mut record, found, &channel.spec) {
                     Next::Send(op, still_draft) => {
