@@ -48,7 +48,6 @@ All notable changes to moss will be documented here.
 - `moss plugin check <dir>` says whether this moss loads a plugin, and refuses what loading refuses: a version floor above this moss, a manifest it cannot read, a built-in host's name or a missing entry.
 - A listing takes `style:poster`: a grid of cards with each card's words laid over its cover, on `--moss-poster-scrim` in `--moss-poster-ink`. A card with no cover, or with a quote cover, stays a plain grid card.
 - The site script sets `--moss-hero-image` on `<html>` to the picture the hero loaded, so a theme that paints the hero again as the page's ground does not download it twice. A video hero or a page without a hero sets none.
-- A Chinese article's header shows its length in characters (`字`). Inline code and visible web addresses are not counted.
 
 ### Changed
 

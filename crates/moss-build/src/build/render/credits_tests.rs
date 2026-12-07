@@ -6,16 +6,6 @@
 
 use super::*;
 
-#[test]
-fn article_count_html_uses_the_stored_count_not_markdown() {
-    let doc = ParsedDocument {
-        content: "不同的内容".into(),
-        article_text_count: 42,
-        ..Default::default()
-    };
-    assert_eq!(article_count_html(&doc, "zh-HK"), r#"<div class="moss-article-count">42 字</div>"#);
-}
-
 fn rows(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
