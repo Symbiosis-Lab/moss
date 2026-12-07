@@ -1890,6 +1890,16 @@ test('the address copied from a page just made carries no reload stamp', async (
   const { shell, editor, preview } = await openEditor(page);
   await preview.click('a:has-text("To the Chinese pages")');
   await expect.poll(() => editor.evaluate(() => decodeURIComponent(location.search)), { timeout: 15_000 }).toContain('zh-hans/index.md');
+  // A page built before the preview first asks for it is shown at once and never reloaded, so the first ask is
+  // answered with the server's own not-found page, as it is while the page's first build runs.
+  let asked = false;
+  await page.route((url) => url.pathname === '/zh-hans/untitled/', async (route) => {
+    if (asked || route.request().resourceType() !== 'document') return route.fallback();
+    asked = true;
+    const missing = await route.fetch({ url: new URL('/zh-hans/no-such-page/', route.request().url()).href });
+    expect(missing.status()).toBe(404);
+    await route.fulfill({ response: missing });
+  });
   await editor.click('#editor-create-btn');
   // The preview waits at the new page's address and, once its first build ends, loads it again with the stamp.
   await expect.poll(() => preview.url(), { timeout: 40_000 }).toMatch(/\/zh-hans\/untitled\/\?.*_t=/);
