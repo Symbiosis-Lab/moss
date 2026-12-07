@@ -21,8 +21,8 @@ pub(super) enum IslandShape {
     /// A page with `contents: pictures` but no trail (the home page): the
     /// island, which mounts the ruler, with the page's title as its only crumb.
     TitleOnly(String),
-    /// `[site].header = "none"`: the page's only chrome, with no trail. Without
-    /// the sections button the script shows its controls alone.
+    /// `[site].header = "none"`: the page's only chrome, with no trail. A home
+    /// page with no logo and no sections button gets no bar, only the controls.
     Pinned,
 }
 
@@ -45,7 +45,8 @@ impl<'a> NavigationBuilder<'a> {
     /// `[site].floating_nav = true`, or when the page asks for `contents:
     /// pictures`. Returns an empty string when the page has no breadcrumb
     /// trail: the homepage (nowhere to go "up" to) and any site that has turned
-    /// breadcrumbs off.
+    /// breadcrumbs off. A site with no header has the bar on every page but a
+    /// home page it would add nothing to (see `IslandShape::Pinned`).
     ///
     /// The sections button ships where the page's sections hold enough text to
     /// be worth listing (`moss_core::ast::wants_contents_list`, decided from
@@ -66,8 +67,17 @@ impl<'a> NavigationBuilder<'a> {
             // rather than sitting in it: the stylesheet moves them between the
             // top of the page, the foot of the contents ruler and the bar's
             // end by position alone, so they are never hidden with the bar.
-            let site_name = self.site_name_link_html(&self.home_path(), &self.logo_html());
-            let bar = [site_name, self.sections_button_html().unwrap_or_default()];
+            // On the home page the name would only link to itself under a
+            // title that already names the site, so with no logo to show and
+            // no sections button there is no bar, and the controls stay loose
+            // at the top.
+            let home_path = self.home_path();
+            let sections = self.sections_button_html();
+            if self.is_home_page(&home_path) && self.logo_path.is_none() && sections.is_none() {
+                return self.nav_icons_html("");
+            }
+            let site_name = self.site_name_link_html(&home_path, &self.logo_html());
+            let bar = [site_name, sections.unwrap_or_default()];
             return format!("{}{}", self.island_frame(true, &bar), self.nav_icons_html(""));
         }
         // `nav` header mode carries no breadcrumb trail — a home segment
