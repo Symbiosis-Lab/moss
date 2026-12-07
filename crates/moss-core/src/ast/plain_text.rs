@@ -81,8 +81,20 @@ enum InlineTextPurpose {
 }
 
 fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose) {
-    for inline in inlines {
+    let skip_urls = purpose == InlineTextPurpose::ArticleCount;
+    let mut inlines = inlines.iter().peekable();
+    while let Some(inline) = inlines.next() {
         match inline {
+            Inline::Text(t) if skip_urls => {
+                // A URL can span several text events (for example when an
+                // entity is decoded), but cannot run into a link's label.
+                let mut run = Cow::Borrowed(t.as_str());
+                while let Some(Inline::Text(next)) = inlines.peek() {
+                    run.to_mut().push_str(next);
+                    inlines.next();
+                }
+                push_atom(out, TextAtom::Verbatim(&without_visible_urls(&run)));
+            }
             Inline::Text(t) => push_atom(out, TextAtom::Verbatim(t)),
             Inline::Code(_) if purpose == InlineTextPurpose::ArticleCount => push_atom(out, TextAtom::Break),
             Inline::Code(c) => push_atom(out, TextAtom::Verbatim(c)),
@@ -95,15 +107,15 @@ fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose
             Inline::FootnoteRef(_) => {}
             // A checkbox contributes no flattened text.
             Inline::TaskMarker(_) => {}
-            Inline::Link { url, children, .. }
-                if purpose == InlineTextPurpose::ArticleCount
-                    && matches!(children.as_slice(), [Inline::Text(t)] if t == url.href() && starts_visible_url(t)) =>
+            Inline::Link { url, children, is_wikilink: false, .. }
+                if skip_urls && link_displays_url(url, children) =>
             {
                 // Keep prose on either side of a URL label distinct, even
                 // when the autolink had no surrounding spaces in the source.
                 push_atom(out, TextAtom::Break);
             }
             Inline::Link { children, .. } => push_inlines(children, out, purpose),
+            Inline::Image { alt, .. } if skip_urls => push_atom(out, TextAtom::Verbatim(&without_visible_urls(alt))),
             Inline::Image { alt, .. } => push_atom(out, TextAtom::Verbatim(alt)),
             Inline::LineBreak => push_atom(out, TextAtom::Break),
             // A math fallback node is raw HTML, but it is the only
@@ -176,6 +188,22 @@ fn starts_visible_url(text: &str) -> bool {
     address.is_some_and(|rest| rest.starts_with(visible_url_char))
 }
 
+fn link_displays_url(url: &Url, children: &[Inline]) -> bool {
+    let [Inline::Text(label)] = children else { return false };
+    let href = url.href();
+    if label != href {
+        return href.strip_prefix("mailto:") == Some(label.as_str());
+    }
+    // The parser can keep an email autolink's bare address as its href.
+    !href.contains(char::is_whitespace)
+        && (crate::i18n::passage::is_address(href)
+            || href.split_once(':').is_some_and(|(scheme, rest)| {
+                scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && scheme.chars().all(url_scheme_char)
+                    && !rest.is_empty()
+            }))
+}
+
 /// Strip visible URL runs without changing the surrounding prose. The scheme
 /// is ASCII, but paths may contain Unicode letters. Surrounding full-width
 /// sentence punctuation delimits the run instead of being swallowed by it.
@@ -210,7 +238,7 @@ pub fn article_text_count(markdown: &str) -> usize {
     let mut add_inlines = |inlines: &[Inline]| {
         let mut text = String::new();
         push_inlines(inlines, &mut text, InlineTextPurpose::ArticleCount);
-        count += mixed_text_count(&without_visible_urls(&text));
+        count += mixed_text_count(&text);
     };
     super::visit_blocks(&super::parse(markdown), |block| {
         match block {
@@ -233,12 +261,7 @@ fn mixed_text_count(text: &str) -> usize {
     let mut count = 0;
     let mut in_word = false;
     for c in text.chars() {
-        // The extra ranges cover kana and Hangul outside their main blocks,
-        // plus Han iteration marks and the ideographic zero.
-        let cjk = crate::heading::opening::is_cjk(c) || matches!(c,
-            '々' | '〇' | '\u{a960}'..='\u{a97f}' | '\u{d7b0}'..='\u{d7ff}'
-            | '\u{ff66}'..='\u{ff9f}' | '\u{ffa0}'..='\u{ffdc}' | '\u{1aff0}'..='\u{1b16f}');
-        if cjk && c.is_alphanumeric() {
+        if crate::heading::opening::is_cjk(c) && c.is_alphanumeric() {
             count += 1;
             in_word = false;
         } else if c.is_whitespace() {
@@ -262,6 +285,51 @@ fn article_text_count_combines_cjk_letters_with_other_words() {
 #[test]
 fn article_text_count_ignores_punctuation_and_non_prose_markup() {
     assert_eq!(article_text_count(" \n\n、・！？ --\n\n<!-- 忽略 -->\n\n```text\n忽略\n```"), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_zh_inline_code() {
+    assert_eq!(article_text_count("中文正文。 `cargo build`"), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_en_inline_code() {
+    assert_eq!(article_text_count("Three ordinary words. `cargo build`"), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_zh_bare_url() {
+    assert_eq!(article_text_count("中文正文。 https://example.com/path"), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_zh_autolink() {
+    assert_eq!(article_text_count("中文正文。 <https://example.com/path>"), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_en_bare_url() {
+    assert_eq!(article_text_count("Three ordinary words. https://example.com/path"), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_en_autolink() {
+    assert_eq!(article_text_count("Three ordinary words. <https://example.com/path>"), 3);
+    assert_eq!(article_text_count("Three ordinary words. <writer@example.com>"), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_keeps_the_label_after_an_adjacent_bare_url() {
+    assert_eq!(article_text_count("https://example.com/a[链接](https://example.org)"), 2);
+    // The entity can split the URL across more than one text event.
+    assert_eq!(article_text_count("https://example.com/?x=1&amp;y=2[ordinary label](https://example.org)"), 2);
 }
 
 /// Render a [`Document`] to a plain-text string.

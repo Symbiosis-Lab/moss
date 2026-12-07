@@ -38,6 +38,7 @@ fn en_article_count_ignores_code_and_urls() {
 
 #[test]
 fn article_text_count_keeps_prose_next_to_urls_and_human_link_labels() {
+    assert_eq!(parsed_article_count(Language::ZhHans, "https://example.com/a[链接](https://example.org)"), 2);
     assert_eq!(parsed_article_count(Language::ZhHans, "前https://example.com/路径。后 [链接](https://example.com)"), 4);
     assert_eq!(parsed_article_count(Language::En, "before<https://example.com/path>after [ordinary label](https://example.com)"), 4);
 }
