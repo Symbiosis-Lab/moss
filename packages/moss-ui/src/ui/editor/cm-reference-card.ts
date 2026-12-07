@@ -196,10 +196,11 @@ export function unlinkAt(view: EditorView, pos: number): boolean {
 }
 
 /** What the pointer is on, or null: a link's URL, a wikilink's page (`hitSiteAt` — never the brackets, the text, the label or the alt text), or a footnote
- *  reference. An embed has no hover card: the embed popover is its one panel. */
+ *  reference. An embed has no hover card, since the embed popover is its one panel, except a map of this article's own locations, whose card lists
+ *  them. */
 function referenceAt(state: EditorState, pos: number): { from: number; to: number; probe: number } | null {
   const site = hitSiteAt(state, pos);
-  if (site) return site.isEmbed ? null : { from: site.targetFrom, to: site.targetTo, probe: site.targetFrom };
+  if (site) return site.isEmbed && !isCurrentArticleMapAt(state, pos) ? null : { from: site.targetFrom, to: site.targetTo, probe: site.targetFrom };
   const note = footnoteRefAt(state, pos);
   return note ? { ...note, probe: pos } : null;
 }
