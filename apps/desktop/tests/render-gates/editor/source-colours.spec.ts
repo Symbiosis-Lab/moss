@@ -48,7 +48,7 @@ const ROLES: [string, string, number, Role][] = [
   ['comment markup', '{==', 0, 'faint'],
   ['comment note', 'the note', 0, 'faint'],
   ['escape backslash', '\\', 0, 'faint'],
-  ['shortcode divider', '+++', 0, 'faint'],
+  ['shortcode divider', '+++', 0, 'muted'],
 ];
 
 const TOKEN: Record<Role, string> = {

@@ -172,10 +172,10 @@ for (const width of [320, 1400]) {
           lines.push({
             cls: line.className,
             text,
-            fence: !!line.querySelector('.cm-hang:not([data-indicator])'),
+            fence: !!line.querySelector('.cm-hang[data-indicator^="fence"]'),
             textLeft,
             color,
-            // "Hangs" means drawn into the margin. A paired fence's colons are a `cm-hang` with no `data-indicator`.
+            // "Hangs" means drawn into the margin. A paired fence's colons are a `cm-hang` whose `data-indicator` starts with `fence`.
             hangs: Array.from(line.querySelectorAll('.cm-hang')).filter((h) => getComputedStyle(h).position === 'absolute').map((h) => {
               const r = h.getBoundingClientRect();
               // `h` is the RENDERED glyph size (font-size x the transform's scale),
