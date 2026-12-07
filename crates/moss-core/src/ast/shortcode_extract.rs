@@ -378,7 +378,7 @@ fn parse_grid(args: &str, body: &str, config: &ParseConfig) -> (GridShortcode, O
     } else {
         super::attrs::parse_attrs(attr_block).unwrap_or_default()
     };
-    let classes = parsed.class_string();
+    let classes = parsed.grid_class_string();
     let id = parsed.id.clone();
     let width = parsed.width.map(str::to_string);
     let scroll = parsed.scroll;

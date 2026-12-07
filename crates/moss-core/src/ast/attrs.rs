@@ -59,6 +59,9 @@ pub struct AttrBlock {
     /// packed set of smaller tiles); inert on every other shortcode, like
     /// `scroll`.
     pub collage: bool,
+    /// `summary` bare flag, read only by `:::grid`: its page cells draw as a
+    /// listing's summary rows, as the `.summary` class does. Inert elsewhere.
+    pub summary: bool,
     /// `accordion` bare flag, read only by a plain fenced div: the folded
     /// callouts directly inside it open one at a time. Inert elsewhere.
     pub accordion: bool,
@@ -72,6 +75,7 @@ impl AttrBlock {
             && self.width.is_none()
             && !self.scroll
             && !self.collage
+            && !self.summary
             && !self.accordion
     }
 
@@ -86,6 +90,15 @@ impl AttrBlock {
     /// Space-joined class list, ready for `class="..."`.
     pub fn class_string(&self) -> String {
         self.classes.join(" ")
+    }
+
+    /// A `:::grid`'s classes: the `summary` flag reads as the `.summary` class.
+    pub fn grid_class_string(&self) -> String {
+        let flag = self.summary && !self.classes.iter().any(|c| c == "summary");
+        if !flag {
+            return self.class_string();
+        }
+        self.classes.iter().map(String::as_str).chain(["summary"]).collect::<Vec<_>>().join(" ")
     }
 
     /// Set a key/value pair, replacing any existing entry for `key`
@@ -263,6 +276,8 @@ pub fn parse_attrs_spanned(input: &str) -> Result<(AttrBlock, Vec<KvSpan>), Attr
                             block.scroll = true;
                         } else if key == "collage" {
                             block.collage = true;
+                        } else if key == "summary" {
+                            block.summary = true;
                         } else if key == "accordion" {
                             block.accordion = true;
                         } else {

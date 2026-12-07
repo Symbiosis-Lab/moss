@@ -29,6 +29,7 @@ export type SlashKey =
   | 'slash.grid.per_line_hint'
   | 'slash.grid.wide_hint'
   | 'slash.grid.scroll_hint'
+  | 'slash.grid.summary_hint'
   | 'slash.grid.label_hint'
   | 'slash.hero.label'
   | 'slash.hero.detail'
@@ -93,6 +94,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.per_line_hint': 'How many cards fit along one line',
     'slash.grid.wide_hint': 'width token: body | wide | page | screen',
     'slash.grid.scroll_hint': 'Keep cards on one line; readers scroll sideways',
+    'slash.grid.summary_hint': 'Draw the linked pages as summary rows instead of cards',
     'slash.grid.label_hint': 'Name for the scrolling row (screen readers)',
     'slash.hero.label': 'Hero',
     'slash.hero.detail': 'Full-width banner with image and text',
@@ -152,6 +154,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.per_line_hint': 'Wie viele Karten in eine Zeile passen',
     'slash.grid.wide_hint': 'Breitenwert: body | wide | page | screen',
     'slash.grid.scroll_hint': 'Karten in einer Zeile halten; Lesende scrollen seitlich',
+    'slash.grid.summary_hint': 'Verlinkte Seiten als Übersichtszeilen statt als Karten zeigen',
     'slash.grid.label_hint': 'Name der scrollenden Zeile (für Screenreader)',
     'slash.hero.label': 'Bildbanner',
     'slash.hero.detail': 'Banner in voller Breite mit Bild und Text',
@@ -211,6 +214,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.per_line_hint': '一行放几张卡片',
     'slash.grid.wide_hint': '宽度模式：body | wide | page | screen',
     'slash.grid.scroll_hint': '让卡片排成一行，读者左右滑动查看',
+    'slash.grid.summary_hint': '把链接的页面显示为摘要行，而不是卡片',
     'slash.grid.label_hint': '这一行的名称（供屏幕阅读器使用）',
     'slash.hero.label': '首图横幅',
     'slash.hero.detail': '带图片和文字的全宽横幅',
@@ -270,6 +274,7 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.per_line_hint': '一行放幾張卡片',
     'slash.grid.wide_hint': '寬度模式：body | wide | page | screen',
     'slash.grid.scroll_hint': '讓卡片排成一行，讀者左右滑動查看',
+    'slash.grid.summary_hint': '把連結的頁面顯示為摘要列，而不是卡片',
     'slash.grid.label_hint': '這一行的名稱（供螢幕閱讀器使用）',
     'slash.hero.label': '首圖橫幅',
     'slash.hero.detail': '帶圖片和文字的全寬橫幅',
@@ -571,6 +576,7 @@ const SHORTCODE_PRESENTATION: Record<
       page: 'slash.grid.wide_hint',
       screen: 'slash.grid.wide_hint',
       scroll: 'slash.grid.scroll_hint',
+      summary: 'slash.grid.summary_hint',
       label: 'slash.grid.label_hint',
     },
   },

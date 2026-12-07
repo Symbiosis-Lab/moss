@@ -1270,6 +1270,21 @@ fn summary_cells_render_through_the_summary_card_emitter() {
     );
 }
 
+/// The bare `summary` flag draws hand-picked pages as summary rows, exactly as
+/// the `.summary` class does, so an author needs no class for them.
+#[test]
+fn summary_flag_draws_the_same_listing_as_the_summary_class() {
+    let docs = vec![
+        make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study."),
+        make_page_doc("Second Hand", "works/second-hand/index.html", "2023-08-19", "Another."),
+    ];
+    let page = Page::new("index.html", &docs);
+    let cells = "[Ink Study](works/ink-study/)\n+++\n[Second Hand](works/second-hand/)\n:::\n";
+    let flag = page.summary(&format!(":::grid {{summary}}\n{cells}"));
+    assert!(flag.contains(r#"data-layout="list""#), "a summary listing: {flag}");
+    assert_eq!(flag, page.summary(&format!(":::grid {{.summary}}\n{cells}")));
+}
+
 /// A hand-picked card is the picked page's, not the hosting page's: its root
 /// names that page's source file.
 #[test]
