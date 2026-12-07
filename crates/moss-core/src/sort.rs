@@ -117,10 +117,9 @@ impl ResolvedSort {
         self.scope.as_ref().is_some_and(|scope| matches!(scope.pins, Some(Pins::Prefix | Pins::Sequence)))
     }
 
-    /// Pins can lead a regular listing or the earlier run of an event listing,
-    /// but never the upcoming run.
-    pub fn is_pin(&self, folder: Option<&str>, url: &str, order: Option<i32>, in_upcoming_run: bool) -> bool {
-        !in_upcoming_run && self.has_pins() && self.order_in(folder, url, order).is_some()
+    /// Callers keep pins out of an event listing's upcoming run.
+    pub fn is_pin(&self, folder: Option<&str>, url: &str, order: Option<i32>) -> bool {
+        self.has_pins() && self.order_in(folder, url, order).is_some()
     }
 
     // Only an explicit Order axis uses raw order across folder boundaries.

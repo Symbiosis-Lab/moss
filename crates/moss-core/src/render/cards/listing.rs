@@ -19,9 +19,9 @@ pub struct RowsAsk<'a> {
     pub style: &'a str,
     /// `year`, `upcoming` or `none`.
     pub group: &'a str,
-    /// The cards arrive in an order a date sort must not undo (upcoming
-    /// events soonest first). A sort that is not by date keeps the arrival
-    /// order on its own.
+    /// The cards arrive in core's final order (an event listing, or upcoming
+    /// events soonest first), which nothing here re-sorts or regroups. A sort
+    /// that is not by date keeps the arrival order on its own.
     pub pre_ordered: bool,
     /// The folder's resolved sort: its axis fills the card's meta slot, and a
     /// typed list is drawn as typed. `None` lists by date.
@@ -46,12 +46,8 @@ impl RowsAsk<'_> {
         self.sort.map_or(SortAxis::Date, ResolvedSort::presentation_axis)
     }
 
-    fn keeps_order(&self) -> bool {
-        self.pre_ordered || self.sort.is_some_and(|s| !s.axis.shows_date() || s.explicit_order.is_some())
-    }
-
     fn is_pin(&self, item: &ChildItemProps) -> bool {
-        self.sort.is_some_and(|s| s.is_pin(self.folder, &item.url_path, item.order, false))
+        self.sort.is_some_and(|s| s.is_pin(self.folder, &item.url_path, item.order))
     }
 
     /// Cards by their own date, through the comparator core sorts pages with.
@@ -103,30 +99,23 @@ impl<'a> Arranged<'a> {
 
 /// Orders `items` and splits the folders from the pages.
 ///
-/// For a chronological remainder, every style re-sorts by card date without
-/// moving the pins. A card's date can come from somewhere the chain does not look: a folder's
-/// newest article, a date in the filename, the file's creation time.
+/// A chronological remainder is re-sorted by card date, whose date can come
+/// from where core's chain does not look: a folder's newest article.
 pub fn arrange<'a>(items: &'a [ChildItemProps], ask: &RowsAsk<'_>) -> Arranged<'a> {
     let axis = ask.axis();
-    let keep = ask.keeps_order();
     let mut sorted: Vec<&ChildItemProps> = items.iter().collect();
-    let upcoming = ask.group == "upcoming";
-    if !keep && upcoming {
-        let (mut soon, mut rest): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|i| ask.upcoming.contains(i.url_path.as_str()));
-        ask.sort_by_date(&mut soon, true);
-        ask.sort_by_date(&mut rest, false);
-        sorted = soon.into_iter().chain(rest).collect();
-    } else if !keep {
+    let keeps_order = ask.pre_ordered || ask.sort.is_some_and(|s| !s.axis.shows_date() || s.explicit_order.is_some());
+    if !keeps_order {
         ask.sort_by_date(&mut sorted, ask.sort.is_some_and(|s| s.axis == SortAxis::DateAsc));
     }
-    // Core already puts an upcoming listing's pins between its two runs.
-    let (pins, remainder): (Vec<_>, Vec<_>) = if upcoming { (Vec::new(), sorted) } else { sorted.into_iter().partition(|item| ask.is_pin(item)) };
+    // Core already placed a pre-ordered listing's pins (between an event
+    // listing's two runs).
+    let (pins, remainder): (Vec<_>, Vec<_>) = if ask.pre_ordered { (Vec::new(), sorted) } else { sorted.into_iter().partition(|item| ask.is_pin(item)) };
     // After the pins, folders normally lead. Typed order keeps its positions
     // unless grouping by year. In a chronology without year sections a dated
     // folder takes its place by date.
     let typed = ask.sort.is_some_and(|s| s.explicit_order.is_some());
-    let grouped_pins = ask.group == "upcoming" && ask.sort.is_some_and(ResolvedSort::has_pins);
-    let folders_lead = !grouped_pins && (!typed || ask.group == "year");
+    let folders_lead = !ask.pre_ordered && (!typed || ask.group == "year");
     let interleave_dated = ask.group != "year" && axis.shows_date();
     let (folders, articles) = remainder
         .into_iter()

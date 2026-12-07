@@ -269,8 +269,8 @@ pub struct Ordered<'a, P> {
     pub style: Resolved<String>,
     /// The group the listing draws, after the sort axis has had its say.
     pub group: String,
-    /// Upcoming events placed soonest first, which the renderer must not
-    /// date-sort back to newest first.
+    /// Core's order is final: an event listing's two runs, or upcoming events
+    /// soonest first, which the renderer must not date-sort back.
     pub pre_ordered: bool,
     pub limited: Vec<&'a P>,
     pub truncated: bool,
@@ -377,7 +377,7 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         Some(n) if n > 0 && n < sorted.len() => (sorted[..n].to_vec(), true),
         _ => (sorted, false),
     };
-    let pre_ordered = soonest_first || (group == "upcoming" && resolved.has_pins());
+    let pre_ordered = soonest_first || group == "upcoming";
     Ordered { folder: ask.folder.to_string(), resolved, style, group, pre_ordered, limited, truncated }
 }
 
@@ -405,7 +405,7 @@ fn upcoming_order<'a, P: SitePage>(pages: &[&'a P], now: &str, sort: ResolvedSor
         let ordered = sort_by_resolved(&soon, &sort).into_iter().chain(sort_by_resolved(&earlier, &sort)).collect();
         return (sort, ordered);
     }
-    let has_earlier_pins = earlier.iter().any(|p| sort.is_pin(None, p.url_path(), p.order(), false));
+    let has_earlier_pins = earlier.iter().any(|p| sort.is_pin(None, p.url_path(), p.order()));
     let earlier_sort = sort.earlier_run(has_earlier_pins);
     let soon_sort = sort.chronological(SortAxis::DateAsc);
     let ordered = sort_by_resolved(&soon, &soon_sort).into_iter().chain(sort_by_resolved(&earlier, &earlier_sort)).collect();

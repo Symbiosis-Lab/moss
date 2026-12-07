@@ -51,11 +51,12 @@ fn folders_lead_and_pages_list_newest_first() {
 }
 
 #[test]
-fn upcoming_events_lead_soonest_first_in_their_own_section() {
-    let items = vec![card("past.html", Some("2026-01-01")), card("later.html", Some("2026-12-20")), card("soon.html", Some("2026-11-20"))];
+fn an_upcoming_listing_keeps_cores_order_and_draws_its_two_sections() {
+    // Core sends soonest first; a newest-first re-sort would swap the two events.
+    let items = vec![card("soon.html", Some("2026-11-20")), card("later.html", Some("2026-12-20")), card("past.html", Some("2026-01-01"))];
     let upcoming: HashSet<&str> = ["later.html", "soon.html"].into();
     let place = Default::default();
-    let ask = ask("list", "upcoming", &upcoming, &place);
+    let ask = RowsAsk { pre_ordered: true, ..ask("list", "upcoming", &upcoming, &place) };
     assert_eq!(order(&arrange(&items, &ask)), ["soon.html", "later.html", "past.html"]);
     let html = rows_html(&items, &ask, &(), Language::En, None);
     let (soon, earlier) = (html.find("data-group=\"upcoming\"").unwrap(), html.find("data-group=\"earlier\"").unwrap());

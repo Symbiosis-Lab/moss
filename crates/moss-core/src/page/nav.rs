@@ -7,7 +7,7 @@ use super::site_page::SitePage;
 use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
 use crate::media::{html_escape, html_escape_attr};
-use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortAxis, SortField, SortableDoc, SortableLabel};
+use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortField, SortableDoc, SortableLabel};
 
 pub mod footer;
 pub mod slot;
