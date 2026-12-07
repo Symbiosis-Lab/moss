@@ -16,7 +16,7 @@ use crate::build::types::ParsedDocument;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 7);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 8);
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -182,7 +182,7 @@ impl SavedDoc {
             fill_html: _,
             url_path: _,
             date: _,
-            reading_time: _,
+            article_text_count: _,
             slug: _,
             permalink: _,
             label: _,
@@ -595,21 +595,21 @@ mod tests {
         assert!(restored.section.is_none());
     }
 
-    /// A cache from before cards kept the opening would read back without it,
-    /// and every card of an undescribed page would lose its text.
+    /// A cache without the article count cannot supply the article header.
     #[test]
-    fn a_cache_from_before_the_opening_was_kept_is_not_read() {
+    fn a_cache_from_before_article_counts_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = ParsedDocument { opening: Some("The opening.".into()), ..Default::default() };
+        let doc = ParsedDocument { article_text_count: 1234, opening: Some("The opening.".into()), ..Default::default() };
         let saved = |doc: &ParsedDocument| Saved {
             generation: "g".into(),
             inputs_fingerprint: String::new(),
             entries: vec![("a.md".into(), SavedEntry { content_hash: String::new(), reads: Vec::new(), doc: SavedDoc::split(doc).unwrap(), problems: Vec::new() })],
         };
-        crate::build::cache::MemoFile::new("parse-cache", 5).write(dir.path(), &saved(&doc));
+        crate::build::cache::MemoFile::new("parse-cache", 7).write(dir.path(), &saved(&doc));
         assert!(read(dir.path(), "g").is_none(), "an old-format cache is a full pass");
         FILE.write(dir.path(), &saved(&doc));
         let kept = read(dir.path(), "g").expect("the current format is read");
+        assert_eq!(kept.entries["a.md"].doc.article_text_count, 1234);
         assert_eq!(kept.entries["a.md"].doc.opening.as_deref(), Some("The opening."));
     }
 

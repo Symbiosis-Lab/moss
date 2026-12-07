@@ -329,7 +329,6 @@ mod tests {
             html_content: html_content.to_string(),
             url_path: url_path.to_string(),
             date: date.map(|d| d.to_string()),
-            reading_time: 5,
             slug: title.to_lowercase().replace(' ', "-"),
             permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
             kind: PageKind::Article,

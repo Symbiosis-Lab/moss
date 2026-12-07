@@ -2834,7 +2834,6 @@ mod children_field_tests {
             label: title.to_string(),
             url_path: url_path.to_string(),
             html_content: format!("<article><p>{} content</p></article>", title),
-            reading_time: 1,
             slug: title.to_lowercase().replace(' ', "-"),
             permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
             lang: Language::En,
@@ -8430,7 +8429,6 @@ mod place_namespace_root_map_tests {
             label: "Places".to_string(),
             url_path: "places/index.html".to_string(),
             html_content: "<p>Every place this site names, on one map.</p>".to_string(),
-            reading_time: 1,
             slug: "places".to_string(),
             permalink: "/places".to_string(), // allow:served-path-url-construct (test fixture)
             lang: Language::En,
@@ -8448,7 +8446,6 @@ mod place_namespace_root_map_tests {
             label: "Harbor Diary".to_string(),
             url_path: "places/harbor-diary/index.html".to_string(),
             html_content: "<p>Harbor Diary content</p>".to_string(),
-            reading_time: 1,
             slug: "harbor-diary".to_string(),
             permalink: "/places/harbor-diary".to_string(), // allow:served-path-url-construct (test fixture)
             lang: Language::En,
@@ -8557,7 +8554,6 @@ mod folder_index_meta_tests {
             label: title.to_string(),
             url_path: url_path.to_string(),
             html_content: format!("<article><p>{} content</p></article>", title),
-            reading_time: 1,
             slug: title.to_lowercase().replace(' ', "-"),
             permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
             lang: Language::En,

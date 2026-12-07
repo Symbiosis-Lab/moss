@@ -218,14 +218,8 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     }
     // The plan a `from=` hero is drawn from carries the same rendered markup.
     stripped.hero_from = None;
-    // `reading_time` is `word_count / 200` (`markdown/pipeline.rs`) — a
-    // non-monotone function of the body, so it steps on any edit that crosses
-    // a 200-word boundary. Same class as `hero_html`: an audit for this fix
-    // found no cross-page
-    // render consumer — every production read is the page's own
-    // `ParsedDocument` (`pipeline.rs` sets it once per doc) and every other
-    // hit is a test fixture. It stays in the FACADE and out of the surface.
-    stripped.reading_time = 0;
+    // The count belongs to this page's article header, not its cross-page surface.
+    stripped.article_text_count = 0;
     // The places JSON URL is embedded in the explorer-root map on this page
     // only. Its hash belongs in this page's facade, but it has no downstream
     // reader and must not widen a shared surface invalidation.
@@ -1229,18 +1223,14 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_time_step_moves_the_facade_but_not_the_surface() {
-        // reading_time = word_count / 200 steps on any edit that crosses a
-        // 200-word boundary. No production code reads another page's
-        // reading_time (grep audit, see the comment in surface_debug), so a
-        // step must re-render this page's own HTML but not full-render the site.
-        let a = ParsedDocument { reading_time: 3, ..Default::default() };
-        let b = ParsedDocument { reading_time: 4, ..Default::default() };
-        assert_ne!(compute_page_facade(&a), compute_page_facade(&b), "reading_time is part of this page's own HTML");
+    fn an_article_count_change_moves_the_facade_but_not_the_surface() {
+        let a = ParsedDocument { article_text_count: 3, ..Default::default() };
+        let b = ParsedDocument { article_text_count: 4, ..Default::default() };
+        assert_ne!(compute_page_facade(&a), compute_page_facade(&b), "the count is part of this page's own HTML");
         assert_eq!(
             compute_page_surface(&a),
             compute_page_surface(&b),
-            "no other page reads this page's reading_time — it must not full-render the site"
+            "no other page reads this count — it must not full-render the site"
         );
     }
 

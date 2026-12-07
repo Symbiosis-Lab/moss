@@ -1,6 +1,16 @@
 use super::*;
 use crate::i18n::Language;
 
+#[test]
+fn article_text_count_is_stored_from_the_markdown_body() {
+    let markdown = "---\ntitle: Not part of the count\n---\n中文 two words [visible](https://example.com/ignored).\n\n```text\n不计\n```";
+    let doc = process_markdown_file(
+        "counted.md", markdown, "", &HashMap::new(), false,
+        Language::En, None, SiteMarkdown::default(), None, None, None, PageContext::default(),
+    ).expect("article parses");
+    assert_eq!(doc.article_text_count, 5);
+}
+
 /// BUG 6: dims are keyed by the RAW source path but probed by the
 /// TRANSFORMED output URL (covers arrive slugified). `build_asset_snapshot`
 /// must ADDITIVELY index every dims/lqip/color entry a second time under

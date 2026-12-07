@@ -780,7 +780,6 @@ mod tests {
                 title: "Post 1".to_string(),
                 label: "Post 1".to_string(),
                 url_path: "posts/post1.html".to_string(),
-                reading_time: 1,
                 slug: "post1".to_string(),
                 permalink: "/posts/post1".to_string(),
                 media_items: vec![
@@ -799,7 +798,6 @@ mod tests {
                 title: "Post 2".to_string(),
                 label: "Post 2".to_string(),
                 url_path: "posts/post2.html".to_string(),
-                reading_time: 1,
                 slug: "post2".to_string(),
                 permalink: "/posts/post2".to_string(),
                 media_items: vec![

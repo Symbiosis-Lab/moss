@@ -1339,9 +1339,8 @@ pub fn process_markdown_file(
     let map = frontmatter.map;
     let route = frontmatter.route.unwrap_or(false);
 
-    // Calculate reading time (200 words per minute)
-    let word_count = markdown_content_raw.split_whitespace().count();
-    let reading_time = std::cmp::max(1, (word_count / 200) as u32);
+    let article_text_count = u32::try_from(moss_core::ast::plain_text::article_text_count(&markdown_content_raw))
+        .unwrap_or(u32::MAX);
 
     // Generate enhanced fields following SSG best practices
     let slug = super::frontmatter::generate_slug(&title);
@@ -1412,7 +1411,7 @@ pub fn process_markdown_file(
         fill_html,
         url_path,
         date,
-        reading_time,
+        article_text_count,
         slug,
         permalink,
         order,

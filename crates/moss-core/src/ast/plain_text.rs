@@ -141,6 +141,63 @@ fn push_passage(inlines: &[Inline], out: &mut String) {
     }
 }
 
+/// Count text in a Markdown body (already stripped of frontmatter).
+/// Link destinations, raw HTML, and fenced code do not contribute.
+pub fn article_text_count(markdown: &str) -> usize {
+    let mut count = 0;
+    let mut add_inlines = |inlines: &[Inline]| count += mixed_text_count(&inlines_to_plain_text(inlines));
+    super::visit_blocks(&super::parse(markdown), |block| {
+        match block {
+            Block::Heading { children, .. } | Block::Paragraph(children) | Block::DefinitionTitle(children) => {
+                add_inlines(children.as_slice());
+            }
+            Block::Table { header, rows, .. } => {
+                for cell in header.iter().chain(rows.iter().flatten()) {
+                    add_inlines(cell.as_slice());
+                }
+            }
+            _ => {}
+        }
+        true
+    });
+    count
+}
+
+fn mixed_text_count(text: &str) -> usize {
+    let mut count = 0;
+    let mut in_word = false;
+    for c in text.chars() {
+        // The extra ranges cover kana and Hangul outside their main blocks,
+        // plus Han iteration marks and the ideographic zero.
+        let cjk = crate::heading::opening::is_cjk(c) || matches!(c,
+            '々' | '〇' | '\u{a960}'..='\u{a97f}' | '\u{d7b0}'..='\u{d7ff}'
+            | '\u{ff66}'..='\u{ff9f}' | '\u{ffa0}'..='\u{ffdc}' | '\u{1aff0}'..='\u{1b16f}');
+        if cjk && c.is_alphanumeric() {
+            count += 1;
+            in_word = false;
+        } else if c.is_whitespace() {
+            in_word = false;
+        } else if c.is_alphanumeric() && !in_word {
+            count += 1;
+            in_word = true;
+        }
+    }
+    count
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_combines_cjk_letters_with_other_words() {
+    assert_eq!(article_text_count("中Latin文かな한글 ｶﾅ 〇𠀀 north-east [go](https://example.com/忽略) ，？！"), 13);
+    assert_eq!(article_text_count(&"汉".repeat(1234)), 1234);
+}
+
+#[cfg(test)]
+#[test]
+fn article_text_count_ignores_punctuation_and_non_prose_markup() {
+    assert_eq!(article_text_count(" \n\n、・！？ --\n\n<!-- 忽略 -->\n\n```text\n忽略\n```"), 0);
+}
+
 /// Render a [`Document`] to a plain-text string.
 ///
 /// Structural parallel to [`super::render::render_document`]: one pass

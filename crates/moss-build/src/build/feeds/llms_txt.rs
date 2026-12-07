@@ -85,7 +85,6 @@ mod tests {
             content: format!("The words of {title}."),
             url_path,
             source_path: Some(source.to_string()),
-            reading_time: 1,
             kind: PageKind::Article,
             ..Default::default()
         }

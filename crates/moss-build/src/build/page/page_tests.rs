@@ -32,7 +32,6 @@ fn make_test_doc_with_nav(
         title: title.to_string(),
         label: title.to_string(),
         url_path: url_path.to_string(),
-        reading_time: 1,
         slug: title.to_lowercase().replace(' ', "-"),
         permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
         nav,

@@ -24,7 +24,6 @@ fn make_doc_with_root_level(
         label: title.to_string(),
         content: format!("{} content", title),
         html_content: format!("<p>{} content</p>", title),
-        reading_time: 1,
         slug: title.to_lowercase().replace(' ', "-"),
         permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
         order,

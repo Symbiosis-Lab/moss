@@ -105,8 +105,8 @@ pub struct ParsedDocument {
     pub url_path: String,
     /// Publication date if specified in frontmatter
     pub date: Option<String>,
-    /// Estimated reading time in minutes
-    pub reading_time: u32,
+    /// Body text length: one per CJK character or space-separated word.
+    pub article_text_count: u32,
     /// URL-safe slug identifier (auto-generated from title/filename)
     /// Following Hugo slug conventions
     pub slug: String,
@@ -872,7 +872,7 @@ impl ParsedDocument {
             content: full.content.clone(),
             html_content: full.html_content.clone(),
             body_plan: full.body_plan.clone(),
-            reading_time: full.reading_time,
+            article_text_count: full.article_text_count,
             media_items: full.media_items.clone(),
             features: full.features.clone(),
             citations: full.citations.clone(),
