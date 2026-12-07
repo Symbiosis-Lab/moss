@@ -953,3 +953,26 @@ fn the_publish_record_keeps_the_sealed_derivations() {
     let record = PublishedSnapshot::from_sealed(&pending.seal(), "moss:test", "2026-01-01T00:00:00Z".into());
     assert_eq!(record.derivations, rendition_files(&[("v.mp4", "k1")]));
 }
+
+/// Only a page this build held back as a drive's copy is gone for that reason.
+/// `Chapter 2.md` beside `Chapter.md` is a page of its own: losing its output
+/// is unexplained, and the gate refuses it.
+#[test]
+fn a_page_is_gone_as_a_held_copy_only_when_the_build_held_it() {
+    let rows = [("Chapter.md", "chapter/index.html", "h", &b"C"[..]), ("Chapter 2.md", "chapter-2/index.html", "h", &b"D"[..]), ("About 2.md", "about-2/index.html", "h", &b"A"[..])];
+    let prev = snapshot(&sealed(&rows, &[]));
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    let sp = ServedPath::from_source("chapter/index.html").unwrap();
+    pending.register(&sp, b"C", crate::build::manifest::HashBucket::Files);
+    pending.register_source_mapping("Chapter.md".into(), &sp);
+    pending.register_held_copies(["About 2.md".to_string()]);
+    let cur = pending.seal();
+
+    let mut removed: Vec<(String, RemovalReason)> =
+        removed_addresses(&prev, cur.site_hashes_view(), |_| true).into_iter().map(|r| (r.path, r.reason)).collect();
+    removed.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        removed,
+        [("about-2/index.html".to_string(), RemovalReason::HeldCopy), ("chapter-2/index.html".to_string(), RemovalReason::Unexplained)]
+    );
+}

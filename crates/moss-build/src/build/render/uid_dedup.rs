@@ -227,8 +227,8 @@ pub struct UidReassignment {
     pub keeper_path: String,
     /// Source path of the file that was given a new uid.
     pub reassigned_path: String,
-    /// The fresh uid the reassigned file is built under, and stamped into its
-    /// frontmatter when it is published.
+    /// The fresh uid the reassigned file is built under. Its file keeps the
+    /// contested uid, so each build derives this one again.
     pub new_uid: String,
     /// True when the deployed snapshot records this uid as LIVE but the
     /// exact-path join did not identify the published file among the

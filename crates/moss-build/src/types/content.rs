@@ -589,6 +589,10 @@ pub struct SiteHashes {
     /// that can read it, same as before this field existed.
     #[serde(default)]
     pub page_meta: HashMap<String, PageMeta>,
+    /// Sources this build held back as a cloud drive's copy of the page beside
+    /// them: a page gone for that reason is the author's to answer for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held_copies: std::collections::BTreeSet<String>,
     /// What the build read besides its source tree: `.moss/` files and
     /// environment variables. A later build that saw no events proves from
     /// these that nothing it cannot see moved. `None` on a manifest that

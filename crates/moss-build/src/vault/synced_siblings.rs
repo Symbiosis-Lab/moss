@@ -7,9 +7,9 @@
 //! lacks (canonical wins where both have one), a line-oriented log takes the
 //! lines it lacks, and a file with no mergeable shape keeps the canonical copy
 //! and says so in the log. A sibling with no canonical beside it becomes the
-//! canonical. Only the files in [`NAMED_BY_MOSS`] are reconciled: anywhere else a
-//! person, page or plugin chooses the name, and `Letter 2.md` is the draft of a
-//! page called that, not a copy of `Letter.md`.
+//! canonical. Only the files in [`NAMED_BY_MOSS`] are reconciled here: a drive's
+//! copy of a person's page is never merged, but held back from the site until
+//! they answer (`build/render/drive_copies.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -48,19 +48,11 @@ pub fn reconcile_synced_state(mp: &MossPaths) {
     }
 }
 
-/// `state 2.toml` → `state.toml`; `deployed-article-map 3.json` → the map;
-/// `cursor 2` → `cursor`. `None` for a name that is not a conflict sibling.
+/// `state 2.toml` → `state.toml`; `cursor 2` → `cursor`. `None` for a name
+/// that is not a sync copy (see [`crate::nested_roots::file_copy_of`]).
 fn canonical_of(path: &Path) -> Option<PathBuf> {
-    let name = path.file_name()?.to_str()?;
-    let (base, ext) = match name.rfind('.') {
-        Some(dot) if dot > 0 && !name[dot + 1..].contains(' ') => (&name[..dot], &name[dot..]),
-        _ => (name, ""),
-    };
-    let (stem, digits) = base.rsplit_once(' ')?;
-    if stem.is_empty() || digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    Some(path.with_file_name(format!("{stem}{ext}")))
+    let (canonical, _) = crate::nested_roots::file_copy_of(path.file_name()?.to_str()?)?;
+    Some(path.with_file_name(canonical))
 }
 
 fn reconcile(canonical: &Path, sibling: &Path) {

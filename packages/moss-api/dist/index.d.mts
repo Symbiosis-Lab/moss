@@ -278,7 +278,7 @@ type AdvisorySeverity = "ShippedDegraded" | "NeedsAction" | "Blocking";
  * Mirrors the Rust `advisory::AppOp`.
  * @category Messaging
  */
-type AdvisoryAppOp = "MoveFile" | "OpenBilling" | "SignIn" | "RecheckDns";
+type AdvisoryAppOp = "OpenBilling" | "SignIn" | "RecheckDns";
 /**
  * The recovery affordance for an advisory, expressed as data — mirrors the
  * Rust `advisory::Action` (externally-tagged: `"None"` for the unit variant,

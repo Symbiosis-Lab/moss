@@ -208,9 +208,10 @@ export type AppLanguage = "en" | "de" | "zh_hans" | "zh_hant"
  */
 export type AppOp = 
 /**
- * Move/relocate a file to resolve the advisory.
+ * Publish a page held back as a drive's copy as a page of its own; `args`
+ * is `{"copy": <source path>, "original": <source path>}`.
  */
-"MoveFile" | 
+"PublishCopyAsPage" | 
 /**
  * Open the billing/subscription surface.
  */
@@ -2074,6 +2075,16 @@ is_empty: boolean | null;
  */
 reloads?: boolean | null }
 
+export type PublishCopyArgs = { 
+/**
+ * Site-relative source path of the page held back as a drive's copy.
+ */
+copy: string; 
+/**
+ * Site-relative source path of the page it copies.
+ */
+original: string }
+
 /**
  * The completed build's publish-time evidence, replaced atomically per
  * folder. An absent projection means no build in this process has answered;
@@ -2345,6 +2356,11 @@ export type RemovalReason =
  * published, an author's act like deleting it.
  */
 "withheld" | 
+/**
+ * The page's source is a cloud drive's copy of the page beside it, held
+ * back until the author answers: her own file, like `Withheld`.
+ */
+"held_copy" | 
 /**
  * Anything else: a page whose source still exists but whose address
  * changed or that is no longer published, or an HTML file whose bytes
@@ -3517,6 +3533,7 @@ export type EngineCommands = {
 	expand_derived: { args: ExpandDerivedArgs; out: ExpandedDerived };
 	set_folder_derivation: { args: SetFolderDerivationArgs; out: string[] };
 	declare_field: { args: DeclareFieldArgs; out: DeclaredField };
+	publish_copy_as_page: { args: PublishCopyArgs; out: null };
 	create_template: { args: CreateTemplateArgs; out: string };
 	rename_template: { args: RenameTemplateArgs; out: null };
 	delete_template: { args: TemplateIdArgs; out: null };
@@ -3583,6 +3600,7 @@ export const ENGINE_TIER = {
 	expand_derived: "write",
 	set_folder_derivation: "write",
 	declare_field: "write",
+	publish_copy_as_page: "write",
 	create_template: "write",
 	rename_template: "write",
 	delete_template: "write",
@@ -3649,6 +3667,7 @@ export type EngineParams = {
 	expand_derived: [pagePath: VaultPath, content: string];
 	set_folder_derivation: [folder: string, choice: FolderDerivationChoice];
 	declare_field: [name: string, kind: string];
+	publish_copy_as_page: [copy: string, original: string];
 	create_template: [sourcePath: VaultPath, name: string, isHome: boolean, translations: ([string, VaultPath])[] | null];
 	rename_template: [id: string, newName: string];
 	delete_template: [id: string];
@@ -3713,6 +3732,7 @@ export const ENGINE_PARAMS = {
 	expand_derived: ["pagePath", "content"],
 	set_folder_derivation: ["folder", "choice"],
 	declare_field: ["name", "kind"],
+	publish_copy_as_page: ["copy", "original"],
 	create_template: ["sourcePath", "name", "isHome", "translations"],
 	rename_template: ["id", "newName"],
 	delete_template: ["id"],

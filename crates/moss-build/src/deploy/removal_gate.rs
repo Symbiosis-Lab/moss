@@ -29,6 +29,7 @@ pub(crate) fn cause_line(r: &RemovedAddress) -> String {
     match r.reason {
         RemovalReason::AuthorRemoved => return format!("{at} is gone because you deleted its source ({src})."),
         RemovalReason::Withheld => return format!("{at} is no longer published because {src} says `draft: true`."),
+        RemovalReason::HeldCopy => return format!("{at} is no longer published because {src} is a copy your cloud drive left beside another page."),
         _ => {}
     }
     pending_line(&r.pending())

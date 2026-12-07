@@ -50,8 +50,9 @@ pub enum Severity {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[derive(specta::Type)]
 pub enum AppOp {
-    /// Move/relocate a file to resolve the advisory.
-    MoveFile,
+    /// Publish a page held back as a drive's copy as a page of its own; `args`
+    /// is `{"copy": <source path>, "original": <source path>}`.
+    PublishCopyAsPage,
     /// Open the billing/subscription surface.
     OpenBilling,
     /// Prompt the user to sign in.

@@ -13,6 +13,7 @@ pub mod html;
 pub mod incremental;
 pub mod lang_roots;
 pub mod uid_dedup;
+pub mod drive_copies;
 
 // Enumerated re-exports for symbols with external callers.
 

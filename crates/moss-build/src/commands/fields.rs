@@ -24,6 +24,20 @@ pub async fn declare_field(host: &dyn CommandHost, a: DeclareFieldArgs) -> Resul
     Ok(DeclaredField { key, schema: host.editor_schema() })
 }
 
+#[derive(Debug, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishCopyArgs {
+    /// Site-relative source path of the page held back as a drive's copy.
+    pub copy: String,
+    /// Site-relative source path of the page it copies.
+    pub original: String,
+}
+
+/// A page held back as a cloud drive's copy, published as a page of its own.
+pub async fn publish_copy_as_page(host: &dyn CommandHost, a: PublishCopyArgs) -> Result<(), String> {
+    crate::build::render::drive_copies::publish_copy_as_page(&site_root(host)?, &a.copy, &a.original)
+}
+
 #[cfg(test)]
 #[path = "fields_tests.rs"]
 mod tests;

@@ -1082,6 +1082,14 @@ pub fn generate_blocking_content_for_build(
     if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
         reporter.report(&event);
     }
+    // A drive's copy of a page leaves before uids are assigned, so it claims no
+    // address and no uid; the file stays, and the person is asked.
+    let held_copies = super::drive_copies::held_copies(&documents, || load_publish_record(&paths, &input_evidence));
+    documents.retain(|d| !held_copies.iter().any(|h| d.source_path.as_deref() == Some(h.copy.as_str())));
+    pending.register_held_copies(held_copies.iter().map(|h| h.copy.clone()));
+    if let Some(event) = crate::build::progress::make_held_copy_advisory(&held_copies) {
+        reporter.report(&event);
+    }
     // `selection_comments` is whether the comments service is on.
     crate::build::progress::report_comments_without_service(reporter, &documents, site_config.selection_comments);
 

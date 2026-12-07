@@ -59,7 +59,7 @@ deciding input for whether a `Blocking` proposal may pop the panel.
 ### AdvisoryAppOp
 
 ```ts
-type AdvisoryAppOp = "MoveFile" | "OpenBilling" | "SignIn" | "RecheckDns";
+type AdvisoryAppOp = "OpenBilling" | "SignIn" | "RecheckDns";
 ```
 
 A closed set of in-app operations an `AdvisoryAction.InApp` can request.

@@ -1433,6 +1433,34 @@ pub fn make_duplicate_uid_advisory(
     advisory_event("markdown", advisories)
 }
 
+/// One question per page held back as a drive's copy: the item opens the copy,
+/// and the one action publishes it as a page of its own.
+pub fn make_held_copy_advisory(held: &[crate::build::render::drive_copies::HeldCopy]) -> Option<PipelineEvent> {
+    let stem = |path: &str| moss_core::heading::filename_text(path);
+    let advisories: Vec<Advisory> = held
+        .iter()
+        .map(|h| {
+            let key = match (h.comments_left_behind, h.certain) {
+                (true, _) => "held_copy_comments",
+                (false, true) => "held_copy",
+                (false, false) => "held_copy_maybe",
+            };
+            Advisory::for_source(
+                Scope::File,
+                Severity::NeedsAction,
+                &h.copy,
+                crate::infra::app_advisory::fmt(key, &[("copy", &stem(&h.copy)), ("original", &stem(&h.original))]),
+                Action::InApp {
+                    op: crate::advisory::AppOp::PublishCopyAsPage,
+                    args: serde_json::json!({ "copy": h.copy, "original": h.original }),
+                    label: crate::infra::app_advisory::fmt("publish_copy_label", &[]),
+                },
+            )
+        })
+        .collect();
+    advisory_event("markdown", advisories)
+}
+
 #[cfg(test)]
 mod route_tests {
     use super::*;

@@ -396,6 +396,7 @@ impl PendingManifest {
         inner.captured_at = crate::build::stat::recording_clock();
         // Only this build's own record may vouch for what this build read.
         inner.build_inputs = None;
+        inner.held_copies.clear();
         inner.render_id = Some(uuid::Uuid::new_v4().simple().to_string());
         let carried_source_to_output = std::mem::take(&mut inner.source_to_output);
         let carried_page_meta = std::mem::take(&mut inner.page_meta);
@@ -700,6 +701,11 @@ impl PendingManifest {
     /// and `carry_forward_deferred_page` for the other writer.
     pub fn register_page_meta(&mut self, source_path: String, meta: crate::types::content::PageMeta) {
         self.inner.page_meta.insert(source_path, meta);
+    }
+
+    /// Record the sources held back as a drive's copy, for the publish gate.
+    pub fn register_held_copies(&mut self, sources: impl IntoIterator<Item = String>) {
+        self.inner.held_copies.extend(sources);
     }
 
     /// Record a page's raw-source-byte hash, keyed identically to

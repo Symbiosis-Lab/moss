@@ -119,6 +119,10 @@ advisory_strings! {
     // The label on an `Acknowledge` affordance. Past tense, first person: the
     // button is her statement that she looked, not an instruction to look.
     acknowledged_label => { en: "I’ve checked", zh_hans: "我已确认", zh_hant: "我已確認", de: "Ich habe geprüft" },
+    held_copy => { en: "‘{copy}’ is a second copy of ‘{original}’, left by your cloud drive after both were edited. It isn’t on your site", zh_hans: "“{copy}”是“{original}”的第二份副本，是两边都改过之后云盘留下的。它不在你的网站上", zh_hant: "「{copy}」是「{original}」的第二份副本，是兩邊都改過之後雲端硬碟留下的。它不在你的網站上", de: "„{copy}“ ist eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat, nachdem beide bearbeitet wurden. Sie ist nicht auf deiner Website" },
+    held_copy_comments => { en: "‘{copy}’ is a second copy of ‘{original}’, left by your cloud drive after both were edited. It isn’t on your site, and comments left on ‘{original}’ while the copy was there no longer show", zh_hans: "“{copy}”是“{original}”的第二份副本，是两边都改过之后云盘留下的。它不在你的网站上；副本在网站上期间“{original}”收到的评论不再显示", zh_hant: "「{copy}」是「{original}」的第二份副本，是兩邊都改過之後雲端硬碟留下的。它不在你的網站上；副本在網站上期間「{original}」收到的留言不再顯示", de: "„{copy}“ ist eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat, nachdem beide bearbeitet wurden. Sie ist nicht auf deiner Website, und Kommentare zu „{original}“ aus der Zeit, als die Kopie dort war, werden nicht mehr angezeigt" },
+    held_copy_maybe => { en: "‘{copy}’ may be a second copy of ‘{original}’, left by your cloud drive. It isn’t on your site", zh_hans: "“{copy}”可能是“{original}”的第二份副本，由云盘留下。它不在你的网站上", zh_hant: "「{copy}」可能是「{original}」的第二份副本，由雲端硬碟留下。它不在你的網站上", de: "„{copy}“ ist vielleicht eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat. Sie ist nicht auf deiner Website" },
+    publish_copy_label => { en: "Publish it as its own page", zh_hans: "作为单独的页面发布", zh_hant: "作為單獨的頁面發佈", de: "Als eigene Seite veröffentlichen" },
     // `shared_note_id_left_alone` stood here and was deleted on 2026-08-30,
     // one day after it was added. It named a frontmatter field no editor shows
     // the author ("note ID"), and its remedy was half wrong — a uid survives

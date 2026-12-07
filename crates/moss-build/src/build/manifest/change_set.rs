@@ -361,6 +361,9 @@ pub enum RemovalReason {
     /// The page's source says `draft: true`: it is built for preview and never
     /// published, an author's act like deleting it.
     Withheld,
+    /// The page's source is a cloud drive's copy of the page beside it, held
+    /// back until the author answers: her own file, like `Withheld`.
+    HeldCopy,
     /// Anything else: a page whose source still exists but whose address
     /// changed or that is no longer published, or an HTML file whose bytes
     /// moved to another address.
@@ -871,6 +874,8 @@ pub fn removed_addresses(
             let moved_to = if is_page { renamed } else { renamed.or_else(|| arrival(out)) };
             let reason = if withheld.contains(out) {
                 RemovalReason::Withheld
+            } else if moved_to.is_none() && !srcs.is_empty() && srcs.iter().all(|src| current.held_copies.contains(*src)) {
+                RemovalReason::HeldCopy
             } else if moved_to.is_none() && !srcs.is_empty() && !srcs.iter().any(exists) {
                 RemovalReason::AuthorRemoved
             } else {

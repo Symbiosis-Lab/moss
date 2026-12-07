@@ -95,6 +95,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({ "projectPath": "/ignored", "id": "v1", "scope": { "kind": "site" }, "mode": "in_place" }),
         ),
         ("save_version", json!({ "projectPath": "/ignored", "label": null })),
+        ("publish_copy_as_page", json!({ "copy": "About 2.md", "original": "About.md" })),
     ]
 }
 

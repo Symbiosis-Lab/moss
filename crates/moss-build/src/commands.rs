@@ -439,6 +439,7 @@ tier! {
         expand_derived => reads::expand_derived,
         set_folder_derivation => derivations::set_folder_derivation,
         declare_field => fields::declare_field,
+        publish_copy_as_page => fields::publish_copy_as_page,
         create_template => templates::create_template,
         rename_template => templates::rename_template,
         delete_template => templates::delete_template,
