@@ -1,8 +1,10 @@
 //! A folder home's own listing as a host's preview draws it: the build's
 //! selection, card reader and renderers over the texts the host sent. A
-//! listed page's body is parsed only when its card asks for a picture.
+//! listed page's body is parsed only when its card asks for a picture or a
+//! stream draws it whole.
 //!
-//! Not drawn yet: a cover's colour band and `style: stream`. A listing a
+//! Not drawn yet: a cover's colour band, and a reply thread in a stream,
+//! whose parts each stand alone. A listing a
 //! plugin draws is the host's to add, since the preview runs no plugins.
 
 use std::cell::RefCell;
@@ -14,7 +16,7 @@ use super::site_page::{PageFacts, SitePage, SitePages};
 use super::SiteInputs;
 use crate::content_graph::ContentGraph;
 use crate::frontmatter_union::ChildrenCount;
-use crate::render::cards::listing;
+use crate::render::cards::{listing, stream};
 
 /// The pages a preview listing shows, with their texts.
 struct PreviewCards<'a> {
@@ -89,6 +91,11 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
         })
         .unwrap_or_default()
     }
+    fn listed_body(&self, page: &PageFacts) -> Option<String> {
+        let path = page.source_path.as_deref()?;
+        let body = super::render_page(path, self.texts.get(path)?, self.site).body_html;
+        (!body.contains(crate::resolve::embed_renderer::folder_list::MARKER_FOLDER_LIST)).then_some(body)
+    }
 }
 
 impl SitePages {
@@ -131,7 +138,21 @@ impl SitePages {
             no_dates: false,
             folder: Some(&crate::resolve::output_url::served_address(&host.url_path)),
         };
-        let rows = listing::rows_html(&items, &ask, &(), host.lang, typesetting);
+        let rows = if style == "stream" {
+            // The preview's bodies already resolve from its base, the site root.
+            let stream_ask = stream::StreamAsk {
+                host_url_path: &host.url_path,
+                rebase: false,
+                is_embed: false,
+                placement: &Default::default(),
+                lazy_cards: false,
+                id_scopes: None,
+                fold_threads: true,
+            };
+            stream::render(&listing::arrange(&items, &ask).flat(), &ordered.limited, &cards, &stream_ask)
+        } else {
+            listing::rows_html(&items, &ask, &(), host.lang, typesetting)
+        };
         // A folder home's own listing draws only a `children_more:` link: the default one would lead back here.
         let more = fm.children_more.as_deref().filter(|m| ordered.truncated && !m.is_empty() && *m != "none")
             .and_then(|m| super::listing::more_target(m, path, &self.pages))

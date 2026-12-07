@@ -508,3 +508,20 @@ fn a_page_in_a_guest_folder_is_text_in_every_hosts_preview() {
     let (html, index) = site(json!(""));
     assert!(!html.contains(":::form") && html.contains("onclick") && index, "{html}");
 }
+
+#[test]
+fn preview_draws_a_stream_listing_s_pages_whole() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "log/index.md": "---\ntitle: Log\nchildren_style: stream\n---\n",
+        "log/one.md": "---\ntitle: One\ndate: 2026-01-02\n---\n## Morning\n\nThe whole first entry.\n",
+        "log/sub/index.md": "---\ntitle: Sub\n---\nA folder.\n",
+    });
+    let files = json!(["index.md", "log/index.md", "log/one.md", "log/sub/index.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let log = json_value(&site.preview("log/index.md", texts["log/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let entry = log.split(r#"<div class="moss-stream-body e-content">"#).nth(1).unwrap_or_else(|| panic!("no body drawn in {log}"));
+    assert!(entry.contains("The whole first entry.") && entry.contains("<h3"), "{entry}");
+    assert!(log.contains("moss-stream-row"), "the folder is a row: {log}");
+}

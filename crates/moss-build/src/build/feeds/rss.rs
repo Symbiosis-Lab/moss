@@ -146,7 +146,7 @@ pub(crate) fn article_url(site_url: &str, url_path: &str) -> String {
 /// vanish; refused-math `<code>` passes through. Computed once for `rss.xml`
 /// and `feed.json`: rewriting every body is most of either feed's cost.
 pub(crate) fn feed_items<'a>(documents: &'a [ParsedDocument], site_url: &str, never_made: &HashMap<String, String>) -> Vec<(&'a ParsedDocument, String)> {
-    let mut scopes = crate::build::folder_embed::inline_body::IdScopes::default();
+    let mut scopes = moss_core::render::cards::stream::IdScopes::default();
     feed_articles(documents)
         .into_iter()
         .enumerate()

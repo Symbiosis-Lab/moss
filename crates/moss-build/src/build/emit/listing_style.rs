@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::build::folder_embed::inline_body::{dir_segments, listed_body, relative};
+use moss_core::render::cards::stream::{dir_segments, rebase_html, relative, without_title};
 use crate::build::enhance::{EnhanceContent, EnhanceResult, ResolvedSlots};
 use crate::build::manifest::{HashBucket, PendingManifest};
 use crate::build::served_path::ServedPath;
@@ -231,7 +231,7 @@ fn record(doc: &ParsedDocument, listing_dir: &[String], with_body: bool) -> Page
         frontmatter,
         fields: doc.declared.iter().filter_map(|(name, value)| Some((name.clone(), serde_json::to_value(value).ok()?))).collect(),
         field_errors: doc.field_errors.clone(),
-        html: if with_body { listed_body(doc, listing_dir) } else { String::new() },
+        html: if with_body { rebase_html(&without_title(&doc.html_content), &doc.url_path, listing_dir) } else { String::new() },
         folder,
     }
 }
@@ -477,13 +477,6 @@ mod tests {
         };
         assert_eq!(urls(&root, ""), ["open/index.html"]);
         assert_eq!(urls(&acme, "acme"), ["acme/second/index.html"]);
-    }
-
-    #[test]
-    fn urls_are_relative_to_the_listing_page() {
-        assert_eq!(relative(&segs("board"), &segs("board/sub")), "sub");
-        assert_eq!(relative(&segs("board"), &segs("other/x")), "../other/x");
-        assert_eq!(relative(&segs(""), &segs("board")), "board");
     }
 
     #[test]

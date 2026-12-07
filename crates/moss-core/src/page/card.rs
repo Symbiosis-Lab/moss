@@ -248,6 +248,11 @@ pub trait CardHost<P> {
     fn field_actions(&self, _page: &P) -> Vec<(CardAction, Option<String>)> {
         Vec::new()
     }
+    /// The page's rendered body, for a `style: stream` listing to draw whole;
+    /// `None` when it cannot be (its body lists folders itself).
+    fn listed_body(&self, _page: &P) -> Option<String> {
+        None
+    }
 }
 
 /// A link a listing card draws after its meta, beside the title link.

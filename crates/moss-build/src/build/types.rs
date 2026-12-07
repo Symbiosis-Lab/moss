@@ -1387,6 +1387,8 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn event_span(&self) -> Option<moss_core::event::EventSpan> { self.event.as_ref().map(|e| moss_core::event::EventSpan { start: e.start, end: e.end }) }
     fn awaits_event_date(&self) -> bool { self.event.is_none() && self.raw_frontmatter.contains_key("start") }
     fn section(&self) -> Option<&SectionAccent> { self.section.as_ref() }
+    fn untitled(&self) -> bool { self.untitled }
+    fn thread(&self) -> impl Iterator<Item = &str> { self.thread.iter().map(|m| m.source_path.as_str()) }
     fn card_facts(&self) -> std::borrow::Cow<'_, moss_core::page::card::CardFacts> {
         let str_field = |key: &str| self.raw_frontmatter.get(key).and_then(|v| v.as_str());
         std::borrow::Cow::Owned(moss_core::page::card::CardFacts {

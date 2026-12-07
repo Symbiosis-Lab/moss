@@ -1117,6 +1117,13 @@ fn snapshot_folder_embed_site() {
 }
 
 #[test]
+fn snapshot_stream_site() {
+    // `children_style: stream`: a reply thread drawn as one unit, a body with
+    // a heading, a footnote and a folder-relative image, and a folder as a row.
+    run_snapshot_test("stream-site");
+}
+
+#[test]
 fn snapshot_folder_passthrough_iframe() {
     // Companion to folder-embed-site: that fixture exercises the
     // markdown-index folder LISTING branch (FolderListing); this one

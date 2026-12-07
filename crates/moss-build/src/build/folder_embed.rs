@@ -33,7 +33,6 @@ mod maps;
 pub(crate) use maps::ListPlacement;
 pub(crate) mod folder_rows;
 pub(crate) mod hero_from;
-pub(crate) mod inline_body;
 pub(crate) mod members;
 pub(crate) mod path_menu;
 mod calendar_tokens;
@@ -378,7 +377,9 @@ pub(crate) fn generate_children(
         folder: rows.folder.as_deref(),
     };
     if style == "stream" {
-        return stream::render(&listing::arrange(&items, &ask).flat(), folder_docs, typesetting, rows, true);
+        use moss_core::render::cards::stream::{render, StreamAsk};
+        let stream_ask = StreamAsk { host_url_path: rows.host_url_path, rebase: true, is_embed: rows.is_embed, placement: &rows.placement, lazy_cards: rows.lazy_cards, id_scopes: rows.id_scopes, fold_threads: true };
+        return render(&listing::arrange(&items, &ask).flat(), folder_docs, &cards, &stream_ask);
     }
     listing::rows_html(&items, &ask, &pictures, lang, typesetting)
 }
@@ -412,7 +413,7 @@ pub(crate) struct ListingRowOptions<'a> {
     pub folder: Option<String>,
     /// The id prefixes already taken on that page, shared by every listing on
     /// it so a page drawn whole twice keeps its ids apart.
-    pub id_scopes: Option<&'a std::cell::RefCell<inline_body::IdScopes>>,
+    pub id_scopes: Option<&'a std::cell::RefCell<moss_core::render::cards::stream::IdScopes>>,
 }
 
 /// Where a page's own listing goes when the body asks for it with `![[./]]`.

@@ -102,6 +102,13 @@ fn snapshot_inputs() -> Vec<PathBuf> {
     inputs
 }
 
+/// Pages the kept file refuses by design (typed field values: `SavedDoc::split`).
+const REFUSED: &[(&str, &[&str])] = &[("stream-site", &["log/fog-2.md", "log/fog-3.md"])];
+
+fn refused(fixture: &str) -> &'static [&'static str] {
+    REFUSED.iter().find(|(name, _)| *name == fixture).map_or(&[], |(_, pages)| pages)
+}
+
 #[test]
 fn the_first_edit_after_an_open_replays_the_kept_parse_and_renders_the_same_site() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -122,7 +129,11 @@ fn the_first_edit_after_an_open_replays_the_kept_parse_and_renders_the_same_site
         build(root, edit(page));
         let stats = parse_cache::last_stats().expect("stats");
         assert!(stats.eligible, "{name}: {}", stats.reason);
-        assert_eq!(stats.hits + 1, stats.total, "{name}: every page but the edited one replays, reparsed {:?}", stats.misses);
+        let edited = page.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+        let mut expected: Vec<String> = refused(&name).iter().map(|p| p.to_string()).chain([edited]).collect();
+        expected.sort();
+        expected.dedup();
+        assert_eq!(stats.misses, expected, "{name}: only the edited page and the kept file's documented refusals reparse");
         replayed_somewhere |= stats.hits > 0;
         let replayed = generation(root);
 
