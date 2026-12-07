@@ -15,6 +15,7 @@ export type CopyState =
   | 'after-email'
   | 'in-editor'
   | 'draft-saved'
+  | 'left-as-it-was'
   | 'scheduled'
   | 'busy'
   | 'sending'
@@ -80,7 +81,7 @@ export function openPlace(c: ReceiptCopies | null | undefined): string | undefin
 
 export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' | 'post-anyway' | 'adopt' | 'copy-text' | 'open-draft';
 
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'handoff', 'held', 'in-editor', 'draft-saved']);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'handoff', 'held', 'in-editor', 'draft-saved', 'left-as-it-was']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
 export function copiesNeedAttention(c: ReceiptCopies | null | undefined): boolean {
@@ -154,6 +155,7 @@ function copyMark(s: CopyState): MarkState {
     case 'handoff':
     case 'held':
     case 'draft-saved':
+    case 'left-as-it-was':
     case 'deleted':
       return 'attention';
     default:
@@ -200,6 +202,8 @@ function fixesFor(x: ReceiptCopy): CopyAction[] {
       return x.why === 'signed_out' ? ['reconnect', 'skip'] : ['retry', 'skip'];
     case 'draft-saved':
       return ['open-draft', 'skip'];
+    case 'left-as-it-was':
+      return ['open-draft', 'retry', 'skip'];
     case 'scheduled':
       return ['open-draft', 'adopt'];
     default:
@@ -264,6 +268,7 @@ const STATUS = {
   'after-email': 'copies.state.after_email',
   'in-editor': 'copies.state.in_editor',
   'draft-saved': 'copies.state.draft_saved',
+  'left-as-it-was': 'copies.state.left_as_it_was',
   scheduled: 'copies.state.scheduled',
   busy: 'copies.state.busy',
   sending: 'copies.state.sending',
@@ -361,7 +366,7 @@ export function buildCopiesRows(c: ReceiptCopies, deps: CopiesActions, open?: bo
 export interface CopySent {
   channel: string;
   source_path: string;
-  outcome: string;
+  outcome: Sent['outcome'];
   url?: string;
   text?: string;
   open_url?: string | null;
@@ -389,7 +394,7 @@ export function postInFolder(folder: string, source: string): string {
 
 /** A skipped place's draft, refusal or hold is nothing to act on; that it went out, or may have, still is. */
 export function withoutSkipped<T extends CopiesAnswer>(sent: T, skipped: ReadonlySet<string>): T {
-  const left = (s: Sent) => ['open', 'sending', 'refused', 'held'].includes(s.outcome) || (s.outcome === 'handed_off' && !s.scheduled);
+  const left = (s: Sent) => ['open', 'sending', 'refused', 'held', 'left_as_it_was'].includes(s.outcome) || (s.outcome === 'handed_off' && !s.scheduled);
   return (Array.isArray(sent) ? sent.filter((s) => !skipped.has(s.channel) || !left(s)) : sent) as T;
 }
 
@@ -431,6 +436,8 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       return s.missing?.length
         ? { state: 'draft-saved', url: s.open_url ?? undefined, message: t('copies.state.draft_saved_missing', { name, list: s.missing.map(missingName).join(', ') }) }
         : { state: 'draft-saved', url: s.open_url ?? undefined };
+    case 'left_as_it_was':
+      return { state: 'left-as-it-was', url: s.open_url ?? undefined };
     case 'refused':
       // Auth and content refusals carry the network's own words about the post;
       // every other cause's reason is transport or plugin detail, said plainly.
@@ -441,8 +448,6 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       return { state: 'held', why: s.why, message: heldWords(s.why, name) };
     case 'deleted':
       return { state: 'deleted' };
-    default:
-      return { state: 'skipped' };
   }
 }
 

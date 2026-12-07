@@ -34,7 +34,7 @@ pub fn render(sent: &[Sent]) -> String {
             Outcome::Deleted { url } => format!("deleted on {}: {url}", s.channel),
             Outcome::Posted { url } => format!("posted to {}: {url}", s.channel),
             Outcome::Updated { url } => format!("updated on {}: {url}", s.channel),
-            Outcome::HandedOff { text, open_url, unread: true, .. } if text.is_empty() => format!(
+            Outcome::LeftAsItWas { open_url } => format!(
                 "left as it is on {}, as moss couldn't tell if it's published{}",
                 s.channel,
                 open_url.as_deref().map(|u| format!(": {u}")).unwrap_or_default()

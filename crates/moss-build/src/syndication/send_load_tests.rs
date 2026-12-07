@@ -175,12 +175,61 @@ async fn a_draft_moss_cannot_place_is_left_as_it_was() {
         let marked = site.before.handoff.clone().map(|h| super::super::record::Handoff { unread: true, ..h });
         assert_eq!((record.state, record.handoff, record.hash, record.update_due), (State::HandedOff, marked, site.before.hash.clone(), false), "{loaded}");
         let sent = site.publish_again().await;
-        assert!(matches!(&sent[0].outcome, Outcome::HandedOff { unread: true, .. }), "{sent:?}");
+        assert!(matches!(&sent[0].outcome, Outcome::LeftAsItWas { .. }), "{sent:?}");
 
         site.answers(&loaded, &loads("draft"));
-        assert!(matches!(&site.send(&["social".into()]).await[0].outcome, Outcome::HandedOff { unread: false, .. }), "{loaded}");
+        assert!(matches!(&site.send(&["social".into()]).await[0].outcome, Outcome::HandedOff { .. }), "{loaded}");
         assert!(site.filled(), "{loaded}");
     }
+}
+
+/// The editor opened the draft and heard no answer about it, so nothing went in: the
+/// run says so, and not "saved" with what an earlier fill left out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn publish_update_never_leaves_silently() {
+    let site = Site::new(serde_json::json!([]), Some(recorded()));
+    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(site.dir.path()));
+    let mut record = site.record();
+    record.handoff.as_mut().unwrap().missing = vec!["a.png".into(), "b.png".into(), "cover".into()];
+    records.save(&record).unwrap();
+    let sent = site.publish().await;
+    let social: Vec<_> = sent.iter().filter(|s| s.channel == "social").map(|s| &s.outcome).collect();
+    assert_eq!(social.last(), Some(&&Outcome::LeftAsItWas { open_url: Some(DRAFT.into()) }), "{sent:?}");
+    assert!(!site.filled());
+}
+
+/// A fill went in, then the next fill heard nothing of the draft: the sheet names what
+/// this run's fill left out, not what an earlier run's did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_filled_then_unread_names_only_this_fills_miss() {
+    let unheard = "await invoke('fill_browser_panel', { fill: { title: 'A', parts: [], answer: { result: 'filled' }, loaded: [] } });";
+    let site = Site::that(loads("draft"), Some(recorded()), unheard);
+    let bundle = site.dir.path().join(".moss/plugins/social/main.bundle.js");
+    let js = std::fs::read_to_string(&bundle).unwrap();
+    let first = format!("answer: {{ result: 'filled' }}, loaded: {}", loads("draft"));
+    assert!(js.contains(&first));
+    std::fs::write(&bundle, js.replacen(&first, &format!("answer: {{ result: 'filled', url: '{DRAFT}', missing: ['title'] }}, loaded: {}", loads("draft")), 1)).unwrap();
+    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(site.dir.path()));
+    let mut record = site.record();
+    record.handoff.as_mut().unwrap().missing = vec!["a.png".into(), "b.png".into(), "cover".into()];
+    records.save(&record).unwrap();
+    let sent = site.publish().await;
+    assert!(site.filled());
+    let social = sent.iter().filter(|s| s.channel == "social").map(|s| &s.outcome).next_back();
+    assert!(matches!(social, Some(Outcome::HandedOff { missing, .. }) if missing == &["title"]), "{sent:?}");
+    assert_eq!(site.record().handoff.unwrap().missing, ["title"]);
+}
+
+/// What this run put in a draft it then could not read is still there to publish.
+#[test]
+fn a_draft_this_run_filled_is_said_saved_though_left_unread() {
+    let site = Site::new(serde_json::json!([]), Some(recorded()));
+    let mut record = site.record();
+    record.handoff.as_mut().unwrap().missing = vec!["a.png".into()];
+    let saved = Outcome::HandedOff { text: String::new(), open_url: Some(DRAFT.into()), missing: vec!["a.png".into()], scheduled: false };
+    assert_eq!(Outcome::left_unread(&mut record.clone(), true), saved);
+    assert_eq!(Outcome::left_unread(&mut record, false), Outcome::LeftAsItWas { open_url: Some(DRAFT.into()) });
+    assert!(record.handoff.unwrap().unread, "not opened again unasked");
 }
 
 /// What the page answers once its wait has ended starts no fill in that send.

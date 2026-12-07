@@ -8848,9 +8848,13 @@ export type Sent = (
 /**
  * `missing`: what the network's editor did not take (picture addresses, "title").
  * `scheduled`: the network publishes it later, by itself.
- * `unread`: moss could not tell whether it was published, and left it as it was.
  */
-{ outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean; unread: boolean } | 
+{ outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean } | 
+/**
+ * A waiting draft moss could not tell was still one, so this run put
+ * nothing in it.
+ */
+{ outcome: "left_as_it_was"; open_url: string | null } | 
 /**
  * Nothing was posted; tried again next run.
  */

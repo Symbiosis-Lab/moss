@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(format_copy(&held).0, format!("syndication.copy channel={shipped} outcome=held why=signed_out"));
         let refused = sent("my-private-blog", Copy::Refused { cause: Cause::Auth, reason: "token for mira".into() });
         assert_eq!(format_copy(&refused).0, "syndication.copy channel=other outcome=refused cause=auth");
-        let handed = sent(shipped, Copy::HandedOff { text: "the whole post".into(), open_url: None, missing: vec!["Mira Vale".into()], scheduled: true, unread: true });
+        let handed = sent(shipped, Copy::HandedOff { text: "the whole post".into(), open_url: None, missing: vec!["Mira Vale".into()], scheduled: true });
         assert_eq!(format_copy(&handed).0, format!("syndication.copy channel={shipped} outcome=handed_off"));
         assert_eq!(format_send_start(Some(shipped), true).0, format!("syndication.send start channel={shipped} check_pages=true"));
         assert_eq!(format_send_start(Some("Mira's"), false).0, "syndication.send start channel=other check_pages=false");

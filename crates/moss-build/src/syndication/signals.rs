@@ -348,8 +348,9 @@ impl PressCheck {
 }
 
 /// Record a draft as the network said it stands: one opened and not filled, or
-/// one the author then published or scheduled.
-pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing) -> Sent {
+/// one the author then published or scheduled. `filled`: this run put some of
+/// the post into it.
+pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing, filled: bool) -> Sent {
     match standing {
         Standing::Published { url } => return adopt(folder, records, channel, record, CopyOutcome::listed(&url)),
         Standing::Scheduled => {
@@ -359,7 +360,10 @@ pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSp
             record.update_due = false;
         }
         Standing::Draft => record.handoff.get_or_insert_default().unread = false,
-        Standing::NotSeen { .. } => drop(record.leave_unread()),
+        Standing::NotSeen { .. } => {
+            let outcome = Outcome::left_unread(&mut record, filled);
+            return settle(records, record, outcome);
+        }
     }
     let draft = record.handoff.clone().unwrap_or_default();
     settle(records, record, Outcome::handed_off(draft))

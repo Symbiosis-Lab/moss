@@ -115,7 +115,7 @@ impl Ask {
             // when the network gave an id for it, else said again as it stands. A copy
             // without an id may be published, so no second one is made.
             Found::Unknown(_) if reopen && record.draft().is_some() => Next::Send(Op::Update, None),
-            Found::Absent | Found::Unknown(_) if reopen && !retry => Next::Settle(Outcome::handed_off(record.leave_unread())),
+            Found::Absent | Found::Unknown(_) if reopen && !retry => Next::Settle(Outcome::left_unread(record, false)),
             // A handoff waits for the author whatever the network says,
             // unless they asked for it to be handed off again.
             Found::Absent | Found::Unknown(_) if rests => Next::Rest,

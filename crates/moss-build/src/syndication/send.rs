@@ -115,7 +115,17 @@ impl Outcome {
     }
 
     pub(super) fn handed_off(h: super::record::Handoff) -> Self {
-        Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing, scheduled: h.scheduled, unread: h.unread }
+        if h.unread {
+            return Outcome::LeftAsItWas { open_url: h.open_url };
+        }
+        Outcome::HandedOff { text: h.text, open_url: h.open_url, missing: h.missing, scheduled: h.scheduled }
+    }
+
+    /// Leave `record`'s draft unread. What this run `filled` is still in it, so
+    /// such a draft is said as saved.
+    pub(super) fn left_unread(record: &mut super::record::CopyRecord, filled: bool) -> Self {
+        let draft = record.leave_unread();
+        Self::handed_off(super::record::Handoff { unread: draft.unread && !filled, ..draft })
     }
 }
 
@@ -137,7 +147,6 @@ pub enum Outcome {
     Deleted { url: String },
     /// `missing`: what the network's editor did not take (picture addresses, "title").
     /// `scheduled`: the network publishes it later, by itself.
-    /// `unread`: moss could not tell whether it was published, and left it as it was.
     HandedOff {
         text: String,
         open_url: Option<String>,
@@ -145,9 +154,10 @@ pub enum Outcome {
         missing: Vec<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         scheduled: bool,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        unread: bool,
     },
+    /// A waiting draft moss could not tell was still one, so this run put
+    /// nothing in it.
+    LeftAsItWas { open_url: Option<String> },
     /// Nothing was posted; tried again next run.
     Refused { cause: Cause, reason: String },
     /// Whether a copy exists is unknown; not retried until the author says so.
@@ -622,8 +632,8 @@ async fn send_one(
     if op == Op::Update && record.state != State::Posted && channel.spec.waits_in_editor(record.form) {
         let opens = check.is_some() && (opts.pressed(&record) || !record.handoff.as_ref().is_some_and(|h| h.unread));
         if !opens && still_draft.is_none() {
-            let draft = record.leave_unread();
-            return Step::Done(Some(settle(records, record, Outcome::handed_off(draft))));
+            let outcome = Outcome::left_unread(&mut record, false);
+            return Step::Done(Some(settle(records, record, outcome)));
         }
     }
     let (job, hash) = match build_job(&record, channel, post, shape, op, record.site(opts.site_url), icon.map(str::to_string)) {
@@ -694,13 +704,14 @@ async fn send_one(
         }
     };
     let facts = copying.facts();
+    copying.missing_into(&mut record);
     if let Some(standing) = copying.found() {
         let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
         if let Some((id, url)) = copying.filled_draft() {
             let draft = found.handoff.get_or_insert_default();
             (draft.id, draft.open_url) = (Some(id), Some(url));
         }
-        return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, found, standing)));
+        return Step::Done(Some(super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled)));
     }
     // A plugin refused its page may still name the editor as where its draft waits.
     let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
@@ -748,8 +759,8 @@ async fn send_one(
             Some(CopyOutcome { absent: true, .. }) if op == Op::Update => {
                 if opts.pressed(&record) { return again(record); }
                 if record.state == State::HandedOff {
-                    let draft = record.leave_unread();
-                    return Step::Done(Some(settle(records, record, Outcome::handed_off(draft))));
+                    let outcome = Outcome::left_unread(&mut record, facts.filled);
+                    return Step::Done(Some(settle(records, record, outcome)));
                 }
                 record.stays = Some(Stays::Deleted);
                 record.update_due = false;
@@ -1604,7 +1615,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (records, articles) = waiting_without_ids(dir.path(), find);
             let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-            assert!(only_a0_said(&out, "Body") && matches!(out[0].outcome, Outcome::HandedOff { unread: true, .. }), "{find}: {out:?}");
+            assert!(matches!(&out[..], [Sent { source_path, outcome: Outcome::LeftAsItWas { open_url: Some(_) }, .. }] if source_path == "a0.md"), "{find}: {out:?}");
             assert!(records.get("aaaa0000", "social").unwrap().draft().is_none(), "{find}");
             let out = run_lookups(dir.path(), &articles, &["social".into()], Some("a0.md"), PER_RUN).await;
             assert!(only_a0_said(&out, "New"), "{find}: {out:?}");
@@ -1622,7 +1633,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (records, articles) = waiting_without_ids(dir.path(), "{ success: true, copy: { absent: true } }");
         let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&out[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "still waiting, and said: {out:?}");
+        assert!(matches!(&out[..], [Sent { outcome: Outcome::LeftAsItWas { .. }, .. }]), "still waiting, and said: {out:?}");
         let a = records.get("aaaa0000", "social").unwrap();
         assert!(a.state == State::HandedOff && a.draft().is_none());
     }
@@ -1736,7 +1747,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (records, articles) = waiting_drafts(dir.path(), "{ success: true, copy: { absent: true } }", true, true);
         let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
-        assert!(matches!(&out[..], [Sent { outcome: Outcome::HandedOff { .. }, .. }]), "still waiting, and said: {out:?}");
+        assert!(matches!(&out[..], [Sent { outcome: Outcome::LeftAsItWas { .. }, .. }]), "still waiting, and said: {out:?}");
         assert_eq!(records.get("aaaa0000", "social").unwrap().state, State::HandedOff);
         let (records, articles) = waiting_drafts(dir.path(), "{ success: true, copy: { id: 'f', url: 'https://social.example.net/f' } }", true, true);
         let out = run_lookups(dir.path(), &articles, &[], Some("a0.md"), PER_RUN).await;
@@ -1825,7 +1836,7 @@ mod tests {
         let s = Sent {
             source_path: "essays/a.md".into(),
             channel: "substack".into(),
-            outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![], scheduled: false, unread: false },
+            outcome: Outcome::HandedOff { text: "Autumn\n\nhttps://example.org/a/".into(), open_url: Some("https://example.substack.com/publish".into()), missing: vec![], scheduled: false },
             write_back: None,
         };
         let text = render(&[s]);
@@ -1838,12 +1849,12 @@ mod tests {
         let s = Sent {
             source_path: "essays/a.md".into(),
             channel: "matters".into(),
-            outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![], scheduled: false, unread: false },
+            outcome: Outcome::HandedOff { text: String::new(), open_url: Some("https://articles.example.net/draft/d-1".into()), missing: vec![], scheduled: false },
             write_back: None,
         };
         assert_eq!(render(std::slice::from_ref(&s)), "essays/a.md — waiting for you to publish it on matters: https://articles.example.net/draft/d-1\n");
         let Outcome::HandedOff { open_url, .. } = s.outcome.clone() else { unreachable!() };
-        let unread = Sent { outcome: Outcome::HandedOff { text: String::new(), open_url, missing: vec![], scheduled: false, unread: true }, ..s };
+        let unread = Sent { outcome: Outcome::LeftAsItWas { open_url }, ..s };
         assert_eq!(render(&[unread]), "essays/a.md — left as it is on matters, as moss couldn't tell if it's published: https://articles.example.net/draft/d-1\n");
     }
 }

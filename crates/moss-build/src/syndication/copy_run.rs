@@ -44,6 +44,8 @@ struct Copy {
     draft: Option<Arc<DraftCheck>>,
     press: Option<PressCheck>,
     found: Option<Standing>,
+    /// What its last fill could not place.
+    missing: Vec<String>,
 }
 
 #[derive(Default)]
@@ -88,7 +90,7 @@ impl CopyRuns {
         let mut inner = self.inner();
         let stop = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(_, _, stop)| stop.clone()).unwrap_or_default();
         let shown = Arc::new(Notify::new());
-        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None }));
+        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None, missing: Vec::new() }));
         CopyHeld { runs: self.clone(), holder, shown }
     }
 
@@ -158,9 +160,13 @@ impl CopyRuns {
         });
     }
 
-    /// A fill of `holder`'s draft ended with its page at `url`.
-    pub fn filled_at(&self, holder: &Holder, url: &str) {
-        self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.filled_at(url) });
+    /// A fill of `holder`'s draft ended, its page at `url` if it named one, with
+    /// `missing` left out.
+    pub fn filled_at(&self, holder: &Holder, url: Option<&str>, missing: Vec<String>) {
+        self.with_copy(holder, |c| {
+            c.missing = missing;
+            if let (Some(press), Some(url)) = (&mut c.press, url) { press.filled_at(url) }
+        });
     }
 
     /// An answer `holder`'s page got after a fill. Whether it says the author
@@ -226,6 +232,15 @@ impl CopyHeld {
     /// The send this copy belongs to was stopped.
     pub fn stopped(&self) -> bool {
         self.runs.stop_of(&self.holder).is_some_and(|stop| stop.is_cancelled())
+    }
+
+    /// A fill replaces the draft's content, so `record`'s draft takes what this
+    /// copy's last fill left out, not what an earlier run's did.
+    pub fn missing_into(&self, record: &mut super::record::CopyRecord) {
+        let Some(draft) = record.handoff.as_mut() else { return };
+        if let Some(missing) = self.runs.with_copy(&self.holder, |c| c.facts.filled.then(|| c.missing.clone())).flatten() {
+            draft.missing = missing;
+        }
     }
 
     pub fn facts(&self) -> Facts {

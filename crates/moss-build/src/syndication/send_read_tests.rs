@@ -59,7 +59,7 @@ async fn only_a_lookup_that_calls_this_draft_one_lets_a_send_write_into_it() {
             let out = run(dir.path(), &articles, press, only).await;
             let r = records.get(UID, "social").unwrap();
             assert_eq!((then(&r), r.update_due, out.len()), (expected, false, 1), "{case}, {only:?}, pressed: {press}: {out:?}");
-            assert_eq!(matches!(out[0], Outcome::HandedOff { unread: true, .. }), expected == Unread, "{case}: {out:?}");
+            assert_eq!(matches!(out[0], Outcome::LeftAsItWas { .. }), expected == Unread, "{case}: {out:?}");
         }
     }
 }

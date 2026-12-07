@@ -202,7 +202,7 @@ async fn a_one_post_publish_says_why_it_sends_nothing() {
         });
         channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, {lookup}"));
         let out = run(root, &articles, false, Some(SOURCE)).await;
-        assert!(matches!(&out[..], [Outcome::HandedOff { .. }] | [Outcome::Unconfirmed { .. }]), "{case}: {out:?}");
+        assert!(matches!(&out[..], [Outcome::LeftAsItWas { .. }] | [Outcome::Unconfirmed { .. }]), "{case}: {out:?}");
     }
 
     let dir = tempfile::tempdir().unwrap();
@@ -226,7 +226,7 @@ async fn a_changed_page_says_a_gone_draft_waits_once() {
         r.update_due = true;
     });
     channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, find_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}"));
-    assert!(matches!(&run(root, &articles, false, None).await[..], [Outcome::HandedOff { .. }]));
+    assert!(matches!(&run(root, &articles, false, None).await[..], [Outcome::LeftAsItWas { .. }]));
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::HandedOff && !r.update_due, "{r:?}");
     assert!(run(root, &articles, false, None).await.is_empty());
@@ -262,7 +262,7 @@ async fn a_hand_off_without_a_draft_id_is_not_made_again_by_a_publish() {
         let (records, articles) = site(root, State::HandedOff, undrafted);
         channel(root, &ops(&format!("return {DRAFT};"), THROWS, &find));
         for only in [None, Some(SOURCE)] {
-            assert!(matches!(&run(root, &articles, false, only).await[..], [Outcome::HandedOff { unread: true, .. }]), "{find}");
+            assert!(matches!(&run(root, &articles, false, only).await[..], [Outcome::LeftAsItWas { .. }]), "{find}");
             assert!(run(root, &articles, false, None).await.is_empty(), "{find}");
             let r = records.get(UID, "social").unwrap();
             assert!(r.draft().is_none() && r.handoff.unwrap().unread && !r.update_due, "{find}");

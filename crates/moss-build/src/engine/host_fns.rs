@@ -323,8 +323,9 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     if let (Some(me), Some(before), true) = (&me, before, nothing_in) {
         copies.undo_fill(me, before);
     }
-    if let (Some(me), Some(url)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled").and_then(|a| a["url"].as_str())) {
-        copies.filled_at(me, url);
+    if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled")) {
+        let missing = filled["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
+        copies.filled_at(me, filled["url"].as_str(), missing);
     }
     if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
         copies.found_standing(me, found.clone());
