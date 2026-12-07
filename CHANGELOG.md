@@ -123,6 +123,59 @@ All notable changes to moss will be documented here.
 - The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. Every computer that opens the folder needs this version: any moss without this fix still removes these files.
 - A kept file in `.moss/history` that does not hold its version's bytes, because it is damaged or a sync service has not finished writing it, is no longer deleted when moss reads it. The Versions panel and `moss history` say it cannot be read instead of "not kept", and the next publish of the same content writes it again.
 
+## [0.15.31] - 2026-11-30
+
+### New
+
+- In the editor, a colour in theme CSS has a swatch: click it to pick another, and the value keeps the way you wrote it (hex, `rgb()`, `hsl()`, `oklch()`). A text colour under 4.5:1 against its own background gets a small contrast mark.
+- Under a theme token's line (`--accent: ...`) the editor shows a control for the value: a colour picker, a button for each font stack the file declares, a slider over a scale of `--space-1`, `--space-2` or `--text-sm`, `--text-lg` steps, or a value field. The preview restyles while you drag, and releasing writes one change that one undo takes back.
+- With the caret on a theme token's line, the preview outlines every element on the page that token styles and labels it with the token, its line and how many elements it reaches.
+- Hold Alt over the preview to point at the page: hovering names the element's source line, a click puts the cursor there in the editor, and the arrow keys step through the elements around it.
+- `[site] series_position = false` leaves out the "2 of 4" line under a series page's previous and next links, for a site read in any order, such as documentation.
+- A series folder with `children_depth: all` now runs through its subfolders: the last page of one group leads to the first of the next, and a subfolder with its own `series:` keeps its pages.
+- A link written `[Search every document](#search)` opens the site's search, unless the page has an element with the id `search`, which the link still scrolls to.
+- The not-found page carries `data-page="404"` on its body, beside `home` on the front page, so a theme can style it without a class in `404.md`.
+- `moss provider connect` ends with what the switch did with the records: the newsletter line says how many subscribers the service has, and what stays only in the folder is counted from it (page views, bookings, comments, form entries), as "Your 2,310 past visits stay in your folder; GoatCounter counts from today." `--json` adds `carried` and `kept`.
+- `moss plugin update <id> [<folder>]` takes the newer version the plugin catalog offers for a plugin already in the site, as the app's update button does, and keeps the files the plugin wrote beside its code. It also replaces a copy this moss no longer runs. `moss plugin install` on a folder that already has the plugin keeps that copy and says so, with its version, the newer published one if there is one, and the `moss plugin update` line that takes it; it used to print "Installed" and change nothing.
+
+### Changed
+
+- A page with `comments: true` on a site with no `[services.comments]` section is now a counted build problem naming the page and the missing section, where the build said nothing and the page showed no comments.
+- `moss doctor --surface` reports a valued `[data-section="work"]` selector as keyed to an address, since it stops matching when the folder is renamed; a bare `[data-section]` stays clean.
+- A folder ordered by `weight:` or by a typed list (`sort: [first, second]`) no longer links its pages to the previous and next one. Add `series: true` to the folder's home page to keep the links, or run `moss migrate --apply`, which adds it to each such folder; the first build after an older moss names them.
+- A bare `:::` line with nothing left to close shows as written. Right under a paragraph it used to turn that paragraph into a definition list holding `::`. `moss migrate --apply` deletes each such line, and the build's warning about it says so.
+- The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.
+- In a site's settings, "Share and copy" is now "Quote cards": readers select a passage to copy it or share it as a picture. The `selection_tools` key is unchanged.
+- In a site's settings, the folder for "In one site-wide folder" under Asset path is chosen in the folder dialog instead of typed. A folder outside the site is refused.
+- A site's feeds (`rss.xml`, `feed.xml`, `feed.json`) list the newest 20 articles instead of every article, so a feed stays small for its subscribers, and editing an older article no longer sends the feeds again when you publish.
+- `moss doctor --surface` reports every classed div, even one on a single page, and exits 1 for it; it used to report a class only when three or more pages carried it. A script that runs it on a site with such a class now fails until the class is replaced with markdown. `--all` is still accepted and changes nothing.
+- A page with no `description:` or `byline:` shows the opening of its body on every card: a `[[page]]` alone in a `:::grid` cell, a grid listing and the folder embed, as list and summary listings already did.
+
+### Fixed
+
+- Two copies of a folder publishing at once can no longer let the older copy replace the newer live site while both report success. The hosting service refuses the older copy, and moss says when the other copy published.
+- `moss data pull`, and the read-back after each publish, no longer report a bookings failure for a site without `[services.booking]`; on 0.15.30 the pull exited 1 for every such site.
+- `moss deploy` no longer refuses an unchanged page as "would roll back to older source content" when, after its publish, moss filled in the page's empty `uid:` line or gave a page without front matter one holding only `uid:`. Since 0.15.30 this was forgiven only for a `uid:` line added to existing front matter.
+- A page with `slot: footer-left` that is also a page no longer puts its title into every page's footer, so each page has one top-level heading. The footer draws its text as `footer.md`'s is drawn, in columns at its headings, and a `#` heading in a footer is drawn one level down.
+- "Show in file list" on a picture in the preview selects that picture's file every time; just after the editor opened a page it could do nothing.
+- A margin note cited in a paragraph that ends short of the column, such as one in smaller type under a theme that sets its width in `ch`, sits in the margin past the column instead of over a grid or table below it.
+- A heading only screen readers announce, written inside a `:::{.visually-hidden}` div, is no longer listed as the page's one section in the contents bar, which lists the visible headings under it instead.
+- The warning about a site that keeps one language both as `index.fr.md` beside a page and in a `fr/` folder links to the page on sites in several languages at its current address.
+- A PDF embedded with a height (`![[report.pdf|Annual report|100%x100vh]]`) is drawn at that height. A height in `vh` was read as pixels, and a title written before the size made the size part of the title. A 3D model reads `Title|WxH` the same way.
+- A link reaches a page whose file name starts or ends with spaces (`  Field Notes.md`), and the page keeps the address it had.
+- A card no longer shows a block reference's anchor (`^id`) as text at the end of its excerpt.
+- A card's text shows a character escaped with a backslash, such as `\*`, as that character; the backslash used to show too.
+- A page renamed twice between publishes keeps every older address forwarding to it. Before, an address from before the first rename forwarded to the name the page had after it, which no longer existed.
+- A theme that styles `hr` draws the divider for `---` alone; moss's three dots no longer show on top of a line the theme draws. A divider in the footer is the footer's hairline, as before.
+- A folder whose `state.toml` names a site the hosting service has never heard of no longer fails every publish with "404 Site not found": moss registers the site and publishes.
+- A site whose output holds a symbolic link, such as a macOS Finder alias, publishes; it was refused at the start of the deploy.
+- An upcoming event ends at the minute its own `timezone:` says, for a reader in any time zone, and a page left open stops offering tickets when the event ends. A reader east of the event used to see Tickets vanish before it ended.
+- A request form sends the page it was filled in on, so the entry is filed under that page and not under "/".
+- An embed with a height (`![[page.html|Title|100%x100vh]]`) is drawn at that height, as authored, and no longer changes height as the page loads.
+- Link previews are better: `/favicon.ico` is served, a page with no picture of its own shares its folder's cover, a picture over the size limit is served at the limit instead of failing, and a page's description is its first sentence, past a name, a date or a link label. A preview card with only words keeps them inside the centre square that chat apps crop to.
+- A paid page offers no subscribe form, and an analytics `script` with no id is written as a plain script tag.
+- A region's page in `places.toml` frames its outline when moss has it, where it framed whichever of its towns had entries.
+
 ## [0.15.30] - 2026-11-27
 
 ### New

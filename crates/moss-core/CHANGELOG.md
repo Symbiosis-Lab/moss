@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-11-30
+
 ### Added
 
 - `contract::retired::RetiredKind::Command`, a `moss <name>` command that was renamed; its first row is `deploy`, now `publish`. `moss describe --json` gives it a null `migration`, since no file in a folder holds it.
@@ -32,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING (emitted HTML):** `render_heading` puts a heading's last run of text and its permalink mark in `<span class="moss-heading-end">`, so a flex or grid heading has no extra item. A heading that ends in another element keeps the mark as its own child.
 - **`schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument**, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `SiteBundle` carries them as `declared_fields`, read by `CoreConfig::declared_definitions`, so a page check from the bundle knows the site's own fields too; a choice written as a table of labels lists its values by name there.
 - **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
+- **BREAKING:** `SiteInputs` gains `now`, the host's clock as `YYYY-MM-DDTHH:MM`, which decides whether a listed event has ended; an empty string reads every event as not yet ended. A host that builds `SiteInputs` by struct literal sets it (`String::new()` keeps the old behaviour).
+- **BREAKING:** `SiteInputs` gains `root_name`, the site folder's name, which titles its home page; `None` keeps the old behaviour.
+- **BREAKING:** `SiteBundle` gains `series_position` (`[site].series_position`, `None` means on) and `SitePages` gains `series_position: bool`, whether series navigation says "2 of 4". A host that builds either by struct literal sets it.
+- **BREAKING:** `page::card::card_text` takes an `opening` closure after the byline, called for the opening of the page's body when there is no `description:` or `byline:`; pass `|| None` for the old behaviour.
+- **BREAKING:** `render::cards::listing::excerpt_and_rich` is removed; a card's text comes from `page::card::card_text`.
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
 - `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
