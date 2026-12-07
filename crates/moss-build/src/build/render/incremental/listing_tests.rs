@@ -308,7 +308,7 @@ fn scoped_listing_digest_tracks_local_pins_and_sequence_threshold() {
     assert_ne!(sequence.plan, pinned.plan, "two of three pages suppress dates without changing the tail axis");
 }
 
-/// The style half of the plan is body-derived: `resolve_children_config` calls
+/// The style half of the plan is body-derived: `listing_config` calls
 /// `resolve_page_description` to decide whether a listing is "rich". So the
 /// plan moves on a body edit even where the resolved excerpt is not what the
 /// chosen style renders.

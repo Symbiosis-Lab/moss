@@ -2496,7 +2496,7 @@ fn non_date_summary_year_still_groups_by_year() {
     );
 }
 
-/// The undated grid arm — the one `resolve_children_config` now auto-selects
+/// The undated grid arm — the one `listing_config` now auto-selects
 /// for a listing of bare labels — orders folders ahead of pages and then
 /// case-insensitively. The grid is flat (no `moss-child-section-divider`,
 /// which is summary-only), so ordering is the only thing left carrying the
@@ -2622,7 +2622,7 @@ fn children_covers_absent_keeps_default_behavior() {
     assert!(!out.contains("Charlie"), "only the two newest overall are kept; got: {}", out);
 }
 
-/// `resolve_children_config` judges a listing by its bulk, not by its exceptions.
+/// `listing_config` judges a listing by its bulk, not by its exceptions.
 ///
 /// The auto-style arm that matters here is the one a term root lands in: a page
 /// of bare labels (`/authors/`, `/tags/`) picks "grid" and reads as an index.
@@ -2644,7 +2644,7 @@ mod bulk_style_tests {
     }
 
     fn auto_style(docs: &[&ParsedDocument]) -> String {
-        resolve_children_config(docs, None, None).0.value
+        moss_core::page::listing::listing_config(docs, None, None, is_rich_child).0.value
     }
 
     fn one_rich_among(bare_count: usize) -> String {

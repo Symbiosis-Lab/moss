@@ -259,6 +259,10 @@ pub struct OrderAsk<'a> {
     pub when: Option<&'a str>,
     /// The minute the site is built at, `YYYY-MM-DDTHH:MM`.
     pub now: &'a str,
+    /// A listing nobody curated (a generated folder index) is an archive:
+    /// unless the folder types a list or its pages pin an order, it reads by
+    /// date and keeps its automatic year headings.
+    pub archive: bool,
 }
 
 /// A listing's pages in listing order, cut at the limit.
@@ -355,6 +359,8 @@ pub fn keeps<P: SitePage + ?Sized>(when: Option<&str>, page: &P, now: &str) -> b
 pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAsk<'_>, is_rich: impl Fn(&P) -> bool) -> Ordered<'a, P> {
     let resolved = if let Some(axis) = ask.sort {
         crate::sort::resolve_listing_sort(ask.folder, Some(&crate::sort::SortField::Axis(axis)), pages)
+    } else if ask.archive {
+        archive_sort(ask.folder, target, pages)
     } else {
         member_sort(ask.folder, target, pages, ask.flatten)
     };
@@ -372,7 +378,7 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
         let sorted = crate::sort::sort_by_resolved(pages, &sort);
         (sort, sorted)
     };
-    let group = effective_group(&group, &resolved);
+    let group = if ask.archive && !resolved.has_pins() { group.value } else { effective_group(&group, &resolved) };
     let (limited, truncated) = match ask.limit {
         Some(n) if n > 0 && n < sorted.len() => (sorted[..n].to_vec(), true),
         _ => (sorted, false),
@@ -392,6 +398,16 @@ pub(super) fn member_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: 
         }
     }
     crate::sort::resolve_listing_sort(folder, declared, pages)
+}
+
+/// A generated index's plan: the folder's typed list, else the order its
+/// pages pin, else by date.
+fn archive_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: &[&P]) -> ResolvedSort {
+    if let Some(sort) = target.and_then(|t| t.direct_children_sort()).filter(|s| s.explicit_order.is_some()) {
+        return sort.clone().in_listing(folder);
+    }
+    let inferred = crate::sort::resolve_listing_sort(folder, None, pages);
+    if inferred.has_pins() { inferred } else { ResolvedSort::by(SortAxis::Date).in_listing(folder) }
 }
 
 /// Resolve the two runs before applying a limit. Only the earlier run can
@@ -480,6 +496,7 @@ pub fn host_listing<'a, P: SitePage>(
         limit: host.children_limit().map(|n| n as usize),
         when: host.children_when(),
         now,
+        archive: false,
     };
     Some(order(&kept, target, &ask, is_rich))
 }

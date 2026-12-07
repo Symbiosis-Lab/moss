@@ -280,18 +280,6 @@ fn embedded_folders(html: &str, from: &str, folders: &crate::build::folder_index
         .collect()
 }
 
-/// Auto-detect children rendering style and grouping.
-///
-/// The style and group a listing of `docs` draws: the author's override when
-/// set, else detected from whether its children are rich and dated.
-pub(crate) fn resolve_children_config(
-    docs: &[&ParsedDocument],
-    style_override: Option<&moss_core::Resolved<String>>,
-    group_override: Option<&moss_core::Resolved<String>>,
-) -> (moss_core::Resolved<String>, moss_core::Resolved<String>) {
-    moss_core::page::listing::listing_config(docs, style_override, group_override, is_rich_child)
-}
-
 pub(crate) fn is_rich_child(d: &ParsedDocument) -> bool {
     moss_core::render::cards::listing::is_rich(d.cover.is_some(), crate::build::components::child_list::card_text(d).as_deref())
 }
@@ -1059,7 +1047,7 @@ fn order_listed<'a>(
     // Year headings are dates too: `dates:none` drops them unless `group:` asks.
     let group = parsed.group.clone().or_else(|| parsed.no_dates.then(|| "none".to_string())).map(moss_core::Resolved::frontmatter);
     let now = upcoming::minute(now);
-    let ask = moss_core::page::listing::OrderAsk { folder, flatten: is_flatten, sort: parsed.sort, style: style.as_ref(), group: group.as_ref(), limit: parsed.limit, when: parsed.when, now: &now };
+    let ask = moss_core::page::listing::OrderAsk { folder, flatten: is_flatten, sort: parsed.sort, style: style.as_ref(), group: group.as_ref(), limit: parsed.limit, when: parsed.when, now: &now, archive: false };
     members::order(pages, target_doc, &ask)
 }
 

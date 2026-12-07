@@ -1,5 +1,5 @@
 use super::*;
-use crate::build::folder_embed::{generate_children, resolve_children_config};
+use crate::build::folder_embed::{generate_children, is_rich_child};
 use moss_core::page::card::folder_latest_date;
 
 /// Helper function to create a minimal ParsedDocument for testing
@@ -815,7 +815,7 @@ fn resolve_children_config_covers_the_two_by_two() {
         (vec![&bare_a, &rich], "summary", "rich anywhere -> cards worth showing at card size"),
         (vec![&rich_and_dated], "summary", "rich outranks dated"),
     ] {
-        let (style, group) = resolve_children_config(&docs, None, None);
+        let (style, group) = moss_core::page::listing::listing_config(&docs, None, None, is_rich_child);
         assert_eq!(style.value, expected, "{}", why);
         assert!(!style.is_explicit(), "auto-detected style is never explicit: {}", why);
         // "grid" is only reachable when nothing is dated, so it can never
@@ -836,7 +836,7 @@ fn test_resolve_children_config_mixed_date_presence_uses_list() {
     let doc2 = make_test_doc("Post B", "blog/b/index.html"); // no date
     let docs = vec![&doc1, &doc2];
 
-    let (style, _group) = resolve_children_config(&docs, None, None);
+    let (style, _group) = moss_core::page::listing::listing_config(&docs, None, None, is_rich_child);
     assert_eq!(
         style.value, "list",
         "Mixed presence: at least one dated child should still select 'list'. Got: {:?}",
