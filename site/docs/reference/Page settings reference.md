@@ -179,7 +179,7 @@ Without `children_style`, moss picks: `summary` when more than half the pages ha
 | `title` | A to Z |
 | `[intro, setup]` | These pages first, in this order, then the rest |
 
-When `sort` is missing, pages with an `order` in the listed folder come first, lowest number first. If at least half of the remaining pages have dates, those pages sort newest first with undated pages last. Otherwise the remaining pages sort by title. If half or more of all the listed pages, including subfolder cards, have an eligible `order`, the listing hides dates and year headings. In a dated listing with fewer pins, the pins sit above the first year heading.
+When `sort` is missing, pages with an `order` in the listed folder come first, lowest number first. If at least half of the remaining pages have dates, those pages sort newest first with undated pages last. Otherwise the remaining pages sort by title. If half or more of all the listed pages, including subfolder cards, have their own `order` set in this folder, the listing hides dates and year headings. When fewer than half are pinned, the pins sit above the first year heading.
 
 Pages with the same `order` (or none) list dated pages first, newest first, then by filename. `order` belongs to the folder the page lives in. A page pulled up from a subfolder or included with `also_in` doesn't bring its number into another folder's listing, even to break a tie on the same date. Explicit `sort: order` uses those numbers too. A dated subfolder's own card can sit among the pages by date when there are no year sections. ^sort-order
 
@@ -200,7 +200,7 @@ Write the time as the clock reads where it happens (`14:00`, no offset), and nam
 
 Without an explicit sort, `children_when: upcoming` (or `when:upcoming` in an embed) lists only upcoming events, soonest first. Numbering those events does not pin them or hide their dates.
 
-With `children_group: upcoming` (or `group:upcoming`) and no explicit sort, the upcoming run is shown first, soonest first. Pins apply only to the earlier run. A limit counts from the start of the upcoming run, so a single slot shows the next event if there is one.
+With `children_group: upcoming` (or `group:upcoming`) and no explicit sort, the upcoming run is shown first, soonest first. Pins apply only to the rest of the list, after the upcoming events. A limit counts from the start of the upcoming run, so a single slot shows the next event if there is one.
 
 ### Places
 
