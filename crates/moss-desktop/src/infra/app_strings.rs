@@ -525,6 +525,12 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "插入",
             AppLanguage::De => "Einfügen",
         },
+        "menu_show_embed" => match lang {
+            AppLanguage::En => "Show Embed",
+            AppLanguage::ZhHans => "显示嵌入内容",
+            AppLanguage::ZhHant => "顯示嵌入內容",
+            AppLanguage::De => "Einbettung anzeigen",
+        },
         "menu_cut" => match lang {
             AppLanguage::En => "Cut",
             AppLanguage::ZhHans => "剪切",
