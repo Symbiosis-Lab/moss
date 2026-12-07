@@ -68,8 +68,12 @@ fn loads(status: u16, state: &str) -> serde_json::Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_draft_that_is_out_is_recorded() {
-    for (find, seen) in [(None, loads(200, "live")), (Some(FINDS), serde_json::Value::Null)] {
+    // A draft left unread (moss opened it but could not read its state) gets the same look.
+    for (find, seen, unread) in [(None, loads(200, "live"), false), (Some(FINDS), serde_json::Value::Null, false), (None, loads(200, "live"), true)] {
         let site = Site::new(find);
+        let mut record = site.record();
+        record.handoff.as_mut().unwrap().unread = unread;
+        site.records().save(&record).unwrap();
         let sent = site.look(&seen, |_| ()).await.expect("said");
         assert_eq!(sent.outcome, super::super::send::Outcome::Posted { url: LIVE.into() });
         assert_eq!((site.record().state, site.record().remote.map(|r| r.url)), (State::Posted, Some(LIVE.to_string())));
