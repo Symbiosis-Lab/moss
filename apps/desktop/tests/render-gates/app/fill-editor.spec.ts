@@ -21,33 +21,58 @@ const SCRIPT = readFileSync(resolve(HERE, '../../../../../crates/moss-desktop/sr
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MARK = '⟦moss-picture-';
 
-type Editor = { files: boolean; refuses?: boolean };
+// `draft`: an editor in the manner of ProseMirror that has loaded a saved draft.
+// It keeps its own selection, at the draft's end once loaded, and takes the
+// page's only from a selectionchange while it has focus. A hidden panel's engine
+// sends no selectionchange; ignoring trusted ones stands in for that here.
+type Editor = { files: boolean; refuses?: boolean; draft?: string };
 
-async function editor(page: Page, { files, refuses = false }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, script }) => {
+    ({ files, refuses, draft, script }) => {
       const ed = document.getElementById('ed')!;
+      let own: Range | null = null;
+      if (draft !== undefined) {
+        ed.innerHTML = draft;
+        own = document.createRange();
+        own.selectNodeContents(ed);
+        own.collapse(false);
+        document.addEventListener('selectionchange', (e) => {
+          if (e.isTrusted || document.activeElement !== ed) return;
+          own = getSelection()!.getRangeAt(0).cloneRange();
+        });
+      }
+      // The editor's own caret, where it keeps one, moves past what went in.
+      const put = (range: Range, node: Node) => {
+        const last = node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node.lastChild : node;
+        range.insertNode(node);
+        if (!own) return;
+        own = document.createRange();
+        if (last) own.setStartAfter(last);
+        own.collapse(true);
+      };
       ed.addEventListener('paste', (e) => {
         e.preventDefault();
         if (refuses) return;
-        const range = getSelection()!.getRangeAt(0);
+        const range = own ?? getSelection()!.getRangeAt(0);
         const file = e.clipboardData!.files[0];
         if (file) {
           if (!files) return;
           const img = document.createElement('img');
           img.alt = file.name;
           range.deleteContents();
-          range.insertNode(img);
+          put(range, img);
           return;
         }
         range.deleteContents();
-        range.insertNode(range.createContextualFragment(e.clipboardData!.getData('text/html')));
+        const html = range.createContextualFragment(e.clipboardData!.getData('text/html'));
+        put(range, html);
       });
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, script: SCRIPT },
+    { files, refuses, draft, script: SCRIPT },
   );
 }
 
@@ -133,6 +158,17 @@ test('an editor and a contenteditable title holding a previous article are repla
   expect(html.split('Section').length - 1).toBe(1);
   expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
   expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('tail'));
+});
+
+test('a draft the editor loaded and keeps its own selection over is replaced, not appended to', async ({ page }) => {
+  const once = [{ html: '<p>This essay was originally a talk.</p>' }, picture('a.png'), { html: '<p>Originally published on Example.</p>' }];
+  await editor(page, { files: true, draft: '<p>This essay was originally a talk.</p><img alt="a.png"><p>Originally published on Example.</p>' });
+  const answer = await fill(page, { editor: target, parts: once, picture_ms: 2000 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
+  const html = await body(page);
+  expect(html.split('originally a talk').length - 1).toBe(1);
+  expect(html.split('alt="a.png"').length - 1).toBe(1);
+  expect(html).not.toContain(MARK);
 });
 
 test('an editor holding only a picture is replaced, not appended to', async ({ page }) => {

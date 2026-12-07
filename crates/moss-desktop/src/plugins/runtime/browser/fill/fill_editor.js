@@ -118,19 +118,26 @@ function edit(act) {
   try { act(); } finally { g.editing = false; }
 }
 
+// An editor keeping its own selection (ProseMirror) takes the page's from
+// selectionchange, which a page without the window's focus never sends itself.
+function select(el, range) {
+  el.focus();
+  var sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+}
+
 // The caret at the end of the editor's last text, where the next part goes:
 // editors map a selection on their own text nodes to their model.
 function caretAtEnd(el) {
-  el.focus();
   var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   var last = null;
   while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) last = walker.currentNode;
   var range = document.createRange();
   if (last) range.setStart(last, last.nodeValue.length);
   else { range.selectNodeContents(el); range.collapse(false); }
-  var sel = getSelection();
-  sel.removeAllRanges();
-  sel.addRange(range);
+  select(el, range);
 }
 
 // The first paste replaces what the editor already holds, as a retry over an
@@ -145,17 +152,15 @@ function selectAll(el) {
     last = walker.currentNode;
   }
   if (!first && !el.querySelector("img,video,iframe,figure")) return caretAtEnd(el);
-  el.focus();
   var range = document.createRange();
   // A text range would leave a picture before or after the text behind.
   if (el.querySelector("img,video,iframe,figure")) range.selectNodeContents(el);
   else { range.setStart(first, 0); range.setEnd(last, last.nodeValue.length); }
-  var sel = getSelection();
-  sel.removeAllRanges();
-  sel.addRange(range);
+  select(el, range);
 }
 
-var TAKE_MS = 3000, HOST_MS = 15000;
+// An editor may take a selectionchange a task later: wait this long after a select.
+var TAKE_MS = 3000, HOST_MS = 15000, SELECT_MS = 150;
 
 // A picture's address the network has not made its own yet.
 var local = function (src) { return /^(blob|data|file|webkit-fake-url):/.test(src); };
@@ -217,7 +222,7 @@ async function changed(el, before, ms) {
   return false;
 }
 
-function setTitle(el, value) {
+async function setTitle(el, value) {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     // A framework field keeps its own copy of the value, updated only by the native setter and an input event.
     var proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
@@ -226,6 +231,7 @@ function setTitle(el, value) {
     return el.value === value;
   }
   selectAll(el);
+  await sleep(SELECT_MS);
   paste(el, { html: "", text: value });
   return text(el) === value.trim();
 }
@@ -240,15 +246,10 @@ function selectText(el, needle) {
   while (walker.nextNode()) {
     var at = walker.currentNode.nodeValue.indexOf(needle);
     if (at < 0) continue;
-    el.focus();
     var range = document.createRange();
     range.setStart(walker.currentNode, at);
     range.setEnd(walker.currentNode, at + needle.length);
-    var sel = getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-    // A page without the window's focus sends no selectionchange of its own.
-    document.dispatchEvent(new Event("selectionchange"));
+    select(el, range);
     return document.activeElement === el;
   }
   return false;
@@ -343,7 +344,7 @@ async function fill(job) {
     if (!body) { answer.result = job.editor.upload ? "refused" : "no-editor"; return answer; }
     if (job.title && job.editor.title) {
       var titleEl = document.querySelector(job.editor.title);
-      if (!titleEl || !setTitle(titleEl, job.title)) answer.missing.push("title");
+      if (!titleEl || !(await setTitle(titleEl, job.title))) answer.missing.push("title");
     }
     var html = pasted.map(function (p) {
       if (p.html !== undefined) return p.html;
@@ -354,6 +355,7 @@ async function fill(job) {
     var shaped = reshape(html, job.rules, topLevel(pasted));
     if (!shaped.text && !/<img/i.test(shaped.html)) return answer;
     selectAll(body);
+    await sleep(SELECT_MS);
     var before = body.innerHTML;
     paste(body, shaped);
     if (!(await changed(body, before, 3000))) { answer.result = "refused"; return answer; }
@@ -364,8 +366,7 @@ async function fill(job) {
       var m = mark(i + 1);
       var picture = pictures[i];
       if (takes && selectText(body, m)) {
-        // Editors take the selection from the page's selectionchange event, which comes after this task.
-        await sleep(150);
+        await sleep(SELECT_MS);
         var shown = body.innerHTML;
         paste(body, { file: { name: picture.name, type: picture.type, base64: picture.base64 } });
         takes = await changed(body, shown, TAKE_MS);
