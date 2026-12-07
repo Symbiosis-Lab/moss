@@ -380,13 +380,12 @@ test('an embed with nothing to preview opens no card: a folder and a page are al
   await mountCaretMotion(page, doc, undefined, undefined, PAGE_CARD);
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
   const card = page.locator('.cm-reference-card');
-  // The folder's card is drawn below its line and pushes the next lines down:
-  // measure the link only once it is there.
-  await expect(page.locator('.cm-lp-image-row')).not.toHaveCount(0);
   // The positive control waits out the resolver: a linked page has its description to show.
   const link = await pointAt(page, doc.indexOf('other.md') + 2);
   await page.mouse.move(link.x, link.y);
   await expect(card).toBeVisible();
+  // A folder embed is its line alone: nothing is drawn under it.
+  await expect(page.locator('.cm-lp-image-row')).toHaveCount(0);
   for (const needle of ['Termine/', 'Some Page']) {
     await page.mouse.move(2, 2);
     await expect(card).toHaveCount(0);

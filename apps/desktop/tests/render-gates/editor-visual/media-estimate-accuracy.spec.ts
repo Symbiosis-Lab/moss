@@ -8,7 +8,7 @@ import { ARTICLE_URL } from '../mock-site';
 // is a scroll jump: the document height changes under the user with no input —
 // the "CM6 layout shifted with no user action" churn.
 //
-// Covered widget: MediaEmbedBlockWidget (audio renders 62px, video and cards differ;
+// Covered widget: MediaEmbedBlockWidget (audio renders 62px, video differs;
 // a flat estimate adds phantom height per embed). Tables are styled source now,
 // not a block widget, so they carry no estimate.
 //
@@ -40,7 +40,6 @@ const N = 30;
 const SHAPES: Record<string, string> = {
   audio: '![[audio/track.mp3]]',
   video: '![[video/clip.mp4]]',
-  card: '![[docs/paper.pdf]]',
 };
 
 // Tight on purpose. An earlier draft allowed 16px and therefore could NOT see
@@ -115,73 +114,6 @@ for (const [shape, unit] of Object.entries(SHAPES)) {
     ).toBeLessThanOrEqual(N * PER_INSTANCE_DRIFT);
   });
 }
-
-// ── One constant, two card kinds ────────────────────────────────────────────
-//
-// `mediaCardHeight` (block-row-height.ts) is ONE module-level constant,
-// calibrated from the FIRST `.cm-media-embed-card` on screen — whatever kind it
-// happens to be. So a folder card even a few pixels taller than a pdf card
-// mis-estimates every off-viewport card in a document containing both, which is
-// exactly the scroll-jump class this module exists to prevent.
-//
-// The SHAPES loop above cannot see this: it opens a fresh page per shape and
-// repeats one shape, so the sampler calibrates from the same card it then
-// estimates — self-consistent even if the two kinds disagreed. This needs a
-// MIXED document, and it asserts the invariant directly as well.
-test('folder and pdf cards render the same height (mediaCardHeight is one constant)', async ({ page }) => {
-  await page.goto(HARNESS);
-  await page.waitForFunction(() => Boolean((window as { __harness?: unknown }).__harness));
-
-  const doc = Array.from(
-    { length: 12 },
-    (_, i) => `paragraph ${i}\n\n![[docs/paper.pdf]]\n\n![[notes/|style:grid,sort:weight]]`,
-  ).join('\n\n') + '\n';
-  await page.evaluate(
-    (d) => (window as { __harness?: { setContent: (t: string) => void } }).__harness!.setContent(d),
-    doc,
-  );
-  await page.waitForTimeout(500);
-
-  const r = await page.evaluate(async () => {
-    const view = (window as { __harness?: { view: any } }).__harness!.view;
-    const probe = view.state.doc.length - 5;
-    const estimated = view.lineBlockAt(probe).height;
-
-    const scroller = view.scrollDOM;
-    for (let y = 0; y <= scroller.scrollHeight; y += 300) {
-      scroller.scrollTop = y;
-      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
-    }
-    await new Promise((res) => setTimeout(res, 150));
-
-    const cards = [...view.contentDOM.querySelectorAll('.cm-media-embed-card')] as HTMLElement[];
-    const folder = cards.find((c) => c.classList.contains('cm-media-embed-card--folder'));
-    const pdf = cards.find((c) => !c.classList.contains('cm-media-embed-card--folder'));
-    return {
-      estimated,
-      measured: view.lineBlockAt(probe).height,
-      folderH: folder?.offsetHeight ?? 0,
-      pdfH: pdf?.offsetHeight ?? 0,
-      folderChips: folder?.querySelectorAll('.cm-media-embed-chip').length ?? 0,
-    };
-  });
-
-  // Guard the fixture: both kinds must actually be on the page, and the folder
-  // card must be carrying the meta group whose height this is about.
-  expect(r.pdfH, 'a pdf card rendered').toBeGreaterThan(40);
-  expect(r.folderH, 'a folder card rendered').toBeGreaterThan(40);
-  expect(r.folderChips, 'the folder card rendered its chips').toBe(2);
-
-  // The invariant, stated as itself.
-  expect(r.folderH, `folder card ${r.folderH}px vs pdf card ${r.pdfH}px`).toBe(r.pdfH);
-
-  // …and the sampler is not being fooled in a document containing both.
-  expect(
-    Math.abs(r.estimated - r.measured),
-    `mixed document: estimated ${r.estimated.toFixed(2)}px for an off-screen block that `
-    + `renders ${r.measured.toFixed(2)}px`,
-  ).toBeLessThanOrEqual(PER_BLOCK_TOLERANCE);
-});
 
 // What this gate CANNOT cover, stated so a future reader does not mistake the
 // green video row for coverage: the harness `src` is a moss-source:// URL the

@@ -338,6 +338,7 @@ for (const height of [700, 200]) {
   test(`ArrowDown past a picture lands on the next line and ArrowUp comes back (${height}px pane${height < 400 ? ', picture taller than the pane' : ''})`, async ({ page }) => {
     await mountCaretMotion(page, PIC_DOC, { width: 900, height });
     const srcFrom = PIC_DOC.indexOf('![[');
+    const textStart = srcFrom + 1; // the embed's `!` hangs in the margin as one atomic step
     const afterFrom = PIC_DOC.indexOf('after one');
     await placeCaret(page, srcFrom);
     const lineOf = (head: number) => PIC_DOC.slice(0, head).split('\n').length;
@@ -352,7 +353,7 @@ for (const height of [700, 200]) {
     expect(await caretInPane(page)).toBe(true);
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
-    expect((await pos(page)).head).toBe(srcFrom);
+    expect((await pos(page)).head).toBe(textStart);
     expect(await caretInPane(page)).toBe(true);
   });
 }
@@ -368,6 +369,7 @@ for (const pic of ['tall.png', 'tall-unsized.png']) {
       const doc = `before\n\n![[images/${pic}]]\n\nafter one\n\nafter two\n`;
       await mountCaretMotion(page, doc, { width: 900, height });
       const srcFrom = doc.indexOf('![[');
+      const textStart = srcFrom + 1; // right of the hung `!`
       const afterFrom = doc.indexOf('after one');
       const lineOf = (head: number) => doc.slice(0, head).split('\n').length;
       const rendered = (head: number) =>
@@ -387,7 +389,7 @@ for (const pic of ['tall.png', 'tall-unsized.png']) {
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('ArrowUp');
       p = await pos(page);
-      expect(p.head, 'ArrowUp returns to the source line').toBe(srcFrom);
+      expect(p.head, 'ArrowUp returns to the source line').toBe(textStart);
       expect(await caretInPane(page)).toBe(true);
       expect(await rendered(p.head)).toBe(true);
 
