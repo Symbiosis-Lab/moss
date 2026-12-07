@@ -678,3 +678,4 @@ title-block-no-picture path favicon.ico
 toc-removed path favicon.ico
 unknown-callout path favicon.ico
 unpaired-comment path favicon.ico
+order-single-value problems 0

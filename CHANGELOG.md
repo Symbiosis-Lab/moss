@@ -4,8 +4,21 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
+## [0.15.34] - 2026-12-07
+
 ### New
 
+- The Linux command-line program is a static build, so `moss` runs on any Linux, including Ubuntu 22.04 and 24.04 and Alpine. It used to need a very recent system library and failed on older systems.
+- A `.md` file that `[build] passthrough` names is published as the file itself, byte for byte, and is not a page: it appears in no navigation, listing, sitemap, search or `llms.txt`. Markdown inside a passthrough folder is still drawn as pages.
+- In the editor, the + list offers the fields your site declares under `[fields.<name>]` and no longer calls them unknown. A `choice` is a menu: it lists its labels from `of`, in the language moss is set to, and writes the value. A field declared `in` some folders is offered only on the pages in them, and the editor calls a field by its `label`.
+- In the editor, a colour in theme CSS has a swatch: click it to pick another, and the value keeps the way you wrote it (hex, `rgb()`, `hsl()`, `oklch()`). A text colour under 4.5:1 against its own background gets a small contrast mark.
+- Under a theme token's line (`--accent: ...`) the editor shows a control for the value: a colour picker, a button for each font stack the file declares, a slider over a scale of `--space-1`, `--space-2` or `--text-sm`, `--text-lg` steps, or a value field. The preview restyles while you drag, and releasing writes one change that one undo takes back.
+- With the caret on a theme token's line, the preview outlines every element on the page that token styles and labels it with the token, its line and how many elements it reaches.
+- While the editor is open, hovering over the preview names the element's source line and a click puts the cursor there. Alt-click picks a link or a control, which a plain click leaves alone, and Alt with the arrow keys steps through the elements around the pick.
+- `[site] series_position = false` leaves out the "2 of 4" line under a series page's previous and next links, for a site read in any order, such as documentation.
+- A series folder with `children_depth: all` now runs through its subfolders: the last page of one group leads to the first of the next, and a subfolder with its own `series:` keeps its pages.
+- A link written `[Search every document](#search)` opens the site's search, unless the page has an element with the id `search`, which the link still scrolls to.
+- The not-found page carries `data-page="404"` on its body, beside `home` on the front page, so a theme can style it without a class in `404.md`.
 - `moss provider connect` ends with what the switch did with the records: the newsletter line says how many subscribers the service has, and what stays only in the folder is counted from it (page views, bookings, comments, form entries), as "Your 2,310 past visits stay in your folder; GoatCounter counts from today." `--json` adds `carried` and `kept`.
 - `moss plugin update <id> [<folder>]` takes the newer version the plugin catalog offers for a plugin already in the site, as the app's update button does, and keeps the files the plugin wrote beside its code. It also replaces a copy this moss no longer runs. `moss plugin install` on a folder that already has the plugin keeps that copy and says so, with its version, the newer published one if there is one, and the `moss plugin update` line that takes it; it used to print "Installed" and change nothing.
 - `moss import` takes a table: a CSV or TSV file, or a spreadsheet's CSV export address, becomes one page per row, with the title from the first column (or `--title`) and every other column as a field, typed where the site declares it. Importing the edited table again updates each page in place by `--key` and keeps its text.
@@ -27,17 +40,26 @@ All notable changes to moss will be documented here.
 - A listing embed can count and chart the pages it holds. `style:count` is the number alone, as text in its sentence; `style:bars` draws one bar per group of a term kind's root or a folder of subfolders, and `by:<field>` splits each bar by that field's values. `count:<kind>` counts each group's namesake term in another kind, so regions whose pages claim where an organisation sits can chart where it works. `where:<field>=<value>` keeps only the pages whose field holds the value, in any listing style. A term kind's `sort = [...]` gives its names an order, which its root, its bars and a `by:` naming its field follow. Edit a page and the next build redraws every number and bar that counts it.
 - A folder listing names the folder it lists on its cards wrapper, `data-list-folder="/reading/"` (the form `body[data-path]` takes), on every page that draws or embeds it, so a theme styles the reading list wherever it appears with `.moss-cards[data-list-folder="/reading/"]`. A hand-picked `:::grid` carries none.
 - A theme's script can run moss's bot check with `mossTheme.botCheck(url)`, so a form the theme writes itself needs no copy of it. The check opens over a modal dialog, where it used to open under it.
+- A `url` field declared with `card = true` and a `text` (`text = "Apply"`) is drawn on every listing card as a link labelled with that text, beside the title link, as an event's Tickets link is. A value that is not an http or https address stays plain text. `until = "<date field>"` shows the link through that day and drops it from the first build after it; a page without that date keeps its link, and `until` on any other field is a build warning.
+- A `/` typed on an empty line, the + in the margin and the insert shortcut open one grouped menu: a first screen of six, then Pages, Text, Media, Layout and Forms, filtered by what you type, each row showing the text it writes. What you type after the `/` stays out of the file, the preview and undo until a row is chosen; leaving it keeps your words as text.
+- In the editor, create a page for the open page: it lands beside the page when that is its folder's own page, and otherwise inside a folder named for the page, which the page moves into with its address and the links to it kept.
+- A page, folder, table or notebook dragged into a page is written as `![[…]]`, which brings its content in. Pictures, video and audio keep `![](…)`.
+- `moss guide <topic>` lists the topic's sections with their word counts, `moss guide <topic> "<heading>"` prints one section, `--find <word>` searches the headings and text, and `--full` prints the whole topic.
+- `moss plugin check <dir>` says whether this moss loads a plugin, and refuses what loading refuses: a version floor above this moss, a manifest it cannot read, a built-in host's name or a missing entry.
+- A listing takes `style:poster`: a grid of cards with each card's words laid over its cover, on `--moss-poster-scrim` in `--moss-poster-ink`. A card with no cover, or with a quote cover, stays a plain grid card.
+- The site script sets `--moss-hero-image` on `<html>` to the picture the hero loaded, so a theme that paints the hero again as the page's ground does not download it twice. A video hero or a page without a hero sets none.
+- A Chinese article's header shows its length in characters (`字`). Inline code and visible web addresses are not counted.
 
 ### Changed
 
+- A page with `comments: true` on a site with no `[services.comments]` section is now a counted build problem naming the page and the missing section, where the build said nothing and the page showed no comments.
+- `moss doctor --surface` reports a valued `[data-section="work"]` selector as keyed to an address, since it stops matching when the folder is renamed; a bare `[data-section]` stays clean.
 - Pressing the number beside a cited footnote returns to its first reference in the text, both in the endnote list at the foot of the page and in the lifted sheet on narrow screens (where the sheet stays open). The `↩` return link stays beside every cited note; uncited notes keep a non-link number, and a note starting with a block other than a paragraph (such as a list or code block) now also gets its number.
 - A bare `:::` line with nothing left to close shows as written. Right under a paragraph it used to turn that paragraph into a definition list holding `::`. `moss migrate --apply` deletes each such line, and the build's warning about it says so.
 - The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.
 - In a site's settings, "Share and copy" is now "Quote cards": readers select a passage to copy it or share it as a picture. The `selection_tools` key is unchanged.
 - In a site's settings, the folder for "In one site-wide folder" under Asset path is chosen in the folder dialog instead of typed. A folder outside the site is refused.
 - A site's feeds (`rss.xml`, `feed.xml`, `feed.json`) list the newest 20 articles instead of every article, so a feed stays small for its subscribers, and editing an older article no longer sends the feeds again when you publish.
-- Publishing to mosspub.com makes one request fewer: a publish with nothing new is a single request.
-- After a publish to mosspub.com, moss brings home only the records that changed: a one-page edit on a site with no new subscribers, form entries, comments or visits is two requests instead of six.
 - `moss doctor --surface` reports every classed div, even one on a single page, and exits 1 for it; it used to report a class only when three or more pages carried it. A script that runs it on a site with such a class now fails until the class is replaced with markdown. `--all` is still accepted and changes nothing.
 - A page with no `description:` or `byline:` shows the opening of its body on every card: a `[[page]]` alone in a `:::grid` cell, a grid listing and the folder embed, as list and summary listings already did.
 - A page's place among its siblings is now `order:` (`order: 2`), and a folder sorted by hand is `sort: order`; a term kind's place in the nav is `order = 2`. `weight:` and `sort: weight` keep working the same way, and the first build names the pages that still use them. `moss migrate --apply` rewrites them, and moves an `order:` list, the older spelling of `sort:`, to `sort:`. Where a page has both `order:` and `weight:`, `order:` wins.
@@ -61,12 +83,29 @@ All notable changes to moss will be documented here.
 - A site's channels stand in one order, by their ids, in the app's rail and when Publish opens the networks' editors one after another. The rail's order could change when moss was started again, and the editors opened in the order a post's `syndicate:` listed them.
 - A publish writes into a draft that waits in a network's editor only where the network says that it is still a draft. One that was published is recorded as posted, and one moss can't read is left as it is and said to be, where it used to be rewritten. A copy handed off without a draft id is no longer handed off a second time by a publish; retrying its channel for that one post does (`moss deploy <folder> --retry-copies=<channel> --copies-of=<file>`).
 - A site with a moss site id keeps its subscribe form, its visit counter and its request forms when it publishes to another host, such as through a deploy plugin or to your own server. They used to be left off its pages. Its welcome letter and Reply-to work there too, sent to moss and never to that host, and each publish brings its new form entries, comments and visits into the folder.
-- Publishing to mosspub.com sends its uploads compressed, so a style change that touches every page uploads about a quarter of the bytes it did.
 - A folder whose pages carry no `order:` and would be listed by title is listed by `order:` when one of its subfolders carries one; that number was ignored. Cards, streams, the nav bar and the file tree follow. A folder of dated posts stays in date order, and one with too few dates for that no longer warns about them once a subfolder is numbered.
 - The nav bar, a group inside it and the editor's file tree list their entries in the order of the folder's own listing. Where a home page or a group's page declares a sort (`sort: date`, `sort: title`), the nav follows it and an entry's `order:`, or a term kind's, no longer moves it there; where none is declared, `order:` decides as before.
+- In the editor, an embed of a page, folder, notebook, table, PDF, HTML file, app, external page or 3D model is one line of text, with its `!` in the margin as its grip; it used to draw a card under the line. Pictures, video, audio and file cards stay.
+- A cloud drive's conflict copy of a page (`About 2`, `About (1)`, `About (conflicted copy …)`, kept when two computers edit one page) is held back from publishing and moss asks; "Publish it as its own page" publishes it. It used to be published as a page of its own and could take the original's uid. A page honestly named `Chapter 2` is not a copy.
+- The editor's preview ends with the site's footer as the build draws it, and a listing in it reads the app's clock, so an ended event is no longer under "upcoming".
+- Sharing cards are drawn after the preview paints, in one queue per folder at background pace, so a build no longer shares the processor with them. A publish does not wait.
+- A refused publish that proposes `[redirects]` lines can have the app write each one for you.
+- Builds are quicker in a synced folder: moss asks Google Drive or iCloud for every online-only source and every picture's cached copy at once, a build with nothing changed after a first build stops at its entry, and an edit's rebuild no longer lists a sync client's copy of the cache.
 
 ### Fixed
 
+- On Linux, the preview and the side panel follow the window when you resize it; after one resize they kept the old height.
+- A card's cover no longer makes a screen reader say the title twice: the cover is silent where the card's link already reads the title.
+- Two copies of a folder publishing at once can no longer let the older copy replace the newer live site while both report success. The hosting service refuses the older copy, and moss says when the other copy published.
+- `moss data pull`, and the read-back after each publish, no longer report a bookings failure for a site without `[services.booking]`; on 0.15.30 the pull exited 1 for every such site.
+- A folder whose `state.toml` names a site the hosting service has never heard of no longer fails every publish with "404 Site not found": moss registers the site and publishes.
+- A site whose output holds a symbolic link, such as a macOS Finder alias, publishes; it was refused at the start of the deploy.
+- An upcoming event ends at the minute its own `timezone:` says, for a reader in any time zone, and a page left open stops offering tickets when the event ends. A reader east of the event used to see Tickets vanish before it ended.
+- A request form sends the page it was filled in on, so the entry is filed under that page and not under "/".
+- An embed with a height (`![[page.html|Title|100%x100vh]]`) is drawn at that height, as authored, and no longer changes height as the page loads.
+- Link previews are better: `/favicon.ico` is served, a page with no picture of its own shares its folder's cover, a picture over the size limit is served at the limit instead of failing, and a page's description is its first sentence, past a name, a date or a link label. A preview card with only words keeps them inside the centre square that chat apps crop to.
+- A paid page offers no subscribe form, and an analytics `script` with no id is written as a plain script tag.
+- A region's page in `places.toml` frames its outline when moss has it, where it framed whichever of its towns had entries.
 - Shutting one channel's panel while a post goes to several no longer marks the channels behind it "Draft saved" though their editors never opened. They are left not sent, and the next Publish opens them.
 - `moss deploy` no longer refuses an unchanged page as "would roll back to older source content" when, after its publish, moss filled in the page's empty `uid:` line or gave a page without front matter one holding only `uid:`. Since 0.15.30 this was forgiven only for a `uid:` line added to existing front matter.
 - A page with `slot: footer-left` that is also a page no longer puts its title into every page's footer, so each page has one top-level heading. The footer draws its text as `footer.md`'s is drawn, in columns at its headings, and a `#` heading in a footer is drawn one level down.
@@ -108,12 +147,12 @@ All notable changes to moss will be documented here.
 - The first open after an update no longer rewrites a cache record for every picture in the synced folder. moss keeps what it learns about each picture's format on this computer, so Google Drive or iCloud has nothing to upload.
 - A form sent with something missing says what. Every form moss draws, and a plugin's form that asks for it with `data-moss-check`, marks each empty field with its reason, lists them under the button as links, which screen readers announce, and brings the first one into view, above a phone's keyboard. Until now most forms left it to the browser's own bubble.
 - Publishing a post to one network with the website left out sends the page as it is on the site, with its description and cover. It used to send the post as an earlier publish had it, or the folder's unpublished edits.
-
-## [0.15.33] - 2026-12-06
-
-### Added
-
-- In the editor, the + list offers the fields your site declares under `[fields.<name>]` and no longer calls them unknown. A `choice` is a menu: it lists its labels from `of`, in the language moss is set to, and writes the value. A field declared `in` some folders is offered only on the pages in them, and the editor calls a field by its `label`.
+- GitHub, comment and NeoDB requests go through your proxy, as the rest of moss does; behind one they timed out.
+- A video shipped without FFmpeg no longer makes every build queue it again.
+- A video that a build with an empty cache encodes again is not uploaded again unless its source or encoder settings changed.
+- A site published as a draft finds its own last publish, so the newsletter's "is this page published" answer and its pictures are right.
+- A page that moves to a new path and keeps its address keeps the uid published there, and its comments.
+- A page that sits on a term kind's root address lists in the kind's sort, or its own.
 
 ## [0.15.32] - 2026-12-02
 
@@ -122,59 +161,6 @@ All notable changes to moss will be documented here.
 - The draft of a newsletter for a page whose name ends in a number, such as `Letter 2`, is kept when a page called `Letter` has a draft too; a build removed it as a copy, and gave the draft of a lone `Letter 2026` to `Letter`. The same is true of a file a plugin names that way under `.moss/data/`. Only a fixed list of files moss names itself is checked for the copies a sync service makes.
 - The cache cleanup no longer removes files from `.moss/cache`, which a synced folder shares between computers. It could remove pictures and records another computer had written and this one knew nothing of. A picture's record stays too when a copy it names has the wrong size; the copy is made again. Each computer still cleans the store it keeps for itself. Every computer that opens the folder needs this version: any moss without this fix still removes these files.
 - A kept file in `.moss/history` that does not hold its version's bytes, because it is damaged or a sync service has not finished writing it, is no longer deleted when moss reads it. The Versions panel and `moss history` say it cannot be read instead of "not kept", and the next publish of the same content writes it again.
-
-## [0.15.31] - 2026-11-30
-
-### New
-
-- In the editor, a colour in theme CSS has a swatch: click it to pick another, and the value keeps the way you wrote it (hex, `rgb()`, `hsl()`, `oklch()`). A text colour under 4.5:1 against its own background gets a small contrast mark.
-- Under a theme token's line (`--accent: ...`) the editor shows a control for the value: a colour picker, a button for each font stack the file declares, a slider over a scale of `--space-1`, `--space-2` or `--text-sm`, `--text-lg` steps, or a value field. The preview restyles while you drag, and releasing writes one change that one undo takes back.
-- With the caret on a theme token's line, the preview outlines every element on the page that token styles and labels it with the token, its line and how many elements it reaches.
-- Hold Alt over the preview to point at the page: hovering names the element's source line, a click puts the cursor there in the editor, and the arrow keys step through the elements around it.
-- `[site] series_position = false` leaves out the "2 of 4" line under a series page's previous and next links, for a site read in any order, such as documentation.
-- A series folder with `children_depth: all` now runs through its subfolders: the last page of one group leads to the first of the next, and a subfolder with its own `series:` keeps its pages.
-- A link written `[Search every document](#search)` opens the site's search, unless the page has an element with the id `search`, which the link still scrolls to.
-- The not-found page carries `data-page="404"` on its body, beside `home` on the front page, so a theme can style it without a class in `404.md`.
-- `moss provider connect` ends with what the switch did with the records: the newsletter line says how many subscribers the service has, and what stays only in the folder is counted from it (page views, bookings, comments, form entries), as "Your 2,310 past visits stay in your folder; GoatCounter counts from today." `--json` adds `carried` and `kept`.
-- `moss plugin update <id> [<folder>]` takes the newer version the plugin catalog offers for a plugin already in the site, as the app's update button does, and keeps the files the plugin wrote beside its code. It also replaces a copy this moss no longer runs. `moss plugin install` on a folder that already has the plugin keeps that copy and says so, with its version, the newer published one if there is one, and the `moss plugin update` line that takes it; it used to print "Installed" and change nothing.
-
-### Changed
-
-- A page with `comments: true` on a site with no `[services.comments]` section is now a counted build problem naming the page and the missing section, where the build said nothing and the page showed no comments.
-- `moss doctor --surface` reports a valued `[data-section="work"]` selector as keyed to an address, since it stops matching when the folder is renamed; a bare `[data-section]` stays clean.
-- A folder ordered by `weight:` or by a typed list (`sort: [first, second]`) no longer links its pages to the previous and next one. Add `series: true` to the folder's home page to keep the links, or run `moss migrate --apply`, which adds it to each such folder; the first build after an older moss names them.
-- A bare `:::` line with nothing left to close shows as written. Right under a paragraph it used to turn that paragraph into a definition list holding `::`. `moss migrate --apply` deletes each such line, and the build's warning about it says so.
-- The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.
-- In a site's settings, "Share and copy" is now "Quote cards": readers select a passage to copy it or share it as a picture. The `selection_tools` key is unchanged.
-- In a site's settings, the folder for "In one site-wide folder" under Asset path is chosen in the folder dialog instead of typed. A folder outside the site is refused.
-- A site's feeds (`rss.xml`, `feed.xml`, `feed.json`) list the newest 20 articles instead of every article, so a feed stays small for its subscribers, and editing an older article no longer sends the feeds again when you publish.
-- `moss doctor --surface` reports every classed div, even one on a single page, and exits 1 for it; it used to report a class only when three or more pages carried it. A script that runs it on a site with such a class now fails until the class is replaced with markdown. `--all` is still accepted and changes nothing.
-- A page with no `description:` or `byline:` shows the opening of its body on every card: a `[[page]]` alone in a `:::grid` cell, a grid listing and the folder embed, as list and summary listings already did.
-
-### Fixed
-
-- Two copies of a folder publishing at once can no longer let the older copy replace the newer live site while both report success. The hosting service refuses the older copy, and moss says when the other copy published.
-- `moss data pull`, and the read-back after each publish, no longer report a bookings failure for a site without `[services.booking]`; on 0.15.30 the pull exited 1 for every such site.
-- `moss deploy` no longer refuses an unchanged page as "would roll back to older source content" when, after its publish, moss filled in the page's empty `uid:` line or gave a page without front matter one holding only `uid:`. Since 0.15.30 this was forgiven only for a `uid:` line added to existing front matter.
-- A page with `slot: footer-left` that is also a page no longer puts its title into every page's footer, so each page has one top-level heading. The footer draws its text as `footer.md`'s is drawn, in columns at its headings, and a `#` heading in a footer is drawn one level down.
-- "Show in file list" on a picture in the preview selects that picture's file every time; just after the editor opened a page it could do nothing.
-- A margin note cited in a paragraph that ends short of the column, such as one in smaller type under a theme that sets its width in `ch`, sits in the margin past the column instead of over a grid or table below it.
-- A heading only screen readers announce, written inside a `:::{.visually-hidden}` div, is no longer listed as the page's one section in the contents bar, which lists the visible headings under it instead.
-- The warning about a site that keeps one language both as `index.fr.md` beside a page and in a `fr/` folder links to the page on sites in several languages at its current address.
-- A PDF embedded with a height (`![[report.pdf|Annual report|100%x100vh]]`) is drawn at that height. A height in `vh` was read as pixels, and a title written before the size made the size part of the title. A 3D model reads `Title|WxH` the same way.
-- A link reaches a page whose file name starts or ends with spaces (`  Field Notes.md`), and the page keeps the address it had.
-- A card no longer shows a block reference's anchor (`^id`) as text at the end of its excerpt.
-- A card's text shows a character escaped with a backslash, such as `\*`, as that character; the backslash used to show too.
-- A page renamed twice between publishes keeps every older address forwarding to it. Before, an address from before the first rename forwarded to the name the page had after it, which no longer existed.
-- A theme that styles `hr` draws the divider for `---` alone; moss's three dots no longer show on top of a line the theme draws. A divider in the footer is the footer's hairline, as before.
-- A folder whose `state.toml` names a site the hosting service has never heard of no longer fails every publish with "404 Site not found": moss registers the site and publishes.
-- A site whose output holds a symbolic link, such as a macOS Finder alias, publishes; it was refused at the start of the deploy.
-- An upcoming event ends at the minute its own `timezone:` says, for a reader in any time zone, and a page left open stops offering tickets when the event ends. A reader east of the event used to see Tickets vanish before it ended.
-- A request form sends the page it was filled in on, so the entry is filed under that page and not under "/".
-- An embed with a height (`![[page.html|Title|100%x100vh]]`) is drawn at that height, as authored, and no longer changes height as the page loads.
-- Link previews are better: `/favicon.ico` is served, a page with no picture of its own shares its folder's cover, a picture over the size limit is served at the limit instead of failing, and a page's description is its first sentence, past a name, a date or a link label. A preview card with only words keeps them inside the centre square that chat apps crop to.
-- A paid page offers no subscribe form, and an analytics `script` with no id is written as a plain script tag.
-- A region's page in `places.toml` frames its outline when moss has it, where it framed whichever of its towns had entries.
 
 ## [0.15.30] - 2026-11-27
 
