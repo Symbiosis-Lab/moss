@@ -10,7 +10,7 @@
     { "kind": "notice", "name": "Notices", "lives": "seconds", "level": 2, "tiers": ["--z-toast"], "entrance": "rise from below", "ms": 240,
       "what": "toasts, the progress panel", "match": "toast|progress-panel" },
     { "kind": "popup", "name": "Anchored popups", "lives": "while pointed at", "level": 2, "tiers": [null, "--z-popup", "--z-overlay"], "entrance": "fade", "ms": 120,
-      "what": "hints on --z-popup; menus, dropdowns and popovers on --z-overlay, above the hints", "match": "tooltip|ctx-menu|omenu|\\.pop\\b|dropdown|slash-menu|autocomplete|sel-popover|island-menu|breadcrumb-menu|preview-popup|asset-hover|reference-card" },
+      "what": "hints on --z-popup; menus, dropdowns and popovers on --z-overlay, above the hints", "match": "tooltip|ctx-menu|omenu|\\.pop\\b|dropdown|slash-menu|autocomplete|sel-popover|island-menu|breadcrumb-menu|preview-popup|asset-hover|reference-card|moss-popover" },
     { "kind": "blocking", "name": "Blocking", "lives": "until answered", "level": 3, "tiers": ["--z-modal"], "entrance": "scale up", "ms": 200,
       "what": "dialogs, the command palette", "match": "moss-modal|command-palette" }
   ],
