@@ -7856,6 +7856,41 @@ mod listable_page_card_tests {
         .expect("generate_html should succeed")
     }
 
+    fn render_counted_article(lang: &str, body: &str) -> String {
+        use crate::build::markdown::{process_markdown_file, PageContext, SiteMarkdown};
+
+        let markdown = format!("---\ntitle: Test article\nlayout: article\nlang: {lang}\ndate: 2026-03-15\n---\n{body}");
+        render_test_page_with(|page| {
+            *page = process_markdown_file(
+                "research.md", &markdown, "", &std::collections::HashMap::new(), false,
+                Language::En, None, SiteMarkdown::default(), None, None, None, PageContext::default(),
+            ).expect("article parses");
+            page.kind = PageKind::Article;
+        })
+    }
+
+    #[test]
+    fn article_count_renders_1234_zh_hans_characters_after_the_date() {
+        let body = format!("{}[文](https://example.com/ignored)！\n\n```text\n不计\n```", "汉".repeat(1233));
+        let html = render_counted_article("zh-Hans", &body);
+        let (_, date_row) = html.split_once(r#"<div class="date-line">"#).expect("date row");
+        let (controls, after_date) = date_row.split_once("</div></div></div>").expect("complete date row");
+        assert!(controls.contains(r#"class="font-trigger size-std" aria-label="阅读偏好""#));
+        assert!(
+            after_date.starts_with(r#"<div class="moss-article-count">1,234 字</div>"#),
+            "expected 1,234 字 after the date row",
+        );
+    }
+
+    #[test]
+    fn article_count_is_hidden_for_empty_chinese_and_nonempty_english() {
+        for (lang, body) in [("zh-Hans", ""), ("en", "Two words.")] {
+            let html = render_counted_article(lang, body);
+            assert!(html.contains(r#"class="date-line""#), "{lang} article date remains visible");
+            assert!(!html.contains("moss-article-count"), "{lang} must not display a count line");
+        }
+    }
+
     /// Like `render_test_page_with` but routes through the collect-og path
     /// with a real output dir + sink, so the auto-card synthesis can run.
     fn render_test_page_collect_og(mutate: impl FnOnce(&mut ParsedDocument)) -> String {

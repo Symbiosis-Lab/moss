@@ -102,6 +102,19 @@
 
 use crate::build::markdown::body_plan::LocatorPlacement;
 use crate::build::terms::TermLine;
+use crate::build::types::ParsedDocument;
+use crate::i18n::Language;
+
+/// Chinese article metadata, separate from the date and its controls.
+pub(super) fn article_count_html(doc: &ParsedDocument, page_lang_tag: &str) -> String {
+    let lang = Language::from_bcp47_lenient(page_lang_tag);
+    let count = doc.article_text_count;
+    if !lang.is_cjk() || doc.event.is_some() || count == 0 {
+        return String::new();
+    }
+    let (number, _) = crate::build::components::field_text::count_text(f64::from(count), None, lang);
+    format!(r#"<div class="moss-article-count">{number} 字</div>"#)
+}
 
 /// Render the credit block under a page's title, or `None` when there is
 /// nothing to show: the authored `byline:` rows, the page's term lines, or both.
