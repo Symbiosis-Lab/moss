@@ -64,7 +64,7 @@ All notable changes to moss will be documented here.
 - Publishing to mosspub.com sends its uploads compressed, so a style change that touches every page uploads about a quarter of the bytes it did.
 - A folder whose pages carry no `order:` and would be listed by title is listed by `order:` when one of its subfolders carries one; that number was ignored. Cards, streams, the nav bar and the file tree follow. A folder of dated posts stays in date order, and one with too few dates for that no longer warns about them once a subfolder is numbered.
 - The nav bar, a group inside it and the editor's file tree list their entries in the order of the folder's own listing. Where a home page or a group's page declares a sort (`sort: date`, `sort: title`), the nav follows it and an entry's `order:`, or a term kind's, no longer moves it there; where none is declared, `order:` decides as before.
-- moss leaves the files an older moss kept in a site's `.moss` folder where they are (the old redirect history, publish record, article map, review file and visit cursor, and a damaged place-map pack), so updating one computer no longer removes what another computer on the folder still reads. Each is read only until its replacement exists.
+- moss leaves the files an older moss kept in a site's `.moss` folder where they are (the old redirect history, publish record, article map, review file, visit cursor, subscriber list and Buttondown record, and a damaged place-map pack), so updating one computer no longer removes what another computer on the folder still reads. Each is read only until its replacement exists.
 
 ### Fixed
 

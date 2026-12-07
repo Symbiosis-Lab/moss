@@ -1,11 +1,9 @@
 //! Migration runner for legacy email-channel paths.
 //!
 //! The legacy layout stored subscribers at `.moss/data/subscribers.csv` (two
-//! columns: `email,subscribed_at`) and tracked Buttondown syndication state at
-//! `.moss/build.nosync/cache/email-syndicated.json`. The current layout lives
-//! under `.moss/data/email/` with an extended subscriber schema
-//! (`email,scope,status,subscribedAt,legacyPreScope`) and no Buttondown
-//! syndication tracking.
+//! columns: `email,subscribed_at`). The current layout lives under
+//! `.moss/data/email/` with an extended subscriber schema
+//! (`email,scope,status,subscribedAt,legacyPreScope`).
 //!
 //! The `subscribedAt` column name (camelCase) matches the wire format on
 //! the server's `/subscribers` endpoint, which the CSV is a direct mirror of
@@ -17,21 +15,27 @@
 //! is a no-op.
 //!
 //! It lives in `infra/` rather than beside the email channel because nothing
-//! it does is email: it renames a CSV, rewrites a header row and deletes a
-//! stale cache file. It never reads the email config and never sends
-//! anything.
+//! it does is email: it copies a CSV into the new layout with a new header
+//! row. It never reads the email config and never sends anything.
 //!
-//! The migration only touches files that exist; a brand-new project with no
-//! legacy data and no Buttondown cache returns `Ok(())` without doing
-//! anything.
+//! It removes nothing. In a folder shared between computers a removal reaches
+//! all of them, and one that has not updated still reads the old files.
 
 use anyhow::Result;
 use std::path::Path;
 
+/// Written once the legacy list has been copied, and never removed by moss.
+/// It outlives the list, so a list the person later deletes is not rebuilt
+/// from the legacy file, which would subscribe again everyone who has left
+/// since. The `.moss/data/email/` folder cannot stand in for it: the build
+/// writes other files there first.
+const MIGRATED_MARK: &str = "legacy-subscribers-migrated";
+const MARK_TEXT: &str = "moss copied .moss/data/subscribers.csv into subscribers.csv here once, and will not copy it again.\n";
+
 /// Migrate legacy email-channel paths under `project_root` to the current
 /// layout.
 ///
-/// - Moves `.moss/data/subscribers.csv` to
+/// - Copies `.moss/data/subscribers.csv` to
 ///   `.moss/data/email/subscribers.csv`, expanding the header from
 ///   `email,subscribed_at` to `email,scope,status,subscribedAt,legacyPreScope`
 ///   and backfilling `scope = ""` (empty — these rows pre-date the scope
@@ -40,72 +44,31 @@ use std::path::Path;
 ///   `Subscriber` serde wire shape (and seta's `/subscribers` payload).
 ///   The resolver falls through these legacy rows to every scope-tagged
 ///   send so existing readers don't go silent during the migration window.
-/// - Deletes `.moss/build.nosync/cache/email-syndicated.json` (legacy Buttondown
-///   syndication tracking) if it exists.
-///
-/// Idempotent. If the target CSV already exists the legacy CSV is left
-/// untouched (the operator may have hand-edited the new file); if neither
-/// exists the function is a no-op.
 pub fn migrate_legacy_paths(project_root: &Path) -> Result<()> {
-    use crate::build::cloud_readiness::read_input_if_present;
-
-    let legacy_csv = project_root.join(".moss/data/subscribers.csv");
-    let target_csv = project_root.join(".moss/data/email/subscribers.csv");
-
-    // `exists()` is the wrong question for both of these, and it is the
-    // erase-vs-merge shape. Both files live in the synced
-    // vault, so an evicted one answers `false` on pre-Sonoma macOS. On the
-    // TARGET that is subscriber loss: a false "no target yet" re-runs a
-    // migration that already ran, overwriting the live list — which by then
-    // holds everyone who subscribed since — with one rebuilt from the stale
-    // legacy file, and then deletes the legacy file too. Proven-absent is the
-    // only answer that may proceed; unreadable means wait for the next build,
-    // which costs nothing because this runs on every one.
-    //
-    // Not unit-testable here, and worth saying so rather than faking it: the
-    // failing case is `exists()` answering FALSE for a file that is present,
-    // which only an evicted iCloud file does. A directory or a permissions
-    // error — the usual stand-ins — answer `true`, so a test built on one
-    // passes against the broken code too. The proof is `read_input_if_present`
-    // itself, whose absent-vs-offline classification is tested where it lives
-    // (`build::cloud_readiness`); what this file owes is to call it.
-    let target = match read_input_if_present(&target_csv) {
-        Ok(t) => t,
-        Err(e) => {
-            log::warn!(
-                "email path migration deferred: {} is present but unreadable ({e}) —                  not rewriting it from the legacy file",
-                target_csv.display()
-            );
+    let email_dir = project_root.join(".moss/data/email");
+    let target_csv = email_dir.join("subscribers.csv");
+    let mark = email_dir.join(MIGRATED_MARK);
+    for done in [&target_csv, &mark] {
+        if read_or_defer(done) != Some(None) {
             return Ok(());
         }
-    };
-    let legacy = match read_input_if_present(&legacy_csv) {
-        Ok(l) => l,
-        Err(e) => {
-            log::warn!(
-                "email path migration deferred: {} is present but unreadable ({e})",
-                legacy_csv.display()
-            );
-            return Ok(());
-        }
-    };
-
-    if let (Some(legacy_text), None) = (legacy, target) {
-        if let Some(parent) = target_csv.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        upgrade_csv(&legacy_text, &target_csv)?;
-        // Only after the new file is on disk. A failed write above returns
-        // early, so the legacy file is still the one copy of the data.
-        std::fs::remove_file(&legacy_csv)?;
     }
+    let Some(Some(legacy_text)) = read_or_defer(&project_root.join(".moss/data/subscribers.csv")) else {
+        return Ok(());
+    };
+    upgrade_csv(&legacy_text, &target_csv)?;
+    crate::infra::atomic_write::write_atomic(&mark, MARK_TEXT).map_err(anyhow::Error::msg)
+}
 
-    let buttondown_cache = project_root.join(".moss/build.nosync/cache/email-syndicated.json");
-    if buttondown_cache.exists() {
-        std::fs::remove_file(&buttondown_cache)?;
-    }
-
-    Ok(())
+/// The file's text, `Some(None)` when it is proven absent, or `None` when it
+/// is present but unreadable. An evicted file is unreadable, not absent, so
+/// the migration waits for a later run rather than write over a list.
+fn read_or_defer(path: &Path) -> Option<Option<String>> {
+    crate::build::cloud_readiness::read_input_if_present(path)
+        .inspect_err(|e| {
+            log::warn!("email path migration deferred: {} is present but unreadable ({e})", path.display())
+        })
+        .ok()
 }
 
 /// Rewrite legacy two-column CSV text (`email,subscribed_at`) into the
@@ -131,8 +94,7 @@ fn upgrade_csv(content: &str, to: &Path) -> Result<()> {
             parts[0], parts[1]
         ));
     }
-    std::fs::write(to, out)?;
-    Ok(())
+    crate::infra::atomic_write::write_atomic(to, out).map_err(anyhow::Error::msg)
 }
 
 #[cfg(test)]
@@ -164,8 +126,8 @@ mod tests {
 
         migrate_legacy_paths(root).unwrap();
 
-        // Legacy file is gone.
-        assert!(!legacy.exists(), "legacy CSV should have been removed");
+        // A computer that has not updated still reads it.
+        assert!(legacy.exists(), "legacy CSV stays in the folder");
 
         // New file exists with extended header + backfilled rows.
         // The `subscribedAt` column name matches the serde-renamed field on
@@ -199,9 +161,9 @@ mod tests {
         migrate_legacy_paths(root).unwrap();
         let after_second = std::fs::read_to_string(&migrated_path).unwrap();
         assert_eq!(after_first, after_second, "second run must not modify the migrated CSV");
-        assert!(!legacy.exists(), "legacy CSV must remain absent on second run");
+        assert!(legacy.exists(), "legacy CSV stays on the second run");
 
-        // Third run on a brand-new tree (no files at all) is also a no-op.
+        // A tree with no files at all is left without any.
         let tmp2 = TempDir::new().unwrap();
         migrate_legacy_paths(tmp2.path()).unwrap();
         assert!(
@@ -211,17 +173,83 @@ mod tests {
     }
 
     #[test]
-    fn deletes_buttondown_syndication_cache() {
+    fn a_list_deleted_after_the_migration_is_not_rebuilt() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        write(
+            &root.join(".moss/data/subscribers.csv"),
+            "email,subscribed_at\nalice@example.com,2025-01-01T00:00:00Z\n",
+        );
+        migrate_legacy_paths(root).unwrap();
+        let list = root.join(".moss/data/email/subscribers.csv");
+        std::fs::remove_file(&list).unwrap();
+
+        migrate_legacy_paths(root).unwrap();
+        assert!(!list.exists(), "the legacy file must not refill a list the person deleted");
+    }
+
+    #[test]
+    fn the_list_migrates_when_a_publish_made_the_email_folder_first() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        write(
+            &root.join(".moss/data/subscribers.csv"),
+            "email,subscribed_at\nalice@example.com,2025-01-01T00:00:00Z\n",
+        );
+        write(&root.join(".moss/data/email/events.jsonl"), "{}\n");
+
+        migrate_legacy_paths(root).unwrap();
+        let list = std::fs::read_to_string(root.join(".moss/data/email/subscribers.csv"))
+            .expect("the legacy list is migrated");
+        assert!(list.contains("alice@example.com"));
+    }
+
+    #[test]
+    fn a_list_already_there_is_not_overwritten() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        write(
+            &root.join(".moss/data/subscribers.csv"),
+            "email,subscribed_at\nalice@example.com,2025-01-01T00:00:00Z\n",
+        );
+        let list = root.join(".moss/data/email/subscribers.csv");
+        let current = "email,scope,status,subscribedAt,legacyPreScope\n\
+                       carol@example.com,,confirmed,2026-01-01T00:00:00Z,false\n";
+        write(&list, current);
+
+        migrate_legacy_paths(root).unwrap();
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), current);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_list_defers_the_migration() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        write(
+            &root.join(".moss/data/subscribers.csv"),
+            "email,subscribed_at\nalice@example.com,2025-01-01T00:00:00Z\n",
+        );
+        let list = root.join(".moss/data/email/subscribers.csv");
+        let current = "email,scope,status,subscribedAt,legacyPreScope\n";
+        write(&list, current);
+        std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        migrate_legacy_paths(root).unwrap();
+        std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), current);
+        assert!(!root.join(".moss/data/email").join(MIGRATED_MARK).exists());
+    }
+
+    #[test]
+    fn leaves_the_old_buttondown_record() {
         let tmp = TempDir::new().unwrap();
         let root = tmp.path();
         let cache = root.join(".moss/build.nosync/cache/email-syndicated.json");
         write(&cache, "{\"sent\":[\"post-1\",\"post-2\"]}");
 
         migrate_legacy_paths(root).unwrap();
-        assert!(!cache.exists(), "buttondown syndication cache should be deleted");
-
-        // Second run on the (now-deleted) cache is a no-op.
-        migrate_legacy_paths(root).unwrap();
-        assert!(!cache.exists());
+        assert!(cache.exists(), "the old buttondown record stays in the folder");
     }
 }

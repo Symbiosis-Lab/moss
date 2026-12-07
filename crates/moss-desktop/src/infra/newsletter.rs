@@ -490,18 +490,9 @@ pub struct ArticleEmailDefaults {
 // Tauri commands
 // ============================================================================
 
-// Subscriber wire format matches the server. The
-// legacy `get_subscriber_count`, `get_subscriber_list`, `remove_subscriber`,
-// and `export_subscribers_csv` commands were removed once the email channel
-// migration moved subscribers from `.moss/data/subscribers.csv` to
-// `.moss/data/email/subscribers.csv`. All callers now go through the
-// Commands in `email::commands` (e.g. `email_list_subscribers`,
-// `email_remove_subscriber`, and the in-browser Blob CSV export in
-// `apps/desktop/app/settings/sections/subscribers.ts::exportCsv`). The Rust
-// helpers `read_subscribers`, `write_subscribers`, and
-// `overwrite_from_server_subscribers` are likewise gone — the legacy CSV
-// path they read/wrote is dead after the migration runner moves the file
-// out from under them.
+// Subscriber wire format matches the server. Subscribers are read and
+// written through `email::commands`; the old `.moss/data/subscribers.csv` is
+// read only by `infra::email_paths_migration`.
 
 /// Get default subject and preview text for an article from its SOURCE file.
 ///
