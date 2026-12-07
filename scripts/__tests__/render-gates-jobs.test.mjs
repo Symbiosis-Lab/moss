@@ -19,7 +19,7 @@ function setup(red = '', sleep = '0.3') {
   const log = path.join(dir, 'events');
   fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash
 for a in "$@"; do case $a in playwright/*) g=$(basename "$a" .config.ts);; esac; done; w=$RENDER_GATES_WORKERS
-echo "start $g $w $$" >> "${log}"; [ "$g" = "$KILL_LANE" ] && kill -9 $PPID; sleep ${sleep}; echo "end $g" >> "${log}"
+echo "start $g $w $$ $MOSS_BIN" >> "${log}"; [ "$g" = "$KILL_LANE" ] && kill -9 $PPID; sleep ${sleep}; echo "end $g" >> "${log}"
 [ "$g" = "${red}" ] && exit 1; exit 0
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, 'getconf'), '#!/bin/bash\necho "${STUB_CPUS:-16}"\n', { mode: 0o755 });
@@ -63,6 +63,12 @@ test('--jobs N holds at most N one-worker browsers, and the timing gates run alo
   assert.equal(peak(events, SERIAL), 1, 'timing gates never overlap');
   assert.ok(peak(events) <= 3, `at most 3 at once, saw ${peak(events)}`);
   assert.ok(peak(events) > 1, 'the run is parallel');
+});
+
+test('a MOSS_BIN relative to the repository reaches the gates absolute, since they build from other folders', () => {
+  const { status, stderr, events } = run(['comments-cascade'], { MOSS_BIN: 'scripts/render-gates.sh' });
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(events.filter(([k]) => k === 'start').map((e) => e[4]), [SCRIPT]);
 });
 
 test('a red gate turns the run red and is named', () => {

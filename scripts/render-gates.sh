@@ -370,6 +370,7 @@ if [ "$needs_bin" = true ]; then
       export MOSS_BIN="$PWD/target/release/moss-cli"
     fi
   fi
+  case "$MOSS_BIN" in /*) ;; *) export MOSS_BIN="$PWD/$MOSS_BIN" ;; esac  # gates build from other folders
   test -x "$MOSS_BIN" || {
     echo "no executable moss-cli at $MOSS_BIN — run \`bash scripts/build-moss-cli.sh\` (or \`bash scripts/build-moss-cli.sh --release\`), or set MOSS_BIN" >&2
     echo "  (most gates need no binary: bash scripts/render-gates.sh --group nobuild, or npx playwright test -c playwright/<name>.config.ts)" >&2
