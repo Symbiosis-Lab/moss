@@ -132,7 +132,7 @@ pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
     let live = publish_view::read_articles(&mp.generations_dir(), &generation).or_else(|| {
         let Baseline::Present(published) = &baseline else { return None };
         log::info!(target: "syndication", "{source} planned from the folder's build, kept to what is live: the published build {generation} is not on this computer");
-        ArticleMap::load(&folder.join(".moss")).ok().map(|map| crate::deploy::landed::pinned_to(map, published))
+        ArticleMap::load(&folder.join(".moss")).ok().filter(|map| !map.articles.is_empty()).map(|map| crate::deploy::landed::pinned_to(map, published))
     });
     let Some(live) = live else {
         log::warn!(target: "syndication", "no copy planned for {source}: the published build {generation} could not be read");
