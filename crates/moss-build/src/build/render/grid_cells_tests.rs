@@ -1464,3 +1464,25 @@ fn only_a_link_card_known_to_have_no_picture_closes_up() {
     assert!(no_picture.contains(r#"<div class="moss-card-cover moss-card-no-cover"></div>"#), "got: {no_picture}");
     assert!(!no_picture.contains(r#"data-cover="missing""#), "got: {no_picture}");
 }
+
+/// A link card's anchor holds its title, so its fetched picture is decorative.
+#[test]
+fn a_link_cards_fetched_picture_leaves_the_title_to_its_link() {
+    use crate::build::page::link_meta::CardState;
+    let docs: Vec<ParsedDocument> = vec![];
+    let page = Page::new("index.html", &docs);
+    let url = "https://lantern.example/";
+    let meta = LinkMeta {
+        url: url.to_string(),
+        state: CardState::Fetched,
+        title: Some("Lantern Notes".to_string()),
+        og_image: Some("https://lantern.example/cover.jpg".to_string()),
+        cover_served_path: Some("_moss/link/cover.jpg".to_string()),
+        ..Default::default()
+    };
+    let map = HashMap::from([(url.to_string(), meta)]);
+    let html = both_passes(":::grid 1\n<https://lantern.example/>\n:::\n", &page, Some(&map));
+    assert!(html.contains("Lantern Notes"), "got: {html}");
+    assert!(html.contains(r#"alt="""#), "got: {html}");
+    assert!(!html.contains(r#"alt="Lantern Notes""#), "got: {html}");
+}

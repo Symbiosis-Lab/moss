@@ -68,11 +68,8 @@ pub fn render_item_with_typesetting(
         (Some(url), Some(ct)) => {
             let (cover_path, attrs_str) = crate::media::split_pipe(url);
             let cover_attrs = crate::media::parse_media_attrs(attrs_str);
-            // The link is named by its title (aria-label below), so a cover
-            // with a title is decorative. Without a title the link has no name,
-            // and the cover supplies one.
-            let cover_alt = if props.title.trim().is_empty() { "cover" } else { "" };
-            super::cover_html(cover_path, ct, cover_alt, "moss-card-cover", &cover_attrs, true, pictures.assets(), loading, grid_cell_sizes)
+            // The link is named by its title (aria-label below).
+            super::cover_html(cover_path, ct, super::cover_alt(&props.title, true), "moss-card-cover", &cover_attrs, true, pictures.assets(), loading, grid_cell_sizes)
         }
         _ if list_has_covers => {
             // The description is markdown (`ChildItemProps::description`'s

@@ -25,6 +25,17 @@ pub trait CardPictures {
 
 impl CardPictures for () {}
 
+/// A card cover's alt. Where the card's link already reads out the title, the
+/// cover is decorative (a screen reader would say the title twice); otherwise
+/// the cover names its link, by the title or, with none, "cover".
+pub fn cover_alt(title: &str, link_reads_title: bool) -> &str {
+    match (title.trim().is_empty(), link_reads_title) {
+        (true, _) => "cover",
+        (false, true) => "",
+        (false, false) => title,
+    }
+}
+
 /// Render the appropriate HTML for a cover element.
 ///
 /// When `attrs` has non-default values, an inline `style` attribute is added to

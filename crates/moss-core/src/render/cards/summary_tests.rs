@@ -100,7 +100,8 @@ fn test_render_card_with_cover() {
             crate::sort::SortAxis::Date,
         );
     assert!(html.contains(r#"class="moss-card-cover">"#));
-    assert!(html.contains(r#"<img src="/images/cover.jpg" alt="Photo Post" />"#));
+    // The card's link already reads out the title, so the cover is decorative.
+    assert!(html.contains(r#"<img src="/images/cover.jpg" alt="" />"#), "{html}");
     // Cover should be inside moss-card-row alongside body
     assert!(html.contains(r#"moss-card-row"><div class="moss-card-body">"#));
     assert!(html.contains(r#"</div><div class="moss-card-cover">"#));
@@ -933,4 +934,35 @@ fn grid_and_summary_folder_cards_carry_the_same_count() {
         );
     assert!(summary.contains("4 articles"), "{summary}");
     assert!(grid.contains("4 articles"), "{grid}");
+}
+
+fn render_summary(props: &ChildItemProps) -> String {
+    render_with_sort(props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date)
+}
+
+/// A strip of pictures reads none of them out: the first, like the rest, has
+/// an empty alt, since the card's link carries the title.
+#[test]
+fn a_summary_cards_picture_strip_leaves_the_title_to_its_link() {
+    let props = ChildItemProps {
+        pictures: vec!["/images/a.jpg".to_string(), "/images/b.jpg".to_string()],
+        ..article_props("Photo Post", "/blog/photo/")
+    };
+    let html = render_summary(&props);
+    assert!(html.contains(r#"<img src="/images/a.jpg" alt="" />"#), "{html}");
+    assert!(!html.contains(r#"alt="Photo Post""#), "{html}");
+}
+
+/// A linkblog's cover is a link of its own, so its alt is that link's name.
+#[test]
+fn a_linkblog_cover_names_its_own_link() {
+    let props = ChildItemProps {
+        cover: Some("/images/cover.jpg".to_string()),
+        kicker: Some("The Tide Daily".to_string()),
+        permalink: Some("/works/article/".to_string()),
+        ..article_props("Photo Post", "https://example.com/article")
+    };
+    let html = render_summary(&props);
+    assert!(html.contains(r#"<a class="moss-card-cover-link""#), "{html}");
+    assert!(html.contains(r#"<img src="/images/cover.jpg" alt="Photo Post" />"#), "{html}");
 }

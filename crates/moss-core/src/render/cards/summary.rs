@@ -169,8 +169,9 @@ pub fn render_with_sort(
 
     // One cover, or, when the listing asked for `pictures:N` and the page has
     // more than one, a strip of them. Each picture is a `.moss-card-cover`, so
-    // it takes the cover renderer and its CSS; only the first is named for
-    // assistive technology, since the card's link already carries the title.
+    // it takes the cover renderer and its CSS. Only the first can carry a
+    // name: a linkblog's cover is a link of its own, which it names.
+    let first_alt = super::cover_alt(&props.title, !is_linkblog);
     let draw = |url: &str, ct: CoverType, alt: &str| {
         let (cover_path, attrs_str) = crate::media::split_pipe(url);
         let cover_attrs = crate::media::parse_media_attrs(attrs_str);
@@ -178,7 +179,7 @@ pub fn render_with_sort(
     };
     let cover_inner = if let Some(first) = props.pictures.first() {
         let rest = props.pictures.iter().skip(1).map(|url| draw(url, CoverType::Image, ""));
-        let cells: String = std::iter::once(draw(first, props.cover_type.unwrap_or(CoverType::Image), &props.title)).chain(rest).collect();
+        let cells: String = std::iter::once(draw(first, props.cover_type.unwrap_or(CoverType::Image), first_alt)).chain(rest).collect();
         if props.marquee {
             // The second set closes the loop; it has no names and is out of reach.
             let copy: String = props.pictures.iter().map(|url| draw(url, CoverType::Image, "")).collect();
@@ -190,7 +191,7 @@ pub fn render_with_sort(
         }
     } else {
         match (&props.cover, CoverType::resolve(props.cover.as_deref(), props.cover_type)) {
-            (Some(url), Some(ct)) => draw(url, ct, &props.title),
+            (Some(url), Some(ct)) => draw(url, ct, first_alt),
             _ => String::new(),
         }
     };

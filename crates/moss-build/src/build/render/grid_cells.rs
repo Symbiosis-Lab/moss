@@ -674,7 +674,7 @@ fn external_card_markup(
             match meta.map_or(CoverSlot::Missing, LinkMeta::cover_slot) {
                 CoverSlot::None => None,
                 // A served picture that fails to render still keeps its box.
-                CoverSlot::Served => remote_cover_html(meta, &title, cell_sizes).or_else(|| Some(MISSING_COVER.to_string())),
+                CoverSlot::Served => remote_cover_html(meta, moss_core::render::cards::cover_alt(&title, true), cell_sizes).or_else(|| Some(MISSING_COVER.to_string())),
                 CoverSlot::Missing => Some(MISSING_COVER.to_string()),
             }
         }
