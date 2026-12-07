@@ -98,6 +98,13 @@ impl ResolvedSort {
         self
     }
 
+    /// Hand order in which every `order` counts, wherever its page lies.
+    pub fn by_order_alone(mut self) -> Self {
+        self.axis = SortAxis::Order;
+        self.scope = None;
+        self
+    }
+
     pub fn is_inferred(&self) -> bool {
         self.scope.as_ref().is_some_and(|scope| scope.pins.is_some())
     }
