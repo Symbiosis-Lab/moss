@@ -37,7 +37,7 @@ fn parse_ready_body(content: &str) -> String {
 
 /// The body's opening, kept only for a page with no description and no byline,
 /// the one page whose cards show it.
-pub(crate) fn card_opening(description: Option<&str>, byline: Option<&[String]>, content: &str, math: bool) -> Option<String> {
+pub(crate) fn card_opening(description: Option<&str>, byline: Option<&[String]>, content: &str, math: bool) -> Option<moss_core::page::excerpt::Opening> {
     let first_byline = byline.and_then(<[String]>::first).map(String::as_str);
     if moss_core::page::card::card_text(description, first_byline, || None).is_some() {
         return None;

@@ -1,6 +1,8 @@
-//! A page whose body embeds a listing and whose own child listing shows the same
-//! pages gets one note naming the count, unless `children: false` turns the child
-//! listing off. Its own binary and one test, because the logger is process-wide.
+//! The notes a listing's page gets. A page whose body embeds a listing and whose
+//! own child listing shows the same pages gets one naming the count, unless
+//! `children: false` turns the child listing off; a summary listing whose cards
+//! cut their page's opening short gets one naming those pages. Its own binary
+//! and one test, because the logger is process-wide.
 
 use std::fs;
 use std::path::Path;
@@ -20,13 +22,13 @@ impl log::Log for Capture {
 
 static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
 
-fn repeat_notes() -> Vec<String> {
+fn notes(about: &str) -> Vec<String> {
     CAPTURE
         .0
         .lock()
         .unwrap()
         .drain(..)
-        .filter(|(target, msg)| target.ends_with("#note") && msg.contains("listed both"))
+        .filter(|(target, msg)| target.ends_with("#note") && msg.contains(about))
         .map(|(_, msg)| msg)
         .collect()
 }
@@ -64,6 +66,11 @@ fn write(root: &Path, rel: &str, body: &str) {
 /// Builds a site whose home page has `home_extra` frontmatter and `home_body`,
 /// and returns the repeat notes the build printed.
 fn repeat_notes_for(home_extra: &str, home_body: &str, pages: &[(&str, &str)]) -> Vec<String> {
+    notes_for("listed both", home_extra, home_body, pages)
+}
+
+/// The notes containing `about` that a build of such a site printed.
+fn notes_for(about: &str, home_extra: &str, home_body: &str, pages: &[(&str, &str)]) -> Vec<String> {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     write(root, ".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n");
@@ -73,7 +80,7 @@ fn repeat_notes_for(home_extra: &str, home_body: &str, pages: &[(&str, &str)]) -
     }
     let result = build_sync(&root.to_string_lossy());
     assert!(result.is_ok(), "build failed: {result:?}");
-    repeat_notes()
+    notes(about)
 }
 
 #[test]
@@ -111,4 +118,15 @@ fn a_home_whose_embed_repeats_its_child_listing_gets_one_note() {
     let notes = repeat_notes_for("", "![[/tags/fruit/|style:grid,limit:1]]", &[apples, pears]);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("1 page is listed both"), "{notes:?}");
+
+    // A gift's one long sentence runs past what its summary card shows.
+    let long = ("gifts/book.md", "---\ntitle: Book\n---\n\nThis book tells the story of a small town in the east where neighbours rebuilt the old cinema together, one weekend at a time, and it ends with the first screening in thirty years.\n");
+    let short = ("gifts/tickets.md", "---\ntitle: Tickets\n---\n\nTickets for the live show.\n");
+    let notes = notes_for("cut short", "children: false\n", "![[gifts/|style:summary]]", &[long, short]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("[index.md] a card shows the first 160 characters"), "{notes:?}");
+    assert!(notes[0].contains(": gifts/book.md. A `description:`"), "{notes:?}");
+    let described = ("gifts/book.md", "---\ntitle: Book\ndescription: A town rebuilds its cinema.\n---\n\nThis book tells the story of a small town in the east where neighbours rebuilt the old cinema together, one weekend at a time, and it ends with the first screening in thirty years.\n");
+    let notes = notes_for("cut short", "children: false\n", "![[gifts/|style:summary]]", &[described, short]);
+    assert!(notes.is_empty(), "{notes:?}");
 }

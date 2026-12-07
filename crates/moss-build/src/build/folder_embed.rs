@@ -1128,6 +1128,7 @@ fn render_one(
         host.streamed.borrow_mut().extend(limited.iter().filter(|d| stream::drawn_whole(d, &host.url_path)).map(|d| d.url_path.clone()));
     }
     let children_style = style_resolved.value.clone();
+    repeat_note::note_cut_card_texts(from, &children_style, &limited);
 
     let all_docs_refs: Vec<&ParsedDocument> = all_docs.iter().collect();
 

@@ -37,8 +37,11 @@ use std::collections::HashSet;
 /// and deletes characters the published page displays. Same rule, same
 /// reason as `newsletter::footnote_numbers`.
 pub fn extract_description(content: &str, math: bool) -> String {
-    truncate_at_boundary(&first_paragraph_excerpt(content, true, math).plain, 160)
+    truncate_at_boundary(&first_paragraph_excerpt(content, true, math).plain, CARD_TEXT_CHARS)
 }
+
+/// How much of a page's opening its card shows, in characters.
+pub const CARD_TEXT_CHARS: usize = 160;
 
 /// Same selection as [`extract_description`] — the identical first-paragraph
 /// (or fragment-plus-next-paragraph) span, at the same 160-char budget — but
@@ -47,7 +50,15 @@ pub fn extract_description(content: &str, math: bool) -> String {
 /// plain text. It is cut where the plain form is cut (see
 /// [`cut_markdown_like_plain`]), so a reader sees the same words either way.
 pub fn extract_description_markdown(content: &str, math: bool) -> String {
-    cut_markdown_like_plain(&first_paragraph_excerpt(content, true, math), 160, math)
+    cut_opening(content, math).0
+}
+
+/// [`extract_description_markdown`], and whether the paragraph was longer.
+fn cut_opening(content: &str, math: bool) -> (String, bool) {
+    let excerpt = first_paragraph_excerpt(content, true, math);
+    let plain = excerpt.plain.trim();
+    let cut = truncate_at_boundary(plain, CARD_TEXT_CHARS) != plain;
+    (cut_markdown_like_plain(&excerpt, CARD_TEXT_CHARS, math), cut)
 }
 
 /// Cut `excerpt.markdown` after the same visible characters
@@ -1201,15 +1212,25 @@ pub fn resolve_page_description(
     frontmatter_desc
         .map(|s| s.trim().to_string())
         .filter(|d| !d.is_empty())
-        .or_else(|| opening(content, math))
+        .or_else(|| opening(content, math).map(|o| o.text))
 }
 
-/// The body's opening as a card shows it, markdown kept; `None` when the body
-/// has no prose to open with.
-pub fn opening(content: &str, math: bool) -> Option<String> {
+/// A card's text taken from its page's body.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Opening {
+    /// Markdown kept.
+    pub text: String,
+    /// The paragraph ran past [`CARD_TEXT_CHARS`] and the card shows less of it.
+    pub cut: bool,
+}
+
+/// The body's opening as a card shows it; `None` when the body has no prose
+/// to open with.
+pub fn opening(content: &str, math: bool) -> Option<Opening> {
     // A block id (`^id`) marks a place in its own page and is no text of a card's.
     let content = crate::resolve::block_ids::without_block_end_markers(content);
-    Some(extract_description_markdown(&content, math).trim().to_string()).filter(|d| !d.is_empty())
+    let (text, cut) = cut_opening(&content, math);
+    Some(Opening { text: text.trim().to_string(), cut }).filter(|o| !o.text.is_empty())
 }
 
 /// Inputs to the share-card description fallback chain.

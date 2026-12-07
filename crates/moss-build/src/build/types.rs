@@ -143,7 +143,7 @@ pub struct ParsedDocument {
     /// [`crate::build::components::child_list::card_text`].
     #[serde(skip)]
     #[specta(skip)]
-    pub opening: Option<String>,
+    pub opening: Option<moss_core::page::excerpt::Opening>,
     /// The page wrote `cover: false`: no picture on the page or its card, not
     /// even one a claimed term's card would borrow from a member.
     #[serde(skip)]

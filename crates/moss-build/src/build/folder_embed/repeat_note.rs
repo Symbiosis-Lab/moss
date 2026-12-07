@@ -1,5 +1,6 @@
-//! The page a listing is drawn on, and the note it gets when its own embeds
-//! and its automatic child listing show the same pages.
+//! The page a listing is drawn on, and the notes it gets: when its own embeds
+//! and its automatic child listing show the same pages, and when a card's
+//! text is cut short.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -76,4 +77,26 @@ pub(crate) fn note_repeated_child_listing(doc: &ParsedDocument, children: &Listi
             "[{page}] {repeated} {noun} listed both by this page's embeds and by its automatic child listing below them; set `children: false` in its frontmatter to keep only the embeds."
         );
     }
+}
+
+/// A `style:summary` or `style:lead` listing shows each card's text; when a
+/// page's opening is longer than a card holds, the writer is told which pages
+/// and how to choose the words.
+pub(crate) fn note_cut_card_texts(from: &str, style: &str, cards: &[&ParsedDocument]) {
+    if !matches!(style, "summary" | "lead") {
+        return;
+    }
+    let cut: Vec<&str> = cards
+        .iter()
+        .filter(|d| d.opening.as_ref().is_some_and(|o| o.cut))
+        .map(|d| d.source_path.as_deref().unwrap_or(d.url_path.as_str()))
+        .collect();
+    if cut.is_empty() {
+        return;
+    }
+    let chars = moss_core::page::excerpt::CARD_TEXT_CHARS;
+    crate::build::cli_output::log_note!(
+        "[{from}] a card shows the first {chars} characters of its page's opening, so these are cut short: {}. A `description:` in the page's frontmatter sets the card's words in full.",
+        cut.join(", ")
+    );
 }

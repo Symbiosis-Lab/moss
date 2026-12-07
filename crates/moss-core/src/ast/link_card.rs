@@ -155,8 +155,7 @@ pub fn render_external_link_card(resolved: &ResolvedUrl, children: &[Block]) -> 
     } else {
         title_text
     };
-    let domain = extract_domain(&resolved.href);
-    crate::render::cards::grid::render_external_card(&resolved.href, &title, &domain, None, &cover_html)
+    crate::render::cards::grid::render_external_card(&resolved.href, &title, None, &cover_html)
 }
 
 #[cfg(test)]
