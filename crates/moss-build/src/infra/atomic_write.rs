@@ -1,5 +1,5 @@
-//! The one way moss replaces a file in app data without ever leaving a
-//! half-written one behind.
+//! The one way moss replaces a file, in app data or a person's page, without
+//! ever leaving a half-written one behind.
 //!
 //! Write to a temp file in the destination's own directory, then rename. The
 //! rename is atomic on every filesystem moss runs on, so a reader either sees
@@ -109,6 +109,120 @@ fn replace_with<T>(path: &Path, private: bool, fill: impl FnOnce(&mut std::fs::F
     })
 }
 
+/// Replace a person's existing page with `bytes`, so a reader (a build, the
+/// preview, a sync client) sees the whole old page or the whole new one.
+///
+/// The new file takes the page's mode and, on macOS, its ACL, extended
+/// attributes (Finder tags, quarantine) and creation date; its modification
+/// time is new, as an edit's should be. A symlink or a page with a second hard
+/// link is rewritten in place instead, because a rename would cut the link, and
+/// so is a page the rename cannot replace whole (its metadata will not carry,
+/// its folder is read-only); that path can still be read half-written.
+pub fn replace_page(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    // A rename needs only the folder's permission, so a page its owner made
+    // read-only would be replaced; it refuses, as a write to it would.
+    may_write(path, &meta).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+    let renamed = !is_linked(&meta)
+        && replace_with(path, false, |f, tmp| {
+            use std::io::Write;
+            f.write_all(bytes).map_err(|e| format!("failed to write {}: {e}", tmp.display()))?;
+            carry_metadata(path, &meta, f).map_err(|e| e.to_string())
+        })
+        .is_ok();
+    if renamed { Ok(()) } else { rewrite_in_place(path, bytes) }
+}
+
+/// Asked of the permissions alone, not by opening the page: an open can fail
+/// against a page the sync client has evicted.
+fn may_write(path: &Path, meta: &std::fs::Metadata) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let _ = meta;
+        let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
+        match unsafe { libc::access(c_path.as_ptr(), libc::W_OK) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        match meta.permissions().readonly() {
+            true => Err(std::io::ErrorKind::PermissionDenied.into()),
+            false => Ok(()),
+        }
+    }
+}
+
+fn is_linked(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.file_type().is_symlink() || meta.nlink() > 1
+    }
+    #[cfg(not(unix))]
+    meta.file_type().is_symlink()
+}
+
+/// Copies onto `to` what a person's page carries besides its bytes, except the
+/// modification time.
+fn carry_metadata(from: &Path, meta: &std::fs::Metadata, to: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        // ACL and xattrs only: COPYFILE_STAT would also copy the old mtime,
+        // and an unchanged mtime hides the edit from every mtime-keyed cache.
+        let source = std::fs::File::open(from)?;
+        let flags = libc::COPYFILE_ACL | libc::COPYFILE_XATTR;
+        if unsafe { libc::fcopyfile(source.as_raw_fd(), to.as_raw_fd(), std::ptr::null_mut(), flags) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let born = meta.created()?.duration_since(std::time::UNIX_EPOCH).map_err(std::io::Error::other)?;
+        let mut crtime = libc::timespec { tv_sec: born.as_secs() as libc::time_t, tv_nsec: born.subsec_nanos() as libc::c_long };
+        let mut attrs = libc::attrlist {
+            bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+            reserved: 0,
+            commonattr: libc::ATTR_CMN_CRTIME,
+            volattr: 0,
+            dirattr: 0,
+            fileattr: 0,
+            forkattr: 0,
+        };
+        let set = unsafe {
+            libc::fsetattrlist(to.as_raw_fd(), (&raw mut attrs).cast(), (&raw mut crtime).cast(), std::mem::size_of::<libc::timespec>(), 0)
+        };
+        if set < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = from;
+    to.set_permissions(meta.permissions())
+}
+
+/// The page rewritten through one handle, keeping its inode and links. A
+/// failed write (a full disk after the truncate) puts the old bytes back, so
+/// the next read is not a torn page taken for an outside edit.
+fn rewrite_in_place(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::{Read, Seek, Write};
+    fn rewrite(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+        file.set_len(0)?;
+        file.rewind()?;
+        file.write_all(bytes)
+    }
+    let fail = |e: std::io::Error| format!("failed to write {}: {e}", path.display());
+    // allow:raw_write a person's linked page, rewritten in place so the link holds; never build output
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(fail)?;
+    let mut before = Vec::new();
+    file.read_to_end(&mut before).map_err(fail)?;
+    rewrite(&mut file, bytes).map_err(|e| {
+        let _ = rewrite(&mut file, &before);
+        fail(e)
+    })
+}
+
 /// [`write_atomic`] for a value serialized as pretty JSON — what every current
 /// caller actually wants.
 pub fn write_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
@@ -174,6 +288,88 @@ mod tests {
             final_contents.len(),
             &final_contents[..1]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_replaced_page_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("note.md");
+        std::fs::write(&page, "old").unwrap();
+        std::fs::set_permissions(&page, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let inode = inode(&page);
+        replace_page(&page, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "new");
+        assert_ne!(inode, self::inode(&page), "replaced by a rename, not rewritten in place");
+        assert_eq!(std::fs::metadata(&page).unwrap().permissions().mode() & 0o7777, 0o640);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_replaced_page_keeps_its_extended_attributes_and_creation_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("note.md");
+        std::fs::write(&page, "old").unwrap();
+        let c_page = std::ffi::CString::new(page.to_str().unwrap()).unwrap();
+        let (name, value) = (c"com.example.tag", b"Red");
+        assert_eq!(unsafe { libc::setxattr(c_page.as_ptr(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0, 0) }, 0);
+        let born = std::fs::metadata(&page).unwrap().created().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        replace_page(&page, b"new").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "new");
+        let mut read = [0u8; 8];
+        let len = unsafe { libc::getxattr(c_page.as_ptr(), name.as_ptr(), read.as_mut_ptr().cast(), read.len(), 0, 0) };
+        assert_eq!(usize::try_from(len).ok().map(|n| &read[..n]), Some(&value[..]), "the xattr was dropped");
+        assert_eq!(std::fs::metadata(&page).unwrap().created().unwrap(), born, "the creation date was not carried");
+        assert!(std::fs::metadata(&page).unwrap().modified().unwrap() > born, "the modification time must be the edit's");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_with_a_second_hard_link_is_rewritten_in_place_and_keeps_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("note.md");
+        let twin = dir.path().join("twin.md");
+        std::fs::write(&page, "old").unwrap();
+        // allow:hard_link a page the user linked themselves is the case under test
+        std::fs::hard_link(&page, &twin).unwrap();
+        replace_page(&page, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&twin).unwrap(), "new", "the link was cut");
+        assert_eq!(inode(&page), inode(&twin));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_page_stays_a_symlink_and_its_target_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.md");
+        let page = dir.path().join("note.md");
+        std::fs::write(&target, "old").unwrap();
+        std::os::unix::fs::symlink(&target, &page).unwrap();
+        replace_page(&page, b"new").unwrap();
+        assert!(std::fs::symlink_metadata(&page).unwrap().file_type().is_symlink(), "the symlink was replaced by a file");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_page_refuses_the_replace_and_keeps_its_text() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("note.md");
+        std::fs::write(&page, "old").unwrap();
+        std::fs::set_permissions(&page, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(replace_page(&page, b"new").is_err());
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), "old");
+    }
+
+    #[cfg(unix)]
+    fn inode(path: &Path) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).unwrap().ino()
     }
 
     #[test]

@@ -1406,7 +1406,7 @@ mod tests {
 
     #[test]
     fn save_with_task_emits_failed_recoverable_on_write_error() {
-        // Point at a folder, which cannot be opened for writing — exercises the
+        // Point at a folder, which a save can neither read nor replace — exercises the
         // error branch without faking up filesystem perms. (A path that does not
         // exist is not a failure: see the next test.)
         let dir = test_tmp_dir("save-fail");

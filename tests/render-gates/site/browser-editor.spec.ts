@@ -1403,6 +1403,12 @@ async function emptyLineAfterHeading(page: Page) {
   return editor;
 }
 const fencesFile = () => readFileSync(join(serve.site, 'fences.md'), 'utf8');
+/** A saved file checked in one read for a text it must hold and one it must lack, so an empty read cannot pass the negative check. */
+const holding = (read: () => string, holds: string, lacks: string) => () => {
+  const text = read();
+  return { holds: text.includes(holds), lacks: !text.includes(lacks) };
+};
+const HELD = { holds: true, lacks: true };
 /** The caret's offset in the current line and whether the editor holds focus. */
 const caretInLine = (editor: Frame) => editor.evaluate(() => {
   const sel = window.getSelection();
@@ -1419,11 +1425,10 @@ test('a typed / on an empty line opens the menu with focus and the caret after t
   expect(await caretInLine(editor)).toEqual({ focused: true, text: '/gri', offset: 4 });
   await expect(editor.locator('.cm-slash-menu-item.is-active')).toHaveAttribute('data-name', 'grid');
   await page.waitForTimeout(1500);
-  expect(fencesFile()).not.toContain('/gri');
+  expect(holding(fencesFile, '# Heading', '/gri')()).toEqual(HELD);
   await page.keyboard.press('Enter');
   await expect(editor.locator('.cm-slash-menu')).toHaveCount(0);
-  await expect.poll(fencesFile, { timeout: 15_000 }).toContain(':::grid');
-  expect(fencesFile()).not.toContain('/gri');
+  await expect.poll(holding(fencesFile, ':::grid', '/gri'), { timeout: 15_000 }).toEqual(HELD);
   expect((await caretInLine(editor)).focused).toBe(true);
 });
 
@@ -1601,7 +1606,7 @@ test('a missing picture says what was looked for, and its card offers the ways o
 
   // Remove takes the line; one undo brings it back.
   await card.locator('button:has-text("Remove")').click();
-  await expect.poll(file, { timeout: 15_000 }).not.toContain('slide-01.jpg');
+  await expect.poll(holding(file, 'The end.', 'slide-01.jpg'), { timeout: 15_000 }).toEqual(HELD);
   await editor.locator('.cm-content').focus();
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(file, { timeout: 15_000 }).toBe(CASE_PAGE);
@@ -2797,11 +2802,9 @@ test('cancelling a pending [[ keeps its words as text, and one undo takes only t
   const editor = await startPendingInsert(page, ' More ', 'Quill');
   await page.keyboard.press('Escape');
   await expect(editor.locator('.cm-pending-insert')).toHaveCount(0);
-  await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Quill');
-  expect(file()).not.toContain('[[');
+  await expect.poll(holding(file, 'After the block. More Quill', '[['), { timeout: 15_000 }).toEqual(HELD);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect.poll(file, { timeout: 15_000 }).not.toContain('Quill');
-  expect(file()).toContain('After the block. More');
+  await expect.poll(holding(file, 'After the block. More', 'Quill'), { timeout: 15_000 }).toEqual(HELD);
 });
 
 test('a disk change during a pending [[ lands in its place and leaves the insert open', async ({ page }) => {
@@ -2813,9 +2816,8 @@ test('a disk change during a pending [[ lands in its place and leaves the insert
   const pendingText = () => editor.locator('.cm-pending-insert').allTextContents().then((parts) => parts.join(''));
   await expect.poll(pendingText, { timeout: 15_000 }).toBe('[[Qu]]');
   await page.keyboard.press('Escape');
-  await expect.poll(file, { timeout: 15_000 }).toContain('After the block. More Qu');
+  await expect.poll(holding(file, 'After the block. More Qu', '[['), { timeout: 15_000 }).toEqual(HELD);
   expect(file()).toContain('Added elsewhere.');
-  expect(file()).not.toContain('[[');
 });
 
 test('an open link menu stays on screen when a picture above the caret draws late', async ({ page }) => {

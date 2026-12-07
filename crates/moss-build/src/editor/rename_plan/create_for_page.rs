@@ -231,8 +231,7 @@ fn write_entry(
         let text = std::fs::read_to_string(&abs).map_err(|e| format!("Cannot read '{page_post}': {e}"))?;
         let old = text.get(from..to).ok_or_else(|| format!("'{page_post}' changed since the line was chosen"))?.to_string();
         let rewritten = format!("{}{reference}{}", &text[..from], &text[to..]);
-        // allow:raw_write the vault's own .md source, the line the person asked for -- not build output
-        std::fs::write(&abs, rewritten).map_err(|e| format!("Failed to write '{page_post}': {e}"))?;
+        crate::infra::atomic_write::replace_page(&abs, rewritten.as_bytes()).map_err(|e| format!("Failed to write '{page_post}': {e}"))?;
         applied.edits.push(AppliedEdit {
             file: page_post.to_string(),
             byte_from: from,

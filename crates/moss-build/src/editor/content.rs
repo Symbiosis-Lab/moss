@@ -293,10 +293,10 @@ pub fn get_file_info_inner(file_path: &str) -> Result<EditorFileInfo, String> {
 /// overwritten. When they cannot be kept nothing is written
 /// ([`SaveResult::NotKept`]).
 ///
-/// The file is read, checked and rewritten through one handle, in place: the
-/// page keeps its inode, mode, extended attributes and links, and the watcher
-/// sees a content change, which keeps the incremental rebuild. A write by
-/// another program in the moment between the read and the truncate is still
+/// The page is replaced by [`replace_page`](crate::infra::atomic_write::replace_page),
+/// so a reader sees the old text or the new, never an empty or partial page,
+/// and the page keeps its mode, extended attributes and creation date. A write
+/// by another program in the moment between the read and the replace is still
 /// replaced, and nothing notices it afterwards; closing that needs a lock every
 /// writer honours, and agents and sync clients do not take ours.
 pub fn persist_editor_content(
@@ -307,12 +307,12 @@ pub fn persist_editor_content(
     keep_displaced: bool,
 ) -> Result<SaveResult, String> {
     use std::io::Read;
-    let fail = |e: std::io::Error| format!("Failed to write file '{}': {}", file_path, e);
+    // Every failure, the read included, is the save's: what the person did.
+    let fail = |e: &dyn std::fmt::Display| format!("Failed to write file '{}': {}", file_path, e);
     // Opened without `create`: renamed or deleted outside moss a moment ago
     // (or its folder was), a save would put the old file back beside the
     // renamed one.
-    // allow:raw_write vault user state, not .moss/build.nosync output
-    let mut file = match std::fs::OpenOptions::new().read(true).write(true).open(file_path) {
+    let mut file = match std::fs::File::open(file_path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return match moss_core::source_edit::decide_save(None, Some(expected_hash), frontmatter, body)? {
@@ -320,11 +320,10 @@ pub fn persist_editor_content(
                 other => Err(format!("A save of the missing file '{}' was not refused: {:?}", file_path, other)),
             };
         }
-        Err(e) => return Err(fail(e)),
+        Err(e) => return Err(fail(&e)),
     };
     let mut on_disk = String::new();
-    file.read_to_string(&mut on_disk)
-        .map_err(|e| format!("Failed to read file '{}': {}", file_path, e))?;
+    file.read_to_string(&mut on_disk).map_err(|e| fail(&e))?;
     let content = match moss_core::source_edit::decide_save(Some(on_disk.as_bytes()), Some(expected_hash), frontmatter, body)? {
         moss_core::source_edit::SaveDecision::AlreadySaved => return Ok(SaveResult::Saved {
             hash: content_hash(on_disk.as_bytes()), displaced: None,
@@ -340,12 +339,9 @@ pub fn persist_editor_content(
         },
         false => None,
     };
-    if let Err(e) = rewrite(&mut file, &content) {
-        // A full disk can fail the write after the truncate: put back what was
-        // there, so the next read is not a torn file taken for an outside edit.
-        let _ = rewrite(&mut file, on_disk.as_bytes());
-        return Err(fail(e));
-    }
+    drop(file);
+    crate::infra::atomic_write::replace_page(std::path::Path::new(file_path), &content)
+        .map_err(|e| fail(&e))?;
     Ok(SaveResult::Saved { hash: content_hash(&content), displaced })
 }
 
@@ -364,13 +360,6 @@ fn site_page(file_path: &str) -> Option<(crate::vault_root::VaultRoot, String)> 
     let site = crate::vault_root::VaultRoot::find_containing(path)?;
     let rel = crate::build::scan::path_collision::logical_path(path.strip_prefix(site.path()).ok()?);
     Some((site, rel))
-}
-
-fn rewrite(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::{Seek, Write};
-    file.set_len(0)?;
-    file.rewind()?;
-    file.write_all(bytes)
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -447,6 +436,35 @@ mod tests {
         let outcome = persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), "short", &base(&file), false).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "short");
         assert_eq!(outcome, SaveResult::Saved { hash: content_hash(b"short"), displaced: None });
+    }
+
+    /// A build, preview or sync client reading the page while it is saved sees
+    /// the old text or the new, never an empty or half-written page.
+    #[test]
+    fn a_reader_never_sees_a_page_empty_or_partial_while_it_is_saved() {
+        let dir = make_test_tmpdir();
+        let file = dir.path().join("note.md");
+        let texts = ["a".repeat(4_000_000), "b".repeat(3_000_000)];
+        std::fs::write(&file, &texts[0]).unwrap();
+        let shortest = texts.iter().map(String::len).min().unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let torn = std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let mut torn = Vec::new();
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    let len = std::fs::read(&file).unwrap().len();
+                    if len < shortest { torn.push(len); }
+                }
+                torn
+            });
+            for round in 1..=40 {
+                let (before, after) = (&texts[(round + 1) % 2], &texts[round % 2]);
+                persist_editor_content(&file.to_string_lossy(), &serde_json::json!({}), after, &content_hash(before.as_bytes()), false).unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            reader.join().unwrap()
+        });
+        assert!(torn.is_empty(), "a reader saw {} torn reads, lengths {:?}", torn.len(), &torn[..torn.len().min(5)]);
     }
 
     /// The editor read the file, an agent then rewrote it, and the editor's

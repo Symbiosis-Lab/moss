@@ -25,10 +25,8 @@ use crate::editor::ref_rewrite::{apply_edits, Edit};
 /// fails, what was already applied is undone with [`undo_applied`] and the
 /// error says what failed (and, if the undo itself fell short, what is left).
 pub fn apply_planned_moves(project_root: &Path, plan: &RenamePlan) -> Result<RenameApplyResult, String> {
-    // Not the temp-file-and-rename helper: that replaces the file, and a page
-    // in a synced folder must keep its identity, mode and extended attributes.
-    // allow:raw_write the vault's own .md source, rewritten in place after a rename -- not build output
-    let mut applied = apply_planned_moves_with(project_root, plan, &|path, text| std::fs::write(path, text))?;
+    let replace = |path: &Path, text: &str| crate::infra::atomic_write::replace_page(path, text.as_bytes()).map_err(std::io::Error::other);
+    let mut applied = apply_planned_moves_with(project_root, plan, &replace)?;
     carry_folder_decisions(project_root, applied.moves.iter().map(|m| (m, false)));
     applied.passthrough = carry_passthrough(project_root, applied.moves.iter().map(|m| (m, false)));
     applied.left_as_written = plan.left_as_written.clone();

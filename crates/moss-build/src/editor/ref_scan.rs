@@ -215,8 +215,7 @@ fn clean_references_to(
         let rewritten =
             rewrite_for_removal(&source, &from_source, &target_root_rel, ctx, target_is_dir);
         if rewritten != source {
-            // allow:raw_write the vault's own .md source, rewritten in place after a rename -- not build output
-            std::fs::write(file_path, &rewritten)
+            crate::infra::atomic_write::replace_page(file_path, rewritten.as_bytes())
                 .map_err(|e| format!("Failed to write '{}': {}", file_path.display(), e))?;
         }
     }
