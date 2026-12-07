@@ -721,17 +721,31 @@ fn the_contract_carries_what_the_engine_tells_a_ui() {
     }
 }
 
-#[test]
-fn the_contract_matches_the_command_table() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACT);
-    let rendered = render_contract();
+/// `rendered` is what the checked-in file holds, or becomes it under `UPDATE_ENGINE_CONTRACT`.
+#[track_caller]
+fn assert_checked_in(file: &str, rendered: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     if std::env::var_os("UPDATE_ENGINE_CONTRACT").is_some() {
         // allow:raw_write a checked-in source file in this repository, not build output
-        std::fs::write(&path, &rendered).expect("write the contract");
+        std::fs::write(&path, rendered).expect("write the generated file");
         return;
     }
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(on_disk == rendered, "{} is stale; regenerate it with UPDATE_ENGINE_CONTRACT=1 cargo test -p moss-build --lib commands::tests::the_contract", path.display());
+    assert!(on_disk == rendered, "{} is stale; regenerate it with UPDATE_ENGINE_CONTRACT=1 cargo test -p moss-build --lib commands::tests::the_", path.display());
+}
+
+#[test]
+fn the_contract_matches_the_command_table() {
+    assert_checked_in(CONTRACT, &render_contract());
+}
+
+/// The built-in field list, for UI code that runs with no engine behind it.
+#[test]
+fn the_built_in_schema_the_ui_carries_is_current() {
+    // Through a `Value`, whose maps are sorted: the schema's own are hash maps.
+    let schema = serde_json::to_value(moss_core::schema::builtin_schema()).expect("serialize the schema");
+    let rendered = format!("{}\n", serde_json::to_string_pretty(&schema).expect("render the schema"));
+    assert_checked_in("../../packages/moss-ui/src/demo/builtin-schema.generated.json", &rendered);
 }
 
 /// moss's own files are judged in any letter case, since a folder's file

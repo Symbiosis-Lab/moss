@@ -3,6 +3,7 @@
 
 import type { ContentSchema, JsonValue, PickedRef, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
+import builtinSchema from '../../../demo/builtin-schema.generated.json';
 import type { PageFacts, RestoreMode, TreeNode, VersionScope } from '@symbiosis-lab/moss-ui';
 
 /** The engine's `asset_ref_for_path` answer for a file whose link is `insert`. */
@@ -74,38 +75,7 @@ export const MOCK_FILES: Record<string, { frontmatter: Record<string, unknown>; 
 
 // ── Schema ──────────────────────────────────────────────────────────────
 
-export const MOCK_SCHEMA: ContentSchema = {
-  generator: 'moss',
-  version: '1.0',
-  frontmatter: {
-    fields: {
-      title: { type: 'string', widget: 'text-input', required: true, description: 'Page title' },
-      date: { type: 'string', widget: 'date-picker', format: 'date', description: 'Publication date (YYYY-MM-DD)' },
-      weight: { type: 'integer', widget: 'number-input', description: 'Sort weight for ordering' },
-      url: { type: 'string', widget: 'text-input', description: 'Custom URL path override' },
-      cover: { type: 'string', widget: 'file-picker', description: 'Cover image path' },
-      nav: { type: 'string', widget: 'text-input', description: 'Navigation label override' },
-      draft: { type: 'boolean', widget: 'checkbox', description: 'Not published. Hidden from your site; visible in preview.' },
-      description: { type: 'string', widget: 'text-area', description: 'Page excerpt for SEO meta, og:description, and list previews' },
-      tags: { type: 'array', widget: 'tag-input', items: { type: 'string' }, description: 'Content tags for organization' },
-      children: { type: 'boolean', widget: 'checkbox', default: true, description: 'Whether to render child pages below content' },
-      children_style: { type: 'string', widget: 'select', enum_values: ['list', 'summary'], default: 'list', description: 'How child pages are rendered' },
-      children_group: { type: 'string', widget: 'select', enum_values: ['year', 'none'], description: 'How children are grouped' },
-      children_depth: { type: 'string', widget: 'select', enum_values: ['direct', 'all'], default: 'direct', description: 'Depth of child listing' },
-      lang: { type: 'string', widget: 'text-input', description: 'Language code (e.g. en, zh)' },
-      series: { type: 'array', widget: 'tag-input', items: { type: 'string' }, description: 'Declares children as sequential series' },
-      breadcrumb: { type: 'boolean', widget: 'checkbox', description: 'Override site-wide breadcrumb setting' },
-      footer: { type: 'boolean', widget: 'checkbox', description: 'Show as a link in the site footer' },
-      sidebar: { type: 'string', widget: 'text-input', description: 'Wikilink to folder for sidebar' },
-      also_in: { type: 'array', widget: 'tag-input', items: { type: 'string' }, description: 'Cross-list this page in other sections' },
-      translation_key: { type: 'string', widget: 'text-input', description: 'Key to link translations' },
-    },
-  },
-  shortcodes: {
-    delimiters: [':::', ':::'],
-    definitions: {},
-  },
-};
+export const MOCK_SCHEMA = builtinSchema as unknown as ContentSchema;
 
 // ── Mock Commands ───────────────────────────────────────────────────────
 

@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {
+      "click": "properties.add",
+      "reveals": 19
+    },
+    {
+      "typeInto": {
+        "target": "properties.search",
+        "text": {
+          "en": "Show in Nav",
+          "zh-hant": "顯示於導覽",
+          "zh-hans": "显示于导航"
+        }
+      }
+    },
+    {
+      "click": "properties.nav",
+      "reveals": 1
+    },
+    {
+      "click": "properties.nav",
+      "reveals": 1
+    }
+  ]
+}

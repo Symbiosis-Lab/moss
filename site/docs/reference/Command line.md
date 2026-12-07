@@ -9,7 +9,7 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Configuration]]"]
 ---
 
-Everything the moss app does, `moss` does in a terminal, and an agent or a script can run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
+`moss` builds, publishes and manages a folder from a terminal; scripts and agents run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
 
 ## Commands
 
@@ -100,7 +100,7 @@ moss import ghost-export.zip my-journal
 | From | Give moss | It also brings |
 |---|---|---|
 | WordPress | the address, then the export (Tools → Export → All content) | drafts, private pages, categories and tags, the menu, old addresses |
-| Ghost | the export folder or the All data zip | drafts, tags, which posts were for members, the member list for [[Subscribers]] |
+| Ghost | the export folder or the All data zip | drafts, tags, which posts were for members, the member list, kept outside the folder (importing it as a [[Subscribers]] list is not in the app yet) |
 | Douban | the backup zip from the 豆伴 browser extension | notes, reviews and the rest a crawl can't reach |
 
 ## Agents
@@ -137,7 +137,7 @@ The pointer files say only "read `moss guide`". A build writes `.moss/agents/SKI
 
 ## Versions of the folder
 
-`moss versions` lists the saved versions kept in `.moss/history/`. `moss versions --save "before the redesign"` saves one, and `moss versions --restore --at <version> --yes` puts the folder back as it was.
+`moss versions` lists the saved versions kept in `.moss/history/`. `moss versions --save "before the redesign"` saves one, and `moss versions --restore --at <version> --yes` puts the folder back as it was. `moss history` is the older name for the same command.
 
 ## When moss changes
 

@@ -9,9 +9,7 @@ builds_on: ["[[The editor]]"]
 goes_on_to: ["[[Links and embeds]]", "[[Page blocks]]"]
 ---
 
-A page in moss is a plain text file, and its writing style is called Markdown: a few symbols give the text its shape. `#` starts a heading, `**` around words makes them bold, `-` starts a list. The editor writes the symbols for you as you type, so you never have to learn them to use it ([[The editor]]).
-
-Try it in the editor here. [▶](#scene=)
+A page is a plain text file, and a few symbols give the text its shape. That's Markdown. The buttons in [[The editor]] write the symbols for you, and any app that edits plain text can open the file.[^apps]
 
 ```markdown
 ## A heading
@@ -22,14 +20,17 @@ Some **bold** words, some *italic* ones, and a [link](https://example.org).
 > a quote
 ```
 
-Standard Markdown works, so the [Markdown Guide](https://www.markdownguide.org/basic-syntax/) applies. The files are yours, so any editor can open them: Writing in Obsidian? Make the folder inside your vault, and moss's preview updates as you save ([[How moss works]]).
+Double-click a word and press **Bold**: the stars appear around it. [▶](#scene=format-text)
+
+A blank line starts a new paragraph. The [Markdown Guide](https://www.markdownguide.org/basic-syntax/) has the other symbols.
 
 ## What moss adds
 
-A blank line starts a new paragraph. A footnote, written `[^1]`, appears in the margin beside its line on a wide screen, and lifts from the bottom of the screen on a phone. On top of the usual symbols moss adds:
+- `[^1]` marks a note, and `[^1]: Your words.` on a line of its own is the note. It sits in the margin, or opens at a tap on a phone.
+- `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]).
+- `:::` opens and closes a grid, a gallery or another block ([[Page blocks]]).
+- A few lines at the top of the file hold the [[Page settings]].
 
-- [[Links and embeds]]: link a page, or show a file, by its name.
-- [[Page blocks]]: grids, galleries, buttons and callouts.
-- [[Page settings]]: the date, cover and where the page shows.
+[^apps]: Obsidian or iA Writer, for example. moss's preview follows each time you save.
 
 Details: [[Writing syntax]]

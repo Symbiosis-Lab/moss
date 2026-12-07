@@ -8,7 +8,7 @@
     "check:backend-scripts": "node scripts/build-backend-scripts.mjs --check",
     "test:render-gates": "bash scripts/render-gates.sh",
     "test:demo-player": "node --test scripts/demo-player.test.mjs && node scripts/check-demo-scenes.mjs",
-    "docs:after-harvest": "node scripts/capture-editor-guide-assets.mjs && npm run -s test:demo-player",
+    "docs:demo": "node packages/moss-ui/scripts/build-demo.mjs && node scripts/capture-editor-guide-assets.mjs && npm run -s test:demo-player",
     "tauri": "tauri",
     "frontend:dev": "pnpm --filter moss-desktop run frontend:dev",
     "frontend:build": "pnpm --filter moss-desktop run frontend:build",

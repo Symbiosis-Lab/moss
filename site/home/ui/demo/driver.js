@@ -1,13 +1,9 @@
 // Turns player.js's verbs into actions inside a framed surface: typing, clicking or right-clicking
 // a named target, moving the pointer overlay. Knows nothing about scenes, markers, or when
 // playback starts or stops — see docs/reference/docs-demo.md's module boundaries. Also knows nothing
-// about any ONE surface: `findTarget` and the typing handle come in as `deps` from whichever
-// surface adapter (site/home/ui/demo/surfaces/*.js) demo-frame.js is driving, so this module has no
-// import of its own to change when a second surface is added.
-//
-// `typeInto`/`setTextInto` type into a named input that isn't the harvested editor's own
-// `__editor.type()`/`setDoc()` API — the site's own `<input>` fields (a rename prompt, a
-// properties search box) that real scenes drive (see their own comments below).
+// about any ONE surface: `findTarget` comes in as a dependency from whichever surface adapter
+// (site/home/ui/demo/surfaces/*.js) demo-frame.js is driving, so this module has no import of its
+// own to change when a second surface is added.
 
 const PRESS_DIP_SCALE = 0.88;
 const RING_EXPAND_SCALE = 2.4;
@@ -48,9 +44,7 @@ const PACE = {
   // watches, so it is generous rather than paced — a previous step's own effect (a menu opening, a
   // mode swap) may still be rendering when the next step goes looking for its target.
   targetWaitMs: 4000,
-  // Fixed per-character cadence for typeInto, into the site's own plain `<input>` fields — no
-  // per-character randomization: that realism lives entirely inside the harvested editor's own
-  // `__editor.type()` and isn't worth reimplementing for a field typing never needs to look human.
+  // Fixed per-character cadence for typeInto: a name in a small field needs no human rhythm.
   typeIntoCharMs: 55,
 };
 
@@ -133,18 +127,12 @@ async function awaitTarget(resolveTarget, doc, name, signal) {
   }
 }
 
-// A previous step's own effect can still be moving `el` into its final position when THIS step
-// starts: waitForTarget above only confirms the target EXISTS, not that its layout has settled —
-// discovered on the collapse-tree scene, whose target (#divider, the tree's bottom border) exists
-// in the DOM from boot but visibly moves for ~140ms while the preceding "tree" scene's rows mount
-// (measured: an instrumented rect poll against a real build, top drifting ~42px -> ~72px over
-// several frames). glideTo's own getBoundingClientRect() runs ONCE, at the moment this resolves,
-// so a rect read mid-drift sends the pointer to glide toward and visibly rest at a stale position
-// — even though the actual dispatch still lands correctly (dispatchDblClick/dispatchContextMenu
-// call centerOf(el) fresh, at press time, not at glide start). Bounded at RECT_SETTLE_MAX_FRAMES
-// so a target that is (unexpectedly) still moving forever cannot hang playback.
+// waitForTarget confirms that the target exists, not that it has stopped moving: rows still
+// mounting from the step before push it along for ~140ms. glideTo reads the rect once, so a read
+// mid-move would leave the pointer resting beside the target, though the press itself reads the
+// rect afresh and lands. Bounded, so a target that never stops cannot hang playback.
 const RECT_SETTLE_STABLE_FRAMES = 2;
-const RECT_SETTLE_MAX_FRAMES = 20; // ~330ms at 60fps — comfortably past the ~140ms measured above
+const RECT_SETTLE_MAX_FRAMES = 20; // ~330ms at 60fps — comfortably past the ~140ms above
 function waitForRectStable(el, signal) {
   return new Promise((resolve) => {
     let lastKey = null;
@@ -169,22 +157,14 @@ function waitForRectStable(el, signal) {
  *   frame: HTMLIFrameElement,
  *   frameWrap: HTMLElement,
  *   pointerEl: HTMLElement,
- *   getHandle: () => object | null,
  *   findTarget: (doc: Document, name: string) => Element | null,
- * }} deps `findTarget` and `getHandle` come from the active surface adapter
- *   (site/home/ui/demo/surfaces/*.js) — demo-frame.js supplies them, so this module never imports a
+ * }} deps `findTarget` comes from the active surface adapter
+ *   (site/home/ui/demo/surfaces/*.js) — demo-frame.js supplies it, so this module never imports a
  *   surface directly.
  */
-export function createDriver({ frame, frameWrap, pointerEl, getHandle, findTarget }) {
-  // `pointerEl` must already be un-hidden when this runs: `hidden` renders as `display:none` (the
-  // UA default, never overridden here), and `offsetWidth` reads 0 for a display:none element — so
-  // calling this while still hidden silently reads `size` as 0 below, which doesn't fail loudly,
-  // it just offsets the glide target by +size/2 in both axes (the pointer's TOP-LEFT corner lands
-  // where its CENTER should have). Found on the collapse-tree scene: confirmed with a temporary
-  // instrumentation dump of this function's own inputs against a real build, size read 0 and the
-  // pointer landed ~9px below-and-right of the tree divider's true center — invisible on a normal
-  // button-sized target (9px inside a much bigger hit box) but enough to miss the divider, only
-  // 12px tall. glideTo (below) now un-hides before calling this.
+export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
+  // `pointerEl` must already be shown: hidden, its `offsetWidth` is 0 and the pointer lands half
+  // its size below and right of the target.
   function pointerTargetXY(el) {
     const frameRect = frame.getBoundingClientRect();
     const hostRect = frameWrap.getBoundingClientRect();
@@ -198,7 +178,7 @@ export function createDriver({ frame, frameWrap, pointerEl, getHandle, findTarge
     };
   }
 
-  // The iframe-local center of `el`, for a real MouseEvent dispatched inside the harvested
+  // The iframe-local center of `el`, for a real MouseEvent dispatched inside the framed
   // document — a different coordinate space from pointerTargetXY above, which positions the host
   // page's own pointer overlay relative to frameWrap instead.
   function centerOf(el) {
@@ -332,29 +312,54 @@ export function createDriver({ frame, frameWrap, pointerEl, getHandle, findTarge
     return sleep(holdAfterResultMs(reveals), signal);
   }
 
-  /** Dispatches a real `contextmenu` MouseEvent at `el`'s center — how the harvested app's own
-   * menus open (gestures.md); a synthetic `.click()` has no right-click equivalent to call. */
-  function dispatchContextMenu(el) {
-    const { x, y } = centerOf(el);
-    el.dispatchEvent(new MouseEvent('contextmenu', {
-      bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2,
+  // A target is an element, or a Range: a word of text has a box but no element of its own.
+  const elementOf = (target) => target.startContainer?.parentElement ?? target;
+
+  function dispatchMouse(target, type, init) {
+    const { x, y } = centerOf(target);
+    elementOf(target).dispatchEvent(new MouseEvent(type, {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, ...init,
     }));
   }
 
-  /** Dispatches a real `dblclick` MouseEvent at `el`'s center (`detail: 2`, bubbling) — how the
-   * harvested app's tree divider collapses/reopens the tree (gestures.md, "Collapse the tree"),
-   * which listens for `dblclick` directly rather than counting `click`'s own `detail`. Tried
-   * without any preceding `click` events first (checked interactively against `#divider`'s own
-   * listener, which only reads the `dblclick` event); it worked, so none are dispatched here —
-   * `.click()` synthesizes `detail: 0`, not the `1` then `2` a real double-click's own two clicks
-   * carry, and building that pair only to throw it away would be unearned complexity for a target
-   * that never reads it (docs/reference/docs-demo.md's own module boundary: script only the gesture the
-   * harvested interface really performs). */
-  function dispatchDblClick(el) {
-    const { x, y } = centerOf(el);
-    el.dispatchEvent(new MouseEvent('dblclick', {
-      bubbles: true, cancelable: true, clientX: x, clientY: y, detail: 2,
+  // The margin + and the rows of its menu act on `mousedown`, buttons on `click`.
+  function dispatchPress(target, detail = 1) {
+    dispatchMouse(target, 'mousedown', { detail, buttons: 1 });
+    dispatchMouse(target, 'mouseup', { detail });
+    elementOf(target).click();
+  }
+
+  function dispatchContextMenu(target) {
+    dispatchMouse(target, 'contextmenu', { button: 2 });
+  }
+
+  // `detail` is how the text tells the second press of a double-click, which selects the word.
+  function dispatchDblClick(target) {
+    dispatchPress(target, 1);
+    dispatchPress(target, 2);
+    dispatchMouse(target, 'dblclick', { detail: 2 });
+  }
+
+  // One DataTransfer serves the whole drag, as in a real one.
+  function dispatchDrag(type, target, dataTransfer) {
+    const { x, y } = centerOf(target);
+    elementOf(target).dispatchEvent(new DragEvent(type, {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer,
     }));
+  }
+
+  function placeCaret(range) {
+    const doc = frame.contentDocument;
+    doc.querySelector('.cm-content')?.focus();
+    const selection = doc.getSelection();
+    selection.removeAllRanges();
+    range.collapse(false);
+    selection.addRange(range);
+  }
+
+  function insertChar(doc, ch) {
+    if (ch === '\n') doc.execCommand('insertParagraph');
+    else doc.execCommand('insertText', false, ch);
   }
 
   /** The one press-sequence every click/context/dblclick verb and its instant twin is built from:
@@ -401,16 +406,8 @@ export function createDriver({ frame, frameWrap, pointerEl, getHandle, findTarge
   }
 
   return {
-    setText(text) {
-      // Optional-chained on `.setDoc` too, not just on the handle itself: a future surface whose
-      // ready handle has no document-replacement concept (e.g. a preview surface) leaves this a
-      // silent no-op rather than a hard requirement every adapter must implement just to satisfy
-      // `scene.open`, which only the editor surface's scenes use today.
-      getHandle()?.setDoc?.(text ?? '');
-    },
     // Types into a named target a character at a time, on PACE.typeIntoCharMs's fixed cadence, for
-    // the site's own `<input>` fields (a rename prompt, a properties search box) that aren't the
-    // harvested editor's own typing surface — `setText` above only reaches `__editor.setDoc()`.
+    // the interface's own `<input>` fields (a rename prompt, a properties search box).
     // Commits with a real Enter keydown/keyup, since typing a name and pressing Enter is one
     // gesture, not two.
     async typeInto(name, text, { signal } = {}) {
@@ -419,7 +416,8 @@ export function createDriver({ frame, frameWrap, pointerEl, getHandle, findTarge
       el.focus();
       el.value = '';
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      for (const ch of text) {
+      // A date field refuses half a date.
+      for (const ch of el.type === 'date' ? [text] : text) {
         if (signal?.aborted) return false;
         el.value += ch;
         el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -431,42 +429,93 @@ export function createDriver({ frame, frameWrap, pointerEl, getHandle, findTarge
       return true;
     },
     // Instant equivalent of typeInto: sets the value and commits in one step, no per-character cadence.
-    setTextInto(name, text) {
-      const el = findTarget(frame.contentDocument, name);
-      if (!el) return;
+    async setTextInto(name, text, { signal } = {}) {
+      const el = await awaitTarget(findTarget, frame.contentDocument, name, signal);
+      if (!el) return false;
       el.value = text ?? '';
       el.dispatchEvent(new Event('input', { bubbles: true }));
       const opts = { bubbles: true, cancelable: true, key: 'Enter' };
       el.dispatchEvent(new KeyboardEvent('keydown', opts));
       el.dispatchEvent(new KeyboardEvent('keyup', opts));
+      return true;
+    },
+    // Clicks the end of the text, then types `text` into the editor a character at a time. A real
+    // `\n` is a paragraph insertion, which the editor's content element takes as Enter.
+    async write(name, text, { signal, reveals } = {}) {
+      if (!(await pressSequence(name, { button: 'left', signal, reveals: 0 }))) return false;
+      // Found again: the editor redraws and re-measures its lines while the pointer glides, so the
+      // target found before the press may be gone, or not yet at the end of the text.
+      const range = await awaitTarget(findTarget, frame.contentDocument, name, signal);
+      if (!range) return false;
+      placeCaret(range);
+      const doc = frame.contentDocument;
+      for (const ch of text) {
+        if (signal?.aborted) return false;
+        insertChar(doc, ch);
+        if (!(await sleep(PACE.typeIntoCharMs, signal))) return false;
+      }
+      return hold(reveals, signal);
+    },
+    async writeInstant(name, text, { signal } = {}) {
+      const range = await awaitTarget(findTarget, frame.contentDocument, name, signal);
+      if (!range) return false;
+      placeCaret(range);
+      for (const ch of text) insertChar(frame.contentDocument, ch);
+      return true;
     },
     click(name, opts = {}) {
-      return pressSequence(name, { ...opts, button: 'left', dispatch: (el) => el.click() });
+      return pressSequence(name, { ...opts, button: 'left', dispatch: (el) => dispatchPress(el) });
     },
     clickInstant(name, opts = {}) {
-      return pressSequence(name, { ...opts, button: 'left', dispatch: (el) => el.click(), instant: true });
+      return pressSequence(name, { ...opts, button: 'left', dispatch: (el) => dispatchPress(el), instant: true });
     },
-    // A right-click — how the harvested app's own menus open (gestures.md); a synthetic `.click()`
-    // has no right-click equivalent to call, so this dispatches a real `contextmenu` MouseEvent at
-    // the target's center instead.
     context(name, opts = {}) {
       return pressSequence(name, { ...opts, button: 'right', dispatch: dispatchContextMenu });
     },
     contextInstant(name, opts = {}) {
       return pressSequence(name, { ...opts, button: 'right', dispatch: dispatchContextMenu, instant: true });
     },
-    // A double-click — how the harvested app's tree divider collapses/reopens the tree
-    // (gestures.md, "Collapse the tree"), which listens for `dblclick` directly rather than
-    // counting `click`'s own `detail`. Dispatches a real `dblclick` MouseEvent (`detail: 2`) after
-    // both presses; no preceding `click` events are dispatched (checked interactively against
-    // `#divider`'s own listener, which only reads `dblclick`). `.click()` synthesizes `detail: 0`,
-    // not the `1` then `2` a real double-click's own two clicks carry, and building that pair only
-    // to throw it away would be unearned complexity for a target that never reads it.
     dblclick(name, opts = {}) {
       return pressSequence(name, { ...opts, button: 'left', presses: 2, dispatch: dispatchDblClick });
     },
     dblclickInstant(name, opts = {}) {
       return pressSequence(name, { ...opts, dispatch: dispatchDblClick, instant: true });
+    },
+    async drag(from, to, { signal, reveals } = {}) {
+      const source = await awaitTarget(findTarget, frame.contentDocument, from, signal);
+      if (!source) return false;
+      await waitForRectStable(source, signal);
+      const data = new DataTransfer();
+      let started = false;
+      const play = async () => {
+        if (!(await glideTo(source, signal)) || !(await dwell('left', signal))) return false;
+        dispatchDrag('dragstart', source, data);
+        started = true;
+        if (!(await press('left', signal))) return false;
+        const target = await awaitTarget(findTarget, frame.contentDocument, to, signal);
+        if (!target || !(await glideTo(target, signal))) return false;
+        dispatchDrag('dragover', target, data);
+        if (!(await dwell('left', signal))) return false;
+        dispatchDrag('drop', target, data);
+        return hold(reveals, signal);
+      };
+      try {
+        return await play();
+      } finally {
+        if (started) dispatchDrag('dragend', source, data);
+        hidePointer();
+      }
+    },
+    async dragInstant(from, to, { signal } = {}) {
+      const source = await awaitTarget(findTarget, frame.contentDocument, from, signal);
+      const target = source && await awaitTarget(findTarget, frame.contentDocument, to, signal);
+      if (!target) return false;
+      const data = new DataTransfer();
+      dispatchDrag('dragstart', source, data);
+      dispatchDrag('dragover', target, data);
+      dispatchDrag('drop', target, data);
+      dispatchDrag('dragend', source, data);
+      return true;
     },
   };
 }

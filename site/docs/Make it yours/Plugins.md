@@ -9,19 +9,29 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[When moss changes]]", "[[Build with an AI agent]]"]
 ---
 
-A plugin is a small add-on that does something moss doesn't do by itself: bring in your posts from another service, publish to your own hosting, or send each post to a network moss doesn't know yet. For a different look you don't need one; a theme is enough ([[Themes]]).
+A plugin adds something moss doesn't do by itself.
 
-You don't write a plugin yourself. Ask your AI agent to find or make one: "Design a website with moss: mosspub.com/start.md" ([[Build with an AI agent]]), then say what you want it to connect to. It keeps the plugin in your folder, with the rest of your site.
+## Add one
 
-A plugin runs code on your computer, so moss asks before it does. When you open a folder that has plugins, the app asks **Trust "folder name"?** and lists them. **Trust** lets them run; **Open without plugins** leaves them off, and publishing waits until you trust the folder. **Stop trusting** in the settings turns them off again. Only trust a folder from someone you know.
+In moss
+: Settings (the gear) › App Settings › Preview features
+: Settings (the gear) › + Install plugin
 
-## Where plugins show up
+Plugins are unfinished, so moss lists them only with **Preview features** on. The page has hosts for your site ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools. Click one to add it.
 
-- Importing your posts from another service ([[Bringing a site in]]).
-- Publishing your site to your own hosting ([[Hosting]]).
-- Posting each new page to another network ([[Channels]]).
-- Looking after a service such as analytics ([[Analytics]]).
+A plugin can also be written for your site alone ([[Plugin reference]]), and an AI agent can do that for you ([[Build with an AI agent]]).
 
-A plugin that keeps a signing key for you, to prove a site or post is yours, keeps it outside your folder and out of git. Back it up, because it can't be recreated.
+## A folder from someone else
+
+In moss
+: To change your answer: Settings › + Install plugin › Trust or Stop trusting
+
+A plugin runs code on your computer, so moss asks **Trust "folder name"?** when you open a folder that came with plugins. Only trust a folder from someone you know. **Open without plugins** leaves them off; if one of them publishes the site, **Publish** waits until you trust the folder.
+
+## Keys and passwords
+
+Some plugins sign what they publish with a key, as IPFS does to keep your site at one address. moss keeps the key in your folder, in the hidden folder .moss/keys. It can't be made again, so back it up. Git leaves it out; a cloud drive copies it with the rest, also to anyone you share the folder with.
+
+Passwords and sign-ins stay on your computer, outside the folder.
 
 Details: [[Plugin reference]]

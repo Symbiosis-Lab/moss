@@ -16,20 +16,18 @@ What readers do on a site published with moss comes back to the folder as plain 
 |---|---|---|
 | `events.jsonl` | Every counted visit | When you publish or open **Analytics** |
 | `email/subscribers.csv` | Your readers and their status | When you open **Subscribers** |
-| `email/events.jsonl` | Every sign-up, confirmation and unsubscribe | When you publish[^v] |
-| `forms/<form name>.csv` | One row per form entry | When you publish[^v] |
-| `forms/entries.jsonl` | Every form entry, in full | When you publish[^v] |
-| `comments/comment.jsonl` | Every comment, with the writer's email | When you publish[^v] |
-| `booking/bookings.jsonl` | Every booking, for a site that takes them | When you publish[^v] |
+| `email/events.jsonl` | Every sign-up, confirmation and unsubscribe | When you publish |
+| `forms/<form name>.csv` | One row per form entry | When you publish |
+| `forms/entries.jsonl` | Every form entry, in full | When you publish |
+| `comments/comment.jsonl` | Every comment, with the writer's email | When you publish |
+| `booking/bookings.jsonl` | Every booking, for a site that takes them | When you publish |
 | `social/` | The comments shown on your pages, and the ones you hid | When you build |
 
-A `.jsonl` file has one record per line, each a small piece of JSON; a `.csv` opens in any spreadsheet. `moss data pull <folder>`[^v] brings them all in at any time, and `moss data pull <folder> forms` brings one kind (`newsletter`, `forms`, `comments`, `bookings` or `analytics`).
+A `.jsonl` file has one record per line, each a small piece of JSON; a `.csv` opens in any spreadsheet. `moss data pull <folder>` brings them all in at any time, and `moss data pull <folder> forms` brings one kind (`newsletter`, `forms`, `comments`, `bookings` or `analytics`).
 
 These files include readers' emails. They're never published and are left out of git, but a folder synced with iCloud or Google Drive carries them along.
 
 The records of where each post was sent on other networks live beside it, in `.moss/deploy/copies/`, and travel with the folder ([[#Channels]]).
-
-[^v]: From moss 0.15.30.
 
 ## Analytics
 
@@ -57,19 +55,17 @@ What didn't come across from an import is listed in `.moss/data/import/report.md
 
 ## What moss collects
 
-The facts behind the privacy page, by what is collected.
-
 ### What the analytics keeps
 
-Page views, the referring site (its name only, not the full address), country, browser and OS family, a screen-size bucket (phone, tablet, or desktop), campaign tags in the link (`utm_source` and `utm_medium`), and named clicks on buttons a site marks for counting, such as a download button. Also clicks on links to other sites and links to supported file downloads, and coarse ranges for how far readers scroll and how long the page is visible. To count unique visitors without cookies, the server turns each visitor's IP address and browser details into a short code, using a secret replaced every day and never written to disk. The same visitor gets the same code on one site for one day, and an unrelated code on another site or day. Kept 400 days, then deleted. Basis: legitimate interest. If you turn on the analytics dashboard, the stats sync from the server to your device and are kept locally.
+Page views, the referring site (its name only, not the full address), country, browser and OS family, a screen-size bucket (phone, tablet, or desktop), campaign tags in the link (`utm_source` and `utm_medium`), and named clicks on buttons a site marks for counting, such as a download button. Pages also send clicks on links to other sites and to file downloads, how far readers scroll and how long the page is visible; the server doesn't keep these. To count unique visitors without cookies, the server turns each visitor's IP address and browser details into a short code, using a secret replaced every day and never written to disk. The same visitor gets the same code on one site for one day, and an unrelated code on another site or day. Kept 400 days, then deleted. Basis: legitimate interest. If you turn on the analytics dashboard, the stats sync from the server to your device and are kept locally.
 
 ### Server access log
 
-The page asked for (without anything after a `?`), the referring page, the browser, the time, and a shortened IP address (IPv4 cut to its first three numbers, IPv6 to its first two groups). Used to watch traffic and bandwidth; deleted after 14 days.
+The page asked for (without anything after a `?`), the referring page, the browser, the time, and a shortened IP address (IPv4 cut to its first three numbers, IPv6 to its first two groups). Used to watch traffic and bandwidth. Deleted after 14 days.
 
 ### Crash reports, log streaming and support logs
 
-Crash reports go to our own server; the IP address is masked before it reaches the error tracker and file paths are scrubbed; deleted after 90 days. Log streaming (beta only) sends about once a minute how long it took to build, preview and publish and, for each warning or error, the place in moss's code it came from; email addresses, keys and the computer's user name are removed before leaving and again on the server; deleted after 30 days. Send logs uploads the recent app log, scrubbed, with a log number; deleted after 30 days.
+Crash reports go to our own server; the IP address is masked before it reaches the error tracker, and the computer's user name is taken out of file paths. The names of files, folders and pages can be left in. Log streaming (beta only) sends about once a minute how long it took to build, preview and publish and, for each warning or error, the place in moss's code it came from; email addresses, keys and the computer's user name are removed before leaving and again on the server; deleted after 30 days. Send logs uploads the recent app log with a log number. Email addresses, keys and the user name are taken out; the folder's name and place on the computer stay in. Deleted after 30 days.
 
 ### Sign-in and computer records
 
@@ -77,7 +73,7 @@ A sign-in link request tells the server which app asked (the moss app or the com
 
 ### Sites we look after
 
-If you ask us to maintain your site, we can agree that moss sends that site's activity log to us while the site is open in moss. It is set up in your site's folder; the app has no setting for it. Scrubbed like Send logs and deleted after 30 days; we stop and delete on request.
+If you ask us to maintain your site, we can agree that moss sends that site's activity log to us while the site is open in moss. It is set up in your site's folder; the app has no setting for it. The same details are taken out as for Send logs, and it's deleted after 30 days; we stop and delete on request.
 
 ### Threads
 

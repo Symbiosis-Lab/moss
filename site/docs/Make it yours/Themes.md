@@ -9,18 +9,26 @@ builds_on: ["[[How moss works]]", "[[Page blocks]]"]
 goes_on_to: ["[[Build with an AI agent]]", "[[When moss changes]]"]
 ---
 
-A theme is the look of your site: its colours, type, spacing and small touches of movement. moss starts you with a look that is ready the day you begin, and a theme only replaces what you want different. It lives in your folder next to your pages but apart from them, so changing the look never touches your words and editing a page never touches the look.
+A theme is the look of your site: its colours, fonts, spacing and layout. It's kept apart from your pages, so your words stay as they are.
 
-The moss app has no controls for the look yet. Ask your AI agent: "Design a website with moss: mosspub.com/start.md" ([[Build with an AI agent]]), or tell an agent already working in the folder what you want, such as warmer colours, a different font or a full-width picture on the front page. It makes the change and you see it in the preview ([[Hosting]] when you want it online).
+moss has a look of its own, and a theme changes only the parts you want different. A site made from a **Template** comes with a theme ([[How moss works]]).
 
-## What a theme covers
+## Change a colour or a font
 
-- Colours, fonts and sizes across the whole site, by changing a few values.
-- How headings, quotes, lists and the blocks you place on a page ([[Page blocks]]) are drawn.
-- A different layout for a single page, such as a front page that is one large picture.
-- The dark version of the site. Visitors choose it with the toggle in the header, and otherwise their device's setting decides.
-- Fonts, pictures and small scripts that belong to the look.
+In moss
+: In the preview, right-click what you want to change › Text colour, Background or Font
 
-When a new moss renames something a theme uses, your site keeps building and tells you what to update ([[When moss changes]]). To give a page a fact of its own, like a date or a place, use a page setting rather than a look ([[Page settings]]).
+The editor opens the theme at the line that sets it.[^none] Click the small square beside a colour to pick another.
+
+## What a theme can change
+
+- Colours, fonts and sizes across the whole site.
+- How headings, quotes, lists and [[Page blocks|blocks]] are drawn.
+- The layout of a single page, such as a front page that is one large picture.
+- The dark version of the site, which visitors get from their device's setting or the button in the header.
+
+The app has no controls for a layout, or for anything your theme doesn't set yet. A theme is written as files, by hand ([[Theme reference]]) or by an AI agent ([[Build with an AI agent]]).
+
+[^none]: The menu has these only where your theme styles what you clicked. Where the look is still moss's own, or set once for the whole page, they aren't there.
 
 Details: [[Theme reference]]

@@ -1,0 +1,40 @@
+# The live window on How moss works: what a reader can do
+
+The docs page How moss works carries a live moss window: the real editor beside a page preview drawn by moss's own engine, compiled to WebAssembly. This is the list of every way a reader can act on it, with what must happen. `scripts/check-docs-demo.mjs` reads the table below as its spec: each row's id is a test, and the checker fails when a row has no test or a test has no row. Add a row and its test together.
+
+The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/demo/moss-window-demo.js`, `demo-frame.js`, `preview-host.js` and `strings.js`.
+
+| id | The reader | Expected |
+| --- | --- | --- |
+| `window-autoplay` | Scrolls until half of the window is on screen | Nothing loads or plays before that; then the scene plays once, and scrolling away and back does not play it again |
+| `window-typing` | Watches the scene | The scene's text is typed into the editor, and the preview beside it shows the same text |
+| `window-replay` | Presses Play on the ▶ marker after the scene ended | The marker reads Stop while the scene plays again, then Play when it ends; the scene types its text again into the editor and the preview |
+| `window-stop` | Presses Stop on the marker while the scene plays | The scene stops where it is, the marker reads Play, and the editor keeps what was typed so far |
+| `window-takeover-editor` | Clicks in the editor while the scene plays | The scene stops at once and the editor is the reader's; nothing more is typed for them |
+| `window-takeover-preview` | Clicks in the page preview while the scene plays | The scene stops at once, the same as a click in the editor |
+| `window-reader-typing` | Types in the editor | The preview shows the new text after a short pause, drawn once for a burst of keystrokes and not once per key |
+| `window-link-inside` | Clicks a link in the preview that points to another page of the sample folder | That page opens in the preview pane; the docs page does not navigate |
+| `window-link-outside` | Clicks a link in the preview that points outside the sample folder | The pane stays on its page and a note says the link leaves the sample folder; the docs page does not navigate |
+| `window-pane-scripts` | Types a script into the page, as a `<script>` element or an `onerror` attribute | The preview shows the page, and neither script runs in it |
+| `window-theme` | Switches the docs page between light and dark | The editor, the preview and the rendered page all switch with it |
+| `window-locale` | Opens the page in English, Simplified Chinese or Traditional Chinese | The window loads that language's sample folder: its scene text is typed, and the editor, the preview and their labels are in that language |
+| `window-hold-load` | Has reduced motion or Save-Data turned on | The window loads nothing and plays nothing, showing the still, until the reader presses Play |
+| `window-hold-load-play` | Presses Play on the ▶ marker below the window, with reduced motion or Save-Data on | The press reaches the marker and not the still above it: the window is marked live and the editor and engine are requested only after the press, and the scene plays |
+| `window-narrow` | Opens the page at 390 px wide | The editor sits above the preview with no sideways scrolling, and the preview comes into view to show what the scene typed |
+
+## What the film showed, and where it went
+
+The window replaced two films on this page: `Intro to moss.mp4`, and the earlier `docs-write-and-preview` film. This lists each thing they showed and where a reader sees it now.
+
+| The film showed | Where the reader sees it now |
+| --- | --- |
+| A folder made on the desktop and opened as a site | The `new folder` film further down How moss works, kept because Finder is in the shot |
+| Writing a first page in the editor while the page preview beside it follows | The live window: its scene types into the editor and the preview follows, and the reader can type too |
+| The empty-folder start screen: Start writing, Starter, URL, Plugin | The list under Open a folder on How moss works, in words. No demo: the start screen belongs to the app, not to the window's sample folder |
+| Making a home page for the site | The `create-home-file` demo on Folders and pages |
+| A photo dragged in from Finder, shown on the page | Dropped: the drag starts in Finder, which a web page cannot show live, and the sample folder has no pictures. The `new folder` film keeps Finder in the shot |
+| Page settings on a page, such as its date | The `change-date` and `properties` demos on Page settings and The editor |
+| The formatting bar at the bottom of the editor | The `format-text` demo on The editor and Markdown |
+| Choosing a starter site and starting from it | The `from-template` demo on The editor shows starting a page from a template. Picking a whole starter site is dropped: it needs the app's start screen |
+| Editing a starter's title and text and seeing the site change | The live window, with the reader's own typing |
+| Publishing the site | The `first time publish` film on Hosting, kept because the email and name steps are system UI

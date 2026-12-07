@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, relative, extname } from 'node:path';
 import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
 import { TARGET_NAMES as EDITOR_TARGET_NAMES } from '../site/home/ui/demo/surfaces/editor.js';
+import { TARGET_NAMES as WINDOW_TARGET_NAMES } from '../site/home/ui/demo/surfaces/window.js';
 
 export const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 export const SITE_DIR = resolve(ROOT, 'site');
@@ -29,6 +30,7 @@ const SCENES_DIR = resolve(SITE_DIR, 'home/ui/demo/scenes');
 // unconditionally. A second surface joins this map, not a chain of `if`s, when one exists.
 const SURFACES = {
   editor: EDITOR_TARGET_NAMES,
+  window: WINDOW_TARGET_NAMES,
 };
 const DEFAULT_SURFACE = 'editor';
 
@@ -63,10 +65,11 @@ function stepVerb(step) {
  * for (there are none today, but a future verb failing open here would silently skip validation —
  * this returns `null` instead so the caller can tell "no target to check" from "malformed step"). */
 function stepTargetNames(step, verb) {
-  if (verb === 'typeInto') {
-    const target = step.typeInto?.target;
+  if (verb === 'typeInto' || verb === 'write') {
+    const target = step[verb]?.target;
     return typeof target === 'string' ? [target] : null;
   }
+  if (verb === 'drag') return [step.drag?.from, step.drag?.to];
   if (verb === 'click' || verb === 'context' || verb === 'dblclick') {
     return typeof step[verb] === 'string' ? [step[verb]] : null;
   }
@@ -74,15 +77,17 @@ function stepTargetNames(step, verb) {
 }
 
 function stepDurationMs(step, verb) {
-  if (verb === 'typeInto') {
-    const text = step.typeInto?.text;
+  if (verb === 'typeInto' || verb === 'write') {
+    const text = step[verb]?.text;
     // Per-locale text (player.js's resolveLocale) — the longest variant is the honest worst case,
     // since every locale plays the same scene.
     const lengths = typeof text === 'string' ? [text.length] : Object.values(text ?? {}).map((s) => (s ?? '').length);
     const longest = lengths.length ? Math.max(...lengths) : 0;
+    // A write clicks the text first, and holds on the result instead of committing with Enter.
+    if (verb === 'write') return travelDurationMs(TRAVEL_TYPICAL_PX) + STEP_OVERHEAD_MS + longest * TYPE_CHAR_MS + holdAfterResultMs(step.reveals);
     return longest * TYPE_CHAR_MS + TYPE_COMMIT_MS;
   }
-  const travel = travelDurationMs(TRAVEL_TYPICAL_PX);
+  const travel = travelDurationMs(TRAVEL_TYPICAL_PX) * (verb === 'drag' ? 2 : 1);
   const hold = holdAfterResultMs(step.reveals);
   const extra = verb === 'dblclick' ? DBLCLICK_EXTRA_MS : 0;
   return travel + STEP_OVERHEAD_MS + extra + hold;
@@ -108,8 +113,7 @@ export async function findMarkdownFiles(dir) {
   return files;
 }
 
-// `[label](#scene=name)` — `name` may be empty ("just open the surface", docs/reference/docs-demo.md,
-// "Markdown markers"). Matches the Markdown source, not rendered HTML, so this needs no build.
+// `[label](#scene=name)`. Matches the Markdown source, not rendered HTML, so this needs no build.
 const SCENE_LINK_RE = /\[[^\]]*\]\(#scene=([^)\s]*)\)/g;
 
 export async function findSceneLinks(files) {
@@ -140,10 +144,9 @@ async function main() {
   const sceneFileNames = await listSceneFiles();
   const sceneFileSet = new Set(sceneFileNames);
 
-  // Rule 1: every non-empty link names a scene file that exists.
+  // Rule 1: every link names a scene file that exists.
   const usedScenes = new Set();
   for (const { page, name } of links) {
-    if (name === '') continue; // "just open the surface" — no scene file to check
     usedScenes.add(name);
     if (!sceneFileSet.has(name)) {
       errors.push(`${page} links scene "${name}", which has no site/home/ui/demo/scenes/${name}.json`);
@@ -225,10 +228,7 @@ async function main() {
   }
   for (const name of sceneFileNames) visit(name, []);
 
-  // Rule 4: a page never mixes surfaces across its own markers. The empty-name "just open the
-  // surface" marker counts as the default surface too (site/.moss/theme/script.js inserts that
-  // surface's frame unconditionally today), so a page pairing it with a real link to a different
-  // surface's scene is exactly the case this rule exists to catch.
+  // Rule 4: a page never mixes surfaces across its own markers.
   const linksByPage = new Map();
   for (const link of links) {
     if (!linksByPage.has(link.page)) linksByPage.set(link.page, []);
@@ -237,7 +237,6 @@ async function main() {
   for (const [page, pageLinks] of linksByPage) {
     const surfacesOnPage = new Set();
     for (const { name } of pageLinks) {
-      if (name === '') { surfacesOnPage.add(DEFAULT_SURFACE); continue; }
       const scene = scenes.get(name);
       if (!scene) continue; // rule 1 already reported the missing file
       surfacesOnPage.add(scene.surface ?? DEFAULT_SURFACE);

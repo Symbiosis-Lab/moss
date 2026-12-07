@@ -57,19 +57,21 @@ A documentation page can pin a real moss interface beside the text and let a rea
 
 `npm run test:demo-player` is the no-browser gate: player unit tests plus `check-demo-scenes.mjs`, which walks every page's `#scene=` links against `site/home/ui/demo/scenes/*.json` and each scene's surface adapter, in seconds, before a browser is ever involved.
 
-`check-docs-demo.mjs` is the real-browser check, in both Chromium and WebKit, against a served build:
+`check-docs-demo.mjs` is the real-browser check, in both Chromium and WebKit, against a served build; it plays every scene on every docs page, in every language:
 
 ```bash
 node scripts/check-docs-demo.mjs http://127.0.0.1:PORT/
 ```
 
-`record-scene.mjs` records an author's own clicks against the real harvested document and writes the scene JSON a Markdown link plays back:
+`record-scene.mjs` records an author's own clicks against the real framed document and writes the scene JSON a Markdown link plays back:
 
 ```bash
 node scripts/record-scene.mjs my-scene
 ```
 
-Both launch Playwright through `landing-harness.mjs`'s `loadPlaywright()` (`PLAYWRIGHT_MODULE` to point at an existing install) and, for `record-scene.mjs`'s unscripted server mode, `resolveBaseURL()`.
+`check-demo-fresh.mjs` is red when the framed editor is older than `origin/develop`'s; `node packages/moss-ui/scripts/build-demo.mjs` refreshes it.
+
+The two browser scripts launch Playwright through `landing-harness.mjs`'s `loadPlaywright()` (`PLAYWRIGHT_MODULE` to point at an existing install) and, for `record-scene.mjs`'s unscripted server mode, `resolveBaseURL()`.
 
 ## Landing animation checks
 
@@ -87,7 +89,7 @@ The scripts reuse an installed Playwright package (`playwright` by default); no 
 
 `check-landing-all.mjs --landing-only` skips the three doc-theme checks (`check-docs-media.mjs`, `check-docs-footer-icon.mjs`, `check-favicon-theme.mjs`) for a faster loop while iterating on the landing page alone; the URL argument still works in either position. `LANDING_GPU=1` (read by `scripts/landing-harness.mjs`'s `launchChromium`) launches Chromium's own headless-new mode with hardware graphics on (`--enable-gpu --use-angle=metal --ignore-gpu-blocklist`) instead of its default software rasterizer, to measure whether GPU compositing changes wash timing; unset (or any value but `1`), Chromium launches exactly as it always has.
 
-`check-landing-cold-bottom.mjs <site-url>` delays the harvested UI and verifies closing-scene display before capture readiness (on desktop once the picture has followed the page there, in WebKit), reversal, and a jump during an active join on desktop and mobile. It accepts `PLAYWRIGHT_MODULE` like the other browser harnesses. Run it against plain compiled files or the scratch deployment as well as the native preview.
+`check-landing-cold-bottom.mjs <site-url>` delays the captured UI and verifies closing-scene display before capture readiness (on desktop once the picture has followed the page there, in WebKit), reversal, and a jump during an active join on desktop and mobile. It accepts `PLAYWRIGHT_MODULE` like the other browser harnesses. Run it against plain compiled files or the scratch deployment as well as the native preview.
 
 `check-landing-pin.mjs <site-url>` verifies the pinned visual's top and that the stage stays where it was at every scroll offset, immediately after scrolling and again after animation frames, in Chromium and WebKit. `LANDING_HTML_OVERRIDE` optionally supplies an older source document for regression verification; `check-landing-mobile.mjs` and `check-landing-readiness.mjs` take it too (`LANDING_HTML_STDIN` also works for the mobile check). Desktop scrolling is native, so its checks drive it with input a browser really handles. `check-landing-desktop-scroll.mjs` (Chromium and WebKit, pointer in the left margin) requires nothing to scroll before input, a wheel notch and PageDown or PageUp to step one scene and rest without rebound (also while the editor demo holds focus), two quick notches to advance one scene, End to rest on the close and a notch up from the footer to rest on it again, the snap to be back after a carried notch, a key step to land at once under reduced motion with the snap kept and the picture not trailing the page, and the page never to cancel a wheel event; in WebKit only it also times the wash (running within 300 ms of a notch, scene 2 whole about two seconds later, four notches ending whole on scene 4, down-then-up ending whole on the scene it left). Synthetic wheel events dispatched from inside the page cannot move a natively scrolled page, so no check uses them; the page's own scroll position, scrolled by the browser, is read instead. `check-landing-desktop-pace.mjs` (WebKit, whose headless desktop simulation runs at full rate) requires the picture to follow the page at no more than its pace, the wash to follow the picture between the two rests and be whole only on arrival, the title to dissolve as ink, a resting scene to have the screen to itself, scene 2's Publish cue to send one ring at a time from the button while nothing else in the resting scene is redrawn for nothing, scene 3's artifacts to keep running through the retakes of its print, keys to stay with an editor demo the reader has used, and the close to play its recording with the picture all the way to scene 5 without stopping. Because the page snaps to its rests, a check that must hold the page between two of them turns the snap off with a style rule.
 
