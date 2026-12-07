@@ -2465,7 +2465,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'appsettings.preview_desc': 'Zeig unfertige Werkzeuge. Die können sich ändern oder ausfallen.',
     'appsettings.terminal_label': 'moss im Terminal nutzen',
     'appsettings.terminal_desc': 'Neue Terminals können moss build ausführen.',
-    'appsettings.usage_desc': 'Werden gesendet, während du arbeitest, damit wir Fehler beheben können.',
+    'appsettings.usage_desc': 'Werden beim Arbeiten gesendet, damit wir Fehler beheben.',
     'appsettings.usage_privacy_link': 'Datenschutzerklärung →',
     'appsettings.language_switch_failed': 'Sprache konnte nicht umgestellt werden. Versuche es bitte erneut.',
     'appsettings.save_failed': 'Diese Einstellung konnte nicht gespeichert werden. Versuche es bitte erneut.',
