@@ -7,7 +7,7 @@ use std::path::Path;
 use super::plan::{self, ChannelInfo, PlanInputs, Planned};
 use super::record::Records;
 use crate::build::manifest::live_baseline::{self, Baseline};
-use crate::build::manifest::{change_set, published_record, SealedManifest};
+use crate::build::manifest::{change_set, publish_view, published_record, SealedManifest};
 use crate::build::scan::article_map::ArticleMap;
 use crate::moss_paths::MossPaths;
 
@@ -110,7 +110,9 @@ pub fn channels(folder: &Path) -> BTreeMap<String, ChannelInfo> {
 /// asks for that no publish planned, since a publish that changes no page
 /// makes none due. Planned against what the last publish put live, which the
 /// publish record names; the folder's state names its latest build, which may
-/// be a draft beside what is live.
+/// be a draft beside what is live. When the published build is not on this
+/// computer (published elsewhere, or pruned), the folder's map stands in, kept
+/// to the pages the record says are live.
 pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
     let channels = channels(folder);
     if channels.is_empty() {
@@ -126,10 +128,16 @@ pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
         log::warn!(target: "syndication", "no copy planned for {source}: the site has no publish on record");
         return;
     };
-    let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), &generation) else {
+    let baseline = live_baseline::load(&mp);
+    let live = publish_view::read_articles(&mp.generations_dir(), &generation).or_else(|| {
+        let Baseline::Present(published) = &baseline else { return None };
+        log::info!(target: "syndication", "{source} planned from the folder's build, kept to what is live: the published build {generation} is not on this computer");
+        ArticleMap::load(&folder.join(".moss")).ok().map(|map| crate::deploy::landed::pinned_to(map, published))
+    });
+    let Some(live) = live else {
         log::warn!(target: "syndication", "no copy planned for {source}: the published build {generation} could not be read");
         return;
     };
-    let before = Before { channels, site_url: site_url.map(str::to_string), baseline: live_baseline::load(&mp), edited: HashSet::new() };
+    let before = Before { channels, site_url: site_url.map(str::to_string), baseline, edited: HashSet::new() };
     before.apply_only(folder, &live, |e| e.source_path == source && e.action == plan::Action::Due);
 }

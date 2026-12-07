@@ -91,7 +91,7 @@ pub async fn record_landed(
     let live = match crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) {
         Some(map) => Some(map),
         // A generation sealed before its article map was kept beside it. Delete
-        // this arm, `read_live_article_map` and `pinned_to` once no such
+        // this arm and `read_live_article_map` once no such
         // generation can still be published.
         None => read_live_article_map(&mp).await.map(|map| pinned_to(map, &published)),
     };
@@ -454,7 +454,7 @@ async fn read_live_article_map(mp: &MossPaths) -> Option<ArticleMap> {
 /// at the addresses and under the uids it gave them. The map on disk belongs to
 /// the latest build, and a preview rebuild may have replaced it while this
 /// generation uploaded.
-fn pinned_to(mut map: ArticleMap, published: &live_baseline::LiveBaseline) -> ArticleMap {
+pub(crate) fn pinned_to(mut map: ArticleMap, published: &live_baseline::LiveBaseline) -> ArticleMap {
     let by_source: HashMap<&str, &live_baseline::LiveEntry> =
         published.entries.iter().map(|e| (e.source_path.as_str(), e)).collect();
     map.articles = std::mem::take(&mut map.articles)
