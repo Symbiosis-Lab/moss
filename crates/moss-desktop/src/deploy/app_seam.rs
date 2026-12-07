@@ -17,7 +17,7 @@ use moss_build::build::manifest::change_set;
 use moss_build::build::manifest::published_record;
 use moss_build::build::ports::deploy::DeployPorts;
 use moss_build::config::environment::HostingEnvironment;
-use moss_build::deploy::progress::{DeployProgress, DeploySink};
+use moss_build::deploy::progress::{DeployProgress, DeploySink, DeployStage};
 use moss_build::deploy::view_site_url;
 use moss_build::identity::Identity;
 use moss_build::moss_paths::MossPaths;
@@ -41,12 +41,36 @@ impl DeploySink for WindowSink {
     }
 }
 
+/// Passes a publish's progress on, recording each stage once: the upload
+/// loop reports a stage once per file.
+pub struct StagedSink<S> {
+    inner: S,
+    last: std::sync::Mutex<Option<DeployStage>>,
+    record: fn(crate::log_report::perf::Line),
+}
+
+impl<S> StagedSink<S> {
+    pub fn new(inner: S, record: fn(crate::log_report::perf::Line)) -> Self {
+        Self { inner, last: Default::default(), record }
+    }
+}
+
+impl<S: DeploySink> DeploySink for StagedSink<S> {
+    fn deploy_progress(&self, event: DeployProgress) {
+        let before = self.last.lock().unwrap_or_else(|e| e.into_inner()).replace(event.stage.clone());
+        if before.as_ref() != Some(&event.stage) {
+            (self.record)(crate::log_report::perf::format_publish_stage(&event.stage, event.total));
+        }
+        self.inner.deploy_progress(event);
+    }
+}
+
 /// The sink for a publish this app handle is watching.
 ///
 /// A publish with no window takes `progress::silent()` directly — there is no
 /// `Option` here, because "no app handle" is not a kind of app sink.
 pub fn for_app(app: &tauri::AppHandle) -> Arc<dyn DeploySink> {
-    Arc::new(WindowSink(app.clone()))
+    Arc::new(StagedSink::new(WindowSink(app.clone()), crate::log_report::stream::record))
 }
 
 /// Ports backed by the running app: `AppState` for the pins and locks, the

@@ -1,6 +1,6 @@
-//! The performance records the support log stream writes itself,
-//! `perf.session` and `perf.pressure`, formatted from typed fields.
-//! The readings come from `crate::system::resource_heartbeat`.
+//! The records the support log stream writes itself, formatted from typed
+//! fields: codes, counts, timings and listed names, never free text. The
+//! perf readings come from `crate::system::resource_heartbeat`.
 
 use crate::system::resource_heartbeat::{Conditions, Session};
 
@@ -108,6 +108,56 @@ pub fn format_action(plugin: &str, hook: Hook, outcome: Outcome, kind: Kind, too
     format!("plugin.action plugin={plugin} hook={hook} outcome={outcome} kind={kind} dur={}", duration_range(took))
 }
 
+/// A record `stream::record` accepts: built only by the formatters below,
+/// so no caller can hand the stream free text.
+pub struct Line(String);
+
+impl Line {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A code or a key: anything else could be someone's text.
+fn code_word(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// A unit enum's serde name, or a tagged one's code fields in `keys`.
+fn codes(value: &impl serde::Serialize, keys: &[&str]) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(code)) if code_word(&code) => code,
+        Ok(serde_json::Value::Object(fields)) => keys
+            .iter()
+            .filter_map(|k| fields.get(*k).and_then(|v| v.as_str()).filter(|v| code_word(v)).map(|v| format!("{k}={v}")))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => "unknown".into(),
+    }
+}
+
+/// A publish's stage, streamed once each time it changes.
+pub fn format_publish_stage(stage: &moss_build::deploy::progress::DeployStage, total: u32) -> Line {
+    Line(format!("publish.stage stage={} total={total}", codes(stage, &[])))
+}
+
+/// A send of a post's copies starting: one channel's copy, or the post's.
+pub fn format_send_start(only_channel: Option<&str>, check_pages: bool) -> Line {
+    let channel = only_channel.map_or("all", moss_build::plugins::registry::listed_name);
+    Line(format!("syndication.send start channel={channel} check_pages={check_pages}"))
+}
+
+/// How a send ended: `busy` when another send held the folder's turn.
+pub fn format_send_end(outcome: &'static str, copies: usize, took: std::time::Duration) -> Line {
+    Line(format!("syndication.send end outcome={outcome} copies={copies} ms={}", took.as_millis()))
+}
+
+/// A channel's `publish_copy` starting (`outcome=sending`) or ending.
+pub fn format_copy(sent: &moss_build::syndication::send::Sent) -> Line {
+    let channel = moss_build::plugins::registry::listed_name(&sent.channel);
+    Line(format!("syndication.copy channel={channel} {}", codes(&sent.outcome, &["outcome", "why", "cause"])))
+}
+
 /// A range, not a count: a sign-in's time is mostly the person's own pace on
 /// the provider's page, which the stream must not record. The minute edge is
 /// the login watchdog's.
@@ -150,6 +200,31 @@ mod tests {
             let line = format_action(name, Hook::Process, Outcome::Ok, Kind::None, took);
             assert!(line.starts_with("plugin.action plugin=other hook=process "), "{line}");
         }
+    }
+
+    #[test]
+    fn a_stage_streams_as_its_code() {
+        use moss_build::deploy::progress::DeployStage;
+        assert_eq!(format_publish_stage(&DeployStage::Uploading, 40).0, "publish.stage stage=uploading total=40");
+    }
+
+    #[test]
+    fn a_copy_streams_its_listed_channel_and_codes_never_its_reason() {
+        use moss_build::syndication::record::Cause;
+        use moss_build::syndication::send::{HeldWhy, Outcome as Copy, Sent};
+        let shipped = crate::plugins::bundled_embed::seed().names[0];
+        let sent = |channel: &str, outcome| Sent { source_path: "posts/tide.md".into(), channel: channel.into(), outcome, write_back: None };
+        let held = sent(shipped, Copy::Held { why: HeldWhy::SignedOut, reason: "mira@example.org".into() });
+        assert_eq!(format_copy(&held).0, format!("syndication.copy channel={shipped} outcome=held why=signed_out"));
+        let refused = sent("my-private-blog", Copy::Refused { cause: Cause::Auth, reason: "token for mira".into() });
+        assert_eq!(format_copy(&refused).0, "syndication.copy channel=other outcome=refused cause=auth");
+        let handed = sent(shipped, Copy::HandedOff { text: "the whole post".into(), open_url: None, missing: vec!["Mira Vale".into()], scheduled: true, unread: true });
+        assert_eq!(format_copy(&handed).0, format!("syndication.copy channel={shipped} outcome=handed_off"));
+        assert_eq!(format_send_start(Some(shipped), true).0, format!("syndication.send start channel={shipped} check_pages=true"));
+        assert_eq!(format_send_start(Some("Mira's"), false).0, "syndication.send start channel=other check_pages=false");
+        let free_text = serde_json::json!({"outcome": "held", "why": "Mira wrote this", "cause": "auth"});
+        assert_eq!(codes(&free_text, &["outcome", "why", "cause"]), "outcome=held cause=auth", "a keyed field holding text is dropped");
+        assert_eq!(codes(&"Mira wrote this", &[]), "unknown");
     }
 
     #[test]

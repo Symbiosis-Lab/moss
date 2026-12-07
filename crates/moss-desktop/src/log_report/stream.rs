@@ -268,7 +268,7 @@ impl Shared {
         }
     }
 
-    /// A perf record the stream writes itself; the local log keeps a copy.
+    /// A typed record the stream writes itself; the local log keeps a copy.
     fn push_perf(&self, line: &str) {
         log::info!("{line}");
         let mut buffer = self.buffer();
@@ -333,6 +333,11 @@ pub fn reread() {
 /// Record a plugin hook the person started, begun at `started`.
 pub fn plugin_action(plugin: &str, hook: perf::Hook, outcome: (perf::Outcome, perf::Kind), started: std::time::Instant) {
     shared().push_action(plugin, hook, outcome, started.elapsed());
+}
+
+/// Stream one of `perf`'s typed records, while the folder streams.
+pub(crate) fn record(line: perf::Line) {
+    shared().push_perf(line.as_str());
 }
 
 #[cfg(test)]

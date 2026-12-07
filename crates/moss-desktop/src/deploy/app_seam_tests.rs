@@ -745,3 +745,31 @@ fn a_reopened_folder_asks_the_server_by_the_id_the_server_gave() {
         Some(("her-blog".to_string(), "as-sent".to_string())),
     );
 }
+
+thread_local! {
+    static STAGES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The upload loop reports its stage once per file; the stream gets one line
+/// each time the stage changes, and the window still gets every event.
+#[test]
+fn a_publish_streams_each_stage_once() {
+    use moss_build::deploy::progress::{DeployProgress, DeploySink, DeployStage};
+    struct Counted(std::sync::atomic::AtomicUsize);
+    impl DeploySink for Counted {
+        fn deploy_progress(&self, _: DeployProgress) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    let sink = super::StagedSink::new(Counted(Default::default()), |line| STAGES.with(|s| s.borrow_mut().push(line.as_str().to_string())));
+    sink.stage(DeployStage::Preparing, 0, 0, "Preparing to publish...");
+    for file in 1..=3 {
+        sink.stage(DeployStage::Uploading, file, 3, "posts/tide.md");
+    }
+    sink.stage(DeployStage::Complete, 0, 0, "");
+    assert_eq!(sink.inner.0.load(std::sync::atomic::Ordering::Relaxed), 5);
+    assert_eq!(
+        STAGES.with(|s| s.take()),
+        ["publish.stage stage=preparing total=0", "publish.stage stage=uploading total=3", "publish.stage stage=complete total=0"]
+    );
+}

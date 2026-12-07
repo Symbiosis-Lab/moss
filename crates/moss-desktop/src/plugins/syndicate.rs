@@ -2,6 +2,7 @@
 //! live. moss plans the copies when the publish lands and sends
 //! them here.
 
+use crate::log_report::perf;
 use moss_build::syndication::choose::{self, ChannelChoice};
 use moss_build::syndication::send::{self, Sent};
 use std::collections::HashMap;
@@ -69,7 +70,7 @@ async fn turn_for(turn: &tokio::sync::Mutex<()>, stopping: bool) -> Option<tokio
 /// passes false. A config newer than this app is refused before any channel
 /// loads: its channel settings would read as defaults, and moss would guess
 /// wrong about which networks are installed.
-async fn send_due(
+async fn send_in_turn(
     folder_path: &str,
     reported_url: &str,
     check_pages: bool,
@@ -94,6 +95,33 @@ async fn send_due(
         sign_ins: sign_ins.as_ref(),
     };
     Ok(SendAnswer::Sent { copies: send::after_live(Path::new(folder_path), &opts, manager).await })
+}
+
+/// [`send_in_turn`], recording its start, each copy and how it ended.
+async fn send_due(
+    folder_path: &str,
+    reported_url: &str,
+    check_pages: bool,
+    request: &SendRequest,
+    emit: &(dyn Fn(&Sent) + Sync),
+    record: &(dyn Fn(perf::Line) + Sync),
+    stopping: bool,
+    manager: impl FnOnce() -> Result<Arc<super::PluginManager>, String>,
+) -> Result<SendAnswer, String> {
+    let started = std::time::Instant::now();
+    record(perf::format_send_start(request.only_channel.as_deref(), check_pages));
+    let emit = |s: &Sent| {
+        record(perf::format_copy(s));
+        emit(s);
+    };
+    let answer = send_in_turn(folder_path, reported_url, check_pages, request, &emit, stopping, manager).await;
+    let (outcome, copies) = match &answer {
+        Err(_) => ("refused", 0),
+        Ok(SendAnswer::Busy) => ("busy", 0),
+        Ok(SendAnswer::Sent { copies }) => ("sent", copies.len()),
+    };
+    record(perf::format_send_end(outcome, copies, started.elapsed()));
+    answer
 }
 
 /// The opener whose copy ends when its page leaves the panel: every change
@@ -157,7 +185,7 @@ pub async fn send_copies(
         let _ = on_copy.send(s.clone());
     };
     let stopping = super::tauri_app_host::managers(&app).get_existing(&folder_path).is_some_and(|m| m.send_stopping());
-    let answer = send_due(&folder_path, &site_url, check_pages, &request, &emit, stopping, || super::tauri_app_host::managers(&app).get_or_create(&folder_path)).await;
+    let answer = send_due(&folder_path, &site_url, check_pages, &request, &emit, &crate::log_report::stream::record, stopping, || super::tauri_app_host::managers(&app).get_or_create(&folder_path)).await;
     // A row reads a plain kind; the detail behind it is kept here. Only the
     // copies that did not go: a hand-off's line carries the post's whole text.
     if let Ok(SendAnswer::Sent { copies }) = &answer {
@@ -217,7 +245,7 @@ mod tests {
         let future = moss_build::config::migrations::CURRENT_VERSION + 1;
         fs::write(dir.path().join(".moss/config.toml"), format!("schema_version = {future}\n")).unwrap();
 
-        let err = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &essay(), &|_| {}, false, || panic!("no channel may load")).await.unwrap_err();
+        let err = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, || panic!("no channel may load")).await.unwrap_err();
         assert!(err.contains("schema_version") && err.contains("newer"), "got: {err}");
     }
 
@@ -268,8 +296,24 @@ mod tests {
         let running = folder_turn(folder);
         let _held = running.lock().await;
 
-        let answer = send_due(folder, "https://example.org", false, &essay(), &|_| {}, false, || panic!("no channel may load")).await.unwrap();
+        let lines = Recorded::default();
+        let answer = send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|l| lines.add(l), false, || panic!("no channel may load")).await.unwrap();
         assert_eq!(answer, SendAnswer::Busy);
+        assert_eq!(lines.untimed(), ["syndication.send start channel=all check_pages=false", "syndication.send end outcome=busy copies=0"]);
+    }
+
+    /// The stream records a test reads, without their timings.
+    #[derive(Default)]
+    struct Recorded(Mutex<Vec<String>>);
+
+    impl Recorded {
+        fn add(&self, line: perf::Line) {
+            self.0.lock().unwrap().push(line.as_str().to_string());
+        }
+
+        fn untimed(&self) -> Vec<String> {
+            self.0.lock().unwrap().iter().map(|l| l.split(" ms=").next().unwrap().to_string()).collect()
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -295,7 +339,7 @@ mod tests {
         due_long_copy(dir.path());
         let request = SendRequest { only_source: "posts/other.md".into(), ..Default::default() };
 
-        let answer = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &request, &|_| {}, false, || panic!("no channel may load")).await.unwrap();
+        let answer = send_due(dir.path().to_str().unwrap(), "https://example.org", false, &request, &|_| {}, &|_| {}, false, || panic!("no channel may load")).await.unwrap();
         assert_eq!(answer, SendAnswer::Sent { copies: vec![] });
     }
 
@@ -318,12 +362,23 @@ mod tests {
         let cache = moss_build::plugins::manager::ManagerCache::headless(moss_build::build::ports::reporter::discard_owned());
         let told = Mutex::new(Vec::new());
         let emit = |s: &Sent| told.lock().unwrap().push(s.outcome.clone());
-        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &emit, false, || cache.get_or_create(folder)).await.unwrap());
+        let lines = Recorded::default();
+        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &emit, &|l| lines.add(l), false, || cache.get_or_create(folder)).await.unwrap());
 
         assert_eq!(sent.len(), 1, "{sent:?}");
         let posted = Outcome::Posted { url: "long https://example.org/posts/essay/".into() };
         assert_eq!(sent[0].outcome, posted);
         assert_eq!(*told.lock().unwrap(), vec![Outcome::Sending, posted], "told as it starts and as it ends");
+        assert_eq!(
+            lines.untimed(),
+            [
+                "syndication.send start channel=all check_pages=false",
+                "syndication.copy channel=other outcome=sending",
+                "syndication.copy channel=other outcome=posted",
+                "syndication.send end outcome=sent copies=1",
+            ],
+            "a sideloaded channel streams as other, and the copy's address not at all"
+        );
     }
 
     /// Another post's due copy waits for its own publish.
@@ -336,7 +391,7 @@ mod tests {
         due_posts(root, &["essay", "older"]);
 
         let cache = moss_build::plugins::manager::ManagerCache::headless(moss_build::build::ports::reporter::discard_owned());
-        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &|_| {}, false, || cache.get_or_create(folder)).await.unwrap());
+        let sent = copies(send_due(folder, "https://example.org", false, &essay(), &|_| {}, &|_| {}, false, || cache.get_or_create(folder)).await.unwrap());
 
         assert_eq!(sent.iter().map(|s| s.source_path.as_str()).collect::<Vec<_>>(), ["posts/essay.md"]);
     }
