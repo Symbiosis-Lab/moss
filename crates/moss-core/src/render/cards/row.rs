@@ -119,38 +119,31 @@ pub fn render(
     lang: crate::i18n::Language,
     typesetting: Option<&str>,
 ) -> String {
-    if no_date {
-        let (open, close) = link_or_box(props.url.as_deref(), "span", &format!(r#" class="moss-prefix-link"{}"#, props.rel_attr));
-        return format!(
-            r#"<p class="moss-card" data-shape="minimal"{}>{open}{}{close}</p>"#,
-            root_attrs(props.source_file.as_deref(), props.when.as_ref()),
-            title_with_subtitle(
-                format!(r#"<span class="moss-prefix-link-title title"{}>{}{}</span>"#, lang_attr(props.lang.as_ref()), html_escape(&props.title), lang_mark(props.lang.as_ref())),
-                props.subtitle.as_deref(),
-            )
-        );
-    }
-
-    let date_display = if minimal {
-        // Month only since the year is the section heading above; `十二月`
-        // rather than `12` under vertical CJK, and nothing at all when the
-        // date carries no month.
-        props
-            .date_raw
-            .as_deref()
-            .map(|d| date_formatters::time_html(&date_formatters::format_month_prefix(d, lang, typesetting), d))
-            .unwrap_or_else(|| {
-                html_escape(&date_formatters::format_month_prefix(&props.date_display, lang, typesetting))
-            })
+    // A dateless row draws no event time or place, only the card fields.
+    let date_display = if no_date {
+        props.credits.clone().unwrap_or_default()
     } else {
-        // Year + month (e.g., "2025 · 11")
-        props.date_display.clone()
+        let date = if minimal {
+            // Month only since the year is the section heading above; `十二月`
+            // rather than `12` under vertical CJK, and nothing at all when the
+            // date carries no month.
+            props
+                .date_raw
+                .as_deref()
+                .map(|d| date_formatters::time_html(&date_formatters::format_month_prefix(d, lang, typesetting), d))
+                .unwrap_or_else(|| {
+                    html_escape(&date_formatters::format_month_prefix(&props.date_display, lang, typesetting))
+                })
+        } else {
+            // Year + month (e.g., "2025 · 11")
+            props.date_display.clone()
+        };
+        // The page's resolved place next to its date — see `with_place`. Applied
+        // before the empty check below: a bare-year row under a `minimal` month
+        // prefix can have no month text at all, and a place is still worth a row
+        // on its own rather than vanishing alongside the empty date.
+        leaf_meta(&date, props.when_html.as_deref(), props.place.as_deref(), props.credits.as_deref())
     };
-    // The page's resolved place next to its date — see `with_place`. Applied
-    // before the empty check below: a bare-year row under a `minimal` month
-    // prefix can have no month text at all, and a place is still worth a row
-    // on its own rather than vanishing alongside the empty date.
-    let date_display = leaf_meta(&date_display, props.when_html.as_deref(), props.place.as_deref(), props.credits.as_deref());
 
     // An empty prefix means a year-only date under its own year heading, and
     // no place either; emit no span at all rather than one that lays out as
