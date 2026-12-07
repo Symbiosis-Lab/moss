@@ -157,7 +157,8 @@ body[data-path*="/docs/"][data-path-menu] {
 @media (prefers-reduced-motion: no-preference) {
   body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]):has(> ul):not([hidden]) {
     animation: docs-path-unfold 260ms ease-in;
-    & > ul { animation: docs-path-ink 140ms ease-out 140ms both; }
+    /* The folders ink in once the pane has landed: the delay equals the unfold. */
+    & > ul { animation: docs-path-ink 140ms ease-out 260ms both; }
     /* A keyboard opening puts focus inside immediately. Don't make it wait for the ink. */
     &:has(:focus-visible) > ul { animation: none; }
   }
