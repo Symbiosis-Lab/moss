@@ -10297,8 +10297,9 @@ mod remote_cover_end_to_end_tests {
         }
     }
 
-    fn tiny_png_bytes() -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(4, 3, image::Rgb([30, 120, 200]));
+    /// A picture big enough to be a card's cover, not an icon.
+    fn cover_png_bytes() -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(400, 300, image::Rgb([30, 120, 200]));
         let mut buf = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(img)
             .write_to(&mut buf, image::ImageFormat::Png)
@@ -10317,7 +10318,7 @@ mod remote_cover_end_to_end_tests {
         let url = format!("http://127.0.0.1:{port}");
         let base_for_thread = url.clone();
         let handle = std::thread::spawn(move || {
-            let png = tiny_png_bytes();
+            let png = cover_png_bytes();
             for _ in 0..requests {
                 let Ok((mut stream, _)) = listener.accept() else { return };
                 let mut req = [0u8; 2048];
