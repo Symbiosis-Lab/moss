@@ -1070,6 +1070,44 @@ ${Array.from({ length: 14 }, (_, i) => `[![Card ${i + 1}](tile.svg)](https://exa
 
 After the row.
 `,
+    // A plain grid, a fitting row and an overflowing row of one N on one
+    // page: all three draw the same card width, and the overflowing row's
+    // peek sits past the column edge rather than inside it.
+    "scroll-row-widths.md": `---
+title: Scroll Row Widths
+uid: "gcis0111"
+---
+
+:::grid 3
+Card 1
++++
+Card 2
++++
+Card 3
+:::
+
+:::grid 3 {scroll label="Fits"}
+Card 1
++++
+Card 2
++++
+Card 3
+:::
+
+:::grid 3 {scroll label="Overflows"}
+Card 1
++++
+Card 2
++++
+Card 3
++++
+Card 4
++++
+Card 5
+:::
+
+After the rows.
+`,
     "scroll-row-fits.md": `---
 title: Scroll Row Fits
 uid: "gcis0107"
@@ -2148,6 +2186,32 @@ A cell that fills the column's last quarter, where the note must not sit.
 
 [^w]: A note long enough to run over several lines of the margin, as a step
     for one system does.
+`,
+    // A note cited just above an overflowing scroll row: the row's peek must
+    // stop short of the note in the gutter.
+    "Scroll.md": `---
+title: Scroll beside a note
+uid: "ftg00106"
+---
+
+# Scroll beside a note
+
+One line.[^s]
+
+:::grid 3 {scroll label="Overflows"}
+Card 1
++++
+Card 2
++++
+Card 3
++++
+Card 4
++++
+Card 5
+:::
+
+[^s]: A note long enough to run over several lines of the margin, down beside
+    the row of cards below it.
 `,
     ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
     ".moss/theme/style.css": `.fine p { font-size: 0.8rem; max-inline-size: 36rem; }

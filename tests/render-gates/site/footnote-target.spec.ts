@@ -319,6 +319,34 @@ test.describe("margin sidenotes", () => {
     expect(overlaps, `note ${JSON.stringify(note)} over grid ${JSON.stringify(grid)}`).toBe(false);
   });
 
+  test("an overflowing scroll row beside a note ends before the note", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/scroll/");
+    const grid = page.locator("main article > .moss-grid[data-scroll]");
+    await expect(grid).not.toHaveAttribute("data-fits");
+    const read = () =>
+      page.evaluate(() => {
+        const box = (sel: string) => {
+          const el = document.querySelector(sel);
+          if (!el) throw new Error(`fixture /scroll/ is missing ${sel}`);
+          const r = el.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+        };
+        return { note: box(".moss-sidenote"), grid: box("main article > .moss-grid") };
+      });
+    // The note's translate settles after load; poll until it stops moving.
+    let prev = "";
+    await expect.poll(async () => {
+      const now = JSON.stringify(await read());
+      const settled = now === prev;
+      prev = now;
+      return settled;
+    }).toBe(true);
+    const { note, grid: row } = await read();
+    expect(note.top, "the note should sit beside the row").toBeLessThan(row.bottom);
+    expect(row.right).toBeLessThanOrEqual(note.left);
+  });
+
   for (const width of [1280, 1440]) {
     test(`a theme's frame wider than its text keeps the notes in the window at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

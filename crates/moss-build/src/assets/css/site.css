@@ -10069,6 +10069,15 @@ a.moss-grid-card:hover {
    overflow axes together, including the vertical transpose, and remove
    scroll-only padding so it matches a plain grid. */
 @media (width >= 48rem) {
+  /* A row of the article that overflows widens into the page gutter by its
+     last gap and the peek, so the track above gives its cards a plain grid's
+     width for the same N. Capped at the gutter of a centred column (100% is
+     the column here), less the margin notes' reserve; a narrower gutter only
+     narrows the cards. */
+  article > .moss-grid[data-scroll][data-columns]:not([data-fits]) {
+    margin-inline-end: calc(-1 * min(var(--moss-grid-scroll-peek, 2.5rem) + var(--moss-space-md), max(0px, (100vw - 100%) / 2 - var(--moss-sidenote-reserve, 0px))));
+    scroll-padding-inline-end: var(--moss-grid-scroll-peek, 2.5rem);
+  }
   .moss-grid[data-scroll][data-fits] {
     grid-auto-flow: row;
     overflow: visible;

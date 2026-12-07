@@ -306,6 +306,54 @@ test("a fitting scroll row renders as a plain grid at 1280px: equal tracks, no o
   });
 });
 
+/**
+ * The peek is not part of a card's width: a plain grid, a fitting row and an
+ * overflowing row of one N draw the same cards, aligned with the text, and the
+ * overflowing row shows its next card past the column edge. On a phone the
+ * row keeps its peek inside the column and the page never scrolls sideways.
+ */
+test("a plain grid, a fitting row and an overflowing row of one N draw the same card width at 1280px", async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/scroll-row-widths/");
+  const rows = await page.evaluate(() => {
+    const column = document.querySelector("article.container > p")!.getBoundingClientRect();
+    return Array.from(document.querySelectorAll("article .moss-grid"), (grid) => {
+      const cards = Array.from(grid.children, (c) => c.getBoundingClientRect());
+      return {
+        scroll: grid.hasAttribute("data-scroll"),
+        widths: cards.map((r) => r.width),
+        start: cards[0].left - column.left,
+        thirdEnd: cards[2].right - column.right,
+        fourthStart: cards[3] ? cards[3].left - column.right : null,
+        gridEnd: grid.getBoundingClientRect().right - column.right,
+      };
+    });
+  });
+  expect(rows).toHaveLength(3);
+  const [plain, fits, overflows] = rows;
+  for (const row of [fits, overflows]) {
+    expect(row.start).toBeCloseTo(plain.start, 0);
+    for (const width of row.widths) expect(width).toBeCloseTo(plain.widths[0], 0);
+  }
+  expect(overflows.thirdEnd, "the third card ends at the column edge").toBeCloseTo(plain.thirdEnd, 0);
+  const peek = overflows.gridEnd - overflows.fourthStart!;
+  expect(peek, "the fourth card peeks past the column edge").toBeCloseTo(40, 0);
+});
+
+test("the overflowing row of the widths page keeps the page from scrolling sideways at 390px", async ({ page }) => {
+  await page.setViewportSize(MOBILE);
+  await page.goto("/scroll-row-widths/");
+  const metrics = await page.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("article .moss-grid[data-scroll]"));
+    const viewport = document.documentElement.clientWidth;
+    return {
+      pageWider: document.documentElement.scrollWidth > viewport,
+      rowsPastViewport: rows.filter((r) => r.getBoundingClientRect().right > viewport + 0.5).length,
+    };
+  });
+  expect(metrics).toEqual({ pageWider: false, rowsPastViewport: 0 });
+});
+
 test("the same fitting scroll row becomes a slideshow at 390px: ~1.3 cards, scrollable, 3 dots, focusable", async ({
   page,
 }) => {

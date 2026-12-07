@@ -583,5 +583,14 @@ body[data-typesetting="vertical"] .moss-subscribe-status {
   body[data-typesetting="vertical"]:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before {
     content: none;
   }
+
+  /* A vertical page has no gutter to widen a scroll row into: its peek stays
+     inside the column. */
+  @media (width >= 48rem) {
+    [data-typesetting="vertical"] article > .moss-grid[data-scroll][data-columns]:not([data-fits]) {
+      margin-inline-end: 0;
+      scroll-padding-inline-end: auto;
+    }
+  }
 } /* @layer shortcodes */
 
