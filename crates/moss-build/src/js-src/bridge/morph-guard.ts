@@ -256,19 +256,28 @@ const sheetLinks = (root: ParentNode): HTMLLinkElement[] =>
 /**
  * Before a head morph: each stylesheet the rebuild renames keeps its old link, placed in `next` just before the new
  * one, so the morph keeps the live element and its sheet. Rewriting the href in place would drop the old sheet (and a
- * token value scrubbed into it) before the new one applies, showing a frame of the core defaults. A link already
- * outgoing is let go, so a rebuild that lands before the load keeps only the newest sheet.
+ * token value scrubbed into it) before the new one applies, showing a frame of the core defaults. A held link stays
+ * held while its successor is still loading and kept by `next`; once the successor is itself renamed, the held link
+ * goes, so a rebuild that lands before the load keeps only the newest sheet.
  */
 export function holdOutgoingSheets(next: ParentNode, live: ParentNode = document.head): void {
-  const nextHrefs = new Set(sheetLinks(next).map((l) => l.getAttribute("href")));
+  const nextByHref = new Map(sheetLinks(next).map((l) => [l.getAttribute("href"), l]));
   const liveHrefs = new Set(sheetLinks(live).map((l) => l.getAttribute("href")));
-  const going = sheetLinks(live).filter((l) => !l.hasAttribute(OUTGOING) && !nextHrefs.has(l.getAttribute("href")));
+  const hold = (old: HTMLLinkElement, before: HTMLLinkElement) => {
+    const kept = before.ownerDocument.importNode(old, false);
+    kept.setAttribute(OUTGOING, "");
+    before.before(kept);
+  };
+  for (const old of sheetLinks(live).filter((l) => l.hasAttribute(OUTGOING))) {
+    const successor = old.nextElementSibling;
+    if (!(successor instanceof HTMLLinkElement) || successor.sheet) continue;
+    const stays = nextByHref.get(successor.getAttribute("href"));
+    if (stays) hold(old, stays);
+  }
+  const going = sheetLinks(live).filter((l) => !l.hasAttribute(OUTGOING) && !nextByHref.has(l.getAttribute("href")));
   const coming = sheetLinks(next).filter((l) => !liveHrefs.has(l.getAttribute("href")));
   coming.forEach((link, i) => {
-    if (!going[i]) return;
-    const kept = link.ownerDocument.importNode(going[i], false);
-    kept.setAttribute(OUTGOING, "");
-    link.before(kept);
+    if (going[i]) hold(going[i], link);
   });
 }
 

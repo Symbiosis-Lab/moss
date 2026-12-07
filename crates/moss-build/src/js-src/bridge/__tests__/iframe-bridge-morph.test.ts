@@ -200,6 +200,19 @@ describe("iframe-bridge morph handler (local harness)", () => {
     expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.B.css"]);
   });
 
+  test("a rebuild that renames nothing keeps holding the old sheet while the new one loads", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
+    const old = document.head.querySelector('link[href="/t.A.css"]');
+    const head = `<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`;
+    applyMorph(head);
+    applyMorph(head);
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/t.A.css", "/t.B.css"]);
+    expect(document.head.querySelector('link[href="/t.A.css"]')).toBe(old);
+    document.head.querySelector('link[href="/t.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/t.B.css"]);
+  });
+
   test("a sheet that fails to load still lets the old one go, and a rebuild before the load replaces it", () => {
     document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
     applyMorph(`<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`);
