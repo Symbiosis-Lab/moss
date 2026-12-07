@@ -53,15 +53,15 @@
   },
   "devDependencies": {
     "@codemirror/lang-css": "^6.3.1",
-    "@codemirror/lang-markdown": "^6.5.1",
-    "@codemirror/language": "^6.12.4",
-    "@codemirror/state": "^6.7.1",
-    "@codemirror/view": "^6.43.6",
-    "@lezer/highlight": "^1.2.3",
-    "@lezer/markdown": "^1.7.2",
-    "jsdom": "^26.1.0",
-    "tsdown": "^0.18.4",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.7"
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
+    "jsdom": "^31.0.1",
+    "tsdown": "^0.23.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
