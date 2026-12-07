@@ -146,6 +146,16 @@ pub fn card_text(description: Option<&str>, first_byline: Option<&str>, opening:
     trimmed(description).or_else(|| trimmed(first_byline)).or_else(opening)
 }
 
+/// A card's overline: its `publisher:` and, on a card that leads off the
+/// site, the host it leads to.
+pub fn kicker(publisher: Option<&str>, outlet: Option<&str>) -> Option<String> {
+    let host = outlet.filter(|u| !u.starts_with('/')).map(crate::ast::link_card::extract_domain).filter(|h| !h.is_empty());
+    match (trimmed(publisher), host) {
+        (Some(p), Some(h)) if !p.eq_ignore_ascii_case(&h) => Some(format!("{p} · {h}")),
+        (p, h) => p.or(h),
+    }
+}
+
 /// Where a card links instead of its page: a valid `external_url:`, or for a
 /// page-less entry also a path on the site.
 pub fn outlet_href(external_url: Option<&str>, pageless: bool) -> Option<String> {
@@ -546,7 +556,7 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         marquee: false,
         cover_type: resolved_cover.as_ref().map(|(path, _)| detect_cover_type(path, facts.cover_type.as_deref())),
         cover,
-        kicker: facts.kicker.clone(),
+        kicker: kicker(facts.kicker.as_deref(), facts.outlet.as_deref()),
         permalink,
         rel_attr: if facts.by_stranger { crate::frontmatter::plain_text::LINK_REL_ATTR } else { "" },
         url_path: page.url_path().to_string(),
