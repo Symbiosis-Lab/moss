@@ -4010,9 +4010,10 @@ export type AppLanguage = "en" | "de" | "zh_hans" | "zh_hant"
  */
 export type AppOp = 
 /**
- * Move/relocate a file to resolve the advisory.
+ * Publish a page held back as a drive's copy as a page of its own; `args`
+ * is `{"copy": <source path>, "original": <source path>}`.
  */
-"MoveFile" | 
+"PublishCopyAsPage" | 
 /**
  * Open the billing/subscription surface.
  */
@@ -7169,9 +7170,9 @@ url_path: string;
  */
 date: string | null; 
 /**
- * Estimated reading time in minutes
+ * Body text length: one per CJK character or space-separated word.
  */
-reading_time: number; 
+article_text_count: number; 
 /**
  * URL-safe slug identifier (auto-generated from title/filename)
  * Following Hugo slug conventions
@@ -8513,6 +8514,11 @@ export type RemovalReason =
  * published, an author's act like deleting it.
  */
 "withheld" | 
+/**
+ * The page's source is a cloud drive's copy of the page beside it, held
+ * back until the author answers: her own file, like `Withheld`.
+ */
+"held_copy" | 
 /**
  * Anything else: a page whose source still exists but whose address
  * changed or that is no longer published, or an HTML file whose bytes
