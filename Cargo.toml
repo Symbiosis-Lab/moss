@@ -98,6 +98,11 @@ opt-level = 2
 [profile.release]
 strip = true
 
+# wasm-opt learns from the module's target_features section that rustc emitted
+# bulk memory; a stripped module loses it and wasm-opt rejects memory.copy.
+[profile.release.package.moss-bindings]
+strip = false
+
 # The profile release assets ship with. opt-level stays 3: "z" and "s" cut a
 # few more MB but made site builds slower. Panics keep unwinding because the
 # build engine recovers from them with catch_unwind.
