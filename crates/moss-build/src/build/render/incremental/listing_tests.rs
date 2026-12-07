@@ -272,6 +272,18 @@ fn a_child_embedding_other_pages_leaves_the_digest_unchanged() {
     );
 }
 
+#[test]
+fn a_child_text_count_change_leaves_the_digest_unchanged() {
+    let mut counted = vault();
+    let before = digest(&counted, &key("writings"));
+    counted[ALPHA].article_text_count += 1;
+    assert_eq!(
+        digest(&counted, &key("writings")).contents,
+        before.contents,
+        "the count is shown in the page's own header, never on a card"
+    );
+}
+
 // ---- Gate 2: the card-only-projection trap (§4a-ii) ----------------------
 
 /// Every card field is byte-identical and the listing still re-orders and

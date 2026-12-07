@@ -281,6 +281,8 @@ fn project_child(
     stripped.lang = crate::i18n::Language::default();
     // No card renders a page's uid.
     stripped.uid = None;
+    // The text count is read only by the page's own article header.
+    stripped.article_text_count = 0;
 
     // The card's own facts, so the digest moves when the card does: a page
     // added two levels down re-renders every host of this card.
