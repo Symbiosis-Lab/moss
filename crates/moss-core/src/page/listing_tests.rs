@@ -145,3 +145,25 @@ fn scoped_listing_sorts_the_remainder_on_its_own_before_cutting() {
     fewer_dates.iter_mut().find(|p| p.source_path.as_deref() == Some("z-newest.md")).unwrap().label = "Zebra".into();
     assert_eq!(listed(&fewer_dates), ["first.md", "second.md", "a-older.md", "x.md"]);
 }
+
+#[test]
+fn also_in_reads_a_relative_address_from_the_pages_own_folder() {
+    let site = pages(&[
+        ("works/index.md", "# Works\n"),
+        ("works/a.md", "# A\n"),
+        ("works/2026/deep.md", "# Deep\n"),
+        ("works/notes/index.md", "# Notes\n"),
+        ("works/notes/n2.md", "---\nalso_in: [../../works]\n---\n# N2\n"),
+        ("notes/n3.md", "---\nalso_in: [../works]\n---\n# N3\n"),
+    ]);
+    let listed = |flatten| {
+        let mut got = sources(&select(&ListingScope { folder: "works", flatten, ..Default::default() }, &site, ListingSite::default()));
+        got.sort();
+        got
+    };
+    assert!(listed(false).contains(&"notes/n3.md"), "{:?}", listed(false));
+    let all = listed(true);
+    for page in ["notes/n3.md", "works/2026/deep.md", "works/notes/n2.md"] {
+        assert!(all.contains(&page), "{page} in {all:?}");
+    }
+}

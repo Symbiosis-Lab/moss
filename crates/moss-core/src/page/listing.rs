@@ -73,7 +73,7 @@ pub fn select<'a, P: SitePage>(scope: &ListingScope<'_>, pages: &'a [P], site: L
                 return false;
             }
             let in_folder = (url.starts_with(&prefix) && !kept_here.iter().any(|dir| url.starts_with(dir)))
-                || p.also_in().iter().any(|f| f == folder);
+                || p.also_in().iter().any(|f| also_in_folder(f, url, p.is_folder_index()) == folder);
             if !in_folder {
                 return false;
             }
@@ -87,6 +87,29 @@ pub fn select<'a, P: SitePage>(scope: &ListingScope<'_>, pages: &'a [P], site: L
         })
         .collect();
     one_per_translation(picked, scope.edition)
+}
+
+/// The folder an `also_in:` entry names for the page at `url_path`: an entry
+/// starting `./` or `../` is relative to the page's own folder in the site (a
+/// folder's home page is in the folder itself), any other is the folder's
+/// address as written.
+fn also_in_folder<'a>(entry: &'a str, url_path: &str, is_folder_index: bool) -> std::borrow::Cow<'a, str> {
+    if !(entry.starts_with("./") || entry.starts_with("../") || entry == "..") {
+        return entry.into();
+    }
+    let dir = url_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    if !is_folder_index {
+        parts.pop();
+    }
+    for step in entry.split('/') {
+        match step {
+            "" | "." => {}
+            ".." => { parts.pop(); }
+            name => parts.push(name),
+        }
+    }
+    parts.join("/").into()
 }
 
 /// A listing that reaches more than one edition shows a translated piece once:
