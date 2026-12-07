@@ -139,6 +139,7 @@ All notable changes to moss will be documented here.
 - `moss import` decodes addresses a CDN hides from scrapers: a link that pointed at `/cdn-cgi/l/email-protection` becomes a `mailto:` link, and "[email protected]" becomes the address.
 - A heading written on two lines (`#### Title<br>Subtitle`, or a two-line heading underlined with `===` or `---`) gets an id that keeps the words apart, `title-subtitle`, and is listed on one line as "Title Subtitle" in the contents list. The id used to run the lines together (`titlesubtitle`); a link to the old id still lands on the heading.
 - A paragraph that is one bold run and nothing else carries `class="moss-bold-line"`, so a theme can style a bold line standing as a small title. The selector the guide taught for it, `p > strong:only-child`, also matched a sentence with one bold word in it; the guide now teaches `p.moss-bold-line`. moss draws nothing for the class.
+- A page made from a template starts with `start` and `end` empty, as it starts with today's date, so an event page does not repeat the date of the page the template was made from.
 
 ## [0.15.33] - 2026-12-06
 
