@@ -843,8 +843,8 @@ async fn send_one(
         },
         CopyCall::NoExport if op == Op::Update && record.state == State::HandedOff => {
             let said = opts.only_source.is_some() || record.update_due;
-            let draft = record.leave_unread();
-            let s = settle(records, record, Outcome::handed_off(draft));
+            let outcome = Outcome::left_unread(&mut record, false);
+            let s = settle(records, record, outcome);
             return Step::NoUpdate(said.then_some(s));
         }
         CopyCall::NoExport if op == Op::Update => {
