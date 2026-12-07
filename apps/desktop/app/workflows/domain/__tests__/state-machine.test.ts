@@ -11,6 +11,7 @@
 
 import { afterEach, describe, it, expect } from 'vitest';
 import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { UI_STRINGS, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/ui-strings';
 import { derivePanel, acceleratable, isInconclusive, recordsToAdd, withProvider } from '../state-machine';
 import type { MachineInput, HostedReading, ProbeReading, ProbeRecord, CdnStatus, ProviderReading } from '../state-machine';
 import { renderRecordsTable } from '../records-table';
@@ -263,10 +264,12 @@ describe('recordsToAdd', () => {
   });
 });
 
-describe('the panel in another language', () => {
+const OTHER_LOCALES = (Object.keys(UI_STRINGS) as AppLocale[]).filter((l) => l !== 'en');
+
+describe('the panel in every other language', () => {
   afterEach(() => setLocale('en'));
 
-  it('has no sentence of the English panel left in any state', () => {
+  it.each(OTHER_LOCALES)('has no sentence of the English panel left in any state: %s', (locale) => {
     const readings = [
       null,
       probe({ found: 0, of: 2 }),
@@ -276,7 +279,7 @@ describe('the panel in another language', () => {
     ];
     const sameInBoth = new Set(['A', '@', '203.0.113.9', 'ns1.dns.example', 'Host']);
     /** Every text of the panel and its records table; the names in it are the same in both languages. */
-    const texts = (locale: 'en' | 'de'): string[] => {
+    const texts = (locale: AppLocale): string[] => {
       setLocale(locale);
       const out: string[] = [];
       for (const p of readings) for (const cdnStatus of [null, 'disabled', 'pending_dcv', 'validating', 'active'] as const)
@@ -294,7 +297,7 @@ describe('the panel in another language', () => {
       return [...new Set(out)].filter((x) => !sameInBoth.has(x));
     };
     const english = new Set(texts('en'));
-    expect(texts('de').filter((x) => english.has(x))).toEqual([]);
+    expect(texts(locale).filter((x) => english.has(x))).toEqual([]);
   });
 });
 
