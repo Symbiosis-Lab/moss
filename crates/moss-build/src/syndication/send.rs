@@ -279,10 +279,18 @@ pub async fn after_live(
 ) -> Vec<Sent> {
     let mp = crate::moss_paths::MossPaths::new(folder);
     let records = Records::in_vault(&mp);
-    if records.all().is_empty() {
+    // Checked before the lock, which would otherwise be created in every
+    // folder after every publish; a send of one post may plan its first copy.
+    if records.all().is_empty() && opts.only_source.is_none() {
         return Vec::new();
     }
     let Some(_turn) = records.turn() else { return Vec::new() };
+    if let Some(source) = opts.only_source {
+        super::landing::plan_for_post(folder, source, Some(opts.site_url));
+        if records.all().is_empty() {
+            return Vec::new();
+        }
+    }
     // The latest build's pages: which post a host asks for, and which channels
     // each post still names. A record that keeps its post answers without them.
     let articles: ArticleMap = match std::fs::read(mp.article_map()).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {

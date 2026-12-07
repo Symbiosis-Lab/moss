@@ -749,6 +749,62 @@ async fn a_live_post_that_newly_names_a_channel_gets_its_copy_though_no_page_cha
     assert_eq!(send_copies(root).await.len(), 1);
 }
 
+/// The author turns a channel on in the rail for a post that is already live
+/// and sends that post alone, the website off. No publish plans its copy (none
+/// changes the page), so the send starts it.
+#[tokio::test]
+async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
+    use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
+    let vault = syndicating_vault();
+    let root = vault.path();
+    let sealed = seal_post_naming(root, None);
+    land(root, &sealed).await;
+    // What moss's own publish records: the site's id, and the build it shipped under that site.
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id()).unwrap();
+    // The rail reads the build's own map, which the build beside that publish wrote.
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    let records = crate::syndication::record::Records::in_vault(&MossPaths::new(root));
+    assert!(!records.exists("aaaa0001", "notes"), "nothing names the channel yet");
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+
+    assert!(records.exists("aaaa0001", "notes"), "the send plans the copy the rail turned on");
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
+}
+
+/// A build made after the publish, a draft not yet live, is what the folder's
+/// state names; the copy a send of one post starts carries the published page.
+#[tokio::test]
+async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
+    use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
+    let vault = syndicating_vault();
+    let root = vault.path();
+    let published = seal_post_naming(root, None);
+    land(root, &published).await;
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    let draft = seal_posts(root, &[("a", "aaaa0001", "B", "Words.")]);
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id()).unwrap();
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "B", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+
+    let urls: Vec<&str> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url } => Some(url.as_str()), _ => None }).collect();
+    assert!(matches!(urls.as_slice(), [url] if url.starts_with("https://example.social/A%20")), "{sent:?}");
+}
+
 /// A rebuild during the upload can edit a published article and delete
 /// another. The copies are planned and sent from the generation that went
 /// live: the deleted article still gets its copy, and every copy carries the

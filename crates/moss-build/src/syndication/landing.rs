@@ -65,6 +65,13 @@ impl Before {
         plan::decide(&inputs, records)
     }
 
+    /// Plan against `live` and write only the entries `keep` admits.
+    pub fn apply_only(self, folder: &Path, live: &ArticleMap, keep: impl Fn(&Planned) -> bool) {
+        let mut plans = self.decide(folder, live);
+        plans.iter_mut().for_each(|plan| plan.entries.retain(&keep));
+        self.apply(folder, plans, Some(live), &HashMap::new());
+    }
+
     pub fn channels(&self) -> &BTreeMap<String, ChannelInfo> {
         &self.channels
     }
@@ -72,7 +79,7 @@ impl Before {
     /// Write the records for `plans`, which [`Self::decide`] made against
     /// `live`, what just went live; `unstamped` names the pages whose uid the
     /// publish could not write, source path → why.
-    pub fn apply(self, folder: &Path, plans: Vec<plan::PostPlan>, live: Option<&ArticleMap>, unstamped: &HashMap<String, String>) -> Vec<Planned> {
+    pub fn apply(self, folder: &Path, plans: Vec<plan::PostPlan>, live: Option<&ArticleMap>, unstamped: &HashMap<String, String>) {
         let records = Records::in_vault(&MossPaths::new(folder));
         let planned = plan::apply(plans, &records, self.site_url.as_deref(), live, unstamped);
         for p in &planned {
@@ -82,7 +89,6 @@ impl Before {
                 _ => {}
             }
         }
-        planned
     }
 }
 
@@ -98,4 +104,32 @@ pub fn channels(folder: &Path) -> BTreeMap<String, ChannelInfo> {
     let folder = folder.to_string_lossy();
     let Ok(installed) = crate::plugins::discovery::scan_installed_plugins(&folder) else { return BTreeMap::new() };
     crate::plugins::manager::copies::copy_channels_of(&folder, &installed.loaded)
+}
+
+/// Plan the copies a send of `source` alone starts: those its own choice
+/// asks for that no publish planned, since a publish that changes no page
+/// makes none due. Planned against what the last publish put live, which the
+/// publish record names; the folder's state names its latest build, which may
+/// be a draft beside what is live.
+pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
+    let channels = channels(folder);
+    if channels.is_empty() {
+        return;
+    }
+    let mp = MossPaths::new(folder);
+    let target = crate::build::manifest::backfill::publish_target(&mp);
+    let generation = match published_record::load_for(&mp, target.as_deref()) {
+        Some(record) => Some(record.generation_id),
+        None => crate::build::site_config::get_domain_config(&folder.to_string_lossy()).ok().and_then(|d| d.last_deployed_generation_id),
+    };
+    let Some(generation) = generation else {
+        log::warn!(target: "syndication", "no copy planned for {source}: the site has no publish on record");
+        return;
+    };
+    let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), &generation) else {
+        log::warn!(target: "syndication", "no copy planned for {source}: the published build {generation} could not be read");
+        return;
+    };
+    let before = Before { channels, site_url: site_url.map(str::to_string), baseline: live_baseline::load(&mp), edited: HashSet::new() };
+    before.apply_only(folder, &live, |e| e.source_path == source && e.action == plan::Action::Due);
 }

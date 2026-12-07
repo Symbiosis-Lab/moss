@@ -121,9 +121,7 @@ pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &st
     let mp = MossPaths::new(folder);
     let Some(before) = crate::syndication::landing::Before::capture(&mp, sealed, Some(target)) else { return };
     let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) else { return };
-    let mut copies = before.decide(folder, &live);
-    copies.iter_mut().for_each(|plan| plan.entries.retain(|e| e.action == crate::syndication::plan::Action::Update));
-    before.apply(folder, copies, Some(&live), &Default::default());
+    before.apply_only(folder, &live, |e| e.action == crate::syndication::plan::Action::Update);
 }
 
 /// Record a publish that landed: the folder's deployment state, which is
