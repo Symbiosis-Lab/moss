@@ -81,6 +81,11 @@ body[data-typesetting="vertical"] {
   text-orientation: mixed;
   overflow-x: auto;   /* override body's overflow-x: hidden to allow horizontal scroll */
   overflow-y: hidden;  /* prevent vertical scrollbar on left edge */
+  /* Chromium paints nothing on the page once this scroller's content is about
+     twice the window wide (a handscroll, a long article) unless body is
+     positioned (a stacking context alone is not enough). WebKit paints
+     either way. */
+  position: relative;
   height: var(--moss-vertical-column);
   min-height: 0;      /* override base body min-height: 100vh which prevents height constraint */
   /* The measure is the column length, which body's height already fixes:
@@ -97,6 +102,14 @@ body[data-typesetting="vertical"] {
      out of. */
   --moss-read-leading: 1.8;
   --moss-read-line: calc(var(--moss-reading-size) * var(--moss-read-leading));
+}
+
+/* body is positioned, so the page-top controls, placed against the window on
+   other pages, are fixed here instead: the root never scrolls on a vertical
+   page, so the viewport is the same box. */
+body[data-typesetting="vertical"] > .moss-nav-island[data-header="none"] + .nav-icons,
+body[data-typesetting="vertical"][data-chrome="none"] > .nav-icons {
+  position: fixed;
 }
 
 /* ── Main content ── */

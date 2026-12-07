@@ -1302,3 +1302,41 @@ test.describe('vertical-rl reading scale', () => {
   }
 });
 
+
+// A handscroll page: a long, low painting and the poem after it, together
+// several windows wide, then the series nav. Chromium painted such a page as
+// one flat colour, header included, until the vertical body was positioned;
+// without the series nav it painted.
+test('a vertical page several windows wide paints', async ({ page }) => {
+  const scroll = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="58"><rect width="1600" height="58" fill="#6b4f2a"/></svg>')}`;
+  const verse = '荷葉五寸荷花嬌，貼波不碍畫船搖。相到薰風四五月，也能遮却美人腰。'.repeat(8);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setContent(`${head(true)}<body data-typesetting="vertical">
+${nav}
+<main id="main-content">
+<article class="container">
+<h1>河上花圖</h1>
+<p><img src="${scroll}" width="1600" height="58" alt="河上花圖"></p>
+${Array.from({ length: 30 }, () => `<p>${verse}</p>`).join('\n')}
+</article>
+<nav class="moss-series-nav"><div class="moss-series-nav-links"><a href="#a" rel="prev" class="moss-series-nav-link moss-series-nav-prev"><span class="moss-series-nav-arrow" aria-hidden="true">←</span> <span class="visually-hidden">上一個</span> <span class="moss-series-nav-title">荷花禽鳥圖</span></a><a href="#b" rel="next" class="moss-series-nav-link moss-series-nav-next"><span class="visually-hidden">下一個</span> <span class="moss-series-nav-title">山水冊</span> <span class="moss-series-nav-arrow" aria-hidden="true">→</span></a></div><div class="moss-series-nav-collection-row"><a href="#c" class="moss-series-nav-collection">畫</a><span class="moss-series-nav-position">第四篇，共六篇</span></div></nav>
+</main>
+</body></html>`);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const wide = await page.evaluate(() => document.body.scrollWidth / innerWidth);
+  expect(wide).toBeGreaterThan(2);
+  const shot = (await page.screenshot()).toString('base64');
+  const colours = await page.evaluate(async (png) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const canvas = new OffscreenCanvas(img.width, img.height);
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, img.width, img.height).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < data.length; i += 4) seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+    return seen.size;
+  }, shot);
+  expect(colours).toBeGreaterThan(1);
+});
