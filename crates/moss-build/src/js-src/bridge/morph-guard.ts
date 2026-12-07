@@ -255,7 +255,7 @@ const sheetLinks = (root: ParentNode): HTMLLinkElement[] =>
 
 /**
  * Before a head morph: each stylesheet the rebuild renames keeps its old link, placed in `next` just before the new
- * one, so the morph keeps the live element and its sheet. Rewriting the href in place would drop the old sheet (and a
+ * one of the same name (`sheetName`), so the morph keeps the live element and its sheet. Rewriting the href in place would drop the old sheet (and a
  * token value scrubbed into it) before the new one applies, showing a frame of the core defaults. A held link stays
  * held while its successor is still loading and kept by `next`; once the successor is itself renamed, the held link
  * goes, so a rebuild that lands before the load keeps only the newest sheet.
@@ -274,12 +274,18 @@ export function holdOutgoingSheets(next: ParentNode, live: ParentNode = document
     const stays = nextByHref.get(successor.getAttribute("href"));
     if (stays) hold(old, stays);
   }
-  const going = sheetLinks(live).filter((l) => !l.hasAttribute(OUTGOING) && !nextByHref.has(l.getAttribute("href")));
-  const coming = sheetLinks(next).filter((l) => !liveHrefs.has(l.getAttribute("href")));
-  coming.forEach((link, i) => {
-    if (going[i]) hold(going[i], link);
-  });
+  const coming = new Map(
+    sheetLinks(next).filter((l) => !liveHrefs.has(l.getAttribute("href"))).map((l) => [sheetName(l), l]),
+  );
+  for (const old of sheetLinks(live)) {
+    const successor = coming.get(sheetName(old));
+    if (successor && !old.hasAttribute(OUTGOING) && !nextByHref.has(old.getAttribute("href"))) hold(old, successor);
+  }
 }
+
+/** A sheet's href without its query and content hash: `style.A.css` and `style.B.css` are one sheet. */
+const sheetName = (link: Element): string =>
+  (link.getAttribute("href") ?? "").replace(/[?#].*$/, "").replace(/\.[^./]+(\.[^./]+)$/, "$1");
 
 /** After the head morph: each held link goes once the sheet after it has loaded or failed. */
 export function releaseOutgoing(live: ParentNode = document.head): void {

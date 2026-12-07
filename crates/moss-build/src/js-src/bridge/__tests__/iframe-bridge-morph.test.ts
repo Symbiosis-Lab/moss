@@ -200,6 +200,19 @@ describe("iframe-bridge morph handler (local harness)", () => {
     expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.B.css"]);
   });
 
+  test("a rebuild that adds a sheet as well as renaming one holds the old sheet for its own successor", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/_moss/theme/style.A.css">`;
+    applyMorph(
+      `<html><head><link rel="stylesheet" href="/_moss/extra.X.css"><link rel="stylesheet" href="/_moss/theme/style.B.css"></head><body></body></html>`,
+    );
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/_moss/extra.X.css", "/_moss/theme/style.A.css", "/_moss/theme/style.B.css"]);
+    document.head.querySelector('link[href="/_moss/extra.X.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toContain("/_moss/theme/style.A.css");
+    document.head.querySelector('link[href="/_moss/theme/style.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/_moss/extra.X.css", "/_moss/theme/style.B.css"]);
+  });
+
   test("a rebuild that renames nothing keeps holding the old sheet while the new one loads", () => {
     document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
     const old = document.head.querySelector('link[href="/t.A.css"]');
