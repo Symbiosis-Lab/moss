@@ -11,6 +11,37 @@ fn article_text_count_is_stored_from_the_markdown_body() {
     assert_eq!(doc.article_text_count, 5);
 }
 
+fn parsed_article_count(lang: Language, body: &str) -> u32 {
+    let markdown = format!("---\ntitle: Test article\nlayout: article\nlang: {}\n---\n{body}\n", lang.as_bcp47_attr());
+    process_markdown_file(
+        "counted.md", &markdown, "", &HashMap::new(), false,
+        lang, None, SiteMarkdown::default(), None, None, None, PageContext::default(),
+    ).expect("article parses").article_text_count
+}
+
+fn assert_article_count_ignores_code_and_urls(lang: Language, prose: &str, expected: u32) {
+    for non_prose in ["`cargo build` https://example.com/path", "`cargo build`", "https://example.com/path"] {
+        let count = parsed_article_count(lang, &format!("{prose} {non_prose}"));
+        assert_eq!(count, expected, "{} body with {non_prose}", lang.as_bcp47_attr());
+    }
+}
+
+#[test]
+fn zh_article_count_ignores_code_and_urls() {
+    assert_article_count_ignores_code_and_urls(Language::ZhHans, "中文正文。", 4);
+}
+
+#[test]
+fn en_article_count_ignores_code_and_urls() {
+    assert_article_count_ignores_code_and_urls(Language::En, "Three ordinary words.", 3);
+}
+
+#[test]
+fn article_text_count_keeps_prose_next_to_urls_and_human_link_labels() {
+    assert_eq!(parsed_article_count(Language::ZhHans, "前https://example.com/路径。后 [链接](https://example.com)"), 4);
+    assert_eq!(parsed_article_count(Language::En, "before<https://example.com/path>after [ordinary label](https://example.com)"), 4);
+}
+
 /// BUG 6: dims are keyed by the RAW source path but probed by the
 /// TRANSFORMED output URL (covers arrive slugified). `build_asset_snapshot`
 /// must ADDITIVELY index every dims/lqip/color entry a second time under

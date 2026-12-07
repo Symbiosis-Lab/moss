@@ -74,21 +74,36 @@ pub(crate) fn push_atom(out: &mut String, atom: TextAtom<'_>) {
     }
 }
 
-fn push_inlines(inlines: &[Inline], out: &mut String) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InlineTextPurpose {
+    Plain,
+    ArticleCount,
+}
+
+fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose) {
     for inline in inlines {
         match inline {
             Inline::Text(t) => push_atom(out, TextAtom::Verbatim(t)),
+            Inline::Code(_) if purpose == InlineTextPurpose::ArticleCount => push_atom(out, TextAtom::Break),
             Inline::Code(c) => push_atom(out, TextAtom::Verbatim(c)),
             Inline::Emphasis(children)
             | Inline::Strong(children)
             | Inline::Strikethrough(children)
-            | Inline::Mark(children) => push_inlines(children, out),
+            | Inline::Mark(children) => push_inlines(children, out, purpose),
             // A footnote marker is a pointer, not reading text: it must not
             // shift a heading's anchor slug or leak into a description.
             Inline::FootnoteRef(_) => {}
             // A checkbox contributes no flattened text.
             Inline::TaskMarker(_) => {}
-            Inline::Link { children, .. } => push_inlines(children, out),
+            Inline::Link { url, children, .. }
+                if purpose == InlineTextPurpose::ArticleCount
+                    && matches!(children.as_slice(), [Inline::Text(t)] if t == url.href() && starts_visible_url(t)) =>
+            {
+                // Keep prose on either side of a URL label distinct, even
+                // when the autolink had no surrounding spaces in the source.
+                push_atom(out, TextAtom::Break);
+            }
+            Inline::Link { children, .. } => push_inlines(children, out, purpose),
             Inline::Image { alt, .. } => push_atom(out, TextAtom::Verbatim(alt)),
             Inline::LineBreak => push_atom(out, TextAtom::Break),
             // A math fallback node is raw HTML, but it is the only
@@ -113,7 +128,7 @@ fn push_inlines(inlines: &[Inline], out: &mut String) {
 /// body wants (that's [`render_plain_text`]).
 pub fn inlines_to_plain_text(inlines: &[Inline]) -> String {
     let mut out = String::new();
-    push_inlines(inlines, &mut out);
+    push_inlines(inlines, &mut out, InlineTextPurpose::Plain);
     out
 }
 
@@ -141,11 +156,62 @@ fn push_passage(inlines: &[Inline], out: &mut String) {
     }
 }
 
+fn url_scheme_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')
+}
+
+fn visible_url_char(c: char) -> bool {
+    c.is_alphanumeric() || unicode_normalization::char::is_combining_mark(c) || "-._~:/?#[]@!$&'()*+,;=%".contains(c)
+}
+
+fn starts_visible_url(text: &str) -> bool {
+    if !text.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let address = if text.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("www.")) {
+        text.get(4..)
+    } else {
+        text.trim_start_matches(url_scheme_char).strip_prefix("://")
+    };
+    address.is_some_and(|rest| rest.starts_with(visible_url_char))
+}
+
+/// Strip visible URL runs without changing the surrounding prose. The scheme
+/// is ASCII, but paths may contain Unicode letters. Surrounding full-width
+/// sentence punctuation delimits the run instead of being swallowed by it.
+fn without_visible_urls(text: &str) -> Cow<'_, str> {
+    let mut chars = text.char_indices().peekable();
+    let mut after_url = 0;
+    let mut prose = String::new();
+    let mut in_scheme = false;
+    while let Some((offset, c)) = chars.next() {
+        if !in_scheme && starts_visible_url(text.get(offset..).unwrap_or_default()) {
+            prose.push_str(text.get(after_url..offset).unwrap_or_default());
+            prose.push(' ');
+            while chars.peek().is_some_and(|&(_, c)| visible_url_char(c)) {
+                chars.next();
+            }
+            after_url = chars.peek().map_or(text.len(), |&(offset, _)| offset);
+        }
+        in_scheme = url_scheme_char(c);
+    }
+    if after_url == 0 {
+        Cow::Borrowed(text)
+    } else {
+        prose.push_str(text.get(after_url..).unwrap_or_default());
+        Cow::Owned(prose)
+    }
+}
+
 /// Count text in a Markdown body (already stripped of frontmatter).
-/// Link destinations, raw HTML, and fenced code do not contribute.
+/// URLs, raw HTML, and code do not contribute. Ordinary link labels count.
 pub fn article_text_count(markdown: &str) -> usize {
     let mut count = 0;
-    let mut add_inlines = |inlines: &[Inline]| count += mixed_text_count(&inlines_to_plain_text(inlines));
+    let mut add_inlines = |inlines: &[Inline]| {
+        let mut text = String::new();
+        push_inlines(inlines, &mut text, InlineTextPurpose::ArticleCount);
+        count += mixed_text_count(&without_visible_urls(&text));
+    };
     super::visit_blocks(&super::parse(markdown), |block| {
         match block {
             Block::Heading { children, .. } | Block::Paragraph(children) | Block::DefinitionTitle(children) => {
