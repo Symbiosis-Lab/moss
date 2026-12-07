@@ -359,11 +359,12 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
 }
 
 /// Explicit sorts may have been resolved already (including a term kind's
-/// typed list). Inference always reads the actual selector's members.
+/// typed list), but only for the direct children: a flattened list reads
+/// the pages it lists. Inference always reads the actual selector's members.
 pub(super) fn member_sort<P: SitePage>(folder: &str, target: Option<&P>, pages: &[&P], flatten: bool) -> ResolvedSort {
     let declared = target.and_then(|t| t.declared_sort());
     if let Some(sort) = target.and_then(|t| t.direct_children_sort()) {
-        if !sort.is_inferred() && (!flatten || declared.is_none()) {
+        if !flatten && !sort.is_inferred() {
             return sort.clone().in_listing(folder);
         }
     }
