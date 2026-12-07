@@ -81,6 +81,7 @@ All notable changes to moss will be documented here.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
 - With no `sort:`, a page's `order:` pins it in its own folder's listing. The rest keep their own date or title order, and a listing with at least half its pages numbered shows no dates or year headings. A page from another folder doesn't bring its number unless the listing explicitly uses `sort: order`. Folder cards share the same pin run and count toward that half. An index moss generates without pins still lists newest first and groups by year when the style calls for it. A series reads its numbered steps first, then reads its dated remainder forward in time.
 - Upcoming events list soonest first without pins or hidden dates when the author uses `when:upcoming` without an explicit sort. With `group:upcoming`, pins lead only the earlier run. A limited list takes the upcoming events first, so its one-slot version still shows the next event.
+- Pages without an `order:`, or with the same one, that tie now list dated first, newest first, instead of by filename; pages that still tie list by filename.
 
 ### Fixed
 

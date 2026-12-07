@@ -181,7 +181,7 @@ Without `children_style`, moss picks: `summary` when more than half the pages ha
 
 When `sort` is missing, pages with an `order` in the listed folder come first, lowest number first. If at least half of the remaining pages have dates, those pages sort newest first with undated pages last. Otherwise the remaining pages sort by title. If half or more of all the listed pages, including subfolder cards, have an eligible `order`, the listing hides dates and year headings. In a dated listing with fewer pins, the pins sit above the first year heading.
 
-`order` belongs to the folder the page lives in. A page pulled up from a subfolder or included with `also_in` doesn't bring its number into another folder's listing, even to break a tie on the same date. Explicit `sort: order` uses those numbers too. A dated subfolder's own card can sit among the pages by date when there are no year sections. ^sort-order
+Pages with the same `order` (or none) list dated pages first, newest first, then by filename. `order` belongs to the folder the page lives in. A page pulled up from a subfolder or included with `also_in` doesn't bring its number into another folder's listing, even to break a tie on the same date. Explicit `sort: order` uses those numbers too. A dated subfolder's own card can sit among the pages by date when there are no year sections. ^sort-order
 
 ### Events
 

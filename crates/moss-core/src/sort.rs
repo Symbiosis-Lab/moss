@@ -646,6 +646,17 @@ pub struct DateSortKey<'a> {
     pub order: Option<i32>,
 }
 
+/// Dated before undated, whatever the direction; two dated go newest first, or
+/// oldest first when `ascending`; two undated are equal.
+fn cmp_dated_first(a: Option<&str>, b: Option<&str>, ascending: bool) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(ad), Some(bd)) => if ascending { ad.cmp(bd) } else { bd.cmp(ad) },
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
+}
+
 /// `order:` order: lower first, ordered before unordered, two unordered equal.
 fn cmp_order(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
     match (a, b) {
@@ -672,12 +683,10 @@ fn cmp_order(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
 /// keeps the order pages were read from disk, which changes between builds
 /// and platforms.
 pub fn cmp_date_axis(a: &DateSortKey<'_>, b: &DateSortKey<'_>, ascending: bool) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
     match (a.date, b.date) {
-        (Some(ad), Some(bd)) => (if ascending { ad.cmp(bd) } else { bd.cmp(ad) }).then_with(|| cmp_order(a.order, b.order)),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
+        (Some(_), Some(_)) => cmp_dated_first(a.date, b.date, ascending).then_with(|| cmp_order(a.order, b.order)),
         (None, None) => b.is_folder.cmp(&a.is_folder).then_with(|| cmp_labels(a.label, b.label)),
+        _ => cmp_dated_first(a.date, b.date, ascending),
     }
     .then_with(|| a.url_path.cmp(b.url_path))
 }
@@ -704,7 +713,9 @@ where
         match resolved.axis {
             SortAxis::Date => cmp_date_axis(&ak, &bk, false),
             SortAxis::DateAsc => cmp_date_axis(&ak, &bk, true),
+            // Equal weight: the dated page first, newest first, as the date axis has it.
             SortAxis::Order => cmp_order(ak.order, bk.order)
+                .then_with(|| cmp_dated_first(ak.date, bk.date, false))
                 .then_with(|| if ak.order.is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
             SortAxis::Title => cmp_labels(a.label(), b.label()),
         }
@@ -831,7 +842,7 @@ mod sort_dispatch_tests {
     /// The same holds for two chapters given the same order, or two pages
     /// with the same title in a title-sorted folder.
     #[test]
-    fn weight_and_title_ties_order_by_url_path_whatever_the_input_order() {
+    fn equal_weight_lists_dated_pages_newest_first_and_other_ties_by_url_path_whatever_the_input_order() {
         let a = doc_with_label("a", None, Some(1), "Same");
         let b = doc_with_label("b", None, Some(1), "Same");
         for axis in [SortAxis::Order, SortAxis::Title] {
@@ -842,6 +853,37 @@ mod sort_dispatch_tests {
             assert_eq!(order(&[&b, &a]), vec!["a", "b"], "{axis:?}");
             assert_eq!(order(&[&a, &b]), vec!["a", "b"], "{axis:?}");
         }
+    }
+
+    /// Among pages of equal weight a dated page comes before an undated one,
+    /// newest first, so a page made from a template can lead; the title axis
+    /// keeps title order.
+    #[test]
+    fn equal_weight_pages_list_the_newer_date_first_whatever_the_input_order() {
+        let old = doc_with_label("a-old", Some("2026-01-01"), None, "Same");
+        let new = doc_with_label("z-new", Some("2026-12-01"), None, "Same");
+        let undated = doc_with_label("m-undated", None, None, "Same");
+        let r = ResolvedSort::by(SortAxis::Order);
+        let order = |docs: &[&TestDocWithLabel]| -> Vec<String> {
+            sort_by_resolved(docs, &r).iter().map(|d| d.clean_stem().to_string()).collect()
+        };
+        let expected = vec!["z-new", "a-old", "m-undated"];
+        assert_eq!(order(&[&old, &new, &undated]), expected);
+        assert_eq!(order(&[&undated, &old, &new]), expected);
+        assert_eq!(order(&[&new, &undated, &old]), expected);
+    }
+
+    /// Equal weight and equal dates fall through to the filename.
+    #[test]
+    fn equal_weight_and_equal_dates_list_by_filename() {
+        let a = doc_with_label("a", Some("2026-05-01"), None, "Same");
+        let b = doc_with_label("b", Some("2026-05-01"), None, "Same");
+        let r = ResolvedSort::by(SortAxis::Order);
+        let order = |docs: &[&TestDocWithLabel]| -> Vec<String> {
+            sort_by_resolved(docs, &r).iter().map(|d| d.clean_stem().to_string()).collect()
+        };
+        assert_eq!(order(&[&b, &a]), vec!["a", "b"]);
+        assert_eq!(order(&[&a, &b]), vec!["a", "b"]);
     }
 
     #[test]
