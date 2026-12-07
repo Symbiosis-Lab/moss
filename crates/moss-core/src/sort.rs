@@ -153,9 +153,16 @@ impl ResolvedSort {
         sort
     }
 
-    pub fn pin_cmp(&self, a: &DateSortKey<'_>, b: &DateSortKey<'_>) -> Option<std::cmp::Ordering> {
-        (self.has_pins() && (a.order.is_some() || b.order.is_some()))
-            .then(|| cmp_order(a.order, b.order).then_with(|| a.url_path.cmp(b.url_path)))
+    /// The one comparator for a listing's entries, whether read off pages or
+    /// off their cards: each key's `order` is scoped (to `folder`, else the
+    /// sort's own), pins go first by order, and `by_axis` settles the rest.
+    pub fn cmp_keys(&self, folder: Option<&str>, mut a: DateSortKey<'_>, mut b: DateSortKey<'_>, by_axis: impl FnOnce(&DateSortKey<'_>, &DateSortKey<'_>) -> std::cmp::Ordering) -> std::cmp::Ordering {
+        a.order = self.order_in(folder, a.url_path, a.order);
+        b.order = self.order_in(folder, b.url_path, b.order);
+        if self.has_pins() && (a.order.is_some() || b.order.is_some()) {
+            return cmp_order(a.order, b.order).then_with(|| a.url_path.cmp(b.url_path));
+        }
+        by_axis(&a, &b)
     }
 
     /// Axis driving card *presentation* (the meta slot), as opposed to
@@ -318,6 +325,7 @@ pub fn inferred_sort<D: SortableDoc>(children: &[&D]) -> ResolvedSort {
     ResolvedSort::by(legacy_axis(children, |d| d.order().is_some()))
 }
 
+// Picks `Order` from any ordered entry and never infers pins, which `infer_axis` does not: a typed list and nav labels need that.
 fn legacy_axis<D: SortableDoc>(children: &[&D], ordered: impl Fn(&D) -> bool) -> SortAxis {
     let pages = || children.iter().copied().filter(|c| !c.is_folder_index());
     if pages().any(&ordered) {
@@ -703,25 +711,21 @@ where
         is_folder: d.is_folder_index(),
         label: d.label(),
         url_path: d.url_path(),
-        order: resolved.order_in(None, d.url_path(), d.order()),
+        order: d.order(),
     };
     let axis_cmp = |a: &&'a D, b: &&'a D| -> std::cmp::Ordering {
-        let (ak, bk) = (date_key(a), date_key(b));
-        if let Some(cmp) = resolved.pin_cmp(&ak, &bk) {
-            return cmp;
-        }
-        match resolved.axis {
-            SortAxis::Date => cmp_date_axis(&ak, &bk, false),
-            SortAxis::DateAsc => cmp_date_axis(&ak, &bk, true),
-            // Equal weight: the dated page first, newest first, as the date axis has it.
-            SortAxis::Order => cmp_order(ak.order, bk.order)
-                .then_with(|| cmp_dated_first(ak.date, bk.date, false))
-                .then_with(|| if ak.order.is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
-            SortAxis::Title => cmp_labels(a.label(), b.label()),
-        }
-        // Same settlement on every axis: two pages with one order or one
-        // title fall back to their url path, as tied dates do above.
-        .then_with(|| a.url_path().cmp(b.url_path()))
+        resolved.cmp_keys(None, date_key(a), date_key(b), |ak, bk| {
+            match resolved.axis {
+                SortAxis::Date => cmp_date_axis(ak, bk, false),
+                SortAxis::DateAsc => cmp_date_axis(ak, bk, true),
+                SortAxis::Order => cmp_order(ak.order, bk.order)
+                    .then_with(|| cmp_dated_first(ak.date, bk.date, false))
+                    .then_with(|| if ak.order.is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
+                SortAxis::Title => cmp_labels(a.label(), b.label()),
+            }
+            // Two pages with one order or one title fall back to their url path.
+            .then_with(|| a.url_path().cmp(b.url_path()))
+        })
     };
 
     match &resolved.explicit_order {
@@ -873,7 +877,7 @@ mod sort_dispatch_tests {
         assert_eq!(order(&[&new, &undated, &old]), expected);
     }
 
-    /// Equal weight and equal dates fall through to the filename.
+    /// Guard, not a fix test: equal weight and equal dates fall through to the filename.
     #[test]
     fn equal_weight_and_equal_dates_list_by_filename() {
         let a = doc_with_label("a", Some("2026-05-01"), None, "Same");

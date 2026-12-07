@@ -50,34 +50,15 @@ impl RowsAsk<'_> {
         self.pre_ordered || self.sort.is_some_and(|s| !s.axis.shows_date() || s.explicit_order.is_some())
     }
 
-    fn group(&self) -> &str {
-        if self.group == "year" && self.is_sequence() { "none" } else { self.group }
-    }
-
-    fn is_sequence(&self) -> bool {
-        self.sort.is_some_and(ResolvedSort::is_sequence)
-    }
-
     fn is_pin(&self, item: &ChildItemProps) -> bool {
-        let in_upcoming_run = self.group() == "upcoming" && self.upcoming.contains(item.url_path.as_str());
-        self.sort.is_some_and(|s| s.is_pin(self.folder, &item.url_path, item.order, in_upcoming_run))
+        self.sort.is_some_and(|s| s.is_pin(self.folder, &item.url_path, item.order, false))
     }
 
-    fn date_cmp(&self, a: &ChildItemProps, b: &ChildItemProps, ascending: bool) -> std::cmp::Ordering {
-        let order = |k: &crate::sort::DateSortKey<'_>| {
-            if let Some(sort) = self.sort {
-                sort.order_in(self.folder, k.url_path, k.order)
-            } else {
-                crate::sort::scoped_order(self.folder, k.url_path, k.order)
-            }
-        };
-        let (mut ak, mut bk) = (a.date_sort_key(), b.date_sort_key());
-        (ak.order, bk.order) = (order(&ak), order(&bk));
-        self.sort.and_then(|sort| {
-            let a_pin = crate::sort::DateSortKey { order: ak.order.filter(|_| self.is_pin(a)), ..ak };
-            let b_pin = crate::sort::DateSortKey { order: bk.order.filter(|_| self.is_pin(b)), ..bk };
-            sort.pin_cmp(&a_pin, &b_pin)
-        }).unwrap_or_else(|| crate::sort::cmp_date_axis(&ak, &bk, ascending))
+    /// Cards by their own date, through the comparator core sorts pages with.
+    fn sort_by_date(&self, cards: &mut [&ChildItemProps], ascending: bool) {
+        let by_date = ResolvedSort::by(SortAxis::Date);
+        let sort = self.sort.unwrap_or(&by_date);
+        cards.sort_by(|a, b| sort.cmp_keys(self.folder, a.date_sort_key(), b.date_sort_key(), |ak, bk| crate::sort::cmp_date_axis(ak, bk, ascending)));
     }
 }
 
@@ -129,21 +110,24 @@ pub fn arrange<'a>(items: &'a [ChildItemProps], ask: &RowsAsk<'_>) -> Arranged<'
     let axis = ask.axis();
     let keep = ask.keeps_order();
     let mut sorted: Vec<&ChildItemProps> = items.iter().collect();
-    if !keep {
-        let ascending = ask.sort.is_some_and(|s| s.axis == SortAxis::DateAsc);
-        sorted.sort_by(|a, b| ask.date_cmp(a, b, ascending));
+    let upcoming = ask.group == "upcoming";
+    if !keep && upcoming {
+        let (mut soon, mut rest): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|i| ask.upcoming.contains(i.url_path.as_str()));
+        ask.sort_by_date(&mut soon, true);
+        ask.sort_by_date(&mut rest, false);
+        sorted = soon.into_iter().chain(rest).collect();
+    } else if !keep {
+        ask.sort_by_date(&mut sorted, ask.sort.is_some_and(|s| s.axis == SortAxis::DateAsc));
     }
-    let (mut pins, mut remainder): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|item| ask.is_pin(item));
-    if ask.group() == "upcoming" {
-        remainder = upcoming_first(remainder, std::mem::take(&mut pins), ask, keep);
-    }
+    // Core already puts an upcoming listing's pins between its two runs.
+    let (pins, remainder): (Vec<_>, Vec<_>) = if upcoming { (Vec::new(), sorted) } else { sorted.into_iter().partition(|item| ask.is_pin(item)) };
     // After the pins, folders normally lead. Typed order keeps its positions
     // unless grouping by year. In a chronology without year sections a dated
     // folder takes its place by date.
     let typed = ask.sort.is_some_and(|s| s.explicit_order.is_some());
-    let grouped_pins = ask.group() == "upcoming" && ask.sort.is_some_and(ResolvedSort::has_pins);
-    let folders_lead = !grouped_pins && (!typed || ask.group() == "year");
-    let interleave_dated = ask.group() != "year" && axis.shows_date();
+    let grouped_pins = ask.group == "upcoming" && ask.sort.is_some_and(ResolvedSort::has_pins);
+    let folders_lead = !grouped_pins && (!typed || ask.group == "year");
+    let interleave_dated = ask.group != "year" && axis.shows_date();
     let (folders, articles) = remainder
         .into_iter()
         .partition(|i| folders_lead && i.subfolder && !(interleave_dated && i.date_display.is_some()));
@@ -157,14 +141,15 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
         return String::new();
     }
     let arranged = arrange(items, ask);
-    if !ask.no_dates && !ask.is_sequence() {
+    let sequence = ask.sort.is_some_and(ResolvedSort::is_sequence);
+    if !ask.no_dates && !sequence {
         return arranged_html(&arranged, items, ask, pictures, lang, typesetting);
     }
     // Stripped after `arrange`, which places a dated folder by its date.
     let undated = |run: &[&ChildItemProps]| -> Vec<ChildItemProps> {
         run.iter().map(|i| {
             let mut item = ChildItemProps { date_display: None, ..(*i).clone() };
-            if ask.is_sequence() {
+            if sequence {
                 item.when_html = None;
             }
             item
@@ -201,9 +186,9 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     if summary && !folders.is_empty() && !articles.is_empty() {
         html.push_str("<hr class=\"moss-child-section-divider\" />\n");
     }
-    if ask.group() == "upcoming" {
+    if ask.group == "upcoming" {
         html.push_str(&upcoming_sections(articles, ask.upcoming, row));
-    } else if ask.group() == "year" && !articles.is_empty() {
+    } else if ask.group == "year" && !articles.is_empty() {
         let sections: Vec<String> = bucket_by_year(articles).into_iter().map(|(year, arts)| {
             if !summary {
                 return minimal_year_section(year, &arts, ask.no_dates, lang, typesetting);
@@ -227,17 +212,6 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     let holds = ListHolds::of(items.iter().map(ChildItemProps::is_collection));
     let variant = if lead { super::ListVariant::Lead } else { super::ListVariant::Plain };
     cards_container(data_layout, variant, ask.is_embed, ask.placement, super::ListFacts { axis, holds, folder: ask.folder, has_covers: false }, html.trim())
-}
-
-/// Events that have not ended first, then the pins that lead the earlier run
-/// and the rest. With `keep_order` each part keeps its given order.
-fn upcoming_first<'a>(items: Vec<&'a ChildItemProps>, pins: Vec<&'a ChildItemProps>, ask: &RowsAsk<'_>, keep_order: bool) -> Vec<&'a ChildItemProps> {
-    let (mut soon, mut rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| ask.upcoming.contains(i.url_path.as_str()));
-    if !keep_order {
-        soon.sort_by(|a, b| ask.date_cmp(a, b, true));
-        rest.sort_by(|a, b| ask.date_cmp(a, b, false));
-    }
-    soon.into_iter().chain(pins).chain(rest).collect()
 }
 
 /// The two runs as `<section class="moss-cards-group" data-group="…">`; an

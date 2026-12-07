@@ -135,7 +135,6 @@ pub fn render(
                     html_escape(&date_formatters::format_month_prefix(&props.date_display, lang, typesetting))
                 })
         } else {
-            // Year + month (e.g., "2025 · 11")
             props.date_display.clone()
         };
         // The page's resolved place next to its date — see `with_place`. Applied

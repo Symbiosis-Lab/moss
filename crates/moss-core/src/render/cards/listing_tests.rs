@@ -96,7 +96,7 @@ fn scoped_listing_at_half_ordered_hides_dates_in_every_card_style() {
     ];
     let (none, place) = (HashSet::new(), Default::default());
     for style in ["list", "summary", "lead", "grid", "poster"] {
-        let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, "year", &none, &place) };
+        let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, "none", &none, &place) };
         let html = rows_html(&items, &ask, &(), Language::En, None);
         assert!(html.find("/course/one/").unwrap() < html.find("/course/two/").unwrap(), "{style}: {html}");
         assert!(!html.contains("2023") && !html.contains("2024") && !html.contains("<h2>"), "{style}: {html}");
@@ -155,7 +155,7 @@ fn mixed_folder_and_article_pins_share_one_prefix_and_threshold() {
         let sort = crate::sort::resolve_listing_sort("course", None, &refs);
         assert_eq!(sort.is_sequence(), sequence, "two of {n} listed entries are pinned");
         for style in ["list", "summary", "lead", "grid", "poster"] {
-            let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, "year", &none, &place) };
+            let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, if sequence { "none" } else { "year" }, &none, &place) };
             let html = rows_html(&items[..n], &ask, &(), Language::En, None);
             let position = |name: &str| html.find(name).unwrap_or_else(|| panic!("{name} missing: {html}"));
             assert!(position("/course/lesson/") < position("/course/section/")

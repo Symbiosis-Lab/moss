@@ -87,7 +87,6 @@ pub fn instantiate_template_frontmatter(
     if frontmatter.contains_key("date") {
         frontmatter.insert("date".to_string(), Value::String(now.to_string()));
     }
-    // The captured page's own schedule is not the new page's.
     for key in SCHEDULE_KEYS {
         if frontmatter.get(key).is_some_and(|v| !frontmatter::is_blank(v)) {
             frontmatter.insert(key.to_string(), Value::String(String::new()));
