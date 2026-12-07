@@ -39,7 +39,7 @@ import {
 } from '@symbiosis-lab/moss-syntax';
 import { assetCompletionInfo } from './asset-preview.js';
 import { SHORTCODE_CATALOG, applyShortcodeTemplate, ts } from './cm-shortcode-catalog.js';
-import { blockAlreadyClosed, chooseFence } from './cm/fence-insert.js';
+import { chooseFence } from './cm/fence-insert.js';
 import { commitPending, pendingCreateDestination, pendingCreateHook, pendingOf, pendingQuery } from './cm/pending-insert.js';
 
 /** Kinds offered for a bare inline `![](…)` target (the 'image' phase). */
@@ -135,8 +135,6 @@ export function parseCompletionContext(
 
   return parseInlineTargetPhase(lineText, cursorInLine);
 }
-
-export { blockAlreadyClosed };
 
 /** The link syntax a phase writes in; null for the catalog phases. */
 function syntaxOf(ctx: CompletionPhase): LinkSyntax | null {
@@ -355,22 +353,9 @@ export function completionSource(
           label: s.name,
           detail: ts(s.detailKey),
           apply: (view: EditorView) => {
-            if (chooseFence(view, s.name)) return;
-            // Re-resolve the line at APPLY time (the doc may have changed since
-            // the source ran). If the block ALREADY has a close fence below,
-            // insert only the name — injecting the full template (placeholder
-            // body + a premature `:::`) would orphan the existing body.
-            const applyLine = view.state.doc.line(
-              Math.min(lineNumber, view.state.doc.lines),
-            );
-            const lineEnd = applyLine.from + applyLine.text.length;
-            if (blockAlreadyClosed(view.state, applyLine.number)) {
-              view.dispatch({
-                changes: { from: applyLine.from + 3, to: lineEnd, insert: s.name },
-              });
-              return;
-            }
-            applyShortcodeTemplate(view, s, applyLine.from + 3, lineEnd);
+            if (chooseFence(view, s.name, lineNumber)) return;
+            const applyLine = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
+            applyShortcodeTemplate(view, s, applyLine.from + 3, applyLine.to);
           },
         }));
       if (options.length === 0) return pendingOf(context.state)?.kind === 'fence' ? noBlockNamed(line.from + ctx.from, ctx.query) : null;

@@ -58,6 +58,7 @@ describe('typing ::: at the start of a line', () => {
     ['in a code fence', '```\n::|\n```'],
     ['in front matter', '---\n::|\n---\n'],
     ['inside an open block, where it closes the block', ':::grid\nx\n::|'],
+    ['inside a block whose name the build reads but \\w does not', ':::图\nx\n::|'],
     ['before a name, which is an existing fence being completed', '::|grid'],
   ])('stays text %s', (_n, doc) => {
     const view = mount(doc);

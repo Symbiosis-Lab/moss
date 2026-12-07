@@ -5,45 +5,35 @@
 // closing fence in one transaction, as an empty pair ahead of any text.
 
 import { EditorView, keymap } from '@codemirror/view';
-import { Facet, Prec, type EditorState } from '@codemirror/state';
+import { Facet, Prec, type ChangeSpec, type EditorState } from '@codemirror/state';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { acceptCompletion, closeCompletion, completionStatus } from '@codemirror/autocomplete';
+import { flattenBlocks, shortcodeBlocksIn, type ShortcodeBlockInfo } from '@symbiosis-lab/moss-syntax/cm6';
 import { SHORTCODE_CATALOG } from '../cm-shortcode-catalog.js';
 import { isInCode } from '../cm-wikilink-complete.js';
 import { beginPending, cancelPending, commitPending, pendingOf, pendingQuery } from './pending-insert.js';
 
-/** Lines of the document, as `blockAlreadyClosed` and the open-block scan read them. */
-type Lines = { doc: { lines: number; line(n: number): { text: string } } };
+/** The blocks the build would pair once `change` is made, and the start of the line `at` lands on. */
+function pairsAfter(state: EditorState, change: ChangeSpec, at: number): { blocks: ShortcodeBlockInfo[]; lineFrom: number } {
+  const next = state.update({ changes: change }).state;
+  // On a timeout the partial tree pairs fewer blocks, which reads as "not closed".
+  const tree = ensureSyntaxTree(next, next.doc.length, 200) ?? syntaxTree(next);
+  return { blocks: flattenBlocks(shortcodeBlocksIn(next, tree)), lineFrom: next.doc.lineAt(at).from };
+}
 
-const OPEN_FENCE = /^(:{3,})\s*[\w-]/;
-const CLOSE_FENCE = /^\s*(:{3,})\s*$/;
-
-/**
- * True when the fence line at `lineNumber` already has a closing fence below
- * it, i.e. the person is re-completing the NAME of an EXISTING block. Scanning
- * stops at the first other open fence: if another block starts before any bare
- * close fence, this block is unclosed.
- */
-export function blockAlreadyClosed(state: Lines, lineNumber: number): boolean {
-  for (let n = lineNumber + 1; n <= state.doc.lines; n++) {
-    const text = state.doc.line(n).text;
-    if (/^\s*:{3,}\s*$/.test(text)) return true;
-    if (/^:{3,}\s*\w/.test(text)) return false;
-  }
-  return false;
+/** Whether the fence written as `head` over `from`..`to` already has a closer below: then only its name changes. */
+function closedBelow(state: EditorState, from: number, to: number, head: string): boolean {
+  const { blocks, lineFrom } = pairsAfter(state, { from, to, insert: head }, from);
+  return blocks.some((b) => b.from === lineFrom);
 }
 
 /** Whether the page's front matter was read into its own store: a `---` that opens this document is then a rule of the body. */
 export const frontMatterApart = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
 
-/** Whether an open fence above `lineNumber` has no closer yet: a bare `:::` there is its closer, as the build reads it. */
-function enclosed(state: Lines, lineNumber: number): boolean {
-  let depth = 0;
-  for (let n = 1; n < lineNumber; n++) {
-    const text = state.doc.line(n).text;
-    if (OPEN_FENCE.test(text)) depth++;
-    else if (CLOSE_FENCE.test(text) && depth > 0) depth--;
-  }
-  return depth > 0;
+/** Whether the `:::` that typing at `pos` completes closes an open block, as the build reads it. */
+function closesABlock(state: EditorState, pos: number): boolean {
+  const { blocks, lineFrom } = pairsAfter(state, { from: pos, insert: ':' }, pos);
+  return blocks.some((b) => b.closeFrom === lineFrom);
 }
 
 function inFrontMatter(state: EditorState, pos: number): boolean {
@@ -66,16 +56,25 @@ export function splitFence(query: string): { colons: string; name: string; rest:
 
 export const blockNames = (): string[] => SHORTCODE_CATALOG.map((s) => s.name);
 
-/** Writes the chosen block's fence pair for the pending `:::`, with the settings typed after its name. */
-export function chooseFence(view: EditorView, name: string): boolean {
+/**
+ * Writes the chosen block's name for the pending `:::`, with the settings typed after it, or, given
+ * `lineNumber`, on that existing fence line. A fence the build already pairs with a closer below
+ * changes only its name; a pending one with none gets its closing fence. False when neither applies.
+ */
+export function chooseFence(view: EditorView, name: string, lineNumber?: number): boolean {
   const p = pendingOf(view.state);
-  if (!p || p.kind !== 'fence') return false;
+  if (!p || p.kind !== 'fence') {
+    if (lineNumber === undefined) return false;
+    const line = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
+    if (!closedBelow(view.state, line.from + 3, line.to, name)) return false;
+    view.dispatch({ changes: { from: line.from + 3, to: line.to, insert: name } });
+    return true;
+  }
   const { colons, rest } = splitFence(pendingQuery(view.state));
   const run = p.open + colons;
   const line = view.state.doc.lineAt(p.from);
   const head = run + name + (rest ? ' ' + rest : '');
-  // A closer already below: only the name (and settings) changes, the body stays.
-  if (blockAlreadyClosed(view.state, line.number)) return commitPending(view, head);
+  if (closedBelow(view.state, p.from, p.to, head)) return commitPending(view, head);
   const trailing = view.state.sliceDoc(p.to, line.to) !== '';
   return commitPending(view, `${head}\n\n${run}${trailing ? '\n' : ''}`, head.length + 1);
 }
@@ -87,7 +86,7 @@ const fenceTrigger = EditorView.inputHandler.of((view, from, to, text) => {
   if (from - line.from !== 2 || line.text.slice(0, 2) !== '::') return false;
   // A name right after the caret is an existing fence whose run is being completed.
   if (/^[\w-]/.test(line.text.slice(2))) return false;
-  if (!insertAllowed(view.state, from) || enclosed(view.state, line.number)) return false;
+  if (!insertAllowed(view.state, from) || closesABlock(view.state, from)) return false;
   return beginPending(view, line.from, to, ':::', '', 'fence');
 });
 
