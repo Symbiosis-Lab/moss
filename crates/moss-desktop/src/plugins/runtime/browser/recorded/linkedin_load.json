@@ -1,0 +1,175 @@
+{
+ "_source": "LinkedIn's article editor as served to a signed-in account, 2026-12-07: text redacted and ids replaced, keys, nesting and state words as served. On a fresh load the page carries this reply as a datalet pair (a hidden <code> with the body and one naming its request) and fetches nothing.",
+ "id": "7400000000000000123",
+ "request": "/voyager/api/voyagerPublishingDashFirstPartyArticles?q=latestDraftById&firstPartyArticleUrn=urn%3Ali%3Afsd_firstPartyArticle%3A7400000000000000123",
+ "accept_normalized": {
+  "data": {
+   "entityUrn": "urn:li:collectionResponse:redacted",
+   "paging": {
+    "count": 10,
+    "start": 0,
+    "links": []
+   },
+   "*elements": [
+    "urn:li:fsd_firstPartyArticle:7400000000000000123"
+   ],
+   "$type": "com.linkedin.restli.common.CollectionResponse"
+  },
+  "included": [
+   {
+    "viewerAllowedToEdit": null,
+    "featured": null,
+    "memberContributionInsight": null,
+    "linkedInArticleUrn": "urn:li:linkedInArticle:7400000000000000123",
+    "issueNumber": null,
+    "annotationActionType": null,
+    "coverMedia": null,
+    "title": "redacted",
+    "contentHtml": "redacted",
+    "locale": null,
+    "seoTitle": null,
+    "socialDetailUrn": null,
+    "content": [
+     {
+      "textBlock": {
+       "type": "PARAGRAPH",
+       "content": {
+        "text": "redacted",
+        "attributesV2": [
+         {
+          "start": 36,
+          "length": 11,
+          "detailDataUnion": {
+           "hyperlink": "redacted"
+          },
+          "$type": "com.linkedin.voyager.dash.common.text.TextAttribute"
+         },
+         {
+          "start": 89,
+          "length": 4,
+          "detailDataUnion": {
+           "hyperlink": "redacted"
+          },
+          "$type": "com.linkedin.voyager.dash.common.text.TextAttribute"
+         }
+        ],
+        "$type": "com.linkedin.voyager.dash.common.text.TextViewModel"
+       },
+       "$type": "com.linkedin.voyager.dash.publishing.TextBlock"
+      }
+     },
+     {
+      "textBlock": {
+       "type": "HEADING_2",
+       "content": {
+        "text": "redacted",
+        "attributesV2": [],
+        "$type": "com.linkedin.voyager.dash.common.text.TextViewModel"
+       },
+       "$type": "com.linkedin.voyager.dash.publishing.TextBlock"
+      }
+     }
+    ],
+    "createdAt": 1765100000000,
+    "articlePublishedTimeDescription": null,
+    "entityUrn": "urn:li:fsd_firstPartyArticle:7400000000000000123",
+    "followingStateUrn": "urn:li:fsd_followingState:urn:li:fsd_profile:ACoAAPROFILE",
+    "articleType": "FIRST_PARTY_ARTICLE",
+    "contentDescription": null,
+    "surveyComponent": null,
+    "state": "DRAFT",
+    "contentSegments": null,
+    "updatedAt": 1765100000000,
+    "articleActionUnions": [],
+    "trackingId": null,
+    "annotation": null,
+    "socialProofInsight": null,
+    "publishedAt": null,
+    "seoDescription": null,
+    "servedLocale": null,
+    "articleAnnotation": null,
+    "version": 16,
+    "availableLocales": [],
+    "$type": "com.linkedin.voyager.dash.publishing.FirstPartyArticle",
+    "activityUrn": null,
+    "initialUpdateUrn": null,
+    "coverMediaV2Union": null,
+    "ugcPostUrn": null,
+    "series": null,
+    "permalink": null,
+    "gatedArticleMetadata": null,
+    "sponsoredAccountUrn": null,
+    "scheduledAt": null,
+    "authors": [
+     {
+      "profileUrn": "urn:li:fsd_profile:ACoAAPROFILE"
+     }
+    ]
+   }
+  ]
+ },
+ "accept_json": {
+  "elements": [
+   {
+    "linkedInArticleUrn": "urn:li:linkedInArticle:7400000000000000123",
+    "title": "redacted",
+    "contentHtml": "redacted",
+    "version": 16,
+    "content": [
+     {
+      "textBlock": {
+       "type": "PARAGRAPH",
+       "content": {
+        "text": "redacted",
+        "attributesV2": [
+         {
+          "start": 36,
+          "length": 11,
+          "detailDataUnion": {
+           "hyperlink": "redacted"
+          }
+         },
+         {
+          "start": 89,
+          "length": 4,
+          "detailDataUnion": {
+           "hyperlink": "redacted"
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "textBlock": {
+       "type": "HEADING_2",
+       "content": {
+        "text": "redacted",
+        "attributesV2": []
+       }
+      }
+     }
+    ],
+    "availableLocales": [],
+    "createdAt": 1765100000000,
+    "entityUrn": "urn:li:fsd_firstPartyArticle:7400000000000000123",
+    "followingStateUrn": "urn:li:fsd_followingState:urn:li:fsd_profile:ACoAAPROFILE",
+    "articleType": "FIRST_PARTY_ARTICLE",
+    "state": "DRAFT",
+    "updatedAt": 1765100000000,
+    "authors": [
+     {
+      "profileUrn": "urn:li:fsd_profile:ACoAAPROFILE"
+     }
+    ],
+    "articleActionUnions": []
+   }
+  ],
+  "paging": {
+   "count": 10,
+   "start": 0,
+   "links": []
+  }
+ },
+ "page": "<code style=\"display: none\" id=\"bpr-guid-505009\">\n  {&quot;data&quot;:{&quot;entityUrn&quot;:&quot;urn:li:collectionResponse:redacted&quot;,&quot;paging&quot;:{&quot;count&quot;:10,&quot;start&quot;:0,&quot;links&quot;:[]},&quot;*elements&quot;:[&quot;urn:li:fsd_firstPartyArticle:7400000000000000123&quot;],&quot;$type&quot;:&quot;com.linkedin.restli.common.CollectionResponse&quot;},&quot;included&quot;:[{&quot;viewerAllowedToEdit&quot;:null,&quot;featured&quot;:null,&quot;memberContributionInsight&quot;:null,&quot;linkedInArticleUrn&quot;:&quot;urn:li:linkedInArticle:7400000000000000123&quot;,&quot;issueNumber&quot;:null,&quot;annotationActionType&quot;:null,&quot;coverMedia&quot;:null,&quot;title&quot;:&quot;redacted&quot;,&quot;contentHtml&quot;:&quot;redacted&quot;,&quot;locale&quot;:null,&quot;seoTitle&quot;:null,&quot;socialDetailUrn&quot;:null,&quot;content&quot;:[{&quot;textBlock&quot;:{&quot;type&quot;:&quot;PARAGRAPH&quot;,&quot;content&quot;:{&quot;text&quot;:&quot;redacted&quot;,&quot;attributesV2&quot;:[{&quot;start&quot;:36,&quot;length&quot;:11,&quot;detailDataUnion&quot;:{&quot;hyperlink&quot;:&quot;redacted&quot;},&quot;$type&quot;:&quot;com.linkedin.voyager.dash.common.text.TextAttribute&quot;},{&quot;start&quot;:89,&quot;length&quot;:4,&quot;detailDataUnion&quot;:{&quot;hyperlink&quot;:&quot;redacted&quot;},&quot;$type&quot;:&quot;com.linkedin.voyager.dash.common.text.TextAttribute&quot;}],&quot;$type&quot;:&quot;com.linkedin.voyager.dash.common.text.TextViewModel&quot;},&quot;$type&quot;:&quot;com.linkedin.voyager.dash.publishing.TextBlock&quot;}},{&quot;textBlock&quot;:{&quot;type&quot;:&quot;HEADING_2&quot;,&quot;content&quot;:{&quot;text&quot;:&quot;redacted&quot;,&quot;attributesV2&quot;:[],&quot;$type&quot;:&quot;com.linkedin.voyager.dash.common.text.TextViewModel&quot;},&quot;$type&quot;:&quot;com.linkedin.voyager.dash.publishing.TextBlock&quot;}}],&quot;createdAt&quot;:1765100000000,&quot;articlePublishedTimeDescription&quot;:null,&quot;entityUrn&quot;:&quot;urn:li:fsd_firstPartyArticle:7400000000000000123&quot;,&quot;followingStateUrn&quot;:&quot;urn:li:fsd_followingState:urn:li:fsd_profile:ACoAAPROFILE&quot;,&quot;articleType&quot;:&quot;FIRST_PARTY_ARTICLE&quot;,&quot;contentDescription&quot;:null,&quot;surveyComponent&quot;:null,&quot;state&quot;:&quot;DRAFT&quot;,&quot;contentSegments&quot;:null,&quot;updatedAt&quot;:1765100000000,&quot;articleActionUnions&quot;:[],&quot;trackingId&quot;:null,&quot;annotation&quot;:null,&quot;socialProofInsight&quot;:null,&quot;publishedAt&quot;:null,&quot;seoDescription&quot;:null,&quot;servedLocale&quot;:null,&quot;articleAnnotation&quot;:null,&quot;version&quot;:16,&quot;availableLocales&quot;:[],&quot;$type&quot;:&quot;com.linkedin.voyager.dash.publishing.FirstPartyArticle&quot;,&quot;activityUrn&quot;:null,&quot;initialUpdateUrn&quot;:null,&quot;coverMediaV2Union&quot;:null,&quot;ugcPostUrn&quot;:null,&quot;series&quot;:null,&quot;permalink&quot;:null,&quot;gatedArticleMetadata&quot;:null,&quot;sponsoredAccountUrn&quot;:null,&quot;scheduledAt&quot;:null,&quot;authors&quot;:[{&quot;profileUrn&quot;:&quot;urn:li:fsd_profile:ACoAAPROFILE&quot;}]}]}\n</code>\n<code style=\"display: none\" id=\"datalet-bpr-guid-505009\">\n  {\"request\":\"/voyager/api/voyagerPublishingDashFirstPartyArticles?q\\u003DlatestDraftById\\u0026firstPartyArticleUrn\\u003Durn%3Ali%3Afsd_firstPartyArticle%3A7400000000000000123\",\"status\":200,\"body\":\"bpr-guid-505009\",\"method\":\"GET\"}\n</code>"
+}
