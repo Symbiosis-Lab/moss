@@ -185,7 +185,7 @@ describe("iframe-bridge morph handler (local harness)", () => {
 
   test("a changed stylesheet keeps the old sheet applied until the new one has loaded", () => {
     // Rewriting the href in place drops the old sheet, and with it a token's scrubbed value, before the
-    // new sheet applies: for a frame the page showed the core ink (latency lab, scrub confirm).
+    // new sheet applies: for a frame the page showed the core ink.
     document.head.innerHTML = `<link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.A.css">`;
     const core = document.head.querySelector('link[href="/_moss/style.c1.css"]');
     const old = document.head.querySelector('link[href="/_moss/theme/style.A.css"]');
