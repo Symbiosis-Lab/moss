@@ -142,7 +142,7 @@ pub static BUILD: Kind = Kind {
         always("image_variants_stat_only"), always("image_variants_blob_checks"),
         always("image_transform_records_loaded"), always("files_sealed"),
         always("hash_index_hits_process"), always("hash_index_rehashed_process"),
-        always("proved_from_seal"), always("unchanged_at_entry"), count("cache_publication_failures"),
+        always("proved_from_seal"), always("unchanged_at_entry"), count("since_seal_walks"), count("cache_publication_failures"),
         // Reads a build waited on while the files were still in the cloud.
         count("cloud_reads_waiting"), count("cloud_reads_in_flight"), count("cloud_oldest_read_ms"),
         count("cloud_reads_fetched"), count("cloud_reads_still_in_cloud"), count("cloud_reads_failed"),

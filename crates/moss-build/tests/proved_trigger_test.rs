@@ -268,6 +268,7 @@ fn one_markdown_edit_renders_that_page_and_not_the_site() {
     site.write("about.md", "---\ntitle: About\n---\n\nAbout us, at length.\n");
     let record = build(site.root(), BuildTrigger::Unobserved);
     assert_eq!(count(&record, "proved_from_seal"), 1, "{record}");
+    assert_eq!(count(&record, "since_seal_walks"), 1, "the entry check and the proof share one walk: {record}");
     assert!(count(&record, "pages_rendered") >= 1, "{record}");
     assert!(count(&record, "pages_carried") > 0, "{record}");
 }
