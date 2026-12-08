@@ -93,7 +93,7 @@ pub fn select<'a, P: SitePage>(scope: &ListingScope<'_>, pages: &'a [P], site: L
 /// starting `./` or `../` is relative to the page's own folder in the site (a
 /// folder's home page is in the folder itself), any other is the folder's
 /// address as written.
-fn also_in_folder<'a>(entry: &'a str, url_path: &str, is_folder_index: bool) -> std::borrow::Cow<'a, str> {
+pub fn also_in_folder<'a>(entry: &'a str, url_path: &str, is_folder_index: bool) -> std::borrow::Cow<'a, str> {
     if !(entry.starts_with("./") || entry.starts_with("../") || entry == "..") {
         return entry.into();
     }
