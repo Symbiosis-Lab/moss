@@ -424,25 +424,30 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
     )
 }
 
-/// The hosts the site itself is served at: the address the person typed in
-/// `.moss/config.toml` and the `www.` its CDN answers on, else its own name on
-/// moss hosting. Never an address a publish reported or `MOSS_SITE_URL` named:
-/// plugin code can choose the first, and the second is not the site.
+/// The hosts the site itself answers at: the address the person typed in
+/// `.moss/config.toml` with its `www.` form, and its own name on moss hosting
+/// while moss hosts it, since that name redirects to the typed address and
+/// every hop of a redirect is checked. Never an address a publish reported or
+/// `MOSS_SITE_URL` named: plugin code can choose the first, and the second is
+/// not the site.
 fn own_site_hosts(project_path: &str) -> Vec<String> {
     use crate::build::{site_config, site_url::SiteUrl};
     let Ok(address) = site_config::read_project_config(project_path).and_then(|c| c.site_address()) else { return Vec::new() };
     let recorded = site_config::get_domain_config(project_path).unwrap_or_default();
+    let mut hosts = Vec::new();
     if let Some(address) = address {
         let Some(typed) = SiteUrl::parse(&address).ok().filter(SiteUrl::is_deployed) else { return Vec::new() };
-        let served = typed.clone().served(recorded.cdn_status.as_deref() == Some("active")).ok();
-        return std::iter::once(typed).chain(served).map(|url| url.host_name().to_string()).collect();
+        let served = typed.clone().served(true).ok();
+        hosts.extend(std::iter::once(typed).chain(served).map(|url| url.host_name().to_string()));
     }
-    let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()) else { return Vec::new() };
-    let hosts = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}"));
-    let hosts: Vec<String> = hosts.collect();
-    let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
-    let answered = answered.as_ref().and_then(|url| hosts.iter().find(|host| url.host_str() == Some(host)));
-    answered.or(hosts.first()).cloned().into_iter().collect()
+    let moss_hosts = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()).map(|id| {
+        let own: Vec<String> = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}")).collect();
+        let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
+        let answered = answered.as_ref().and_then(|url| own.iter().find(|host| url.host_str() == Some(host)));
+        answered.or(own.first()).cloned()
+    });
+    hosts.extend(moss_hosts.flatten());
+    hosts
 }
 
 /// The engine's `fetch` global (fetch_shim.rs).
@@ -2389,6 +2394,47 @@ mod tests {
         assert!(!reach(&reported, "https://chosen-by-plugin.example/"));
     }
 
+    /// The pictures are linked at the moss-hosted address, which redirects to the
+    /// custom domain the person typed; each hop of the redirect is checked.
+    #[tokio::test]
+    async fn a_plugin_declaring_its_site_reads_pictures_through_the_redirect_to_the_custom_domain() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        // allow:raw_write a test fixture in a temporary folder
+        std::fs::write(dir.path().join(".moss/config.toml"), "[site]\ndomain = \"example.org\"\n").unwrap();
+        // allow:raw_write a test fixture in a temporary folder
+        std::fs::write(dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"blog\"\nlast_deployment_url = \"https://blog.mosspub.page\"\n").unwrap();
+        let state = HostState::standalone();
+        let _run = state.hooks.begin_person_run("x").await;
+        let _env = crate::PinnedEnvironment::pin(crate::config::environment::HostingEnvironment::Production);
+        let declared = Declared { network: Some(crate::plugins::types::NetworkDecl { site: true, ..Default::default() }), ..Default::default() };
+        let host = EngineHost { app: None, state: &state, project_path: dir.path().to_str().unwrap(), plugin: Some("x"), asked_by: Some(AskedBy::Person), declared: Some(&declared) };
+        let reach = |u: &str| allowed_hosts(&host).check(&u.parse().unwrap()).is_ok();
+        for url in ["https://blog.mosspub.page/assets/a.jpg", "https://example.org/assets/a.jpg", "https://www.example.org/assets/a.jpg"] {
+            assert!(reach(url), "{url}");
+        }
+        assert!(!reach("https://other.mosspub.page/") && !reach("https://api.example.org/"));
+    }
+
+    /// A recorded site id names a moss-hosted host only while moss hosts the site.
+    #[tokio::test]
+    async fn a_site_hosted_elsewhere_does_not_reach_its_recorded_moss_host() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        // allow:raw_write a test fixture in a temporary folder
+        std::fs::write(dir.path().join(".moss/config.toml"), "[site]\ndomain = \"example.org\"\n[hooks]\ndeploy = \"onion\"\n").unwrap();
+        // allow:raw_write a test fixture in a temporary folder
+        std::fs::write(dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"blog\"\n").unwrap();
+        let state = HostState::standalone();
+        let _run = state.hooks.begin_person_run("x").await;
+        let _env = crate::PinnedEnvironment::pin(crate::config::environment::HostingEnvironment::Production);
+        let declared = Declared { network: Some(crate::plugins::types::NetworkDecl { site: true, ..Default::default() }), ..Default::default() };
+        let host = EngineHost { app: None, state: &state, project_path: dir.path().to_str().unwrap(), plugin: Some("x"), asked_by: Some(AskedBy::Person), declared: Some(&declared) };
+        let reach = |u: &str| allowed_hosts(&host).check(&u.parse().unwrap()).is_ok();
+        assert!(reach("https://example.org/a.jpg"));
+        assert!(!reach("https://blog.mosspub.page/a.jpg"));
+    }
+
     /// In its own process: the variable would reach every other test's builds.
     #[test]
     fn the_address_a_variable_names_is_not_a_host_of_the_site() {
@@ -2406,7 +2452,7 @@ mod tests {
         assert_eq!(crate::build::site_url::resolve_for_project(dir.path().to_str().unwrap(), None).unwrap().as_str(), "https://named.example", "the premise");
         let mut hosts = own_site_hosts(dir.path().to_str().unwrap());
         hosts.dedup();
-        assert_eq!(hosts, ["example.org"]);
+        assert_eq!(hosts, ["example.org", "www.example.org"]);
     }
 
     #[tokio::test]
