@@ -132,6 +132,7 @@ All notable changes to moss will be documented here.
 - A character reference in a page's text (`&#58;`, `&amp;`) shows as its character on the page's card, in its link preview and in its description; cards showed it as typed.
 - Settings › Publishing offers Add a host… under the Host menu again; it was hidden whenever Preview features was off.
 - On a page with `contents: pictures`, the open list of sections no longer covers the start of the text: its names, the picture and the fade behind them stop a gutter short of the text, as the plain contents' titles do. Where the margin has no room for a name, they still open over the text at full length.
+- `moss import` of a dark site (dark page, luminance under 0.18, light text) now fixes the site to the dark colour scheme instead of writing `light` beside dark colours.
 
 ## [0.15.33] - 2026-12-06
 

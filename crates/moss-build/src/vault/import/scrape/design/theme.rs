@@ -1,6 +1,6 @@
 //! The site's design written where moss reads it: the token overrides in
 //! `.moss/theme/style.css`, the font files they name in `.moss/theme/fonts/`,
-//! and `color_scheme = "light"` for a source with no dark scheme. The
+//! and a fixed `color_scheme` (`dark` for a dark page, else `light`) for a source with no dark scheme. The
 //! stylesheet is written only when absent or free of `--moss-*` overrides, the
 //! setting only when absent: a re-run never overwrites what the author shaped.
 
@@ -16,6 +16,8 @@ use super::super::crawl_state::HostPacer;
 use super::super::crawler::host_of;
 use super::super::fetch::{Client, fetch_raw, fetch_raw_bytes, hash_url, linked_filename, observe_pace};
 use moss_core::css::strip_comments;
+use moss_core::media::color::wcag::relative_luminance;
+use crate::build::components::color_extract::Rgba;
 use crate::build::theme_lint::PROP_DECL;
 use super::facts::sel;
 use super::mapping::{self, Overrides};
@@ -49,7 +51,7 @@ pub(super) async fn apply(capture: &Capture<'_>, pacer: &mut HostPacer, summary:
     // allow:raw_write the author's own source folder, not build output: the theme stylesheet
     fs::write(&style_path, css).map_err(|e| format!("Failed to write {}: {e}", style_path.display()))?;
     if facts.dark.is_none() {
-        light_scheme_unless_set(capture.out_dir)?;
+        fixed_scheme_unless_set(capture.out_dir, scheme_of(&facts.light))?;
     }
     summary.theme = ChromePart::Written;
     summary.tokens = token_count(&overrides);
@@ -210,13 +212,32 @@ fn is_font(bytes: &[u8]) -> bool {
     [b"wOF2".as_slice(), b"wOFF", b"OTTO", b"true", &[0, 1, 0, 0]].iter().any(|magic| bytes.starts_with(magic))
 }
 
-/// `[site] color_scheme = "light"`, unless the folder already says.
-fn light_scheme_unless_set(out_dir: &Path) -> Result<(), String> {
+/// Relative luminance at which black and white text have equal contrast (about 0.179).
+const CONTRAST_MIDPOINT: f32 = 0.18;
+
+/// The scheme a source with no dark variant is fixed to: `"dark"` when its
+/// page is dark and its text is light, else `"light"`, so the scheme agrees
+/// with the colour tokens written beside it. The page colour is blended over
+/// white by its alpha first, so a translucent wash over a light page reads light.
+fn scheme_of(colours: &style::Colours) -> &'static str {
+    // Text ignores its alpha: alpha 1.0 leaves its colour unblended.
+    let lum = |c: Rgba, alpha: f32| {
+        let channel = |v: u8| (f32::from(v) * alpha + 255.0 * (1.0 - alpha)) / 255.0;
+        relative_luminance(channel(c.rgb.0), channel(c.rgb.1), channel(c.rgb.2))
+    };
+    match (colours.background, colours.text) {
+        (Some(bg), Some(text)) if lum(bg, bg.alpha) < CONTRAST_MIDPOINT && lum(text, 1.0) >= CONTRAST_MIDPOINT && lum(text, 1.0) > lum(bg, bg.alpha) => "dark",
+        _ => "light",
+    }
+}
+
+/// `[site] color_scheme = <scheme>`, unless the folder already says.
+fn fixed_scheme_unless_set(out_dir: &Path, scheme: &str) -> Result<(), String> {
     let config = crate::vault::config::load_managed_toml(&out_dir.join(".moss").join("config.toml"))?;
     if config.root.get("site").and_then(|s| s.get("color_scheme")).is_some() {
         return Ok(());
     }
-    crate::vault::config::save_site_str(&out_dir.to_string_lossy(), "color_scheme", "light")
+    crate::vault::config::save_site_str(&out_dir.to_string_lossy(), "color_scheme", scheme)
 }
 
 #[cfg(test)]
