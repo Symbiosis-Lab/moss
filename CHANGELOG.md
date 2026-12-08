@@ -123,6 +123,7 @@ All notable changes to moss will be documented here.
 - A domain you already own, connected in the app, is set up the whole way, as `moss domain link` does it: `example.com` and `www.example.com` are both connected, the records to add show right after Connect, and "Finish setting up acceleration" starts it, or says that it could not. The app connected only the bare name, and that link did nothing. A connection that fails leaves the site's address as it was.
 - Stopping the `moss` command installed from npm with a signal (`kill <pid>`) now stops moss too. A server started with `moss build --serve` or `moss edit --serve` used to keep running on its port after the command ended.
 - `moss import` of a dark site (dark page, luminance under 0.18, light text) now fixes the site to the dark colour scheme instead of writing `light` beside dark colours.
+- `moss import --recursive` writes a page once when the site links it under addresses that differ only by scheme, a leading `www.`, a fragment or a trailing slash, and the pages declare the same canonical or have identical bodies, instead of a second copy named `name 2.md`.
 
 ## [0.15.33] - 2026-12-06
 
