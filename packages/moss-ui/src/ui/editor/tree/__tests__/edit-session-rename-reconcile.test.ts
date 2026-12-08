@@ -25,10 +25,11 @@ import { installPointerEventPolyfill, dir, file } from './test-helpers';
 
 installPointerEventPolyfill();
 
-const { mockListTree, mockGetProjectPath, mockRenameEntry } = vi.hoisted(() => ({
+const { mockListTree, mockGetProjectPath, mockRenameEntry, mockMoveEntries } = vi.hoisted(() => ({
   mockListTree: vi.fn(),
   mockGetProjectPath: vi.fn(),
   mockRenameEntry: vi.fn(),
+  mockMoveEntries: vi.fn(),
 }));
 
 vi.mock('../../../engine', () => ({
@@ -38,6 +39,7 @@ vi.mock('../../../engine', () => ({
     renameEntry: mockRenameEntry,
     // Bundle H: commitRename now calls renameEntryWithRefs (drop-in).
     renameEntryWithRefs: mockRenameEntry,
+    moveEntries: mockMoveEntries,
     copyFilesToProject: vi.fn(),
     deleteEntry: vi.fn(),
     revealEntry: vi.fn(),
@@ -153,5 +155,31 @@ describe('commitRename ordering survives reconcileSnapshot', () => {
 
     expect(registry.activeEntryId).toBe(blocksId);
     expect(registry.pathOf(blocksId)).toBe('blocks/blocks.md');
+  });
+
+  test('a refresh that lists the open page in the folder it is dragged to before the move returns keeps it open', async () => {
+    // Moving a page rewrites its links, which gives the moved file a new inode.
+    mockListTree.mockResolvedValue({ status: 'ok', data: dir(ROOT, [
+      file(`${ROOT}/blocks.md`), dir(`${ROOT}/posts`, [file(`${ROOT}/posts/old.md`)]),
+    ], { name: 'Mira Vale' }) });
+    await fileTree.refreshAndRender();
+    const blocksId = registry.getByPath('blocks.md')!;
+    fileTree.highlight(`${ROOT}/blocks.md`);
+    mockMoveEntries.mockImplementationOnce(async () => {
+      mockListTree.mockResolvedValue({ status: 'ok', data: dir(ROOT, [
+        dir(`${ROOT}/posts`, [file(`${ROOT}/posts/blocks.md`, { file_id: 'rewritten' }), file(`${ROOT}/posts/old.md`)]),
+      ], { name: 'Mira Vale' }) });
+      await fileTree.refreshAndRender();
+      return { status: 'ok', data: {
+        moved: [{ old_path: `${ROOT}/blocks.md`, new_path: `${ROOT}/posts/blocks.md` }],
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-3',
+      } };
+    });
+
+    await (fileTree as unknown as { ops: { moveEntriesTo(paths: string[], to: string): Promise<unknown> } })
+      .ops.moveEntriesTo(['blocks.md'], 'posts');
+
+    expect(registry.activeEntryId).toBe(blocksId);
+    expect(registry.pathOf(blocksId)).toBe('posts/blocks.md');
   });
 });

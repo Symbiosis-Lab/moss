@@ -319,17 +319,22 @@ export class EntryRegistry {
   private readonly moving = new Map<string, string>();
 
   /**
-   * A move this app is making: until `endMove`, a snapshot that lists `to` and
-   * no longer `from` carries the entry over instead of retiring it. File ids
-   * miss a move whose file is rewritten on the way, since the atomic write
-   * gives it a new inode.
+   * Runs `fn`, a move this app is making: while it runs, a snapshot that lists
+   * a `to` and no longer its `from` carries the entry over instead of retiring
+   * it. File ids miss a move whose file is rewritten on the way, since the
+   * atomic write gives it a new inode.
    */
-  beginMove(from: string, to: string): void {
-    this.moving.set(normalizePath(to), normalizePath(from));
-  }
-
-  endMove(to: string): void {
-    this.moving.delete(normalizePath(to));
+  async duringMove<T>(moves: readonly { from: string; to: string }[], fn: () => Promise<T>): Promise<T> {
+    const keys = moves.map(({ from, to }) => {
+      const key = normalizePath(to);
+      this.moving.set(key, normalizePath(from));
+      return key;
+    });
+    try {
+      return await fn();
+    } finally {
+      for (const key of keys) this.moving.delete(key);
+    }
   }
 
   /**

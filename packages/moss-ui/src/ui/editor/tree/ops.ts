@@ -359,9 +359,13 @@ export class TreeOps {
         : null;
       if (active !== null) host.documents.retarget(active.from, active.predictedTo, 'starting');
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
-      result = await host.documents.move(
-        paths.map(p => toAbsolute(p, host.projectRoot())),
-        toAbsolute(targetDirRel, host.projectRoot()),
+      // A tree refresh can list a destination before the retarget below runs.
+      result = await registry.duringMove(
+        paths.map(p => ({ from: p, to: childPath(targetDirRel, baseName(p)) })),
+        () => host.documents.move(
+          paths.map(p => toAbsolute(p, host.projectRoot())),
+          toAbsolute(targetDirRel, host.projectRoot()),
+        ),
       );
       // The backend's OWN destination for the active file, if it actually
       // moved (directly, or carried inside a selected ancestor folder) —

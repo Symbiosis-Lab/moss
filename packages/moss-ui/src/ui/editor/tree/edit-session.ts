@@ -374,19 +374,20 @@ export class TreeEditSession {
       // file, whose child the backend renames too (see carriesSelfNamedHome).
       const predict = sameParent && !host.carriesSelfNamedHome(oldPath);
       if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
-      // A tree refresh can list the destination before the rename below runs.
-      else registry.beginMove(oldPath, newPath);
 
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
       // Serialized through the gate, which is also what both gesture entry
       // points ask before opening a new inline edit. The gate stays OPEN across
       // this await on purpose: painting the predicted name while the vault-wide
       // link rewrite runs is the wait this path exists to remove.
+      const commit = () => host.gate.duringRenameCommit(() => via ? via.run() : host.documents.rename(
+        toAbsolute(oldPath, host.projectRoot()),
+        toAbsolute(newPath, host.projectRoot()),
+      ));
       try {
-        result = await host.gate.duringRenameCommit(() => via ? via.run() : host.documents.rename(
-          toAbsolute(oldPath, host.projectRoot()),
-          toAbsolute(newPath, host.projectRoot()),
-        ));
+        // Unpredicted, a tree refresh can list the destination before
+        // registry.rename below runs.
+        result = await (predict ? commit() : registry.duringMove([{ from: oldPath, to: newPath }], commit));
       } catch (err) {
         // ROLL BACK. A prediction with no rollback is a lie the user cannot see.
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
@@ -421,7 +422,6 @@ export class TreeEditSession {
 
       if (isActive) this.broadcastRenameComplete(oldPath, newPath);
     } finally {
-      host.registry().endMove(newPath);
       host.setEditorCommitLock(false);
     }
 
