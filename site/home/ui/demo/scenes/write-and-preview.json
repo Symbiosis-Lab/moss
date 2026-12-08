@@ -1,16 +1,1 @@
-{
-  "surface": "window",
-  "steps": [
-    {
-      "write": {
-        "target": "text.end",
-        "text": {
-          "en": "\n\nBlake published the poem in 1794, in Songs of Experience.",
-          "zh-hans": "\n\n此像作于甲寅年，即一六七四年。",
-          "zh-hant": "\n\n此像作於甲寅年，即一六七四年。"
-        }
-      },
-      "reveals": 1
-    }
-  ]
-}
+{"surface": "window", "steps": [{"write": {"target": "text.end", "text": {"en": "\n\n## First printed\n\nIn *1794*, by hand.\n\n- Songs of Experience\n\n", "zh-hans": "\n\n## 甲寅年所作\n\n此像*设色*绢本。\n\n- 一六七四年\n\n", "zh-hant": "\n\n## 甲寅年所作\n\n此像*設色*絹本。\n\n- 一六七四年\n\n"}}, "reveals": 1}, {"click": "insert.plus", "reveals": 10}, {"click": "insert.callout", "reveals": 2}, {"write": {"target": "text.end", "text": {"en": "\n\nSee also [[The Lamb", "zh-hans": "\n\n另见[[题跋", "zh-hant": "\n\n另見[[題跋"}}, "reveals": 1}, {"click": "completion.createPage", "reveals": 1}]}

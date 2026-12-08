@@ -779,10 +779,10 @@ const waitWindow = (page, test, arg, timeout = 30000) => page.waitForFunction(
 );
 const windowDone = (page) => waitWindow(page, ({ el }) => el.phase === 'done' && 'live' in el.dataset);
 
-// What the scene types, as far as the preview can show it.
+// What the scene types first, as the preview shows it: its first line, without Markdown's marks.
 async function sceneText(locale) {
   const { text } = (await sceneData(WINDOW_SCENE)).steps[0].write;
-  return text[locale].trim();
+  return text[locale].trim().split('\n')[0].replace(/^[#>*-]+\s*/, '').replaceAll('*', '');
 }
 
 // `hold` keeps the theme's request for the scene back, so the window is built only when the test
