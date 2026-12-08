@@ -18,6 +18,8 @@ export interface ImportDoorDeps {
   /** `typed`: the person typed, pasted or edited the address; false when a link filled it. */
   inspect(source: string, typed: boolean): Promise<ImportSource>;
   pickTarget(): Promise<string | null>;
+  /** The system file picker for an export, or null when nothing was chosen. */
+  pickFile(): Promise<string | null>;
   /** `waiting` asks the person what to do with readers an earlier import left. */
   start(source: string, typed: boolean, path: string, found: ImportSource, waiting: (readers: number) => Promise<WaitingChoice>): Promise<void>;
 }
@@ -43,10 +45,11 @@ export function importAddress(value: string): URL {
   return url;
 }
 
-/** A single dropped `.zip` is a candidate export; Rust decides what it holds. */
+/** A single dropped `.zip` or `.xml` (a WordPress export) is a candidate
+ *  export; Rust decides what it holds. */
 export function importDropSource(paths: string[]): string | null {
   const [path] = paths;
-  return paths.length === 1 && /(?:^\/|^[a-z]:[\\/]).*\.zip$/i.test(path) ? path : null;
+  return paths.length === 1 && /(?:^\/|^[a-z]:[\\/]).*\.(?:zip|xml)$/i.test(path) ? path : null;
 }
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() || path;
@@ -72,6 +75,7 @@ type Phase =
 export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
   host.innerHTML = `<form class="launcher__import" hidden>
     <label><span></span><input class="moss-input" type="text" autocomplete="off" spellcheck="false"></label>
+    <button type="button" class="launcher__cta launcher__choose-file"></button>
     <p class="launcher__status" aria-live="polite"></p>
     <div class="launcher__actions"><button type="submit" class="launcher__cta"></button>
     <button type="button" class="launcher__cta"></button></div>
@@ -81,7 +85,9 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
   const input = host.querySelector("input")!;
   const status = host.querySelector("p")!;
   const submit = host.querySelector<HTMLButtonElement>("button[type=submit]")!;
-  const cancel = host.querySelector<HTMLButtonElement>("button[type=button]")!;
+  const cancel = host.querySelector<HTMLButtonElement>(".launcher__actions button[type=button]")!;
+  const choose = host.querySelector<HTMLButtonElement>(".launcher__choose-file")!;
+  choose.textContent = t("launcher.import.choose_file");
 
   // Bumped on every edit, offer and close, so a late answer for an earlier
   // source is dropped instead of being shown or acted on.
@@ -90,6 +96,8 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
   // A link's address is not the person's own site until they edit it.
   let linked = false;
 
+  // The source can still be changed: not while starting or answering a question.
+  const editable = (p: Phase): boolean => p.at === "editing" || p.at === "recognised";
   const isFile = (): boolean => input.readOnly;
   const source = (): string => (isFile() ? input.value : importAddress(input.value).href);
   const enter = (next: Phase): void => {
@@ -97,6 +105,7 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
     submit.disabled = next.at === "inspecting" || next.at === "starting";
     cancel.disabled = next.at === "starting";
     input.disabled = next.at === "starting" || next.at === "waiting";
+    choose.hidden = !editable(next);
     submit.textContent = next.at === "recognised" || next.at === "starting" ? t("launcher.import.bring_in")
       : next.at === "waiting" ? t("panel.discard") : t("launcher.import.continue");
     cancel.textContent = next.at === "waiting" ? t("launcher.import.public_only") : t("dialog.cancel");
@@ -114,6 +123,13 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
     enter({ at: "editing" });
     deps.onClose?.();
   };
+  const fill = (value: string, isFile: boolean, fromLink: boolean): void => {
+    revision++;
+    input.value = value;
+    input.readOnly = isFile;
+    linked = fromLink;
+    preview();
+  };
   // Shown while an import is paused on readers an earlier import left.
   const waiting = (readers: number): Promise<WaitingChoice> => new Promise((answer) => {
     status.textContent = readers === 1 ? t("launcher.import.readers_waiting_one")
@@ -122,12 +138,16 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
   });
 
   input.addEventListener("input", () => { revision++; linked = false; preview(); });
+  choose.addEventListener("click", () => {
+    if (!editable(phase)) return;
+    void deps.pickFile().then((path) => { if (path && !form.hidden) fill(path, true, false); });
+  });
   cancel.addEventListener("click", () => (phase.at === "waiting" ? phase.answer("public") : close()));
   form.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (phase.at === "waiting") return phase.answer("discard");
-    if ((phase.at !== "editing" && phase.at !== "recognised") || !deps.available()) return;
+    if (!editable(phase) || !deps.available()) return;
     const mine = revision;
     const typed = !linked;
     let from: string;
@@ -167,15 +187,11 @@ export function mountImportDoor(host: HTMLElement, deps: ImportDoorDeps) {
     /** Show `value` (an address, or a file path when `isFile`; `fromLink` when a
      *  `moss://import` link gave it); false when busy. */
     offer(value = "", isFile = false, fromLink = false): boolean {
-      if (phase.at !== "editing" && phase.at !== "recognised") return false;
+      if (!editable(phase)) return false;
       if (!deps.available()) return false;
-      revision++;
-      input.value = value;
-      input.readOnly = isFile;
-      linked = fromLink;
       label.textContent = t("launcher.import.address");
       form.hidden = false;
-      preview();
+      fill(value, isFile, fromLink);
       input.focus();
       return true;
     },

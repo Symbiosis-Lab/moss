@@ -17,7 +17,8 @@ vi.mock("../settings/sections/analytics", () => ({
   AnalyticsSection: vi.fn().mockImplementation(() => ({ id: "analytics" })),
 }));
 
-import { __test__runHooksOnce, __test__resetHooksCache, __test__currentHooksGeneration, applyHooksReport } from "../app-hooks";
+import { __test__runHooksOnce, __test__resetHooksCache, __test__currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "../app-hooks";
+import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { setOverlayUp, __test__reset as resetOverlayGate } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/overlay-toast-gate";
 
 describe("runHooksOnce", () => {
@@ -95,6 +96,7 @@ describe("applyHooksReport", () => {
     unregisterSection: (id: string) => {
       unregistered.push(id);
     },
+    getSectionIds: () => registered.map((r) => r.id),
   };
   const fakeStore = { set: (v: unknown) => { reconcileSet.push(v); } };
   const fakeToast = {
@@ -145,6 +147,30 @@ describe("applyHooksReport", () => {
     );
     expect(unregistered).toEqual(["analytics"]);
     expect(registered).toEqual([]);
+  });
+
+  // A folder opened before its first publish gets "skipped"; the first
+  // publish to moss must bring the tab without opening the folder again.
+  it("registers AnalyticsSection when a first publish to moss lands, and not for another host", () => {
+    applyHooksReport(
+      { status: "ok", data: stubReport() } as any,
+      { trigger: "background", modal: fakeModal as any, store: fakeStore as any, toast: fakeToast as any },
+    );
+    const stop = registerAnalyticsOnFirstPublish(fakeModal as any);
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://x.example", method: "github", folder: "/s" });
+    expect(registered).toEqual([]);
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://tide.mosspub.page", method: "moss", folder: "/s" });
+    stop();
+    expect(registered.map((r) => r.id)).toEqual(["analytics"]);
+  });
+
+  it("leaves a registered Analytics section in place when a first publish lands", () => {
+    const mounted = { id: "analytics" };
+    registered.push({ id: "analytics", section: mounted });
+    const stop = registerAnalyticsOnFirstPublish(fakeModal as any);
+    eventBus.emit(Events.FIRST_PUBLISH_COMPLETE, { url: "https://tide.mosspub.page", method: "moss", folder: "/s" });
+    stop();
+    expect(registered).toEqual([{ id: "analytics", section: mounted }]);
   });
 
   const asked = { answer: null, plugins: [{ id: "stranger", display_name: "Stranger", deploys: false, waiting: true }] };

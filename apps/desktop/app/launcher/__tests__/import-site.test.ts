@@ -10,12 +10,13 @@ function setup() {
     exclusive: async (action) => action(),
     inspect: vi.fn(async () => ({ kind: 'ghost' as const, host: 'writer.example', title: null, admin: 'https://writer.example/ghost/', local: false })),
     pickTarget: vi.fn(async () => '/Sites/Writer'),
+    pickFile: vi.fn(async () => '/Users/me/Downloads/blog.WordPress.2026-12-01.xml'),
     start: vi.fn(async () => {}),
   };
   const host = document.querySelector<HTMLElement>('#import')!;
   const door = mountImportDoor(host, deps);
   const submit = () => host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
-  const cancel = () => host.querySelector<HTMLButtonElement>('button[type=button]')!.click();
+  const cancel = () => host.querySelector<HTMLButtonElement>('.launcher__actions button[type=button]')!.click();
   return { host, door, deps, submit, cancel, unavailable: () => { available = false; } };
 }
 
@@ -123,13 +124,30 @@ describe('the launcher import door', () => {
       door.offer('https://writer.example/'); submit(); await flush();
       submit(); await flush();
       expect(host.querySelector('p')!.textContent).toBe('12 readers from your last import are waiting');
-      const [primary, secondary] = host.querySelectorAll('button');
+      const [primary, secondary] = host.querySelectorAll('.launcher__actions button');
+      expect(host.querySelector<HTMLButtonElement>('.launcher__choose-file')!.hidden).toBe(true);
       expect([primary.textContent, secondary.textContent]).toEqual(['Discard', 'Public site only']);
       if (press === 'submit') submit(); else cancel();
       await flush();
       expect(answered).toBe(choice);
       expect(door.isOpen).toBe(false);
     }
+  });
+
+  it('takes a WordPress export dropped on the window, not only a zip', () => {
+    expect(importDropSource(['/Users/me/Downloads/blog.WordPress.2026-12-01.xml'])).toBe('/Users/me/Downloads/blog.WordPress.2026-12-01.xml');
+  });
+
+  it('Choose file… picks an export and shows it in the field, so dropping is not the only way', async () => {
+    const { host, door, deps, submit } = setup();
+    door.offer();
+    const choose = host.querySelector<HTMLButtonElement>('.launcher__choose-file')!;
+    expect(choose.textContent).toBe('Choose file…');
+    choose.click(); await flush();
+    expect(host.querySelector('input')!.value).toBe('/Users/me/Downloads/blog.WordPress.2026-12-01.xml');
+    expect(host.querySelector('p')!.textContent).toBe('blog.WordPress.2026-12-01.xml');
+    submit(); await flush();
+    expect(deps.inspect).toHaveBeenCalledExactlyOnceWith('/Users/me/Downloads/blog.WordPress.2026-12-01.xml', true);
   });
 
   it('offers dropped exports without claiming their kind from the filename', async () => {

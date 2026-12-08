@@ -67,8 +67,9 @@ const BOUNDED_IMPORTS: Record<string, string[]> = {
   "launcher/drop.ts": ["../platform/launcher-window", "@symbiosis-lab/moss-ui/ui/i18n/index", "./import-door"],
   // The import door is DOM and i18n; the source contract is a type-only import.
   "launcher/import-door.ts": ["../platform/site-creation", "@symbiosis-lab/moss-ui/ui/i18n/index"],
-  // The seam, and i18n (already in the bundle through the door) for the words of a refusal.
-  "platform/site-creation.ts": ["../bindings", "@symbiosis-lab/moss-ui/ui/i18n/index"],
+  // The seam, i18n (already in the bundle through the door) for the words of a
+  // refusal, and the dialog plugin's thin invoke wrapper for Choose file….
+  "platform/site-creation.ts": ["../bindings", "@symbiosis-lab/moss-ui/ui/i18n/index", "@tauri-apps/plugin-dialog"],
   // Worded in Rust, so it needs only the seam.
   "launcher/update-line.ts": ["../platform/launcher-window"],
   // The shared modal (its one import is the tooltip leaf launcher.ts already

@@ -27,7 +27,7 @@ import { SearchAiSection } from "./settings/sections/search-ai";
 import { commands } from "./bindings";
 import type { PluginConfigInfo } from "./bindings";
 import { bindCadenceListener } from "./cadence-listener";
-import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport } from "./app-hooks";
+import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "./app-hooks";
 import { reconcileStore } from "./identity/reconcile-store";
 import { themeOverride } from "@symbiosis-lab/moss-ui/ui/shared/theme";
 import { initializeLinkHandler } from "@symbiosis-lab/moss-ui/ui/preview/link-handler";
@@ -135,6 +135,7 @@ export class MossApp {
    * in sync with the panel's "is live" state. Re-created on folder switch.
    */
   private deploymentTabDot: DeploymentTabDot | null = null;
+  private stopAnalyticsOnFirstPublish: (() => void) | null = null;
   private newsletterLamp: { folder: string; stop(): void } | null = null;
 
   /**
@@ -983,6 +984,8 @@ export class MossApp {
         this.onboardingMounting = false;
         setTimeout(() => { this.openEditorForOnboarding(); }, 0);
       });
+
+      this.stopAnalyticsOnFirstPublish = registerAnalyticsOnFirstPublish(this.settingsModal);
 
       // Listen for programmatic open requests (e.g. from deploy-handler)
       eventBus.on<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, (data) => {
@@ -2019,6 +2022,8 @@ export class MossApp {
     // goes away — the listener outlives the modal otherwise.
     this.deploymentTabDot?.stop();
     this.deploymentTabDot = null;
+    this.stopAnalyticsOnFirstPublish?.();
+    this.stopAnalyticsOnFirstPublish = null;
     this.syncNewsletterLamp(null);
 
     // Cleanup settings modal

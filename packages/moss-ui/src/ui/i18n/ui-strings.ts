@@ -296,10 +296,10 @@ const EN = {
   'versions.site_title': 'Site versions',   // the caption over the site list
   'versions.back_editor': 'Editor',
   'versions.scope_site': 'Whole site',   // noun, "the whole site" — the restored-toast {what} and the folder/site restore note
-  'versions.save': 'Save a version',         // the "+" button's aria-label ("Save a version")
+  'versions.save': 'Save a version',         // the save toggle's words, beside its + glyph
   'versions.save_placeholder': 'Name, optional · e.g. Before rewriting the intro',
-  'versions.save_confirm': 'Save', // the inline confirm ✓ button's aria-label
-  'versions.save_cancel': 'Cancel',  // the inline cancel × button's aria-label
+  'versions.save_confirm': 'Save', // the inline confirm button
+  'versions.save_cancel': 'Cancel',  // the save toggle's words while open, beside its × glyph
   'versions.restore_scope': 'Restore "{name}"', // {name} placeholder — folder-scope's restore button ("Restore \"{name}\"")
   'versions.restore_note_folder': 'The pages in this folder go back to that moment; everything outside it is untouched. Saved as a version first, so you can undo.',
   'versions.published': 'Published',
@@ -324,7 +324,7 @@ const EN = {
   'versions.unreadable': 'The saved copy of this file cannot be read, so this version cannot be restored.',
   'versions.modal_title': 'Restore the whole site to {when}?',        // {when} placeholder — the whole-site restore confirm
   'versions.modal_title_scope': 'Restore "{name}" to {when}?',  // {name}, {when} placeholders — the folder-restore confirm
-  'versions.modal_body': '{pages} pages go back to how they were then. {added} pages added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.',         // {pages}, {added} placeholders
+  'versions.modal_body': '{pages} pages go back to how they were then. {added} files added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.',         // {pages}, {added} placeholders
   'versions.restored': 'Restored {what} from {when}',           // {what}, {when} placeholders
   'versions.restored_partial': 'Restored {done} of {total} pages',   // {done}, {total} placeholders
   'versions.undo': 'Undo',
@@ -354,6 +354,7 @@ const EN = {
   'launcher.new_site.existing': "From an existing site",
   'launcher.new_site.starter': 'From a starter folder',
   'launcher.import.address': "Website address",
+  'launcher.import.choose_file': "Choose file…",
   'launcher.import.continue': "Continue",
   'launcher.import.bring_in': "Bring it in",
   'launcher.import.kind_site': "Website",
@@ -366,7 +367,6 @@ const EN = {
   'launcher.import.readers_waiting_one': "1 reader from your last import is waiting",
   'launcher.import.readers_waiting_other': "{count} readers from your last import are waiting",
   'launcher.import.public_only': "Public site only",
-  'launcher.import.ghost_sign_in': "Sign in to Ghost to bring everything",
   'launcher.drop.import': "Bring in “{name}”",
   'launcher.drop_hint': "or drop a folder, a file or a site’s address here",
   'launcher.site_more': "More for {name}",
@@ -850,6 +850,7 @@ const EN = {
   'channels.loading': 'Loading channels…',
   'channels.load_failed': 'Failed to load channels',
   'channels.none': 'No channels available',
+  'channels.preview_hint': 'Turn on Preview features to see more channels.',
   'channels.removing': 'Removing {name}…',                     // {name}
   'channels.adding': 'Adding {name}…',                       // {name}
   'channels.click_to_remove': 'Remove {name}',              // {name}
@@ -2455,7 +2456,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'versions.unreadable': 'Die gesicherte Kopie dieser Datei kann nicht gelesen werden, daher kann diese Version nicht wiederhergestellt werden.',
     'versions.modal_title': 'Die ganze Website auf {when} zurücksetzen?',
     'versions.modal_title_scope': '„{name}“ auf {when} zurücksetzen?',
-    'versions.modal_body': '{pages} Seiten kehren zu ihrem damaligen Stand zurück. {added} seitdem hinzugefügte Seiten wandern in den Papierkorb. Alles, wie es jetzt ist, wird vorher als Version gespeichert, damit du es rückgängig machen kannst.',
+    'versions.modal_body': '{pages} Seiten kehren zu ihrem damaligen Stand zurück. {added} seitdem hinzugefügte Dateien wandern in den Papierkorb. Alles, wie es jetzt ist, wird vorher als Version gespeichert, damit du es rückgängig machen kannst.',
     'versions.restored': '{what} von {when} wiederhergestellt',
     'versions.restored_partial': '{done} von {total} Seiten wiederhergestellt',
     'versions.undo': 'Widerrufen',
@@ -2477,6 +2478,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'launcher.new_site.existing': "Aus einer bestehenden Website",
     'launcher.new_site.starter': 'Aus einem Startordner',
     'launcher.import.address': "Adresse der Website",
+    'launcher.import.choose_file': "Datei wählen…",
     'launcher.import.continue': "Weiter",
     'launcher.import.bring_in': "Übernehmen",
     'launcher.import.kind_site': "Website",
@@ -2489,7 +2491,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'launcher.import.readers_waiting_one': "1 Leser aus deinem letzten Import wartet",
     'launcher.import.readers_waiting_other': "{count} Leser aus deinem letzten Import warten",
     'launcher.import.public_only': "Nur die öffentliche Website",
-    'launcher.import.ghost_sign_in': "Bei Ghost anmelden, um alles zu übernehmen",
     'launcher.drop.import': "„{name}“ übernehmen",
     'launcher.drop_hint': "oder zieh einen Ordner, eine Datei oder die Adresse einer Website hierher",
     'launcher.site_more': "Mehr zu {name}",
@@ -2897,6 +2898,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'channels.loading': 'Kanäle werden geladen …',
     'channels.load_failed': 'Kanäle konnten nicht geladen werden',
     'channels.none': 'Keine Kanäle verfügbar',
+    'channels.preview_hint': 'Schalte die Vorschau-Funktionen ein, um weitere Kanäle zu sehen.',
     'channels.removing': '{name} wird entfernt …',
     'channels.adding': '{name} wird hinzugefügt …',
     'channels.click_to_remove': '{name} entfernen',
@@ -4339,7 +4341,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'versions.unreadable': '无法读取此文件保存的副本，因此无法恢复此版本。',
     'versions.modal_title': '要将全站恢复到 {when} 吗？',
     'versions.modal_title_scope': '要将「{name}」恢复到 {when} 吗？',
-    'versions.modal_body': '{pages} 个页面会恢复到当时的样子。{added} 个此后新增的页面会移到废纸篓。当前的一切会先保存为一个版本，方便你撤销。',
+    'versions.modal_body': '{pages} 个页面会恢复到当时的样子。{added} 个此后新增的文件会移到废纸篓。当前的一切会先保存为一个版本，方便你撤销。',
     'versions.restored': '已从 {when} 恢复 {what}',
     'versions.restored_partial': '已恢复 {done}/{total} 个页面',
     'versions.undo': '撤销',
@@ -4363,6 +4365,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'launcher.new_site.existing': "从已有网站",
     'launcher.new_site.starter': '从起始文件夹',
     'launcher.import.address': "网址",
+    'launcher.import.choose_file': "选择文件…",
     'launcher.import.continue': "继续",
     'launcher.import.bring_in': "导入",
     'launcher.import.kind_site': "网站",
@@ -4375,7 +4378,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'launcher.import.readers_waiting_one': "上次导入的 1 位读者正在等待",
     'launcher.import.readers_waiting_other': "上次导入的 {count} 位读者正在等待",
     'launcher.import.public_only': "仅公开网站",
-    'launcher.import.ghost_sign_in': "登录 Ghost 以导入全部内容",
     'launcher.drop.import': "导入“{name}”",
     'launcher.drop_hint': "或把文件夹、文件或网址拖到这里",
     'launcher.site_more': "{name} 的更多操作",
@@ -4798,6 +4800,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'channels.loading': '加载渠道中…',
     'channels.load_failed': '渠道加载失败',
     'channels.none': '暂无可用渠道',
+    'channels.preview_hint': '开启预览功能，可看到更多渠道。',
     'channels.removing': '正在移除 {name}…',
     'channels.adding': '正在添加 {name}…',
     'channels.click_to_remove': '移除 {name}',
@@ -6286,7 +6289,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'versions.unreadable': '無法讀取此檔案儲存的副本，因此無法恢復此版本。',
     'versions.modal_title': '要將全站恢復到 {when} 嗎？',
     'versions.modal_title_scope': '要將「{name}」恢復到 {when} 嗎？',
-    'versions.modal_body': '{pages} 個頁面會恢復到當時的樣子。{added} 個此後新增的頁面會移到垃圾桶。目前的一切會先儲存為一個版本，方便你復原。',
+    'versions.modal_body': '{pages} 個頁面會恢復到當時的樣子。{added} 個此後新增的檔案會移到垃圾桶。目前的一切會先儲存為一個版本，方便你復原。',
     'versions.restored': '已從 {when} 恢復 {what}',
     'versions.restored_partial': '已恢復 {done}/{total} 個頁面',
     'versions.undo': '復原',
@@ -6310,6 +6313,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'launcher.new_site.existing': "從現有網站",
     'launcher.new_site.starter': '從起始資料夾',
     'launcher.import.address': "網址",
+    'launcher.import.choose_file': "選擇檔案…",
     'launcher.import.continue': "繼續",
     'launcher.import.bring_in': "匯入",
     'launcher.import.kind_site': "網站",
@@ -6322,7 +6326,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'launcher.import.readers_waiting_one': "上次匯入的 1 位讀者正在等待",
     'launcher.import.readers_waiting_other': "上次匯入的 {count} 位讀者正在等待",
     'launcher.import.public_only': "僅公開網站",
-    'launcher.import.ghost_sign_in': "登入 Ghost 以匯入全部內容",
     'launcher.drop.import': "匯入「{name}」",
     'launcher.drop_hint': "或把資料夾、檔案或網址拖到這裡",
     'launcher.site_more': "{name} 的更多操作",
@@ -6745,6 +6748,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'channels.loading': '載入管道中…',
     'channels.load_failed': '管道載入失敗',
     'channels.none': '目前沒有可用的管道',
+    'channels.preview_hint': '開啟預覽功能，可看到更多管道。',
     'channels.removing': '正在移除 {name}…',
     'channels.adding': '正在新增 {name}…',
     'channels.click_to_remove': '移除 {name}',
@@ -7949,7 +7953,7 @@ export const PLATFORM_VARIANTS: Record<AppLocale, Partial<Record<PlatformVariant
     'onboard.reveal_tooltip@mac': "Reveal in Finder to rename",
     'onboard.reveal_aria@mac': "Reveal folder in Finder",
     'tree.reveal@mac': "Reveal in Finder",
-    'versions.modal_body@win': "{pages} pages go back to how they were then. {added} pages added since then move to the Recycle Bin. Everything as it is now is saved as a version first, so you can undo.",
+    'versions.modal_body@win': "{pages} pages go back to how they were then. {added} files added since then move to the Recycle Bin. Everything as it is now is saved as a version first, so you can undo.",
     'tree.trash_one@win': "Move \"{name}\" to the Recycle Bin?",
     'tree.trash_many@win': "Move {n} items to the Recycle Bin?",
     'tree.trash_slow_one@win': "Moving “{name}” to the Recycle Bin…",
@@ -7971,7 +7975,7 @@ export const PLATFORM_VARIANTS: Record<AppLocale, Partial<Record<PlatformVariant
     'onboard.reveal_tooltip@mac': "在 Finder 中显示以重命名",
     'onboard.reveal_aria@mac': "在 Finder 中显示文件夹",
     'tree.reveal@mac': "在访达中显示",
-    'versions.modal_body@win': "{pages} 个页面会恢复到当时的样子。{added} 个此后新增的页面会移到回收站。当前的一切会先保存为一个版本，方便你撤销。",
+    'versions.modal_body@win': "{pages} 个页面会恢复到当时的样子。{added} 个此后新增的文件会移到回收站。当前的一切会先保存为一个版本，方便你撤销。",
     'tree.trash_one@win': "将“{name}”移到回收站？",
     'tree.trash_many@win': "将 {n} 个项目移到回收站？",
     'tree.trash_slow_one@win': "正在将“{name}”移到回收站……",
@@ -7985,7 +7989,7 @@ export const PLATFORM_VARIANTS: Record<AppLocale, Partial<Record<PlatformVariant
     'onboard.reveal_tooltip@mac': "在 Finder 中顯示以重新命名",
     'onboard.reveal_aria@mac': "在 Finder 中顯示資料夾",
     'tree.reveal@mac': "在 Finder 中顯示",
-    'versions.modal_body@win': "{pages} 個頁面會恢復到當時的樣子。{added} 個此後新增的頁面會移到資源回收筒。目前的一切會先儲存為一個版本，方便你復原。",
+    'versions.modal_body@win': "{pages} 個頁面會恢復到當時的樣子。{added} 個此後新增的檔案會移到資源回收筒。目前的一切會先儲存為一個版本，方便你復原。",
     'tree.trash_one@win': "將「{name}」移到資源回收筒？",
     'tree.trash_many@win': "將 {n} 個項目移到資源回收筒？",
     'tree.trash_slow_one@win': "正在將「{name}」移到資源回收筒……",

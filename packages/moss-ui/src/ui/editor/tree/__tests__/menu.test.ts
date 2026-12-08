@@ -38,6 +38,7 @@ const {
   mockImportSite: vi.fn(),
 }));
 
+vi.mock('../../template-menu', () => ({ promptSaveAsTemplate: vi.fn() }));
 vi.mock('../../../engine', () => ({
   engine: {
     createTemplate: vi.fn(),
@@ -951,6 +952,30 @@ describe('folder context menu — "Create home page" item', () => {
 
     const events = clickAndCapture(item!);
     expect(events).toEqual([{ folderPath: `${PROJECT_ROOT}/posts`, folderName: 'posts' }]);
+  });
+
+  test('a folder with a home page saves itself as a template from its own menu', async () => {
+    const { promptSaveAsTemplate } = await import('../../template-menu');
+    const tree = node('my-site', PROJECT_ROOT, true, [
+      node('index.md', `${PROJECT_ROOT}/index.md`, false, null, true),
+      node('docs', `${PROJECT_ROOT}/docs`, true, [
+        node('docs.md', `${PROJECT_ROOT}/docs/docs.md`, false, null, true),
+        node('guide.md', `${PROJECT_ROOT}/docs/guide.md`, false),
+      ]),
+    ]);
+    await rightClickFolder(PROJECT_ROOT, tree, 'docs', 'index.md');
+
+    findMenuItem('Save as Template…')!.click();
+    expect(promptSaveAsTemplate).toHaveBeenCalledWith(
+      expect.anything(),
+      { absPath: `${PROJECT_ROOT}/docs/docs.md`, projectRoot: PROJECT_ROOT, isHome: true },
+      expect.anything(),
+    );
+  });
+
+  test('a home-less folder has no Save as template row: there is no page to template', async () => {
+    await rightClickFolder(PROJECT_ROOT, defaultTree(), 'posts', 'index.md');
+    expect(findMenuItem('Save as Template…')).toBeNull();
   });
 
   test('subfolder that HAS a self-named home file does NOT show the item', async () => {

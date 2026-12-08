@@ -6558,6 +6558,11 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 .moss-plugin-catalog-list:not([hidden]) ~ .moss-plugin-catalog-list:not([hidden]) {
   margin-block-start: 8px;
 }
+.moss-plugin-catalog-preview-hint {
+  margin-block: 12px 0;
+  font-size: 0.8125rem;
+  color: var(--moss-color-muted);
+}
 /* A segment hides the tiles outside it; `display` would show them. */
 .moss-plugin-catalog-list[hidden],
 .moss-plugin-catalog-item[hidden] {

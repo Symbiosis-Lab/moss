@@ -23,6 +23,7 @@ vi.mock('../../../bindings', async (orig) => {
       getAvailableChannels: (...a: unknown[]) => mockGetAvailableChannels(...a),
       getChannelIcon: (...a: unknown[]) => mockGetChannelIcon(...a),
       installPlugin: (...a: unknown[]) => mockInstallPlugin(...a),
+      getAppConfig: async () => ({ status: 'error', error: 'not read here' }),
     },
   };
 });

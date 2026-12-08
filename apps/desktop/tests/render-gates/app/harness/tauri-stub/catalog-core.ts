@@ -13,6 +13,8 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
     return null;
   };
   if (cmd === 'get_available_channels') return structuredClone(roster);
+  // A new user's config: preview features off.
+  if (cmd === 'get_app_config') return {};
   // No icon: the tile falls back to the name's first letter.
   if (cmd === 'get_channel_icon') throw 'no icon';
   if (cmd === 'install_plugin' || cmd === 'install_builtin_channel') return set(true);

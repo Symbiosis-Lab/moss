@@ -44,12 +44,24 @@ pub enum Trigger {
     Displaced,
 }
 
+/// 2: every file under `.moss/theme/` is a recorded source. A version-1
+/// record may predate that, so its missing theme files say nothing.
+pub(crate) const RECORD_VERSION: u32 = 2;
+
+impl PublishRecord {
+    /// Whether a theme file absent from this record was absent from the site.
+    pub(crate) fn holds_theme(&self) -> bool {
+        self.version >= 2
+    }
+}
+
 /// One landed publish, author-named save, or pre-restore save: every source
 /// path that was live, with enough to find or explain its bytes. Serialized
 /// to `<site-dir>/publishes/<published_at with ':' -> '-'>-<generation_id>.json`
 /// — that filename stem is the record's id everywhere else in this module.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PublishRecord {
+    /// [`RECORD_VERSION`] when written; older records may lack theme files.
     pub version: u32,
     /// RFC3339, the same instant `deploy::landed` stamped on the deploy
     /// baseline for this publish (or, for a manual/restore save, the moment
@@ -210,7 +222,7 @@ fn write_snapshot(
         log::info!("history: could not save the verified-blob record: {e}");
     }
     let record = PublishRecord {
-        version: 1,
+        version: RECORD_VERSION,
         published_at: published_at.to_string(),
         target: target.to_string(),
         generation_id: tree.generation_id().to_string(),
@@ -236,7 +248,7 @@ pub(crate) fn snapshot_displaced(root: &Path, path: &str, bytes: &[u8]) -> Resul
         Entry { source_mtime: None, mode: MODE_FILE.to_string(), hash: hash.clone(), size: Some(bytes.len() as u64) },
     );
     let record = PublishRecord {
-        version: 1,
+        version: RECORD_VERSION,
         published_at: chrono::Utc::now().to_rfc3339(),
         // Published nowhere, so it matches no deploy target.
         target: String::new(),
