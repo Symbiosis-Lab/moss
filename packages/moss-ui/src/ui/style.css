@@ -2062,11 +2062,23 @@ body.divider-dragging * {
 
 /* Disabled syndicator buttons (when not viewing an article).
    pointer-events stays on so the tooltip works AND right-click (contextmenu)
-   still reaches the channel's settings section. */
+   still reaches the channel's settings section.
+   The logo goes single-colour in the rail's icon token, so a pale or bright
+   brand colour cannot fade it out; 0.7 keeps it dimmer than a live icon and
+   at least 3:1 against the rail on light and dark pages. */
 .moss-syndication-button.syndicator-disabled {
-  opacity: 0.4;
+  opacity: 0.7;
   cursor: not-allowed;
   pointer-events: auto; /* Keep pointer events for tooltip + right-click */
+}
+
+.syndicator-disabled .channel-icon-svg:not([fill="none"]),
+.syndicator-disabled .channel-icon-svg [fill]:not([fill="none"]) {
+  fill: currentColor;
+}
+
+.syndicator-disabled .channel-icon-svg [stroke]:not([stroke="none"]) {
+  stroke: currentColor;
 }
 
 .moss-syndication-button.syndicator-disabled:hover {
