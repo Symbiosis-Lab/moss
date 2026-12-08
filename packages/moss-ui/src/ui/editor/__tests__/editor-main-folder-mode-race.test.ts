@@ -349,6 +349,28 @@ describe('editor-main empty-folder race guard', () => {
     expect(mockMountFolderMode).not.toHaveBeenCalled();
   });
 
+  test('a preview load that arrives during a commit opens nothing until the commit is over', async () => {
+    // A Create row moving the open page into its own folder reloads the
+    // preview, which asks to open that page while the move still holds the
+    // editor; leaving the open file under the hold dropped the typed link.
+    mockCommands.getProjectPath.mockResolvedValue({ status: 'ok', data: '/Users/test/empty-blog' });
+    mockCommands.resolvePageSource = vi.fn().mockResolvedValue({ status: 'ok', data: { source_path: null, takeover: { kind: 'root-home', display: 'empty-blog', field: null, folder_empty: true, files: [{ dir: '/Users/test/empty-blog', name: 'empty-blog.md', frontmatter: { home: true } }] } } });
+    mockCommands.parseFrontmatter.mockResolvedValue({ status: 'ok', data: { frontmatter: { title: 'Hi' }, body: '# Hi' } });
+    await bootEditorMain();
+    await vi.waitFor(() => expect(mockMountFolderMode).toHaveBeenCalledTimes(1));
+    const { setHold } = await import('../hold');
+
+    setHold('commit', true);
+    const loading = listenCallbacks.get('editor:load-source')!({ sourcePath: '/Users/test/empty-blog/index.md', isDir: false });
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(MockCmEditor).not.toHaveBeenCalled();
+
+    setHold('commit', false);
+    await loading;
+    expect(MockCmEditor).toHaveBeenCalled();
+  });
+
   test('editor:load-source for an empty root preserves folder-mode (root-empty, not pane-state)', async () => {
     // Empty folder: getFirstFile returns null. Firing editor:load-source with
     // { sourcePath: null, isRoot: true } should route to root-empty →
