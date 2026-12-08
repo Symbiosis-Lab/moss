@@ -1100,6 +1100,25 @@ const WINDOW_TESTS = {
       await page.close();
     }
   },
+  // The ▶ ends the sentence that introduces the window, in every language, and the window follows it.
+  async 'window-marker-inline'(browser, engine) {
+    for (const locale of WINDOW_LOCALES) {
+      await withWindow(browser, engine, { locale, settle: false }, async (page) => {
+        await page.waitForSelector(`moss-demo-marker[name="${WINDOW_SCENE}"]`);
+        const at = await page.evaluate((name) => {
+          const marker = document.querySelector(`moss-demo-marker[name="${name}"]`);
+          const p = marker.closest('p');
+          const win = document.querySelector('moss-window-demo');
+          return {
+            words: p ? p.textContent.replace(marker.textContent, '').trim().length : 0,
+            last: p?.lastElementChild === marker,
+            windowAfter: !!p && !!(p.compareDocumentPosition(win) & Node.DOCUMENT_POSITION_FOLLOWING),
+          };
+        }, WINDOW_SCENE);
+        assert(at.words > 0 && at.last && at.windowAfter, `[${engine}] ${locale}: the ▶ is not at the end of the sentence above the window: ${JSON.stringify(at)}`);
+      });
+    }
+  },
   async 'window-narrow'(browser, engine) {
     const { page } = await openWindow(browser, engine, { width: 390, settle: false });
     try {
