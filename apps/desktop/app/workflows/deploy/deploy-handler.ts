@@ -712,14 +712,17 @@ export class DeployHandler {
     forgetRun();
     this.landedGeneration = null;
 
-    // Before every gate: they read the folder's sealed build, and an open that
-    // ended unchanged has not adopted one in this session.
-    const ready = await commands.readyToPublishFolder(this.folderPath);
-    if (this.isSuperseded(deploySeq)) return;
-    if (ready.status === "error") {
-      error(`❌ 🚀 [DEPLOY] not ready to publish: ${ready.error}`);
-      this.failDeploy(ready.error);
-      return;
+    // Before the site's gates: they read the folder's sealed build, and an open
+    // that ended unchanged has not adopted one in this session. A send to
+    // channels alone carries the live page, so it never builds the site.
+    if (!this.syndicatorsOnly(scope)) {
+      const ready = await commands.readyToPublishFolder(this.folderPath);
+      if (this.isSuperseded(deploySeq)) return;
+      if (ready.status === "error") {
+        error(`❌ 🚀 [DEPLOY] not ready to publish: ${ready.error}`);
+        this.failDeploy(ready.error);
+        return;
+      }
     }
 
     // Everything that must be true before a publish starts, asked in one

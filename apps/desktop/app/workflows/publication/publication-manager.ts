@@ -928,9 +928,9 @@ export class PublicationManager {
     });
   }
 
-  /** What the next publish is for: the green channels, and the website whenever it is on, since every copy links to it. */
+  /** What the next publish is for: the green places. A website already up to date is live for the copies to link to, so it stays home, on or off, as its look says. */
   private goesOut(): string[] {
-    return this.getEnabledPlatforms().filter((p) => p === 'website' || this.markOf(p).lamp === 'pending');
+    return this.getEnabledPlatforms().filter((p) => this.markOf(p).lamp === 'pending');
   }
 
   /**

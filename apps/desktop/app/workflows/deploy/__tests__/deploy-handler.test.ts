@@ -3146,6 +3146,26 @@ describe("DeployHandler", () => {
       expect((commands as any).sendCopies).toHaveBeenCalledTimes(1);
     });
 
+    test("a send to LinkedIn alone, with Website off, neither builds the site nor pushes it", async () => {
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://example.org", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
+        enabledPlatforms: ["linkedin"],
+        isOnArticle: true,
+        articleSourcePath: "posts/test.md",
+      });
+      await vi.waitFor(() => expect(mockButton.disabled).toBe(false));
+
+      mockButton.click();
+      await vi.waitFor(() => expect((commands as any).sendCopies).toHaveBeenCalledTimes(1));
+
+      expect(commands.readyToPublishFolder).not.toHaveBeenCalled();
+      expect(commands.pushSite).not.toHaveBeenCalled();
+    });
+
     test("channel-only publish leaves a run sheet with a row per channel", async () => {
       // An earlier test's spy on openRunSheet is never restored; this one reads the real sheet.
       vi.mocked(publishReceipt.openRunSheet).mockRestore?.();

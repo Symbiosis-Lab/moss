@@ -850,6 +850,18 @@ describe("PublicationManager", () => {
       unsub();
     });
 
+    test("with the website up to date, a send to a green channel leaves the website home", async () => {
+      let going: string[] | undefined;
+      const unsub = eventBus.on(Events.SYNDICATION_STATE_CHANGED, (data: { enabledPlatforms: string[] }) => { going = data.enabledPlatforms; });
+      manager.setSite(true, new Set());
+      chosen.set('matters', 'post');
+      onPost();
+      await vi.waitFor(() => expect(going).toEqual(['matters']));
+      manager.setSite(false, new Set(['posts/hello.md']));
+      await vi.waitFor(() => expect(going).toEqual(['website', 'matters']));
+      unsub();
+    });
+
     test("a click on a post writes the post, by its path in the folder, and paints the answer", async () => {
       onPost();
       await vi.waitFor(() => expect(callsOf('read_post_channels').length).toBeGreaterThan(0));
