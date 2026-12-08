@@ -285,6 +285,21 @@ describe('the Create row in a real editor', () => {
     editor.destroy();
   });
 
+  test('leaving the page while the create is in flight still writes the link', async () => {
+    // The Create row moves a page into its own folder; any load of a file in
+    // that time ended the insert first, and the link it returned was dropped.
+    let finish!: (r: string) => void;
+    const { editor, opts } = editorWith(() => new Promise<string>((resolve) => { finish = resolve; }));
+    const view = editor.getView();
+    (await rowsOf(view, opts))[0].apply(view);
+    const leaving = editor.cancelPendingInsert();
+    finish('[[Teaching]]');
+    await leaving;
+    expect(pendingOf(view.state)).toBeNull();
+    expect(editor.getContent()).toBe('Intro\n[[Teaching]]');
+    editor.destroy();
+  });
+
   test('a failed create leaves the insert open and writes nothing', async () => {
     const { editor, opts } = editorWith(async () => null);
     const view = editor.getView();
