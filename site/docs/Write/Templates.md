@@ -14,21 +14,11 @@ When you make the same kind of page again and again, save one as a template. New
 
 Right-click the page's name, choose **Save as Template…** and name it.
 
-<figure class="app-shot">
-<video class="app-clip on-light" src="/assets/app/save-template.en.light.mp4" poster="/assets/app/save-template.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer right-clicks the page Concert at the top of the editor and chooses Save as Template. The name Concert is typed, and moss says the template is saved."></video>
-<video class="app-clip on-dark" src="/assets/app/save-template.en.dark.mp4" poster="/assets/app/save-template.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer right-clicks the page Concert at the top of the editor and chooses Save as Template. The name Concert is typed, and moss says the template is saved."></video>
-</figure>
-
 The whole page is copied, so save one with only what they all share. You can then fill that page in, or delete it.
 
 ## Start a page from it
 
 Press the arrow <img class="app-ico on-light" src="/assets/app/ico-caret.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-caret.dark.png" alt="" width="26" height="26"> at the top right of the editor and choose the template. Then type a title, which names the page.
-
-<figure class="app-shot">
-<video class="app-clip on-light" src="/assets/app/use-template.en.light.mp4" poster="/assets/app/use-template.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="From the home page, the pointer presses the arrow and chooses Concert, in Concerts. A page with the template's headings opens in Concerts, gets the title Hollow Reed, and shows in the preview."></video>
-<video class="app-clip on-dark" src="/assets/app/use-template.en.dark.mp4" poster="/assets/app/use-template.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="From the home page, the pointer presses the arrow and chooses Concert, in Concerts. A page with the template's headings opens in Concerts, gets the title Hollow Reed, and shows in the preview."></video>
-</figure>
 
 When you're already in that folder, the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> starts from the template too, unless the folder has several. **Blank page**, in the arrow's menu, starts an empty one.
 

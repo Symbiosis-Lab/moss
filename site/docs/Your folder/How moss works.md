@@ -8,15 +8,30 @@ description: "How a folder of files becomes a website."
 goes_on_to: ["[[The editor]]", "[[Hosting]]"]
 ---
 
-Your website is a folder on your computer. moss shows the site beside you as you write, and puts it on the web when you press **Publish**.
+Your website is a folder on your computer. moss builds the site from it as you write, publishes it to the host you choose, and sends your posts on to email newsletters and social networks.
 
-![[docs-write-and-preview.mp4|Write on the left. The site preview updates on the right.]]
+Visits, subscribers and form responses come back into the folder, so your writing and your readers stay yours wherever you go.
 
 ## Open a folder
 
+On a Mac, right-click a folder in Finder and choose **Preview Website**. Or open moss, press **Open folder** and choose the folder.
+
+<!-- capture (a): film, Finder, right-click a folder › Preview Website (system UI). -->
+<!-- capture (b): live launcher, Open folder. If (a) can't be filmed well, these two sentences stand alone. -->
+
 [[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
 
-In the same menu, **Plugin** connects a service ([[Plugins]]).
+## The preview
+
+moss opens your site as readers will see it. The phone button at the top shows it at a phone's width, and **Edit page** (⌘E) opens the page in the editor.
+
+<!-- capture (c): labeled figure of the preview window, in the form of the channel bar's figure below: the phone toggle and Edit page labeled. -->
+
+## Write beside the preview
+
+The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it.
+
+<!-- capture (d): live window, editor beside the preview as in the app (M-828's write-and-preview scene). -->
 
 ## The channel bar
 
@@ -37,7 +52,7 @@ Beside an icon, a ring means changes are waiting for **Publish**, and a dot mean
 
 - A file is a page, and a folder is a section of the site ([[Folders and pages]]).
 - You write in [[The editor]], or in any app that opens plain text ([[Markdown]]).
-- Save a page as a template to start new pages from it ([[The editor]]).
+- Save a page as a template to start new pages from it ([[Templates]]).
 - Pictures, films and other files go in the folder too ([[Media and files]]).
 - The look is kept apart from your pages ([[Themes]]).
 
