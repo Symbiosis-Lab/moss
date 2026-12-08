@@ -98,10 +98,30 @@ export function pendingCreateFrom(
     if (id === undefined || inFlight.has(id)) return;
     inFlight.add(id);
     const path = target.replace(/\/+$/, '');
-    void create(path.slice(path.lastIndexOf('/') + 1), kind)
+    const answered = create(path.slice(path.lastIndexOf('/') + 1), kind)
       .then((reference) => { if (reference && pendingOf(view.state)?.id === id) commitPending(view, reference); })
       .finally(() => inFlight.delete(id));
+    const settled: Promise<void> = answered.then(() => {}, () => {}).then(() => {
+      if (creating.get(view) === settled) creating.delete(view);
+    });
+    creating.set(view, settled);
   };
+}
+
+const creating = new WeakMap<EditorView, Promise<void>>();
+
+/**
+ * While a create chosen for this editor's insert is in flight: resolves once it
+ * has answered and its link is in, or after `ms` if it never does, so leaving
+ * the page does not end the insert under a link about to arrive. Else null.
+ */
+export function pendingCreateAnswered(view: EditorView, ms = 5000): Promise<void> | null {
+  const answered = creating.get(view);
+  if (!answered) return null;
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void answered.then(() => { clearTimeout(timer); resolve(); });
+  });
 }
 
 let lastPendingId = 0;

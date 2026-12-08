@@ -2332,8 +2332,8 @@ async function flushPendingSave(): Promise<boolean> {
 
 /** The flush for leaving the open file: a pending insert's words join the text first, so this save writes them. A window blur is not leaving. */
 function flushLeavingFile(): Promise<boolean> {
-  cmEditor?.cancelPendingInsert();
-  return flushPendingSave();
+  const answered = cmEditor?.cancelPendingInsert();
+  return answered ? answered.then(() => flushPendingSave()) : flushPendingSave();
 }
 
 /**
