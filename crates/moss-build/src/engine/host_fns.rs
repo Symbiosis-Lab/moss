@@ -1623,14 +1623,8 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn file_arms_roundtrip_against_a_temp_project() {
-        std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp")).unwrap();
-        // tempfile::TempDir creates dirs with names starting with `.tmp` on macOS,
-        // which list_project_files_impl's `!name.starts_with('.')` filter would reject
-        // as the root. Use the TempDir as a container and create a non-hidden subdir.
-        let container = tempfile::TempDir::new_in(concat!(env!("CARGO_MANIFEST_DIR"), "/target/test-tmp")).unwrap();
-        let proj_dir = container.path().join("project");
-        std::fs::create_dir_all(&proj_dir).unwrap();
-        let pp = proj_dir.to_str().unwrap();
+        let proj = tempfile::TempDir::new().unwrap();
+        let pp = proj.path().to_str().unwrap();
         // write → exists → read (plugin storage), write → read (project), list.
         let w = serde_json::json!({ "pluginName": "matters", "relativePath": "auth.json", "content": "{\"id\":\"x\"}" }).to_string();
         dispatch_command_test_stub(pp, Some("matters"), "write_plugin_file", &w).await.unwrap();
