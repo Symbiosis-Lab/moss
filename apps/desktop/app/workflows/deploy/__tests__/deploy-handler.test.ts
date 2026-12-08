@@ -66,6 +66,7 @@ vi.mock("../../../bindings", () => ({
     readProjectFile: vi.fn().mockResolvedValue({ status: "ok", data: "body" }),
     // Guard against closing the ordinary editor during a publish abort.
     closeActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    browserPanelOpen: vi.fn().mockResolvedValue(false),
     openActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // buildOnionPressCommands' register adapter (site_url and onion_name
     // persistence).
@@ -6597,7 +6598,7 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(noteEmail).toHaveBeenCalledWith({ kind: "sent", recipients: 5 });
       expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/hello.md", copies: [expect.objectContaining({ channel: "matters", state: "posted", url: "https://matters.town/a/1" })] });
-      expect(ret).toHaveBeenCalledWith(true);
+      expect(ret).toHaveBeenCalledWith(true, false);
     });
 
     test("Skip email settles the Newsletter row as skipped", async () => {
@@ -6898,7 +6899,7 @@ describe("DeployHandler", () => {
       });
 
       expect(mockRunPanelSwap).toHaveBeenCalledTimes(1);
-      expect(ret).toHaveBeenLastCalledWith(false);
+      expect(ret).toHaveBeenLastCalledWith(false, false);
       // Confirm email composer was never opened (would indicate site 1 fired wrongly).
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });

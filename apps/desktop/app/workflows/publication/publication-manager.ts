@@ -44,7 +44,12 @@ function setLampTooltip(button: HTMLElement, text: string): void {
  * the enable-time account check. Posted and scheduled copies keep their menu. */
 function linkedinToggle(choice?: ChannelChoice): boolean {
   return choice?.channel === 'linkedin' && choice.origin !== 'unavailable'
-    && (!!choice.resume_draft || !!choice.blocked_draft || (choice.rest.at === 'goes' && !choice.rest.second));
+    && (!!choice.resume_draft || unsure(choice) || (choice.rest.at === 'goes' && !choice.rest.second));
+}
+
+/** moss cannot tell whether the copy went out or which draft it is: turning it on sends it again, the user's call. */
+function unsure(choice?: ChannelChoice): boolean {
+  return choice?.rest.at === 'needs' && !choice.rest.failed && !choice.resume_draft && choice.origin !== 'unavailable';
 }
 
 function sameDraft(a: ResumeDraft | null | undefined, b: ResumeDraft | null | undefined): boolean {
@@ -592,6 +597,8 @@ export class PublicationManager {
       this.applyStates();
     } else if (second) {
       void this.choices.again(platform, false);
+    } else if (this.isCopyChannel(platform) && !this.isEnabled(platform) && unsure(choice)) {
+      void this.choices.again(platform, true).then(() => this.choices.toggle(platform, true));
     } else {
       this.turn(platform, !this.state[platform]);
     }
@@ -623,11 +630,11 @@ export class PublicationManager {
       }
       return;
     }
-    // moss could not read the draft's state: turning it on sends again, the user's call.
-    if (choice.blocked_draft) await this.choices.again(channel, true);
+    const resend = unsure(choice);
+    if (resend) await this.choices.again(channel, true);
     if (this.linkedinIntent !== intent) return;
     const current = this.choices.of(channel);
-    if (!(choice.blocked_draft ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
+    if (!(resend ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
       this.linkedinIntent = undefined;
       this.applyStates();
       return;
@@ -688,11 +695,7 @@ export class PublicationManager {
       this.clearChannelError('email');
       return this.now?.publish();
     }
-    if (act === 'again') {
-      await this.choices.again(platform, true);
-      // A send cut off partway is not started over, only sent again.
-      if (this.markOf(platform).ask?.about !== 'unsure' || source !== this.currentSourcePath) return;
-    }
+    if (act === 'again') return this.choices.again(platform, true);
     this.now?.sendOnly(platform);
   }
 
@@ -826,7 +829,7 @@ export class PublicationManager {
       return;
     }
     const choice = this.choices.of(platform);
-    if (this.isCopyChannel(platform) && !choice?.resume_draft && !choice?.blocked_draft && !(platform === 'linkedin' && this.linkedinIntent)) void this.readAccount(platform);
+    if (this.isCopyChannel(platform) && !choice?.resume_draft && !unsure(choice) && !(platform === 'linkedin' && this.linkedinIntent)) void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
@@ -851,8 +854,7 @@ export class PublicationManager {
       return { lamp: on ? 'pending' : 'off' };
     }
     const choice = this.choices.of(platform);
-    if (linkedinToggle(choice) && !this.isEnabled(platform)) return { lamp: 'off' };
-    if (choice?.blocked_draft) return { lamp: this.state[platform] ? 'attention' : 'off' };
+    if ((linkedinToggle(choice) || unsure(choice)) && !this.isEnabled(platform)) return { lamp: 'off' };
     if (platform === 'linkedin' && this.linkedinIntent && !this.linkedinIntent.ready) return { lamp: 'off' };
     if (choice?.resume_draft) return { lamp: this.linkedinIntent?.ready ? 'pending' : 'off' };
     return choice ? channelMark(choice, this.pageEdited(), this.signedOut.get(platform)) : { lamp: 'off' };
@@ -925,7 +927,7 @@ export class PublicationManager {
       copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
       editors: this.isOnArticle ? going.filter((p) => this.choices.of(p)?.opens_editor) : [],
       ...(this.linkedinIntent?.ready && this.linkedinIntent.target && going.includes(this.linkedinIntent.target.channel) ? { resumeDraft: this.linkedinIntent.target } : {}),
-      byName: !!this.linkedinIntent || !!linkedin?.resume_draft || !!linkedin?.blocked_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
+      byName: !!this.linkedinIntent || !!linkedin?.resume_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
         || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
     });
   }
@@ -1148,7 +1150,8 @@ export class PublicationManager {
    */
   isEnabled(platform: string): boolean {
     if (platform === 'linkedin' && this.linkedinIntent) return true;
-    if (this.choices.of(platform)?.resume_draft) return false;
+    const choice = this.choices.of(platform);
+    if (choice?.resume_draft || unsure(choice)) return false;
     return this.state[platform] ?? false;
   }
 

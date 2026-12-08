@@ -11,8 +11,6 @@ import type { ChannelLampState } from './channel-badge';
 export type ChannelAsk =
   | { about: 'signed-out'; failed: boolean }
   | { about: 'failed'; cause: Cause | null; reason: string | null }
-  | { about: 'draft'; url: string }
-  | { about: 'unsure' }
   | { about: 'out'; url: string | null; since: string | null; scheduled: boolean; gone: boolean }
   | { about: 'site'; url: string | null; since: string | null }
   | { about: 'site-failed'; unreachable: boolean }
@@ -49,13 +47,11 @@ export function channelMark(choice: ChannelChoice, edited: boolean | null, signe
   return { lamp: 'attention', ask: needs(rest, signedOut) };
 }
 
+/** A copy whose state is unread never reaches here: the manager shows it off, and turning it on sends it again. */
 function needs(rest: Extract<ChannelChoice['rest'], { at: 'needs' }>, signedOut?: boolean): ChannelAsk {
-  if (rest.failed) {
-    return signedOut ?? rest.cause === 'auth'
-      ? { about: 'signed-out', failed: true }
-      : { about: 'failed', cause: rest.cause, reason: rest.reason };
-  }
-  return rest.url ? { about: 'draft', url: rest.url } : { about: 'unsure' };
+  return signedOut ?? rest.cause === 'auth'
+    ? { about: 'signed-out', failed: true }
+    : { about: 'failed', cause: rest.cause, reason: rest.reason };
 }
 
 export type ChannelAct = 'cancel' | 'leave-out' | 'sign-in' | 'try-again' | 'again' | { open: string };
@@ -83,10 +79,6 @@ export function channelQuestion(ask: ChannelAsk, name: string): ChannelQuestion 
       return { title: t('copies.held.signed_out', { name }), choices: [leaveOut, [t('pubmgr.ask.sign_in'), 'sign-in']] };
     case 'failed':
       return { title: t('pubmgr.ask.not_posted', { name }), body: refusalWords(ask.cause ?? 'unknown', ask.reason ?? '', name), choices: [leaveOut, retry] };
-    case 'draft':
-      return { title: t('pubmgr.ask.draft_not_updated', { name }), choices: [leaveOut, ...open(ask.url, t('copies.action.open_draft'))] };
-    case 'unsure':
-      return { title: t('pubmgr.ask.may_be_on', { name }), choices: [leaveOut, again] };
     case 'out': {
       const title = ask.gone ? t('copies.state.deleted', { name }) : ask.scheduled ? t('copies.state.scheduled', { name }) : t('pubmgr.ask.already_on', { name });
       // An address the page gives but moss never posted has no copy on record to post again.

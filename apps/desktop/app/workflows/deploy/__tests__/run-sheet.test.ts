@@ -191,6 +191,15 @@ describe("the run sheet follows the run", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it("a network's page still open in the panel is the hand-over: a refused copy opens no sheet over it", () => {
+    openSheetWithEmail();
+    PublishReceiptModal.getOpen()!.close();
+    noteEmail({ kind: "sent", recipients: 300 });
+    noteCopies({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "auth" }] });
+    returnRunSheet(false, true);
+    expect(PublishReceiptModal.getOpen()).toBeNull();
+  });
+
   it("after the composer, a run where every step held ends with a toast that can open the sheet", () => {
     openSheetWithEmail();
     PublishReceiptModal.getOpen()!.close();

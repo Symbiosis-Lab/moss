@@ -4511,7 +4511,7 @@ rest: Rest;
 /**
  * Whether the next publish sends it once the page has been edited since.
  */
-edit_goes: boolean; resume_draft?: ResumeDraft | null; blocked_draft: boolean; 
+edit_goes: boolean; resume_draft?: ResumeDraft | null; 
 /**
  * Whether its send hands the copy to the network's editor, so the shell
  * can open that panel on the press, before the build.

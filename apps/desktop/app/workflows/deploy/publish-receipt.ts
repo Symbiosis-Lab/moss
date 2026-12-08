@@ -857,11 +857,12 @@ export function noteCopies(copies: ReceiptCopies): void {
 /**
  * At the run's end, with the sheet closed: it comes back when something is
  * unresolved. Otherwise, after a step that took the panel (`announceDone`),
- * a toast says every step held and can open it.
+ * a toast says every step held and can open it. A channel's page still open in
+ * the panel (`panelOpen`) is the hand-over: nothing opens over it.
  */
-export function returnRunSheet(announceDone: boolean): void {
+export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
   const r = lastRun?.receipt ?? null;
-  if (!r || PublishReceiptModal.getOpen()) return;
+  if (!r || PublishReceiptModal.getOpen() || panelOpen) return;
   if (r.newsletter?.outcome?.kind === 'failed' || copiesNeedAttention(r.copies) || picturesGone(r.pictures)) {
     openRunSheet();
     return;

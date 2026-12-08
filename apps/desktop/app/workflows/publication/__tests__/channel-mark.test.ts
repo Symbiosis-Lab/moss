@@ -4,7 +4,7 @@ import { channelMark, channelQuestion, type ChannelAsk } from "../channel-mark";
 
 const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false, gone: false } as const;
 const FAILED = { at: "needs", failed: true, url: null, reason: "timeout", cause: "network" } as const;
-const choice = (over: Partial<ChannelChoice>): ChannelChoice => ({ channel: "threads", on: true, origin: "post", rest: { at: "goes", second: false }, edit_goes: true, blocked_draft: false, opens_editor: false, ...over });
+const choice = (over: Partial<ChannelChoice>): ChannelChoice => ({ channel: "threads", on: true, origin: "post", rest: { at: "goes", second: false }, edit_goes: true, opens_editor: false, ...over });
 
 describe("channelMark", () => {
   test.each([
@@ -26,8 +26,6 @@ describe("channelMark", () => {
     ["a failed copy, the edit unknown", choice({ rest: FAILED }), null, undefined, "attention", "failed"],
     ["refused for the sign-in, the account not asked yet", choice({ rest: { ...FAILED, cause: "auth" } }), false, undefined, "attention", "signed-out"],
     ["refused for the sign-in, signed in since", choice({ rest: { ...FAILED, cause: "auth" } }), false, false, "attention", "failed"],
-    ["a draft moss can't read", choice({ rest: { ...FAILED, failed: false, url: "https://x.example/draft" }, edit_goes: false }), true, undefined, "attention", "draft"],
-    ["a send with no answer", choice({ rest: { ...FAILED, failed: false }, edit_goes: false }), true, undefined, "attention", "unsure"],
   ] as const)("%s", (_, c, edited, signedOut, lamp, about) => {
     const mark = channelMark(c, edited, signedOut);
     expect([mark.lamp, mark.ask?.about]).toEqual([lamp, about]);
@@ -54,8 +52,6 @@ describe("channelQuestion", () => {
     [{ about: "signed-out", failed: false }, ["Signed out of Threads", undefined, "Leave out", "Sign in"]],
     [{ about: "failed", cause: "content", reason: "Text is too long" }, ["Not posted to Threads", "Text is too long", "Leave out", "Try again"]],
     [{ about: "failed", cause: "network", reason: "ECONNRESET" }, ["Not posted to Threads", "Couldn’t reach Threads · try again when you’re online", "Leave out", "Try again"]],
-    [{ about: "draft", url: OUT.url }, ["Draft in Threads not updated", undefined, "Leave out", "Open draft"]],
-    [{ about: "unsure" }, ["May already be on Threads", undefined, "Leave out", "Post again"]],
     [{ about: "mail", since: OUT.since }, ["Already sent", "Sent Dec 3", "Close"]],
     [{ about: "site", url: OUT.url, since: OUT.since }, ["Already published", "Published Dec 3", "Cancel", "Publish again", "Open site"]],
   ] as Array<[ChannelAsk, Array<string | undefined>]>)("%j", (a, said) => {
