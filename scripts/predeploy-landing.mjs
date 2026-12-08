@@ -16,6 +16,8 @@
 //   4. The mark at the top of every page shows against its ground in the
 //      light and the dark theme, whatever the OS setting (check-landing-logo.mjs).
 //   5. The docs' live editor is the editor on develop (check-demo-fresh.mjs).
+//   6. /start.md, /install.sh and /install.ps1 are served byte-for-byte as site/ holds
+//      them (check-landing-hosted-files.mjs).
 // Pass the staged URL as the first argument to run the click-through against
 // the deployed copy instead of the local source: predeploy-landing.mjs [url].
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -45,4 +47,5 @@ if (!run('check-docs-download.mjs', ...process.argv.slice(2))) fail('the docs fr
 if (!run('check-docs-contents.mjs', ...process.argv.slice(2))) fail('the docs front\'s contents or its Copy button failed their check; do not deploy.');
 if (!run('check-landing-subscription.mjs', ...process.argv.slice(2))) fail('the sign-up check failed; do not deploy.');
 if (!run('check-landing-logo.mjs', ...process.argv.slice(2))) fail('the mark at the top of a page does not stand out from its ground in some theme; do not deploy.');
-console.log('predeploy-landing: ok — merged to develop, copies of moss and the docs\' editor current, download buttons, sign-up states and the mark in both themes verified.');
+if (!run('check-landing-hosted-files.mjs', ...process.argv.slice(2))) fail('/start.md or an installer is missing or differs from site/; do not deploy.');
+console.log('predeploy-landing: ok — merged to develop, copies of moss and the docs\' editor current, download buttons, sign-up states and the mark in both themes, start.md and the installers verified.');
