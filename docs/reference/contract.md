@@ -274,6 +274,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-bg` | `moss-card` | `var(--moss-color-bg, #fff)` | Fallback background in the `--moss-cover-color` chain, for a scope that wants a different neutral than the site background without redefining the `--moss-color-bg` token. |
 | `--moss-sheet-away` | `moss-footnotes-lifted` | `1` | How far the lifted footnote sheet is from its place at the end of the page: 1 is away, 0 is in place. moss's script sets it as the page scrolls and removes it when the sheet closes. Not a theme hook: a hand-set value is overwritten. |
 | `--moss-nav-toggle-size` | `:root` | `2.25rem` | The box of the header's search, language and theme buttons (the language toggle takes its height only). On a phone a breadcrumb header holds each of its rows at this height too, so the trail and the links stay the buttons' height and moving the buttons up beside the trail shifts nothing below; a theme that resizes the buttons sets it here rather than on each button. |
+| `--moss-nav-link-gap` | `.nav-links` | `var(--_nav-link-gap)` | Space between the header's links, and how far the logo's spacer reaches back over it. Unset, it grows with the window from `--moss-space-sm` to `--moss-space-md`, and 19px on a phone or touch screen. Set it on `:root`, inside a media query for some widths only, rather than the links' `column-gap`, which leaves the spacer misplaced. |
 | `--moss-nav-phone` | `.nav-content` | `unset` | `1` where the header is wider than 20rem and narrower than 48rem, unset elsewhere: there moss first tries to keep the header on one row by drawing its gaps in. Not a theme hook. |
 | `--moss-nav-width` | `.main-nav` | `var(--moss-content-width)` | Width of the header nav's inner row. Unset (the default) the nav tracks the `<body>`-level content width, so it stays aligned with the article column through every `content_width` preset. Set it only to deliberately break that alignment. |
 | `--moss-escape` | `[data-width]` | `100%` | Width a `data-width` block escapes to. moss sets it per keyword (`wide`, `page`, `screen`); set it directly for a width the keywords do not cover. Always clamped by `min(…, 100cqi)`, so a narrow viewport stays safe. Under vertical typesetting the tokens are inert: every band stays in the column, which is already the full measure. |
@@ -348,13 +349,13 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 
 Every `moss-*` class moss emits, with its kind, accepted attributes, and example usage.
 
-Total entries: **439**.
+Total entries: **438**.
 
 ### `.moss-cards`
 
 **Kind:** container | **Status:** Confirmed | **Since:** 1
 
-A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {.summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.
+A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.
 
 **Attributes:**
 
@@ -456,12 +457,13 @@ On a `.moss-cards-minimal-year-group` drawn collapsed, such as a past year on a 
 
 **Parent:** `.moss-cards`
 
-One card in a listing, in every layout; style one layout with `.moss-cards[data-layout=X] .moss-card`. The element is an `<a>` for ordinary cards and a `<div>` for linkblog cards (`[data-linkblog]`). A card whose cover is a picture moss read carries the picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), for a theme that lays cards out by each cover's shape.
+One card in a listing, in every layout; it says its shape as `data-shape` (`grid`, `list` or `minimal`), so style one shape with `.moss-card[data-shape=X]`, which reaches it whichever route drew it. The element is an `<a>` for ordinary cards and a `<div>` for linkblog cards (`[data-linkblog]`). A card whose cover is a picture moss read carries the picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), for a theme that lays cards out by each cover's shape.
 
 **Attributes:**
 
 | Attribute | Values | Default | Description |
 |---|---|---|---|
+| `data-shape` | `grid`, `list`, `minimal` | `` | The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed, `{.summary}`), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it. |
 | `data-linkblog` | (free-form) | `` | Presence flag: emitted IFF the card's source page has an `external_url:` frontmatter (linkblog pattern). When set, the element is a `<div>` rather than `<a>` so the kicker can host a nested `<a>★</a>` archive link; title, cover, and description carry their own inner anchors to the canonical URL. Absent on ordinary cards (single whole-card `<a>`). |
 | `data-cover-color` | (free-form) | `` | Presence flag: emitted IFF the cover-colour ladder produced a colour, which arrives alongside it as `--item-cover-color` in the element's `style` (the theme-facing token `--moss-cover-color` takes precedence over it when a theme sets it). Absent for a card with no cover, and for an image cover whose file moss could not read. |
 | `data-external` | (free-form) | `` | Present on a card drawn from a `:::grid` cell whose link leaves the site; the link then carries `target="_blank" rel="noopener"`. The kicker shows the link's domain, with its icon (`.moss-card-kicker-favicon`) when moss has one. The cover is the cell's own picture, or the plain placeholder when it has none. |
@@ -593,20 +595,6 @@ Modifier applied to `.moss-card-cover` when no cover media is available.
 <div class="moss-card-cover moss-card-no-cover"></div>
 ```
 
-### `.moss-card-content`
-
-**Kind:** instance | **Status:** Confirmed | **Since:** 1
-
-**Parent:** `.moss-card`
-
-Text content slot inside a grid-layout `.moss-card` (kicker + title + meta). A card with a cover has a tinted content band (`--moss-cover-color`) with white title, meta and description (`--moss-cover-ink`). A theme that clears that band with `--moss-cover-color: transparent` sets `--moss-cover-ink` to its own text colour, or the text is white on the page.
-
-**HTML:**
-
-```html
-<div class="moss-card-content">...</div>
-```
-
 ### `.moss-card-row`
 
 **Kind:** instance | **Status:** Confirmed | **Since:** 1
@@ -627,7 +615,7 @@ Row wrapper inside a list-layout `.moss-card` holding body + cover side-by-side.
 
 **Parent:** `.moss-card`
 
-Text body slot of a list-layout `.moss-card`.
+The card's text: kicker, meta, title, subtitle and description, on every shape. A `grid` card with a cover has a tinted band here (`--moss-cover-color`) with white title, meta and description (`--moss-cover-ink`). A theme that clears that band with `--moss-cover-color: transparent` sets `--moss-cover-ink` to its own text colour, or the text is white on the page.
 
 **HTML:**
 

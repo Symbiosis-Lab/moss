@@ -260,7 +260,7 @@
       "letter": "p",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 86
+      "value": 85
     },
     "raw_pulldown_parser": {
       "letter": "q",
