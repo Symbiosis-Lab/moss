@@ -632,7 +632,7 @@ fn a_minute_of_paints_rolls_up_by_outcome_with_the_slowest_paint() {
     let batch = buf.take_batch_at(t0 + ROLLUP_WINDOW + Duration::from_secs(5)).expect("sent once the minute closes");
     assert_eq!(
         untimed(&batch),
-        "[support-stream] perf.builds count=0 full=0 unobserved=0 structural=0 content=0 images_settled=0 videos_settled=0 morph_paint_p50=100ms morph_paint_p95=190ms morph_paint_max=200ms morph_failed_reload_paint_p50=900ms morph_failed_reload_paint_p95=900ms morph_failed_reload_paint_max=900ms\n"
+        "[support-stream] perf.builds count=0 morph_paint_p50=100ms morph_paint_p95=190ms morph_paint_max=200ms morph_failed_reload_paint_p50=900ms morph_failed_reload_paint_p95=900ms morph_failed_reload_paint_max=900ms\n"
             .to_string()
             + &untimed(&paint("morph_failed_reload", 900))
     );

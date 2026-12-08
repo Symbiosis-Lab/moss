@@ -166,10 +166,10 @@ impl BuildRollup {
         // The stream's keys are lowercase words joined by `_`.
         let names: Vec<String> = TRIGGERS.iter().map(|t| t.replace('-', "_")).collect();
         let mut rollup = format!("{}[support-stream] perf.builds count={n}", crate::diagnostics::stamp());
-        for (name, t) in names.iter().zip(&self.by_trigger) {
-            rollup.push_str(&format!(" {name}={}", t.builds));
-        }
         if n > 0 {
+            for (name, t) in names.iter().zip(&self.by_trigger) {
+                rollup.push_str(&format!(" {name}={}", t.builds));
+            }
             rollup.push_str(&format!(" total_p50={}ms total_p95={}ms total_max={}ms", t[p50(n)], t[p95(n)], t[n - 1]));
         }
         for (name, t) in names.iter().zip(&mut self.by_trigger) {
