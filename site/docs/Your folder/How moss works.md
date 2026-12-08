@@ -4,6 +4,7 @@ url: how-moss-works
 translationKey: docs-how-moss-works
 uid: b4d68dc8
 order: 1
+cover: false
 description: "How a folder of files becomes a website."
 goes_on_to: ["[[The editor]]", "[[Hosting]]"]
 ---
