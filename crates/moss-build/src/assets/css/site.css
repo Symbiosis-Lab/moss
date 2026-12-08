@@ -2472,11 +2472,11 @@ header[data-header="over"] :focus-visible:not(.nav-links:is(.mobile-open, [inert
    no brighter than 0.18 luminance; black at 60% over pure white gives 0.13, so
    where no ink was measured to read, the wash is that strong and solid over
    the 5rem band the build measures. */
-:is(.moss-hero, article.container > [data-width="screen"])[data-header="over"] {
+:is(.moss-hero, :is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"])[data-header="over"] {
   --moss-hero-wash-size: 6rem;
   position: relative;
 }
-:is(.moss-hero, article.container > [data-width="screen"])[data-header="over"]::after {
+:is(.moss-hero, :is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"])[data-header="over"]::after {
   content: "";
   position: absolute;
   inset-block-start: 0;
@@ -2486,10 +2486,10 @@ header[data-header="over"] :focus-visible:not(.nav-links:is(.mobile-open, [inert
   pointer-events: none;
   z-index: 1;
 }
-:is(:root:not([data-theme="dark"]) :is(.moss-hero, article.container > [data-width="screen"])[data-header-ink="light"], :root[data-theme="dark"] :is(.moss-hero, article.container > [data-width="screen"])[data-header-ink-night="light"])::after {
+:is(:root:not([data-theme="dark"]) :is(.moss-hero, :is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"])[data-header-ink="light"], :root[data-theme="dark"] :is(.moss-hero, :is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"])[data-header-ink-night="light"])::after {
   background: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0));
 }
-:is(:root:not([data-theme="dark"]) :is(.moss-hero, article.container > [data-width="screen"])[data-header-ink="dark"], :root[data-theme="dark"] :is(.moss-hero, article.container > [data-width="screen"])[data-header-ink-night="dark"])::after {
+:is(:root:not([data-theme="dark"]) :is(.moss-hero, :is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"])[data-header-ink="dark"], :root[data-theme="dark"] :is(.moss-hero, :is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"])[data-header-ink-night="dark"])::after {
   content: none;
 }
 /* With the words at the top they start below the header, which sits in the
@@ -2510,7 +2510,7 @@ header[data-header="over"] :focus-visible:not(.nav-links:is(.mobile-open, [inert
 
 /* The page title above an opening band is the band's to replace: it stays for readers
    and search, and leaves the flow so the band starts at the page top. */
-article.container > .moss-article-title:has(+ [data-width="screen"][data-header="over"]) {
+:is(article.container, :where(article.container > section.moss-section)) > .moss-article-title:has(+ [data-width="screen"][data-header="over"]) {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -3792,12 +3792,12 @@ body > header .site-name {
  * later in the file; verified by inspecting both rules' resolved specificity
  * in a real browser before adding the prefix. */
 @media (width >= 48rem) {
-  article.container > .moss-place-locator:has(+ blockquote) {
+  :is(article.container, :where(article.container > section.moss-section)) > .moss-place-locator:has(+ blockquote) {
     margin-block-start: calc(var(--moss-space-lg) - var(--moss-space-md));
   }
   /* An authored float marks the start of the following content. Keep a
      quotation on that same edge; preceding heading margins still apply. */
-  article.container > .moss-place-map-frame:is(.moss-align-left, .moss-align-right) + blockquote {
+  :is(article.container, :where(article.container > section.moss-section)) > .moss-place-map-frame:is(.moss-align-left, .moss-align-right) + blockquote {
     margin-block-start: 0;
   }
 }
@@ -6048,9 +6048,9 @@ main {
   container-type: normal;
 }
 
-article.container > [data-width="wide"]   { --moss-escape: var(--moss-width-wide); }
-article.container > [data-width="page"]   { --moss-escape: var(--moss-site-max-width); }
-article.container > [data-width="screen"] { --moss-escape: 100cqi; }
+:is(article.container, :where(article.container > section.moss-section)) > [data-width="wide"]   { --moss-escape: var(--moss-width-wide); }
+:is(article.container, :where(article.container > section.moss-section)) > [data-width="page"]   { --moss-escape: var(--moss-site-max-width); }
+:is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"] { --moss-escape: 100cqi; }
 
 /* min(…, 100cqi) keeps narrow viewports safe without a width media query —
  * the band can never exceed the container. Equal negative inline margins
@@ -6061,7 +6061,7 @@ article.container > [data-width="screen"] { --moss-escape: 100cqi; }
  * moves only the paint and only along x: under vertical-rl x is the block
  * axis, so the figure was painted over the text that follows it, and under
  * `dir="rtl"` the band sat off-centre. */
-article.container > [data-width] {
+:is(article.container, :where(article.container > section.moss-section)) > [data-width] {
   inline-size: min(var(--moss-escape, 100%), 100cqi);
   max-inline-size: none;
   margin-inline: calc((100% - min(var(--moss-escape, 100%), 100cqi)) / 2);
@@ -6069,7 +6069,7 @@ article.container > [data-width] {
 
 /* A band wider than the column reaches into the margin where notes hang, and
  * nothing can sit beside it, so it starts below every float above it. */
-article.container > :is([data-width="wide"], [data-width="page"], [data-width="screen"]):not(.moss-align-left, .moss-align-right) {
+:is(article.container, :where(article.container > section.moss-section)) > :is([data-width="wide"], [data-width="page"], [data-width="screen"]):not(.moss-align-left, .moss-align-right) {
   clear: both;
 }
 
@@ -6082,15 +6082,15 @@ article.container > :is([data-width="wide"], [data-width="page"], [data-width="s
  * physical padding-right: an over-constrained box drops its end-side margin,
  * so left-to-right pages position from the left and right-to-left pages from
  * the right, and the extra width reaches the window's right edge in both. */
-article.container > [data-width="screen"] {
+:is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"] {
   inline-size: calc(var(--moss-escape) + var(--moss-sidenote-inset, 0px));
   margin-right: calc((100% - 100cqi) / 2 - var(--moss-sidenote-inset, 0px));
 }
 
 @media (width < 48rem) {
-  article.container > [data-width]:not(:is(div[data-width="screen"]:not([class^="moss-"]):not([class*=" moss-"]), .moss-grid[data-width="screen"])) {
-    /* collapse to the column; a fenced-div `screen` band and a screen grid
-       are exempt (rules below), so a `screen` figure collapses like the
+  :is(article.container, :where(article.container > section.moss-section)) > [data-width]:not(:is(div[data-width="screen"]:not([class^="moss-"]):not([class*=" moss-"]), section.moss-section, .moss-grid[data-width="screen"])) {
+    /* collapse to the column; a fenced-div `screen` band, a page's section
+       and a screen grid are exempt (rules below), so a `screen` figure collapses like the
        other tokens.
        `auto` rather than 0: a hand-written band that also carries an inline
        width is centred here, below 48rem only — above it the escape's
@@ -6104,8 +6104,11 @@ article.container > [data-width="screen"] {
 /* A fenced-div band (`::: {screen}`) takes the escape width above; its
  * children keep the reading measure, centred, so text inside a full-width
  * band does not run edge to edge. moss's own components carry a `moss-`
- * class and size their children themselves. */
-article.container > div[data-width]:not([class^="moss-"]):not([class*=" moss-"]) > * {
+ * class and size their children themselves. A page's section (`moss-section`) is the same band, except that a child with a width of its own escapes from it as it
+ * would from the article; `:where()` keeps that selector at the weight of
+ * its last part. */
+:is(article.container, :where(article.container > section.moss-section)) > div[data-width]:not([class^="moss-"]):not([class*=" moss-"]) > *,
+:where(article.container > section.moss-section) > :not([data-width]) {
   max-inline-size: calc(var(--moss-content-width) - 2 * var(--moss-container-padding));
   margin-inline: auto;
 }
@@ -6113,7 +6116,8 @@ article.container > div[data-width]:not([class^="moss-"]):not([class*=" moss-"])
 /* A fenced-div `screen` band stays edge to edge on a phone too (the
  * collapse above skips it), so its content needs the page gutter the column
  * would have given it. */
-article.container > div[data-width="screen"]:not([class^="moss-"]):not([class*=" moss-"]) {
+:is(article.container, :where(article.container > section.moss-section)) > div[data-width="screen"]:not([class^="moss-"]):not([class*=" moss-"]),
+article.container > section.moss-section {
   box-sizing: border-box;
   padding-inline: var(--moss-container-padding);
   padding-right: calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
@@ -6122,7 +6126,7 @@ article.container > div[data-width="screen"]:not([class^="moss-"]):not([class*="
 /* A screen grid is edge to edge at every width too. Its cells fill the band
  * above 48rem; below it they sit in one column and take the same gutter. */
 @media (width < 48rem) {
-  article.container > .moss-grid[data-width="screen"] {
+  :is(article.container, :where(article.container > section.moss-section)) > .moss-grid[data-width="screen"] {
     box-sizing: border-box;
     padding-inline: var(--moss-container-padding);
     padding-right: calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
@@ -6132,9 +6136,9 @@ article.container > div[data-width="screen"]:not([class^="moss-"]):not([class*="
 /* Direct-child article-body headings + horizontal rules clear floats so
  * wrap scope ends predictably at the next section. Direct-child scope
  * avoids hitting headings inside cards/callouts/year-groups. */
-article.container > h2,
-article.container > h3,
-article.container > hr {
+:is(article.container, :where(article.container > section.moss-section)) > h2,
+:is(article.container, :where(article.container > section.moss-section)) > h3,
+:is(article.container, :where(article.container > section.moss-section)) > hr {
   clear: both;
 }
 
@@ -11159,7 +11163,7 @@ article video[data-loop] {
    and serve as the FLIP animation target.
    ========================================================================== */
 
-main > article.container > .immersive-iframe-wrapper {
+:is(main > article.container, :where(main > article.container > section.moss-section)) > .immersive-iframe-wrapper {
   position: relative;
   display: block;
   /* Symmetric block spacing so a prose embed is separated from the text on
@@ -11177,11 +11181,11 @@ main > article.container > .immersive-iframe-wrapper {
    live inside .moss-card, not directly under article.container) are untouched.
    Once wrapped, the iframe becomes a grandchild and this no longer matches —
    the wrapper rule above takes over with the same gap, so there is no shift. */
-main > article.container > iframe.moss-embed[data-type="iframe"] {
+:is(main > article.container, :where(main > article.container > section.moss-section)) > iframe.moss-embed[data-type="iframe"] {
   margin-block: var(--moss-space-lg);
 }
 
-main > article.container > .immersive-iframe-wrapper > iframe {
+:is(main > article.container, :where(main > article.container > section.moss-section)) > .immersive-iframe-wrapper > iframe {
   width: 100%;
   height: var(--moss-embed-height, 60vh);
   border: none;
@@ -11329,7 +11333,7 @@ main > article.container > .immersive-iframe-wrapper > iframe {
    `:not(.immersive-iframe-wrapper)` only ever excluded the first case, so
    the embed's whole containing figure (not equal to, but holding, the
    wrapper) was hidden right along with the rest of the article. */
-.immersive-fs-active main > article.container > *:not(.immersive-iframe-wrapper):not(:has(.immersive-iframe-wrapper)) {
+.immersive-fs-active :is(main > article.container, :where(main > article.container > section.moss-section)) > *:not(.immersive-iframe-wrapper):not(:has(.immersive-iframe-wrapper)) {
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms ease;
@@ -11342,7 +11346,7 @@ body:not(.immersive-fs-active) > .moss-colophon {
   transition: opacity 200ms ease 100ms;
 }
 
-body:not(.immersive-fs-active) main > article.container > *:not(.immersive-iframe-wrapper):not(:has(.immersive-iframe-wrapper)) {
+body:not(.immersive-fs-active) :is(main > article.container, :where(main > article.container > section.moss-section)) > *:not(.immersive-iframe-wrapper):not(:has(.immersive-iframe-wrapper)) {
   transition: opacity 200ms ease 100ms;
 }
 
@@ -11456,7 +11460,7 @@ body:not(.immersive-fs-active) main > article.container > *:not(.immersive-ifram
   .immersive-fs-active > header,
   .immersive-fs-active > footer,
   .immersive-fs-active > .moss-colophon,
-  .immersive-fs-active main > article.container > *:not(.immersive-iframe-wrapper):not(:has(.immersive-iframe-wrapper)) {
+  .immersive-fs-active :is(main > article.container, :where(main > article.container > section.moss-section)) > *:not(.immersive-iframe-wrapper):not(:has(.immersive-iframe-wrapper)) {
     transition: none !important;
   }
 
@@ -11473,7 +11477,7 @@ body:not(.immersive-fs-active) main > article.container > *:not(.immersive-ifram
 @media print {
   /* !important: beats both HTML inline attributes on <iframe> and the higher-specificity
      .immersive-fs-active ... > iframe rule which sets height: 100%. */
-  main > article.container > .immersive-iframe-wrapper > iframe {
+  :is(main > article.container, :where(main > article.container > section.moss-section)) > .immersive-iframe-wrapper > iframe {
     width: 100% !important;
     height: auto !important;
     min-height: 400px;

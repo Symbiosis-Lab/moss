@@ -6326,7 +6326,7 @@ mod typesetting_tests {
         let homepage = make_doc("Test Site", "index.html");
         let all_docs = vec![homepage.clone()];
         let project = make_project();
-        let layout = make_layout().with_content_width("wide".to_string());
+        let layout = make_layout().with_content_width(Some("wide".to_string()));
 
         let html = generate_html(
             Some(&homepage),
@@ -6373,7 +6373,7 @@ mod typesetting_tests {
             let all_docs = vec![homepage, page.clone()];
             let mut layout = make_layout();
             if let Some(w) = site_width {
-                layout = layout.with_content_width(w.to_string());
+                layout = layout.with_content_width(Some(w.to_string()));
             }
             generate_html(
                 Some(&page), &all_docs, &make_project(), &layout, false, None, None,
@@ -6389,8 +6389,101 @@ mod typesetting_tests {
             assert!(html.contains(r#"<div class="band" data-width="screen">"#), "band: {html}");
             assert!(html.contains(r#"<div class="moss-grid" data-width="body">"#), "{{body}} opts out: {html}");
         }
-        let full = render(Some("full"), None);
-        assert!(!full.contains(r#"data-width="screen""#), "`full` keeps its column and adds no width: {full}");
+        for full in [render(Some("full"), None), render(Some("full"), Some("screen"))] {
+            assert!(full.contains(r#"data-content-width="full""#), "{full}");
+            assert!(!full.contains(r#"data-width="screen""#), "`full` keeps its column and adds no width: {full}");
+        }
+    }
+
+    /// `sections` (on the page or the site) wraps the body's `h2` runs; the end
+    /// marker the render writes for the pass never reaches the page.
+    #[test]
+    fn sections_wrap_the_body_and_leave_no_marker() {
+        let render = |page_sections: Option<bool>, site_sections: Option<bool>| {
+            let mut page = make_doc("Landing", "landing/index.html");
+            page.html_content = "<p>lead</p>\n<h2 id=\"a\">A</h2>\n<p>a</p>\n".to_string();
+            page.sections = page_sections;
+            let homepage = make_doc("Test Site", "index.html");
+            let all_docs = vec![homepage, page.clone()];
+            let layout = make_layout().with_sections(site_sections);
+            generate_html(
+                Some(&page), &all_docs, &make_project(), &layout, false, None, None,
+                Language::En, None, false, false, None, false, None, None,
+                &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+                None, std::path::Path::new(""),
+            )
+            .expect("generate_html should succeed")
+        };
+        for html in [render(Some(true), None), render(None, Some(true))] {
+            assert_eq!(html.matches(r#"<section class="moss-section" data-width="screen">"#).count(), 2, "{html}");
+            assert!(html.contains("<h2 id=\"a\">A</h2>"), "{html}");
+            assert!(!html.contains("moss-sections-end"), "{html}");
+        }
+        for html in [render(None, None), render(Some(false), Some(true))] {
+            assert!(!html.contains(r#"<section class="moss-section" data-width="screen">"#), "{html}");
+            assert!(!html.contains("moss-sections-end"), "{html}");
+        }
+    }
+
+    /// The home page is assembled on its own path; it is sectioned and loses
+    /// the marker like any page.
+    #[test]
+    fn a_sectioned_home_page_leaves_no_marker() {
+        let mut home = make_doc("Test Site", "index.html");
+        home.html_content = "<p>lead</p>\n<h2 id=\"a\">A</h2>\n<p>a</p>\n".to_string();
+        home.sections = Some(true);
+        let html = generate_html(
+            Some(&home), &[home.clone()], &make_project(), &make_layout(), true, None, None,
+            Language::En, None, false, false, None, false, None, None,
+            &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+            None, std::path::Path::new(""),
+        )
+        .expect("generate_html should succeed");
+        assert!(html.contains(r#"<section class="moss-section" data-width="screen">"#), "{html}");
+        assert!(!html.contains("moss-sections-end"), "{html}");
+    }
+
+    /// A generated page with no document behind it holds a listing, which
+    /// stays outside sections, so the site's setting does not reach it.
+    #[test]
+    fn a_page_with_no_document_is_not_sectioned() {
+        let home = make_doc("Test Site", "index.html");
+        let html = generate_html(
+            None, &[home], &make_project(), &make_layout().with_sections(Some(true)), false, None, None,
+            Language::En, None, false, false, None, false, None, None,
+            &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+            None, std::path::Path::new(""),
+        )
+        .expect("generate_html should succeed");
+        assert!(!html.contains(r#"<section class="moss-section" data-width="screen">"#), "{html}");
+        assert!(!html.contains("moss-sections-end"), "{html}");
+    }
+
+    /// `block_width` widens the same blocks without touching the column, so a
+    /// page keeps its reading column and its margin notes.
+    #[test]
+    fn block_width_widens_the_blocks_and_keeps_the_column() {
+        let render = |page_width: Option<&str>, site_width: Option<&str>| {
+            let mut page = make_doc("Landing", "landing/index.html");
+            page.html_content = r#"<div class="moss-grid" data-columns="2">a</div><div class="band">b</div><div class="moss-grid" data-width="body">c</div>"#.to_string();
+            page.block_width = page_width.map(String::from);
+            let homepage = make_doc("Test Site", "index.html");
+            let all_docs = vec![homepage, page.clone()];
+            let layout = make_layout().with_block_width(site_width.map(String::from));
+            generate_html(
+                Some(&page), &all_docs, &make_project(), &layout, false, None, None,
+                Language::En, None, false, false, None, false, None, None,
+                &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+                None, std::path::Path::new(""),
+            )
+            .expect("generate_html should succeed")
+        };
+        for html in [render(Some("wide"), None), render(None, Some("wide")), render(Some("wide"), Some("screen"))] {
+            assert!(!html.contains(r#" data-content-width=""#), "{html}");
+            assert!(html.contains(r#"data-columns="2" data-width="wide""#), "grid: {html}");
+            assert!(html.contains(r#"<div class="band" data-width="wide">"#), "band: {html}");
+            assert!(html.contains(r#"<div class="moss-grid" data-width="body">"#), "{{body}} opts out: {html}");
+        }
     }
 
     #[test]

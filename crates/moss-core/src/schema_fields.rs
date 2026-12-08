@@ -935,6 +935,29 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         ..FIELD_DEFAULTS
     },
     BuiltinField {
+        name: "block_width",
+        field_type: FieldType::String,
+        widget: Widget::Select,
+        enum_values: Some(&["body", "wide", "page", "screen"]),
+        score: 78,
+        description: "The width a top-level grid or fenced-div band takes when it has no width word of its own: body (the text column), wide, page (the site max width) or screen (the window). The text column and its margin notes stay as they are. A folder sets it for its pages with cascade.",
+        label: Some("Block width"),
+        label_key: "chip.block_width.label",
+        group: "This Page",
+        ..FIELD_DEFAULTS
+    },
+    BuiltinField {
+        name: "sections",
+        field_type: FieldType::Boolean,
+        widget: Widget::Checkbox,
+        score: 79,
+        description: "`true` wraps each `##` heading of the page and what follows it, up to the next, in a `<section>` as wide as the window, its text in the column; what comes before the first is a section of its own. A theme selects them with `article > section`. A folder sets it for its pages with cascade.",
+        label: Some("Sections"),
+        label_key: "chip.sections.label",
+        group: "This Page",
+        ..FIELD_DEFAULTS
+    },
+    BuiltinField {
         name: "title_block",
         field_type: FieldType::String,
         widget: Widget::Select,

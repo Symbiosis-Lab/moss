@@ -317,6 +317,8 @@ struct PageFacts<'a> {
     shell_type: ShellType,
     is_article_page: bool,
     is_explorer_root: bool,
+    /// The column, block width and sections the page draws, resolved once.
+    widths: crate::build::page::default_width::Widths<'a>,
     /// Where the place-map locator goes, for every kind of page. Vertical
     /// pages put it after the opening text; a page with a facts column has it
     /// head that column; horizontal articles float it before the text; the
@@ -428,6 +430,7 @@ impl<'a> PageFacts<'a> {
             shell_type,
             is_article_page,
             is_explorer_root: doc.is_some_and(|d| layout_config.is_explorer_root(d)),
+            widths: crate::build::page::default_width::of_page(doc, layout_config),
             locator_placement,
             fields,
             eyebrow,
@@ -455,6 +458,9 @@ impl<'a> PageFacts<'a> {
         splice_body_locator(&mut plan, doc, context.chrome.layout, self.locator_placement);
         if !eyebrow.is_empty() {
             plan.prepend_html(eyebrow.to_string());
+        }
+        if self.widths.sections {
+            plan.append_html(crate::build::page::default_width::BODY_END.to_string());
         }
         plan.append_html(credits::external_home_link(doc, &plan).unwrap_or_default());
         plan
@@ -567,8 +573,8 @@ impl<'a> PageFacts<'a> {
 
 /// The shell variables every page shares; a page's calendar alternates sit in
 /// the head beside the feed's.
-fn authored_chrome(context: &RenderCtx<'_, '_>, doc: Option<&ParsedDocument>, is_homepage: bool, is_explorer_root: bool) -> ShellVars {
-    let mut shell = context.chrome.shell_vars(doc, PageFamily::Authored, is_homepage, is_explorer_root, context.site_url);
+fn authored_chrome(context: &RenderCtx<'_, '_>, doc: Option<&ParsedDocument>, is_homepage: bool, facts: &PageFacts<'_>) -> ShellVars {
+    let mut shell = context.chrome.shell_vars(doc, PageFamily::Authored, is_homepage, facts.is_explorer_root, facts.widths.column, context.site_url);
     if let Some(d) = doc {
         let head = context.shared.calendar.head_link(d, d.lang);
         if !head.is_empty() {
@@ -635,7 +641,7 @@ pub(super) fn render_page<'d>(
     let is_article_page = facts.is_article_page;
     let locator_placement = facts.locator_placement;
     let is_card_eligible = facts.is_card_eligible;
-    let chrome = authored_chrome(context, doc, is_homepage, facts.is_explorer_root);
+    let chrome = authored_chrome(context, doc, is_homepage, &facts);
     let processor = ShellProcessor::new();
 
     let (page_title, homepage_content) = match (doc, is_homepage) {
@@ -1133,7 +1139,7 @@ pub(super) fn render_page<'d>(
         let thread = doc.map(|d| crate::build::folder_embed::stream::page_thread(d, all_docs, dir_overrides, resolved_typesetting, now)).unwrap_or_default();
         // Under the parent label while it still heads the page, else first.
         finished.insert_str(label.filter(|l| finished.starts_with(l.as_str())).map_or(0, |l| l.len()), &thread.before);
-        finished = crate::build::page::default_width::apply(finished, doc.and_then(|d| d.content_width.as_deref()).or(layout_config.content_width.as_deref()));
+        finished = crate::build::page::default_width::apply(finished, facts.widths);
         finished.push_str(&thread.after);
         // Calendar links that close the body: a folder's download and subscribe
         // links, and an event's "Add to calendar" when no meta line carries it.

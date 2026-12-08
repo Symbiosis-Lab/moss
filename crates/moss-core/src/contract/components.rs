@@ -1311,6 +1311,17 @@ const CORE: &[ComponentEntry] = &[
         description: "Marks a paragraph that is one bold run and nothing else, whatever the bold holds: a line standing as a small title, which CSS alone cannot tell from a sentence with one bold word in it (`:only-child` does not see the text around it). moss draws nothing for it; it is a hook for themes. `.moss-grid-card:has(> p.moss-bold-line:first-child)` is a grid cell that opens with one.",
     },
     ComponentEntry {
+        class: "moss-section",
+        kind: "instance",
+        parent: "article",
+        data_attrs: &[],
+        example_html: r#"<section class="moss-section" data-width="screen"><h2 id="hours">Hours</h2><p>Open daily.</p></section>"#,
+        example_markdown: "---\nsections: true\n---\n\n## Hours\n\nOpen daily.\n",
+        status: Status::Confirmed,
+        since: "0",
+        description: "One section of a page with `sections: true`: a `##` heading and what follows it up to the next, or the lead before the first. As wide as the window, its blocks in the page's column. moss draws nothing for it; it is a hook for themes. `.moss-section:nth-child(even of .moss-section)` is every other section. The endnotes and what moss adds after the page's own text stay outside it.",
+    },
+    ComponentEntry {
         class: "moss-hero-actions",
         kind: "instance",
         parent: "moss-hero-content",

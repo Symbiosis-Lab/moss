@@ -92,6 +92,7 @@ GATES_BUILD=(
   hero-pause
   hero-caption-stack
   content-width-escape
+  section-bands
   hero-tone
   theme-floor-hooks
   hero-overlay-legibility

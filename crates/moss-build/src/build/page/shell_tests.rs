@@ -2076,17 +2076,17 @@ fn test_css_content_width_escape_rules() {
     // (not a copy) so the band stays aligned with nav/footer .container.
     assert!(
         DEFAULT_CSS
-            .contains(r#"article.container > [data-width="wide"]   { --moss-escape: var(--moss-width-wide); }"#),
+            .contains(r#":is(article.container, :where(article.container > section.moss-section)) > [data-width="wide"]   { --moss-escape: var(--moss-width-wide); }"#),
         "wide band missing"
     );
     assert!(
         DEFAULT_CSS
-            .contains(r#"article.container > [data-width="page"]   { --moss-escape: var(--moss-site-max-width); }"#),
+            .contains(r#":is(article.container, :where(article.container > section.moss-section)) > [data-width="page"]   { --moss-escape: var(--moss-site-max-width); }"#),
         "page band missing"
     );
     assert!(
         DEFAULT_CSS
-            .contains(r#"article.container > [data-width="screen"] { --moss-escape: 100cqi; }"#),
+            .contains(r#":is(article.container, :where(article.container > section.moss-section)) > [data-width="screen"] { --moss-escape: 100cqi; }"#),
         "screen band missing"
     );
     // The shared rule clamps to the container: cqi, never vw (100vw
@@ -2094,7 +2094,7 @@ fn test_css_content_width_escape_rules() {
     // body{overflow-x:hidden} — the rejected option B failure mode).
     // The band's geometry, in both writing modes, is checked by
     // tests/render-gates/site/content-width-escape.spec.ts.
-    let rule = get_css_rule(DEFAULT_CSS, "article.container > [data-width]")
+    let rule = get_css_rule(DEFAULT_CSS, ":is(article.container, :where(article.container > section.moss-section)) > [data-width]")
         .expect("shared data-width escape rule must exist");
     assert!(
         rule.contains("inline-size: min(var(--moss-escape, 100%), 100cqi)"),
@@ -2111,6 +2111,28 @@ fn test_css_content_width_escape_rules() {
         !rule.contains("left:") && !rule.contains("transform"),
         "the escape must centre with inline margins, not a paint offset, got: {rule}"
     );
+}
+
+/// A page's `sections` put its blocks one level down, so every rule on a
+/// direct child of the article also takes the child of a section, with the
+/// second parent inside `:where()`: `:is()` weighs as its heaviest argument,
+/// which stays the article, and a theme rule that wins by order alone keeps
+/// winning. The only other rules naming a section are the band's own.
+#[test]
+fn every_direct_child_rule_also_reaches_a_section_without_gaining_weight() {
+    let css = blanked(DEFAULT_CSS);
+    let [top, section] = crate::build::page::default_width::PARENTS;
+    let article = format!(":is({top}, :where({section})) > ");
+    let immersive = format!(":is(main > {top}, :where(main > {section})) > ");
+    assert!(css.contains(&article), "the article's direct-child rules");
+    assert!(css.contains(&immersive), "the immersive direct-child rules");
+    let rest = css
+        .replace(&article, "")
+        .replace(&immersive, "")
+        .replace(&format!(":where({section}) > :not([data-width])"), "")
+        .replace(&format!("{section} {{"), "");
+    let left: Vec<&str> = rest.lines().filter(|l| l.contains("article.container >")).collect();
+    assert!(left.is_empty(), "a direct-child rule that misses a section's children: {left:?}");
 }
 
 #[test]

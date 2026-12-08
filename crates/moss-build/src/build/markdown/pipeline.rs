@@ -1543,6 +1543,8 @@ pub fn process_markdown_file(
         uid_derived: false,
         typesetting: frontmatter.typesetting,
         content_width: frontmatter.content_width,
+        block_width: frontmatter.block_width,
+        sections: frontmatter.sections,
         color: frontmatter.color,
         section: None,
         layout: frontmatter.layout,

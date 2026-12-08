@@ -211,12 +211,15 @@ export function initNavIsland(): void {
     placeAtTitle(controls, tallest);
   }
 
-  /** The page's title: the article's first or second child (after a kicker). */
+  /**
+   * The page's title: the first or second top-level block (after a kicker),
+   * which on a sectioned page is inside the lead `section.moss-section`.
+   */
   const pageTitle = (): Element | undefined => {
     const article = document.querySelector("main > article");
-    return article && getComputedStyle(article).writingMode === "horizontal-tb"
-      ? [...article.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"))
-      : undefined;
+    if (!article || getComputedStyle(article).writingMode !== "horizontal-tb") return undefined;
+    const lead = article.querySelector(":scope > section.moss-section");
+    return [...(lead ?? article).children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"));
   };
 
   /**
