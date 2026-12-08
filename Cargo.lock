@@ -5871,7 +5871,7 @@ dependencies = [
 [[package]]
 name = "pagefind"
 version = "1.6.0"
-source = "git+https://github.com/Symbiosis-Lab/pagefind?rev=874e2154f3ca510073e40d3927fb70506310754f#874e2154f3ca510073e40d3927fb70506310754f"
+source = "git+https://github.com/Symbiosis-Lab/pagefind?rev=f7150e5f530c8ea61f2668e8e3e58f7ab76a849f#f7150e5f530c8ea61f2668e8e3e58f7ab76a849f"
 dependencies = [
  "anyhow",
  "async-compression",
