@@ -154,7 +154,11 @@ test.describe("a subtitle beside the title", () => {
         const g = await geometry(page);
         const c = g.controls;
         for (const r of g.lines) {
-          const sharesRow = r.bottom > c.top && r.top < c.bottom;
+          // The controls now stand centred on the title's first line, and their 36px box is
+          // taller than one line, so it bleeds a pixel or two into the next line's box; only
+          // a real overlap (the next line's ink under the buttons) is a shared row.
+          const BLEED = 4;
+          const sharesRow = r.bottom > c.top + BLEED && r.top < c.bottom - BLEED;
           if (sharesRow && r.right > 0) expect(r.right, `${shape} at ${width}px, line at y=${r.top}`).toBeLessThanOrEqual(c.left + 0.5);
         }
       }

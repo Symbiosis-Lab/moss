@@ -158,15 +158,20 @@ for (const width of [390, 1280]) {
 }
 
 // The wide page's date starts left of the menu: the indent brings its control under it.
-for (const [width, indent] of [[390, 0], [1280, 200]]) {
+// The header spans the site width, so the menu opens left of the column; the wide page's indent is measured from the open menu.
+for (const [width, indent] of [[390, false], [1280, true]] as const) {
   test(`an open menu covers the text-size control under it at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await page.goto("/guide/dated/");
-    await page.addStyleTag({ content: `.date-line { padding-inline-start: ${indent}px; }` });
-    const control = (await page.locator(".font-trigger").boundingBox())!;
     await word(page, "header", "Guide").click();
     const menu = panel(page, "header");
     await expect(menu).toBeVisible();
+    if (indent) {
+      const [m, c] = [(await menu.boundingBox())!, (await page.locator(".font-trigger").boundingBox())!];
+      const shift = Math.max(0, m.x + m.width / 2 - (c.x + c.width / 2));
+      await page.addStyleTag({ content: `.date-line { padding-inline-start: ${shift}px; }` });
+    }
+    const control = (await page.locator(".font-trigger").boundingBox())!;
     const box = (await menu.boundingBox())!;
     const [x, y] = [control.x + control.width / 2, control.y + control.height / 2];
     expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height, "the menu lies over the control").toBe(true);

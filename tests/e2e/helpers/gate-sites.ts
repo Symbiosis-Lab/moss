@@ -5991,7 +5991,7 @@ header .nav-icons { display: none; }
 export const NAV_THEMED_SPLIT_GATE: ScratchSiteSpec = {
   name: "nav-themed-split-gate",
   files: {
-    "index.md": `---\ntitle: The Laboratory for Coastal Air and Water\nuid: "nth0s101"\n---\n\n# Home\n`,
+    "index.md": `---\ntitle: The Laboratory for Coastal Air and Water Resources\nuid: "nth0s101"\n---\n\n# Home\n`,
     ...Object.fromEntries(
       ["Research", "Publications", "People", "Teaching", "Contact"].map((title, i) => [
         `${title}.md`,
