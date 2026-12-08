@@ -369,3 +369,12 @@ fn near_misses_keep_the_picture_in_the_body() {
         assert!(banner(markdown, WIDE).is_none(), "{markdown}");
     }
 }
+
+#[test]
+fn a_pixel_size_on_a_hero_picture_is_neither_its_caption_nor_its_alt() {
+    let cfg = ParseConfig::default();
+    let (wiki, _, _) = parse_hero("", "![[cover.jpg|120]]\n# T", &cfg);
+    assert!(wiki.slide_captions.iter().all(|c| c.is_empty()), "{:?}", wiki.slide_captions);
+    let (standard, _, _) = parse_hero("", "![Harbour|120](cover.jpg)\n# T", &cfg);
+    assert_eq!(standard.image_alt, "Harbour");
+}

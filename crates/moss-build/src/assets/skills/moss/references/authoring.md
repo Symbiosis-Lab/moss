@@ -514,6 +514,23 @@ A picture can sit beside the running text: `![[photo.jpg|align-left 40%]]` float
 
 A picture also takes display words after its pipe, which set how it fills its frame, not where it sits on the page. Both image forms take them: `![[eagles.jpg|focus:50%,20%]]` and `![Two eagles|focus:50%,20%](eagles.jpg)` keep the point 50% across and 20% down in view when the picture is cropped. `![[leaf.jpg|contain]]` shows the whole picture instead of cropping it. `![[dock.jpg|cover]]` crops it to fill the frame, `![[dock.jpg|fill]]` stretches it to the frame, `![[dock.jpg|none]]` keeps its own size, and `![[dock.jpg|scale-down]]` is whichever of `none` and `contain` is smaller. The position words `top`, `bottom`, `left`, `right`, `center`, the corners written `top-left` or as two words (`![[harbour.jpg|bottom left]]`) choose the edge a crop keeps; bare `left` and `right` move the crop, and `align-left` and `align-right` float the picture. Each `|` segment is read on its own as placement, display words or caption, so `![[leaf.jpg|focus:20%,62%|A leaf in autumn]]` keeps both the point and the caption. On a standard image the words count only after a pipe: `![Cover](c.jpg)` keeps "Cover" as its alt. They reach a picture embedded on its own, a hero, a page's cover, a grid or link card's cover, a folder listing's cover, and the pictures of a gallery and of a collage. Two traps. A word moss does not know becomes the picture's caption and alt text, so `![[leaf.jpg|contian]]` captions the picture "contian"; the build notes a misspelling only where it is unambiguous, a `focus:` point that does not parse or a known word with two adjacent letters swapped (`contian`, `cvoer`). Within one segment, a display word mixed with anything else makes the segment a caption: `![[leaf.jpg|contain color=black]]` captions the picture "contain color=black" and crops nothing; put a pipe between them. A display word in a frontmatter `cover:` or a hero's value skips unknown words silently and is not checked for typos.
 
+A number after the last pipe is the picture's size in pixels, as in Obsidian: `![Partner|120](logo.svg)` or `![[logo.svg|120]]` shows it 120 pixels wide with its height kept to scale, and `![[logo.svg|200x150]]` sets both. The number never becomes alt text or a caption; on a standard image it counts only after a pipe, so `![120](x.png)` keeps "120" as its alt. A picture with a size and no italic line under it stays in its paragraph rather than becoming a figure, and its bracket text is its alt, never a caption; with the line it is a figure as wide as the picture. A sized picture that also carries a display word or a placement (`![Org|cover|200x150](logo.png)`) is a figure with no caption, and a figure given both a percent and a size is that percent wide with the picture at its size inside. A number of 1000 or more is still a width, and the build notes it; put a year caption (`![[harbour.jpg|1931]]`) on the next line in italics.
+
+A row of logos is one paragraph of sized pictures, each on its own line and inside its link:
+
+```
+[![Harbour Trust|120](harbour-trust.svg)](https://example.org)
+[![Quay Books|120](quay-books.svg)](https://example.com)
+[![North Press|120](north-press.svg)](https://example.net)
+```
+
+When every picture in a paragraph carries a size, in pixels or as a percentage, the paragraph stays one row at those sizes instead of becoming a gallery, its pictures do not open the viewer, and it renders as `<p data-pictures="sized">`. A percentage sizes a picture only there, on a page or in a grid cell: beside words or an unsized picture it is ignored, where a pixel size still applies. Two theme rules give the logos one height and centre the row:
+
+```css
+p[data-pictures="sized"] { text-align: center; }
+p[data-pictures="sized"] img { block-size: 4rem; inline-size: auto; }
+```
+
 A picture inside a link is a figure when an italic line follows it, the same rule as for an unlinked picture: `[![Newton](newton.jpg)](/works/newton/)` then `*Newton, c. 1800*` on the next line links the picture and keeps the line as its caption, on any page. Without the line a linked picture (a logo, a badge) stays as it was, and in a grid cell it is a link card. A link that holds a picture and words (`[![Alt](a.png) Words](/page/)`) is a plain `<a>` around the picture and the words, with no card or caption added, so a theme styles it with an ordinary selector such as `p > a`.
 
 ### Counts from pages

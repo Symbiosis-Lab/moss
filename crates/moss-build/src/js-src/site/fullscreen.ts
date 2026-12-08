@@ -47,7 +47,8 @@ interface MediaItem {
 }
 
 const PICTURES = "main figure.moss-image img, main p > picture:only-child > img, main p > img:only-child";
-const SKIPPED = "a, .moss-hero, .no-viewer";
+// A paragraph of pictures the author sized (a logo row) shows them at that size, not to enlarge.
+const SKIPPED = 'a, .moss-hero, .no-viewer, p[data-pictures="sized"]';
 const COLLAGE_LINK = ".moss-grid[data-collage] figure.moss-image > a[href]";
 const TRIGGERS = `.media-item, .moss-gallery-link, ${PICTURES}`;
 

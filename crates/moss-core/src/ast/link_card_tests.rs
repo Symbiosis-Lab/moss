@@ -12,6 +12,7 @@ fn image_para(src: &str, alt: &str) -> Block {
         title: None,
         is_wikilink: false,
         wikilink_pothole: None,
+        size: None,
     }])
 }
 

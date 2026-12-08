@@ -2999,10 +2999,30 @@ ${parityFiller(3)}
 // `<!-- video-meta -->` becomes a media-collection page's own lightbox
 // (media_collection.rs) — `videos/index.html`, served by
 // playwright/lightbox-github-shapes.config.ts.
+//
+// `logos.md`: a row of three linked logos each sized `|120`, which must stay
+// one row at that width rather than becoming a gallery; a lone sized picture,
+// which must not open the viewer; and a named picture that does, so the
+// viewer is known to be live on the page.
+const LOGO_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" viewBox="0 0 300 100"><rect width="300" height="100" fill="#357"/></svg>`;
 export function lightboxGithubShapesGate(): ScratchSiteSpec {
   return {
     name: "lightbox-github-shapes-gate",
     files: {
+      "mark.svg": LOGO_MARK_SVG,
+      "logos.md": `---
+title: Partners
+uid: "lgs002a"
+---
+
+[![Harbour Trust|120](mark.svg)](https://example.org/harbour)
+[![Quay Books|120](mark.svg)](https://example.org/quay)
+[![North Press|120](mark.svg)](https://example.org/north)
+
+![Harbour Trust|120](mark.svg)
+
+![A band of colour](mark.svg)
+`,
       "clip.mp4": syntheticTestClip(640, 360),
       "clip-two.mp4": syntheticTestClip(640, 360),
       "index.md": `---

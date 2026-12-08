@@ -443,6 +443,7 @@ mod tests {
             title: None,
             is_wikilink: true,
             wikilink_pothole: None,
+            size: None,
         }])]);
         let snap = empty_snapshot();
         let graph = empty_graph();
@@ -470,6 +471,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         }])
     }
 
@@ -520,6 +522,7 @@ mod tests {
                 title: None,
                 is_wikilink: true,
                 wikilink_pothole: None,
+                size: None,
             },
             Inline::Text(" world".into()),
         ])]);
@@ -635,6 +638,7 @@ mod tests {
             title: None,
             is_wikilink: true,
             wikilink_pothole: None,
+            size: None,
         }])];
         let mut doc =
             Document::from_blocks(vec![Block::Shortcode(Shortcode::Grid(GridShortcode {
@@ -675,6 +679,7 @@ mod tests {
             title: None,
             is_wikilink: true,
             wikilink_pothole: None,
+            size: None,
         }])];
         let mut doc =
             Document::from_blocks(vec![Block::Shortcode(Shortcode::Hero(HeroShortcode {

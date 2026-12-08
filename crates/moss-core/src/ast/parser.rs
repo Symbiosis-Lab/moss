@@ -1326,7 +1326,7 @@ fn try_promote_image_only(
     let words = match inlines.iter().find(|i| matches!(i, Inline::Image { .. })) {
         Some(Inline::Image { alt, is_wikilink: false, .. }) => {
             let words = standard_image_words(alt);
-            if !words.placement.is_empty() || !words.display.is_empty() {
+            if !words.placement.is_empty() || !words.display.is_empty() || words.pixels.is_some() {
                 rewritten_alt = Some(words.caption.clone());
             }
             words
@@ -1337,6 +1337,11 @@ fn try_promote_image_only(
         _ => crate::media::ImageWords::default(),
     };
     let placement = words.placement.clone();
+    // A pixel size makes the bracket text alt only, never a caption: without
+    // an italic line under it the picture stays in its paragraph, a logo.
+    if words.pixels.is_some() {
+        source = Caption::None;
+    }
     let img_style = words.img_style();
     let is_wikilink = matches!(inlines.iter().find(|i| matches!(i, Inline::Image { .. })), Some(Inline::Image { is_wikilink: true, .. }));
     // `Block::Figure.width` carries both width vocabularies: a named token
@@ -1436,7 +1441,7 @@ pub(super) fn standard_image_words(alt: &str) -> crate::media::ImageWords {
         return crate::media::read_image_words(alt);
     }
     let (placement, rest) = crate::media::extract_placement_from_alias(alt);
-    crate::media::ImageWords { placement, display: String::new(), caption: rest.trim().to_string() }
+    crate::media::ImageWords { placement, caption: rest.trim().to_string(), ..Default::default() }
 }
 
 /// Build the implicit-figure caption inlines for the promoted image.
@@ -1807,6 +1812,12 @@ fn parse_inline(events: &[Event<'_>], start: usize) -> (Option<Inline>, usize) {
                 } else {
                     Some(title.to_string())
                 };
+                let size = match &wikilink_pothole {
+                    Some(pothole) => crate::media::split_pixel_size(pothole).1,
+                    None if is_wikilink_image => None,
+                    None => crate::media::split_alt_pixel_size(&alt).1,
+                }
+                .map(crate::media::PictureSize::Pixels);
                 (
                     Some(Inline::Image {
                         src: Url::unresolved(dest_url.to_string()),
@@ -1814,6 +1825,7 @@ fn parse_inline(events: &[Event<'_>], start: usize) -> (Option<Inline>, usize) {
                         title: title_opt,
                         is_wikilink: is_wikilink_image,
                         wikilink_pothole,
+                        size,
                     }),
                     i - start + 1,
                 )

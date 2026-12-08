@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ast::attrs::AttrBlock::summary`, the bare `summary` flag; `AttrBlock::grid_class_string` reads it on a `:::grid` as the `summary` class, and `contract::shortcodes` lists it among the grid's flags.
 - `ast::heading_text` gives a heading's words on one line, a line break in it (`<br>`, or a setext heading's own break) read as a space. Heading ids, `extract_headings`, linked embeds, a link card's title and a page's fallback description take the text from it, so `Title<br>Sub` has the id `title-sub` and the label "Title Sub"; the id that ran the lines together stays as the heading's alias. `inlines_to_plain_text` now reads an inline `<br>` as a space too, and `render_plain_text` as a line break. `heading::text` (`events_to_text`) is removed: nothing outside the parser called it.
 - A paragraph that is one `Strong` and nothing else renders with `class="moss-bold-line"`; `RenderHooks::paragraph_class` answers it beside `moss-links`.
+- `media::parse_pixel_size` reads a pipe segment that is wholly `N` or `NxM` as a `media::Pixels` size, and `ImageWords::pixels` carries the one `read_image_words` found in the last segment, out of the caption. `Inline::Image::size` holds it as a `media::PictureSize`. A paragraph whose pictures all carry a size renders as `<p data-pictures="sized">` with each size kept, never as a gallery, and there a percent is a size too; a lone picture with a pixel size and no italic caption line stays in its paragraph, and with one it is a figure as wide as the picture. `image_word_warnings` names a pixel width of 1000 or more.
 
 ### Changed
 
@@ -50,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `FieldDefinition` gains `enum_labels` (value → language tag → label), filled from a declared choice's `of`, and `labels` (language tag → label), filled from a declared field's `label`; a struct literal must set both.
 - **BREAKING:** `schema::AppliesWhen` gains `In(folder)`, filled from a declared field's `in`. `fields::folders_of` lists the folders a page is in, as `In` spells them.
 - **BREAKING:** `frontmatter::member_cascade::MemberCascade` is `frontmatter::source_policy::SourcePolicy`.
+- **BREAKING:** `RenderHooks::render_image` takes one `ImageAttrs` (title, `img_style`, the figure's `width`, and `pixels`, the size the author wrote, which replaces the image's intrinsic `width`/`height` attributes) where it took three loose arguments. An `impl RenderHooks` that overrides `render_image` changes its signature to `(&self, out, src, alt, attrs: ImageAttrs<'_>)` and forwards `attrs` whole. `ImageRenderOptions` gains a `pixels` field.
+- **BREAKING:** `Inline::Image` gains `size: Option<media::PictureSize>`. A struct literal names it (`size: None`); a pattern that lists every field adds it or ends in `..`.
 
 ### Fixed
 

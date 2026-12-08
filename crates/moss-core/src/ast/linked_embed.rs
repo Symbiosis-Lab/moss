@@ -463,6 +463,7 @@ impl Restore<'_> {
                 title,
                 wikilink_pothole,
                 is_wikilink: _,
+                size: _,
             } => {
                 let mut changed = self.literal_url(src);
                 changed |= self.literal(alt);

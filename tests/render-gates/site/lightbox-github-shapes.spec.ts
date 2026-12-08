@@ -218,3 +218,37 @@ test("each lightbox button is a real circle: at least 44x44, a radius that makes
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   }
 });
+
+// A row of logos written `[![Name|120](logo.svg)](url)` one per line: the
+// sizes hold, the pictures share one row, and a sized picture never opens the
+// viewer. The named picture under them does, so the viewer is live.
+for (const size of [
+  { width: 1280, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`sized pictures keep their width, stay out of a gallery and the viewer at ${size.width}px`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/logos/", { waitUntil: "load" });
+    await expect(page.locator(".moss-gallery")).toHaveCount(0);
+
+    const row = page.locator('p[data-pictures="sized"]:has(> a)');
+    await expect(row).toHaveCount(1);
+    const logos = row.locator("img");
+    await expect(logos).toHaveCount(3);
+    const boxes = await logos.evaluateAll((imgs) => imgs.map((img) => img.getBoundingClientRect().toJSON()));
+    for (const box of boxes) expect(Math.abs(box.width - 120), `rendered width ${box.width}`).toBeLessThanOrEqual(0.5);
+    if (size.width === 1280) {
+      for (const box of boxes) expect(Math.abs(box.top - boxes[0].top), "one row").toBeLessThanOrEqual(1);
+    }
+
+    const lone = page.locator('p[data-pictures="sized"] > img:only-child');
+    await expect(lone).toHaveCount(1);
+    expect((await lone.boundingBox())?.width).toBeCloseTo(120, 0);
+    await lone.click();
+    await expect(page.locator("#lightbox:not([hidden])")).toHaveCount(0);
+    await expect(lone).not.toHaveAttribute("data-viewer", "");
+
+    await page.locator("main img").last().click();
+    await expect(page.locator("#lightbox")).toBeVisible();
+  });
+}
