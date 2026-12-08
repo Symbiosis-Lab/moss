@@ -2142,44 +2142,16 @@ fn test_css_default_content_width_is_font_stable() {
     );
 }
 
-// =========================================================================
-// Nav width: decoupled from content width via --moss-nav-width
-// =========================================================================
-
 #[test]
 fn test_css_nav_width_not_aliased_in_root() {
-    // --moss-nav-width must NOT be pre-bound to content-width in :root.
-    // Custom properties resolve at their declaring element, so a :root alias
-    // `--moss-nav-width: var(--moss-content-width)` freezes at :root's value
-    // (67ch) and the <body>-level content_width=wide preset never reaches the
-    // nav. It is now an opt-in escape hatch: unset by default, settable in
-    // custom.css. The nav tracks content via the fallback in .main-nav.
-    //
-    // Scope the check to the :root block — a bare `DEFAULT_CSS.contains`
-    // would also match the .main-nav comment that mentions `--moss-nav-width:`
-    // while explaining this history, and the fallback
-    // `var(--moss-nav-width, ...)` references the name without declaring it.
     let root_block = get_css_rule(DEFAULT_CSS, ":root").expect(":root block should exist");
-    assert!(
-        !root_block.contains("--moss-nav-width:"),
-        "--moss-nav-width must not be declared in :root by default (opt-in escape hatch); \
-             a :root alias freezes it and breaks the wide preset, got :root: {}",
-        root_block
-    );
+    assert!(!root_block.contains("--moss-nav-width:"));
 }
 
 #[test]
-fn test_css_main_nav_falls_back_to_content_width() {
-    // The nav reads --moss-nav-width with --moss-content-width as the
-    // fallback, so with --moss-nav-width unset the nav inherits the
-    // (possibly per-page-overridden) content width and aligns with article
-    // text. Setting --moss-nav-width in custom.css overrides it.
+fn test_css_main_nav_falls_back_to_site_width() {
     let rule = get_css_rule(DEFAULT_CSS, ".main-nav").expect(".main-nav CSS rule should exist");
-    assert!(
-        rule.contains("var(--moss-nav-width, var(--moss-content-width))"),
-        ".main-nav max-width should be var(--moss-nav-width, var(--moss-content-width)), got: {}",
-        rule
-    );
+    assert!(rule.contains("var(--moss-nav-width, var(--moss-site-max-width))"));
 }
 
 #[test]
@@ -2195,36 +2167,6 @@ fn test_css_footer_uses_content_width() {
             "footer.container should use --moss-content-width for max-width (mirroring article.container), got: {}",
             rule
         );
-}
-
-#[test]
-fn test_css_content_width_wide_does_not_set_nav_width() {
-    // body[data-content-width="wide"] sets --moss-content-width on <body>; it
-    // must NOT also set --moss-nav-width. The nav reads
-    // var(--moss-nav-width, var(--moss-content-width)) and inherits this
-    // <body>-level content width through the fallback, so the nav tracks the
-    // wider column automatically. Setting --moss-nav-width here would override
-    // the user's opt-in escape hatch.
-    let rule = get_css_rule(DEFAULT_CSS, r#"body[data-content-width="wide"]"#)
-        .expect(r#"body[data-content-width="wide"] CSS rule should exist"#);
-    assert!(
-        !rule.contains("--moss-nav-width"),
-        r#"body[data-content-width="wide"] should NOT set --moss-nav-width (nav inherits content-width via fallback), got: {}"#,
-        rule
-    );
-}
-
-#[test]
-fn test_css_content_width_full_does_not_set_nav_width() {
-    // body[data-content-width="full"] must NOT set --moss-nav-width — the nav
-    // inherits --moss-content-width via the fallback in .main-nav.
-    let rule = get_css_rule(DEFAULT_CSS, r#"body[data-content-width="full"]"#)
-        .expect(r#"body[data-content-width="full"] CSS rule should exist"#);
-    assert!(
-        !rule.contains("--moss-nav-width"),
-        r#"body[data-content-width="full"] should NOT set --moss-nav-width (nav inherits content-width via fallback), got: {}"#,
-        rule
-    );
 }
 
 // =========================================================================

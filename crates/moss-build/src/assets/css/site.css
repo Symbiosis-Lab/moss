@@ -1069,11 +1069,7 @@ main > article.container {
   text-autospace: normal;
 }
 
-/* Content width presets — per-page override via content_width frontmatter.
-   Set on <body> so nav, article, and footer all inherit the wider width.
-   The nav reads `var(--moss-nav-width, var(--moss-content-width))`, so with
-   --moss-nav-width unset (the default) the nav inherits this <body>-level
-   --moss-content-width and tracks the content column automatically. */
+/* Keep the article and footer on the per-page width set by content_width. */
 body[data-content-width="wide"] {
   /* Font-stable multiple of --moss-reading-size (≈ prior 80ch for the default
      font), matching the :root --moss-content-width form so wide pages don't
@@ -2354,18 +2350,9 @@ footer.container hr {
    5. Navigation
    ========================================================================== */
 
-/* Main Nav.
-   max-width tracks the content column so the nav aligns with article text by
-   default — including per-page `content_width` overrides (wide/full), which set
-   --moss-content-width on <body>. The nav inherits that value, so the fallback
-   below resolves live per page. `--moss-nav-width` is an opt-in escape hatch
-   (unset by default): set it in custom.css to give the nav a width independent
-   of content. Earlier this was a `:root` alias `--moss-nav-width:
-   var(--moss-content-width)`, but custom properties resolve at their declaring
-   element, so the alias froze at :root's 67ch and the <body>-level wide preset
-   never reached the nav. The fallback form fixes that. */
+/* Keep the masthead in the same place on pages with different reading widths. */
 .main-nav {
-  max-inline-size: var(--moss-nav-width, var(--moss-content-width));
+  max-inline-size: var(--moss-nav-width, var(--moss-site-max-width));
   margin-inline: auto;
   margin-block: 0 var(--moss-space-sm);
 }
@@ -4172,9 +4159,7 @@ html.scale-xlarge { --moss-reading-step: 1.25; }
 
        :root { --moss-nav-island-display: none; }
 
-   Its measure is not a separate knob: the bar tracks
-   `--moss-nav-width`/`--moss-content-width` like `.main-nav` does, so a site
-   that widens its nav widens the island with it.
+   The bar shares the masthead's width setting.
    ========================================================================== */
 
 /* The fixed wrapper. Full viewport width so its padding can do the column
@@ -4205,7 +4190,7 @@ body {
 
 .moss-nav-island {
   --moss-nav-island-measure: calc(
-    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
+    min(var(--moss-nav-width, var(--moss-site-max-width)), var(--moss-site-max-width))
     - 2 * var(--moss-container-padding)
   );
   display: none;
@@ -4467,7 +4452,7 @@ body > .nav-icons {
   --_end: calc(
     max(
       var(--moss-container-padding),
-      (100% - var(--moss-sidenote-inset, 0px) - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
+      (100% - var(--moss-sidenote-inset, 0px) - min(var(--moss-nav-width, var(--moss-site-max-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
     )
     + var(--moss-sidenote-inset, 0px) + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
   );

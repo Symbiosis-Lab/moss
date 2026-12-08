@@ -109,6 +109,7 @@ GATES_BUILD=(
   contents-lens
   header-none
   page-chrome-none
+  header-width
   header-scroll
   folded-callouts
   embed-height

@@ -3391,7 +3391,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Floating navigation island: a one-line bar, aligned to the text column, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = \"none\"`, which pins it instead (see `data-header`). On a site that opted in, every page with a breadcrumb trail has it. It carries the sections button where the page's sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). `contents: pictures` brings the island and the button regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.",
+        description: "Floating navigation island: a one-line bar, aligned to the header, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = \"none\"`, which pins it instead (see `data-header`). On a site that opted in, every page with a breadcrumb trail has it. It carries the sections button where the page's sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). `contents: pictures` brings the island and the button regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.",
     },
     ComponentEntry {
         class: "moss-nav-island-bar",
@@ -3402,7 +3402,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "The visible rounded bar. Its width follows `--moss-nav-width`/`--moss-content-width`, so it lines up with the article text rather than with the window.",
+        description: "The visible rounded bar. It follows the header width setting, capped at the site maximum.",
     },
     ComponentEntry {
         class: "moss-nav-island-trail",
