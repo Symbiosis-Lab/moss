@@ -31,20 +31,6 @@ export function onHoldChange(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** Resolves once no commit holds the folder, one task after the release, so
- *  the committing step's own follow-up (a Create row writing its link) lands
- *  in the open file before anything replaces it. */
-export function afterCommit(): Promise<void> {
-  if (!reasons.has('commit')) return Promise.resolve();
-  return new Promise((resolve) => {
-    const off = onHoldChange(() => {
-      if (reasons.has('commit')) return;
-      off();
-      setTimeout(resolve, 0);
-    });
-  });
-}
-
 const NOTE_KEY: Record<HoldReason, string> = {
   publish: 'editor.hold_publishing',
   commit: 'editor.hold_committing',

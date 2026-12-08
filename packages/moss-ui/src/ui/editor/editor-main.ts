@@ -63,7 +63,7 @@ import { getLocale, t } from "../i18n/index";
 import { applyStaticStrings } from "../i18n/apply-static-strings";
 import { installLocaleReactivity } from "../i18n/live-locale";
 import { mountInlineStatus } from './inline-status';
-import { afterCommit, heldFor, isHeldFor, onHoldChange, setHold, showHold } from './hold';
+import { heldFor, isHeldFor, onHoldChange, setHold, showHold } from './hold';
 import { wireEditorHeading, type HeadingController } from './editor-heading';
 import { getHeadingState, readDiagnostics, type EditorDiagnostic } from './moss-debug';
 import { forceLinting } from '@codemirror/lint';
@@ -1272,9 +1272,6 @@ async function init(): Promise<void> {
   // in the same domain.
   pendingListeners.push(
     uiHost.bus.on<EditorNodeWire>('editor:load-source', async (payload) => {
-      // A preview reload mid-commit (a page moving into its own folder) would
-      // leave the open file under the hold, which drops a pending insert's words.
-      await afterCommit();
       await applyResolvedNode(payload, true);
     }),
   );
