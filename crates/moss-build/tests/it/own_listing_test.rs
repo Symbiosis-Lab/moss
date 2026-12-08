@@ -337,3 +337,16 @@ fn a_renamed_folders_own_embed_draws_no_more_link_back_to_itself() {
     assert!(html.contains("Second Jot") && !html.contains("First Jot"), "{html}");
     assert!(!html.contains("moss-embed-more"), "a More link here would lead back to this page: {html}");
 }
+
+#[test]
+fn an_also_in_address_that_names_no_folder_warns_and_a_real_one_does_not() {
+    let mut files = articles();
+    files.push(("index.md", HOME));
+    files.push(("field-notes/index.md", "---\ntitle: Field Notes\n---\n\nNotes.\n"));
+    files.push(("Moved.md", "---\ntitle: Moved\nalso_in: [Field Notes, writing, field-notes]\ntags: [harbour]\n---\n\nText.\n"));
+    files.push(("Tagged.md", "---\ntitle: Tagged\nalso_in: [tags/harbour, tags]\ntags: [harbour]\n---\n\nText.\n"));
+    let site = LoggedSite::new(&files);
+    let warned: Vec<_> = site.problems.iter().filter(|p| p.contains("also_in")).collect();
+    assert_eq!(warned.len(), 1, "{:?}", site.problems);
+    assert!(warned[0].contains("'Field Notes'") && warned[0].contains("/moved/"), "{warned:?}");
+}

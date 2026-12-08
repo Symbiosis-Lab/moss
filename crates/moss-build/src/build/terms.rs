@@ -140,6 +140,9 @@ pub fn derive_terms(documents: &mut [ParsedDocument], kinds: Vec<TermKind>) -> T
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
     let index = derived.index;
+    for problem in unmatched_also_in(documents, &index) {
+        crate::build::cli_output::log_warn_problem!("{problem}");
+    }
     for (doc, added) in documents.iter_mut().zip(derived.pages) {
         if !added.also_in.is_empty() {
             doc.also_in.get_or_insert_with(Vec::new).extend(added.also_in);
@@ -153,6 +156,33 @@ pub fn derive_terms(documents: &mut [ParsedDocument], kinds: Vec<TermKind>) -> T
     }
     rollup::flag_place_namespace_roots(documents, &index);
     index
+}
+
+/// Each `also_in:` address the author wrote that names no folder and no term:
+/// such a page is listed nowhere else, and the address is usually a folder's
+/// name as written rather than as it appears in the URL.
+fn unmatched_also_in(documents: &[ParsedDocument], index: &TermIndex) -> Vec<String> {
+    if documents.iter().all(|d| d.also_in.as_ref().is_none_or(Vec::is_empty)) {
+        return Vec::new();
+    }
+    let folders: std::collections::HashSet<&str> = documents
+        .iter()
+        .flat_map(|d| d.url_path.match_indices('/').filter_map(|(i, _)| d.url_path.get(..i)))
+        .chain(index.term_keys())
+        .chain(index.roots_in_use())
+        .collect();
+    let mut problems = Vec::new();
+    for doc in documents {
+        for address in doc.also_in.iter().flatten() {
+            if !address.is_empty() && !folders.contains(address.as_str()) {
+                problems.push(format!(
+                    "also_in on /{} names '{address}', which is no folder or term on this site, so the page is listed nowhere else; write the folder as its URL shows it",
+                    to_pretty_url(&doc.url_path)
+                ));
+            }
+        }
+    }
+    problems
 }
 
 /// Make declared names in byline rows clickable (design rule 3).
