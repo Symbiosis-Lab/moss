@@ -10,7 +10,7 @@ page, the article in parts, and which of moss's reshapings the editor needs.
 ### cover?
 
 ```ts
-optional cover?: object;
+optional cover?: EditorFillControl & object;
 ```
 
 The article's cover, placed before the body through the editor's own
@@ -21,55 +21,33 @@ whose text or label is those words and which a click would reach; an
 open dialog's own comes before the page's. A draft that shows `done`
 already keeps its cover.
 
-#### confirm?
+#### Type Declaration
 
-```ts
-optional confirm?: string;
-```
-
-#### done
-
-```ts
-done: string;
-```
-
-#### field
-
-```ts
-field: string;
-```
-
-#### open
-
-```ts
-open: string;
-```
-
-#### picture
+##### picture
 
 ```ts
 picture: object;
 ```
 
-##### picture.base64
+###### picture.base64
 
 ```ts
 base64: string;
 ```
 
-##### picture.name
+###### picture.name
 
 ```ts
 name: string;
 ```
 
-##### picture.type
+###### picture.type
 
 ```ts
 type: string;
 ```
 
-##### picture.url
+###### picture.url
 
 ```ts
 url: string;
@@ -102,6 +80,17 @@ body: string;
 ```
 
 The editable body.
+
+#### picture?
+
+```ts
+optional picture?: EditorFillControl;
+```
+
+The editor's own control for a picture at the caret, for an editor that
+only previews a pasted picture and never uploads it. Each picture goes
+in through it where its place in the article is; an app without it
+pastes them.
 
 #### ready?
 
