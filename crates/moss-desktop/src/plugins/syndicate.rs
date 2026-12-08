@@ -197,7 +197,7 @@ pub async fn send_copies(
     if let Ok(SendAnswer::Sent { copies }) = &answer {
         let stuck: Vec<Sent> = copies.iter().filter(|s| matches!(s.outcome, send::Outcome::Held { .. } | send::Outcome::Refused { .. } | send::Outcome::Unconfirmed { .. })).cloned().collect();
         if !stuck.is_empty() {
-            log::info!(target: "syndication", "{}", send::render(&stuck));
+            log::info!(target: "syndication", "{}", send::render_for_app(&stuck));
         }
         let left = copies.iter().filter_map(|s| s.left.clone()).collect();
         let site_url = copy_site_url(&folder_path, &site_url);

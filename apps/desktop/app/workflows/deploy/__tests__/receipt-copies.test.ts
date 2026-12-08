@@ -138,6 +138,13 @@ describe('copyFromSent outcomes', () => {
     expect(row.textContent).toContain('Draft saved in Bluesky · not placed: b c.png, title');
   });
 
+  test('a refused copy reads plainly on its row and never tells the person to run a command', () => {
+    const c = one({ outcome: 'refused', cause: 'content', reason: 'the draft could not be filled again and is as it was' });
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('the draft could not be filled again');
+    expect(row.textContent).not.toContain('moss publish');
+  });
+
   test('a draft moss left as it was says so, and offers the draft and Try again', () => {
     const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
     expect(c.state).toBe('left-as-it-was');

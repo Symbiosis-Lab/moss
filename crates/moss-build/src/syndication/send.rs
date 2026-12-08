@@ -11,7 +11,7 @@ use super::job::{site_icon, CopyJob, Op, PostRef, Previous, SiteRef};
 use super::channel::ChannelSpec;
 use super::record::{handoffs_to_look_up, Cause, CopyOutcome, CopyRecord, Edit, PublishedPost, Records, State, Stays};
 use super::found::{reconcile, Ask, Next};
-pub use lines::render;
+pub use lines::{render, render_for_app};
 use lines::{job_summary, outcome_summary};
 use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
@@ -1191,6 +1191,15 @@ mod tests {
         assert_eq!(job.site.name, "山居");
         let json = serde_json::to_value(&job).unwrap();
         assert_eq!(json["site"], serde_json::json!({ "url": "https://example.org", "name": "山居" }));
+    }
+
+    #[test]
+    fn the_desktop_log_never_tells_a_person_to_run_a_command() {
+        let sent = [Sent { source_path: "a.md".into(), channel: "linkedin".into(), outcome: Outcome::Refused { cause: Cause::Content, reason: "the draft could not be filled again".into() }, write_back: None, left: None },
+            Sent { source_path: "a.md".into(), channel: "bluesky".into(), outcome: Outcome::Unconfirmed { reason: INTERRUPTED.into() }, write_back: None, left: None }];
+        let line = render_for_app(&sent);
+        assert!(line.contains("the draft could not be filled again") && !line.contains("moss publish"), "{line}");
+        assert!(render(&sent).contains("moss publish --retry-copies=linkedin"));
     }
 
     #[test]

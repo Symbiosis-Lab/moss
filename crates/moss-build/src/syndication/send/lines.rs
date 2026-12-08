@@ -37,6 +37,16 @@ pub(super) fn outcome_summary(outcome: &Outcome) -> String {
 
 /// One line per copy for a terminal.
 pub fn render(sent: &[Sent]) -> String {
+    render_with(sent, true)
+}
+
+/// What the desktop log says: the same lines without the command to run, since
+/// its Send already tries again.
+pub fn render_for_app(sent: &[Sent]) -> String {
+    render_with(sent, false)
+}
+
+fn render_with(sent: &[Sent], advice: bool) -> String {
     let mut out = String::new();
     for s in sent {
         let line = match &s.outcome {
@@ -60,9 +70,11 @@ pub fn render(sent: &[Sent]) -> String {
                 text
             ),
             Outcome::Refused { cause, reason } => format!(
-                "not posted to {} ({}): {reason}. To try again, run moss publish --retry-copies={}",
-                s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), s.channel
+                "not posted to {} ({}): {reason}{}",
+                s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
+                if advice { format!(". To try again, run moss publish --retry-copies={}", s.channel) } else { String::new() }
             ),
+            Outcome::Unconfirmed { reason } if !advice => format!("unconfirmed on {}: {reason}", s.channel),
             Outcome::Unconfirmed { reason } => format!(
                 "unconfirmed on {}: {reason}. If the copy is there, add its address to syndicated: (for a thread, the first post's: moss tracks only that one). If it is not, run moss publish --retry-copies={}; any part of a thread that did get through is posted a second time",
                 s.channel, s.channel
