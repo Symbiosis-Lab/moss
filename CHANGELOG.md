@@ -129,6 +129,7 @@ All notable changes to moss will be documented here.
 - An article sent to LinkedIn gets its cover. moss pressed the editor's own Next instead of the one in the cover's dialog, so the dialog was left open and the cover was thrown away. A draft that already shows a cover keeps it.
 - An article sent to a channel no longer carries an empty link in each heading, the page's own "Permalink to this section".
 - A character reference in a page's text (`&#58;`, `&amp;`) shows as its character on the page's card, in its link preview and in its description; cards showed it as typed.
+- Settings › Publishing offers Add a host… under the Host menu again; it was hidden whenever Preview features was off.
 
 ## [0.15.33] - 2026-12-06
 

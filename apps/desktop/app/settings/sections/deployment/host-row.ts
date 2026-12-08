@@ -82,9 +82,6 @@ export interface HostRowProps {
   onSelect(id: string): Promise<SetDeployTargetResultLike | undefined>;
   /** "Add a host…" — the caller navigates to the deploy-filtered catalog. */
   onAddHost(): void;
-  /** Read as the menu opens: false leaves "Add a host…" out, so it never
-   * opens a catalog with no host in it. Absent means offer it. */
-  canAddHost?(): boolean;
 }
 
 export interface HostRow {
@@ -184,12 +181,8 @@ export function createHostRow(props: HostRowProps): HostRow {
           current: target.id === currentId,
           action: () => select(target),
         })),
-        ...(props.canAddHost?.() === false
-          ? []
-          : [
-              { kind: 'separator' } as const,
-              { id: 'add-host', label: t('deployment.host.add'), action: () => props.onAddHost() },
-            ]),
+        { kind: 'separator' },
+        { id: 'add-host', label: t('deployment.host.add'), action: () => props.onAddHost() },
       ],
       position: { kind: 'below', anchor: trigger },
       outsideAnchor: trigger,

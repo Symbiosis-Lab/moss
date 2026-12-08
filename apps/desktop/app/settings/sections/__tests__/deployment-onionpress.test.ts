@@ -71,14 +71,6 @@ vi.mock('@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager', async (orig) 
 import { DeploymentSection } from '../deployment';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { flushPromises } from './test-helpers';
-import { listen } from '../../../platform/listen';
-
-/** What set_app_config sends every window once the switch is saved. */
-const previewFeaturesSaved = (on: boolean) => {
-  for (const [name, handler] of vi.mocked(listen).mock.calls) {
-    if (name === 'moss-event') (handler as (e: unknown) => void)({ payload: { kind: 'PreviewFeatures', payload: { on } } });
-  }
-};
 
 const RUNNING = {
   installed: true,
@@ -86,7 +78,6 @@ const RUNNING = {
   version: '1.2.0',
   onion_address: 'abcdef1234567890.onion',
 };
-const HOST_ROW = { id: 'onionpress', capabilities: ['deploy'], contributions: ['deploy_target', 'stack'] };
 const STOPPED = { installed: true, running: false, version: '1.2.0', onion_address: null };
 
 function targets(current: string) {
@@ -140,7 +131,6 @@ describe('DeploymentSection — OnionPress rows', () => {
     mockSetDeployTarget.mockResolvedValue({ status: 'ok', data: null });
     mockStackStatus.mockResolvedValue({ status: 'ok', data: RUNNING });
     mockEnsureReady.mockResolvedValue({ status: 'ok', data: RUNNING });
-    mockGetAvailableChannels.mockResolvedValue({ status: 'ok', data: [HOST_ROW] });
 
     root = document.createElement('div');
     document.body.appendChild(root);
@@ -264,50 +254,14 @@ describe('DeploymentSection — OnionPress rows', () => {
   });
 
   describe('Add a host…', () => {
-    const addHost = () => document.querySelector('[data-action="add-host"]');
-
-    it('is offered when the catalog lists a host', async () => {
-      await mountSection();
-      (q('[data-action="host-trigger"]') as HTMLElement).click();
-      expect(addHost()).not.toBeNull();
-    });
-
-    it('is not offered when the catalog lists no host, so it never opens an empty view', async () => {
+    // With Preview features off every host plugin is unlisted, so the catalog
+    // lists none: the row stays, and the Hosts view offers to turn Preview on.
+    it('is offered when the catalog lists no host, as with Preview features off', async () => {
       mockGetAvailableChannels.mockResolvedValue({ status: 'ok', data: [{ id: 'matters', capabilities: ['syndicate'], contributions: ['channel'] }] });
       await mountSection();
-      (q('[data-action="host-trigger"]') as HTMLElement).click();
-      expect(addHost()).toBeNull();
-      expect(document.querySelector('.ctx-menu [role="separator"]')).toBeNull();
-    });
-
-    it('comes back when Preview features turns on and the catalog then lists a host', async () => {
-      mockGetAvailableChannels.mockResolvedValue({ status: 'ok', data: [] });
-      await mountSection();
-      mockGetAvailableChannels.mockResolvedValue({ status: 'ok', data: [HOST_ROW] });
-      previewFeaturesSaved(true);
       await flushPromises();
       (q('[data-action="host-trigger"]') as HTMLElement).click();
-      expect(addHost()).not.toBeNull();
-    });
-
-    it('applies only the latest read when an older one lands last', async () => {
-      let resolveFirst: (v: unknown) => void = () => {};
-      mockGetAvailableChannels.mockReturnValueOnce(new Promise((r) => { resolveFirst = r; }));
-      await mountSection();
-      mockGetAvailableChannels.mockResolvedValue({ status: 'ok', data: [HOST_ROW] });
-      previewFeaturesSaved(true);
-      await flushPromises();
-      resolveFirst({ status: 'ok', data: [] });
-      await flushPromises();
-      (q('[data-action="host-trigger"]') as HTMLElement).click();
-      expect(addHost()).not.toBeNull();
-    });
-
-    it('is offered when the catalog could not be read', async () => {
-      mockGetAvailableChannels.mockRejectedValue(new Error('no project'));
-      await mountSection();
-      (q('[data-action="host-trigger"]') as HTMLElement).click();
-      expect(addHost()).not.toBeNull();
+      expect(document.querySelector('[data-action="add-host"]')).not.toBeNull();
     });
   });
 

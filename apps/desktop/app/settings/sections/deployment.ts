@@ -34,8 +34,6 @@ import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { errorMessage } from '@symbiosis-lab/moss-ui/ui/shared/ui/guarded-async';
 import { createHostField, mapDeployTargets, type HostRow } from './deployment/host-row';
-import { IN_VIEW } from './plugin-catalog/views';
-import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
 import { createOnionPressRows, type OnionPressRows } from './deployment/onionpress-rows';
 import { createServerRows, serverRowsCommands, type ServerRows } from './deployment/server-rows';
 import { subscribeOnionStackProgress } from '../../workflows/deploy/onion-stack-progress';
@@ -300,14 +298,10 @@ export class DeploymentSection implements SettingsSection {
   private serverRows: ServerRows | null = null;
 
   private readonly onAddHost: (() => void) | null;
-  /** Whether the catalog lists a host; null until it answers, or when it cannot. */
-  private catalogHasHost: boolean | null = null;
-  private catalogReadSeq = 0;
   /** Torn down in unmount(). Re-fetches the Host row's current target after a
    * first publish (moss OR onionpress) so the trigger stays honest. */
   private unsubscribeFirstPublish: (() => void) | null = null;
   private unsubscribePublishProgress: (() => void) | null = null;
-  private unsubscribePreviewFeatures: (() => void) | null = null;
 
   constructor(folderPath?: string, opts?: { onAddHost?: () => void }) {
     // Accept optional folderPath; fall back to empty string.
@@ -346,12 +340,6 @@ export class DeploymentSection implements SettingsSection {
       this.folderPath ? commands.getHostingEnvironment(this.folderPath).catch(() => null) : null,
     ]);
     const identity = identityResult?.status === 'ok' ? identityResult.data : null;
-    // Off the first paint: the catalog is a full plugin scan. The Preview
-    // features switch changes which hosts it lists.
-    this.readCatalogHosts();
-    this.unsubscribePreviewFeatures?.();
-    const previewFeatures = onMossEvent('PreviewFeatures', () => this.readCatalogHosts());
-    this.unsubscribePreviewFeatures = () => void previewFeatures.then((unlisten) => unlisten());
     this.hostTargets = mapDeployTargets(targetsResult);
     this.deployTargetId = this.hostTargets.currentId;
     if (deployResult?.status === 'ok') this.deploymentStatus = deployResult.data;
@@ -578,8 +566,6 @@ export class DeploymentSection implements SettingsSection {
     this.unsubscribeFirstPublish = null;
     this.unsubscribePublishProgress?.();
     this.unsubscribePublishProgress = null;
-    this.unsubscribePreviewFeatures?.();
-    this.unsubscribePreviewFeatures = null;
     this.bgPoller?.destroy();
     this.bgPoller = null;
     this._pollInFlight = false;
@@ -677,7 +663,6 @@ export class DeploymentSection implements SettingsSection {
         return res;
       },
       onAddHost: () => this.onAddHost?.(),
-      canAddHost: () => this.catalogHasHost !== false,
     });
     this.hostRow = hostField.row;
     this.hostCaptionSlot = hostField.captionSlot;
@@ -753,15 +738,6 @@ export class DeploymentSection implements SettingsSection {
     // Render host captions and domain
     this.renderHostCaptions();
     this.renderDomain();
-  }
-
-  /** Only the latest read applies: an older one may land last with the old Preview state. */
-  private readCatalogHosts(): void {
-    const seq = ++this.catalogReadSeq;
-    const apply = (v: boolean | null) => { if (seq === this.catalogReadSeq) this.catalogHasHost = v; };
-    void commands.getAvailableChannels()
-      .then((r) => apply(r.status === 'ok' ? r.data.some(IN_VIEW.hosts) : null))
-      .catch(() => apply(null));
   }
 
   /**
