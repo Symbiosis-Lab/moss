@@ -1,7 +1,7 @@
 schema_version = 4
 
 [build]
-passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "home"]
+passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "home", "start.md"]
 [channels.email]
 
 [site]

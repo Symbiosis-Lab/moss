@@ -15,8 +15,8 @@ const named = (text) => new Set(text.match(/moss-cli-[a-z0-9_.-]+[a-z0-9]/g));
 
 test('the installers and the npm wrapper name exactly the published CLI assets', () => {
   const all = new Set(assets);
-  assert.deepEqual(named(read('scripts/install/install.sh')), new Set(assets.filter((a) => !a.includes('windows'))));
-  assert.deepEqual(named(read('scripts/install/install.ps1')), new Set(assets.filter((a) => a.includes('windows'))));
+  assert.deepEqual(named(read('site/install.sh')), new Set(assets.filter((a) => !a.includes('windows'))));
+  assert.deepEqual(named(read('site/install.ps1')), new Set(assets.filter((a) => a.includes('windows'))));
   assert.deepEqual(named(read('packages/moss/lib/targets.js')), all);
 });
 
@@ -50,7 +50,7 @@ function fakeRelease(versions) {
 // Async, so the fake release in this same process can answer while the script runs.
 function runInstall(base, home, env = {}) {
   return new Promise((resolve) => {
-    execFile('sh', [join(root, 'scripts/install/install.sh')], {
+    execFile('sh', [join(root, 'site/install.sh')], {
       encoding: 'utf8',
       env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, SHELL: '/bin/zsh', MOSS_DOWNLOAD_BASE: base, ...env },
     }, (err, stdout, stderr) => resolve({ status: err ? err.code : 0, stdout, stderr }));
