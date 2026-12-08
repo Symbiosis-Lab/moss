@@ -1,14 +1,16 @@
 # Designing a moss site
 
-Read `moss guide` first: it holds the rules every task shares.
+Read `moss guide` first: it holds the rules every task shares. Then work in this loop. Ask the person for a mood board, a reference library or sites they admire (section 1). With none, research similar projects online, in parallel when you can run subagents (section 2). Start from the patterns those projects do well and from the person's own material: divergent concepts, then a visionary version shown to the person before you build (section 3). Then build it in moss and review it in a real browser (sections 5 and 6).
 
 Read this before writing any CSS for a new site, and before a redesign's vision (`moss guide import-and-redesign`, steps 3 and 4). It decides what the site should look like and checks the result; `moss guide authoring` says how to build that look in moss.
 
-A site designed without a source of its own comes out as the generic template. Work in this order, and stop to say which source you used at each step: a local design library, research, reasoning from the reader's task, the person's own material, and only then the fallback taste below.
+A site designed without a source of its own comes out as the generic template, so say which source you used at each step. The fallback taste (section 4) is for when nothing else gives a direction. What has held up in practice is in section 8.
 
-## 1. Look for a local library first
+## 1. Ask for references, then look for a library
 
-The person, their studio or their project may keep a design library: a taste file, a mood board, a set of judged pictures, a design system. When one exists it outranks everything below, because it records choices the person has already made. Look in this order and stop at the first hit:
+Before searching anything, ask the person, in one message: do they keep a mood board, a reference library or a design system, and where? Which sites do they admire, and which do they dislike? What they name outranks everything below, because it records choices they have already made. Sites they name go into the prior-art table (section 2) first, through the same rubric.
+
+When they name no library, or no one can be asked (an unattended run), look on disk, in this order, and stop at the first hit:
 
 1. The site's own `.moss/AGENTS.md`, and a `DESIGN.md` or `design/` folder beside the site.
 2. A library at the repository root or one level above it: a folder named `design-library`, `design`, `.design`, `mood-board`, `mood-boards`, `moodboard` or `references`.
@@ -21,7 +23,7 @@ What to do with what you find:
 - Search its index for words from the job (the subject, the mood, the kind of site) rather than reading it whole. Open six to ten of the pictures it points to, including two it marks as disliked near the job, and look at the pictures themselves, not their descriptions.
 - Take what each entry says to take from it (a manner, a palette, a way of setting type), never the picture itself. Only a work marked as openly licensed may appear on a published site; everything else is reference.
 
-Say in your report which library you used and which entries you drew on, or that you found none. With none, go on to research.
+Say in your report what the person named, which library you used and which entries you drew on, or that there was none. With none, the online research in section 2 is where the design's sources come from.
 
 ## 2. Research before the first line of CSS
 
@@ -29,22 +31,22 @@ Say in your report which library you used and which entries you drew on, or that
 
 **The original, measured.** For a redesign, measure the site you are replacing before judging it: `moss guide import-and-redesign`, step 2.
 
-**Prior art.** Choose the candidates yourself: the best sites of the same kind (eight to twelve) and sites in the aesthetic you are considering from any field (five to eight). Choose about a third more than you need, since many sites refuse automated browsers; a refused candidate is skipped, never worked around. Give every candidate the same rubric, so the answers line up in one table:
+**Prior art.** Go online for projects worth learning from, along four angles: the best sites of the same kind (eight to twelve), sites made for the same audience, the best at this job's hardest part, and sites in the aesthetic you are considering, from any field, with one or two from outside the category (five to eight). Start with the sites the person named. Choose about a third more than you need, since many sites refuse automated browsers; a refused candidate is skipped, never worked around. If you can run subagents, dispatch them in parallel, one per angle or per candidate, each with its own browser and the same rubric, so the answers line up in one table; then check each row against its first-screen screenshot yourself.
 
 | Field | What it records |
 |---|---|
 | `url`, `loaded` | the address, and whether it loaded |
 | `first_impression` | what the first screen does, concretely |
-| `best_pattern` | the one pattern it does best, and how it would apply here |
+| `best_pattern` | the one pattern it does best, the maker's reason for it where they give one, and how it would apply here |
 | `shows_own_work` | how the site presents the thing it exists for |
 | `hard_part` | how it solves the hardest part of this job (a long archive, a timetable, a map, vertical text) |
 | `spacing` | how it paces sections down the scroll: which gaps are large, which small |
 | `aesthetic` | the aesthetic in a phrase |
 | `avoid` | one thing not to copy |
 
-Take patterns, and name where each came from; never copy one site's design. A hard part that belongs to a print or craft tradition (vertical Chinese or Japanese setting, a manuscript and its transcription, a mounted scroll) takes its prior art from that tradition: its written standards, its books and editions, and the sites that practise it. A site that only shares the subject does not count.
+Then write the patterns down as a short list, each with the row it came from: the concepts in section 3 start from this list. Take a pattern only where its reason holds for this site's readers, and never copy one site's design. A hard part that belongs to a print or craft tradition (vertical Chinese or Japanese setting, a manuscript and its transcription, a mounted scroll) takes its prior art from that tradition: its written standards, its books and editions, and the sites that practise it. A site that only shares the subject does not count.
 
-**Numbers at their source.** A number you will design around (a measurement, a ratio, a deadline) is checked at its primary source before you use it.
+**Facts at their source.** A number you will design around (a measurement, a ratio, a deadline) is checked at its primary source before you use it. So is every claim the site makes: a date, a price, a step in an app and the name of its button are checked against the real thing, and a thing keeps one name everywhere it appears.
 
 ### Design references
 
@@ -100,11 +102,11 @@ Search for a local copy first, and fetch the URL only when there is none. A loca
 | [APCA in a nutshell](https://git.apcacontrast.com/documentation/APCA_in_a_Nutshell.html) | A second opinion on contrast, especially for large display type |
 | [Core Web Vitals](https://web.dev/articles/vitals) | Performance targets |
 
-## 3. Reason from first principles
+## 3. From first principles to the visionary version
 
 **Start from the reader's task, not a template.** Each row of the case says what one reader must do. The structure follows from those rows: what the first screen must answer, what each page must lead to, which pages a reader never needs. A section, a page or an element with no reader behind it is cut, moss's own defaults included.
 
-**Take the look from the person's material.**
+**Take the look from the person's material.** Each concept below is a direction written this way; steps 4 and 5 apply to the one chosen.
 
 1. Gather their material first: their own words and how they write them, their photographs, drawings and objects, the things they make, their old site, their logo and colour. Look at the pictures themselves, not at descriptions of them.
 2. Choose one specific direction and write it in a sentence with its reason: "a printed programme, set in a serif, because they run a theatre and their posters are typeset". If the sentence would fit any other person, it is not a direction yet.
@@ -114,31 +116,35 @@ Search for a local copy first, and fetch the URL only when there is none. A loca
 
 **Two or three core ideas.** Name the ideas a visitor could repeat after leaving ("every story is a place on the map"). The first screen carries at least one at full strength: one move done boldly and well, never several effects competing. Then remove one ornament and ask whether anything was lost.
 
-**Diverge, then choose.** Before refining anything, write three directions, each pushing a different idea, in a sentence each. Pick one and say why it serves the case better than the other two. Refining the first idea that came to mind is how a site ends up generic.
-
 **When there is no material.** A person with no pictures, no old site and no mark still has words: the way they describe their work. Take the type and the tone from those, keep the colour quiet with one accent, and let the words carry the first screen. Say in your report that the look rests on the fallback taste below, so the person knows a picture of their own would change it.
+
+**Diverge.** Before refining anything, make at least three concepts, six or more when subagents can draw them in parallel. Each starts from the pattern list and pushes one core idea from the case to its extreme, shown as one surface at full strength (the first screen, on the person's real words and pictures), not described. Give each subagent the case, the references and the pattern list, and a folder of its own. Show the person the concepts side by side as pictures, never paragraphs, with the one you would choose and why and at most a few questions, and let them choose or combine; with no one to ask, choose yourself and say why. Refining the first idea that came to mind is how a site ends up generic.
+
+**The visionary version.** Push the chosen concept as far as it goes: the best this site could be, limited only by what the web can do, never by what is easy in moss. Draw the first screen, one inner page and the surfaces the person already uses (a share card, a newsletter, a poster), as a static page or pictures outside the site folder. Show it to the person before building anything in moss. The practical version comes after and is cut from the vision: each part kept, simplified or dropped, with a reason. A part moss cannot express is a gap to report (section 5), not a reason to shrink the vision.
 
 ## 4. Fallback taste
 
-Use this when there is no library, and to check a design that came from one.
+Use this when neither the person's references nor the research gives a direction, and to check a design that came from them.
 
 **Principles.**
 
+- Form follows function: every feature on a page (a floating bar, a popover, a footnote, an animation) serves a reader's task there, never shows off what the site can do.
 - One idea at full strength on the first screen, the rest quiet.
 - One type family per role, one accent colour, one scale of spacing used everywhere.
 - A picture with one strong shape against open ground reads better at every size than a busy scene. Choose the person's pictures that have one.
 - Mood comes from tone (light and dark, warm and cool) before it comes from ornament.
 - Colour stays quiet, and the one strong colour goes on one thing.
 - Type alone is not a picture: a page of lettering set as decoration reads as empty.
+- When good pictures cannot be had, design without them: type, rules and space carry the page, and a weak or generated picture costs more than none.
 - Content before decoration, and every top task one step from the home page.
 
 **Type.** Running text at 18px or more, on a line height near 1.7, and never smaller than the site it replaces. A measure near 38em on a wide screen, and 30 to 45 characters a line on a phone. A serif for titles and a sans for running text is a safe pairing; one family in two weights is safer still. Self-host the fonts, and only the weights the theme uses. Chinese and Japanese text takes its leading and spacing from W3C clreq and jlreq. Set display sizes with `--moss-title-size` and moss's type tokens, not per-page rules.
 
 **Colour and dark mode.** Two or three colours from the person's own pictures, one of them the accent; links and focus share it. Pick light and dark pairs in a perceptually even space (OKLCH). Dark mode is designed, not inverted: its own grounds, the same accent tuned to pass contrast, and pictures left as they are (`moss guide authoring`, Dark mode). Keep the chrome (nav, buttons) quieter than the content (`moss guide authoring`, Quiet chrome).
 
-**Layout and rhythm.** A few steps of one spacing scale, each named in `:root` for what it separates. Every label and heading sits nearer to what it labels than to what came before it, and separate things are separated by a larger step. One left edge, at least 16px from the screen's edge on a phone. Change the arrangement from section to section so no list repeats twice running: a strip, a grid, a ruled list, a single picture.
+**Layout and rhythm.** A few steps of one spacing scale, each named in `:root` for what it separates. Every label and heading sits nearer to what it labels than to what came before it, and separate things are separated by a larger step. One left edge, at least 16px from the screen's edge on a phone. Change the arrangement from section to section so no list repeats twice running: a strip, a grid, a ruled list, a single picture. A figure (a picture, a clip, a demo) takes the full width of the text, or one side with words beside it that belong with it; never a small figure beside empty space.
 
-**Show, don't tell.** A heading is the plain name of what follows, in the visitor's own word: no slogan, no invented name for a service, no small label over a heading. Cut every heading or line that describes the page's own shape ("Below you will find", "Part 3 of 10"); numbering, order, grouping and pictures carry that. Cut every note that explains the interface or reassures. A list that names what a map or picture already shows repeats it: the words belong to screen readers and the page without script, not under the picture.
+**Show, don't tell.** A heading is the plain name of what follows, in the visitor's own word: no slogan, no invented name for a service, no small label over a heading. Cut every heading or line that describes the page's own shape ("Below you will find", "Part 3 of 10"); numbering, order, grouping and pictures carry that. Cut every note that explains the interface or reassures. A list that names what a map or picture already shows repeats it: the words belong to screen readers and the page without script, not under the picture. When a page explains software, show the real interface, captured from the running product and cropped to the part in question, live and usable where it can be; a staged mock-up drifts from the product. Film only what cannot be captured, such as the operating system's own menus.
 
 **Patterns moss already supports.** Each is built with fields, folders and selectors (`moss guide authoring`), never a class in a page:
 
@@ -154,11 +160,11 @@ Use this when there is no library, and to check a design that came from one.
 
 ## 5. Build it in moss
 
-Take the look into moss through the styling rungs, cheapest first: tokens, then selectors on moss's markup, then a declared field or a shortcode option, then a structural override (`moss guide authoring`, "The four styling rungs"). Keep the pages plain (`moss guide`, "Pages stay plain") and the stylesheet readable (`moss guide authoring`, "Keep the theme stylesheet readable"). A choice the design needs that moss cannot express is a gap in moss: report it with a reproduction, never ship less.
+Take the look into moss through the styling rungs, cheapest first: tokens, then selectors on moss's markup, then a declared field or a shortcode option, then a structural override (`moss guide authoring`, "The four styling rungs"). Keep the pages plain (`moss guide`, "Pages stay plain") and the stylesheet readable (`moss guide authoring`, "Keep the theme stylesheet readable"). A choice the design needs that moss cannot express is a gap in moss: report it with a reproduction, never ship less. Before deleting styling, the site's own or moss's default, screenshot the page with it and without it side by side, and keep the better one.
 
 ## 6. Review the result
 
-Review a clean build served as a visitor gets it (`moss build <folder> --serve`, reading the address it prints), on every kind of page.
+Review a clean build served as a visitor gets it (`moss build <folder> --serve`, reading the address it prints), in a real browser, on every kind of page and in every language the site has. Look at it yourself, at phone and desktop widths, in light and dark, before showing anyone: a passing test or a search of the HTML is not a look.
 
 **Machine checks.** Zero failures, or each one kept on purpose named with its page, element, width and reason:
 
@@ -192,4 +198,12 @@ A "no" is fixed before anyone is shown the site. A list of known issues holds on
 
 ## 7. When the design misses
 
-A miss says which step failed. A look that could belong to anyone skipped the person's material or the divergence; a page that crowds on a phone skipped the review; a design held back by what moss could do is a moss gap to report. Fix the design, and when the miss came from following this guide, say which sentence led you there, so the guide can be corrected.
+A miss says which step failed. A look that could belong to anyone skipped the person's references, their material or the divergence; a page that crowds on a phone skipped the review; a design held back by what moss could do is a moss gap to report. Fix the design, and when the miss came from following this guide, say which sentence led you there, so the guide can be corrected.
+
+## 8. What has worked
+
+These habits made the strongest designs built with moss so far:
+
+- **Ask how the best would do it.** Name who makes this kind of site best, what they would ask for first and how they would judge the result, and turn their measures into checks you can run.
+- **Vision first, practical second.** A visionary version shown before any build, then cut down with reasons, has worked better than starting from what was easy (section 3).
+- **The rest, set out where each acts:** patterns with their sources and reasons (section 2); concepts shown to the person as pictures (section 3); form follows function, show don't tell, the real interface over staged pictures, a figure at full width or beside words that earn the other side, and no pictures rather than weak ones (section 4); every claim checked against the real thing (section 2); screenshots side by side before deleting styling (section 5); a look in a real browser at every width, mode and language before anyone else sees it (section 6).
