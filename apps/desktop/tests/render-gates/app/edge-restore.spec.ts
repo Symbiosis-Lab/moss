@@ -116,7 +116,7 @@ const mockIpc = (page: Page) => page.evaluate(() => {
   });
 });
 
-test("the split divider is grabbed only within its 6px preview-side target", async ({ page }) => {
+test("the split divider is grabbed only within its 7px preview-side target", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   const index = readFileSync(resolve(ROOT, "app/index.html"), "utf8");
   const divider = index.match(/<div class="moss-webview-divider"[^>]*><\/div>/)![0];
@@ -131,8 +131,8 @@ test("the split divider is grabbed only within its 6px preview-side target", asy
   await page.addScriptTag({ content: dividerBundle });
   const target = page.locator("#moss-webview-divider");
   await expect(target).toHaveCSS("left", "0px");
-  await expect(target).toHaveCSS("width", "6px");
-  for (const [x, y] of [[1, 100], [3, 400], [5, 700]]) {
+  await expect(target).toHaveCSS("width", "7px");
+  for (const [x, y] of [[1, 100], [3, 400], [6, 700]]) {
     await page.evaluate(() => { window.dividerCalls.length = 0; });
     await page.mouse.move(x, y);
     await expect(target).toHaveCSS("cursor", "col-resize");
@@ -144,7 +144,7 @@ test("the split divider is grabbed only within its 6px preview-side target", asy
       window.dividerCalls.filter(c => c.command === "set_divider_position" && c.args.commit),
     )).toEqual([{ command: "set_divider_position", args: { position: 560, commit: true } }]);
     await expect(target).not.toHaveClass(/dragging/);
-    await expect(target).toHaveCSS("width", "6px");
+    await expect(target).toHaveCSS("width", "7px");
   }
   // A drag pressed 29pt right of the line belongs to the preview.
   await page.evaluate(() => { window.dividerCalls.length = 0; });
@@ -221,7 +221,7 @@ test("the panel side of the divider takes a press just left of the line and leav
   const downs = () => page.evaluate(() =>
     window.dividerCalls.filter(c => (c.args.input as { phase: string }).phase === "down").length);
 
-  for (const offset of [1, 3, 5]) {
+  for (const offset of [1, 3, 5, 6]) {
     await page.evaluate(() => { window.dividerCalls.length = 0; });
     await page.mouse.move(500 - offset, 300);
     await expect(page.locator("#__moss_divider_input")).toHaveCSS("cursor", "col-resize");
@@ -229,7 +229,7 @@ test("the panel side of the divider takes a press just left of the line and leav
     await page.mouse.up();
     expect(await downs(), `press ${offset}px left of the line`).toBe(1);
   }
-  // Past the 6pt strip a press is the editor's.
+  // Past the 7pt strip a press is the editor's.
   await page.evaluate(() => { window.dividerCalls.length = 0; });
   await page.mouse.click(500 - 8, 300);
   expect(await downs(), "press 8px left of the line").toBe(0);
