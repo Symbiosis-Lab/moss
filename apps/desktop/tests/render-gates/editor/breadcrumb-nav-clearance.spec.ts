@@ -47,6 +47,7 @@ const sheets = [
 // The app's own strip: it pads the page and names its width for the editor.
 const panelScript = readFileSync(resolve(ROOT, '../../crates/moss-desktop/src/plugins/commands.rs'), 'utf8')
   .match(/pub const DIVIDER_EDGE_SCRIPT: &str = r#"([\s\S]*?)"#;/)![1];
+const stripWidth = Number(panelScript.match(/var STRIP = '(\d+)px'/)![1]);
 
 const bundle = buildSync({
   entryPoints: [resolve(HERE, 'harness', 'editor-chrome-harness.ts')],
@@ -312,6 +313,7 @@ test('with the divider strip on, the bars reach the window edge and the scroller
   await page.evaluate(() =>
     (window as unknown as { __moss_divider_enabled(on: boolean): void }).__moss_divider_enabled(true));
   const on = await measure();
-  expect(on).toMatchObject({ bar: 500, hairline: 500, scroller: 488, pane: 488, sideways: 500 });
-  expect(on.buttons).toBeLessThanOrEqual(488);
+  const beside = 500 - stripWidth;
+  expect(on).toMatchObject({ bar: 500, hairline: 500, scroller: beside, pane: beside, sideways: 500 });
+  expect(on.buttons).toBeLessThanOrEqual(beside);
 });
