@@ -1,20 +1,35 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { ARTICLE_TAGS, ARTICLE_URL } from "../mock-site";
 
 test.beforeEach(async ({ page }) => {
   await page.goto(ARTICLE_URL);
   await page.waitForSelector("#moss-editor-root");
-  // Wait for chips to render (async init). The bar sits in the reading column,
-  // so the widest chips (here title and date) wait in the more menu.
+  // Wait for chips to render (async init).
   await page.locator(".chip-bar .chip").filter({ visible: true }).first().waitFor();
 });
+
+/**
+ * The bar sits in the reading column and hides its lowest-priority chips
+ * first, so draft and tags wait in "+N" behind title, date and cover. A person
+ * brings one forward from that menu, which opens its editor, and closes it.
+ */
+async function bringForward(page: Page, key: string, label: string) {
+  const chip = page.locator(`.chip-bar .chip[data-key="${key}"]`);
+  await expect(chip).toBeHidden();
+  await page.locator(".chip-bar .chip-unified-btn").click();
+  await page.locator(".orow", { has: page.locator(".ok", { hasText: label }) }).click();
+  await page.locator(".pop .pop-x").click();
+  await expect(page.locator(".pop")).not.toBeVisible();
+  await expect(chip).toBeVisible();
+  return chip;
+}
 
 test("Chip bar renders chips for frontmatter fields with values", async ({
   page,
 }) => {
   const chips = page.locator(".chip-bar .chip");
   const count = await chips.count();
-  // Mock data has: title, date, tags, cover, draft → 5 fields with values
+  // The article has title, date, tags, cover and draft.
   expect(count).toBeGreaterThanOrEqual(3);
 });
 
@@ -30,13 +45,12 @@ test("Each chip has data-key attribute", async ({ page }) => {
 test("Boolean chip (draft) has bool-off class when false", async ({
   page,
 }) => {
-  const draftChip = page.locator('.chip-bar .chip[data-key="draft"]');
-  await expect(draftChip).toBeVisible();
+  const draftChip = await bringForward(page, "draft", "Draft");
   await expect(draftChip).toHaveClass(/\bbool-off\b/);
 });
 
 test("Boolean chip toggles on click", async ({ page }) => {
-  const draftChip = page.locator('.chip-bar .chip[data-key="draft"]');
+  const draftChip = await bringForward(page, "draft", "Draft");
   await expect(draftChip).toHaveClass(/\bbool-off\b/);
 
   await draftChip.click();
@@ -44,8 +58,7 @@ test("Boolean chip toggles on click", async ({ page }) => {
 });
 
 test("Tag chip shows tag values", async ({ page }) => {
-  const tagsChip = page.locator('.chip-bar .chip[data-key="tags"]');
-  await expect(tagsChip).toBeVisible();
+  const tagsChip = await bringForward(page, "tags", "Tags");
 
   const accents = tagsChip.locator(".chip-accent");
   const count = await accents.count();
@@ -53,7 +66,7 @@ test("Tag chip shows tag values", async ({ page }) => {
 });
 
 test("Clicking a non-boolean chip opens a popover", async ({ page }) => {
-  await page.locator('.chip-bar .chip[data-key="tags"]').click();
+  await (await bringForward(page, "tags", "Tags")).click();
 
   const pop = page.locator(".pop");
   await expect(pop).toBeVisible();
@@ -67,7 +80,7 @@ test("Clicking a non-boolean chip opens a popover", async ({ page }) => {
 });
 
 test("Clicking chip close button (×) closes popover", async ({ page }) => {
-  await page.locator('.chip-bar .chip[data-key="tags"]').click();
+  await (await bringForward(page, "tags", "Tags")).click();
 
   const pop = page.locator(".pop");
   await expect(pop).toBeVisible();
