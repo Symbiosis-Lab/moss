@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {
+      "write": {
+        "target": "text.end",
+        "text": {
+          "en": "\n\nSee also [[The Lamb",
+          "zh-hans": "\n\n另见[[题跋",
+          "zh-hant": "\n\n另見[[題跋"
+        }
+      },
+      "reveals": 1
+    },
+    {
+      "click": "completion.createPage",
+      "reveals": 1
+    }
+  ]
+}
