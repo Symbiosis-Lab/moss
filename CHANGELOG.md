@@ -78,6 +78,7 @@ All notable changes to moss will be documented here.
 - A copy the network refused is sent again when you retry it (`moss publish --retry-copies=<channel>`, which the line about it names) or change its page. Every later publish used to send it again.
 - In the app, a ready-made site to start from is a starter folder; "template" now only means a page to start new pages from. The column of channels beside the preview has a name for screen readers: channel bar.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
+- An AI agent following `moss guide design` first asks you for a mood board, a reference library or sites you admire. With none, it researches similar sites online, in parallel where it can, draws several concepts from what they do well and shows you a visionary version before it builds. The guide also lists what has worked in designing moss sites.
 
 ### Fixed
 

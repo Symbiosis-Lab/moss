@@ -11,7 +11,7 @@ moss turns a folder of markdown into a portable, semantic website, and your job 
 ## What are you doing?
 
 - **Starting a site in an empty folder** → `moss guide example`: the first steps, the folder shape and the files to copy.
-- **Deciding how a site should look**, a new one or a redesign → `moss guide design`.
+- **Deciding how a site should look**, a new one or a redesign → `moss guide design`: first ask the person for a mood board, a reference library or sites they admire; then research and a visionary version before any CSS.
 - **Writing pages or styling a site**, in one language or several → `moss guide authoring`.
 - **Bringing an existing website, a folder of files or a spreadsheet of items into moss** → `moss guide importing`.
 - **Importing a site and redesigning it**, so it looks better than the original while the folder stays easy to edit → `moss guide import-and-redesign`.
