@@ -32,7 +32,6 @@
 
 mod accordion;
 pub mod attrs;
-pub mod cells;
 pub mod dispatch_wikilink_embeds;
 pub mod document;
 pub mod editor_scan;

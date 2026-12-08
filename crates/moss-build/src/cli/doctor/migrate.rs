@@ -23,7 +23,8 @@
 //! The run without `--lift` also undoes what a release changed on purpose,
 //! so the site keeps the look it had: `series: true` where a folder's order
 //! alone drew previous and next links (`series.rs`), and bare `:::` lines that
-//! close nothing deleted (`stray_fences.rs`). It also writes the older
+//! close nothing deleted (`stray_fences.rs`). It writes a block opener in the
+//! form that replaced it (`old_forms.rs`), which builds the same, and the older
 //! spellings of the ordering field (`weight:`, `sort: weight`) as `order`
 //! (`order.rs`), which builds the same, and gives a country map without
 //! `shapes:` the borders moss drew while it carried its own (`borders.rs`).
@@ -37,6 +38,7 @@ mod import_sources;
 mod landscape;
 mod lift;
 mod list;
+mod old_forms;
 mod order;
 mod series;
 mod stray_fences;
@@ -376,6 +378,8 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             skipped.extend(series_skipped);
             let fences = stray_fences::plan(&texts_after(&pages, &changes));
             fold(&mut changes, fences);
+            let openers = old_forms::plan(&texts_after(&pages, &changes));
+            fold(&mut changes, openers);
             let (order, order_skipped) = order::plan(&texts_after(&pages, &changes));
             fold(&mut changes, order);
             skipped.extend(order_skipped);

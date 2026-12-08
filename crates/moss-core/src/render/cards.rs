@@ -120,16 +120,11 @@ pub fn cover_html(
 /// The container every children listing wears: a `.moss-cards-container`
 /// wrapping one `.moss-cards` of the given layout.
 ///
-/// One source of truth, because the hand-picked `:::grid {.summary}` variant
-/// emits the SAME container a folder listing does — that identity is what lets
-/// the two share `site.css`'s `.moss-cards[data-layout="list"]` rules and the
-/// render gates already written against them.
-///
 /// `lead` stamps `data-lead`, which `site.css` reads to make the first card
 /// lead and the rest a register (`children_style: lead`).
 ///
 /// `is_embed` stamps `data-embed`, which marks a body-embedded listing (a
-/// `![[folder/]]` embed or a grid fence) apart from the trailing automatic one
+/// `![[folder/]]` embed) apart from the trailing automatic one
 /// so CSS can give it its own block rhythm.
 ///
 /// `placement` is the listing's own width / float / size. It emits NOTHING

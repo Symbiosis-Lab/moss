@@ -388,7 +388,7 @@ The classes moss writes on the components it draws. Target them directly.
 <!-- auto:start:components -->
 | Class | Kind | Description |
 |---|---|---|
-| `.moss-cards` | container | A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries. |
+| `.moss-cards` | container | A listing of child pages — auto-generated from a folder's children, or embedded with `![[folder/]]`. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries. |
 | `.moss-cards-container` | container | The wrapper around `.moss-cards` in every layout, and the container its container queries measure (`container-type: inline-size`). A listing embedded in a page's text also carries its placement here: `data-width`, a `moss-align-left` or `moss-align-right` class, or a size as inline `style="width:NN%"`, which replaces `data-width` when both are written. The listing moss draws at the end of a page carries none of the three. |
 | `.moss-cards-minimal-year-group` | container | Year-grouped section in minimal card layout (e.g. blog index). Modifier `--summary` collapses past years. |
 | `.minimal` | instance | A second class on `.moss-cards-minimal-year-group`, for themes that use the shorter name. |

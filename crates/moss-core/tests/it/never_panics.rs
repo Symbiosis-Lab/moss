@@ -222,7 +222,7 @@ proptest! {
 
     #[test]
     fn split_cells_never_panics(body in any_str()) {
-        let _ = moss_core::ast::cells::split_cells(&body);
+        let _ = moss_core::ast::shortcode_extract::cells::split_cells(&body);
     }
 
     #[test]

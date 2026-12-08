@@ -77,6 +77,7 @@ All notable changes to moss will be documented here.
 - `npm install -g @symbiosis-lab/moss` on a Mac downloads about 35 MB instead of 130 MB. The binary now comes from npm as a compressed package for your platform and chip (`@symbiosis-lab/moss-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`, `-win32-x64`), so it also arrives through an npm mirror; Linux and Windows installs are about half the size. An install without optional dependencies still downloads the binary from the release.
 - A copy the network refused is sent again when you retry it (`moss publish --retry-copies=<channel>`, which the line about it names) or change its page. Every later publish used to send it again.
 - In the app, a ready-made site to start from is a starter folder; "template" now only means a page to start new pages from. The column of channels beside the preview has a name for screen readers: channel bar.
+- A page's card in a `:::grid 1` sets its cover beside its title and description, as a cell's own picture already does. `:::grid {summary}` and `:::grid {.summary}` are now written `:::grid 1`: both still build as the new spelling and the build says so, and `moss migrate --apply` writes it in the pages, with `per-line=` where a grid or gallery still says `cols=`.
 
 ### Fixed
 

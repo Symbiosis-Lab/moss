@@ -305,12 +305,12 @@
         "crates/moss-core/src/page/excerpt.rs:358": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:301": 1,
         "crates/moss-build/src/build/markdown/diagram.rs:304": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:855": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:856": 1,
-        "crates/moss-core/src/ast/shortcode_extract.rs:2135": 1,
         "crates/moss-core/src/resolve/embeds/derived/tests.rs:386": 1,
         "crates/moss-core/src/page.rs:259": 1,
-        "crates/moss-build/src/syndication/shape.rs:284": 1
+        "crates/moss-build/src/syndication/shape.rs:284": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:837": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:838": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2105": 1
       }
     },
     "app_host_surface": {

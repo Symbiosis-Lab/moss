@@ -113,15 +113,6 @@ impl<'a> Page<'a> {
         plan.to_html()
     }
 
-    /// Render `md`'s body through the summary-grid pass, in pipeline order
-    /// (it runs before collection cards).
-    fn summary(&self, md: &str) -> String {
-        let mut plan = plan_of(md);
-        apply_summary_grids(&mut plan, &self.index());
-        apply_collection_cards(&mut plan, &self.index(), false);
-        plan.to_html()
-    }
-
     /// Render `md`'s body with cover colours applied, in pipeline order.
     fn cover_colors(&self, md: &str) -> String {
         let mut plan = plan_of(md);
@@ -450,8 +441,7 @@ fn a_cell_left_as_written_takes_its_place_in_the_row() {
     assert!(!last[..last.find('>').unwrap()].contains("loading="), "{html}");
 }
 
-/// The ONE-renderer falsifier for the plain `:::grid` card, the twin of
-/// `summary_cells_render_through_the_summary_card_emitter` below: the expected
+/// The ONE-renderer falsifier for the plain `:::grid` card: the expected
 /// markup is the grid-card emitter's own output for the shared props builder's
 /// reading of the same page, never a hand-written literal. A second field-by-
 /// field assembly (the `resolve_card` this replaced) would agree with a literal
@@ -521,7 +511,7 @@ fn a_grid_link_to_a_mixed_case_folder_finds_its_card() {
 /// parentheses do not keep a cell from its page's card.
 #[test]
 fn a_grid_link_with_spaces_around_its_destination_finds_its_card() {
-    let docs = vec![make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")];
+    let docs = vec![make_doc("Ink Study", "works/ink-study/index.html", None)];
     let page = Page::new("index.html", &docs);
     for cell in ["[Ink Study]( /works/ink-study/ )", "[Ink Study](/works/ink-study/ )", "[Ink Study](/works/ink-study/ \"A title\")"] {
         let html = page.cards(&format!(":::grid 1\n{cell}\n:::\n"));
@@ -1222,228 +1212,30 @@ fn a_grid_folder_card_counts_in_chinese_under_vertical_cjk() {
 }
 
 
-// ── :::grid {.summary} ─────────────────────────────────────────────────
+// ── one cell per row ───────────────────────────────────────────────────
 
-/// A page with everything a summary card reads.
-fn make_page_doc(title: &str, url_path: &str, date: &str, description: &str) -> ParsedDocument {
-    ParsedDocument {
-        date: Some(date.to_string()),
-        ..make_doc(title, url_path, None)
-    }
-}
-
-/// The ONE-renderer falsifier: the expected markup is the summary emitter's own
-/// output for the same props, never a hand-written literal. A parallel copy of
-/// the emitter would pass a literal-based test forever and fail this one the
-/// first time either copy moved.
+/// One per row keeps the grid and its cards, as every other count does, and a
+/// page without a cover keeps its description under its title: the quote tile
+/// is for a row of covers to line up with.
 #[test]
-fn summary_cells_render_through_the_summary_card_emitter() {
+fn one_per_row_a_page_without_a_cover_keeps_its_description_under_its_title() {
     let docs = vec![
-        make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study."),
-        make_page_doc("Second Hand", "works/second-hand/index.html", "2023-08-19", "Another."),
-    ];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid {.summary}\n[Ink Study](works/ink-study/)\n+++\n[Second Hand](works/second-hand/)\n:::\n");
-
-    let overrides = HashMap::new();
-    for doc in &docs {
-        let cards = crate::build::components::child_list::BuildCards::new(&overrides, None, chrono::NaiveDateTime::default());
-        let props = moss_core::page::card::props_for(doc, &docs, &cards, None);
-        let expected = moss_core::render::cards::summary::render_with_sort(
-            &props,
-            Language::En,
-            None,
-            &(),
-            moss_core::sort::SortAxis::Date,
-        );
-        assert!(
-            html.contains(&expected),
-            "card for {} did not come from child_summary::render_with_sort\nexpected: {expected}\ngot: {html}",
-            doc.title,
-        );
-    }
-    // Author order, not date order: Ink Study (2024) was picked second in the
-    // corpus but written first in the fence.
-    assert!(
-        html.find("Ink Study").unwrap() < html.find("Second Hand").unwrap(),
-        "cell order is the author's: {html}"
-    );
-}
-
-/// The bare `summary` flag draws hand-picked pages as summary rows, exactly as
-/// the `.summary` class does, so an author needs no class for them.
-#[test]
-fn summary_flag_draws_the_same_listing_as_the_summary_class() {
-    let docs = vec![
-        make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study."),
-        make_page_doc("Second Hand", "works/second-hand/index.html", "2023-08-19", "Another."),
+        ParsedDocument { cover: Some("ink.jpg".to_string()), ..make_doc("Ink Study", "works/ink-study/index.html", None) },
+        ParsedDocument { description: Some("Written left-handed.".to_string()), ..make_doc("Second Hand", "works/second-hand/index.html", None) },
     ];
     let page = Page::new("index.html", &docs);
     let cells = "[Ink Study](works/ink-study/)\n+++\n[Second Hand](works/second-hand/)\n:::\n";
-    let flag = page.summary(&format!(":::grid {{summary}}\n{cells}"));
-    assert!(flag.contains(r#"data-layout="list""#), "a summary listing: {flag}");
-    assert_eq!(flag, page.summary(&format!(":::grid {{.summary}}\n{cells}")));
-}
-
-/// A hand-picked card is the picked page's, not the hosting page's: its root
-/// names that page's source file.
-#[test]
-fn a_picked_summary_card_names_the_file_of_its_page() {
-    let docs = vec![ParsedDocument {
-        source_path: Some("works/ink-study.md".into()),
-        ..make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")
-    }];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid {.summary}\n[Ink Study](works/ink-study/)\n:::\n");
-    assert!(html.contains(r#"class="moss-card" data-shape="list" data-source-file="works/ink-study.md""#), "got: {html}");
-}
-
-/// `.summary` REPLACES the grid's container. Summary styling rides entirely on
-/// `.moss-cards[data-layout="list"]`; a `.moss-grid` that merely contained
-/// `.moss-card` elements would need a second stylesheet.
-#[test]
-fn a_summary_grid_wears_the_listing_wrapper() {
-    let docs = vec![make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid {.summary}\n[Ink Study](works/ink-study/)\n:::\n");
-
-    assert!(html.contains(r#"<div class="moss-cards-container" data-embed>"#), "got: {html}");
-    assert!(html.contains(r#"<div class="moss-cards" data-layout="list" data-list-axis="date" data-list-holds="entries">"#), "got: {html}");
-    assert!(!html.contains("moss-grid"), "no grid container survives: {html}");
-}
-
-/// A picked card for a folder with pages to count makes the block a listing
-/// of collections.
-#[test]
-fn a_summary_grid_of_a_counted_folder_holds_collections() {
-    let docs = vec![
-        make_folder("Works", "works/index.html", None),
-        make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study."),
-    ];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid {.summary}\n[Works](works/)\n:::\n");
-    assert!(html.contains(r#"data-list-holds="collections""#), "got: {html}");
-}
-
-/// A summary card is a full-measure row, so a column count means nothing — and
-/// it is dropped BY CONSTRUCTION: the opener carrying `data-columns` is never
-/// emitted, so no theme can act on a leftover attribute.
-#[test]
-fn a_column_count_does_not_survive_the_summary_variant() {
-    let docs = vec![make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid 3 {.summary}\n[Ink Study](works/ink-study/)\n:::\n");
-
-    assert!(!html.contains("data-columns"), "got: {html}");
-    assert!(!html.contains("moss-grid"), "got: {html}");
-}
-
-/// `scroll`'s attributes live on the opener the summary variant discards
-/// entirely (it becomes a `.moss-cards-container` `BodySegment::Html`, not a
-/// `.moss-grid`), so `.summary` wins over `scroll` the same way it already
-/// wins over a column count: nothing downstream ever sees `data-scroll`.
-#[test]
-fn scroll_does_not_survive_the_summary_variant() {
-    let docs = vec![make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid 3 {.summary scroll}\n[Ink Study](works/ink-study/)\n:::\n");
-
-    assert!(!html.contains("data-scroll"), "got: {html}");
-    assert!(!html.contains("moss-grid"), "got: {html}");
-}
-
-/// Token-exact on the typed class list, the way `no-cards` is — `.summary-cards`
-/// is a different class and renders an ordinary grid.
-#[test]
-fn a_class_merely_containing_summary_does_not_convert() {
-    let docs = vec![
-        make_doc("Design Portfolio", "design/index.html", None),
-        make_doc("Project A", "design/project-a/index.html", None),
-    ];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(":::grid 1 {.summary-cards}\n[Design](design/)\n:::\n");
-
-    assert!(html.contains("moss-grid"), "got: {html}");
-    assert!(!html.contains("moss-cards-container"), "got: {html}");
-    assert_eq!(card_count(&html), 1, "got: {html}");
-}
-
-/// "Do not convert my cells" is strictly stronger than "convert my cells into
-/// this shape". An author who writes both has contradicted themselves in a
-/// direction where doing nothing is the safe reading.
-#[test]
-fn no_cards_beats_summary() {
-    let docs = vec![
-        make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study."),
-    ];
-    let page = Page::new("index.html", &docs);
-    let md = ":::grid 1 {.summary .no-cards}\n[Ink Study](works/ink-study/)\n:::\n";
-    assert_eq!(page.summary(md), plan_of(md).to_html());
-}
-
-/// A wrong link path shows the author their own content, not an empty styled
-/// block — the courtesy `apply_collection_cards` already extends.
-#[test]
-fn a_summary_grid_that_resolves_nothing_is_left_alone() {
-    let docs = vec![make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")];
-    let page = Page::new("index.html", &docs);
-    let md = ":::grid {.summary}\n[Typo](workz/ink-study/)\n:::\n";
-    assert_eq!(page.summary(md), plan_of(md).to_html());
-}
-
-/// A mixed fence: the cell that resolves becomes a card, the one that does not
-/// contributes the author's markup unwrapped — `.moss-grid-card` chrome is
-/// scoped to `.moss-grid` and would render unstyled inside a cards list.
-#[test]
-fn an_unresolvable_cell_keeps_the_author_markup() {
-    let docs = vec![make_page_doc("Ink Study", "works/ink-study/index.html", "2024-03-02", "A study.")];
-    let page = Page::new("index.html", &docs);
-    let html = page.summary(
-        ":::grid {.summary}\n[Ink Study](works/ink-study/)\n+++\nJust a note.\n:::\n",
-    );
-
-    assert_eq!(html.matches(r#"class="moss-card""#).count(), 1, "got: {html}");
-    assert!(html.contains("<p>Just a note.</p>"), "got: {html}");
-    assert!(!html.contains("moss-grid-card"), "no grid chrome: {html}");
-    assert!(
-        html.find("Ink Study").unwrap() < html.find("Just a note.").unwrap(),
-        "order preserved: {html}"
-    );
-}
-
-/// The vertical-site case, and the regression `render_item_with_typesetting` had to be
-/// taught on 2026-09-11: the count runs through `i18n::article_count_label`,
-/// which writes 四篇 rather than `4 篇` under vertical CJK. Fails if
-/// `typesetting` is not threaded into `render_with_sort`.
-#[test]
-fn a_folder_card_counts_in_cjk_numerals_under_vertical_typesetting() {
-    let docs = vec![
-        make_folder("書", "書/index.html", None),
-        make_doc("蘭亭序", "書/蘭亭序/index.html", None),
-        make_doc("千字文", "書/千字文/index.html", None),
-        make_doc("祭姪文稿", "書/祭姪文稿/index.html", None),
-        make_doc("寒食帖", "書/寒食帖/index.html", None),
-    ];
-    let md = ":::grid {.summary}\n[書](書/)\n:::\n";
-
-    // `<div class="moss-card-meta">` is the SUMMARY emitter's meta slot; the
-    // grid card writes a `<span>`. Asserting the element pins that the count
-    // came through this variant, not through a collection card that happens to
-    // agree about numerals.
-    let vertical = Page::new("index.html", &docs).vertical_cjk().summary(md);
-    assert!(
-        vertical.contains(r#"<div class="moss-card-meta">四篇</div>"#),
-        "got: {vertical}"
-    );
-    assert!(!vertical.contains("4 篇"), "got: {vertical}");
-
-    let mut horizontal_page = Page::new("index.html", &docs);
-    horizontal_page.lang = Language::ZhHant;
-    let horizontal = horizontal_page.summary(md);
-    assert!(
-        horizontal.contains(r#"<div class="moss-card-meta">4 篇</div>"#),
-        "got: {horizontal}"
-    );
+    let quoted = r#"data-cover="quote"><p>Written left-handed.</p>"#;
+    let under_title = r#"<p class="moss-card-description">Written left-handed.</p>"#;
+    for opener in [":::grid", ":::grid 1", ":::grid {.summary}", ":::grid 1 {.rows}"] {
+        let html = page.cards(&format!("{opener}\n{cells}"));
+        assert!(html.contains(" data-beside") && card_count(&html) == 2, "{opener}: {html}");
+        assert!(html.contains(under_title) && !html.contains(quoted), "{opener}: {html}");
+    }
+    for opener in [":::grid 2", ":::grid 1 {mid=2}", ":::grid 1 {rows=equal}", ":::grid 1 {scroll}"] {
+        let html = page.cards(&format!("{opener}\n{cells}"));
+        assert!(html.contains(quoted) && !html.contains(under_title), "{opener}: {html}");
+    }
 }
 
 /// Only a card whose fetched page names no picture closes up; a card not yet

@@ -355,7 +355,7 @@ Total entries: **438**.
 
 **Kind:** container | **Status:** Confirmed | **Since:** 1
 
-A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.
+A listing of child pages — auto-generated from a folder's children, or embedded with `![[folder/]]`. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.
 
 **Attributes:**
 

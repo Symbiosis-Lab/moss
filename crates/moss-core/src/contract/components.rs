@@ -237,7 +237,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-list-axis",
                 values: &["date", "weight", "title"],
                 default: "title",
-                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
+                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
             },
             DataAttr {
                 name: "data-list-holds",
@@ -279,7 +279,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
+        description: "A listing of child pages — auto-generated from a folder's children, or embedded with `![[folder/]]`. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
     },
     ComponentEntry {
         class: "moss-cards-container",
@@ -1732,6 +1732,12 @@ const CORE: &[ComponentEntry] = &[
                 values: &["equal"],
                 default: "",
                 description: "Emitted from `rows=equal` (`:::grid 3 {rows=equal}`): the parts of the cards in a row (picture, title, text, whatever each holds) line up across it, each card spanning `--moss-grid-parts` tracks of the grid. Not honoured for a collage or a scroll row.",
+            },
+            DataAttr {
+                name: "data-beside",
+                values: &[],
+                default: "",
+                description: "Present when one cell takes the whole row at every width (`:::grid 1`, or a bare `:::grid`): a page's card, and a cell that opens with an uncaptioned picture, set the picture beside the words, `--moss-grid-beside` wide. Absent with `mid=`, `rows=equal`, a collage or a scroll row.",
             },
             DataAttr {
                 name: "data-columns-mid",

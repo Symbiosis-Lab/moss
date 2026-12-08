@@ -99,6 +99,8 @@ fn deprecated_spellings_that_still_render_are_not_problems() {
     let cases: &[(&str, &str, &str)] = &[
         ("shortcode-attr:cols", "---\ntitle: Home\n---\n\n:::grid {cols=2}\nA\n+++\nB\n:::\n", URL),
         ("shortcode-attr:cols", "---\ntitle: Home\n---\n\n:::gallery {cols=2}\nphotos/harbor.png\n:::\n", URL),
+        ("shortcode-attr:.summary", "---\ntitle: Home\n---\n\n:::grid 2 {.summary}\nA\n+++\nB\n:::\n", URL),
+        ("shortcode-attr:summary", "---\ntitle: Home\n---\n\n:::grid 2 {summary}\nA\n+++\nB\n:::\n", URL),
         ("syntax:---", "---\ntitle: Home\n---\n\n:::grid 2\nA\n---\nB\n:::\n", URL),
         ("front-matter:sidebar", "---\ntitle: Home\nsidebar: \"[[Home]]\"\n---\n\nText.\n", URL),
         ("config-key:site.domain", "---\ntitle: Home\n---\n\nText.\n", "[site]\ndomain = \"example.com\"\n"),

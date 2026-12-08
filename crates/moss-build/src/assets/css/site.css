@@ -7467,6 +7467,7 @@ article a:where(:not(.moss-btn)):focus {
      stretches all bands in a grid row to match the tallest card; the extra
      space lands at the bottom because justify-content is flex-start. */
   flex: 1 1 auto;
+  min-inline-size: 0;
   padding: var(--moss-space-sm);
   gap: 0.3rem;
   min-block-size: 5rem;
@@ -9516,28 +9517,41 @@ body > footer.container:has(> .moss-hero-closing) {
   margin-bottom: var(--moss-space-xs); /* 8px — zeroed by the card-foot reset above */
 }
 
-/* One cell per row at every width is a list: a cell that opens with an
-   uncaptioned picture and has words after it sets the picture beside them. A
-   captioned picture is a `figure` and stays above, and a grid of two or more
-   columns stays cards, also when a phone stacks them. The cell measures itself:
-   a narrow one keeps a small picture and lets long words run on beneath it. */
-.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) {
+/* One cell per row at every width is a list: a page's card, and a cell that
+   opens with an uncaptioned picture and has words after it, set the picture
+   beside the words. A captioned picture is a `figure` and stays above, and a
+   grid of two or more columns stays cards, also when a phone stacks them. The
+   cell measures itself: a narrow one keeps a small picture, and the author's
+   own long words run on beneath it. */
+.moss-grid[data-beside] > .moss-card {
+  container-type: inline-size;
+  flex-direction: row;
+}
+.moss-grid[data-beside] > .moss-card > .moss-card-cover {
+  flex: none;
+  inline-size: min(var(--moss-grid-beside, 9rem), 5.5rem);
+}
+.moss-grid[data-beside] > .moss-card > .moss-card-no-cover {
+  display: none;
+}
+.moss-grid[data-beside] > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) {
   container-type: inline-size;
   display: flow-root;
 }
-.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
+.moss-grid[data-beside] > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
   float: inline-start;
   inline-size: min(var(--moss-grid-beside, 9rem), 5.5rem);
   margin-inline-end: var(--moss-space-md);
 }
-.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :nth-child(2) {
+.moss-grid[data-beside] > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :nth-child(2) {
   margin-block-start: 0;
 }
 @container (width > 34rem) {
-  .moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
+  .moss-grid[data-beside] > .moss-card > .moss-card-cover,
+  .moss-grid[data-beside] > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
     inline-size: var(--moss-grid-beside, 9rem);
   }
-  .moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :not(:first-child) {
+  .moss-grid[data-beside] > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :not(:first-child) {
     margin-inline-start: calc(var(--moss-grid-beside, 9rem) + var(--moss-space-md));
   }
 }

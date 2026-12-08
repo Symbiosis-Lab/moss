@@ -232,6 +232,9 @@ pub fn render_grid_parts<H: RenderHooks + ?Sized>(
         if let Some(mid) = args.mid_columns {
             open_tag.push_str(&format!(r#" data-columns-mid="{mid}""#));
         }
+        if args.is_one_per_row() {
+            open_tag.push_str(" data-beside");
+        }
         // A ratio rides as a CUSTOM PROPERTY, never as an inline
         // `grid-template-columns`. An inline declaration outranks every
         // stylesheet rule, so a theme's own override (or any future rule
