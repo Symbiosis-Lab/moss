@@ -88,9 +88,9 @@ afterEach(() => {
 });
 
 describe('panel strip -> Rust event -> shared divider controller', () => {
-  test('injects a transparent full-height 6px right-edge strip, disabled until enabled', () => {
+  test('injects a transparent full-height 7px right-edge strip, disabled until enabled', () => {
     expect(initialDisplay).toBe('none');
-    expect(strip.style.width).toBe('6px');
+    expect(strip.style.width).toBe('7px');
     expect(strip.style.right).toBe('0px');
     expect(strip.style.top).toBe('0px');
     expect(strip.style.height).toBe('100%');
