@@ -96,61 +96,6 @@ footer.container .footer-github { position: relative; display: inline-flex; alig
 footer.container .footer-github::before { content: ""; width: 1em; height: 1em; opacity: .72; background: currentColor; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
 footer.container .footer-github::after { content: ""; position: absolute; inset: -6px; }
 
-/* The bar that returns on a scroll up is a running head: the trail in small sans on the paper, standing on the rule, which fills with ink as far as the page is read. */
-.moss-nav-island { --moss-nav-island-edge: 0px; padding-block-start: 0; }
-/* The paper reaches below the rule before it fades, so no foot of a letter shows under it. */
-.moss-nav-island::before { inset-block-end: -1.75rem; background: linear-gradient(var(--moss-color-bg) calc(100% - 1.25rem), transparent); }
-.moss-nav-island-bar { min-block-size: 3rem; padding-inline: 0; border-radius: 0; background: none; box-shadow: none; }
-.moss-nav-island-actions { margin-inline-end: calc(var(--moss-nav-island-control-pad) / -2); }
-.moss-nav-island-progress { inset-inline: 0; border-radius: 0; background: var(--moss-border-light); }
-.moss-nav-island-progress-fill { background: var(--moss-color-text); opacity: 1; }
-
-/* The folder list extends the running head. Folded levels and page sections
-   keep their compact menus. The scrollport sits below the row, so opening
-   it neither reflows the page nor changes breadcrumb measurements. */
-body[data-path*="/docs/"][data-path-menu] {
-  --moss-header-rule: var(--moss-border-light);
-
-  & > header .nav-content:has(> .moss-breadcrumb-menu:not([hidden]) > ul) { border-block-end-color: transparent; }
-  & :is(.moss-breadcrumb-menu, [data-island-menu="levels"]):has(> ul):not([hidden]) {
-    min-inline-size: 0;
-    inline-size: 100%;
-    max-inline-size: none;
-    max-block-size: 60dvh;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: var(--moss-color-bg);
-    box-shadow: none;
-
-    & > ul {
-      column-gap: clamp(.35rem, 2vw, 1.5rem);
-      padding-block: .5rem;
-    }
-  }
-  & > header .moss-breadcrumb-menu:has(> ul):not([hidden]) {
-    /* placePanel positions all other, narrower panels against the opener. */
-    inset: 100% 0 auto !important;
-    border-block-end: var(--docs-hairline);
-  }
-  & > .moss-nav-island > [data-island-menu="levels"]:has(> ul):not([hidden]) {
-    position: relative;
-    inset: auto !important;
-    max-inline-size: var(--moss-nav-island-measure);
-    margin-inline: auto;
-    z-index: auto;
-  }
-  & > .moss-nav-island:has(> [data-island-menu="levels"]:not([hidden]) > ul) {
-    & > .moss-nav-island-bar { position: static; }
-    /* Keep the real progress rule, now at the bottom of the whole island. */
-    & .moss-nav-island-progress {
-      inset-inline: var(--moss-container-padding) calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
-      max-inline-size: var(--moss-nav-island-measure);
-      margin-inline: auto;
-      z-index: 1;
-    }
-  }
-}
 @media (min-width: 900px) and (pointer: fine) {
   body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]) > ul a { padding-block: 5px; }
 }
