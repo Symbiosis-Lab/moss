@@ -22,6 +22,7 @@ import {
 } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
+import { refusalWords } from '../deploy/receipt-copies';
 import { channelMark, channelQuestion, type ChannelAsk, type ChannelMark } from './channel-mark';
 import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
@@ -833,7 +834,10 @@ export class PublicationManager {
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
-      setLampTooltip(button, lampTooltip(name, lamp, this.choices.of(platform)?.resume_draft ? undefined : this.choices.originOf(platform)));
+      const rest = choice?.rest;
+      const refused = rest?.at === 'needs' && rest.failed ? refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name) : '';
+      const lampWords = lampTooltip(name, lamp, choice?.resume_draft ? undefined : this.choices.originOf(platform));
+      setLampTooltip(button, refused ? `${lampWords} · ${refused}` : lampWords);
     }
   }
 

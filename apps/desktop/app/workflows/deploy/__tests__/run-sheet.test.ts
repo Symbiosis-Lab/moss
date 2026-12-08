@@ -200,6 +200,15 @@ describe("the run sheet follows the run", () => {
     expect(PublishReceiptModal.getOpen()).toBeNull();
   });
 
+  it("a copy waiting on the author is neither counted unsent nor a reason to open the sheet", () => {
+    openSheetWithEmail();
+    PublishReceiptModal.getOpen()!.close();
+    noteCopies({ kind: "new", copies: [{ channel: "linkedin", name: "LinkedIn", state: "draft-saved" }] });
+    returnRunSheet(false);
+    expect(PublishReceiptModal.getOpen()).toBeNull();
+    expect(copiesHeadline({ kind: "new", copies: [{ channel: "linkedin", name: "LinkedIn", state: "draft-saved" }] })).not.toMatch(/of 1 sent|needs you/);
+  });
+
   it("after the composer, a run where every step held ends with a toast that can open the sheet", () => {
     openSheetWithEmail();
     PublishReceiptModal.getOpen()!.close();

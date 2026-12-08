@@ -81,11 +81,18 @@ export function openPlace(c: ReceiptCopies | null | undefined): string | undefin
 
 export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' | 'post-anyway' | 'adopt' | 'copy-text' | 'open-draft';
 
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'handoff', 'held', 'in-editor', 'draft-saved', 'left-as-it-was']);
+/** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
+const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was', ...HANDOVER]);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
 export function copiesNeedAttention(c: ReceiptCopies | null | undefined): boolean {
   return Boolean(c?.copies.some((x) => ATTENTION.has(x.state)));
+}
+
+/** A copy that needs the sheet: not one waiting in the author's hands, and a refusal only when `refused` says the sheet is the run's one place. */
+export function copiesInTrouble(c: ReceiptCopies | null | undefined, refused = false): boolean {
+  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) && !HANDOVER.has(x.state) && (refused || x.state !== 'failed')));
 }
 
 function sentCount(c: ReceiptCopies): number {
@@ -119,13 +126,18 @@ function summary(c: ReceiptCopies): { state: MarkState; text: string } {
     const tail = kept.length ? ` · ${t(kept.length === 1 ? 'copies.kept_one' : 'copies.kept', { names: names(kept) })}` : '';
     return { state: 'done', text: head + tail };
   }
-  const needs = live.filter((x) => ATTENTION.has(x.state));
+  const needs = live.filter((x) => ATTENTION.has(x.state) && !HANDOVER.has(x.state));
   if (needs.length) {
     const what =
       needs.length > 1 ? t('copies.need_you', { n: needs.length })
       : needs[0].state === 'handoff' ? t('copies.ready_on', { name: needs[0].name })
       : t('copies.needs_you', { name: needs[0].name });
     return { state: 'attention', text: `${t('copies.sent_of', { sent: sentCount(c), total: live.length })} · ${what}` };
+  }
+  const handed = live.filter((x) => HANDOVER.has(x.state));
+  if (handed.length && !live.some((x) => x.state === 'sending')) {
+    const say = (x: ReceiptCopy) => x.state === 'handoff' ? t('copies.ready_on', { name: x.name }) : x.state === 'draft-saved' ? t('copies.state.draft_saved', { name: x.name }) : `${x.name} · ${t('copies.state.in_editor')}`;
+    return { state: 'pending', text: handed.map(say).join(' · ') };
   }
   const sending = live.findIndex((x) => x.state === 'sending');
   if (sending >= 0) {
@@ -145,6 +157,8 @@ function copyMark(s: CopyState): MarkState {
   switch (s) {
     case 'sending':
     case 'in-editor':
+    case 'handoff':
+    case 'draft-saved':
       return 'pending';
     case 'posted':
     case 'updated':
@@ -152,9 +166,7 @@ function copyMark(s: CopyState): MarkState {
       return 'done';
     case 'failed':
     case 'uncertain':
-    case 'handoff':
     case 'held':
-    case 'draft-saved':
     case 'left-as-it-was':
     case 'deleted':
       return 'attention';

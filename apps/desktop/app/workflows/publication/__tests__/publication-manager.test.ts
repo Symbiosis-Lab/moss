@@ -507,6 +507,14 @@ describe("PublicationManager", () => {
         find()!.click();
       };
 
+      test("a refused copy shows its reason on the channel's mark and opens no dialog", async () => {
+        state.rest = FAILED;
+        onPost();
+        await vi.waitFor(() => expect(button().getAttribute('data-tooltip')).toContain('try again when you’re online'));
+        expect(document.querySelector('.moss-modal')).toBeNull();
+        expect(button().getAttribute('aria-pressed')).toBe('true');
+      });
+
       test("turning on a channel whose last copy state is unknown enables Send with no dialog", async () => {
         state.on = false;
         state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };

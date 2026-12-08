@@ -4517,7 +4517,7 @@ describe("DeployHandler", () => {
       const states = () => run().copies.map((c) => [c.channel, c.state]);
       tell("matters", { outcome: "open" });
       expect(states()).toEqual([["matters", "in-editor"], ["substack", "waiting"]]);
-      expect(copiesHeadline(run())).toContain("0 of 2 sent");
+      expect(copiesHeadline(run())).toBe("Matters · Open");
       end([{ source_path: "posts/test.md", channel: "matters", outcome: "posted", url: "https://matters.town/a/1" }]);
       await vi.advanceTimersByTimeAsync(0);
       expect(states()).toEqual([["matters", "posted"], ["substack", "skipped"]]);

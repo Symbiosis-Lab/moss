@@ -35,7 +35,7 @@ import {
 import { buildReceiptRow, patchInPlace } from './receipt-row';
 import { buildPicturesRows, picturesGone, type ReceiptPictures } from './receipt-pictures';
 import { shutEmailComposer } from '../../editor/email-composer-panel-view';
-import { adoptCopy, buildCopiesRows, copiesHeadline, copiesNeedAttention, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
+import { adoptCopy, buildCopiesRows, copiesHeadline, copiesInTrouble, copiesNeedAttention, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
 import {
   receiptLiveTitle,
   receiptLiveDetail,
@@ -863,7 +863,7 @@ export function noteCopies(copies: ReceiptCopies): void {
 export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
   const r = lastRun?.receipt ?? null;
   if (!r || PublishReceiptModal.getOpen() || panelOpen) return;
-  if (r.newsletter?.outcome?.kind === 'failed' || copiesNeedAttention(r.copies) || picturesGone(r.pictures)) {
+  if (r.newsletter?.outcome?.kind === 'failed' || copiesInTrouble(r.copies, !!r.newsletter) || picturesGone(r.pictures)) {
     openRunSheet();
     return;
   }
