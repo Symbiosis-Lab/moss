@@ -47,7 +47,8 @@
     },
     "unread": {
       "answer": { "article": { "id": 123456789, "title": "My private title", "live": true } },
-      "seen": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": null, "state": null, "url": null }]
+      "seen": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": null, "state": null, "url": null }],
+      "others": ["GET www.news.example/api/*/drafts/{id}#article.id"]
     }
   }
 }

@@ -57,7 +57,7 @@ for (const [name, site] of Object.entries<any>(RECORDED.cases)) {
     await open(page, { answer: site.answer });
     expect(await step(page, { step: 'load-hold' })).toEqual({ heard: true });
     const answer = await read(page);
-    expect(answer).toEqual({ editor: true, seen: site.seen, others: [], url: DRAFT });
+    expect(answer).toEqual({ editor: true, seen: site.seen, others: site.others ?? [], url: DRAFT });
     expect(JSON.stringify(answer)).not.toContain('private');
     expect(await page.evaluate(() => (window as any).got)).toEqual(site.answer);
   });
@@ -92,6 +92,25 @@ test('a load not seen names where another GET\'s answer holds the draft\'s id, b
     `GET ${HOST}/voyager/api/graphql#included[].entityUrn`,
   ]);
   expect(JSON.stringify((await read(page)).others)).not.toMatch(/private|secret|123456789/);
+});
+
+// The owner's case: LinkedIn's editor carries its declared answer in the page, read (`read=1`) but naming no draft (`named=0 missing=id`).
+test('LinkedIn\'s carried answer read but naming no draft says where its reply holds the draft\'s id, by field path only', async ({ page }) => {
+  const li = JSON.parse(readFileSync(resolve(BROWSER, 'recorded/linkedin_load.json'), 'utf8'));
+  const carried = li.page.replaceAll('&quot;entityUrn&quot;:&quot;urn:li:fsd_firstPartyArticle:', '&quot;articleKey&quot;:&quot;urn:li:fsd_firstPartyArticle:');
+  expect(carried).not.toBe(li.page);
+  await page.context().addInitScript(`${PAGE}(${JSON.stringify({
+    panel: PANEL, domains: ['linkedin.com'], keys: ['state'], values: [],
+    editors: [{ host: 'www.linkedin.com', path: '/article/edit/{id}', domains: ['linkedin.com'], answers: li.signals.answers }],
+  })})`);
+  await page.context().route('**/*', (route) => route.request().resourceType() === 'document'
+    ? route.fulfill({ contentType: 'text/html', body: `<!doctype html><head></head><body>${carried}${EDITOR}</body>` })
+    : route.fulfill({ status: 404, body: '' }));
+  await page.goto(`https://www.linkedin.com/article/edit/${li.id}/`);
+  const answer = await step(page, { step: 'load-read', id: li.id, target: '#ed', ms: 1000 });
+  expect(answer.seen.map((line: any) => line.id)).not.toContain(`urn:li:fsd_firstPartyArticle:${li.id}`);
+  expect(answer.others).toEqual(['GET www.linkedin.com/voyager/api/voyagerPublishingDashFirstPartyArticles#included[].linkedInArticleUrn']);
+  expect(JSON.stringify(answer.others)).not.toMatch(/redacted|7400000000000000123/);
 });
 
 test('a GET asked again is named once, and no key or segment made of the page\'s own words reaches the log', async ({ page }) => {

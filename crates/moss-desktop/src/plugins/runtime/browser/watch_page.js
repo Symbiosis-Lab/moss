@@ -124,7 +124,7 @@
           var said = JSON.parse(named.textContent), body = document.getElementById(said.body), to = new URL(said.request, location.href);
           if (!body || !editor.answers.some(function (a) { return matches(a.path, to.pathname); })) return;
           var call = me.begin(String(said.method || "GET").toUpperCase(), to);
-          if (call && !call.other) me.end(call, said.status, body.textContent);
+          if (call && call.answer) me.end(call, said.status, body.textContent);
         });
       });
     }
@@ -145,12 +145,17 @@
     // The shape of a GET no declared answer matched, never what is in it: a
     // segment that is not one plain word is `{id}` for a number, else `*`;
     // the query is gone, so a log may carry it.
-    function other(to) {
-      var path = to.pathname.split("/").map(function (s) {
+    function shapeOf(to) {
+      return "GET " + to.hostname + to.pathname.split("/").map(function (s) {
         return s === "" || /^[A-Za-z]{1,40}$/.test(s) ? s : /^\d+$/.test(s) ? "{id}" : "*";
       }).join("/");
-      var shape = "GET " + to.hostname + path;
+    }
+    function named(shape) {
       if (others.length < MAX_OTHERS && others.indexOf(shape) < 0) others.push(shape);
+    }
+    function other(to) {
+      var shape = shapeOf(to);
+      named(shape);
       return others.indexOf(shape) >= 0 && !held[shape] ? { other: shape, max: READ_MAX } : null;
     }
     // The draft's id as the editor's address names it.
@@ -174,7 +179,7 @@
         if (to.pathname.length > MAX_ADDRESS || !onDomain(editor.domains, to.hostname)) return null;
         var answer = editor.answers.find(function (a) { return a.method.toUpperCase() === method && matches(a.path, to.pathname); });
         if (!answer) return method === "GET" ? other(to) : null;
-        return { answer: answer, line: { method: method, path: to.pathname } };
+        return { answer: answer, line: { method: method, path: to.pathname }, other: method === "GET" ? shapeOf(to) : null };
       },
       // A list's `*` (one, mid-path) gives one line for each entry that has an
       // id, each field read from that entry, the draft's own first so the cap
@@ -185,8 +190,7 @@
           var write = { n: [], v: [], f: [] }, at = [];
           if (draftId && !held[call.other] && value) shape(write, value, [draftId]);
           write.f.forEach(function (f) { if (f[2] && at.indexOf(plain(f[0])) < 0) at.push(plain(f[0])); });
-          if (at.length) held[call.other] = at.slice(0, MAX_OTHER_PATHS);
-          return;
+          if (!answer) { if (at.length) held[call.other] = at.slice(0, MAX_OTHER_PATHS); return; }
         }
         var fields = ["id", "draft", "state", "url"].filter(function (field) { return answer[field]; });
         var names = answer.draft ? "draft" : answer.id ? "id" : null;
@@ -202,7 +206,13 @@
         };
         var found = Array.isArray(entries) ? entries.map(lineOf).filter(function (line) { return line[names] !== null; }) : [];
         found.sort(function (x, y) { return holds(y[names]) - holds(x[names]); });
-        (found.length ? found : [lineOf(undefined)]).forEach(function (line) { if (lines.length < MAX_LINES) lines.push(line); });
+        var read = found.length ? found : [lineOf(undefined)];
+        read.forEach(function (line) { if (lines.length < MAX_LINES) lines.push(line); });
+        // A declared answer that names no draft says where its reply holds the id, as another GET does.
+        if (at && at.length && !read.some(function (line) { return holds(line.id) || holds(line.draft); }) && !held[call.other]) {
+          named(call.other);
+          if (others.indexOf(call.other) >= 0) held[call.other] = at.slice(0, MAX_OTHER_PATHS);
+        }
       },
     };
   }
