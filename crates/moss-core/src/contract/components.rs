@@ -357,7 +357,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-shape",
                 values: &["grid", "list", "minimal"],
                 default: "",
-                description: "The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed, `{.summary}`), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it.",
+                description: "The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it.",
             },
             DataAttr {
                 name: "data-linkblog",
@@ -1758,7 +1758,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::grid 2\nLeft cell\n+++\nRight cell\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "The container of a `:::grid`. Two words on the fence change what moss draws. `no-cards` sets `data-kind` on its cells. `summary` draws a listing instead, `.moss-cards-container > .moss-cards[data-layout=\"list\"]`, so no `.moss-grid` reaches the page and a column count or `scroll` on the same fence is ignored. `data-width` is the grid's width; `data-scroll` marks a scrolling row.",
+        description: "The container of a `:::grid`. `no-cards` on the fence sets `data-kind` on its cells. With one cell to a row, `data-beside` sets each card's picture beside its words, so hand-picked page links read like a summary listing. `data-width` is the grid's width; `data-scroll` marks a scrolling row.",
     },
     ComponentEntry {
         class: "moss-grid-card",

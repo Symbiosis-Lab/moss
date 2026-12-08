@@ -32,6 +32,7 @@
 
 mod accordion;
 pub mod attrs;
+pub use shortcode_extract::cells;
 pub mod dispatch_wikilink_embeds;
 pub mod document;
 pub mod editor_scan;

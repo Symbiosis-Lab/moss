@@ -7409,15 +7409,15 @@ article a:where(:not(.moss-btn)):focus {
 }
 
 /* A card with no picture has no cover box: the empty slot moss emits for it
-   takes no room, so the card starts at its words. Beside siblings that do
-   have pictures it keeps the box, so every title in the row starts on one
-   line, and keeps the cover's plain surface with a hairline edge rather than a
+   takes no room, so the card starts at its words. In a row of siblings that
+   do have pictures it keeps the box, so every title in the row starts on one
+   line (one card to a row has no row to line up), and keeps the cover's plain surface with a hairline edge rather than a
    gradient that reads as a picture that failed to load. */
 .moss-card-no-cover {
   display: none;
 }
 
-.moss-grid:has(> .moss-card > .moss-card-cover:not(.moss-card-no-cover)) .moss-card-no-cover {
+.moss-grid:not([data-beside]):has(> .moss-card > .moss-card-cover:not(.moss-card-no-cover)) .moss-card-no-cover {
   display: block;
 }
 
@@ -9530,9 +9530,6 @@ body > footer.container:has(> .moss-hero-closing) {
 .moss-grid[data-beside] > .moss-card > .moss-card-cover {
   flex: none;
   inline-size: min(var(--moss-grid-beside, 9rem), 5.5rem);
-}
-.moss-grid[data-beside] > .moss-card > .moss-card-no-cover {
-  display: none;
 }
 .moss-grid[data-beside] > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) {
   container-type: inline-size;

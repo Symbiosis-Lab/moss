@@ -18,7 +18,7 @@ pub fn cleaner(name: &str, args: &str) -> Option<(String, Vec<&'static Retired>)
     }
     let mut args = args.to_string();
     let mut rows = Vec::new();
-    let forms: [(&str, fn(&str, &Opener) -> Option<Vec<Edit>>); 3] = [(".summary", summary), ("summary", summary_flag), ("cols", cols)];
+    let forms: [(&str, Form); 3] = [(".summary", summary), ("summary", summary_flag), ("cols", cols)];
     for (row, form) in forms {
         if let Some(edits) = Opener::read(&args).and_then(|opener| form(name, &opener)) {
             args = apply(&args, edits);
@@ -54,6 +54,8 @@ pub fn clean_openers(markdown: &str) -> Option<String> {
 }
 
 type Edit = (Range<usize>, String);
+/// Reads one old form from an opener: the edits that remove it, if present.
+type Form = fn(&str, &Opener) -> Option<Vec<Edit>>;
 
 /// `text` with each range replaced. Ranges are ascending and do not overlap.
 fn apply(text: &str, edits: Vec<Edit>) -> String {
