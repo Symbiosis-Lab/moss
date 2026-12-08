@@ -6,6 +6,7 @@
 import { loadPlaywright } from './landing-harness.mjs';
 import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
 import { readFileSync } from 'node:fs';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { findMarkdownFiles, findSceneLinks, SITE_DIR } from './check-demo-scenes.mjs';
 
 const input = process.argv[2];
@@ -798,11 +799,11 @@ async function sceneText(locale) {
 
 // `hold` keeps the theme's request for the scene back, so the window is built only when the test
 // lets go, after it has scrolled away from where the window will be.
-async function openWindow(browser, engine, { locale = 'en', width = WINDOW_WIDTH, settle = true, hold = false, context, init } = {}) {
+async function openWindow(browser, engine, { locale = 'en', width = WINDOW_WIDTH, settle = true, hold = false, context, prepare } = {}) {
   const path = windowPath(locale);
   assert(path, `[${engine}] no built page carries the ${WINDOW_SCENE} scene in ${locale}`);
   const page = await openPage(browser, { width, height: width < 600 ? 800 : 900 }, context);
-  if (init) await page.addInitScript(init);
+  if (prepare) await prepare(page);
   let release = () => {};
   if (hold) {
     const gate = new Promise((resolve) => { release = resolve; });
@@ -852,6 +853,30 @@ async function typeAtEnd(page, text) {
   await editorBody(page).click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type(text, { delay: 10 });
+}
+
+// Lighthouse's mobile profile, Slow 4G: 150 ms a round trip, 1.6 Mbps down, the CPU 4x slower.
+// Responses share one downlink and are charged at their Brotli size, which is what a deploy sends.
+// WebKit has no CPU throttle, so there only the network is slowed.
+const SLOW_4G = { rttMs: 150, bytesPerMs: 1638.4 / 8, cpuRate: 4 };
+// About 1.4x what both engines took on 2026-12-08 (10-11 s); a heavier window or a later load goes red.
+const FIRST_INTERACTION_BUDGET_MS = 15000;
+const wireBytes = new Map();
+async function throttle(page, engine) {
+  if (engine === 'chromium') await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: SLOW_4G.cpuRate });
+  let lineFreeAt = 0;
+  await page.route('**/*', async (route) => {
+    const url = route.request().url();
+    // The beacon has its own stub, an event stream (the preview server's reload) never ends, and a
+    // blob: URL (WebKit routes them) never crosses the network.
+    if (!url.startsWith('http') || /\/api\/sites\/[^/]+\/beacon/.test(url) || route.request().resourceType() === 'eventsource') return route.fallback();
+    const response = await route.fetch();
+    const body = await response.body();
+    if (!wireBytes.has(url)) wireBytes.set(url, brotliCompressSync(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }).length);
+    lineFreeAt = Math.max(Date.now() + SLOW_4G.rttMs, lineFreeAt) + wireBytes.get(url) / SLOW_4G.bytesPerMs;
+    await new Promise((resolve) => setTimeout(resolve, lineFreeAt - Date.now()));
+    await route.fulfill({ response, body });
+  });
 }
 
 const WINDOW_TESTS = {
@@ -1020,7 +1045,7 @@ const WINDOW_TESTS = {
 
   async 'window-hold-load'(browser, engine) {
     const saveData = () => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { init: saveData }]]) {
+    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { prepare: (page) => page.addInitScript(saveData) }]]) {
       const { page } = await openWindow(browser, engine, { ...options, settle: false });
       try {
         await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
@@ -1039,7 +1064,7 @@ const WINDOW_TESTS = {
   // A real press, as a reader makes it: the still must not cover the marker or take the click.
   async 'window-hold-load-play'(browser, engine) {
     const saveData = () => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { init: saveData }]]) {
+    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { prepare: (page) => page.addInitScript(saveData) }]]) {
       const { page } = await openWindow(browser, engine, { ...options, settle: false });
       try {
         const requested = [];
@@ -1056,6 +1081,25 @@ const WINDOW_TESTS = {
     }
   },
 
+  // Scroll the window on screen at 390 on Slow 4G, then click in the editor and type: the time until
+  // the key is in the editor is what a phone reader waits.
+  async 'window-first-interaction'(browser, engine) {
+    const { page } = await openWindow(browser, engine, { width: 390, settle: false, prepare: (p) => throttle(p, engine) });
+    try {
+      const started = Date.now();
+      await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
+      await waitWindow(page, ({ el, editor }) => el.phase === 'playing' && editor?.contentDocument?.querySelector('.cm-content'), null, 120000);
+      await editorBody(page).click({ force: true });
+      await page.keyboard.press('ControlOrMeta+End');
+      await page.keyboard.type('Q');
+      await waitWindow(page, ({ editorText }) => editorText.endsWith('Q'), null, 30000);
+      const ms = Date.now() - started;
+      console.log(`  [${engine}] first interaction at 390 on Slow 4G: ${ms} ms`);
+      assert(ms <= FIRST_INTERACTION_BUDGET_MS, `[${engine}] first interaction took ${ms} ms, over ${FIRST_INTERACTION_BUDGET_MS}`);
+    } finally {
+      await page.close();
+    }
+  },
   async 'window-narrow'(browser, engine) {
     const { page } = await openWindow(browser, engine, { width: 390, settle: false });
     try {
