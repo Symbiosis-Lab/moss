@@ -779,6 +779,17 @@ const waitWindow = (page, test, arg, timeout = 30000) => page.waitForFunction(
 );
 const windowDone = (page) => waitWindow(page, ({ el }) => el.phase === 'done' && 'live' in el.dataset);
 
+// The editor saves an edit about 800 ms after the last key, and the preview then redraws the page
+// the editor has open, over any link a click opened before it. A click in the pane waits that out.
+async function previewQuiet(page, quietMs = 1200) {
+  let last = (await windowState(page)).rendered;
+  for (let since = Date.now(); Date.now() - since < quietMs;) {
+    await page.waitForTimeout(150);
+    const now = (await windowState(page)).rendered;
+    if (now !== last) { last = now; since = Date.now(); }
+  }
+}
+
 // What the scene types first, as the preview shows it: its first line, without Markdown's marks.
 async function sceneText(locale) {
   const { text } = (await sceneData(WINDOW_SCENE)).steps[0].write;
@@ -815,11 +826,13 @@ async function withWindow(browser, engine, options, fn) {
 const marker = (page) => markerState(page, WINDOW_SCENE);
 const editorBody = (page) => editorFrame(page).locator('.cm-content');
 const paneFrame = (page) => previewFrame(page).frameLocator('iframe');
-// The preview's box on the page.
+// The preview's box on the page, as far as the window shows it: on a phone the preview sits under
+// the editor and runs past the window's foot.
 async function previewBox(page) {
   const shell = await page.locator(SHELL_FRAME).boundingBox();
   const r = await inWindow(page, ({ host }) => host.getBoundingClientRect().toJSON());
-  return { x: shell.x + r.x, y: shell.y + r.y, width: r.width, height: r.height };
+  const y = shell.y + r.y;
+  return { x: shell.x + r.x, y, width: r.width, height: Math.min(r.height, shell.y + shell.height - y) };
 }
 // WebKit does not scroll a sandboxed pane to a link for a click, so the test brings it into the middle first.
 async function clickInPane(page, selector) {
@@ -946,6 +959,7 @@ const WINDOW_TESTS = {
   async 'window-link-inside'(browser, engine) {
     await withWindow(browser, engine, {}, async (page) => {
       const url = page.url();
+      await previewQuiet(page);
       const first = await windowState(page);
       await clickInPane(page, 'a.breadcrumb-segment');
       await waitWindow(page, ({ hostDoc, arg }) => hostDoc.documentElement.dataset.path !== arg, first.path, 8000)
@@ -959,7 +973,7 @@ const WINDOW_TESTS = {
       const url = page.url();
       await typeAtEnd(page, '\n\n[Away](https://example.com/)');
       await waitWindow(page, ({ pane }) => !!pane?.contentDocument?.querySelector('a[href^="https://example.com"]'), null, 5000);
-      await page.waitForTimeout(800); // the typing's last draw must not clear the note
+      await previewQuiet(page);
       const { path } = await windowState(page);
       await clickInPane(page, 'a[href^="https://example.com"]');
       await waitWindow(page, ({ hostDoc }) => !hostDoc.querySelector('.note').hidden, null, 3000)
