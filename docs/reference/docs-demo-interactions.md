@@ -21,6 +21,8 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 | `window-hold-load` | Has reduced motion or Save-Data turned on | The window loads nothing and plays nothing, showing the still, until the reader presses Play |
 | `window-hold-load-play` | Presses Play on the ▶ marker below the window, with reduced motion or Save-Data on | The press reaches the marker and not the still above it: the window is marked live and the editor and engine are requested only after the press, and the scene plays |
 | `window-narrow` | Opens the page at 390 px wide | The editor sits above the preview with no sideways scrolling, and the preview comes into view to show what the scene typed |
+| `window-divider-drag` | Drags the divider between the editor and the preview 120 px left, then 200 px right | The editor's width follows each drag, and the release ends it; at 390 px the stacked window shows no divider |
+| `window-refusal` | Presses Publish in the window's corner | "Only in the moss app" shows beside the button, whole inside the window, and nothing is published; at 390 px the stacked window shows no app controls |
 
 ## What the film showed, and where it went
 

@@ -33,6 +33,8 @@ setLocale(lang as AppLocale);
 document.body.classList.add('own-titlebar');
 document.body.insertAdjacentHTML('afterbegin', __SHELL_HTML__);
 applyStaticStrings();
+// The app enables Publish once a folder is open, and the window shows one open.
+document.querySelector('.moss-publish-button')?.removeAttribute('disabled');
 
 const editorFrame = document.getElementById('moss-docs-editor') as HTMLIFrameElement;
 const previewFrame = document.getElementById('moss-preview-iframe') as HTMLIFrameElement;
@@ -88,7 +90,8 @@ function refuse(control: HTMLElement): void {
   const box = control.getBoundingClientRect();
   const left = Math.min(Math.max(8, box.left + box.width / 2 - refusal.offsetWidth / 2), innerWidth - refusal.offsetWidth - 8);
   refusal.style.left = `${left}px`;
-  refusal.style.top = `${box.bottom + 6}px`;
+  const below = box.bottom + 6;
+  refusal.style.top = `${below + refusal.offsetHeight <= innerHeight ? below : box.top - 6 - refusal.offsetHeight}px`;
   refusalTimer = window.setTimeout(() => refusal?.remove(), 2400);
 }
 

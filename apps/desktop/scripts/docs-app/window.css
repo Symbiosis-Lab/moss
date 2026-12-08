@@ -17,6 +17,30 @@ body {
   background: var(--moss-color-bg);
 }
 
+/* The app relays a drag's moves from the other webviews natively; here they would stop at each
+   iframe, so for the length of a drag the shell document gets them all. */
+body.divider-dragging iframe {
+  pointer-events: none;
+}
+
+/* macOS draws these into the space the title bar leaves for them. */
+.moss-titlebar-traffic-light-space::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 12px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow:
+    20px 0 0 #febc2e,
+    40px 0 0 #28c840;
+}
+.moss-titlebar-traffic-light-space {
+  position: relative;
+}
+
 /* Too narrow for two panes: the editor above, the page below, as on a phone. */
 body.docs-window-stacked {
   --action-panel-width: 0px !important;
