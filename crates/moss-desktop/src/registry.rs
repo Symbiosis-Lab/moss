@@ -344,6 +344,7 @@ macro_rules! command_list {
             onboarding::starters::starter_preview_stop,
             onboarding::starters::starter_apply,
             plugins::plugin_install::carried::get_folder_trust,
+            log_report::paint::report_paint,
         ]
     };
 }

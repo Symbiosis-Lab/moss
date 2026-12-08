@@ -3677,6 +3677,9 @@ async getFolderTrust() : Promise<Result<FolderTrust, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async reportPaint(paint: Paint) : Promise<void> {
+    await TAURI_INVOKE("report_paint", { paint });
 }
 }
 
@@ -7114,6 +7117,10 @@ export type PageVerb =
  * `(kind, path)` alone.
  */
 export type PageVerdict = { kind: PublishReceiptPageKind; path: string; ok: boolean }
+/**
+ * How the preview answered an edit; the words are moss's [`record::PAINTS`].
+ */
+export type Paint = "morph" | "reload" | "morph_failed_reload" | "none"
 export type PanelAddress = { host: string; secure: boolean; display: string }
 export type PanelChrome = { revision: number; address: PanelAddress | null; name: string; plugin_icon: string | null; favicon: string | null }
 /**

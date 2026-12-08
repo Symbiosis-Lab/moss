@@ -55,6 +55,7 @@ pub(super) async fn attempt_admitted_rebuild(
     // park: `deploy::wait_for_rebuild_quiet` builds it itself for every reader
     // of a sealed generation, which would otherwise stall until the window shows.
     if host.rebuild_waits_for_a_viewer() {
+        crate::log_report::paint::dropped();
         handle.restore(req);
         return worker::AttemptOutcome::Parked;
     }
@@ -110,6 +111,7 @@ pub(super) async fn attempt_admitted_rebuild(
     // evicted file. `RebuildRequest::gate_admits` owns the check for both
     // hosts and both arms.
     if !req.gate_admits(folder_path, "at admission").await {
+        crate::log_report::paint::dropped();
         return worker::AttemptOutcome::Completed;
     }
 
@@ -170,6 +172,7 @@ async fn run_admitted(
     let diag_rebuild_start = std::time::Instant::now();
     // Past every admission gate above; the resource heartbeat drains it.
     crate::system::resource_heartbeat::build_started(&req.trigger);
+    crate::log_report::paint::started(&req.trigger);
     let built = do_rebuild_and_notify(
         host,
         server_port,

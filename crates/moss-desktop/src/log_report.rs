@@ -22,6 +22,7 @@
 pub mod signing;
 pub(crate) mod gate;
 pub mod perf;
+pub mod paint;
 mod rollup;
 pub mod stream;
 
