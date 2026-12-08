@@ -367,9 +367,20 @@ impl<'a> TrailRule<'a> {
 
     /// Whether `page` shows one; `force` is [`breadcrumb_segments`]'s.
     pub fn shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        self.enabled(page, force, false)
+    }
+
+    /// Whether the floating island draws `page`'s path: `breadcrumb: label`
+    /// swaps only the header's trail for a parent link, so the island keeps it.
+    pub fn island_shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        self.enabled(page, force, true)
+    }
+
+    fn enabled<P: SitePage>(&self, page: &P, force: bool, label_is_on: bool) -> bool {
         let has_nav = self.with_nav.contains(page.edition());
         let enabled = match self.home {
             Some(BreadcrumbSetting::On) => true,
+            Some(BreadcrumbSetting::Label) if label_is_on => true,
             Some(_) => force && !has_nav,
             None => !has_nav,
         };
@@ -378,9 +389,15 @@ impl<'a> TrailRule<'a> {
 
     /// [`breadcrumb_segments`] for a caller that asks about many pages.
     pub fn segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
-        if !self.shows(page, force) {
-            return None;
-        }
+        self.shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
+    }
+
+    /// The path the island draws, by [`Self::island_shows`].
+    pub fn island_segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
+        self.island_shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
+    }
+
+    fn trail<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str) -> Option<Vec<BreadcrumbSegment>> {
         let (home_url, tail) = trail_tail(page, pages)?;
         let mut segments = vec![BreadcrumbSegment { title: site_title.to_string(), url: home_url, is_current: false }];
         segments.extend(tail);

@@ -87,3 +87,21 @@ fn the_members_version_of_a_page_lists_the_sections_its_whole_body_earns() {
     let whole = site.html("_gated/piece/index.html");
     assert!(whole.contains(r#"class="moss-nav-island-sections""#), "{whole}");
 }
+
+/// `breadcrumb: label` on the home page swaps the header trail for a parent
+/// link above the title; the island that returns on scroll keeps its path.
+#[test]
+fn a_breadcrumb_label_keeps_the_island_and_its_sections_on_a_long_page() {
+    let mut pages = pages();
+    pages[0].1 = "---\ntitle: Harbour\nbreadcrumb: label\n---\n\nHome text.\n".into();
+    let refs: Vec<(&str, &str)> = pages.iter().map(|(p, b)| (*p, b.as_str())).collect();
+    let site = Site::with_config("floating_nav = true\n", &refs);
+    let article = site.html("works/a/index.html");
+    assert!(article.contains(" data-path-menu"), "{article}");
+    assert!(article.contains(r#"class="moss-nav-island""#), "{article}");
+    assert!(article.contains(r#"class="moss-nav-island-trail""#), "{article}");
+    assert!(article.contains(r#"class="moss-nav-island-sections""#), "{article}");
+    assert!(article.contains("moss-parent-label"), "{article}");
+    let header = &article[article.find("<header").unwrap()..article.find("</header>").unwrap()];
+    assert!(!header.contains("breadcrumb-separator"), "label mode draws no header trail: {header}");
+}

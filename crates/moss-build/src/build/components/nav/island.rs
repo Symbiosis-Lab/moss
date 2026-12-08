@@ -21,6 +21,9 @@ pub(super) enum IslandShape {
     /// A page with `contents: pictures` but no trail (the home page): the
     /// island, which mounts the ruler, with the page's title as its only crumb.
     TitleOnly(String),
+    /// Home `breadcrumb: label`: the header draws no trail, so the island
+    /// carries its own.
+    OwnTrail(Vec<BreadcrumbSegment>),
     /// `[site].header = "none"`: the page's only chrome, with no trail. A home
     /// page with no logo and no sections button gets no bar, only the controls.
     Pinned,
@@ -97,6 +100,7 @@ impl<'a> NavigationBuilder<'a> {
                 only = [BreadcrumbSegment { title: title.clone(), url: String::new(), is_current: true }];
                 &only[..]
             }
+            (None, IslandShape::OwnTrail(own)) if !own.is_empty() => own,
             _ => return String::new(),
         };
 

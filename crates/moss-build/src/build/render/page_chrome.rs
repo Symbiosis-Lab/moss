@@ -69,7 +69,7 @@ pub(crate) fn shell_facts(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: &Pa
 /// only the pages whose answer moved.
 pub(crate) fn has_path_menu(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: Option<&ParsedDocument>) -> bool {
     layout.floating_nav && layout.header == crate::build::components::nav::HeaderMode::Brand
-        && doc.is_some_and(|d| !d.bare && trail.shows(d, layout.is_explorer_root(d)))
+        && doc.is_some_and(|d| !d.bare && trail.island_shows(d, layout.is_explorer_root(d)))
 }
 
 /// `contents: pictures`, and whether the island lists the page's sections:
@@ -144,6 +144,10 @@ impl PageChromeContext<'_, '_> {
         if let Some(d) = doc {
             if let Some(segments) = self.trail.segments(d, self.documents, &site_title, force_breadcrumb) {
                 nav = nav.with_breadcrumb(segments, force_breadcrumb);
+            } else if path_menu {
+                if let Some(segments) = self.trail.island_segments(d, self.documents, &site_title, force_breadcrumb) {
+                    nav = nav.with_island_trail(segments);
+                }
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
             let multi = super::lang_roots::site_publishes_multiple_languages(self.documents, &roots, self.site_lang);

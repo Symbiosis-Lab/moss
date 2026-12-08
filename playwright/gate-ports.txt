@@ -153,3 +153,4 @@ poster-listing
 hero-image-property
 embed-popover
 listing-rows
+header-scroll:label
