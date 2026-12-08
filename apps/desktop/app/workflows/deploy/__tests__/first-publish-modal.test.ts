@@ -940,6 +940,29 @@ describe("FirstPublishModal", () => {
     expect(phase()).toBe("site");
   });
 
+  it("a new name typed after Not available is checked as typed, and one Publish goes on", async () => {
+    (commands.reconcileIdentityEmailIfNeeded as Mock).mockResolvedValue(LINKED);
+    (commands.checkSiteIdAvailable as Mock).mockImplementation(async (slug: string) =>
+      ({ status: "ok", data: slug === "free-name" }));
+
+    modal = new FirstPublishModal("/path/to/test-site");
+    modal.open();
+    await vi.waitFor(() => expect(phase()).toBe("site"));
+    primary().click();
+    const status = () => document.querySelector(".moss-inline-edit__status") as HTMLElement;
+    await vi.waitFor(() => expect(status().textContent).toBe(t("publish.unavailable")));
+    expect(commands.setupMossHost).not.toHaveBeenCalled();
+
+    slugInput().value = "free-name";
+    slugInput().dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(commands.checkSiteIdAvailable).toHaveBeenLastCalledWith("free-name"));
+    await vi.waitFor(() => expect(status().textContent).toBe(""));
+    expect(status().classList.contains("--error")).toBe(false);
+
+    primary().click();
+    await vi.waitFor(() => expect(commands.setupMossHost).toHaveBeenCalledTimes(1));
+  });
+
   it("a too-short subdomain stops Publish before the availability check", async () => {
     (commands.reconcileIdentityEmailIfNeeded as Mock).mockResolvedValue(LINKED);
     modal = new FirstPublishModal("/path/to/test");
