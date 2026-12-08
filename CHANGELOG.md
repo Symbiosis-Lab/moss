@@ -36,6 +36,7 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- The sections button in the floating nav island is its ruler glyph alone: the current section's name no longer stands beside it, on any site and under `header = "none"`. A screen reader still hears "Sections on this page".
 - Pressing the number beside a cited footnote returns to its first reference in the text, both in the endnote list at the foot of the page and in the lifted sheet on narrow screens (where the sheet stays open). The `↩` return link stays beside every cited note; uncited notes keep a non-link number, and a note starting with a block other than a paragraph (such as a list or code block) now also gets its number.
 - A bare `:::` line with nothing left to close shows as written. Right under a paragraph it used to turn that paragraph into a definition list holding `::`. `moss migrate --apply` deletes each such line, and the build's warning about it says so.
 - The Analytics switch is gone from a site's settings. A site hosted on mosspub.com is counted and shows its numbers under Analytics; a site published elsewhere is not counted unless it sets its own `script` or a provider plugin under `[services.analytics]`. The switch never stopped the counting. An `enabled` line left under `[services.analytics]` does nothing, and a site published elsewhere with `enabled = true` there no longer fails to load its settings. Where a `script` sits beside `enabled = false`, the build notes that the script still runs.

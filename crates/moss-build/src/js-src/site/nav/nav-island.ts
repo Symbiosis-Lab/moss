@@ -27,14 +27,13 @@
  * asserted in tests/render-gates/site/nav-island.spec.ts.
  */
 
-import { applyFold, foldedCrumbs, inlineAvailableExtent, trailOverflows } from "./trail/breadcrumb-fold";
+import { applyFold, foldedCrumbs, inlineAvailableExtent } from "./trail/breadcrumb-fold";
 import { barPanels } from "./trail/bar-panels";
 import { mountTrailPanel } from "./trail/path-menu";
 import { mountContentsRuler } from "./contents-ruler";
 import { lineText } from "../block-text";
 import { contentsPictures, inGridCell, pictureImg, sectionPictures } from "./section-pictures";
 import { markRows, SECTION_SYNC_EVENT } from "./section-event";
-import { mountSectionName } from "./section-name";
 import { teardownStack } from "./teardown";
 
 /**
@@ -347,7 +346,6 @@ export function initNavIsland(): void {
         }),
       );
     }
-    stack.add(mountSectionName({ button: sectionsBtn, island, titles }));
   }
 
   // -------------------------------------------------------------------------
@@ -398,7 +396,7 @@ export function initNavIsland(): void {
     frame = 0;
     if (relayout) {
       relayout = false;
-      layoutTrail();
+      foldTrail();
       measureControls();
     }
     const y = window.scrollY;
@@ -485,26 +483,6 @@ export function initNavIsland(): void {
     });
   }
 
-  /**
-   * Fold the trail around a sections button that carries the section's name.
-   *
-   * The name's box is a fixed width (see section-name.ts), so the fold has a
-   * neighbour that stays put while the reader scrolls. On a window too narrow
-   * for it the trail cannot fit even fully folded, and the name is what gives:
-   * the button goes back to its glyph alone. Decided here, on layout, by trying
-   * the name first — never on scroll, and never from the current width of the
-   * trail, which would flip the name off and on as the trail grew and shrank.
-   */
-  function layoutTrail(): void {
-    if (!trail) return;
-    island.removeAttribute("data-nameless");
-    foldTrail();
-    if (trailOverflows(trail)) {
-      island.setAttribute("data-nameless", "");
-      foldTrail();
-    }
-  }
-
   // The trail is a flex item that resizes with the window, with the font, and
   // with a sibling appearing after a morph. Observing the bar catches all three
   // — `resize` alone catches only the first.
@@ -513,7 +491,7 @@ export function initNavIsland(): void {
   // sections button hides (the ruler is up) or changes its name, but the trail
   // beside it gains or loses exactly that room.
   if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => layoutTrail());
+    const ro = new ResizeObserver(() => foldTrail());
     ro.observe(bar);
     if (trail) ro.observe(trail);
     // The title line the controls stand on moves when a font arrives or the title wraps.
@@ -585,7 +563,7 @@ export function initNavIsland(): void {
     });
   }
 
-  layoutTrail();
+  foldTrail();
   measureControls();
   pass();
 }

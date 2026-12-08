@@ -213,9 +213,8 @@ impl<'a> NavigationBuilder<'a> {
         )
     }
 
-    /// The sections button: a ruler glyph the script fills with the current
-    /// section's name and wires to the sections panel. None on a page whose
-    /// sections are too short to list.
+    /// The sections button: a ruler glyph the script wires to the sections
+    /// panel. None on a page whose sections are too short to list.
     fn sections_button_html(&self) -> Option<String> {
         if !self.island_sections {
             return None;

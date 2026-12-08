@@ -65,8 +65,6 @@ const rulerOn = (page: Page) => island(page).evaluate((el) => (el as HTMLElement
 /** Widths with the contents ruler on screen beside the text, and without it. */
 const WIDE = 1600;
 const NARROW = 900;
-const nameOf = (page: Page) =>
-  page.locator('.moss-nav-island-section-name').evaluate((el) => (el.textContent ?? '').trim());
 
 test.describe('a one-page site with header = "none"', () => {
   test.beforeEach(async ({ page }) => {
@@ -127,17 +125,10 @@ test.describe('a one-page site with header = "none"', () => {
     expect(await shown(page)).toBe('false');
   });
 
-  test('the button is labelled with the current section and opens the panel, pictures aside', async ({ page }) => {
+  test('the button keeps its own label and opens the panel, pictures aside', async ({ page }) => {
     await open(page, '/', NARROW, 900);
-    for (const k of [0, 2, 4]) {
-      await jumpTo(page, k);
-      expect(await nameOf(page), `section ${k}`).toBe(COLLECTIONS[k]);
-    }
-    // A section is current once its heading passes 35% of the window.
-    await placeTop(page, 'main h2[id="nets"]', 0.3);
-    expect(await nameOf(page)).toBe(COLLECTIONS[2]);
-    await placeTop(page, 'main h2[id="nets"]', 0.45);
-    expect(await nameOf(page)).toBe(COLLECTIONS[1]);
+    await jumpTo(page, 2);
+    await expect(page.locator('.moss-nav-island-sections')).toHaveAccessibleName('Sections on this page');
     const button = page.locator('.moss-nav-island-sections');
     await expect(button).toBeVisible();
     await button.click();
@@ -748,43 +739,10 @@ test.describe('the plain ruler and a full-width band', () => {
   });
 });
 
-test.describe('the island names a long section in the room the bar has', () => {
-  /** The label's text, whether it is clipped, and the bar's room left of the buttons. */
-  const label = (page: Page) =>
-    page.evaluate(() => {
-      const name = document.querySelector<HTMLElement>('.moss-nav-island-section-name')!;
-      const text = (name.textContent ?? '').trim();
-      const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
-      const cs = getComputedStyle(name);
-      probe.style.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      probe.textContent = text;
-      document.body.append(probe);
-      const need = probe.getBoundingClientRect().width;
-      probe.remove();
-      return { text, room: name.getBoundingClientRect().width, need, cut: name.scrollWidth > name.clientWidth, ellipsis: cs.textOverflow };
-    });
-
-  test('at 1360px the whole title shows, the bar having hundreds of pixels to spare', async ({ page }) => {
-    await open(page, '/', 1360, 800);
-    await jumpTo(page, COLLECTIONS.indexOf(LONG_TITLE));
-    await expect.poll(() => nameOf(page)).toBe(LONG_TITLE);
-    const l = await label(page);
-    expect(l.cut).toBe(false);
-    expect(l.room, 'the label box is wider than the old 16rem button').toBeGreaterThan(300);
-    expect(l.need).toBeLessThanOrEqual(l.room);
-    const bar = await page.locator('.moss-nav-island-bar').boundingBox();
-    expect(bar!.width).toBeGreaterThan(l.room);
-  });
-
-  test('at 390px it is cut only because it no longer fits', async ({ page }) => {
+test.describe('the pinned bar on a phone', () => {
+  test('at 390px the site name stays whole and the controls keep their place', async ({ page }) => {
     await open(page, '/', 390, 800);
     await jumpTo(page, COLLECTIONS.indexOf(LONG_TITLE));
-    await expect.poll(() => nameOf(page)).not.toBe('');
-    const l = await label(page);
-    expect(l.text, 'the whole title, cut at its end by CSS').toBe(LONG_TITLE);
-    expect(l.cut).toBe(l.need > l.room);
-    expect(l.ellipsis).toBe('ellipsis');
     const site = await island(page).locator('.site-name').evaluate((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth }));
     expect(site, 'the site name stays whole').toEqual({ text: 'Shelf', cut: false });
     const bar = await page.locator('.moss-nav-island-bar').boundingBox();

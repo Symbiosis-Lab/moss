@@ -4420,27 +4420,6 @@ body {
   font-size: var(--moss-size-lg);
 }
 
-/* The current section's name, before the glyph, in a box of FIXED width so the
-   breadcrumb fold never measures a moving neighbour (section-name.ts reads the
-   width back from here). Empty before the first section, same width. */
-.moss-nav-island-section-name {
-  box-sizing: border-box;
-  inline-size: 6em;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: end;
-  font-family: var(--moss-font-body);
-  font-size: var(--moss-size-2xs);
-  line-height: 1; /* keeps the bar the height scroll-padding-top was sized for */
-}
-
-/* On a window too narrow to give the name its box and still show a trail
-   (nav-island.ts `layoutTrail` decides), the button is the glyph alone. */
-.moss-nav-island[data-nameless] .moss-nav-island-section-name {
-  display: none;
-}
-
 .moss-nav-island-sections[hidden] {
   display: none;
 }
@@ -4570,19 +4549,6 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-nav-island[data-header="none"][data-ruler="away"]:not([data-top]) + .nav-icons:not(:focus-within) {
   opacity: 0;
   visibility: hidden;
-}
-
-.moss-nav-island[data-header="none"] .moss-nav-island-sections {
-  flex: 1 1 0;
-  min-inline-size: 0;
-}
-
-.moss-nav-island[data-header="none"] .moss-nav-island-section-name {
-  flex: 1 1 0;
-  min-inline-size: 0;
-  inline-size: auto;
-  text-align: start;
-  font-size: var(--moss-size-sm);
 }
 
 /* Invisible 44px hit area over the 32px icon. .moss-nav-island-actions holds

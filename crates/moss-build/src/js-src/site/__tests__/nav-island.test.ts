@@ -428,11 +428,12 @@ describe("initNavIsland — the island of a site with no header", () => {
     delete (Range.prototype as Partial<Range>).getClientRects;
   });
 
-  test("the name button is labelled with the current section", async () => {
+  test("the pinned bar's sections button keeps its emitted label and no section name", async () => {
     document.body.innerHTML = `${PINNED}<main><h2 id="a">One</h2><h2 id="b">Two</h2></main>`;
     placeHeadings([-50, 400]);
     initNavIsland();
-    expect(sectionsBtn().querySelector(".moss-nav-island-section-name")!.textContent).toBe("One");
+    expect(sectionsBtn().querySelector(".moss-nav-island-section-name")).toBeNull();
+    expect(sectionsBtn().getAttribute("aria-label")).toBe("sections");
   });
 });
 

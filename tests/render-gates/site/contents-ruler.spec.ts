@@ -509,64 +509,38 @@ test.describe('on a phone', () => {
     }
   });
 
-  test('the bar stays inside the screen, folds, and the button names the section in a fixed box', async ({ page }) => {
+  test('the bar stays inside the screen, folds, and the button is its glyph under its own label', async ({ page }) => {
     await page.goto(ARTICLE);
     await page.waitForSelector('.moss-nav-island[data-shown]');
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator('.moss-contents-ruler')).toBeHidden();
 
-    /** Scroll down to `y`, then up a little: the gesture that shows the island. */
-    const reveal = async (y: number) => {
-      await scrollTo(page, y + 80);
-      await scrollTo(page, y);
-      await page.waitForFunction(() => document.querySelector('.moss-nav-island')?.getAttribute('data-shown') === 'true');
-    };
     const state = () =>
       page.evaluate(() => {
         const bar = document.querySelector('.moss-nav-island-bar')!.getBoundingClientRect();
         const button = document.querySelector('.moss-nav-island-sections') as HTMLElement;
-        const name = button.querySelector('.moss-nav-island-section-name') as HTMLElement;
         return {
           innerWidth: window.innerWidth,
           scrollWidth: document.documentElement.scrollWidth,
           barRight: bar.right,
-          barHeight: bar.height,
           folded: !(document.querySelector('.moss-nav-island-more') as HTMLElement).hidden,
-          buttonWidth: button.getBoundingClientRect().width,
-          nameWidth: name.getBoundingClientRect().width,
-          fontSize: parseFloat(getComputedStyle(name).fontSize),
-          name: name.textContent ?? '',
-          nameCut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
-          nameShown: getComputedStyle(name).display !== 'none',
+          text: (button.textContent ?? '').trim(),
+          named: button.querySelector('.moss-nav-island-section-name') !== null,
         };
       });
-
-    // Before the first section: nothing named, same box.
-    const firstTop = await page.evaluate(() => document.querySelector('main h2[id]')!.getBoundingClientRect().top + window.scrollY);
-    await reveal(firstTop - 400);
-    const before = await state();
-    expect(before.name).toBe('');
 
     for (const k of [1, 4]) {
       await jumpTo(page, k);
       await scrollTo(page, (await page.evaluate(() => window.scrollY)) + 80);
       await scrollTo(page, (await page.evaluate(() => window.scrollY)) - 80);
       await page.waitForFunction(() => document.querySelector('.moss-nav-island')?.getAttribute('data-shown') === 'true');
-      const s = await state(page);
+      const s = await state();
       expect(s.innerWidth).toBe(390);
       expect(s.scrollWidth).toBeLessThanOrEqual(390);
       expect(s.barRight).toBeLessThanOrEqual(390);
-      // Height, not position: the island slides in over a moment.
-      expect(s.barHeight, 'the bar is no taller with a name than without').toBeCloseTo(before.barHeight, 0);
       expect(s.folded, 'the deep trail folds').toBe(true);
-      expect(s.nameShown).toBe(true);
-      expect(s.name, 'the whole title, cut by CSS').toBe(SECTIONS[k]);
-      expect(s.nameCut).toBe(true);
-      expect(s.nameWidth).toBeCloseTo(6 * s.fontSize, 0);
-      expect(s.buttonWidth, 'the button is the same width with and without a name').toBeCloseTo(before.buttonWidth, 0);
-
-      // WCAG 2.5.3: what is spoken contains what is shown.
-      await expect(page.locator('.moss-nav-island-sections')).toHaveAccessibleName(`Sections on this page ${SECTIONS[k]}`);
+      expect({ text: s.text, named: s.named }, 'no section name beside the glyph').toEqual({ text: '', named: false });
+      await expect(page.locator('.moss-nav-island-sections')).toHaveAccessibleName('Sections on this page');
     }
   });
 });
@@ -621,10 +595,10 @@ test.describe('the island on a window with no ruler', () => {
   });
 });
 
-test.describe('on a window too narrow for the name', () => {
+test.describe('on a 330px window', () => {
   test.use({ viewport: { width: 330, height: 800 }, isMobile: true, hasTouch: true });
 
-  test('the button falls back to its glyph and the trail still fits', async ({ page }) => {
+  test('the trail fits beside the button', async ({ page }) => {
     await page.goto(ARTICLE);
     await page.waitForSelector('.moss-nav-island[data-shown]');
     await scrollTo(page, 3000);
@@ -634,12 +608,10 @@ test.describe('on a window too narrow for the name', () => {
       const trail = document.querySelector('.moss-nav-island-trail') as HTMLElement;
       const end = trail.getBoundingClientRect().right;
       return {
-        nameShown: getComputedStyle(document.querySelector('.moss-nav-island-section-name')!).display !== 'none',
         overflow: Math.max(...[...trail.children].filter((c) => !(c as HTMLElement).hidden).map((c) => c.getBoundingClientRect().right)) - end,
         scrollWidth: document.documentElement.scrollWidth,
       };
     });
-    expect(m.nameShown).toBe(false);
     expect(m.overflow).toBeLessThanOrEqual(1);
     expect(m.scrollWidth).toBeLessThanOrEqual(330);
   });
