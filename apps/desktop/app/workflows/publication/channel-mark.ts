@@ -84,7 +84,7 @@ export function channelQuestion(ask: ChannelAsk, name: string): ChannelQuestion 
     case 'failed':
       return { title: t('pubmgr.ask.not_posted', { name }), body: refusalWords(ask.cause ?? 'unknown', ask.reason ?? '', name), choices: [leaveOut, retry] };
     case 'draft':
-      return { title: t('pubmgr.ask.draft_not_updated', { name }), body: t('pubmgr.ask.draft_unread'), choices: [leaveOut, ...open(ask.url, t('copies.action.open_draft'))] };
+      return { title: t('pubmgr.ask.draft_not_updated', { name }), choices: [leaveOut, ...open(ask.url, t('copies.action.open_draft'))] };
     case 'unsure':
       return { title: t('pubmgr.ask.may_be_on', { name }), choices: [leaveOut, again] };
     case 'out': {

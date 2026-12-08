@@ -513,12 +513,13 @@ describe("PublicationManager", () => {
         const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {
           state.on = named;
           state.rest = kind === 'new' ? { at: 'goes', second: false } : { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
-          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null, blocked_draft: kind === 'blocked' }];
+          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null, blocked_draft: kind === 'blocked' && state.rest.at === 'needs' }];
           const previous = invokeMock.getMockImplementation()!;
           invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
             if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'linkedin', login_capable: true }]);
             if (cmd === 'read_post_channels') return Promise.resolve(choice());
             if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return Promise.resolve(choice()); }
+            if (cmd === 'post_again') { state.rest = { at: 'goes', second: true }; return Promise.resolve(choice()); }
             return previous(cmd, args);
           });
           await manager.reloadPlugins();
@@ -575,19 +576,15 @@ describe("PublicationManager", () => {
           expect(callsOf('connect_account')).toHaveLength(1);
         });
 
-        test("a handoff missing proof can be disabled silently and explains a failed enable without sending", async () => {
+        test("a handoff whose state is unknown turns on without a dialog and sends again", async () => {
           await shown(true, 'blocked');
           linkedin().click();
           await vi.waitFor(() => expect(state.on).toBe(false));
-          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
-          expect(callsOf('channel_account')).toEqual([]);
           linkedin().click();
-          await vi.waitFor(() => expect(document.querySelector('.moss-modal-title')?.textContent).toContain('couldn’t tell'));
-          expect(document.querySelectorAll('.moss-modal--confirm button')).toHaveLength(1);
-          expect(state.on).toBe(false);
-          expect(sent.at(-1)?.copiesDue).toEqual([]);
-          expect(now.sendOnly).not.toHaveBeenCalled();
-          expect(callsOf('post_again')).toEqual([]);
+          await vi.waitFor(() => expect(state.on).toBe(true));
+          expect(document.querySelector('.moss-modal')).toBeNull();
+          expect(callsOf('post_again')).toHaveLength(1);
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
         });
 
         test("the wrong signed-in account cannot select the recorded draft", async () => {

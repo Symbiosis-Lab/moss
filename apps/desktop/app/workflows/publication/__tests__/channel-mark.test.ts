@@ -54,7 +54,7 @@ describe("channelQuestion", () => {
     [{ about: "signed-out", failed: false }, ["Signed out of Threads", undefined, "Leave out", "Sign in"]],
     [{ about: "failed", cause: "content", reason: "Text is too long" }, ["Not posted to Threads", "Text is too long", "Leave out", "Try again"]],
     [{ about: "failed", cause: "network", reason: "ECONNRESET" }, ["Not posted to Threads", "Couldn’t reach Threads · try again when you’re online", "Leave out", "Try again"]],
-    [{ about: "draft", url: OUT.url }, ["Draft in Threads not updated", "moss couldn’t tell if it’s published", "Leave out", "Open draft"]],
+    [{ about: "draft", url: OUT.url }, ["Draft in Threads not updated", undefined, "Leave out", "Open draft"]],
     [{ about: "unsure" }, ["May already be on Threads", undefined, "Leave out", "Post again"]],
     [{ about: "mail", since: OUT.since }, ["Already sent", "Sent Dec 3", "Close"]],
     [{ about: "site", url: OUT.url, since: OUT.since }, ["Already published", "Published Dec 3", "Cancel", "Publish again", "Open site"]],

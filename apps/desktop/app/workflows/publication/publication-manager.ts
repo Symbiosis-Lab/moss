@@ -613,19 +613,21 @@ export class PublicationManager {
       account = connected?.status === 'ok' ? await this.account(channel) : null;
       if (this.linkedinIntent !== intent) return;
     }
-    if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account) || choice.blocked_draft) {
+    if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account)) {
       this.linkedinIntent = undefined;
       this.applyStates();
       if (!account || account.state === 'unread' || (target && account.state === 'signed-in' && !account.verified_id)) {
         this.openChannelSettings(channel);
       } else if (account.state === 'signed-in') {
-        const message = choice.blocked_draft ? t('pubmgr.ask.draft_unread') : t('pubmgr.linkedin.article_account');
-        void mossAlert(message);
+        void mossAlert(t('pubmgr.linkedin.article_account'));
       }
       return;
     }
+    // moss could not read the draft's state: turning it on sends again, the user's call.
+    if (choice.blocked_draft) await this.choices.again(channel, true);
+    if (this.linkedinIntent !== intent) return;
     const current = this.choices.of(channel);
-    if (!linkedinToggle(current) || current?.blocked_draft || !sameDraft(current?.resume_draft, target)) {
+    if (!(choice.blocked_draft ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
       this.linkedinIntent = undefined;
       this.applyStates();
       return;
