@@ -1,6 +1,7 @@
 ---
 title: Members-only pages
 url: members
+translationKey: docs-members
 uid: "16544c3b"
 order: 19
 description: "Pages for your subscribers."
@@ -9,20 +10,30 @@ builds_on:
   - "[[Page settings]]"
 ---
 
-Some pages are just for the people on your email list. Everyone else sees the page's title and description and a subscribe box. Readers open a members-only page by subscribing, and unsubscribing closes it again. The page keeps one address for everyone, and your whole page stays in your folder either way.
+A members-only page is for your [[Subscribers|subscribers]]. Everyone else sees its title, description and cover, and a subscribe box.[^media]
 
-The app has no control for this yet: ask your AI agent to make a page, or a whole folder, members-only. A page inside a members-only folder can be set open to everyone.
+## Make a page members-only
 
-## A public opening
+In moss
+: \+ after the chips above a page › Readers › Subscribers
 
-You can show the start of a page to everyone and keep the rest for subscribers. Ask your agent to mark where the members' part begins. Without that mark, none of the text is public.
+**Everyone** opens it again. If a publish would open a members-only page to everyone, moss asks you first.
 
-## Who can join
+## Leave the opening public
 
-Anyone can subscribe and read, unless you'd rather choose. You can limit it to readers already on your list, the ones you added or imported (see [[Subscribers]]).
+In moss
+: \+ on an empty line › Members only from here
 
-## Where it works
+Everyone can read what's above the line. Without it, none of the text is public.
 
-Members-only pages need a host that checks who's subscribed, so they work on sites published with moss (see [[Hosting]]); on another host, everyone sees the public version. [[Search on your site|Search]], feeds, lists and embeds show the public version too. If a publish would open a page that was members-only to everyone, moss asks first.
+## How readers get in
+
+Anyone can subscribe. The link in the confirmation email opens the page, and that browser stays signed in. Unsubscribing closes the page again.
+
+[[Search on your site|Search]], feeds and lists show only the public part.
+
+Members-only pages open on sites published with moss ([[Hosting]]). On another host, subscribers see only the public part too.
+
+[^media]: Pictures, video and audio on the page stay open to anyone who has their address.
 
 Details: [[Writing syntax]], [[Configuration]]

@@ -69,13 +69,13 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "找到「{name}」移到的位置",
             AppLanguage::De => "Wähle, wohin „{name}“ verschoben wurde",
         },
-        // The save panel behind the launcher's From a template: its message
+        // The save panel behind the launcher's From a starter folder: its message
         // line, and the name it suggests.
         "new_site_panel_message" => match lang {
-            AppLanguage::En => "Name your new site. moss makes this folder and lets you choose a template.",
-            AppLanguage::ZhHans => "为新站点命名。青苔会创建这个文件夹，然后让你选择模板。",
-            AppLanguage::ZhHant => "為新網站命名。青苔會建立這個資料夾，然後讓你選擇範本。",
-            AppLanguage::De => "Gib deiner neuen Website einen Namen. moss legt diesen Ordner an und lässt dich eine Vorlage wählen.",
+            AppLanguage::En => "Name your new site. moss makes this folder and lets you choose a starter folder.",
+            AppLanguage::ZhHans => "为新站点命名。青苔会创建这个文件夹，然后让你选择起始文件夹。",
+            AppLanguage::ZhHant => "為新網站命名。青苔會建立這個資料夾，然後讓你選擇起始資料夾。",
+            AppLanguage::De => "Gib deiner neuen Website einen Namen. moss legt diesen Ordner an und lässt dich einen Startordner wählen.",
         },
         // The toast after Remove from list in the launcher; `{name}` is the site.
         "site_removed" => match lang {
@@ -525,6 +525,12 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "插入",
             AppLanguage::De => "Einfügen",
         },
+        "menu_show_embed" => match lang {
+            AppLanguage::En => "Show Embed",
+            AppLanguage::ZhHans => "显示嵌入内容",
+            AppLanguage::ZhHant => "顯示嵌入內容",
+            AppLanguage::De => "Einbettung anzeigen",
+        },
         "menu_cut" => match lang {
             AppLanguage::En => "Cut",
             AppLanguage::ZhHans => "剪切",
@@ -666,6 +672,26 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHans => "选择其他文件夹",
             AppLanguage::ZhHant => "選擇其他資料夾",
             AppLanguage::De => "Anderen Ordner wählen",
+        },
+        // After an import that brought readers from another platform.
+        "readers_waiting_one" => match lang {
+            AppLanguage::En => "1 reader from your import is waiting to be added to Subscribers.",
+            AppLanguage::ZhHans => "导入的 1 位读者正在等待加入订阅者。",
+            AppLanguage::ZhHant => "匯入的 1 位讀者正在等待加入訂閱者。",
+            AppLanguage::De => "1 Leser aus deinem Import wartet darauf, zu den Abonnierenden hinzugefügt zu werden.",
+        },
+        // `{count}` is two or more.
+        "readers_waiting" => match lang {
+            AppLanguage::En => "{count} readers from your import are waiting to be added to Subscribers.",
+            AppLanguage::ZhHans => "导入的 {count} 位读者正在等待加入订阅者。",
+            AppLanguage::ZhHant => "匯入的 {count} 位讀者正在等待加入訂閱者。",
+            AppLanguage::De => "{count} Leser aus deinem Import warten darauf, zu den Abonnierenden hinzugefügt zu werden.",
+        },
+        "readers_open" => match lang {
+            AppLanguage::En => "Open Subscribers",
+            AppLanguage::ZhHans => "打开订阅者",
+            AppLanguage::ZhHant => "開啟訂閱者",
+            AppLanguage::De => "Abonnierende öffnen",
         },
         "guard_cancel" => match lang {
             AppLanguage::En => "Cancel",

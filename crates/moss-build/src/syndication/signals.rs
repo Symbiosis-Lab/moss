@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::channel::ChannelSpec;
+use super::channel::{ChannelSpec, Form};
 use super::plan::on_host;
 use super::record::{CopyOutcome, CopyRecord, Records, State};
 use super::send::{adopt, settle, Outcome, Sent};
@@ -282,6 +282,33 @@ pub struct DraftCheck {
     domains: Vec<String>,
 }
 
+/// The recorded article and account selected for one page's next publish.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ResumeDraft {
+    pub uid: String,
+    pub channel: String,
+    pub id: String,
+    pub account: String,
+}
+
+impl ResumeDraft {
+    pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
+        let article_editor = record.channel == "linkedin" && record.form == Some(Form::Long)
+            && channel.spec.takes(Form::Long) && channel.spec.waits_in_editor(record.form);
+        if !article_editor || record.state != State::HandedOff || record.remote.is_some()
+            || record.stays.is_some() || record.handoff.as_ref()?.scheduled {
+            return None;
+        }
+        let account = record.account.as_ref().filter(|s| !s.trim().is_empty())?;
+        let check = DraftCheck::of(record, channel)?;
+        let url = url::Url::parse(&check.url).ok()?;
+        if check.id.is_empty() || !check.is_at(&check.url) || !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        Some(Self { uid: record.uid.clone(), channel: record.channel.clone(), id: check.id, account: account.clone() })
+    }
+}
+
 impl DraftCheck {
     /// `None` for a copy with no draft, and for a network that cannot tell.
     pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
@@ -312,12 +339,14 @@ impl StillDraft {
     }
 }
 
-/// What the page's answers are read for once a draft is filled: whether the
-/// author published or scheduled it there.
+/// What a filled draft's page is read for: the draft's id, from the editor's
+/// address, and whether the author published or scheduled it there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PressCheck {
     /// The draft the last fill ended at: its id and address.
     draft: Option<(String, String)>,
+    /// The page showed a second draft since, so neither is known to be the filled one.
+    two: bool,
     signals: Signals,
     domains: Vec<String>,
 }
@@ -326,13 +355,23 @@ impl PressCheck {
     /// `None` for a copy that is published already, whose own edits answer alike,
     /// and for a network that cannot tell.
     pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
-        let signals = channel.spec.signals.clone().filter(|s| s.reads(On::Publish) && record.state != State::Posted)?;
-        Some(Self { draft: None, signals, domains: channel.domains.clone() })
+        let signals = channel.spec.signals.clone().filter(|_| record.state != State::Posted)?;
+        Some(Self { draft: None, two: false, signals, domains: channel.domains.clone() })
     }
 
     /// A fill ended with the page at `url`.
     pub fn filled_at(&mut self, url: &str) {
-        self.draft = self.signals.draft_at(url).map(|id| (id, url.to_string()));
+        (self.draft, self.two) = (self.signals.draft_at(url).map(|id| (id, url.to_string())), false);
+    }
+
+    /// The filled document is at `url` now: a new draft gets its id when the page first saves it.
+    pub fn seen_at(&mut self, url: &str) {
+        let Some(id) = self.signals.draft_at(url) else { return };
+        match &self.draft {
+            Some((first, _)) if *first != id => (self.draft, self.two) = (None, true),
+            None if !self.two => self.draft = Some((id, url.to_string())),
+            _ => {}
+        }
     }
 
     pub fn draft(&self) -> Option<&(String, String)> {
@@ -348,8 +387,9 @@ impl PressCheck {
 }
 
 /// Record a draft as the network said it stands: one opened and not filled, or
-/// one the author then published or scheduled.
-pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing) -> Sent {
+/// one the author then published or scheduled. `filled`: this run put some of
+/// the post into it.
+pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSpec, mut record: CopyRecord, standing: Standing, filled: bool) -> Sent {
     match standing {
         Standing::Published { url } => return adopt(folder, records, channel, record, CopyOutcome::listed(&url)),
         Standing::Scheduled => {
@@ -359,7 +399,10 @@ pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSp
             record.update_due = false;
         }
         Standing::Draft => record.handoff.get_or_insert_default().unread = false,
-        Standing::NotSeen { .. } => drop(record.leave_unread()),
+        Standing::NotSeen { .. } => {
+            let outcome = Outcome::left_unread(&mut record, filled);
+            return settle(records, record, outcome);
+        }
     }
     let draft = record.handoff.clone().unwrap_or_default();
     settle(records, record, Outcome::handed_off(draft))

@@ -42,18 +42,16 @@
  * `sites.mosspub.com` could never validate against a zone whose `www` points
  * at GitHub.
  *
- * ## Skip is a state, not a fork
+ * ## Steps come from the server
  *
- * There is no `skipped` flag anywhere, on purpose. "Skip for now" and "never
- * pasted them" are indistinguishable from outside, so they converge on one
- * quiet place: the hostname exists, `www` is not validated, the records are
- * collapsed, and a single subtle link leads back in. Nothing warns, because
- * the floor is intact.
+ * The steps after Connected are seta's own word on the hostname, one each, and
+ * exist only while it is working on one. With no hostname the domain works as
+ * it is, and one quiet link starts acceleration.
  */
 
 import type { DomainPanel, Step, Tone, RecordsModel, CaptionModel } from './types';
 import { freshnessLabel } from './stamp';
-import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { andList, formatDate, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 
 /**
  * The record verdicts, as the probe reports them. Mirrors the Rust enum.
@@ -104,6 +102,8 @@ export interface MachineInput {
   probe: ProbeReading | null;
   /** `null` when moss does not serve this site, or before a hostname exists. */
   cdnStatus: CdnStatus | null;
+  /** moss runs the DNS. `null` until seta has said so or not. */
+  managed?: boolean | null;
   /** The records the user still has to add, if any. Absent = nothing to show. */
   records?: RecordsModel;
   /**
@@ -191,15 +191,32 @@ export function recordsFromTarget(
   };
 }
 
+/** What `get_domain_cdn` answers, in the shape this module reads. */
+export interface HostedReading {
+  cdnStatus: CdnStatus;
+  /** moss runs the DNS: nothing to add, nothing to start. */
+  managed: boolean;
+  /** Everything the owner needs in the zone. Empty when the server has no list. */
+  rows: RecordsModel['rows'];
+}
+
+/** No edge hostname to wait for, so acceleration can be started. */
+const startable = (s: CdnStatus | null): boolean => s === 'disabled' || s === 'failed';
+
 /**
- * Once the edge serves `www`, the zone's `www` is a CNAME to the CDN and the
- * deployer's `A www` row is superseded — showing it would tell the user to
- * take the site off the edge. The apex row stays.
+ * The records the user has to add: the server's list once there is an edge
+ * hostname, the deploy target's own without one. None while the server has not
+ * said who runs the DNS, since a domain bought through moss has nothing to add.
  */
-export function withoutSupersededWww(records: RecordsModel | undefined): RecordsModel | undefined {
-  if (!records) return records;
-  const rows = records.rows.filter((r) => !(r.type === 'A' && r.name.toLowerCase() === 'www'));
-  return rows.length ? { ...records, rows } : undefined;
+export function recordsToAdd(
+  target: RecordsModel | undefined,
+  deployMethod: string | null,
+  hosted: HostedReading | null,
+): RecordsModel | undefined {
+  if (!acceleratable(deployMethod)) return target;
+  if (!hosted || hosted.managed) return undefined;
+  if (startable(hosted.cdnStatus)) return target;
+  return hosted.rows.length ? { rows: hosted.rows } : undefined;
 }
 
 /** What `discover_dns_provider` answers, in the shape this module reads. */
@@ -294,51 +311,31 @@ export function isInconclusive(probe: ProbeReading): boolean {
 function mismatchDetail(probe: ProbeReading): string | undefined {
   const bad = probe.records.find((r) => r.status === 'mismatched' && r.actual?.length);
   if (!bad || !bad.actual?.length) return undefined;
-  return `resolves to ${bad.actual.join(', ')}, expected ${bad.expected.value}`;
+  return t('domain.step.resolves_to', { actual: bad.actual.join(', '), expected: bad.expected.value });
 }
 
-/** "1 of 5 records found" — honest about a set the user is halfway through. */
-function progressDetail(probe: ProbeReading): string {
-  const found = probe.records.filter((r) => r.status === 'found').length;
-  const total = probe.records.length;
-  if (total <= 1) return found === 0 ? 'no records found yet' : 'found';
-  return `${found} of ${total} records found`;
+/** Names, not a count: the probe checks fewer records than the table lists. */
+function progressDetail(probe: ProbeReading): string | undefined {
+  const names = [...new Set(probe.records.filter((r) => r.status !== 'found').map((r) => r.expected.name))];
+  return names.length ? t('domain.step.not_found', { names: names.join(', ') }) : undefined;
 }
 
-/**
- * Cloudflare's own states, mapped one step each and honestly.
- *
- * These are the steps that make the wait after the records are pasted
- * bearable: there is nothing left for the user to do, the records block is
- * gone, and the only thing still moving is Cloudflare — which is exactly the
- * moment an opaque spinner reads as a hang.
- */
-function accelerationSteps(cdnStatus: CdnStatus, host: string): Step[] {
-  const order: Array<{ key: CdnStatus; label: string }> = [
-    { key: 'pending_dcv', label: `Verifying you own ${host}` },
-    { key: 'validating', label: 'Requesting certificate' },
-    { key: 'active', label: 'Deploying to 300+ locations' },
+/** seta's status of the hostname, one step each; none when it is working on nothing. */
+function accelerationSteps(cdnStatus: CdnStatus | null, host: string): Step[] {
+  if (cdnStatus !== 'pending_dcv' && cdnStatus !== 'validating') return [];
+  const verified = cdnStatus === 'validating';
+  return [
+    { label: t('domain.step.verifying', { host }), state: verified ? 'done' : 'active' },
+    { label: t('domain.step.requesting'), state: verified ? 'active' : 'waiting' },
   ];
-  const reached = order.findIndex((s) => s.key === cdnStatus);
-  return order.map((s, i) => ({
-    label: s.label,
-    state: i < reached ? 'done' : i === reached ? 'active' : 'waiting',
-  }));
 }
 
-function caption(input: MachineInput, connected: boolean): CaptionModel | undefined {
-  const { subdomain, domain } = input;
-  if (!domain) return undefined;
-  if (!connected) {
-    // The floor caption is always present while setup is unfinished: whatever
-    // else is wrong, the site has not gone anywhere.
-    return subdomain
-      ? { text: `Your site stays live at ${subdomain} until this finishes.`, link: subdomain }
-      : undefined;
-  }
-  return subdomain
-    ? { text: `Your site is live. Also redirects from ${subdomain}.`, link: subdomain }
-    : { text: 'Your site is live.' };
+/** Where the site is meanwhile: whatever else is wrong, it has not gone anywhere. */
+function fallbackCaption(
+  key: 'domain.caption.stays_live' | 'domain.caption.still_live',
+  subdomain: string | null,
+): CaptionModel | undefined {
+  return subdomain ? { text: t(key, { subdomain }), link: subdomain } : undefined;
 }
 
 /**
@@ -355,10 +352,8 @@ export function derivePanel(input: MachineInput): DomainPanel {
   }
 
   const canAccelerate = acceleratable(input.deployMethod);
-  const records =
-    canAccelerate && cdnStatus === 'active'
-      ? withoutSupersededWww(input.records)
-      : input.records;
+  const { records } = input;
+  const finish = canAccelerate && input.managed === false ? t('domain.acceleration.finish') : undefined;
 
   // Nothing observed yet. Assume nothing is wrong: a waiting indicator only.
   // Steps and the records table are the diagnostic surface for a finding, and
@@ -368,7 +363,7 @@ export function derivePanel(input: MachineInput): DomainPanel {
       host: domain,
       resting: false,
       state: { tone: 'pending', label: t('domain.state.checking') },
-      caption: caption(input, false),
+      caption: fallbackCaption('domain.caption.stays_live', subdomain),
     };
   }
 
@@ -392,8 +387,7 @@ export function derivePanel(input: MachineInput): DomainPanel {
       caption: settledCaption(input, accelerated),
       // The link's presence IS the fact that acceleration is unfinished — which
       // is why no word needs to say it.
-      quietLink:
-        canAccelerate && !accelerated ? 'Finish setting up acceleration' : undefined,
+      quietLink: startable(cdnStatus) || cdnStatus === 'pending_dcv' ? finish : undefined,
     };
   }
 
@@ -409,17 +403,15 @@ export function derivePanel(input: MachineInput): DomainPanel {
       stamp: stampLabelFor(probe, input.now, 'warn', input.checking),
       ledger: {
         steps: [
-          { label: 'Live until recently', state: 'done' },
+          { label: t('domain.step.was_live'), state: 'done' },
           {
-            label: `${domain} stopped answering`,
+            label: t('domain.step.stopped', { host: domain }),
             state: 'active',
-            detail: 'DNS still correct — the site did not respond over HTTPS',
+            detail: t('domain.step.stopped_detail'),
           },
         ],
       },
-      caption: subdomain
-        ? { text: `Your site is still live at ${subdomain}.`, link: subdomain }
-        : undefined,
+      caption: fallbackCaption('domain.caption.still_live', subdomain),
     };
   }
 
@@ -434,18 +426,16 @@ export function derivePanel(input: MachineInput): DomainPanel {
       stamp: stampLabelFor(probe, input.now, 'warn', input.checking),
       ledger: {
         steps: [
-          { label: 'Linked to your site', state: 'done', at: shortDate(input.linkedAt) },
+          { label: t('domain.step.linked'), state: 'done', at: shortDate(input.linkedAt) },
           {
-            label: `${domain} points somewhere else`,
+            label: t('domain.step.elsewhere', { host: domain }),
             state: 'active',
             detail: mismatchDetail(probe),
           },
         ],
       },
       records,
-      caption: subdomain
-        ? { text: `Your site is still live at ${subdomain}.`, link: subdomain }
-        : undefined,
+      caption: fallbackCaption('domain.caption.still_live', subdomain),
     };
   }
 
@@ -462,35 +452,18 @@ export function derivePanel(input: MachineInput): DomainPanel {
       };
     }
 
-    const steps = cdnStatus ? accelerationSteps(cdnStatus, domain) : [];
-    const awaitingRecords = !!records?.rows.length;
-    const ledgerSteps: Step[] = awaitingRecords
-      ? [
-          { label: 'Cloudflare hostname created', state: 'done' },
-          { label: 'Waiting for the records below', state: 'active', detail: 'none found yet' },
-          ...steps.map((s): Step => ({ ...s, state: 'waiting' })),
-        ]
-      : steps;
-
+    const steps = accelerationSteps(cdnStatus, domain);
     return {
       host: domain,
       resting: false,
-      // The detail is suppressed whenever a ledger is open — one elaboration of
-      // the state at a time. The pill's own renderer enforces it; naming it
-      // here keeps the intent visible.
-      state: {
-        tone: cdnStatus === 'failed' ? 'pending' : 'ok',
-        label: t('domain.state.connected'),
-        detail: 'finishing acceleration',
-      },
+      state: { tone: 'ok', label: t('domain.state.connected') },
       stamp,
-      // An empty ledger is no ledger — emitting `{steps: []}` would draw
-      // nothing but still suppress the pill's detail phrase, so the row would
-      // lose "finishing acceleration" and say nothing in its place.
-      ...(ledgerSteps.length ? { ledger: { steps: ledgerSteps } } : {}),
-      records,
+      // `{steps: []}` would draw nothing and still count as an open ledger.
+      ...(steps.length ? { ledger: { steps } } : {}),
+      // Once seta is past validation it has read them all.
+      records: cdnStatus === 'pending_dcv' ? records : undefined,
       caption: settledCaption(input, false),
-      quietLink: 'Skip for now',
+      quietLink: startable(cdnStatus) ? finish : undefined,
     };
   }
 
@@ -502,17 +475,19 @@ export function derivePanel(input: MachineInput): DomainPanel {
     stamp,
     ledger: {
       steps: [
-        { label: 'Linked to your site', state: 'done', at: shortDate(input.linkedAt) },
+        { label: t('domain.step.linked'), state: 'done', at: shortDate(input.linkedAt) },
         {
-          label: `Waiting for ${domain} to point here`,
+          label: t('domain.step.waiting', { host: domain }),
           state: 'active',
           detail: pointsElsewhere(probe) ? mismatchDetail(probe) : progressDetail(probe),
         },
-        { label: 'HTTPS certificate', state: 'waiting' },
+        { label: t('domain.step.https'), state: 'waiting' },
       ],
     },
     records,
-    caption: caption(input, false),
+    caption: fallbackCaption('domain.caption.stays_live', subdomain),
+    // Not started, the table lacks the records acceleration needs.
+    quietLink: startable(cdnStatus) ? finish : undefined,
   };
 }
 
@@ -522,10 +497,10 @@ export function derivePanel(input: MachineInput): DomainPanel {
  */
 function restingHover(input: MachineInput, accelerated: boolean, probe: ProbeReading): string {
   const how = accelerated
-    ? 'Served from the edge'
+    ? t('domain.hover.edge')
     : acceleratable(input.deployMethod)
-      ? `Served from ${input.domain} directly`
-      : 'Served by the deploy target';
+      ? t('domain.hover.direct', { host: input.domain ?? '' })
+      : t('domain.hover.target');
   return `${how} · ${stampLabelFor(probe, input.now, 'pending', input.checking)}`;
 }
 
@@ -536,9 +511,9 @@ function settledCaption(input: MachineInput, accelerated: boolean): CaptionModel
   // The site's config may name the domain with or without its `www`.
   const apex = input.domain.replace(/^www\./, '');
   const primary = accelerated ? `www.${apex}` : input.domain;
-  const alsoFrom = [accelerated ? apex : null, subdomain].filter(Boolean).join(' and ');
-  return alsoFrom
-    ? { text: `${primary} · also redirects from ${alsoFrom}`, link: primary }
+  const alsoFrom = [accelerated ? apex : null, subdomain].filter((h): h is string => !!h);
+  return alsoFrom.length
+    ? { text: t('domain.caption.redirects', { host: primary, others: andList(alsoFrom) }), link: primary }
     : { text: primary, link: primary };
 }
 
@@ -555,16 +530,13 @@ function stampLabelFor(
   tone: Tone = 'pending',
   checking = false,
 ): string {
-  if (checking) return CHECKING_LABEL;
+  if (checking) return t('domain.stamp.checking');
   return freshnessLabel(probe.checked_at, Math.floor(now / 1000), tone);
 }
-
-/** What the stamp says while a check is in flight; same slot, so nothing moves. */
-const CHECKING_LABEL = 'checking…';
 
 function shortDate(iso?: string | null): string | undefined {
   if (!iso) return undefined;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return undefined;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return formatDate(d, { month: 'short', day: 'numeric' });
 }

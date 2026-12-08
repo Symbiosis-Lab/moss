@@ -12,7 +12,7 @@ import {
   embedAt,
   type ResolveEmbedFn,
 } from '../cm-block-embeds';
-import { blockEmbedsIn, blockEmbedOnLine } from '../cm/embed-lines';
+import { blockEmbedsIn, blockEmbedOnLine } from '../cm/embed/embed-lines';
 import { MediaEmbedBlockWidget, type ResolveImageFn } from '../cm-block-embed-widgets';
 import { markdownStyleExtension } from '../cm-markdown-style';
 import { refsResolvedEffect } from '../cm-reference-resolver';

@@ -278,7 +278,8 @@ export class TreeMenu {
       });
     }
 
-    if (host.site && host.homeEntry(folderPath) === null) {
+    const home = host.homeEntry(folderPath);
+    if (host.site && home === null) {
       addContentGroup.push({
         label: t('tree.create_home_file'),
         id: 'create-home-file',
@@ -309,6 +310,14 @@ export class TreeMenu {
           },
         },
         { label: t('tree.duplicate'), id: 'duplicate', action: () => { void ops.duplicateEntry(folderPath); } },
+        // A folder template is made from the folder's home page.
+        ...(host.site && home ? [{
+          label: t('tree.save_as_template'),
+          id: 'save-as-template',
+          action: (ev: MouseEvent) => {
+            promptSaveAsTemplate(host.commands, { absPath: toAbsolute(home.path, host.projectRoot()), projectRoot: host.projectRoot(), isHome: true }, ev);
+          },
+        }] : []),
         ...(uiHost.pickFolder ? [{ label: t('tree.move_to'), id: 'move-to', action: () => { void ops.promptMoveEntries([folderPath]); } }] : []),
         ...(host.site ? [{ label: t('versions.menu'), id: 'versions', action: () => { host.openVersions('folder', folderPath); } }] : []),
       );

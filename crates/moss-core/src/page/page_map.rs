@@ -499,6 +499,8 @@ pub struct SlugEntry<'a> {
     pub lang: crate::i18n::Language,
     pub slot_only: bool,
     pub source_path: Option<&'a str>,
+    /// The page lies in a plain folder.
+    pub plain: bool,
 }
 
 /// Resolves duplicate URL paths with language awareness.
@@ -557,11 +559,13 @@ pub fn resolve_duplicate_slugs(
         // Rank so the canonical doc comes first. `sort_by_key` is stable, so
         // filesystem order still decides within a tier: folder indexes (home
         // file winners keep the primary URL slot), then site_lang docs, then
-        // the rest.
+        // the rest, and last the pages strangers write.
         let mut sorted_indices: Vec<usize> = indices.clone();
         sorted_indices.sort_by_key(|&i| {
             if documents[i].is_folder {
                 0u8
+            } else if documents[i].plain {
+                3
             } else if documents[i].lang == site_lang {
                 1
             } else {
@@ -602,6 +606,9 @@ pub fn resolve_duplicate_slugs(
             // output paths resolve from the source directory, not from
             // `url_path`, so the two trees still overwrite each other.
             let Some(blocker) = blocked_by else { continue };
+            // Two visitors can't settle a name between them, and the site's
+            // publish must not wait for it: the numbered address is enough.
+            if documents[doc_idx].plain { continue; }
             let source_of = |i: usize| documents[i].source_path.map_or_else(|| url[i].clone(), crate::slug::normalize_separators);
             let loser = source_of(doc_idx);
             let cascades_over = documents[doc_idx].is_folder

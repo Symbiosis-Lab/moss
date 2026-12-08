@@ -151,3 +151,5 @@ refused-submit-subscribe-only
 note-number
 poster-listing
 hero-image-property
+embed-popover
+listing-rows

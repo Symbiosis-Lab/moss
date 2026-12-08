@@ -66,6 +66,7 @@ vi.mock("../../../bindings", () => ({
     readProjectFile: vi.fn().mockResolvedValue({ status: "ok", data: "body" }),
     // Guard against closing the ordinary editor during a publish abort.
     closeActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    openActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // buildOnionPressCommands' register adapter (site_url and onion_name
     // persistence).
     onionpressNameRegister: vi.fn(),
@@ -3145,6 +3146,26 @@ describe("DeployHandler", () => {
       expect((commands as any).sendCopies).toHaveBeenCalledTimes(1);
     });
 
+    test("a send to LinkedIn alone, with Website off, neither builds the site nor pushes it", async () => {
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://example.org", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
+        enabledPlatforms: ["linkedin"],
+        isOnArticle: true,
+        articleSourcePath: "posts/test.md",
+      });
+      await vi.waitFor(() => expect(mockButton.disabled).toBe(false));
+
+      mockButton.click();
+      await vi.waitFor(() => expect((commands as any).sendCopies).toHaveBeenCalledTimes(1));
+
+      expect(commands.readyToPublishFolder).not.toHaveBeenCalled();
+      expect(commands.pushSite).not.toHaveBeenCalled();
+    });
+
     test("channel-only publish leaves a run sheet with a row per channel", async () => {
       // An earlier test's spy on openRunSheet is never restored; this one reads the real sheet.
       vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
@@ -3361,6 +3382,25 @@ describe("DeployHandler", () => {
       // Once that copy exists, the sentence is the site's again.
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, copiesDue: [] });
       expect(mockButton.getAttribute("data-tooltip")).toBe("Nothing to publish");
+    });
+
+    test("with the site left out and the folder ahead of it, the button says that the published version goes", async () => {
+      (commands.getDeploymentStatus as any).mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://x.dev", deployed_at: null, dns_target: null, metadata: null },
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      const state = { enabledPlatforms: ["bluesky"], isOnArticle: true, articleSourcePath: "posts/a.md" };
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, copiesDue: ["bluesky"] });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      await new Promise((r) => setTimeout(r, 0));
+      const set = { classified: true, added: 0, edited: 1, deleted: 0, restyled: 0, assets: 0, removed_assets: 0, flat_upload: 0, flat_remove: 0, pages: [], removed: [] };
+      fireMossEvent("PublishChangeSet", set);
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Sends the published version to Bluesky");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, copiesDue: [] });
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Sends the published version to Bluesky");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...state, enabledPlatforms: ["website", "bluesky"], copiesDue: ["bluesky"] });
+      expect(mockButton.getAttribute("data-tooltip")).not.toContain("published version");
     });
 
     test("a set arriving mid-ship is painted when the circle frees, not discarded", async () => {
@@ -4511,7 +4551,7 @@ describe("DeployHandler", () => {
       const setChannelError = vi.fn();
       const bar = vi.spyOn(panelBar, "setPanelSkip");
       const { tell, end } = await walkNetworks();
-      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError, clearChannelError: vi.fn(), setSyndicatorLamp: vi.fn(), getPluginDisplayName: (id: string) => id });
+      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError, clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
       const row = () => noteCopies.mock.lastCall![0].copies[0].state;
       tell("matters", { outcome: "open" });
       (commands as any).skipCopy = vi.fn().mockResolvedValue({ status: "ok", data: [] });
@@ -4524,6 +4564,28 @@ describe("DeployHandler", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(row()).toBe(state);
       expect(setChannelError).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    test("a draft found published after the run has its row and its chip say so, and starts nothing", async () => {
+      const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
+      const refreshChannels = vi.fn();
+      const { tell, end } = await walkNetworks();
+      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+      const draft = { outcome: "handed_off", text: "", open_url: "https://matters.town/d/1" };
+      const held = { source_path: "posts/test.md", channel: "substack", outcome: "held", why: "stopped", reason: "" };
+      tell("matters", { outcome: "open" });
+      tell("matters", draft);
+      tell("substack", held);
+      end([{ source_path: "posts/test.md", channel: "matters", ...draft }, held]);
+      await vi.advanceTimersByTimeAsync(0);
+      const before = refreshChannels.mock.calls.length;
+      tell("matters", { outcome: "posted", url: "https://matters.town/a/1" });
+      expect(noteCopies.mock.lastCall![0].copies.map((c) => [c.channel, c.state])).toEqual([["matters", "posted"], ["substack", "held"]]);
+      expect(refreshChannels).toHaveBeenCalledTimes(before + 1);
+      expect((deployHandler as any).shipInProgress).toBe(false);
+      expect((deployHandler as any).shipSealTimer ?? null).toBeNull();
       vi.unstubAllGlobals();
       vi.useRealTimers();
     });
@@ -4613,6 +4675,14 @@ describe("DeployHandler", () => {
         await asked[1].end(draft);
         expect((deployHandler as any).shipInProgress).toBe(false);
         expect((commands.pushSite as any).mock.calls).toHaveLength(pushes);
+      });
+
+      test("skips a place turned off on the rail after the stop", async () => {
+        const asked = await stopAtLinkedin();
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website", "linkedin", "xcom"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+        await vi.advanceTimersByTimeAsync(3000);
+        await press();
+        expect(asked.map((x) => x.channel)).toEqual(["xcom"]);
       });
 
       test.each(["folder", "publish"] as const)("belongs to its run: a switch of folder or a new publish takes it away: %s", async (how) => {
@@ -5334,7 +5404,6 @@ describe("DeployHandler", () => {
 
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       const advanceSpy = vi.spyOn((deployHandler as any).shipRing, "settleAt");
-      const settleSpy = vi.spyOn(deployHandler as any, "settleChannelLamp");
 
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
         enabledPlatforms: ["website", "matters"],
@@ -5353,9 +5422,6 @@ describe("DeployHandler", () => {
       // Two advances: website (sent) + matters. The matters segment MUST be 'skipped'.
       expect(advanceSpy).toHaveBeenCalledTimes(2);
       expect(advanceSpy.mock.calls[1][1]).toBe("skipped");
-      // The chip settles on the same verdict the ring drew — never a split
-      // where the ring says skipped and the chip claims a success.
-      expect(settleSpy).toHaveBeenCalledWith("matters", "skipped");
     });
 
     test("syndicate failure → ring advances 'failed', ship settles", async () => {
@@ -5396,7 +5462,6 @@ describe("DeployHandler", () => {
       });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       const advanceSpy = vi.spyOn((deployHandler as any).shipRing, "settleAt");
-      const settleSpy = vi.spyOn(deployHandler as any, "settleChannelLamp");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
         enabledPlatforms: ["website", "matters", "bluesky"],
         isOnArticle: true,
@@ -5409,8 +5474,6 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(advanceSpy.mock.calls.map((c) => c[1])).toEqual(["sent", "skipped", "sent"]);
-      expect(settleSpy).toHaveBeenCalledWith("matters", "skipped");
-      expect(settleSpy).toHaveBeenCalledWith("bluesky", "sent");
     });
 
     test("each step is spoken once, in words, through the toast container", async () => {
@@ -5474,18 +5537,93 @@ describe("DeployHandler", () => {
       const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
       (commands as any).sendCopies.mockResolvedValue({ status: "ok", data: { answer: "busy" } });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
-      const settleSpy = vi.spyOn(deployHandler as any, "settleChannelLamp");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website", "bluesky"], isOnArticle: true, articleSourcePath: "posts/test.md" });
       await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
 
       mockButton.click();
 
-      await vi.waitFor(() => { expect(settleSpy).toHaveBeenCalledWith("bluesky", "skipped"); });
+      await vi.waitFor(() => { expect(noteCopies).toHaveBeenCalled(); });
       expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/test.md", copies: [expect.objectContaining({ channel: "bluesky", state: "busy" })] });
       expect(mockButton.querySelector(".moss-ship-ring__segment--skipped")).not.toBeNull();
     });
 
-    test("a refused Matters copy paints its segment 'failed' and marks the chip", async () => {
+    describe("a send by name", () => {
+      const asked = () => (commands.sendCopies as any).mock.calls.map((c: any[]) => c[3]);
+      beforeEach(() => {
+        armMattersMoss();
+        (commands.getDeploymentStatus as any).mockResolvedValue({ status: "ok", data: { has_deployment: true, url: "https://user.mosspub.com", deployed_at: null, dns_target: null, metadata: null } });
+        (commands.sendCopies as any).mockImplementation(async (_f: string, _u: string, _c: boolean, request: any) =>
+          ({ status: "ok", data: sent([{ ...POSTED[0], source_path: request.only_source, channel: request.only_channel }]) }));
+        deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      });
+      const show = async (page: object) => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { isOnArticle: true, articleSourcePath: "posts/test.md", ...page });
+        await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      };
+
+      test("sendOnly sends the post to that network, a refused copy too, and pushes no site", async () => {
+        await show({ enabledPlatforms: ["website", "matters", "bluesky"] });
+        deployHandler.sendOnly("bluesky");
+        await vi.waitFor(() => { expect(asked()).toEqual([{ only_source: "posts/test.md", only_channel: "bluesky", retry: ["bluesky"] }]); });
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+        expect(commands.pushSite).not.toHaveBeenCalled();
+        expect(asked()).toHaveLength(1);
+      });
+
+      // The owner's build 43: X turned on, its panel showed 9 s after the press.
+      test("a send to X opens its editor panel on the press, before the folder is read", async () => {
+        let ready!: (v: unknown) => void;
+        (commands.readyToPublishFolder as any).mockReturnValueOnce(new Promise((r) => { ready = r; }));
+        await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
+        deployHandler.sendOnly("xcom");
+        expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
+        expect((commands.openActionPanel as any).mock.calls[0][0]).toBeNull();
+        let answer!: (v: unknown) => void;
+        (commands.sendCopies as any).mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        ready({ status: "ok", data: null });
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        (commands.sendCopies as any).mock.calls[0][4].onmessage({ source_path: "posts/test.md", channel: "xcom", outcome: "open" });
+        answer({ status: "ok", data: sent([{ ...POSTED[0], source_path: "posts/test.md", channel: "xcom" }]) });
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+        expect(commands.closeActionPanel).not.toHaveBeenCalled();
+      });
+
+      test("a press's editor panel closes when the send ends with no page in it", async () => {
+        await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
+        deployHandler.sendOnly("xcom");
+        expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
+      });
+
+      test("a send whose network posts by itself opens no panel", async () => {
+        await show({ enabledPlatforms: ["website", "matters", "bluesky"], editors: [] });
+        deployHandler.sendOnly("bluesky");
+        await vi.waitFor(() => expect(asked()).toHaveLength(1));
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+        expect(commands.openActionPanel).not.toHaveBeenCalled();
+        expect(commands.closeActionPanel).not.toHaveBeenCalled();
+      });
+
+      test("ordinary Publish carries the selected draft only to its source and channel", async () => {
+        const draft = { uid: "page-a", channel: "linkedin", id: "77", account: "synthetic" };
+        await show({ enabledPlatforms: ["website", "linkedin", "matters"], copiesDue: ["linkedin", "matters"], byName: true, resumeDraft: draft });
+        mockButton.click();
+        await vi.waitFor(() => expect(asked()).toEqual([
+          { only_source: "posts/test.md", only_channel: "linkedin", retry: [], resume_draft: draft },
+          { only_source: "posts/test.md", only_channel: "matters", retry: [] },
+        ]));
+      });
+
+      test("with a signed-out network on the post, a publish names each network it sends to", async () => {
+        await show({ enabledPlatforms: ["website", "matters", "bluesky"], byName: true });
+        mockButton.click();
+        await vi.waitFor(() => { expect(asked()).toEqual(["matters", "bluesky"].map((only_channel) => ({ only_source: "posts/test.md", only_channel, retry: [] }))); });
+        await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
+      });
+    });
+
+    test("a refused Matters copy paints its segment 'failed'", async () => {
       armMattersMoss();
       (commands as any).sendCopies.mockResolvedValue({
         status: "ok",
@@ -5493,7 +5631,6 @@ describe("DeployHandler", () => {
       });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       const advanceSpy = vi.spyOn((deployHandler as any).shipRing, "settleAt");
-      const settleSpy = vi.spyOn(deployHandler as any, "settleChannelLamp");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
         enabledPlatforms: ["website", "matters"],
         isOnArticle: true,
@@ -5506,7 +5643,6 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(advanceSpy.mock.calls.map((c) => c[1])).toEqual(["sent", "failed"]);
-      expect(settleSpy).toHaveBeenCalledWith("matters", "failed");
     });
 
     // -------------------------------------------------------------------------
@@ -5640,7 +5776,7 @@ describe("DeployHandler", () => {
     ])("%s goes on to the networks; only the author's Skip turns the email off for the post", async (_, how, off) => {
       const register = vi.spyOn(publishReceipt, "registerReceiptEmailHooks");
       const skipEmail = vi.fn();
-      (window as any).mossPublicationManager = { skipEmail, setSyndicatorLamp: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), getPluginDisplayName: (id: string) => id, refreshChannels: vi.fn() };
+      (window as any).mossPublicationManager = { skipEmail, setSite: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), getPluginDisplayName: (id: string) => id, refreshChannels: vi.fn() };
       try {
         armMattersMoss();
         (commands.getArticleEmailDefaults as any).mockResolvedValue({ status: "ok", data: { title: "Hello", preview: "Preview", article_path: "posts/hello.md" } });
@@ -5683,20 +5819,20 @@ describe("DeployHandler", () => {
     // exactly how it does in the live app shell.
     let errorSpy: ReturnType<typeof vi.fn>;
     let clearSpy: ReturnType<typeof vi.fn>;
-    let lampSpy: ReturnType<typeof vi.fn>;
+    let refreshChannels: ReturnType<typeof vi.fn>;
     const errored = (): string[] => errorSpy.mock.calls.map((c) => c[0] as string);
     const cleared = (): string[] => clearSpy.mock.calls.map((c) => c[0] as string);
 
     beforeEach(() => {
       errorSpy = vi.fn();
       clearSpy = vi.fn();
-      lampSpy = vi.fn();
+      refreshChannels = vi.fn();
       (window as any).mossPublicationManager = {
-        setSyndicatorLamp: lampSpy,
+        setSite: vi.fn(),
         setChannelError: errorSpy,
         clearChannelError: clearSpy,
         getPluginDisplayName: (id: string) => id,
-        refreshChannels: vi.fn(),
+        refreshChannels,
       };
     });
 
@@ -5724,8 +5860,8 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
 
       expect(errored()).toEqual([]);
-      expect(cleared()).toContain("matters");
       expect(cleared()).toContain("website");
+      expect(refreshChannels).toHaveBeenCalled();
     });
 
     test("a new attempt clears the amber before it can fail again", async () => {
@@ -5746,7 +5882,7 @@ describe("DeployHandler", () => {
       mockButton.click();
       // Cleared at ship start, before any leg has had a chance to report.
       await vi.waitFor(() => {
-        expect(cleared()).toEqual(expect.arrayContaining(["website", "email", "matters"]));
+        expect(cleared()).toEqual(expect.arrayContaining(["website", "email"]));
       });
       expect(errored()).toEqual([]);
     });
@@ -5807,7 +5943,7 @@ describe("DeployHandler", () => {
       expect(errored()).toContain("website");
     });
 
-    test("a failed syndication marks that channel, and nothing else", async () => {
+    test("a failed copy is read from its own record, and marks nothing else", async () => {
       armEmailMattersMoss();
       (commands as any).sendCopies.mockResolvedValue({
         status: "error",
@@ -5829,7 +5965,8 @@ describe("DeployHandler", () => {
       fireTauriEvent("email-send-result", { sent: 5, failed: 0 });
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
 
-      expect(errored()).toEqual(["matters"]);
+      expect(errored()).toEqual([]);
+      expect(refreshChannels).toHaveBeenCalled();
     });
 
     test("a failed website deploy marks the website — the chip used to say nothing at all", async () => {
@@ -5954,10 +6091,8 @@ describe("DeployHandler", () => {
       fireTauriEvent("email-send-result", { sent: 5, failed: 0 });
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
 
-      // The only override the handler still writes is the website's
-      // pending/current verdict.
-      const platforms = lampSpy.mock.calls.map((c) => c[0] as string);
-      expect(new Set(platforms)).toEqual(new Set(["website"]));
+      expect(errored()).toEqual([]);
+      expect(refreshChannels).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -5966,87 +6101,63 @@ describe("DeployHandler", () => {
   // signal. Before this existed it sat on the ring forever, and "everything is
   // live" was indistinguishable from "40 unpublished edits".
   // ===========================================================================
-  describe("website lamp", () => {
-    let lampSpy: ReturnType<typeof vi.fn>;
-    const lastWebsiteLamp = (): string | null | undefined =>
-      lampSpy.mock.calls.filter((c) => c[0] === "website").at(-1)?.[1];
-
-    const set = (overrides: Partial<CompositionCounts> = {}): CompositionCounts => ({
-      classified: true,
-      added: 0, edited: 0, deleted: 0, restyled: 0,
-      flatUpload: 0, flatRemove: 0, removedAssets: 0, removedAddresses: 0,
-      ...overrides,
+  describe("what the rail is told of the site", () => {
+    let setSite: ReturnType<typeof vi.fn>;
+    const last = () => setSite.mock.calls.at(-1) as [boolean, ReadonlySet<string> | null];
+    const set = (overrides: Record<string, unknown> = {}) => ({
+      classified: true, added: 0, edited: 0, deleted: 0, restyled: 0, assets: 0,
+      removed_assets: 0, flat_upload: 0, flat_remove: 0, pages: [], removed: [], ...overrides,
     });
-
-    /** Put the handler in the resting state the lamp is derived from. */
-    const rest = (counts: CompositionCounts, hasDeployment = true) => {
+    const rest = (cs: ReturnType<typeof set>, hasDeployment = true) => {
       (deployHandler as any).cachedHasDeployment = hasDeployment;
-      (deployHandler as any).applyChangeSet(counts);
+      (deployHandler as any).applyChangeSet(cs);
     };
 
     beforeEach(() => {
-      lampSpy = vi.fn();
-      (window as any).mossPublicationManager = {
-        setSyndicatorLamp: lampSpy,
-        setChannelError: vi.fn(),
-        clearChannelError: vi.fn(),
-      };
+      setSite = vi.fn();
+      (window as any).mossPublicationManager = { setSite, setChannelError: vi.fn(), clearChannelError: vi.fn() };
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
-      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
-        enabledPlatforms: ["website"],
-        isOnArticle: true,
-        articleSourcePath: "posts/test.md",
-      });
     });
 
     afterEach(() => {
       delete (window as any).mossPublicationManager;
     });
 
-    test("a published site with nothing waiting wears the filled dot", () => {
-      rest(set());
-      expect(lastWebsiteLamp()).toBe("current");
+    test("a published site with nothing waiting is current, chosen or not", () => {
+      for (const enabledPlatforms of [["website"], []]) {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms, isOnArticle: true, articleSourcePath: "posts/test.md" });
+        rest(set());
+        expect(last()).toEqual([true, new Set()]);
+      }
     });
 
-    test("one edit puts it back on the ring", () => {
-      rest(set());
-      rest(set({ edited: 1 }));
-      expect(lastWebsiteLamp()).toBeNull();
+    test("an edit says which page changed", () => {
+      rest(set({ edited: 1, pages: [{ source_path: "posts/test.md", verb: "edited" }] }));
+      expect(last()).toEqual([false, new Set(["posts/test.md"])]);
     });
 
-    test("assets leaving the site put it back on the ring too", () => {
-      rest(set({ removedAssets: 1 }));
-      expect(lastWebsiteLamp()).toBeNull();
+    test("assets leaving the site wait too", () => {
+      rest(set({ removed_assets: 1 }));
+      expect(last()[0]).toBe(false);
     });
 
-    test("an unclassified set never claims 'up to date'", () => {
-      // No local record to compare against — "we don't know" must render as
-      // the ring, never as a false all-clear.
+    test("without a record to compare with, neither is known", () => {
       rest(set({ classified: false }));
-      expect(lastWebsiteLamp()).toBeNull();
+      expect(last()).toEqual([false, null]);
     });
 
-    test("a site this machine has never deployed never claims 'up to date'", () => {
+    test("a site this machine has never deployed is not current", () => {
       rest(set(), false);
-      expect(lastWebsiteLamp()).toBeNull();
-    });
-
-    test("an unselected website channel is not claimed either", () => {
-      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
-        enabledPlatforms: [],
-        isOnArticle: true,
-        articleSourcePath: "posts/test.md",
-      });
-      rest(set());
-      expect(lastWebsiteLamp()).toBeNull();
+      expect(last()[0]).toBe(false);
     });
   });
+
 
   describe("a copy's place is named by the rail", () => {
     afterEach(() => { delete (window as any).mossPublicationManager; });
 
     test("a plugin moss does not ship is named by its publisher, with no missing-string warning", () => {
-      (window as any).mossPublicationManager = { setSyndicatorLamp: vi.fn(), getPluginDisplayName: (id: string) => (id === "bluesky" ? "Bluesky" : id) };
+      (window as any).mossPublicationManager = { setSite: vi.fn(), getPluginDisplayName: (id: string) => (id === "bluesky" ? "Bluesky" : id) };
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       expect((deployHandler as any).placeNames(["bluesky"])).toEqual([["bluesky", "Bluesky"]]);

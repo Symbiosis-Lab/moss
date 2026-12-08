@@ -1,0 +1,16 @@
+{
+  "surface": "window",
+  "steps": [
+    {
+      "write": {
+        "target": "text.end",
+        "text": {
+          "en": "\n\nBlake published the poem in 1794, in Songs of Experience.",
+          "zh-hans": "\n\n此像作于甲寅年，即一六七四年。",
+          "zh-hant": "\n\n此像作於甲寅年，即一六七四年。"
+        }
+      },
+      "reveals": 1
+    }
+  ]
+}

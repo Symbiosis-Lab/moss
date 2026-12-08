@@ -3,7 +3,7 @@
 //! binary and text files into the project, so the context field, the base64
 //! boundary and the sandbox are exercised together.
 
-use super::PluginManager;
+use super::{AskedBy, PluginManager};
 use crate::plugins::adapter_host::AdapterHost;
 use crate::plugins::types::{ProcessContext, ProjectInfo, TriggerContext};
 
@@ -30,7 +30,7 @@ async fn a_process_plugin_reads_site_config_and_writes_binary_files() {
     let info = ProjectInfo { total_files: 0, homepage_file: None, folder_name: None, site_name: None, lang: "en".into() };
     let manager = PluginManager::new(pp, AdapterHost::headless(crate::build::ports::reporter::discard_owned())).unwrap();
     manager
-        .execute_process_for_plugin("site-config-writer", &ProcessContext::new(pp.into(), info, TriggerContext::SettingsManual))
+        .execute_process_for_plugin("site-config-writer", &ProcessContext::new(pp.into(), info, TriggerContext::SettingsManual), AskedBy::Person)
         .await
         .expect("the person's run writes the folder");
 

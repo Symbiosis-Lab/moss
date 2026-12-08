@@ -363,6 +363,11 @@ export type BuildComplete = { videos_converted: number; total_time_ms: number;
 skipped_symlinks: number }
 
 /**
+ * A page as the preview serves it: the address it is at, and its HTML.
+ */
+export type BuiltPage = { url: string; html: string }
+
+/**
  * The resting answer to "what will publishing do?".
  */
 export type ChangeSet = { 
@@ -1410,7 +1415,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
  * frontend sink.
  */
-{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | { kind: "OpenSettingsModal" } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
+{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | 
+/**
+ * Opens the folder's Settings; `section` names the one to show, such as
+ * `email` for Subscribers.
+ */
+{ kind: "OpenSettingsModal"; payload: { section: string | null } } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
 /**
  * Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
  * NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic
@@ -1529,13 +1539,6 @@ folder_path: string } } |
  * Routed via `emit_to("main", …)` — NOT broadcast.
  */
 { kind: "SignInClosing"; payload: { panel: number } } | 
-/**
- * A plugin whose process hook needs its account has none bound for this
- * folder, and the person has not dismissed the prompt. Emitted before
- * the process hooks run; the app shell opens that plugin's login once
- * per folder and plugin.
- */
-{ kind: "PluginNeedsConnection"; payload: { project_path: string; plugin: string } } | 
 /**
  * The app UI language changed at runtime (live switch, no restart).
  * 
@@ -2862,7 +2865,7 @@ export type StarterState =
  */
 export type StarterStateRow = { id: string; rev: number; state: StarterState; 
 /**
- * "Use this template" is copying it into a folder: its source
+ * "Use this starter folder" is copying it into a folder: its source
  * download's progress, `done == total` while it unpacks. Kept apart from
  * `state`, which goes on saying what the preview is doing.
  */
@@ -3486,6 +3489,7 @@ export type EngineCommands = {
 	page_facts: { args: FileArgs; out: PageFacts };
 	page_comments: { args: FileArgs; out: PageComments };
 	resolve_url_for_file: { args: FileArgs; out: string | null };
+	built_page: { args: FileArgs; out: BuiltPage | null };
 	validate_content: { args: FileArgs; out: EditorDiagnostic[] };
 	get_publish_preflight: { args: FolderArgs; out: PublishPreflightProjection | null };
 	list_vault_terms: { args: NoArgs; out: VaultTerms };
@@ -3553,6 +3557,7 @@ export const ENGINE_TIER = {
 	page_facts: "session_read",
 	page_comments: "session_read",
 	resolve_url_for_file: "session_read",
+	built_page: "session_read",
 	validate_content: "session_read",
 	get_publish_preflight: "session_read",
 	list_vault_terms: "session_read",
@@ -3620,6 +3625,7 @@ export type EngineParams = {
 	page_facts: [filePath: VaultPath];
 	page_comments: [filePath: VaultPath];
 	resolve_url_for_file: [filePath: VaultPath];
+	built_page: [filePath: VaultPath];
 	validate_content: [filePath: VaultPath];
 	get_publish_preflight: [folderPath: string];
 	list_vault_terms: [];
@@ -3685,6 +3691,7 @@ export const ENGINE_PARAMS = {
 	page_facts: ["filePath"],
 	page_comments: ["filePath"],
 	resolve_url_for_file: ["filePath"],
+	built_page: ["filePath"],
 	validate_content: ["filePath"],
 	get_publish_preflight: ["folderPath"],
 	list_vault_terms: [],

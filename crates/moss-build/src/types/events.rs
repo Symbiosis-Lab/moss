@@ -309,7 +309,9 @@ pub enum MossEvent {
     /// 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
     /// frontend sink.
     PreviewTiling { tiled: bool, inset: f64 },
-    OpenSettingsModal,
+    /// Opens the folder's Settings; `section` names the one to show, such as
+    /// `email` for Subscribers.
+    OpenSettingsModal { section: Option<String> },
     FullscreenChanged { is_fullscreen: bool },
     /// Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
     /// NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic
@@ -406,12 +408,6 @@ pub enum MossEvent {
     /// view while the shell dries the drop over it, then closes that panel.
     /// Routed via `emit_to("main", …)` — NOT broadcast.
     SignInClosing { panel: u64 },
-
-    /// A plugin whose process hook needs its account has none bound for this
-    /// folder, and the person has not dismissed the prompt. Emitted before
-    /// the process hooks run; the app shell opens that plugin's login once
-    /// per folder and plugin.
-    PluginNeedsConnection { project_path: String, plugin: String },
 
     /// The app UI language changed at runtime (live switch, no restart).
     ///
@@ -598,14 +594,12 @@ pub fn moss_event_for(
             open_in_another_app: *open_in_another_app,
         },
         PipelineEvent::PluginProgress(progress) => MossEvent::PluginProgress(progress.clone()),
-        PipelineEvent::PluginNeedsConnection { project_path, plugin } => MossEvent::PluginNeedsConnection {
-            project_path: project_path.clone(),
-            plugin: plugin.clone(),
-        },
         PipelineEvent::Error { message, .. } => MossEvent::BuildFailed { message: message.clone() },
         // Tier-1: rides the loading screen's own channel, which
         // `TauriReporter::report` handles before calling this.
         PipelineEvent::Progress { .. } => return None,
+        // The terminal's alone: the app's sign-in waits for a press.
+        PipelineEvent::PluginNeedsConnection { .. } => return None,
     })
 }
 

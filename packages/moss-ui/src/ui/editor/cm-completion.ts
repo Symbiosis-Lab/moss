@@ -39,6 +39,7 @@ import {
 } from '@symbiosis-lab/moss-syntax';
 import { assetCompletionInfo } from './asset-preview.js';
 import { SHORTCODE_CATALOG, applyShortcodeTemplate, ts } from './cm-shortcode-catalog.js';
+import { chooseFence } from './cm/fence-insert.js';
 import { commitPending, pendingCreateDestination, pendingCreateHook, pendingOf, pendingQuery } from './cm/pending-insert.js';
 
 /** Kinds offered for a bare inline `![](…)` target (the 'image' phase). */
@@ -133,23 +134,6 @@ export function parseCompletionContext(
   }
 
   return parseInlineTargetPhase(lineText, cursorInLine);
-}
-
-/**
- * True when the fence line at `lineNumber` already has a closing fence below
- * it — i.e. the user is re-completing the NAME of an EXISTING block. Scanning
- * stops at the first other OPEN fence (`:::name`): if another block starts
- * before any bare close fence, this block is unclosed.
- *
- * Exported for unit tests.
- */
-export function blockAlreadyClosed(state: { doc: { lines: number; line(n: number): { text: string } } }, lineNumber: number): boolean {
-  for (let n = lineNumber + 1; n <= state.doc.lines; n++) {
-    const text = state.doc.line(n).text;
-    if (/^\s*:{3,}\s*$/.test(text)) return true; // bare close fence
-    if (/^:{3,}\s*\w/.test(text)) return false;  // another block opens first
-  }
-  return false;
 }
 
 /** The link syntax a phase writes in; null for the catalog phases. */
@@ -329,6 +313,20 @@ async function createRows(state: EditorState): Promise<Completion[]> {
   return rows;
 }
 
+/** The one row of a pending `:::` whose word is no block's name; choosing it writes nothing, so the insert stays pending. */
+function noBlockNamed(from: number, typed: string): CompletionResult {
+  return { from, options: [{ label: t('pending.no_block', { name: typed }), apply: () => {} }] };
+}
+
+/** A setting name: chosen from a pending setting it replaces the whole ` key` token, else it completes the typed prefix. */
+function settingApply(attr: { name: string; flag?: boolean }): Completion['apply'] {
+  const text = attrNameApplyText(attr);
+  return (view, _c, from, to) => {
+    if (pendingOf(view.state)?.kind === 'setting') commitPending(view, ' ' + text);
+    else view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
+  };
+}
+
 /**
  * The completion source. The name and attr-name phases stay synchronous
  * (static catalog lookups); every link phase dispatches one async RPC search
@@ -355,24 +353,12 @@ export function completionSource(
           label: s.name,
           detail: ts(s.detailKey),
           apply: (view: EditorView) => {
-            // Re-resolve the line at APPLY time (the doc may have changed since
-            // the source ran). If the block ALREADY has a close fence below,
-            // insert only the name — injecting the full template (placeholder
-            // body + a premature `:::`) would orphan the existing body.
-            const applyLine = view.state.doc.line(
-              Math.min(lineNumber, view.state.doc.lines),
-            );
-            const lineEnd = applyLine.from + applyLine.text.length;
-            if (blockAlreadyClosed(view.state, applyLine.number)) {
-              view.dispatch({
-                changes: { from: applyLine.from + 3, to: lineEnd, insert: s.name },
-              });
-              return;
-            }
-            applyShortcodeTemplate(view, s, applyLine.from + 3, lineEnd);
+            if (chooseFence(view, s.name, lineNumber)) return;
+            const applyLine = view.state.doc.line(Math.min(lineNumber, view.state.doc.lines));
+            applyShortcodeTemplate(view, s, applyLine.from + 3, applyLine.to);
           },
         }));
-      if (options.length === 0) return null;
+      if (options.length === 0) return pendingOf(context.state)?.kind === 'fence' ? noBlockNamed(line.from + ctx.from, ctx.query) : null;
       return { from: line.from + ctx.from, options, validFor: /^[\w-]*$/ };
     }
 
@@ -381,7 +367,7 @@ export function completionSource(
       if (!spec || spec.attrs.length === 0) return null;
       const options: Completion[] = spec.attrs
         .filter(a => a.name.startsWith(ctx.query))
-        .map(a => ({ label: a.name, detail: ts(a.hintKey), apply: attrNameApplyText(a) }));
+        .map(a => ({ label: a.name, detail: ts(a.hintKey), apply: settingApply(a) }));
       if (options.length === 0) return null;
       return { from: line.from + ctx.from, options, validFor: /^[\w-]*$/ };
     }

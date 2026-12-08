@@ -1,28 +1,18 @@
 /**
- * Deployment tab dot state: live derivation.
+ * The deployment tab's mark, after the rail's (channel-badge.ts): live is a
+ * check, a failed probe amber, and nothing configured or not yet verified has
+ * no mark. Red and spinners belong to the setup rows, which narrate the probes
+ * as they happen; this is what remains after that context is dismissed.
  *
- * The dot speaks the channel-lamp grammar (channel-badge.ts owns it): nothing configured →
- * no dot; not yet verified → hollow green ring; canonically live → filled
- * green dot; last probe failed → filled amber. It is a RESTING summary —
- * red and spinners belong to the setup rows, which narrate the probes as
- * they happen; the dot is what remains after that context is dismissed.
- *
- * The deployment tab indicator must agree with the deployment-setup panel.
- * Source of truth is the live `SetupSnapshot` emitted on
- * `deployment-setup-state`; we fall back to deploy/domain config only when
- * no setup session is active (dismissed or never run).
- *
- * Replaces the previous static-flag logic (`dns_configured`,
- * `dns_configured_at`, `dns_target` from `.moss/config.toml`) which never
- * flipped to live after probes succeeded mid-session, leaving a stale
- * failure dot while the panel showed "site is live".
+ * It must agree with the deployment-setup panel, so its source is the live
+ * `SetupSnapshot` emitted on `deployment-setup-state`; the deployment record
+ * answers only when no setup session is active (dismissed or never run).
  */
 import { listen, type UnlistenFn } from '../../../platform/listen';
 import { warn } from '@symbiosis-lab/moss-ui/ui/log';
 import { commands } from '../../../bindings';
 import type {
   DeploymentStatus,
-  DomainDeploymentConfig,
   SetupSnapshot,
 } from '../../../bindings';
 import {
@@ -33,7 +23,7 @@ import {
 
 const EVENT_NAME = 'deployment-setup-state';
 
-export type DotState = 'current' | 'pending' | 'attention' | 'none';
+export type DotState = 'live' | 'attention' | 'none';
 
 /**
  * Inputs for the pure derivation. Any of these may be null/undefined; we
@@ -43,48 +33,26 @@ interface DotInputs {
   /** Latest `SetupSnapshot` from `deployment-setup-state`, or null if no
    *  active setup session (dismissed or never started). */
   snapshot: SetupSnapshot | null;
-  /** Last-known domain config from `getDomainStatus`. Used as fallback when
-   *  the snapshot is absent. */
-  domainConfig: DomainDeploymentConfig | null;
   /** Last-known deployment status from `getDeploymentStatus`. Used as
-   *  fallback when neither snapshot nor domain is informative. */
+   *  fallback when the snapshot is absent. */
   deployment: DeploymentStatus | null;
 }
 
 /**
- * Pure derivation: snapshot+config → dot state.
- *
- * Priority (top match wins):
- *  1. Active setup snapshot — live probe state. Order matters here:
- *     - canonical reachable=ok → current (a non-canonical sibling probe
- *       failing, e.g. apex cert=failed after www succeeded, does NOT
- *       downgrade this; the user-facing canonical is what's "live")
- *     - else any probe failed → attention
- *     - else (still checking/warn) → pending — "we do not yet know" renders
- *       as the ring, never as a false all-clear
- *  2. No active setup, deployment recorded → current (live and verified-then-dismissed, or moss-hosted with no setup probes).
- *  3. Custom domain set but no deployment yet → pending (configured but
- *     not verified).
- *  4. Nothing configured → none: nothing to say, no mark saying it.
+ * In an active setup the canonical host decides: a sibling's failure, say apex
+ * cert after www succeeded, doesn't take the check away.
  */
 export function deriveDotState(inputs: DotInputs): DotState {
   if (isActiveSetup(inputs.snapshot)) {
-    if (isCanonicalLive(inputs.snapshot)) return 'current';
-    if (hasFailedProbe(inputs.snapshot)) return 'attention';
-    return 'pending';
+    if (isCanonicalLive(inputs.snapshot)) return 'live';
+    return hasFailedProbe(inputs.snapshot) ? 'attention' : 'none';
   }
-
-  const hasDeployment = inputs.deployment?.has_deployment ?? false;
-  const hasDomain = !!inputs.domainConfig?.domain;
-
-  if (hasDeployment) return 'current';
-  if (hasDomain) return 'pending';
-  return 'none';
+  return inputs.deployment?.has_deployment ? 'live' : 'none';
 }
 
 /**
  * Subscribes to `deployment-setup-state` and re-derives the dot state on
- * every snapshot. Also captures one-shot deploy/domain config for the
+ * every snapshot. Also captures the one-shot deployment record for the
  * fallback path. Caller wires this to `SettingsTabs.updateDot`.
  *
  * Caller MUST call `stop()` on app teardown / before re-creating; this
@@ -94,7 +62,6 @@ export function deriveDotState(inputs: DotInputs): DotState {
 export class DeploymentTabDot {
   private unlisten: UnlistenFn | null = null;
   private snapshot: SetupSnapshot | null = null;
-  private domainConfig: DomainDeploymentConfig | null = null;
   private deployment: DeploymentStatus | null = null;
   private stopped = false;
   private lastState: DotState | null = null;
@@ -125,12 +92,11 @@ export class DeploymentTabDot {
     }
     this.unlisten = unlisten;
 
-    const [snapshotResult, deployResult, domainResult] = await Promise.all([
+    const [snapshotResult, deployResult] = await Promise.all([
       commands.deploymentSetupGetSnapshot().catch(() => null),
       this.projectPath
         ? commands.getDeploymentStatus(this.projectPath).catch(() => null)
         : Promise.resolve(null),
-      commands.getDomainStatus().catch(() => null),
     ]);
 
     if (this.stopped) return;
@@ -144,9 +110,6 @@ export class DeploymentTabDot {
     }
     if (deployResult && deployResult.status === 'ok') {
       this.deployment = deployResult.data;
-    }
-    if (domainResult && domainResult.status === 'ok') {
-      this.domainConfig = domainResult.data;
     }
 
     this.applyState();
@@ -168,7 +131,6 @@ export class DeploymentTabDot {
     if (this.stopped) return;
     const state = deriveDotState({
       snapshot: this.snapshot,
-      domainConfig: this.domainConfig,
       deployment: this.deployment,
     });
     if (state === this.lastState) return;

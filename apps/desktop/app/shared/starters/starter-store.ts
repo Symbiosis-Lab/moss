@@ -42,7 +42,7 @@ export interface StarterStateRow {
   id: string;
   rev: number;
   state: StarterState;
-  /** "Use this template" is copying it into a folder: the source download's progress, `done == total` while it
+  /** "Use this starter folder" is copying it into a folder: the source download's progress, `done == total` while it
    *  unpacks. Apart from `state`, which goes on saying what the preview is doing, so the frame never reads it. */
   applying?: StarterProgress | null;
 }

@@ -148,3 +148,66 @@ fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
         assert_eq!(read(id_as, url_as, &[]), None, "{id_as} {url_as}");
     }
 }
+
+#[test]
+fn a_press_is_read_for_the_one_draft_the_filled_document_showed() {
+    let at = |path: &str| format!("https://{HOST}/{path}");
+    let published: Seen = serde_json::from_value(press(200, "live")).unwrap();
+    for (filled, then, draft) in [
+        ("new", &[][..], None),
+        ("new", &["new", "edit/77"], Some("77")),
+        ("new", &["edit/77", "p/77"], Some("77")),
+        ("edit/77", &["edit/77"], Some("77")),
+        ("edit/77", &["edit/78"], None),
+        ("edit/77", &["edit/78", "edit/77"], None),
+        ("new", &["edit/78", "edit/77", "edit/77"], None),
+    ] {
+        let mut check = PressCheck { draft: None, two: false, signals: in_force(&recorded(), Some(HOST)).unwrap(), domains: vec!["social.example".into()] };
+        check.filled_at(&at(filled));
+        then.iter().for_each(|path| check.seen_at(&at(path)));
+        assert_eq!(check.draft().map(|(id, _)| id.as_str()), draft, "{filled} {then:?}");
+        assert_eq!(check.pressed(&published).is_some(), draft.is_some(), "{filled} {then:?}");
+        check.filled_at(&at("edit/77"));
+        assert!(check.pressed(&published).is_some(), "filled again after {then:?}");
+    }
+}
+
+#[test]
+fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
+    use crate::syndication::channel::Form;
+    use crate::syndication::record::{Handoff, RemoteRef, Stays};
+    let mut channel = CopyChannel::default();
+    channel.spec.forms.push(Form::Long);
+    channel.spec.editor.push(Form::Long);
+    channel.spec.signals = in_force(&recorded(), Some(HOST));
+    let mut record = CopyRecord::due("page-a", "linkedin", "post.md", "post/");
+    record.state = State::HandedOff;
+    record.form = Some(Form::Long);
+    record.account = Some("owner".into());
+    record.handoff = Some(Handoff { id: Some("77".into()), open_url: Some(format!("https://{HOST}/edit/77")), unread: true, ..Default::default() });
+    let selected = ResumeDraft::of(&record, &channel).unwrap();
+    assert_eq!((selected.uid.as_str(), selected.id.as_str(), selected.account.as_str()), ("page-a", "77", "owner"));
+    let mut equivalent = record.clone();
+    equivalent.handoff.as_mut().unwrap().open_url = Some(format!("https://{HOST}/edit/77/?source=editor#draft"));
+    assert_eq!(ResumeDraft::of(&equivalent, &channel), Some(selected));
+    let changes: &[fn(&mut CopyRecord)] = &[
+        |r| r.channel = "other".into(),
+        |r| r.state = State::Posted,
+        |r| r.state = State::Due,
+        |r| r.account = None,
+        |r| r.form = Some(Form::Short),
+        |r| r.handoff.as_mut().unwrap().scheduled = true,
+        |r| r.handoff.as_mut().unwrap().id = None,
+        |r| r.handoff.as_mut().unwrap().id = Some("78".into()),
+        |r| r.handoff.as_mut().unwrap().open_url = Some("https://elsewhere.example/edit/77".into()),
+        |r| r.remote = Some(RemoteRef { id: "88".into(), url: "https://elsewhere.example/88".into() }),
+        |r| r.stays = Some(Stays::Deleted),
+    ];
+    for change in changes {
+        let mut changed = record.clone();
+        change(&mut changed);
+        assert_eq!(ResumeDraft::of(&changed, &channel), None, "{changed:?}");
+    }
+    channel.spec.signals = None;
+    assert_eq!(ResumeDraft::of(&record, &channel), None);
+}

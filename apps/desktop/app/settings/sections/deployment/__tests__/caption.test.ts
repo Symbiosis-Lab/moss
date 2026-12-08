@@ -170,4 +170,27 @@ describe('computeDomainCaption, custom domain', () => {
     expect(result.text).toBe('Custom domain not reaching moss');
     expect(result.warnTail).toBe('Custom domain not reaching moss');
   });
+
+  // The apex points at the server and www CNAMEs to the CDN host; the server's
+  // own check, which asks for an address, disagrees with the page answering.
+  it('a domain the desktop saw reach the site is not "not reaching", whatever the server says', () => {
+    const dep = { has_deployment: true, url: 'https://blake.mosspub.page/', deployed_at: sixHoursAgo };
+    const twoDaysAgoSeconds = Math.floor((now.getTime() - 48 * 60 * 60 * 1000) / 1000);
+    const held = computeDomainCaption(
+      { host: 'blakesnotebook.example', reached: true }, dep,
+      { cert_ok: false, first_configured_at: twoDaysAgoSeconds }, now,
+    );
+    expect(held.warnTail).toBeUndefined();
+    expect(held.text).toBe('Also redirects from blake.mosspub.page');
+    // Without the server's status there is no word on the redirect either.
+    const unknown = computeDomainCaption({ host: 'blakesnotebook.example', reached: true }, dep, null, now);
+    expect(unknown).toEqual({ text: '' });
+  });
+
+  it('no server status yet is no evidence the domain fails', () => {
+    const dep = { has_deployment: true, url: 'https://blake.mosspub.page/', deployed_at: sixHoursAgo };
+    const result = computeDomainCaption({ host: 'blakesnotebook.example' }, dep, null, now);
+    expect(result.warnTail).toBeUndefined();
+    expect(result.text).toBe('');
+  });
 });

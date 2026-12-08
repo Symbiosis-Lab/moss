@@ -217,14 +217,11 @@ export class SettingsTabs {
   }
 
   /**
-   * Update a section's status dot. The dot speaks the channel-lamp grammar
-   * (channel-badge.ts): `none` renders no
-   * mark at all, and every visible state is also named in words — a tooltip
-   * on the tab (the dot is a hopeless 8px hover target) and an accessible
-   * name on the dot itself, so the state reaches a screen reader instead of
-   * being a bare coloured circle.
+   * Update a section's mark. A visible one is also named in words: a tooltip
+   * on the tab (the mark is too small to hover) and an accessible name on the
+   * mark itself.
    */
-  updateDot(id: string, state: "current" | "pending" | "attention" | "none"): void {
+  updateDot(id: string, state: "live" | "attention" | "none"): void {
     const dot = this.dotElements.get(id);
     if (!dot) return;
 

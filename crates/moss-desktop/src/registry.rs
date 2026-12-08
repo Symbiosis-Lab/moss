@@ -91,6 +91,7 @@ macro_rules! command_list {
             plugins::syndicate::send_copies,
             plugins::syndicate::read_post_channels,
             plugins::syndicate::set_post_channel,
+            plugins::syndicate::post_again,
             plugins::syndicate::skip_copy,
             plugins::syndicate::stop_copies,
             plugins::syndicate::adopt_copy,
@@ -118,8 +119,6 @@ macro_rules! command_list {
             plugins::plugin_install::connect_account,
             plugins::plugin_install::channel_account,
             plugins::plugin_install::sign_out_account,
-            plugins::plugin_install::set_login_dismissed,
-            plugins::plugin_install::clear_login_dismissed,
             plugins::commands::publish_setup::check_publish_setup,
             plugins::commands::publish_setup::run_publish_setup_check,
             plugins::commands::secrets::set_plugin_secret,
@@ -265,6 +264,7 @@ macro_rules! command_list {
             crate::vault::ghost_browser::start_ghost_import,
             crate::vault::ghost_browser::cancel_ghost_import,
             crate::vault::ghost_browser::pending_import_members,
+            crate::vault::ghost_browser::add_import_members,
             crate::vault::ghost_browser::discard_import_members,
             app_config::get_app_config,
             app_config::set_app_config,
@@ -290,6 +290,8 @@ macro_rules! command_list {
             email::commands::email_subscribers_cache_age,
             email::commands::email_list_forms,
             email::commands::email_form_responses,
+            crate::vault::request_forms::request_forms,
+            crate::vault::request_forms::request_form_entries,
             email::commands::email_retry_delivery,
             email::commands::email_sync_subscribers,
             email::commands::email_add_subscriber,
@@ -342,6 +344,7 @@ macro_rules! command_list {
             onboarding::starters::starter_preview_stop,
             onboarding::starters::starter_apply,
             plugins::plugin_install::carried::get_folder_trust,
+            log_report::paint::report_paint,
         ]
     };
 }

@@ -52,7 +52,7 @@ function onFileDrop(handler: (event: FileDragEvent) => void | Promise<void>): Pr
  * plain browser loads this file too), the drag-out Linux lacks, and the
  * documents its own session owns.
  */
-type DesktopHost = UiHost & Required<Omit<UiHost, 'reveal' | 'window' | 'pickFolder' | 'log' | 'toasts' | 'dragOut' | 'documents' | 'previewUrl'>>;
+type DesktopHost = UiHost & Required<Omit<UiHost, 'reveal' | 'window' | 'pickFolder' | 'log' | 'reportPaint' | 'toasts' | 'dragOut' | 'documents' | 'previewUrl'>>;
 
 const desktop: DesktopHost = {
   // In the app the engine runs in-process behind one command; the browser carrier that
@@ -83,6 +83,7 @@ const desktop: DesktopHost = {
   onSaveRequest: answerSaveRequests,
   // Lines land in moss's log file; the plugin needs the Tauri runtime.
   log: inTauri() ? (level, message) => pluginLog[level](message) : undefined,
+  reportPaint: inTauri() ? async (paint) => { await commands.reportPaint(paint); } : undefined,
   copyIn: (paths, targetDir) => commands.copyFilesToProject(paths, targetDir),
   onFileDrop,
   focusView: focusThisWebview,

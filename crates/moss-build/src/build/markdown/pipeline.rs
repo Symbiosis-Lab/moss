@@ -422,6 +422,10 @@ pub struct PageContext<'a> {
     /// Where each line of the resolved source was written, when the resolve
     /// phase mapped it. `None` numbers the source's own lines.
     pub line_map: Option<&'a moss_core::resolve::embeds::line_map::LineMap>,
+    /// Whether the page lies in a plain folder (`[build] plain` or `guest`): its
+    /// `#words` are words, and not tags of the site. The preview gets no line numbers
+    /// for it: it edits by line, and a cleaned page has other lines than its file.
+    pub plain: bool,
 }
 
 /// What a page with no derived embeds is given.
@@ -430,14 +434,14 @@ static NO_FACTS: moss_core::resolve::embeds::derived::DerivedFacts =
 
 impl Default for PageContext<'_> {
     fn default() -> Self {
-        Self { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &NO_FACTS, authored_source: None, line_map: None }
+        Self { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &NO_FACTS, authored_source: None, line_map: None, plain: false }
     }
 }
 
 /// Processes a markdown file with frontmatter into a ParsedDocument.
 ///
 /// `content` and `page.authored_source` are the page's public view
-/// (`MemberCascade::public_source`); this function never restricts them.
+/// (`SourcePolicy::public_source`); this function never restricts them.
 ///
 /// `site_lang` is the language of a page with no `lang:`, filename suffix or
 /// folder language; the order is [`crate::i18n::resolve_document_language`]'s.
@@ -968,7 +972,7 @@ pub fn process_markdown_file(
     // body — before dispatch_wikilink_embeds splices in blocks from other
     // files, whose tags belong to their source doc. Merged into doc.tags
     // below, where frontmatter tags are unpacked.
-    let inline_tags = moss_core::ast::extract_inline_tags(&doc);
+    let inline_tags = if page.plain { Default::default() } else { moss_core::ast::extract_inline_tags(&doc) };
 
     // Dispatch, graph resolution and host classification share one locked order.
     let resolution = moss_core::ast::resolve_document(
@@ -1356,12 +1360,9 @@ pub fn process_markdown_file(
         // AST renderer and may still carry `moss-resolved:` / `wikilink:` /
         // `moss-newtab:` hrefs. Idempotent on already-decoded hrefs.
         plan.map_html(&|html| sweep_unresolved_hrefs(html, &resolve_link));
-        if let Some(h1) = title_h1 {
-            plan.prepend_html(h1);
-        }
-        if !is_index_file {
-            plan.map_html(&adjust_relative_paths_for_pretty_urls);
-        }
+        if page.plain { plan.map_html(&moss_core::frontmatter::plain_text::with_link_rel); }
+        if let Some(h1) = title_h1 { plan.prepend_html(h1); }
+        if !is_index_file { plan.map_html(&adjust_relative_paths_for_pretty_urls); }
         plan
     };
     let body_plan = render_body(&doc, title_h1);
@@ -1566,6 +1567,7 @@ pub fn process_markdown_file(
         // must not become publish evidence.
         missing_reference_occurrences: Vec::new(),
         remote_picture_occurrences: Vec::new(),
+        plain: page.plain, guest: false,
     })
 }
 
@@ -1861,11 +1863,14 @@ pub fn render_standalone_document(markdown: &str) -> (String, String) {
             ..Default::default()
         },
     );
-    (html, standalone_document_css())
+    (html, moss_core::css::page_css(&bindings_page_css(), ""))
 }
 
-fn standalone_document_css() -> String {
+/// The preview's core stylesheet, without the decorations
+/// `moss_core::css::page_css` adds for the theme it is shown with.
+pub(crate) fn bindings_page_css() -> String {
     let assets = crate::build::types::SiteAssets {
+        theme_takes: moss_core::css::ThemeTakes::ALL,
         callouts: true,
         has_footnotes: true,
         search: true,

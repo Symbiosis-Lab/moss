@@ -304,7 +304,7 @@ fn coverless_card_without_description_gets_empty_quote_slot() {
         note_html
     );
     let cover_slot_start = note_html.find("moss-card-cover").expect("cover slot present");
-    let cover_slot_end = note_html.find("moss-card-content").unwrap_or(note_html.len());
+    let cover_slot_end = note_html.find("moss-card-body").unwrap_or(note_html.len());
     assert!(
         !note_html[cover_slot_start..cover_slot_end].contains("Untitled Note"),
         "cover slot must not repeat the title when there is no description. Got: {}",
@@ -769,7 +769,7 @@ fn test_card_link_is_named_by_title_and_cover_is_decorative() {
 
     // The cover sits inside the link; the link's name is the title.
     assert!(html.contains(r#"alt="""#), "cover alt should be empty: {html}");
-    assert!(html.contains(r#"<a href="walks/lantern/" class="moss-card" aria-label="Lantern Walk">"#), "{html}");
+    assert!(html.contains(r#"<a href="walks/lantern/" class="moss-card" data-shape="grid" aria-label="Lantern Walk">"#), "{html}");
 }
 
 #[test]
@@ -798,7 +798,7 @@ fn event_grid_card_without_tickets_keeps_its_whole_card_anchor() {
     let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
     assert_eq!(
         html,
-        r#"<a href="spring-gala.html" class="moss-card" aria-label="Spring Gala"><div class="moss-card-cover moss-card-no-cover"></div><div class="moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Spring Gala</span></div></a>"#
+        r#"<a href="spring-gala.html" class="moss-card" data-shape="grid" aria-label="Spring Gala"><div class="moss-card-cover moss-card-no-cover"></div><div class="moss-card-body moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Spring Gala</span></div></a>"#
     );
 }
 
@@ -838,7 +838,7 @@ fn event_grid_card_with_only_online_links_title_and_carries_its_online_link() {
         ..blank()
     };
     let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="grid">"#), "got: {html}");
     assert_eq!(html.matches(r#"<a class="moss-card-link""#).count(), 1, "got: {html}");
     assert!(
         html.contains(r#"<a class="moss-card-action moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
@@ -858,7 +858,7 @@ fn event_grid_card_with_tickets_links_title_and_carries_its_own_tickets_link() {
         ..blank()
     };
     let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="grid">"#), "got: {html}");
     assert!(html.ends_with("</div>"), "got: {html}");
     assert_eq!(html.matches(r#"<a class="moss-card-link""#).count(), 1, "got: {html}");
     assert!(

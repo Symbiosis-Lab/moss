@@ -52,7 +52,7 @@ describe("SearchAiSection", () => {
     expect(container.textContent!.split(/\s+/).length).toBeLessThan(40);
     expect(back()).toBeNull();
     container.querySelector<HTMLElement>('[data-action="who"]')!.click();
-    expect(openExternalMock).toHaveBeenCalledWith("https://mosspub.com/docs/on-the-web/who-follows/");
+    expect(openExternalMock).toHaveBeenCalledWith("https://mosspub.com/docs/ai/");
   });
 
   test("flipping one switch saves the whole state and redraws from the reply", async () => {

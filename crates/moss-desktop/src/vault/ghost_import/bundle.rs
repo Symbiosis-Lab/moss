@@ -196,19 +196,44 @@ fn reader_files(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// How many readers the kept files list: Ghost's member list as JSON, else as CSV.
-fn count_readers(files: &[PathBuf]) -> Result<usize, String> {
+/// The addresses of the readers who still get emails, from the kept files:
+/// Ghost's member list as JSON, else as CSV. A member Ghost sends nothing to
+/// never becomes a subscriber.
+fn waiting_emails(files: &[PathBuf]) -> Result<Vec<String>, String> {
+    let invalid = || "The waiting reader list is invalid.".to_string();
     let named = |name: &str| files.iter().find(|path| path.file_name().is_some_and(|n| n == name));
+    let mut emails: Vec<String> = Vec::new();
     if let Some(path) = named("members.json") {
-        let list: serde_json::Value = serde_json::from_slice(&private_read(path)?)
-            .map_err(|_| "The waiting reader list is invalid.")?;
-        return list.get("members").and_then(serde_json::Value::as_array).map(Vec::len)
-            .ok_or_else(|| "The waiting reader list is invalid.".into());
+        let list: serde_json::Value = serde_json::from_slice(&private_read(path)?).map_err(|_| invalid())?;
+        for member in list.get("members").and_then(serde_json::Value::as_array).ok_or_else(invalid)? {
+            // The Admin API lists a member's newsletters; older exports say `subscribed`.
+            let emailed = match member.get("newsletters").and_then(serde_json::Value::as_array) {
+                Some(newsletters) => !newsletters.is_empty(),
+                None => member.get("subscribed").and_then(serde_json::Value::as_bool) != Some(false),
+            };
+            if let Some(email) = member.get("email").and_then(serde_json::Value::as_str).filter(|_| emailed) {
+                emails.push(email.trim().to_string());
+            }
+        }
+    } else if let Some(path) = named("members.csv") {
+        let bytes = private_read(path)?;
+        let mut reader = csv::Reader::from_reader(bytes.as_slice());
+        let headers = reader.headers().map_err(|_| invalid())?.clone();
+        let column = |name: &str| headers.iter().position(|h| h.trim() == name);
+        let email = column("email").ok_or_else(invalid)?;
+        let subscribed = column("subscribed_to_emails");
+        for record in reader.records() {
+            let record = record.map_err(|_| invalid())?;
+            if subscribed.and_then(|i| record.get(i)).is_some_and(|v| v.trim().eq_ignore_ascii_case("false")) {
+                continue;
+            }
+            emails.extend(record.get(email).map(|e| e.trim().to_string()));
+        }
     }
-    match named("members.csv") {
-        Some(path) => Ok(csv::Reader::from_reader(private_read(path)?.as_slice()).records().count()),
-        None => Ok(0),
-    }
+    emails.retain(|email| email.contains('@'));
+    let mut seen = std::collections::HashSet::new();
+    emails.retain(|email| seen.insert(email.to_lowercase()));
+    Ok(emails)
 }
 
 /// Safe to expose to the folder report: no member data or private paths.
@@ -277,7 +302,7 @@ fn read_handoff(directory: &Path) -> Result<Option<MemberHandoff>, String> {
         return Err("The waiting reader record is invalid.".into());
     }
     for file in &files { private_read(file)?; }
-    record.readers = count_readers(&files)?;
+    record.readers = waiting_emails(&files)?.len();
     Ok(Some(record))
 }
 
@@ -290,6 +315,16 @@ pub fn pending_members(app_data: &Path, folder: &Path) -> Result<Option<MemberHa
     }
     let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
     read_handoff(&member_directory(app_data, folder)?)
+}
+
+/// The addresses in the list `expected_id` names, read for adding them as
+/// subscribers. The list stays until [`remove_pending_members`] is called.
+pub fn pending_emails(app_data: &Path, folder: &Path, expected_id: &str) -> Result<Vec<String>, String> {
+    let _guard = MEMBERS.lock().map_err(|_| "Private reader storage is busy.")?;
+    let directory = member_directory(app_data, folder)?;
+    let record = read_handoff(&directory)?.ok_or("No readers are waiting.")?;
+    if record.id != expected_id { return Err("The waiting reader list changed. Open its report again.".into()); }
+    waiting_emails(&reader_files(&directory))
 }
 
 /// Acknowledge committed consumption, or an explicit discard. The expected id

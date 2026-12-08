@@ -1,4 +1,4 @@
-//! Where the one-click setup link comes from.
+//! Where the one-click setup link comes from, and what Connect leaves in the folder.
 
 use super::*;
 
@@ -77,4 +77,117 @@ async fn unreadable_settings_are_no_answer_and_do_not_sign_in() {
     let answer = setup_link(Err("unreadable".to_string()), HOST, PATIENT, sign_in).await;
 
     assert_eq!(answer, Err("unreadable".to_string()));
+}
+
+fn folder_on(deploy_method: &str, domain: Option<&str>) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    let published = moss_build::config::deployment::DomainDeploymentConfig {
+        site_id: Some("s1".into()),
+        ..Default::default()
+    };
+    moss_build::vault::deployment_state::save_domain_config(path, &published).unwrap();
+    if deploy_method != "moss" {
+        std::fs::write(dir.path().join(".moss/config.toml"), format!("[hooks]\ndeploy = \"{deploy_method}\"\n")).unwrap();
+    }
+    if let Some(d) = domain {
+        record_domain(path, d).unwrap();
+    }
+    dir
+}
+
+fn address(dir: &tempfile::TempDir) -> Option<String> {
+    get_domain_config(dir.path().to_str().unwrap()).unwrap().domain
+}
+
+async fn answer(server: &mut mockito::ServerGuard, method: &str, path: &str, code: usize, body: &str) -> mockito::Mock {
+    server.mock(method, path).with_status(code).with_header("content-type", "application/json").with_body(body).create_async().await
+}
+
+async fn seta_with(source: &str, cdn: &str) -> mockito::ServerGuard {
+    let mut server = mockito::Server::new_async().await;
+    let owned = format!(r#"{{"domains":[{{"host":"example.com","source":"{source}","assigned_to":{{"id":"s1"}}}}]}}"#);
+    answer(&mut server, "POST", "/api/sites/s1/domains", 201, r#"{"domain":"example.com","siteId":"s1"}"#).await;
+    answer(&mut server, "PUT", "/api/domains/example.com/assign", 200, "{}").await;
+    answer(&mut server, "GET", "/api/domains/owned", 200, &owned).await;
+    answer(&mut server, "GET", "/api/domains/example.com/cdn", 200, cdn).await;
+    server
+}
+
+const PENDING: &str = r#"{"cdn_status":"pending_dcv","records":[{"type":"CNAME","subdomain":"www","value":"sites.mosspub.com"}]}"#;
+
+#[tokio::test]
+async fn connect_and_assign_write_the_domain_into_the_folder() {
+    let server = seta_with("external", PENDING).await;
+    let client = signed_in(&server)().unwrap();
+    for before in [None, Some("old.example")] {
+        let dir = folder_on("moss", before);
+        connect_folder(&client, dir.path(), HOST).await.unwrap();
+        assert_eq!(address(&dir).as_deref(), Some(HOST));
+
+        let dir = folder_on("moss", before);
+        crate::domain::commands::assign_to_folder(&client, dir.path(), HOST).await.unwrap();
+        assert_eq!(address(&dir).as_deref(), Some(HOST));
+    }
+}
+
+#[tokio::test]
+async fn a_domain_is_connected_even_when_acceleration_cannot_start() {
+    let mut server = seta_with("external", r#"{"cdn_status":"disabled","records":[]}"#).await;
+    let start = answer(&mut server, "POST", "/api/domains/example.com/cdn", 502, r#"{"error":"boom"}"#).await;
+    let dir = folder_on("moss", None);
+    let linked = connect_folder(&signed_in(&server)().unwrap(), dir.path(), HOST).await.unwrap();
+    assert!(linked.acceleration_failed);
+    start.assert_async().await;
+    assert_eq!(address(&dir).as_deref(), Some(HOST));
+}
+
+/// Acceleration would point `www` at moss's edge, away from the site.
+#[tokio::test]
+async fn a_folder_another_host_publishes_asks_moss_server_for_nothing() {
+    let mut server = seta_with("external", PENDING).await;
+    let link = server.mock("POST", mockito::Matcher::Any).expect(0).create_async().await;
+    let dir = folder_on("github", None);
+    connect_folder(&signed_in(&server)().unwrap(), dir.path(), "www.Example.com").await.unwrap();
+    link.assert_async().await;
+    assert_eq!(address(&dir).as_deref(), Some(HOST));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_a_domain_the_server_linked_is_called_linked_when_the_folder_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = seta_with("external", PENDING).await;
+    let client = signed_in(&server)().unwrap();
+    let said = |r: Result<(), String>| r.unwrap_err().starts_with("domain linked, but failed to record it locally: ");
+    for (host, linked) in [("moss", true), ("github", false)] {
+        let dir = folder_on(host, None);
+        let locked = |mode| std::fs::set_permissions(dir.path().join(".moss"), std::fs::Permissions::from_mode(mode)).unwrap();
+        locked(0o555);
+        let connected = connect_folder(&client, dir.path(), HOST).await.map(drop);
+        let assigned = crate::domain::commands::assign_to_folder(&client, dir.path(), HOST).await;
+        locked(0o755);
+        assert_eq!((said(connected), said(assigned)), (linked, true), "{host}");
+    }
+}
+
+#[tokio::test]
+async fn the_owner_of_the_dns_gets_the_whole_table_and_a_bought_domain_none() {
+    for (source, managed, names) in [("external", false, vec!["@", "www"]), ("moss", true, vec![])] {
+        let server = seta_with(source, PENDING).await;
+        let client = signed_in(&server)().unwrap();
+        for host in [HOST, "www.example.com"] {
+            let hosted = hosted_domain(&client, host).await.unwrap();
+            assert_eq!(hosted.managed, managed);
+            assert_eq!(hosted.records.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), names);
+        }
+    }
+}
+
+#[tokio::test]
+async fn records_the_server_could_not_read_are_no_table() {
+    let server = seta_with("external", r#"{"cdn_status":"active","records":[]}"#).await;
+    let hosted = hosted_domain(&signed_in(&server)().unwrap(), HOST).await.unwrap();
+    assert_eq!(hosted.records, []);
 }

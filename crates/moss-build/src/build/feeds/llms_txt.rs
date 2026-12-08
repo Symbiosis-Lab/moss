@@ -11,7 +11,7 @@ use crate::build::types::ParsedDocument;
 
 /// The llms.txt index of `documents`' listed pages, linked under `site_url`.
 pub fn generate_llms_txt(documents: &[ParsedDocument], site_title: &str, site_description: Option<&str>, site_url: &str) -> String {
-    let mut pages: Vec<&ParsedDocument> = documents.iter().filter(|d| d.is_listable()).collect();
+    let mut pages: Vec<&ParsedDocument> = documents.iter().filter(|d| d.is_named_outside()).collect();
     // Order ascending (none last), then newest first, then by label.
     pages.sort_by(|a, b| {
         a.order.unwrap_or(i32::MAX).cmp(&b.order.unwrap_or(i32::MAX))

@@ -47,7 +47,6 @@ import { subscribeOnionStackProgress } from "./onion-stack-progress";
 import { CompositionRing, type CompositionCounts } from "./composition-ring";
 import { formatChangeSetTooltip, formatUploadingTooltip, isNothingToPublish, uncountedRemovals, EMPTY_COUNTS, type UploadCounts } from "./change-set-summary";
 import { onMossEvent, subscribePublishVerdict } from "@symbiosis-lab/moss-ui/ui/utils/moss-events";
-import type { ChannelLampState } from "../publication/channel-badge";
 import { runPanelSwap } from "../../divider";
 import { t, andList, onLocaleChange } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { applyPublishWait, onTrustChange, publishWaitClick } from "../folder-trust/folder-trust";
@@ -72,6 +71,8 @@ const publishPreflightStore = new PublishPreflightStore(readResult((folder) => e
 export function isPublishAlreadyRunning(error: string): boolean {
   return error.includes(PUBLISH_IN_PROGRESS_MSG);
 }
+
+const sheetOpen = (): boolean => PublishReceiptModal.getOpen() !== null;
 
 /** `deploy_method` to the `PublishTarget` `get_publish_verdict` routes on. */
 function publishTargetForMethod(method: string | null | undefined): PublishTarget {
@@ -331,6 +332,8 @@ export class DeployHandler {
   private compositionRing: CompositionRing | null = null;
   /** Latest change set from the bus; null until the first seal arrives. */
   private changeSet: CompositionCounts | null = null;
+  /** The pages edited since the last publish; null while that is unknown. */
+  private changedPages: ReadonlySet<string> | null = null;
   private unlistenChangeSet: (() => void) | null = null;
   private unsubscribeLocale: (() => void) | null = null;
   /**
@@ -442,7 +445,7 @@ export class DeployHandler {
 
   /** A publish runs, or its run sheet is open: the sheet holds the one place a new run's email question can show. */
   private publishBusy(): boolean {
-    return this.isDeploying || (this.shipInProgress && !this.verificationPhase) || PublishReceiptModal.getOpen() !== null;
+    return this.isDeploying || (this.shipInProgress && !this.verificationPhase) || sheetOpen();
   }
 
   /**
@@ -569,7 +572,7 @@ export class DeployHandler {
     // a webview that boots BETWEEN builds would show nothing until the next
     // rebuild happened to occur, so pull the stashed read model once at mount.
     void onMossEvent("PublishChangeSet", (msg) => {
-      this.applyChangeSet(toCompositionCounts(msg.payload));
+      this.applyChangeSet(msg.payload);
     }).then((un) => {
       // `destroy()` may have run while this promise was in flight; the field it
       // nulled would otherwise be re-populated and the listener would outlive
@@ -582,7 +585,7 @@ export class DeployHandler {
       .then((result) => {
         // A push that arrived first is fresher than this pull — never clobber it.
         if (result.status === "ok" && !this.changeSet) {
-          this.applyChangeSet(toCompositionCounts(result.data));
+          this.applyChangeSet(result.data);
         }
       })
       .catch(() => { /* no seal yet this session; the bus will bring one */ });
@@ -597,7 +600,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [] };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -670,7 +673,18 @@ export class DeployHandler {
     this.openFirstPublishModal({ server: true });
   }
 
-  private async handleDeployClick(): Promise<void> {
+  /** Publish now, as the button does. */
+  public publish(): void {
+    this.clickHandler();
+  }
+
+  /** Send the post on screen to one network and nothing else, a refused or uncertain copy too. */
+  public sendOnly(channel: string): void {
+    if (this.publishBusy()) return this.clickHandler();
+    void this.handleDeployClick({ ...this.page, platforms: [channel], copiesDue: [channel], editors: this.page.editors?.filter((c) => c === channel), byName: true, resumeDraft: undefined, retry: [channel] });
+  }
+
+  private async handleDeployClick(scope: PublishScope = this.page): Promise<void> {
     if (this.publishBusy()) return;
 
     if (this.verificationPhase) {
@@ -691,21 +705,24 @@ export class DeployHandler {
     // the double-click guard, since it sets `isDeploying` itself, and every
     // gate that stops the publish calls `setNormalState()` before its modal.
     this.setLoadingState();
+    this.openEditorOnPress(scope);
     const deploySeq = ++this.deploySeq;
     dropLeftNotice();
     // The last run's sheet is not this one's, even when this run has no ship to forget it at.
     forgetRun();
     this.landedGeneration = null;
-    const scope = this.page;
 
-    // Before every gate: they read the folder's sealed build, and an open that
-    // ended unchanged has not adopted one in this session.
-    const ready = await commands.readyToPublishFolder(this.folderPath);
-    if (this.isSuperseded(deploySeq)) return;
-    if (ready.status === "error") {
-      error(`❌ 🚀 [DEPLOY] not ready to publish: ${ready.error}`);
-      this.failDeploy(ready.error);
-      return;
+    // Before the site's gates: they read the folder's sealed build, and an open
+    // that ended unchanged has not adopted one in this session. A send to
+    // channels alone carries the live page, so it never builds the site.
+    if (!this.syndicatorsOnly(scope)) {
+      const ready = await commands.readyToPublishFolder(this.folderPath);
+      if (this.isSuperseded(deploySeq)) return;
+      if (ready.status === "error") {
+        error(`❌ 🚀 [DEPLOY] not ready to publish: ${ready.error}`);
+        this.failDeploy(ready.error);
+        return;
+      }
     }
 
     // Everything that must be true before a publish starts, asked in one
@@ -713,7 +730,7 @@ export class DeployHandler {
     // already opened its own way out; the button goes back to normal under it,
     // and answering re-fires this click.
     const gates = await runPrePublishGates({
-      retry: () => void this.handleDeployClick(),
+      retry: () => void this.handleDeployClick(scope.retry ? scope : undefined),
       publishPreflight: () => runPublishPreflightGate(
         publishPreflightStore,
         this.folderPath,
@@ -1187,7 +1204,6 @@ export class DeployHandler {
     }
     if (sited) this.shipRing?.settle("site", "unreachable");
     announceStep(t('publish_run.site_not_answering'));
-    if (this.runScope) for (const p of this.enabledSyndicators(this.runScope)) this.settleChannelLamp(p, "skipped");
     this.shipRing?.settleRest("skipped");
     this.pendingArticleSend = null;
     this.finishShipIfComplete();
@@ -1456,7 +1472,26 @@ export class DeployHandler {
   /**
    * Set button to normal state
    */
+  /** The channel whose editor panel this run opened on the press, until its page is up. */
+  private pressPanel: string | null = null;
+
+  /** A send that hands its copy to a network's editor opens that panel at once, loading, so the press answers before the build. */
+  private openEditorOnPress(scope: PublishScope): void {
+    const channel = scope.editors?.find((c) => scope.copiesDue.includes(c));
+    if (!channel) return;
+    this.pressPanel = channel;
+    void commands.openActionPanel(null, placeName(channel), null).catch(() => { this.pressPanel = null; });
+  }
+
+  /** The run ended with no editor page in the panel it opened on the press. */
+  private closePressPanel(): void {
+    if (!this.pressPanel) return;
+    this.pressPanel = null;
+    void commands.closeActionPanel().catch(() => {});
+  }
+
   private setNormalState(): void {
+    if (!this.shipInProgress) this.closePressPanel();
     this.isDeploying = false;
     // NOT cleared here: see `pendingArticleSend`'s doc comment.
     this.button.classList.remove("loading", "success");
@@ -1516,6 +1551,7 @@ export class DeployHandler {
     // ever emitted and that lie persists for the whole session. Drop it and
     // re-pull; until the answer arrives, showing nothing is the honest state.
     this.changeSet = null;
+    this.changedPages = null;
     this.compositionRing?.clear();
     this.updateDisabledState();
     this.refreshDeploymentCache();
@@ -1525,7 +1561,7 @@ export class DeployHandler {
     void commands.getPublishChangeSet()
       .then((result) => {
         if (result.status === "ok" && !this.changeSet) {
-          this.applyChangeSet(toCompositionCounts(result.data));
+          this.applyChangeSet(result.data);
         }
       })
       .catch(() => { /* no seal for this folder yet; the bus will bring one */ });
@@ -1577,7 +1613,7 @@ export class DeployHandler {
       const shown = updateRunReceipt({ pictures }, generation);
       // During the ship, its end brings the sheet back; after it, a toast offers
       // a shown run's sheet. A queued receipt opens with them itself.
-      if (shown && !this.shipInProgress && !PublishReceiptModal.getOpen()) announcePictures(openRunSheet);
+      if (shown && !this.shipInProgress && !sheetOpen()) announcePictures(openRunSheet);
     }, () => { /* a probe that fails marks nothing */ });
   }
 
@@ -1630,27 +1666,31 @@ export class DeployHandler {
       if (seq === this.deploySeq) this.noteNetworks(scope?.left ? platforms.filter(answered) : platforms, sent, source, noAnswer);
     };
     const told: Sent[] = [];
-    const send = scope?.left ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
-    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [] }, (s) => {
+    const send = scope?.left || scope?.byName ? sendLeft(platforms, this.skipped, () => seq === this.deploySeq && this.shipInProgress) : sendCopies;
+    void send(this.folderPath, copies.siteUrl, copies.checkPages, { only_source: source, only_channel: null, retry: [...(scope?.retry ?? [])], ...(scope?.resumeDraft && platforms.includes(scope.resumeDraft.channel) ? { resume_draft: scope.resumeDraft } : {}) }, (s) => {
       told.push(s);
       note(withoutSkipped(told, this.skipped), (c) => (this.skipped.has(c) || noRecord(c) === 'posted' ? noRecord(c) : 'waiting'));
+      if (seq !== this.deploySeq) return;
+      // Found published by the look after the run, so its chip is read again.
+      if (!this.shipInProgress) return window.mossPublicationManager?.refreshChannels();
       // A page in the panel is the author's turn, so the watchdog waits with them.
-      if (seq !== this.deploySeq || !this.shipInProgress) return;
       const latest = new Map(told.map((x) => [x.channel, x.outcome]));
       const open = platforms.find((p) => latest.get(p) === 'open');
+      if (open) this.pressPanel = null;
       this.turnOf(open, source);
       if (open) this.clearShipSealTimer();
       else if (s.outcome !== 'sending') this.armShipSealWatchdog();
     }).then((answer) => withoutSkipped(answer, this.skipped)).then((sent) => {
       note(sent);
+      this.closePressPanel();
       this.turnOf(undefined, source);
+      if (typeof window !== 'undefined') window.mossPublicationManager?.refreshChannels();
       const left = Array.isArray(sent) ? platforms.filter((p) => sent.some((s) => s.channel === p && s.outcome === 'held' && s.why === 'stopped')) : [];
-      if (seq === this.deploySeq) noticeLeft(this.placeNames(left), () => this.goOn(left, copies));
+      if (seq === this.deploySeq) noticeLeft(this.placeNames(left), () => this.goOn(left, copies), sheetOpen);
       if (seq !== this.deploySeq || !this.shipInProgress) return;
       for (const platform of platforms) {
         const terminal = sent === null ? "failed" : sent === "busy" ? "skipped" : channelOutcome(sent.filter((s) => s.channel === platform), noRecord(platform) === 'posted');
         this.shipRing?.settle(platform, terminal);
-        this.settleChannelLamp(platform, terminal);
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
@@ -1662,8 +1702,11 @@ export class DeployHandler {
   private goOn(left?: string[], copies?: ShipCopies): void {
     PublishReceiptModal.getOpen()?.stepAside();
     if (!left || !copies || !this.runScope || this.publishBusy()) return this.clickHandler();
+    // The rail may have changed since the stop; another page's rail says nothing about this post.
+    const still = this.page.sourcePath === this.runScope.sourcePath ? left.filter((p) => this.page.platforms.includes(p)) : left;
+    if (still.length === 0) return;
     this.pendingArticleSend = null;
-    this.shipStart({ ...this.runScope, platforms: left, copiesDue: left, left: true });
+    this.shipStart({ ...this.runScope, platforms: still, copiesDue: still, left: true });
     this.shipCopies = copies;
     this.beginSyndicatorLeg();
   }
@@ -1678,7 +1721,6 @@ export class DeployHandler {
 
   private skipSegment(place: string): void {
     this.shipRing?.settle(place, 'skipped');
-    this.settleChannelLamp(place, 'skipped');
   }
 
   /** The place waiting for the author: the button opens the sheet, and a network's page (`source`, its post) has Skip in the panel bar. */
@@ -1709,7 +1751,7 @@ export class DeployHandler {
     noteEmail({ kind: 'stopped' });
     if (source) this.noteNetworks(networks, networks.map((channel) => ({ source_path: source, channel, outcome: 'held', why: 'stopped', reason: '' })), source);
     this.finishShipIfComplete();
-    noticeLeft(this.placeNames(['email', ...networks]), () => this.goOn());
+    noticeLeft(this.placeNames(['email', ...networks]), () => this.goOn(), sheetOpen);
   }
 
   private placeNames(platforms: string[]): Array<[string, string]> {
@@ -1717,27 +1759,15 @@ export class DeployHandler {
   }
 
   /**
-   * Override a channel's rail lamp, through the shared PublicationManager (the
-   * app-shell global app.ts publishes) so the chip uses the one canonical
-   * `channelBadge` paint path — no second lamp renderer here. Null = no-op.
+   * The website's or newsletter's last send, which no record keeps: a failure
+   * leaves the amber mark, and the next attempt takes it off. `unreachable`
+   * counts as one.
    */
-  private setSyndicatorLamp(platform: string, lamp: ChannelLampState | null): void {
-    // No window at all in the DOM-free test lane, where a deploy timer can
-    // still fire after teardown — `?.` guards the global, not its host.
-    if (typeof window === 'undefined') return;
-    window.mossPublicationManager?.setSyndicatorLamp(platform, lamp);
-  }
-
-  /**
-   * Settle one channel's chip as its leg begins or ends. Only trouble leaves a
-   * mark — the amber lamp, which outlives the article and the ship and clears
-   * on the next attempt. `unreachable` counts: it must not fall through to the
-   * clear branch, which would wipe the amber its call site sets.
-   */
-  private settleChannelLamp(platform: string, outcome: SegmentOutcome): void {
+  private settleChannelLamp(platform: 'website' | 'email', outcome: SegmentOutcome): void {
+    // No window in the DOM-free test lane, where a deploy timer can still fire.
     if (typeof window === 'undefined') return;
     const rail = window.mossPublicationManager;
-    if (outcome === 'failed' || outcome === 'unreachable') rail?.setChannelError(platform);
+    if (outcome === 'failed' || outcome === 'unreachable') rail?.setChannelError(platform, outcome);
     else rail?.clearChannelError(platform);
   }
 
@@ -1879,6 +1909,7 @@ export class DeployHandler {
     // is shipping").
     this.shipSyndicators = this.enabledSyndicators(scope);
     this.runScope = scope;
+    if (scope.resumeDraft) window.mossPublicationManager?.consumeDraft(scope.sourcePath, scope.resumeDraft);
     this.emailAsked = false;
     const steps = [
       ...(this.syndicatorsOnly(scope) ? [] : ["site"]),
@@ -1898,7 +1929,7 @@ export class DeployHandler {
     this.shipRingMounted = true;
     // Amber records "the LAST attempt failed", so it must not outlive the
     // attempt that supersedes it. It comes back if this ship fails too.
-    for (const p of scope.platforms) this.settleChannelLamp(p, 'pending');
+    for (const p of ['website', 'email'] as const) if (scope.platforms.includes(p)) this.settleChannelLamp(p, 'pending');
     // Seal the markdown editor for the whole ship. The editor webview is a
     // no-op if it is hidden or has been replaced by the email composer — the
     // seal event is safe to emit unconditionally. The composer seals its own
@@ -1958,6 +1989,7 @@ export class DeployHandler {
     // More than one step may find the ring complete; the unseal fires once.
     if (!this.shipInProgress) return;
     this.shipInProgress = false;
+    this.closePressPanel();
     this.clearShipSealTimer();
     // A walk that never ran must not run later — live-after-finish is
     // structurally toast-only.
@@ -1998,7 +2030,6 @@ export class DeployHandler {
     // 'failed': these channels never errored, they were never started or were
     // interrupted mid-wait, so no amber is earned and they fall back to the
     // resting ring. The website segment's own 'failed' (shipRing) is untouched.
-    if (this.runScope) for (const p of this.enabledSyndicators(this.runScope)) this.settleChannelLamp(p, "skipped");
     this.shipSyndicators = [];
     this.shipCopies = null;
     void info('[ship] emit editor:seal sealed=false reason=ship-abort');
@@ -2086,8 +2117,10 @@ export class DeployHandler {
    * a seal landing mid-publish would otherwise draw the resting ring over it.
    * The value is still stored, so the ring is correct as soon as the ship ends.
    */
-  private applyChangeSet(counts: CompositionCounts): void {
+  private applyChangeSet(cs: ChangeSet): void {
+    const counts = toCompositionCounts(cs);
     this.changeSet = counts;
+    this.changedPages = cs.classified ? new Set(cs.pages.map((p) => p.source_path)) : null;
     // Gate on the RING, not on `shipInProgress`: the latter clears as soon as
     // the last channel settles, but the ship ring stays mounted for another
     // 1200ms. A seal landing in that window would paint the resting arcs over
@@ -2147,33 +2180,22 @@ export class DeployHandler {
   }
 
   /**
-   * Is the site fully published? Then the website chip wears the filled dot;
-   * otherwise it falls back to the ring.
-   *
-   * The website is the one channel with a real "is anything waiting" signal —
-   * the change set. Syndicators only know whether they were EVER published to
-   * (`syndicated:` frontmatter), and the site is not one of those targets, so
-   * without this the chip sat on the ring forever and "everything is live"
-   * looked exactly like "40 unpublished edits".
-   *
-   * `null` — fall back to the ring — whenever the answer is not a confident
-   * yes: mid-ship, no deployment, or no classified record. "We do not know"
-   * must never render as "all clear". `isNothingToPublish` is shared with the
-   * publish button's tooltip so the dot and the sentence beside it cannot
-   * disagree. Routed through the override so publication-manager stays the one
-   * place a lamp is chosen.
+   * Tell the rail what the last publish left, which only the change set says.
+   * The site counts as current only on a confident yes, never mid-ship, without
+   * a deployment or without a classified record. `isNothingToPublish` is shared
+   * with the button's tooltip, so the mark and the sentence cannot disagree.
    */
-  private syncWebsiteLamp(): void {
-    const deployed =
-      !this.isDeploying && !this.shipRingMounted &&
-      this.websiteEnabled && this.cachedHasDeployment &&
+  private syncSite(): void {
+    if (typeof window === 'undefined') return;
+    const current =
+      !this.isDeploying && !this.shipRingMounted && this.cachedHasDeployment &&
       this.changeSet !== null && isNothingToPublish(this.changeSet);
-    this.setSyndicatorLamp('website', deployed ? 'current' : null);
+    window.mossPublicationManager?.setSite(current, this.changedPages);
   }
 
   /** Update disabled state based on selected deploy channels */
   public updateDisabledState(): void {
-    this.syncWebsiteLamp();
+    this.syncSite();
     const inFlight = this.isDeploying || (this.shipRingMounted && !this.verificationPhase);
     if (applyPublishWait(this.button, inFlight)) return;
     const hasChannels = this.page.platforms.length > 0;
@@ -2224,10 +2246,13 @@ export class DeployHandler {
       // publishing their site for the twentieth time from a second laptop.
       // A site with nothing new can still have copies to send: say those, never "Nothing to publish".
       const copiesOnly = this.page.copiesDue.length > 0 && (!this.websiteEnabled || isNothingToPublish(this.changeSet));
+      // With the site left out while the folder is ahead of it, a copy still says what the live page says.
+      const behind = !this.websiteEnabled && this.changeSet.classified && !isNothingToPublish(this.changeSet);
+      const places = copiesOnly ? this.page.copiesDue : this.enabledSyndicators();
       this.button.setAttribute(
         'data-tooltip',
-        copiesOnly
-          ? t('changeset.copies_due', { places: andList(this.page.copiesDue.map(placeName)) })
+        copiesOnly || behind && places.length > 0
+          ? t(behind ? 'changeset.copies_published' : 'changeset.copies_due', { places: andList(places.map(placeName)) })
           : formatChangeSetTooltip(this.changeSet, this.cachedHasDeployment, this.cachedTargetName),
       );
     } else {

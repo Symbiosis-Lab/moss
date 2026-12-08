@@ -274,12 +274,6 @@ export function createSubdomainField(options: SubdomainFieldOptions): SubdomainF
 
   el.appendChild(inlineEdit.el);
 
-  /** Push a validation error through InlineEdit's own status pipeline. */
-  const surfaceThroughInlineEdit = (): void => {
-    inlineEdit.input.focus();
-    inlineEdit.input.dispatchEvent(new FocusEvent('blur'));
-  };
-
   return {
     el,
     inlineEdit,
@@ -308,29 +302,8 @@ export function createSubdomainField(options: SubdomainFieldOptions): SubdomainF
     },
     async checkAvailable() {
       const raw = inlineEdit.input.value;
-      if (validateSlugSync(raw) !== null) {
-        surfaceThroughInlineEdit();
-        return { ok: false as const };
-      }
-      const slugged = slugify(raw);
-      let available = false;
-      try {
-        const r = await options.commands.checkSiteIdAvailable(slugged);
-        if (r.status === 'ok') {
-          available = r.data;
-        } else {
-          surfaceThroughInlineEdit();
-          return { ok: false as const };
-        }
-      } catch {
-        // Network error — let the server be the one to reject.
-        available = false;
-      }
-      if (!available) {
-        surfaceThroughInlineEdit();
-        return { ok: false as const };
-      }
-      return { ok: true as const, slug: slugged };
+      if (!(await inlineEdit.validate())) return { ok: false as const };
+      return { ok: true as const, slug: slugify(raw) };
     },
     destroy() {
       inlineEdit.input.removeEventListener('input', onInput);

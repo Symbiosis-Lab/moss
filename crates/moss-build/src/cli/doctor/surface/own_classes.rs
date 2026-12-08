@@ -26,7 +26,7 @@ use regex::Regex;
 use scraper::{Html, Selector};
 
 use super::theme_rules::NOT_SELECTOR_BLOCKS;
-use crate::build::theme_lint::{strip_comments, style_rules};
+use moss_core::css::{strip_comments, style_rules};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnClass {

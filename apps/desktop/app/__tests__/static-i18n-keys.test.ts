@@ -22,3 +22,21 @@ describe.each(PAGES)("data-i18n keys in %s", (page) => {
     expect(UI_STRINGS.en).toHaveProperty([key]);
   });
 });
+
+/** An icon button shows no words, so hovering it must name what it does, in the reader's language. */
+describe("icon buttons in app/index.html", () => {
+  const html = readFileSync(resolve(ROOT, "app/index.html"), "utf8");
+  const buttons = [...html.matchAll(/<button\b[^>]*\bmoss-icon-button\b[^>]*>/g)].map((m) => m[0]);
+
+  it("finds the toolbar's icon buttons", () => {
+    expect(buttons.some((b) => b.includes("moss-device-toggle"))).toBe(true);
+  });
+
+  it.each(buttons.map((b) => [b.match(/data-i18n-aria="([^"]+)"/)?.[1] ?? b, b]))(
+    "%s has a translated tooltip",
+    (_, button) => {
+      expect(button).toMatch(/\bdata-tooltip="[^"]+"/);
+      expect(button.match(/data-i18n-tooltip="([^"]+)"/)?.[1]).toBe(button.match(/data-i18n-aria="([^"]+)"/)?.[1]);
+    },
+  );
+});

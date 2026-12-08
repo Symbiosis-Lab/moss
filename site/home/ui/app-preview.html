@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>moss page preview</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: grid; grid-template-rows: 1fr auto; background: #fff; }
+  html[data-theme="dark"] body { background: #1b1b1a; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; }
+  .note { margin: 0; padding: 0.5rem 0.875rem; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f3ef; color: #3c3b37; border-top: 1px solid #e3e1da; }
+  html[data-theme="dark"] .note { background: #262624; color: #d8d6cf; border-color: #3a3936; }
+</style>
+</head>
+<body>
+<iframe title="Page preview"></iframe>
+<p class="note" role="status" hidden></p>
+<script type="module" src="demo/preview-host.js"></script>
+</body>
+</html>

@@ -270,6 +270,7 @@ export class PluginSection implements SettingsSection {
     };
     void showAccount();
     bindAction(signOut, {
+      name: "settings.plugin-sign-out",
       busyLabel: t("plugin.connection.signing_out"),
       run: () => commands.signOutAccount(config.plugin_id),
       // Redrawn on every outcome: a step that failed may still have signed the
@@ -307,8 +308,6 @@ export class PluginSection implements SettingsSection {
       let reason = t("plugin.connection.connect_failed", { name: this.tabLabel });
       try {
         if (recheck) return await showAccount(true);
-        await commands.clearLoginDismissed(config.plugin_id).catch(() => { /* best effort */ });
-        if (!current()) return;
         const result = await commands.connectAccount(config.plugin_id, asked());
         if (!current()) return;
         if (result.status === "error") {
@@ -515,6 +514,7 @@ export async function fillVersionRow(el: HTMLElement, pluginId: string, live: ()
     // busy in the click's own frame. It is also the only way an update is
     // ever taken: moss offers, and a person decides.
     bindAction(btn, {
+      name: "settings.plugin-update",
       busyLabel: t("plugin.version.updating"),
       run: () => commands.updatePlugin(pluginId),
       // Refilled on every outcome, not only success, and that is what says

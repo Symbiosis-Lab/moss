@@ -2024,6 +2024,22 @@ describe('PreviewManager', () => {
       expect((previewManager as any).refreshAfterFirstNavigation).toBe(false);
     });
 
+    test('the host hears how each edit painted, and never which page', async () => {
+      const reportPaint = vi.fn(async () => {});
+      host.reportPaint = reportPaint;
+      mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
+      mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };
+      vi.spyOn((previewManager as any).navigationManager, 'morph').mockResolvedValue('applied');
+      const refreshSpy = vi.spyOn(previewManager, 'refresh');
+
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['blog/post.html'] });
+      await refreshSpy.mock.results[0].value;
+      (previewManager as any).handleFileChangeEvent({ changed_output_files: ['about/index.html'] });
+
+      expect(reportPaint.mock.calls).toEqual([['morph'], ['none']]);
+      host.reportPaint = undefined;
+    });
+
     test('a FileChanged affecting the current page: morph lands → outcome=morph-applied', async () => {
       mockNavState.currentUrl = 'http://localhost:3000/blog/post.html';
       mockNavState.activePage = { url: mockNavState.currentUrl, sourceFile: null };

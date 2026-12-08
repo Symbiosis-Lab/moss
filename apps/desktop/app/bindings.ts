@@ -423,6 +423,18 @@ async setPostChannel(folderPath: string, source: string, channel: string, on: bo
 }
 },
 /**
+ * Make a post's copy go out a second time with the next publish, or take that
+ * back. Returns what its buttons show after.
+ */
+async postAgain(folderPath: string, source: string, channel: string, again: boolean) : Promise<Result<ChannelChoice[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("post_again", { folderPath, source, channel, again }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The panel bar's Skip: the channel is off for this post, its copy ends, and
  * the send goes on. The page closes as its opener's own change, since a close
  * by anyone else stops the send.
@@ -805,46 +817,6 @@ async channelAccount(pluginId: string) : Promise<Result<AccountState, string>> {
 async signOutAccount(pluginId: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("sign_out_account", { pluginId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Write `login_dismissed: true` into the plugin's per-folder config.json.
- * 
- * Called when a person closes a sign-in page (a left drag or Enter on the
- * divider, `closeBrowserPanel`) so that the auto-open-once
- * latch suppresses future auto-opens for this folder, even after rebuild.
- * The flag is per-folder because `config.json` lives inside the project's
- * `.moss/plugins/<plugin_id>/` directory.
- * 
- * The dismiss flag is distinct from "never logged in" (absence of
- * `boundUserName`): it signals deliberate user choice to defer login,
- * not just unconnected state. Clearing it (via `clear_login_dismissed`)
- * re-enables auto-open on the next folder preview.
- * 
- * Errors are logged but not propagated — a failed write is non-fatal;
- * the TS latch still prevents immediate re-open within the session.
- */
-async setLoginDismissed(pluginId: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_login_dismissed", { pluginId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Clear `login_dismissed` from the plugin's per-folder config.json.
- * 
- * Called by the "Connect to Matters" button in the plugin settings section
- * so that the next folder preview can auto-open login again (if the user
- * still has no valid session).
- */
-async clearLoginDismissed(pluginId: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_login_dismissed", { pluginId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1963,14 +1935,14 @@ async getAssignableDomains() : Promise<Result<AssignableDomain[], string>> {
 }
 },
 /**
- * Assign (or reassign) an owned domain to a site.
+ * Assign (or reassign) an owned domain to the open folder's site, and write it
+ * into the folder.
  * 
- * Calls PUT /api/domains/:host/assign with body `{ folder_id }`.
  * The domain must already be owned by the authenticated user.
  */
-async assignDomain(host: string, folderId: string) : Promise<Result<null, string>> {
+async assignDomain(host: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("assign_domain", { host, folderId }) };
+    return { status: "ok", data: await TAURI_INVOKE("assign_domain", { host }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2143,28 +2115,31 @@ async discoverDnsProvider(host: string) : Promise<Result<DnsProvider, string>> {
 }
 },
 /**
- * Claim a domain the user already owns for this site.
+ * Connect a domain the user already owns to the open folder's site, and write
+ * it into the folder. Also "Finish setting up acceleration", since every part
+ * is idempotent.
  * 
  * Ownership needs no separate challenge: pointing DNS at the deployer's
  * target *is* the proof, and the server's 409 covers the one case that
  * matters — a hostname already claimed by somebody else's site.
  */
-async linkCustomDomain(siteId: string, domain: string) : Promise<Result<null, string>> {
+async linkCustomDomain(domain: string) : Promise<Result<LinkedDomain, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("link_custom_domain", { siteId, domain }) };
+    return { status: "ok", data: await TAURI_INVOKE("link_custom_domain", { domain }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * Where this domain's CDN hostname is, as the server sees it.
+ * Who runs this domain's DNS, where its CDN hostname is, and the records that
+ * get it there, as the server sees them.
  * 
  * The only remote half of the status row: everything else the panel says is
  * observed locally by `probe_domain`. Read-only, so it is safe to poll while
  * the user is waiting for validation.
  */
-async getDomainCdn(host: string) : Promise<Result<DomainCdn, string>> {
+async getDomainCdn(host: string) : Promise<Result<HostedDomain, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_domain_cdn", { host }) };
 } catch (e) {
@@ -2731,6 +2706,19 @@ async pendingImportMembers(folder: string) : Promise<Result<MemberReport | null,
 }
 },
 /**
+ * Adds the readers of the list `pending_import_members` reported as
+ * subscribers to the whole site, then deletes the list. The addresses stay
+ * native; the renderer gets only how many were added.
+ */
+async addImportMembers(folder: string, id: string) : Promise<Result<number, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_import_members", { folder, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Deletes the list `pending_import_members` reported, by its id.
  */
 async discardImportMembers(folder: string, id: string) : Promise<Result<null, string>> {
@@ -3057,6 +3045,28 @@ async emailListForms(projectPath: string) : Promise<Result<FormSummary[], string
 async emailFormResponses(projectPath: string, scope: string) : Promise<Result<FormResponse[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("email_form_responses", { projectPath, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One summary per request form; `sentTo` is null because answers go nowhere but the folder.
+ */
+async requestForms(projectPath: string) : Promise<Result<FormSummary[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("request_forms", { projectPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One request form's answers, newest first.
+ */
+async requestFormEntries(projectPath: string, form: string) : Promise<Result<FormResponse[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("request_form_entries", { projectPath, form }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3667,6 +3677,9 @@ async getFolderTrust() : Promise<Result<FolderTrust, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async reportPaint(paint: Paint) : Promise<void> {
+    await TAURI_INVOKE("report_paint", { paint });
 }
 }
 
@@ -3699,7 +3712,7 @@ check: ToastAction; quit: ToastAction }
  * session this computer holds. A `name` is only ever a name the channel or
  * the binding gave: an account id is never shown in its place.
  */
-export type AccountState = { state: "signed-in"; name: string | null } | 
+export type AccountState = { state: "signed-in"; name: string | null; verified_id?: string | null } | 
 /**
  * The folder is bound, to `name` when it has one, and this computer has
  * no session for it.
@@ -4490,7 +4503,20 @@ pages: ChangedPage[];
  */
 removed: RemovedAddress[] }
 export type ChangedPage = { source_path: string; verb: PageVerb }
-export type ChannelChoice = { channel: string; on: boolean; origin: ChoiceOrigin; reason?: string | null }
+export type ChannelChoice = { channel: string; on: boolean; origin: ChoiceOrigin; reason?: string | null; 
+/**
+ * How its copy stands, on or off, as the page was last published.
+ */
+rest: Rest; 
+/**
+ * Whether the next publish sends it once the page has been edited since.
+ */
+edit_goes: boolean; resume_draft?: ResumeDraft | null; blocked_draft: boolean; 
+/**
+ * Whether its send hands the copy to the network's editor, so the shell
+ * can open that panel on the press, before the build.
+ */
+opens_editor: boolean }
 /**
  * Where a channel comes from — invisible to the user, used internally
  * to route install/uninstall/icon operations.
@@ -5319,19 +5345,6 @@ currency?: string | null;
  */
 error?: string | null }
 /**
- * The CDN state of one custom hostname, plus the records that get it there.
- * 
- * The records are `DnsRecord` — the same shape a deploy plugin's `DnsTarget`
- * carries — rather than the server's own `{type, subdomain, value}` triple,
- * so the records table renders one shape whatever produced it.
- */
-export type DomainCdn = { cdn_status: CdnStatus; 
-/**
- * What the user has to have in their zone. Empty while the CDN is
- * disabled — there is nothing to paste until a hostname exists.
- */
-records: DnsRecord[] }
-/**
  * The flat per-project view of deployment state that every caller reads and
  * writes — NOT the persisted shape. `get_domain_config` composes it from
  * [`DeploymentState`] (project-scoped fields + the ACTIVE target's
@@ -5727,10 +5740,15 @@ export type EditorFill = { editor: EditorFillTarget; title?: string | null; part
  */
 more: boolean; cover?: EditorFillCover | null }
 /**
- * The article's cover, placed through the editor's own control before the
- * body. A control is a CSS selector or `text:<words>`.
+ * An editor's own control that takes one picture: `open` it, give `field` the
+ * picture, click `confirm`, and wait for one more `done`. Each is a CSS selector
+ * or `text:<words>` (`control` in `fill_editor.js`).
  */
-export type EditorFillCover = { open: string; field: string; confirm?: string | null; done: string; picture: EditorFillPicture }
+export type EditorFillControl = { open: string; field: string; confirm?: string | null; done: string }
+/**
+ * The article's cover, placed through the editor's own control before the body.
+ */
+export type EditorFillCover = ({ open: string; field: string; confirm?: string | null; done: string }) & { picture: EditorFillPicture }
 export type EditorFillPart = { html: string } | { picture: EditorFillPicture }
 export type EditorFillPicture = { url: string; name: string; type: string; base64: string }
 /**
@@ -5749,7 +5767,16 @@ upload?: string | null;
  * The network keeps pasted pictures at addresses of its own, so one left at
  * the site's address was not taken.
  */
-rehosts: boolean }
+rehosts: boolean; 
+/**
+ * What the editor's addresses begin with. Nothing is put in anywhere else.
+ */
+at?: string[] | null; 
+/**
+ * The editor's own control for a picture at the caret, for an editor that
+ * only previews a pasted one.
+ */
+picture?: EditorFillControl | null }
 /**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
@@ -6144,7 +6171,12 @@ scheduled: boolean;
  * moss could not tell whether it is still a draft, so it was left as it
  * was. moss's word: a plugin's is dropped.
  */
-unread: boolean }
+unread: boolean; 
+/**
+ * moss filled it and its page was shut before the person saw it, so a
+ * later send fills it again where nothing can read it. moss's word too.
+ */
+unseen: boolean }
 export type HeadingsRule = "two-levels"
 /**
  * Why a copy was left for a later run.
@@ -6240,6 +6272,19 @@ export type HookSignal = { type: "progress"; phase: string; current: number; tot
  */
 { type: "complete"; success: boolean; error: string | null; result?: HookResult | null }
 export type HostKind = "apex" | "www" | "subdomain"
+/**
+ * A domain as moss's server has it.
+ */
+export type HostedDomain = { cdn_status: CdnStatus; 
+/**
+ * moss runs the DNS, so there is nothing for the user to add or to start.
+ */
+managed: boolean; 
+/**
+ * What the user has to have in their zone. Empty for a managed domain,
+ * before a hostname exists, and when the server could not read them.
+ */
+records: DnsRecord[] }
 /**
  * Environment info returned to the frontend.
  */
@@ -6399,6 +6444,14 @@ last_updated: string }
  * for a service whose keys come in several forms.
  */
 export type Length = number | [number, number]
+/**
+ * The domain is connected, whatever this says.
+ */
+export type LinkedDomain = { 
+/**
+ * Acceleration was asked for and refused; asking again is safe.
+ */
+acceleration_failed: boolean }
 export type ListPick = { new: string } | string
 /**
  * How Locate… ended, for the launcher to say in its own words.
@@ -6590,7 +6643,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
  * frontend sink.
  */
-{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | { kind: "OpenSettingsModal" } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
+{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | 
+/**
+ * Opens the folder's Settings; `section` names the one to show, such as
+ * `email` for Subscribers.
+ */
+{ kind: "OpenSettingsModal"; payload: { section: string | null } } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
 /**
  * Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
  * NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic
@@ -6709,13 +6767,6 @@ folder_path: string } } |
  * Routed via `emit_to("main", …)` — NOT broadcast.
  */
 { kind: "SignInClosing"; payload: { panel: number } } | 
-/**
- * A plugin whose process hook needs its account has none bound for this
- * folder, and the person has not dismissed the prompt. Emitted before
- * the process hooks run; the app shell opens that plugin's login once
- * per folder and plugin.
- */
-{ kind: "PluginNeedsConnection"; payload: { project_path: string; plugin: string } } | 
 /**
  * The app UI language changed at runtime (live switch, no restart).
  * 
@@ -7066,6 +7117,10 @@ export type PageVerb =
  * `(kind, path)` alone.
  */
 export type PageVerdict = { kind: PublishReceiptPageKind; path: string; ok: boolean }
+/**
+ * How the preview answered an edit; the words are moss's [`record::PAINTS`].
+ */
+export type Paint = "morph" | "reload" | "morph_failed_reload" | "none"
 export type PanelAddress = { host: string; secure: boolean; display: string }
 export type PanelChrome = { revision: number; address: PanelAddress | null; name: string; plugin_icon: string | null; favicon: string | null }
 /**
@@ -8582,6 +8637,27 @@ export type ResolvedSort = { axis: SortAxis; explicit_order: string[] | null }
  * What became of a response's answers on the way to the newsletter.
  */
 export type ResponseDelivery = "sent" | "sending" | "failed" | "replaced" | "unconfirmed"
+export type Rest = 
+/**
+ * The next publish sends it. `second`: as a second post, which can still be
+ * taken back.
+ */
+{ at: "goes"; second: boolean } | 
+/**
+ * On the network, with nothing to send. `since`: when moss last heard of it.
+ * `scheduled`: the network publishes it later. `gone`: the network says it
+ * was deleted.
+ */
+{ at: "out"; url: string | null; since: string | null; scheduled: boolean; gone: boolean } | 
+/**
+ * No publish sends it; the author decides. `failed`: nothing was posted.
+ * Otherwise it may be out, and moss can't tell.
+ */
+{ at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null }
+/**
+ * The recorded article and account selected for one page's next publish.
+ */
+export type ResumeDraft = { uid: string; channel: string; id: string; account: string }
 /**
  * String-shape classification of the opened root, wire form. Mirrors
  * [`crate::nested_roots::RootClass`]; the screen renders it, it never
@@ -8839,7 +8915,7 @@ only_source: string; only_channel: string | null;
 /**
  * Channels whose unconfirmed copy the author said to post anyway.
  */
-retry?: string[] }
+retry?: string[]; resume_draft?: ResumeDraft | null }
 export type SendResult = { recipient_count: number; send_id: string; deduped: boolean; 
 /**
  * Addresses the server actually left out (those that were in the base audience).
@@ -8895,11 +8971,15 @@ export type Sent = (
 /**
  * `missing`: what the network's editor did not take (picture addresses, "title").
  * `scheduled`: the network publishes it later, by itself.
- * `unread`: moss could not tell whether it was published, and left it as it was.
  */
-{ outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean; unread: boolean } | 
+{ outcome: "handed_off"; text: string; open_url: string | null; missing: string[]; scheduled: boolean } | 
 /**
- * Nothing was posted; tried again next run.
+ * A waiting draft moss could not tell was still one, so this run put
+ * nothing in it.
+ */
+{ outcome: "left_as_it_was"; open_url: string | null } | 
+/**
+ * Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
  */
 { outcome: "refused"; cause: Cause; reason: string } | 
 /**
@@ -9785,7 +9865,7 @@ export type StarterState =
  */
 export type StarterStateRow = { id: string; rev: number; state: StarterState; 
 /**
- * "Use this template" is copying it into a folder: its source
+ * "Use this starter folder" is copying it into a folder: its source
  * download's progress, `done == total` while it unpacks. Kept apart from
  * `state`, which goes on saying what the preview is doing.
  */

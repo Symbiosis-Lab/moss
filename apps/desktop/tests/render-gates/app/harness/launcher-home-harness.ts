@@ -58,6 +58,7 @@ const drop = mountDrop(document.getElementById('launcher-drop')!, {
 const importDoor = mountImportDoor(document.getElementById('launcher-import')!, {
   available: () => true,
   exclusive: async (action) => action(),
+  pickFile: async () => null,
   // Rust's answer for an address on the person's network (scrape_tests.rs
   // proves the rule): theirs when typed; `FromLink` when a link filled it,
   // worded as the desktop words it. Any other address waits forever.

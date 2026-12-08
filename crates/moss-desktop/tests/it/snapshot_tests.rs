@@ -708,8 +708,8 @@ fn test_homepage_collection_cards_with_covers() {
 
     // Should have title and count in card content
     assert!(
-        homepage_content.contains("moss-card-content"),
-        "Collection cards should have moss-card-content section"
+        homepage_content.contains("moss-card-body"),
+        "Collection cards should have moss-card-body section"
     );
 }
 

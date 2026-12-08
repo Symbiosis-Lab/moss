@@ -1742,7 +1742,7 @@ fn colophon_slot_merge_emits_class_even_without_lookup() {
         community_rating_count: None,
         external_urls: None,
     };
-    // The single file older moss kept, keyed by uid: the build moves it first.
+    // The single file older moss kept, keyed by uid: the build reads it first.
     let legacy = serde_json::json!({"schemaVersion": "2.0.0", "articles": {"uid-r": review_item}});
     std::fs::write(social_dir.join("review.json"), serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
     let mut article_map = HashMap::new();
@@ -1799,7 +1799,6 @@ fn colophon_slot_merge_emits_class_even_without_lookup() {
         after_title
     );
     assert!(after_title.contains("★★★☆☆"), "the article's own rating: {after_title}");
-    assert!(!social_dir.join("review.json").exists(), "the old file moved into the per-item store");
 }
 
 // ===== should_inject_subscribe_assets helper =====

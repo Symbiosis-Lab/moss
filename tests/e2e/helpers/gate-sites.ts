@@ -1070,6 +1070,44 @@ ${Array.from({ length: 14 }, (_, i) => `[![Card ${i + 1}](tile.svg)](https://exa
 
 After the row.
 `,
+    // A plain grid, a fitting row and an overflowing row of one N on one
+    // page: all three draw the same card width, and the overflowing row's
+    // peek sits past the column edge rather than inside it.
+    "scroll-row-widths.md": `---
+title: Scroll Row Widths
+uid: "gcis0111"
+---
+
+:::grid 3
+Card 1
++++
+Card 2
++++
+Card 3
+:::
+
+:::grid 3 {scroll label="Fits"}
+Card 1
++++
+Card 2
++++
+Card 3
+:::
+
+:::grid 3 {scroll label="Overflows"}
+Card 1
++++
+Card 2
++++
+Card 3
++++
+Card 4
++++
+Card 5
+:::
+
+After the rows.
+`,
     "scroll-row-fits.md": `---
 title: Scroll Row Fits
 uid: "gcis0107"
@@ -2148,6 +2186,32 @@ A cell that fills the column's last quarter, where the note must not sit.
 
 [^w]: A note long enough to run over several lines of the margin, as a step
     for one system does.
+`,
+    // A note cited just above an overflowing scroll row: the row's peek must
+    // stop short of the note in the gutter.
+    "Scroll.md": `---
+title: Scroll beside a note
+uid: "ftg00106"
+---
+
+# Scroll beside a note
+
+One line.[^s]
+
+:::grid 3 {scroll label="Overflows"}
+Card 1
++++
+Card 2
++++
+Card 3
++++
+Card 4
++++
+Card 5
+:::
+
+[^s]: A note long enough to run over several lines of the margin, down beside
+    the row of cards below it.
 `,
     ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
     ".moss/theme/style.css": `.fine p { font-size: 0.8rem; max-inline-size: 36rem; }
@@ -6328,5 +6392,86 @@ The programme follows.
   background: #16232b var(--moss-hero-image, none) center top / 100vw auto repeat-y;
 }
 `,
+  },
+};
+
+// Plain listings of rows, and a theme that centres a grid's short last row: the recipe is copied from
+// "Centre a short last row" in the guide's authoring reference; change both together.
+// Served by playwright/listing-rows.config.ts.
+const EVENT = (title: string, start: string) => `---
+title: ${title}
+start: ${start}
+location: Riverside Community Hall
+---
+
+Doors at seven.
+`;
+
+export const LISTING_ROWS_GATE: ScratchSiteSpec = {
+  name: "listing-rows-gate",
+  files: {
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+
+[terms.places]
+type = "place"
+fields = ["location"]
+`,
+    ".moss/places.toml": `["Riverside Community Hall"]
+lat = 40.7
+lng = -74.0
+precision = "city"
+
+["Harbour Pavilion"]
+lat = 40.71
+lng = -74.01
+precision = "city"
+`,
+    ".moss/theme/style.css": `.moss-cards[data-layout="grid"] { display: flex; flex-wrap: wrap; justify-content: center; }
+.moss-cards[data-layout="grid"] > .moss-card { display: block; flex: 0 1 var(--moss-card-min, 280px); min-inline-size: 0; }
+`,
+    "index.md": `---
+title: River Notes
+uid: "lrows0001"
+children: false
+---
+
+What is on this season.
+
+![[events/]]
+
+Every event is free; bring a friend.
+`,
+    "events/index.md": `---
+title: Events
+uid: "lrows0010"
+children_style: list
+children_group: none
+---
+`,
+    "events/reading.md": EVENT("An evening of readings from the winter anthology", "2026-03-14T19:00"),
+    "events/workshop.md": EVENT("Workshop", "2026-04-02T18:30"),
+    "events/film.md": EVENT("Film night: three short documentaries", "2026-05-20T20:00"),
+    // A folder with a description draws its date, places and count after the title.
+    "events/festival/index.md": `---
+title: Harbour festival
+uid: "lrows0011"
+date: 2026-06-13
+location: [Riverside Community Hall, Harbour Pavilion]
+description: Two days of music by the water.
+---
+`,
+    "events/festival/opening.md": EVENT("Opening concert", "2026-06-13T11:00"),
+    "season/index.md": `---
+title: Season
+uid: "lrows0020"
+children_style: grid
+---
+`,
+    ...Object.fromEntries(
+      ["First", "Second", "Third", "Fourth", "Fifth"].map((n) => [`season/${n.toLowerCase()}.md`, `---\ntitle: ${n} round\n---\n\nShortlist.\n`]),
+    ),
   },
 };

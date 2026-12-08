@@ -487,7 +487,7 @@ fn every_record_moss_can_write_parses_and_streams() {
     use moss_build::build::record;
     for kind in record::KINDS {
         let target = match kind.name {
-            n if n == record::BUILD.name => BUILD,
+            n if n == record::BUILD.name || n == record::EDIT_TO_PAINT.name => BUILD,
             n if n == record::DEPLOY.name => DEPLOY,
             other => panic!("{other}: no target, so it never streams"),
         };
@@ -495,9 +495,9 @@ fn every_record_moss_can_write_parses_and_streams() {
         let line = format!("[2026-11-12][10:00:00][1][{target}][INFO] {message}\n");
         let parsed = parse_record(&line).unwrap_or_else(|| panic!("{line}"));
         assert_eq!(parsed.kind.name, kind.name);
-        let mut buf = Buffer::default();
-        buf.push(classify(target, log::Level::Info), line.clone());
-        assert_eq!(buf.take_batch(), Some(line), "a lone {} streams as written", kind.name);
+        let (mut buf, t0) = (Buffer::default(), std::time::Instant::now());
+        buf.push_at(classify(target, log::Level::Info), line.clone(), t0);
+        assert_eq!(buf.take_batch_at(t0 + ROLLUP_WINDOW), Some(line), "a lone {} streams as written", kind.name);
     }
 }
 
@@ -614,6 +614,29 @@ fn a_minute_of_build_summaries_streams_as_one_rollup_and_the_slowest_build() {
             .to_string()
             + &untimed(&summary("ok", "content", 100))
     );
+}
+
+fn paint(outcome: &str, total: u64) -> String {
+    format!("[2026-11-12][10:00:00][1][build][INFO] edit_to_paint.summary outcome={outcome} trigger=content total={total}ms\n")
+}
+
+#[test]
+fn a_minute_of_paints_rolls_up_by_outcome_with_the_slowest_paint() {
+    let t0 = std::time::Instant::now();
+    let mut buf = Buffer::default();
+    for i in 1..=20u64 {
+        buf.push_at(Class::Record, paint("morph", i * 10), t0 + Duration::from_millis(100 * i));
+    }
+    buf.push_at(Class::Record, paint("morph_failed_reload", 900), t0 + Duration::from_secs(5));
+    assert_eq!(buf.take_batch_at(t0 + Duration::from_secs(55)), None, "a paint is only counted while the minute is open");
+    let batch = buf.take_batch_at(t0 + ROLLUP_WINDOW + Duration::from_secs(5)).expect("sent once the minute closes");
+    assert_eq!(
+        untimed(&batch),
+        "[support-stream] perf.builds count=0 morph_paint_p50=100ms morph_paint_p95=190ms morph_paint_max=200ms morph_failed_reload_paint_p50=900ms morph_failed_reload_paint_p95=900ms morph_failed_reload_paint_max=900ms\n"
+            .to_string()
+            + &untimed(&paint("morph_failed_reload", 900))
+    );
+    assert!(!batch.contains('/') && !batch.contains("path="), "{batch}");
 }
 
 #[test]
@@ -939,7 +962,9 @@ fn a_planted_title_reaches_neither_a_crash_report_nor_the_stream() {
         log_at(&*logger, Info, DEPLOY, format_args!("push_site ok: url=https://mira.example/{}", std::hint::black_box(TITLE)));
         log_at(&*logger, Info, BUILD, format_args!("build.summary outcome=ok trigger=full total=12ms"));
         log_at(&*logger, Info, "plugin", format_args!("[plugin console] {}", std::hint::black_box(TITLE)));
-        log_at(&*logger, Info, "copy", format_args!("substack write POST"));
+        for line in ["write POST", "read GET", "not-read", "closed published"] {
+            log_at(&*logger, Info, "copy", format_args!("substack {line}"));
+        }
         log_at(&*logger, Error, "plugin", format_args!("[plugin console] {}", std::hint::black_box(TITLE)));
         log_at(&*logger, Error, "webview:x@http://localhost:4321/Leaving the harbour/:1:1", format_args!("{}", std::hint::black_box(TITLE)));
         crate::sentry_integration::capture_constant("the test's report");

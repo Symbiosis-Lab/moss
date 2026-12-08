@@ -65,7 +65,7 @@ const LONG_CJK =
 const SHORT = 'A short description.';
 
 // Real emitted shapes, not a lookalike: grid_card.rs's `render_item` puts
-// `.moss-card-cover` and `.moss-card-content` as direct children of
+// `.moss-card-cover` and `.moss-card-body` as direct children of
 // `.moss-card` (grid layout's subgrid rule places them by that assumption),
 // while child_summary.rs's list layout wraps kicker/meta/title/description in
 // `.moss-card-body`, a sibling of `.moss-card-cover` inside `.moss-card-row`.
@@ -74,14 +74,14 @@ function card(layout: 'grid' | 'list', title: string, description: string) {
     + `<span class="moss-card-title">${title}</span>`
     + `<p class="moss-card-description">${description}</p>`;
   if (layout === 'grid') {
-    return `<a href="#" class="moss-card">`
+    return `<a href="#" class="moss-card" data-shape="grid">`
       + `<div class="moss-card-cover moss-card-no-cover"></div>`
-      + `<div class="moss-card-content">${inner}</div>`
+      + `<div class="moss-card-body moss-card-content">${inner}</div>`
       + `</a>`;
   }
   const listInner = `<h3 class="moss-card-title">${title}</h3>`
     + `<p class="moss-card-description">${description}</p>`;
-  return `<a href="#" class="moss-card"><div class="moss-card-row">`
+  return `<a href="#" class="moss-card" data-shape="list"><div class="moss-card-row">`
     + `<div class="moss-card-body">${listInner}</div>`
     + `<div class="moss-card-cover moss-card-no-cover"></div>`
     + `</div></a>`;

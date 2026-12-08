@@ -16,7 +16,17 @@ panel is now.
 optional cover?: "placed" | "missing";
 ```
 
-Whether the fill's `cover` was placed; absent when it had none or the app predates covers.
+Whether the draft shows the fill's `cover`, or one it had; absent when the fill had none or the app predates covers.
+
+***
+
+### cover\_kept?
+
+```ts
+optional cover_kept?: true;
+```
+
+The draft showed a cover before moss did anything, and it was left alone. Absent in an app before this field, which answers `placed` alone.
 
 ***
 

@@ -242,13 +242,9 @@ pub enum PipelineEvent {
     /// plugin manager reports it like any other pipeline event — the shell
     /// paints it on the plugin's task, the CLI prints it.
     PluginProgress(crate::plugins::types::PluginProgressEvent),
-    /// A login-capable plugin has no account bound for this folder and the
-    /// user has not dismissed the prompt. The shell auto-opens login ONCE; a
-    /// headless build says the plugin's content will be skipped.
-    PluginNeedsConnection {
-        plugin: String,
-        project_path: String,
-    },
+    /// A run the person asked for (`moss sync`) has a plugin whose process hook
+    /// needs an account this folder has none of. Only the terminal says it.
+    PluginNeedsConnection { plugin: String },
 }
 
 impl PipelineEvent {

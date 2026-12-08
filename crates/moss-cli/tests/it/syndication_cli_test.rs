@@ -310,7 +310,7 @@ fn a_refused_copy_uses_the_edited_page_and_can_choose_a_different_form() {
     manifest["contributes"]["channel"]["syndication"]["forms"] = serde_json::json!(["short", "long"]);
     std::fs::write(manifest_path, manifest.to_string()).unwrap();
     let refused = deploy(&s, &[]);
-    assert!(stderr(&refused).contains("not posted to fixture (content): text too long"), "{}", stderr(&refused));
+    assert!(stderr(&refused).contains("not posted to fixture (content): text too long. To try again, run moss publish --retry-copies=fixture"), "{}", stderr(&refused));
     assert_eq!(net.lock().unwrap().requests[0].1["form"], "short");
     let records = moss_build::syndication::record::Records::in_vault(&moss_build::moss_paths::MossPaths::new(&s.root));
     let before = records.all().pop().unwrap();

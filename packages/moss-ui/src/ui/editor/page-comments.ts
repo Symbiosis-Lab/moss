@@ -82,7 +82,7 @@ function row(c: PageComment, mod: CommentModeration, folder: () => string | null
   actions.className = 'pc-actions';
 
   /** A write on the open folder; the list reloads after it on every path, so the busy state covers both. */
-  const write = <T,>(fail: Key, run: Write<T>, onOk?: (value: T) => void): Omit<ActionSpec<EngineResult<T>>, 'trigger'> => ({
+  const write = <T,>(fail: Key, run: Write<T>, onOk?: (value: T) => void): Omit<ActionSpec<EngineResult<T>>, 'trigger' | 'name'> => ({
     run: async () => {
       const f = folder();
       if (!f) throw new Error('no folder is open');
@@ -97,15 +97,15 @@ function row(c: PageComment, mod: CommentModeration, folder: () => string | null
   });
   const undo = (run: Write<null>): ToastAction => ({
     label: t('editor.undo'),
-    onClick: () => void runAction({ key: `comment-undo:${c.source}:${c.id}`, ...write('comments.undo_failed', run) }),
+    onClick: () => void runAction({ name: 'comments.undo', key: `comment-undo:${c.source}:${c.id}`, ...write('comments.undo_failed', run) }),
   });
-  const button = <T,>(label: Key, aria: Key, spec: Omit<ActionSpec<EngineResult<T>>, 'trigger'>): HTMLButtonElement => {
+  const button = <T,>(label: Key, aria: Key, spec: Omit<ActionSpec<EngineResult<T>>, 'trigger' | 'name'>): HTMLButtonElement => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'moss-btn moss-btn-secondary moss-btn--small';
     b.textContent = t(label);
     b.setAttribute('aria-label', t(aria, { author: c.author }));
-    bindAction(b, spec);
+    bindAction(b, { ...spec, name: label });
     return b;
   };
 

@@ -60,8 +60,8 @@ pub(crate) fn restore_page(root: &Path, vault_root: &Path, id: &str, path: &str,
 /// Restore what `scope` holds (the whole site, or one folder) to one version:
 /// every entry whose hash differs from `current` is written back (this covers
 /// both an edit since then and a deletion since then — a deleted-since path
-/// simply is not in `current`'s hashes); every page source `current` has
-/// that this version does not goes to the OS Trash ([`pages_to_trash`]).
+/// simply is not in `current`'s hashes); every page source and theme file `current` has
+/// that this version does not goes to the OS Trash ([`files_to_trash`]).
 /// Other files absent from the version, and everything outside `scope`, stay
 /// on disk.
 ///
@@ -105,7 +105,7 @@ pub(crate) fn restore_site(
         }
     }
 
-    for path in pages_to_trash(&held(record::flat_hashes(&record), scope), &current_hashes) {
+    for path in files_to_trash(&held(record::flat_hashes(&record), scope), &current_hashes, record.holds_theme()) {
         match trash(vault_root, &path) {
             Ok(()) => report.trashed.push(path),
             Err(e) => report.failed.push((path, e)),
@@ -117,12 +117,17 @@ pub(crate) fn restore_site(
     report
 }
 
-/// The page sources `current` has that the version does not, sorted: what a
-/// restore moves to the Trash, and what its confirmation counts first.
-pub(crate) fn pages_to_trash(version: &HashMap<String, String>, current: &HashMap<String, String>) -> Vec<String> {
+/// The page and theme sources `current` has that the version does not,
+/// sorted: what a restore moves to the Trash, and what its confirmation
+/// counts first. Images and other files are left alone, and so are theme
+/// files unless the version `holds_theme`.
+pub(crate) fn files_to_trash(version: &HashMap<String, String>, current: &HashMap<String, String>, holds_theme: bool) -> Vec<String> {
+    let trashable = |path: &str| {
+        (holds_theme && path.starts_with(".moss/theme/")) || crate::build::scan::classify::is_page_path(Path::new(path))
+    };
     let mut paths: Vec<String> = current
         .keys()
-        .filter(|path| !version.contains_key(*path) && crate::build::scan::classify::is_page_path(Path::new(path)))
+        .filter(|path| !version.contains_key(*path) && trashable(path))
         .cloned()
         .collect();
     paths.sort();

@@ -419,23 +419,16 @@ impl PluginManager {
     /// background spawning if needed.
     ///
     /// # Timeout: 30s per plugin, 5min total
-    pub async fn execute_process(&self, context: &ProcessContext) -> Result<(), String> {
-        // Before any hook runs: a plugin whose process hook needs its account,
-        // with none bound for this folder and the prompt not dismissed, gets
-        // ONE nudge. The shell auto-opens its login; headless, the reporter
-        // says its content will be skipped (and counts it for `--strict`).
-        // A publish-only channel skips nothing in a build, so it asks for its
-        // account when it is used, never here.
+    pub async fn execute_process(&self, context: &ProcessContext, asked_by: AskedBy) -> Result<(), String> {
+        // Only a run that reaches the network reports a missing account.
         for plugin in self.find_plugins_by_capability(&Capability::Login) {
-            if !plugin.manifest.capabilities.contains(&Capability::Process) {
+            if asked_by != AskedBy::Person || !plugin.manifest.capabilities.contains(&Capability::Process) {
                 continue;
             }
             let name = &plugin.manifest.name;
             if crate::plugins::discovery::plugin_needs_connection(&context.project_path, name) {
-                log::info!(target: "plugin", "[auto-open] {name} needs connection for {} — nudging the shell", context.project_path);
                 self.host.reporter.report(&crate::build::progress::PipelineEvent::PluginNeedsConnection {
                     plugin: name.clone(),
-                    project_path: context.project_path.clone(),
                 });
             }
         }
@@ -460,7 +453,6 @@ impl PluginManager {
             // BackgroundProgress advisory. Suppress the advisory for Login-capable
             // plugins; they self-report via their own PanelTask.
             let has_login = plugin.manifest.capabilities.contains(&Capability::Login);
-            let asked_by = AskedBy::of(context.trigger);
             match self.execute_plugin_javascript(
                 plugin,
                 Capability::Process.hook_name(),
@@ -501,6 +493,7 @@ impl PluginManager {
         &self,
         plugin_id: &str,
         context: &ProcessContext,
+        asked_by: AskedBy,
     ) -> Result<(), String> {
         let plugin = self
             .find_plugin_by_name(plugin_id)
@@ -518,7 +511,6 @@ impl PluginManager {
             .map_err(|e| format!("Failed to serialize context: {}", e))?;
 
         // Execute the hook
-        let asked_by = AskedBy::of(context.trigger);
         self.execute_plugin_javascript(
             &plugin,
             Capability::Process.hook_name(),

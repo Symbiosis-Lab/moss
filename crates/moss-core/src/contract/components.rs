@@ -279,7 +279,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {.summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
+        description: "A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
     },
     ComponentEntry {
         class: "moss-cards-container",
@@ -354,6 +354,12 @@ const CORE: &[ComponentEntry] = &[
         parent: "moss-cards",
         data_attrs: &[
             DataAttr {
+                name: "data-shape",
+                values: &["grid", "list", "minimal"],
+                default: "",
+                description: "The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed, `{.summary}`), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it.",
+            },
+            DataAttr {
                 name: "data-linkblog",
                 values: &[],
                 default: "",
@@ -382,7 +388,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "One card in a listing, in every layout; style one layout with `.moss-cards[data-layout=X] .moss-card`. The element is an `<a>` for ordinary cards and a `<div>` for linkblog cards (`[data-linkblog]`). A card whose cover is a picture moss read carries the picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), for a theme that lays cards out by each cover's shape.",
+        description: "One card in a listing, in every layout; it says its shape as `data-shape` (`grid`, `list` or `minimal`), so style one shape with `.moss-card[data-shape=X]`, which reaches it whichever route drew it. The element is an `<a>` for ordinary cards and a `<div>` for linkblog cards (`[data-linkblog]`). A card whose cover is a picture moss read carries the picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), for a theme that lays cards out by each cover's shape.",
     },
     ComponentEntry {
         class: "moss-card-link",
@@ -474,17 +480,6 @@ const CORE: &[ComponentEntry] = &[
         description: "Modifier applied to `.moss-card-cover` when no cover media is available.",
     },
     ComponentEntry {
-        class: "moss-card-content",
-        kind: "instance",
-        parent: "moss-card",
-        data_attrs: &[],
-        example_html: r#"<div class="moss-card-content">...</div>"#,
-        example_markdown: "",
-        status: Status::Confirmed,
-        since: "1",
-        description: "Text content slot inside a grid-layout `.moss-card` (kicker + title + meta). A card with a cover has a tinted content band (`--moss-cover-color`) with white title, meta and description (`--moss-cover-ink`). A theme that clears that band with `--moss-cover-color: transparent` sets `--moss-cover-ink` to its own text colour, or the text is white on the page.",
-    },
-    ComponentEntry {
         class: "moss-card-row",
         kind: "instance",
         parent: "moss-card",
@@ -504,7 +499,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "Text body slot of a list-layout `.moss-card`.",
+        description: "The card's text: kicker, meta, title, subtitle and description, on every shape. A `grid` card with a cover has a tinted band here (`--moss-cover-color`) with white title, meta and description (`--moss-cover-ink`). A theme that clears that band with `--moss-cover-color: transparent` sets `--moss-cover-ink` to its own text colour, or the text is white on the page.",
     },
     ComponentEntry {
         class: "moss-card-title",

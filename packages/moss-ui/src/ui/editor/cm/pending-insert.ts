@@ -12,32 +12,42 @@ import {
 } from '@codemirror/state';
 import { completionStatus } from '@codemirror/autocomplete';
 
-export type PendingKind = 'wikilink' | 'slash';
-
-/** The keys that end a range. */
-const LEAVE = /[[\]\n]/;
+export type PendingKind = 'wikilink' | 'slash' | 'fence' | 'setting';
 
 /**
- * What differs between the ranges: whether `]` at the
+ * What differs between the ranges: the keys that end it, whether `]` at the
  * end confirms, who owns Escape and Enter, and what stays in the file for each
  * of the three ways out: a row chosen (`chosen`), words left (`words`, given
  * the typed query) and nothing typed (`words` with an empty query).
  */
 interface KindRule {
+  /** Whether typed `text` cannot belong to what the range holds (`before` is the query so far) and so ends it. */
+  leaves: (text: string, before: string) => boolean;
   confirms: boolean;
   ownsKeys: boolean;
   chosen: (p: Pending) => string;
   words: (p: Pending, query: string) => string;
 }
 const KINDS: Record<PendingKind, KindRule> = {
-  wikilink: { confirms: true, ownsKeys: true, chosen: () => '', words: (_p, query) => query },
+  wikilink: { leaves: (text) => BRACKETS.test(text), confirms: true, ownsKeys: true, chosen: () => '', words: (_p, query) => query },
   // The `/` is kept with words, and alone only when the person typed it; the newline a `+` press added stays only for a chosen row.
   slash: {
-    confirms: false, ownsKeys: false,
+    leaves: (text) => BRACKETS.test(text), confirms: false, ownsKeys: false,
     chosen: (p) => p.lead,
     words: (p, query) => (query ? p.open + query : p.typed ? '/' : ''),
   },
+  // `:::` and the name and settings after it: leaving drops the colons and keeps the words. The first word is a name, so only a name's characters continue it; the settings after a space are free text.
+  fence: {
+    leaves: (text, before) => text.includes('\n') || (!/\s/.test(before) && !/^[\w:-]$|^ $/.test(text)),
+    confirms: false, ownsKeys: false, chosen: () => '', words: (_p, query) => query.replace(/^:+/, ''),
+  },
+  // A setting being added to a fence: ` key`, kept with its space when left.
+  setting: {
+    leaves: (text) => !/^[a-z-]$/.test(text), confirms: false, ownsKeys: false,
+    chosen: () => '', words: (p, query) => p.open + query,
+  },
 };
+const BRACKETS = /[[\]\n]/;
 
 export interface Pending {
   /** Names this insert for as long as it lasts, wherever other writers move it. */
@@ -233,7 +243,7 @@ export function dropPending(view: EditorView): boolean {
  * the history and the text goes in, so one undo removes the text and none brings
  * the syntax back.
  */
-export function commitPending(view: EditorView, text: string): boolean {
+export function commitPending(view: EditorView, text: string, caret = text.length): boolean {
   const p = pendingOf(view.state);
   if (!p) return false;
   const removed = view.state.update({
@@ -243,7 +253,7 @@ export function commitPending(view: EditorView, text: string): boolean {
   });
   const confirmed = removed.state.update({
     changes: { from: p.from, insert: text },
-    selection: { anchor: p.from + text.length },
+    selection: { anchor: p.from + caret },
     userEvent: 'input.complete',
   });
   view.dispatch([removed, confirmed]);
@@ -271,7 +281,7 @@ const nameKeys = EditorView.inputHandler.of((view, from, to, text) => {
   if (text === ']' && KINDS[p.kind].confirms && to === hi) {
     return commitPending(view, p.open + pendingQuery(view.state) + p.close);
   }
-  if (LEAVE.test(text)) return cancelPending(view, text);
+  if (KINDS[p.kind].leaves(text, pendingQuery(view.state))) return cancelPending(view, text);
   return false;
 });
 

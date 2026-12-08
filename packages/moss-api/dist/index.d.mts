@@ -1604,10 +1604,25 @@ interface EditorFill {
      */
     upload?: string;
     /**
+     * The editor's own control for a picture at the caret, for an editor that
+     * only previews a pasted picture and never uploads it. Each picture goes
+     * in through it where its place in the article is; an app without it
+     * pastes them.
+     */
+    picture?: EditorFillControl;
+    /**
      * The network keeps pasted pictures at addresses of its own, so one left at
      * the site's address is answered as `missing`.
      */
     rehosts?: boolean;
+    /**
+     * What the editor's addresses begin with, as `https://example.com/write/`:
+     * the new article's and the draft's. On any other page the fill finds no
+     * editor, writes nothing and answers `no-editor`, since a public page's
+     * comment field can match `body`. Without it, every page of the plugin's
+     * domains is taken for the editor's.
+     */
+    at?: string[];
   };
   title?: string;
   parts: EditorFillPart[];
@@ -1630,13 +1645,11 @@ interface EditorFill {
    * control: moss clicks `open` as the person would, gives `field` (an
    * `input[type=file]`) the picture, clicks `confirm` if given, and waits for
    * `done`. A control is a CSS selector or `text:<words>`, a button or link
-   * whose text or label is those words.
+   * whose text or label is those words and which a click would reach; an
+   * open dialog's own comes before the page's. A draft that shows `done`
+   * already keeps its cover.
    */
-  cover?: {
-    open: string;
-    field: string;
-    confirm?: string;
-    done: string;
+  cover?: EditorFillControl & {
     picture: {
       url: string;
       name: string;
@@ -1644,6 +1657,20 @@ interface EditorFill {
       base64: string;
     };
   };
+}
+/**
+ * An editor's own control that takes one picture: moss clicks `open` as the
+ * person would, gives `field` (an `input[type=file]`) the picture, clicks
+ * `confirm` if given, and waits for one more `done` than before. Each is a CSS
+ * selector or `text:<words>`, a button or link whose text or label is those
+ * words and which a click would reach; an open dialog's own comes before the page's.
+ * @category Browser
+ */
+interface EditorFillControl {
+  open: string;
+  field: string;
+  confirm?: string;
+  done: string;
 }
 /**
  * How a fill went. `refused`: the editor's content did not change after the
@@ -1658,8 +1685,10 @@ interface EditorFillAnswer {
   placed: number;
   missing: string[];
   url: string;
-  /** Whether the fill's `cover` was placed; absent when it had none or the app predates covers. */
+  /** Whether the draft shows the fill's `cover`, or one it had; absent when the fill had none or the app predates covers. */
   cover?: "placed" | "missing";
+  /** The draft showed a cover before moss did anything, and it was left alone. Absent in an app before this field, which answers `placed` alone. */
+  cover_kept?: true;
 }
 /**
  * Put an article into the network's editor that this plugin opened in the
@@ -2766,4 +2795,4 @@ declare function showToast(options: ToastOptions | string): Promise<void>;
  */
 declare function dismissToast(id: string): Promise<void>;
 //#endregion
-export { AccountQuery, AddressKind, AdvisoryAction, AdvisoryAppOp, AdvisoryProposal, AdvisoryScope, AdvisorySeverity, ArchType, ArticleBlock, ArtifactSource, BaseContext, BlockAttribute, BlockContribution, BrowserCloseReason, BrowserHandle, BrowserSignIn, CompleteMessage, ConfigureDomainContext, Cookie, CopyJob, CopyOutcome, CopyPart, CopyPicture, CopyRef, DeployAddress, DeployContext, DeploymentInfo, DerivationContribution, DnsRecord, DnsTarget, DownloadOptions, DownloadResult, EditorFill, EditorFillAnswer, EditorFillPart, ErrorMessage, EscapeSpec, ExecuteOptions, ExecuteResult, FetchOptions, FetchResult, FieldDeclaration, GetOptions, HookResult, HookToast, IdentityProof, KeyAlgorithm, KeyInfo, LegacySetupVerdict, ListingContext, ListingResult, ListingStyleContribution, LogMessage, LoginResult, MultipartFilePart, MultipartPostOptions, MultipartTextField, OSType, PageRecord, PlatformInfo, PlatformKey, PluginCategory, PluginHook, PluginManifest, PluginMessage, PostOptions, ProcessContext, ProgressMessage, ProjectFileEntry, ProjectInfo, PublicDataContribution, SetupBlocker, SetupContext, SetupField, SetupForm, SetupVerdict, SignInCancelled, SiteFileInfo, SocialArticleData, SocialComment, SocialDataFile, StartTaskOptions, TOAST_DISMISS_EVENT, TOAST_EVENT, TOAST_UPDATE_EVENT, TaskHandle, TauriCore, ToastAction, ToastOptions, ToastType, ToastVariant, TriggerContext, clearPluginCookies, closeBrowser, dismissToast, downloadAsset, emitEvent, executeBinary, fetchUrl, fileExists, fillEditor, getKey, getPlatformInfo, getPluginCookie, getPluginEnvVar, getSecret, getTauriCore, htmlToMarkdown, httpGet, httpPost, httpPostMultipart, listFiles, listKeys, listProjectTree, listSiteFilesWithSizes, onEvent, openBrowser, openBrowserWithHtml, openSystemBrowser, pluginFileExists, readFile, readPluginFile, readSiteFile, rejectSecret, reportError, reportProgress, returnToEditor, sendMessage, setMessageContext, setPluginCookie, setSecret, showBrowserForm, showToast, signWithKey, startBrowserSignIn, startTask, writeFile, writeFileBinary, writePluginFile };
+export { AccountQuery, AddressKind, AdvisoryAction, AdvisoryAppOp, AdvisoryProposal, AdvisoryScope, AdvisorySeverity, ArchType, ArticleBlock, ArtifactSource, BaseContext, BlockAttribute, BlockContribution, BrowserCloseReason, BrowserHandle, BrowserSignIn, CompleteMessage, ConfigureDomainContext, Cookie, CopyJob, CopyOutcome, CopyPart, CopyPicture, CopyRef, DeployAddress, DeployContext, DeploymentInfo, DerivationContribution, DnsRecord, DnsTarget, DownloadOptions, DownloadResult, EditorFill, EditorFillAnswer, EditorFillControl, EditorFillPart, ErrorMessage, EscapeSpec, ExecuteOptions, ExecuteResult, FetchOptions, FetchResult, FieldDeclaration, GetOptions, HookResult, HookToast, IdentityProof, KeyAlgorithm, KeyInfo, LegacySetupVerdict, ListingContext, ListingResult, ListingStyleContribution, LogMessage, LoginResult, MultipartFilePart, MultipartPostOptions, MultipartTextField, OSType, PageRecord, PlatformInfo, PlatformKey, PluginCategory, PluginHook, PluginManifest, PluginMessage, PostOptions, ProcessContext, ProgressMessage, ProjectFileEntry, ProjectInfo, PublicDataContribution, SetupBlocker, SetupContext, SetupField, SetupForm, SetupVerdict, SignInCancelled, SiteFileInfo, SocialArticleData, SocialComment, SocialDataFile, StartTaskOptions, TOAST_DISMISS_EVENT, TOAST_EVENT, TOAST_UPDATE_EVENT, TaskHandle, TauriCore, ToastAction, ToastOptions, ToastType, ToastVariant, TriggerContext, clearPluginCookies, closeBrowser, dismissToast, downloadAsset, emitEvent, executeBinary, fetchUrl, fileExists, fillEditor, getKey, getPlatformInfo, getPluginCookie, getPluginEnvVar, getSecret, getTauriCore, htmlToMarkdown, httpGet, httpPost, httpPostMultipart, listFiles, listKeys, listProjectTree, listSiteFilesWithSizes, onEvent, openBrowser, openBrowserWithHtml, openSystemBrowser, pluginFileExists, readFile, readPluginFile, readSiteFile, rejectSecret, reportError, reportProgress, returnToEditor, sendMessage, setMessageContext, setPluginCookie, setSecret, showBrowserForm, showToast, signWithKey, startBrowserSignIn, startTask, writeFile, writeFileBinary, writePluginFile };

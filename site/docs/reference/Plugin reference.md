@@ -38,7 +38,9 @@ var HelloPlugin = {
 };
 ```
 
-`moss build . --allow-plugins` then prints `[plugin hello] process done`. | Hook | When it runs | For |
+`moss build . --allow-plugins` then prints a line starting `[plugin hello] process`.
+
+| Hook | When it runs | For |
 |---|---|---|
 | `process` | before each build | fetching outside data, preparing files |
 | `deploy` | on publish | publishing to your own hosting; one plugin per site |
@@ -46,7 +48,7 @@ var HelloPlugin = {
 | `login` | when the person presses Sign in | signing in to the network a channel posts to |
 | `listing` | while a folder's list of pages is drawn | a listing style of the plugin's own |
 
-`capabilities` turns on `process` and `deploy`; a channel's copy hooks and `login` come with `contributes.channel`, and `listing` with `contributes.listing_styles`. moss calls each hook by name on the object `global_name` names.
+`capabilities` names what the plugin does: `process`, `deploy`, `syndicate` (the copy hooks) or `login`. `contributes.processor`, `contributes.deploy_target` and `contributes.channel` turn on the same hooks, and `listing` comes with `contributes.listing_styles`. moss calls each hook by name on the object `global_name` names.
 
 ## Writing in TypeScript
 
@@ -128,13 +130,13 @@ A plugin's settings are a `setup.settings` list on the contribution they belong 
 
 ### Contributions
 
-`contributes` declares what a plugin adds besides hooks: a deploy target, page settings the editor checks and completes (`contributes.frontmatter.fields`), a file type turned into text with no script (`contributes.derivations`), custom blocks, listing styles, a channel and more. Each one is described in the manifest guide.
+`contributes` declares what a plugin adds besides hooks: a deploy target, page settings the editor checks and completes (`contributes.frontmatter.fields`), a file type turned into text with no script (`contributes.derivations`), blocks, listing styles, a channel and more. Each one is described in the manifest guide.
 
 ### Permissions
 
 A plugin runs in a sandbox. To run a program on the computer, it names each one in `requires` as `execute_binary:<name>`. A call to a program it did not name fails with an error. A bare `execute_binary` still grants every program, with a warning on each run; name the program instead.
 
-A plugin that runs a program, as a git deploy runs `git`, names it as `"requires": ["execute_binary:git"]`; most plugins need nothing outside the sandbox.
+A plugin that runs a program, as a git deploy runs `git`, names it as `"requires": ["execute_binary:git"]`.
 
 ### Signing keys
 
@@ -152,7 +154,7 @@ const signature = await signWithKey("ipns", recordBytes);
 - moss signs exactly the bytes passed; any framing the protocol wants, such as an IPNS record's signature prefix, is added first.
 - Algorithms: `ed25519` and `secp256k1-schnorr` (for Nostr).
 
-moss keeps the key out of the folder and out of git, in `.moss/`; it is the site's identity for protocols where the name is the public key, so it is worth backing up.
+A site's keys are in `.moss/keys` and `.moss/identity` inside the folder. git ignores them and a cloud drive copies them, so a second computer can publish the same site. The key is the site's identity for protocols where the name is the public key, so it is worth backing up.
 
 ### Providers
 

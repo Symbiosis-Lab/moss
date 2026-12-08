@@ -158,6 +158,7 @@ mod mac {
                 spin(Duration::from_millis(300));
                 std::future::ready(())
             },
+            |_, _| std::future::ready(Ok(false)),
             |number, result| println!("{takes}: {number} {result}"),
         ));
         let script = NSString::from_str("document.title = ed.innerHTML.replace(/<br>/g, '').replace(/<p><.p>/g, '').replace(/ style=\"[^\"]*\"/g, '')");

@@ -3,40 +3,62 @@
 //! it opened says how the draft stands. `watch_page.js` keeps those answers
 //! from document start; the plugin declares which they are, and the engine's
 //! [`DraftCheck`] reads them. The page can fake one.
+//!
+//! Once a send is over, each draft it left in an editor is looked at once: the
+//! author may have published it there. It is loaded in a webview of its own,
+//! never the panel, so a look can't show a page, fill one or hold the panel.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use moss_build::engine::app_host::FillError;
+use moss_build::syndication::found::{self, Left};
 use moss_build::syndication::landing;
 use moss_build::syndication::plan::ChannelInfo;
+use moss_build::syndication::send::Sent;
 use moss_build::syndication::signals::{DraftCheck, On, Seen, Standing};
 use serde_json::{json, Value};
-use tauri::Manager;
+use tauri::async_runtime::JoinHandle;
+use tauri::webview::PageLoadEvent;
+use tauri::{LogicalPosition, LogicalSize, Manager};
 
-use super::fill::{again_if_cut_off, step, EditorFill, LOAD_SETTLE};
+use super::fill::{again_if_cut_off, run_in, step, EditorFill, LOAD_SETTLE};
 use super::park::{self, Line};
-use super::{opener, watch};
+use super::write::{STATE_KEYS, STATE_VALUES};
+use super::{opener, popup, watch};
 
 const SAY_MS: u64 = 2_000;
 /// Beyond the editor's own wait: `LOADED_MS` in `fill_editor.js`, and a margin.
 const READ_MARGIN_MS: u64 = 8_000;
 
 /// The event name the panel's load reader hears, new with each panel; `None`
-/// where no channel of the folder declares a load.
+/// where the folder has no channel.
 static READER: Mutex<Option<String>> = Mutex::new(None);
 
 pub(super) fn reader() -> Option<String> {
     READER.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The script a new panel runs at document start, if a channel declares a load.
-pub(super) fn script(app: &tauri::AppHandle) -> Option<String> {
+/// The channels whose pages are read in the panel. One with no editor to fill
+/// is among them: its page goes on to the network's, where the author publishes.
+pub(super) fn channels(app: &tauri::AppHandle) -> BTreeMap<String, ChannelInfo> {
     let folder = app.try_state::<crate::state::AppState>().and_then(|s| s.require_project_path().ok());
-    let editors = folder.filter(|_| crate::platform::FILLS_EDITORS).map(|f| editors(landing::channels(&f).values())).unwrap_or_default();
-    let name = (!editors.is_empty()).then(|| format!("moss-{}", uuid::Uuid::new_v4().simple()));
+    folder.filter(|_| crate::platform::FILLS_EDITORS).map(|f| landing::channels(&f)).unwrap_or_default()
+}
+
+/// The script a new panel runs at document start, if the folder has a channel.
+pub(super) fn script(app: &tauri::AppHandle) -> Option<String> {
+    let channels: Vec<_> = channels(app).into_values().collect();
+    let name = (!channels.is_empty()).then(|| format!("moss-{}", uuid::Uuid::new_v4().simple()));
     READER.lock().unwrap_or_else(|e| e.into_inner()).clone_from(&name);
-    name.map(|panel| watch::page_script(&json!({ "panel": panel, "editors": editors })))
+    name.map(|panel| watch::page_script(&page_job(&panel, &channels)))
+}
+
+fn page_job(panel: &str, channels: &[ChannelInfo]) -> Value {
+    let domains: BTreeSet<_> = channels.iter().flat_map(|c| &c.domains).collect();
+    json!({ "panel": panel, "domains": domains, "editors": editors(channels.iter()), "keys": STATE_KEYS, "values": STATE_VALUES })
 }
 
 /// Each declared editor: its address, and its load's answers.
@@ -86,6 +108,14 @@ fn next(answer: &Value, standing: Standing) -> Next {
     }
 }
 
+/// The page's other GETs, as the page script shaped them: log-safe words only,
+/// since the answer is the page's to write.
+fn others(answer: &Value) -> Vec<String> {
+    let shape = |s: &str| s.strip_prefix("GET ").is_some_and(|rest| rest.len() <= 512 && rest.bytes().all(|b| b.is_ascii_graphic()));
+    let all = answer["others"].as_array().map(Vec::as_slice).unwrap_or_default();
+    all.iter().filter_map(Value::as_str).filter(|s| shape(s)).take(12).map(str::to_owned).collect()
+}
+
 /// Before `fill` puts anything in: `Ok(None)` to go on, else its whole answer.
 pub(super) async fn before_fill(app: &tauri::AppHandle, fill: &EditorFill) -> Result<Option<Value>, FillError> {
     let Some(draft) = waiting_draft(app) else { return Ok(None) };
@@ -96,6 +126,9 @@ pub(super) async fn before_fill(app: &tauri::AppHandle, fill: &EditorFill) -> Re
     let seen: Vec<Seen> = serde_json::from_value(answer["seen"].clone()).unwrap_or_default();
     let standing = draft.standing(&seen);
     park::note(Line::Load(standing.clone()));
+    if matches!(standing, Standing::NotSeen { .. }) {
+        park::note(Line::LoadOthers(others(&answer)));
+    }
     match next(&answer, standing) {
         Next::Fill => Ok(None),
         Next::NoEditor(answer) => Ok(Some(answer)),
@@ -105,6 +138,92 @@ pub(super) async fn before_fill(app: &tauri::AppHandle, fill: &EditorFill) -> Re
             Err(FillError::Found(standing))
         }
     }
+}
+
+/// For all the drafts of one send.
+const LIMIT: Duration = Duration::from_secs(90);
+/// For one draft's page, from its request to its answers.
+const PAGE_LIMIT: Duration = Duration::from_secs(40);
+const ANSWER_MS: u64 = 20_000;
+const MARGIN_MS: u64 = 5_000;
+
+/// The page is out of sight: it takes no focus from the person and asks them nothing.
+const STILL: &str = "HTMLElement.prototype.focus = window.focus = window.alert = function () {}; window.confirm = function () { return false; }; window.prompt = function () { return null; };";
+
+static LOOK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// End the look under way. It has ended, its webview closed, once the handle answers.
+pub(crate) fn end_look() -> Option<JoinHandle<()>> {
+    let look = LOOK.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    look.abort();
+    Some(look)
+}
+
+/// Look at what a send of `folder` left; `said` hears each copy that is out.
+pub(crate) fn look_after_send(app: &tauri::AppHandle, folder: String, site_url: String, left: Vec<Left>, said: tauri::ipc::Channel<Sent>) {
+    let Some(manager) = crate::plugins::tauri_app_host::managers(app).get_existing(&folder) else { return };
+    if left.is_empty() || super::panel_open(app) {
+        return;
+    }
+    let app = app.clone();
+    let look = tauri::async_runtime::spawn(async move {
+        let all = async {
+            for left in &left {
+                let load = |draft| async { load_aside(&app, &left.channel, draft).await.unwrap_or_default() };
+                if let Some(sent) = found::look(Path::new(&folder), &manager, left, &site_url, load).await {
+                    let _ = said.send(sent);
+                }
+            }
+        };
+        let _ = tokio::time::timeout(LIMIT, all).await;
+    });
+    if let Some(last) = LOOK.lock().unwrap_or_else(|e| e.into_inner()).replace(look) {
+        last.abort();
+    }
+}
+
+struct Page(tauri::Webview);
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        let _ = crate::platform::close_webview(&self.0);
+    }
+}
+
+/// What the network answers `draft`'s editor as it opens.
+async fn load_aside(app: &tauri::AppHandle, channel: &str, draft: DraftCheck) -> Option<Vec<Seen>> {
+    let info = channels(app).remove(channel)?;
+    let url = super::super::window::parse_browser_url(&draft.url).ok().filter(|u| draft.is_at(u.as_str()))?;
+    let name = format!("moss-{}", uuid::Uuid::new_v4().simple());
+    let label = format!("draft-{name}");
+    let (commits, mut committed) = tokio::sync::mpsc::unbounded_channel();
+    let builder = crate::system::window_controller::webview_builder(&label, tauri::WebviewUrl::External(url))
+        .focused(false)
+        .initialization_script_for_all_frames(STILL)
+        .initialization_script(watch::page_script(&page_job(&name, &[info])))
+        .on_page_load(move |_, payload| {
+            if matches!(payload.event(), PageLoadEvent::Started) {
+                let _ = commits.send(payload.url().to_string());
+            }
+        });
+    let window = app.get_window("main")?;
+    let (width, height) = crate::platform::content_logical_size(&window).ok()?;
+    // Beside the window, not hidden: a hidden page's timers and frames stall.
+    let _page = Page(window.add_child(popup::refuse(builder), LogicalPosition::new(-2.0 * width, 0.0), LogicalSize::new(width, height)).ok()?);
+    let read = async {
+        let url = loop {
+            let at = committed.recv().await?;
+            if draft.is_at(&at) {
+                break at;
+            }
+        };
+        let hold = json!({ "step": "load-hold", "panel": name, "url": url });
+        let _ = again_if_cut_off(LOAD_SETTLE, || run_in(app, &label, hold.clone(), SAY_MS)).await;
+        let job = json!({ "step": "load-read", "panel": name, "id": draft.id, "ms": ANSWER_MS });
+        let answer = again_if_cut_off(LOAD_SETTLE, || run_in(app, &label, job.clone(), ANSWER_MS + MARGIN_MS)).await.ok()?;
+        serde_json::from_value(answer["seen"].clone()).ok()
+    };
+    tokio::time::timeout(PAGE_LIMIT, read).await.ok().flatten()
 }
 
 #[cfg(test)]

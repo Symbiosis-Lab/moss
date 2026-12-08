@@ -331,6 +331,7 @@
     }
 
     window.__onbHarness.mountEmpty = mountEmpty;
+    window.__onbHarness.setLocale = (await import("@symbiosis-lab/moss-ui/ui/i18n/index")).setLocale;
     window.__onbHarness.unmount = unmountFolderMode;
     window.__onbHarness.freeze = () => document.body.classList.add("harness-frozen");
 

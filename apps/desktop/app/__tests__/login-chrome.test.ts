@@ -4,7 +4,7 @@ vi.mock('../platform/site-creation', () => ({ cancelGhostImport: vi.fn() }));
 import { invoke } from '../platform/invoke';
 import { cancelGhostImport } from '../platform/site-creation';
 import { showActionPanelTitlebar, hideActionPanelTitlebar, isLoginChromeActive,
-  refreshActionPanelChrome, dismissLoginPanel, closeBrowserPanel } from '../action-panel-titlebar';
+  refreshActionPanelChrome, closeBrowserPanel } from '../action-panel-titlebar';
 import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { PanelChrome } from '../platform/action-panel';
 
@@ -146,26 +146,17 @@ describe('action panel toolbar', () => {
     expect([...document.querySelectorAll<HTMLElement>('.moss-panel-chrome button')].map(b => b.dataset.action)).toEqual(['reload', 'show-preview']);
   });
 
-  test('reload uses the native action; close preserves Matters dismissal semantics', async () => {
+  test('reload and close use the native actions on a sign-in page', async () => {
     showActionPanelTitlebar('Matters', 'matters');
     await flush();
     vi.mocked(invoke).mockResolvedValue(undefined);
     document.querySelector<HTMLButtonElement>('[data-action="reload"]')!.click();
     expect(invoke).toHaveBeenCalledWith('browser_chrome_action', { action: 'reload' });
     closeBrowserPanel();
-    expect(invoke).toHaveBeenCalledWith('set_login_dismissed', { pluginId: 'matters' });
     expect(invoke).toHaveBeenCalledWith('browser_chrome_action', { action: 'close' });
   });
 
-  test('non-login close does not set a login dismissal', async () => {
-    showActionPanelTitlebar('Plugin');
-    await flush();
-    closeBrowserPanel();
-    expect(invoke).toHaveBeenCalledWith('browser_chrome_action', { action: 'close' });
-    expect(invoke).not.toHaveBeenCalledWith('set_login_dismissed', expect.anything());
-  });
-
-  test('Ghost keeps Public site only and cancel, with no Matters dismissal', async () => {
+  test('Ghost keeps Public site only, and closing it cancels the import', async () => {
     showActionPanelTitlebar('Ghost', 'ghost');
     await flush();
     expect(isLoginChromeActive()).toBe(true);
@@ -176,7 +167,6 @@ describe('action panel toolbar', () => {
     vi.mocked(invoke).mockClear();
     closeBrowserPanel();
     expect(cancelGhostImport).toHaveBeenLastCalledWith();
-    dismissLoginPanel();
     expect(invoke).not.toHaveBeenCalled();
   });
 

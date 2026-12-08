@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a moss-cli release binary, named exactly like the GitHub release
 # asset the npm wrapper and Homebrew formula already expect
-# (packages/moss/lib/fetch.js's resolveAsset(), scripts/release-channels.json).
+# (packages/moss/lib/targets.js, scripts/release-channels.json).
 # moss-cli has no window system in its dependency graph at all, so the same
 # recipe covers a coding agent's container and a desktop machine alike.
 #

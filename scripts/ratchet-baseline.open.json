@@ -33,7 +33,7 @@
         "crates/moss-desktop/src/system/stack_install.rs": 1100,
         "apps/desktop/app/app.ts": 1200,
         "apps/desktop/app/divider.ts": 900,
-        "apps/desktop/app/settings/sections/deployment.ts": 1300,
+        "apps/desktop/app/settings/sections/deployment.ts": 1200,
         "apps/desktop/app/settings/sections/geo-paths.ts": 1200,
         "apps/desktop/app/workflows/deploy/deploy-handler.ts": 1400,
         "apps/desktop/app/editor/email-composer-surface.ts": 900
@@ -78,7 +78,7 @@
         "crates/moss-build/src/js-src/bridge": 20,
         "crates/moss-build/src/js-src/site": 28,
         "crates/moss-build/src/plugins": 19,
-        "crates/moss-core/src": 49,
+        "crates/moss-core/src": 51,
         "crates/moss-core/src/ast": 29,
         "crates/moss-core/src/resolve": 20,
         "crates/moss-build/src/ops/serve": 19,
@@ -100,7 +100,7 @@
         "crates/moss-build/src/build/feeds": 16,
         "crates/moss-build/src/seta": 16,
         "crates/moss-core/src/page": 17,
-        "crates/moss-build/src/assets/css/site": 17,
+        "crates/moss-build/src/assets/css/site": 16,
         "crates/moss-desktop/src": 53,
         "crates/moss-desktop/src/system": 27,
         "packages/vscode-moss/src": 18,
@@ -200,7 +200,7 @@
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "moss-build": 218,
+        "moss-build": 202,
         "moss-cli": 0
       }
     },
@@ -214,7 +214,7 @@
       "letter": "j",
       "disposition": "permanent",
       "armed": true,
-      "value": 29
+      "value": 30
     },
     "artifact_bytes": {
       "letter": "k",
@@ -260,7 +260,7 @@
       "letter": "p",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": 86
+      "value": 85
     },
     "raw_pulldown_parser": {
       "letter": "q",
@@ -274,10 +274,10 @@
         "crates/moss-build/src/cli/doctor/surface/own_classes.rs:201": 1,
         "crates/moss-build/src/cli/doctor/surface/page_markup.rs:49": 1,
         "crates/moss-build/src/editor/ref_rewrite.rs:168": 1,
-        "crates/moss-build/src/syndication/shape.rs:276": 1,
-        "crates/moss-build/src/syndication/shape.rs:304": 1,
         "crates/moss-build/src/cli/doctor.rs:89": 1,
-        "crates/moss-build/src/cli/agents/skill_package.rs:229": 1
+        "crates/moss-build/src/cli/agents/skill_package.rs:229": 1,
+        "crates/moss-build/src/syndication/shape.rs:278": 1,
+        "crates/moss-build/src/syndication/shape.rs:306": 1
       }
     },
     "raw_z_index": {
@@ -297,7 +297,6 @@
       "disposition": "permanent-tripwire",
       "armed": true,
       "value": {
-        "crates/moss-build/src/syndication/shape.rs:282": 1,
         "crates/moss-core/src/frontmatter/members.rs:60": 1,
         "crates/moss-core/src/frontmatter/members.rs:66": 1,
         "crates/moss-core/src/resolve/embeds/derived/tests.rs:167": 1,
@@ -309,8 +308,9 @@
         "crates/moss-core/src/ast/shortcode_extract.rs:855": 1,
         "crates/moss-core/src/ast/shortcode_extract.rs:856": 1,
         "crates/moss-core/src/ast/shortcode_extract.rs:2135": 1,
-        "crates/moss-core/src/page.rs:256": 1,
-        "crates/moss-core/src/resolve/embeds/derived/tests.rs:386": 1
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:386": 1,
+        "crates/moss-core/src/page.rs:259": 1,
+        "crates/moss-build/src/syndication/shape.rs:284": 1
       }
     },
     "app_host_surface": {
@@ -389,7 +389,7 @@
       "letter": "ai",
       "disposition": "permanent",
       "armed": true,
-      "value": 17
+      "value": 15
     },
     "duplicated_selectors": {
       "letter": "aj",

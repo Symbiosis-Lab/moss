@@ -12,7 +12,12 @@ fn recorded() -> Value {
 /// A folder with one channel, `news`, and a draft of it waiting. `host` is what
 /// the author wrote as their own; `proven` is whether the plugin has its recordings.
 fn channel(host: &str, proven: bool) -> (Vec<Value>, Option<DraftCheck>) {
-    let (dir, recorded) = (tempfile::tempdir().unwrap(), recorded());
+    channel_of(&recorded(), host, proven)
+}
+
+/// As [`channel`], declaring `recorded`'s signals and recordings.
+fn channel_of(recorded: &Value, host: &str, proven: bool) -> (Vec<Value>, Option<DraftCheck>) {
+    let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let plugin = root.join(".moss/plugins/news");
     std::fs::create_dir_all(&plugin).unwrap();
@@ -33,7 +38,9 @@ fn channel(host: &str, proven: bool) -> (Vec<Value>, Option<DraftCheck>) {
     record.state = State::HandedOff;
     record.handoff = Some(Handoff { id: Some("123456789".into()), open_url: Some(DRAFT.into()), ..Default::default() });
     let draft = DraftCheck::of(&record, channels.get("news").expect("the channel is set up"));
-    (editors(channels.values()), draft)
+    let job = page_job("moss-1", &channels.into_values().collect::<Vec<_>>());
+    assert!(job["domains"].as_array().unwrap().contains(&json!("news.example")), "its pages are watched, declared or not");
+    (job["editors"].as_array().unwrap().clone(), draft)
 }
 
 #[test]
@@ -51,6 +58,29 @@ fn each_stand_in_page_is_left_or_filled_as_its_network_answered() {
     assert_eq!(after("draft", true), Next::Fill);
     let Next::Leave(unread) = after("unread", true) else { panic!("an answer moss can't read is not a draft") };
     assert_eq!(Line::Load(unread).to_string(), "load not-seen read=1 named=0 missing=id");
+}
+
+/// LinkedIn's declared load, a list of records: what the page reports of it
+/// (`publish-load.spec.ts`) names the draft by its own record alone.
+#[test]
+fn a_listed_answer_as_the_page_reports_it_is_read_as_the_draft() {
+    let listed = recorded()["listed"].clone();
+    let (_, draft) = channel_of(&listed, "www.news.example", true);
+    let seen: Vec<Seen> = serde_json::from_value(listed["seen"].clone()).unwrap();
+    assert_eq!(draft.expect("proven by its recordings").standing(&seen), Standing::Draft);
+}
+
+#[test]
+fn a_load_not_seen_names_the_other_gets_by_shape_only() {
+    let answer = json!({ "others": [
+        "GET www.linkedin.com/voyager/api/graphql",
+        "GET www.linkedin.com/voyager/api/voyagerPublishingDashFirstPartyArticles/*",
+        "POST www.linkedin.com/x",
+        "GET www.linkedin.com/a b",
+    ] });
+    let line = Line::LoadOthers(others(&answer)).to_string();
+    assert_eq!(line, "load others GET www.linkedin.com/voyager/api/graphql · GET www.linkedin.com/voyager/api/voyagerPublishingDashFirstPartyArticles/*");
+    assert_eq!(Line::LoadOthers(others(&json!({}))).to_string(), "load others none");
 }
 
 #[test]

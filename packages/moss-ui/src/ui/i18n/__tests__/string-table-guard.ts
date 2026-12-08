@@ -22,6 +22,7 @@ const ALLOWLIST = new Set<string>(
   // saw a row of English words among translated ones. They are translated now —
   // the shortcode the label inserts (`:::gallery`) stays English either way.
   [
+    'popover.kind.pdf',
     'subscribers.emails_placeholder', // sample email addresses
     'deployment.email.placeholder', // sample email
     'domain.phone_placeholder', // sample phone number
@@ -48,10 +49,9 @@ const GERMAN_IDENTICAL = [
   'launcher.import.kind_site', // Website
   'launcher.import.kind_file', // Export
   'deployment.label.server', // Server
+  'domain.records.host', // Host, the column name German DNS providers use
   // brand and product names
   'launcher.wordmark',
-  'insert.group.text', // Text
-  'insert.group.layout', // Layout
   'channels.name.matters',
   'channels.name.github',
   'channels.name.onionpress',
@@ -109,6 +109,9 @@ const GERMAN_IDENTICAL = [
   'plugin.version.installed',
   // "Route" is the German word too
   'chip.route.label',
+  'popover.kind.pdf',
+  // "App" is the German word too
+  'popover.kind.app',
   // slash-menu block name, WordPress de_DE keeps "Buttons"
   'slash.buttons.label',
   // the service's name, and a pure interpolation: "{service} · {list}"

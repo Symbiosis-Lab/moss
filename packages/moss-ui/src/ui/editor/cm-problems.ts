@@ -264,9 +264,9 @@ const problemMarks = EditorView.decorations.compute([problemsField, 'selection']
   return builder.finish();
 });
 
-/** The problem covering `pos`, if any. */
-export function problemAt(state: EditorState, pos: number): Problem | null {
-  return state.field(problemsField, false)?.all.find((p) => pos >= p.from && pos <= p.to) ?? null;
+/** The problem covering `pos`, or any part of `pos`..`to`, if any. */
+export function problemAt(state: EditorState, pos: number, to = pos): Problem | null {
+  return state.field(problemsField, false)?.all.find((p) => to >= p.from && pos <= p.to) ?? null;
 }
 
 /** Puts the problem's sentence first in whatever card claims the position, and

@@ -765,7 +765,7 @@ function drawActions(host: HTMLElement, options: SiteSettingsFormOptions): void 
     button.className = "moss-btn moss-btn-secondary";
     button.dataset.action = action.id;
     button.textContent = action.label;
-    bindAction(button, { run: () => run(action) });
+    bindAction(button, { name: `settings.plugin.${action.id}`, run: () => run(action) });
     const row = document.createElement("div");
     row.className = "moss-site-settings-actions";
     row.appendChild(button);
@@ -817,6 +817,7 @@ function entryView(secret: SiteSettingSecret, api: NonNullable<SiteSettingsFormO
   connect.textContent = t("site_settings.secret.connect");
   const feedback = feedbackSlot(secret.id);
   bindAction(connect, {
+    name: 'settings.secret-connect',
     run: async () => {
       const value = input.value.trim();
       if (!value) return;
@@ -859,7 +860,7 @@ function connectedView(secret: SiteSettingSecret, state: SiteSecretState, api: N
   const replace = linkButton(t("site_settings.secret.replace"), "replace");
   replace.addEventListener("click", () => show(state, true));
   const disconnect = linkButton(t("site_settings.secret.disconnect"), "disconnect");
-  bindAction(disconnect, { run: async () => show(await api.set(secret.id, null)) });
+  bindAction(disconnect, { name: 'settings.secret-disconnect', run: async () => show(await api.set(secret.id, null)) });
   wrap.append(text, replace, disconnect);
   return wrap;
 }

@@ -327,7 +327,7 @@ impl OutputPaths {
                 written.push(relative.clone());
             }
         }
-        if members { crate::vault::config::require_members_moss(folder)?; }
+        if members { crate::vault::config::require_moss(folder, crate::vault::config::MEMBERS_MOSS)?; }
         Ok(written)
     }
 }
@@ -375,7 +375,7 @@ fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bo
 
 /// Whether an older moss would publish more of this page than this one does.
 fn restricts(content: &str) -> bool {
-    use moss_core::frontmatter::{member_cascade::declared_cascade, members::public_source};
+    use moss_core::frontmatter::{source_policy::declared_cascade, members::public_source};
     matches!(public_source(content), std::borrow::Cow::Owned(_)) || declared_cascade(content).is_some()
 }
 

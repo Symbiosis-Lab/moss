@@ -34,6 +34,8 @@ async function bootEditorMain() {
   resetTestHost();
   const { host } = await import("../../host");
   host.bus = recordingBus(mockEmit, (name, handler) => listenCallbacks.set(name, handler as Function));
+  const on = host.engine.on.bind(host.engine);
+  host.engine.on = ((name: string, handler: never) => { listenCallbacks.set(name, handler); return on(name, handler); }) as typeof on;
   host.onSaveRequest = (handler) => {
     saveRequest = async (token: string) => {
       const ok = await handler();
@@ -100,6 +102,9 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
 
 
 vi.mock('../../engine', async () => ({ engine: (await import('./disk-hash')).withContentHash(mockCommands) }));
+
+const toggleEmbed = vi.hoisted(() => vi.fn());
+vi.mock('../cm/embed/popover/embed-popover', async (original) => ({ ...(await original<object>()), toggleEmbedPopover: toggleEmbed }));
 
 vi.mock('../chip-bar', () => ({
   ChipBar: MockChipBar,
@@ -457,4 +462,21 @@ describe("an instrument's release", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the Edit menu's embed item opens the popover at the caret of the open editor, in the focused webview only", async () => {
+  vi.resetModules();
+  document.body.innerHTML = '';
+  setupEditorDOM();
+  resetMocks();
+  const focus = vi.fn();
+  await boot({ focus });
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  listenCallbacks.get('menu:edit-embed')!();
+  expect(toggleEmbed).not.toHaveBeenCalled();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  listenCallbacks.get('menu:edit-embed')!();
+  expect(focus).toHaveBeenCalled();
+  expect(toggleEmbed.mock.calls.map(([v]) => v.focus)).toEqual([focus]);
+  vi.restoreAllMocks();
 });

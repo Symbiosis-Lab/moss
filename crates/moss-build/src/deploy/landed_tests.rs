@@ -704,7 +704,7 @@ async fn sent_with_the_first_panel_closed(publish: &str) -> (Option<crate::syndi
     // The hook becomes cancellable a moment after the send reports it started.
     let sent = tokio::time::timeout(wait, async move {
         while !send.is_finished() {
-            manager.cancel_copy("first");
+            manager.cancel_copy("first", true);
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         send.await.unwrap()
@@ -747,6 +747,108 @@ async fn a_live_post_that_newly_names_a_channel_gets_its_copy_though_no_page_cha
 
     assert!(records.exists("aaaa0001", "notes"), "the landing plans the copy the post now names");
     assert_eq!(send_copies(root).await.len(), 1);
+}
+
+/// The same send where the publish was made on another computer: its build is
+/// not on this computer, so the copy is planned from the folder's own map,
+/// kept to what the publish record says is live.
+#[tokio::test]
+async fn a_send_of_one_live_post_published_from_another_computer_starts_its_copy() {
+    use crate::syndication::send::{Outcome, Sent};
+    let vault = syndicating_vault();
+    let (planned, sent) = send_alone_published_elsewhere(vault.path(), true).await;
+    assert!(planned, "the send plans the copy though its publish's build is elsewhere");
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
+}
+
+/// The folder's map belongs to its latest build: a post in it that the publish
+/// did not put live gets no copy.
+#[tokio::test]
+async fn a_send_of_one_post_published_elsewhere_plans_nothing_the_publish_did_not_put_live() {
+    let vault = syndicating_vault();
+    let (planned, _) = send_alone_published_elsewhere(vault.path(), false).await;
+    assert!(!planned, "a post the publish did not put live gets no copy");
+}
+
+async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool) -> (bool, Vec<crate::syndication::send::Sent>) {
+    use crate::syndication::send::{after_live, SendOptions, Sent};
+    let sealed = seal_post_naming(root, None);
+    land(root, &sealed).await;
+    // The publish record names a build this computer never had.
+    let mp = MossPaths::new(root);
+    let mut record = published_record::load_for(&mp, Some(TARGET)).expect("a record");
+    record.generation_id = "b68a3f47372d1268".into();
+    if !post_live {
+        record.triples = Some(Vec::new());
+    }
+    published_record::save(&mp, &record).unwrap();
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+    (crate::syndication::record::Records::in_vault(&mp).exists("aaaa0001", "notes"), sent)
+}
+
+/// The author turns a channel on in the rail for a post that is already live
+/// and sends that post alone, the website off. No publish plans its copy (none
+/// changes the page), so the send starts it.
+#[tokio::test]
+async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
+    use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
+    let vault = syndicating_vault();
+    let root = vault.path();
+    let sealed = seal_post_naming(root, None);
+    land(root, &sealed).await;
+    // What moss's own publish records: the site's id, and the build it shipped under that site.
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id()).unwrap();
+    // The rail reads the build's own map, which the build beside that publish wrote.
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    let records = crate::syndication::record::Records::in_vault(&MossPaths::new(root));
+    assert!(!records.exists("aaaa0001", "notes"), "nothing names the channel yet");
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+
+    assert!(records.exists("aaaa0001", "notes"), "the send plans the copy the rail turned on");
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
+}
+
+/// A build made after the publish, a draft not yet live, is what the folder's
+/// state names; the copy a send of one post starts carries the published page.
+#[tokio::test]
+async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
+    use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
+    let vault = syndicating_vault();
+    let root = vault.path();
+    let published = seal_post_naming(root, None);
+    land(root, &published).await;
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    let draft = seal_posts(root, &[("a", "aaaa0001", "B", "Words.")]);
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id()).unwrap();
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "B", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+
+    let urls: Vec<&str> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url } => Some(url.as_str()), _ => None }).collect();
+    assert!(matches!(urls.as_slice(), [url] if url.starts_with("https://example.social/A%20")), "{sent:?}");
 }
 
 /// A rebuild during the upload can edit a published article and delete
@@ -946,4 +1048,17 @@ async fn a_publish_elsewhere_hands_moss_the_settings_and_brings_the_records_home
     declared.assert_async().await;
     let held = std::fs::read_to_string(root.join(".moss/data/email/events.jsonl")).expect("the readers' records came home");
     assert!(held.contains("subscribed"), "{held}");
+}
+
+/// A visitor may be typing in the file, and a curator copies it: a stamp would
+/// collide with the one and give the other a second page with its id.
+#[tokio::test]
+async fn a_page_in_a_guest_folder_is_never_written_and_keeps_its_uid_in_the_record() {
+    let pages = [("gifts/a.md", "aabbccdd"), ("posts/b.md", "bbccddee")];
+    let (vault, sealed) = stamped_vault(&[("gifts/a.md", "A gift\n"), ("posts/b.md", "A post\n"),
+        (".moss/config.toml", "schema_version = 7\n[build]\nguest = [\"gifts\"]\n")], &pages, &[], &["gifts/a.md", "posts/b.md"]);
+    let record = land(vault.path(), &sealed).await;
+    assert_eq!(read(vault.path(), "gifts/a.md"), "A gift\n");
+    assert!(read(vault.path(), "posts/b.md").contains("bbccddee"));
+    assert!(record.sources.contains_key("gifts/a.md"));
 }

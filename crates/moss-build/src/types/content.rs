@@ -280,6 +280,10 @@ pub struct ProjectStructure {
     #[serde(skip)]
     #[specta(skip)]
     pub has_language_trees: bool,
+    /// The folders of `[build] plain` and `guest` as this scan applied them.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub plain: moss_core::frontmatter::plain_folders::PlainFolders,
     /// Passthrough directory roots (trailing-slash-terminated) and exact HTML files.
     /// Matching sources are copied verbatim — no WebP/video conversion or SPA meta
     /// injection. Directories are auto-detected from `index.html` presence; either
@@ -326,8 +330,9 @@ pub struct ProjectStructure {
     #[serde(skip)]
     #[specta(skip)]
     pub storage_folders: Vec<String>,
-    /// Problems naming files the scan left out because another file has
-    /// their name on a Mac or Windows disk or publishes under it.
+    /// Problems the scan found that refuse the publish: files it left out
+    /// because another has their name on a Mac or Windows disk or publishes
+    /// under it, and plain folders that are missing or hold too many files.
     #[serde(skip)]
     #[specta(skip)]
     pub path_collisions: Vec<String>,

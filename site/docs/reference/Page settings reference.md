@@ -165,7 +165,7 @@ These are set on a [[Folders and addresses#Folder pages|folder's home page]] and
 | `children_covers` | `only` lists only pages with a picture |
 | `children_count` | What a folder's card says it counts: `"{n} productions"`, or `false` to hide it |
 
-Without `children_style`, moss picks: `summary` when most pages have a picture or description, otherwise `list` when any has a date, otherwise `grid`. To place the list somewhere else, or another folder's list, see [[Writing syntax#Folder listings]].
+Without `children_style`, moss picks: `summary` when more than half the pages have a picture or description, or all but three do, otherwise `list` when any has a date, otherwise `grid`. To place the list somewhere else, or another folder's list, see [[Writing syntax#Folder listings]].
 
 #### Sort
 

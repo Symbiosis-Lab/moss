@@ -21,7 +21,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 for image in "${IMAGES[@]}"; do
   echo "== $image"
-  docker run --rm -v "$RELEASE:/release:ro" -v "$SCRIPT_DIR/install.sh:/install.sh:ro" "$image" sh -c '
+  docker run --rm -v "$RELEASE:/release:ro" -v "$SCRIPT_DIR/../../site/install.sh:/install.sh:ro" "$image" sh -c '
     set -e
     if command -v apt-get >/dev/null; then apt-get update -qq >/dev/null && apt-get install -y -qq curl ca-certificates >/dev/null
     else apk add -q curl; fi

@@ -89,8 +89,7 @@ export class DemoFrameElement extends HTMLElement {
     this.reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
     this.reduced = this.reducedQuery.matches;
     this.phase = 'loading'; // loading | playing | error | done
-    this.load = null; // { controller, name, scene } for a named scene; null while showing the default fixture
-    this.handle = null; // the surface's own ready handle (surface.waitForReady's resolved value)
+    this.load = null; // { controller, name, chain } once a scene is asked for
     this.scrollGuardY = null; // set for the duration of a 'playing' scene on the sticky layout only; see guardScrollFrame
 
     this.innerHTML = `
@@ -111,7 +110,6 @@ export class DemoFrameElement extends HTMLElement {
       frame: this.frame,
       frameWrap: this.frameWrap,
       pointerEl: this.pointerEl,
-      getHandle: () => this.handle,
       findTarget: this.surface.findTarget,
     });
 
@@ -136,9 +134,9 @@ export class DemoFrameElement extends HTMLElement {
     // marker's own explicit play, if it arrives before this settles, supersedes it like any other
     // load (see startScene).
     this.defaultLoad = new AbortController();
-    this.loadFrame(this.surface.DEFAULT_FIXTURE, this.defaultLoad.signal)
+    this.loadFrame(this.defaultLoad.signal)
       .catch((error) => {
-        if (!this.defaultLoad.signal.aborted) console.error('moss-demo: could not load the default fixture', error);
+        if (!this.defaultLoad.signal.aborted) console.error('moss-demo: could not load the interface', error);
       });
   }
 
@@ -165,24 +163,12 @@ export class DemoFrameElement extends HTMLElement {
 
   /**
    * One load at a time (docs/reference/docs-demo.md): starting any scene here abandons whichever load
-   * was previously in flight or playing — including the connect-time default-fixture load — by
+   * was previously in flight or playing — including the connect-time load — by
    * aborting its controller, so every one of that load's still-pending continuations finds its
    * own `controller.signal.aborted` and quits instead of clobbering this newer call's state. The
    * abandoned scene's own marker, if any, is told so it can stop showing Stop.
-   *
-   * An empty `name` ("just open the surface" — docs/reference/docs-demo.md, "Markdown markers") is not
-   * a scene at all: no fetch, no fresh load, no Play/Stop toggle to track — it only brings the
-   * already-loaded default fixture into view and focuses it, the same as a reader who never
-   * clicked anything still gets a working editor to try (see "The frame is never empty").
    */
   async startScene(name) {
-    if (name === '') {
-      this.settleView();
-      this.frame.focus({ preventScroll: true });
-      announce(name, 'done');
-      return;
-    }
-
     this.defaultLoad?.abort();
     const previous = this.load;
     if (previous?.name === name && this.phase === 'playing') return; // a marker toggles via Stop, not a second Play
@@ -190,15 +176,16 @@ export class DemoFrameElement extends HTMLElement {
     if (previous && (this.phase === 'loading' || this.phase === 'playing')) announce(previous.name, 'done');
 
     const controller = new AbortController();
-    this.load = { controller, name, scene: null };
+    const load = { controller, name };
+    this.load = load;
     this.phase = 'loading';
+    // On a phone the marker can be screens below the frame, and WebKit holds back a lazy iframe's
+    // navigation until it is near the viewport: the scene would wait for a load that never starts.
+    this.frame.loading = 'eager';
 
-    let scene;
-    let chain;
     try {
-      scene = await loadSceneData(name);
-      chain = await resolveChain(name, scene);
-      await this.loadFrame(scene.fixture ?? this.surface.DEFAULT_FIXTURE, controller.signal);
+      load.chain = await resolveChain(name, await loadSceneData(name));
+      await this.loadFrame(controller.signal);
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error('moss-demo: could not load scene', name, error);
@@ -208,17 +195,6 @@ export class DemoFrameElement extends HTMLElement {
     }
     if (controller.signal.aborted) return;
 
-    this.load.scene = scene;
-    this.load.chain = chain;
-    // `open` is optional (docs/reference/docs-demo.md, "Scene format"): a scene that never names it
-    // plays against whatever the fresh fixture load itself already contains — its own authored
-    // piece — rather than being silently wiped to empty first. Discovered building the "versions"
-    // scene: every scene up to then set `"open": ""` out of habit, which happened to be harmless
-    // because none of them cared about the document's actual text, but the versions scene's own
-    // "Save a version" step snapshots whatever text is live at that moment — wiping it first meant
-    // it could only ever save and diff an empty document, no test having read that far until
-    // check-docs-demo.mjs's checkVersionsDiffShowsOwnText did.
-    if (scene.open !== undefined) this.driver.setText(scene.open);
     this.settleView();
     // "focus goes into the editor with preventScroll" (docs/reference/docs-demo.md, "Pressing Play
     // moves nothing") — moves keyboard/AT focus into the live demo on every Play, without
@@ -258,27 +234,24 @@ export class DemoFrameElement extends HTMLElement {
    * at all, not only after the ready-wait: a load this call's own caller has already superseded
    * must not navigate the shared iframe out from under whichever load won, however late its own
    * fetch resolves. */
-  async loadFrame(fixture, signal) {
+  async loadFrame(signal) {
     if (signal.aborted) return;
-    this.handle = null;
     const ready = new Promise((resolve, reject) => {
       const onLoad = () => {
         this.frame.removeEventListener('load', onLoad);
-        this.surface.waitForReady(this.frame.contentWindow, this.frame.contentDocument).then(resolve, reject);
+        this.surface.waitForReady(this.frame.contentDocument).then(resolve, reject);
       };
       this.frame.addEventListener('load', onLoad);
     });
-    this.frame.src = this.surface.frameUrl(fixture, this.locale);
-    const handle = await ready;
+    this.frame.src = this.surface.frameUrl(this.locale);
+    await ready;
     if (signal.aborted) return;
-    this.handle = handle;
     this.bindReaderInteraction();
     this.syncTheme();
   }
 
   /** Applies the page's current effective theme to the loaded iframe document, if any. A fresh
-   * load starts from the harvest's own baked-in light default (frameUrl carries no theme param —
-   * the fixture's query string is about content, not chrome), so this always needs to run once a
+   * load starts from the document's own light default, so this always needs to run once a
    * document is ready, not only on a later page-theme change. */
   syncTheme() {
     if (!this.frame.contentDocument?.documentElement) return;
@@ -305,24 +278,28 @@ export class DemoFrameElement extends HTMLElement {
    * listener too) — without this check, a scene whose own typeInto step commits mid-playback
    * self-interrupts, silently dropping every step still to come. Only surfaced because the
    * "after"-chain case puts a typeInto step (save-as-template's name prompt) mid-sequence rather
-   * than last: "new-from-template" plays its own two steps AFTER that commit, and until this guard
+   * than last: "from-template" plays its own two steps AFTER that commit, and until this guard
    * they never ran — the frame still reported 'done' with no error, since this same handler is
    * also what marks a genuinely-interrupted scene 'done'. A trusted event is real input; the
    * synthetic kind driver.js dispatches for its own verbs is never trusted. */
   onEditorInteract = (event) => {
-    if (!event.isTrusted) return;
+    if (event.isTrusted) this.stopForReader();
+  };
+
+  /** Stops a playing scene where it is: the reader has the surface now. */
+  stopForReader() {
     if (this.phase !== 'playing' || !this.load) return;
     const name = this.load.name;
     this.load.controller.abort();
     this.phase = 'done';
     announce(name, this.phase);
-  };
+  }
 
-  /** Backstop for the harvested document's own focus patch, active only while a scene plays on
+  /** Backstop for the framed document's own focus patch, active only while a scene plays on
    * the wide/sticky layout: WebKit still moves the host page (measured: 51px, down from 434px
    * unpatched) when app-editor.html auto-focuses a field mid-scene, even with its own
-   * `HTMLElement.prototype.focus` patched to force `preventScroll` (the desktop app's boot
-   * parameters, scripts/landing/app-editor-boot-params.ts) — neither a 'focus' listener nor a patched
+   * `HTMLElement.prototype.focus` patched to force `preventScroll` (its host,
+   * packages/moss-ui/src/demo/host.ts) — neither a 'focus' listener nor a patched
    * `scrollIntoView` on the iframe's own window ever fires for it, so whatever WebKit does here
    * bypasses both of the DOM APIs a script can intercept. Comparing `window.scrollY` against the
    * position captured once at the scene's own start is the one thing left that reaches a cause

@@ -65,10 +65,10 @@ describe('freshnessLabel', () => {
     expect(freshnessLabel(ago(seconds), NOW, 'pending')).toBe(expected);
   });
 
-  it('says "a minute ago", not "1 minute ago", at exactly one minute', () => {
-    // On hover: "Served by GitHub Pages · checked a minute ago".
-    expect(freshnessLabel(ago(60), NOW, 'ok')).toBe('checked a minute ago');
-    expect(freshnessLabel(ago(119), NOW, 'ok')).toBe('checked a minute ago');
+  it('says one minute from the first minute to the second', () => {
+    // On hover: "Served by GitHub Pages · checked 1 minute ago".
+    expect(freshnessLabel(ago(60), NOW, 'ok')).toBe('checked 1 minute ago');
+    expect(freshnessLabel(ago(119), NOW, 'ok')).toBe('checked 1 minute ago');
   });
 
   it.each([
@@ -79,10 +79,10 @@ describe('freshnessLabel', () => {
     expect(freshnessLabel(ago(seconds), NOW, 'ok')).toBe(expected);
   });
 
-  it('carries the same word-for-one register into hours and days', () => {
-    expect(freshnessLabel(ago(3600), NOW, 'ok')).toBe('checked an hour ago');
+  it('counts hours and days the same way', () => {
+    expect(freshnessLabel(ago(3600), NOW, 'ok')).toBe('checked 1 hour ago');
     expect(freshnessLabel(ago(5 * 3600), NOW, 'ok')).toBe('checked 5 hours ago');
-    expect(freshnessLabel(ago(86400), NOW, 'ok')).toBe('checked a day ago');
+    expect(freshnessLabel(ago(86400), NOW, 'ok')).toBe('checked 1 day ago');
     expect(freshnessLabel(ago(3 * 86400), NOW, 'ok')).toBe('checked 3 days ago');
   });
 

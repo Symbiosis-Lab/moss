@@ -4,7 +4,8 @@
 
 use crate::build::scan::path_collision::on_disk;
 use crate::build::stat::{recording_clock, FileStat};
-use moss_core::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
+use moss_core::frontmatter::plain_folders::PlainFolders;
+use moss_core::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
 use moss_core::frontmatter::members::Members;
 use std::path::{Path, PathBuf};
 
@@ -75,31 +76,43 @@ pub(crate) struct FrontmatterScanCache {
     /// this build could not read restricts its folder instead of falling back
     /// to what an earlier build read.
     #[serde(skip)]
-    pub(crate) members_policy: MemberCascade,
+    pub(crate) source_policy: SourcePolicy,
     /// `#[serde(default)]` uses the FIELD type's default (0), not this
     /// struct's — which is what makes a legacy file readable-then-rejected
     /// rather than a parse error, while a cache built in memory carries the
     /// current schema and round-trips.
     #[serde(default)]
     schema: u32,
+    /// The plain folders the entries were read under: what a page there may say
+    /// depends on them, and a setting turned on changes no file.
+    #[serde(default)]
+    plain: PlainFolders,
     pub(super) entries: std::collections::HashMap<String, FrontmatterScanEntry>,
 }
 
 impl Default for FrontmatterScanCache {
     fn default() -> Self {
-        Self { members_policy: MemberCascade::default(), schema: SCHEMA, entries: std::collections::HashMap::new() }
+        Self { source_policy: SourcePolicy::default(), schema: SCHEMA, plain: PlainFolders::default(), entries: std::collections::HashMap::new() }
     }
 }
 
 impl FrontmatterScanCache {
+    /// [`Self::load`] for a build of the scanned site.
+    pub(crate) fn for_build(path: &Path, site: &crate::types::content::ProjectStructure) -> Self {
+        let pictures = site.image_files.iter().map(|f| f.path.as_str())
+            .filter(|path| crate::build::scan::scan::is_raster_image(&Path::new(path).extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase())));
+        Self::load(path, &site.plain, pictures)
+    }
+
     /// Load from disk. A missing or unparsable file is a cold cache, not an
     /// error — same fail-open convention as `cache::HashIndex::load`.
-    pub(crate) fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
+    pub(crate) fn load<'a>(path: &Path, plain: &PlainFolders, pictures: impl IntoIterator<Item = &'a str>) -> Self {
+        let read = std::fs::read_to_string(path)
             .ok()
             .and_then(|s| serde_json::from_str::<Self>(&s).ok())
-            .filter(|c| c.schema == SCHEMA)
-            .unwrap_or_default()
+            .filter(|c| c.schema == SCHEMA && c.plain == *plain)
+            .unwrap_or_default();
+        Self { source_policy: SourcePolicy::default().with_plain(plain.clone(), pictures), plain: plain.clone(), ..read }
     }
 
     /// A cache populated by the real scan over `files`, for tests that need
@@ -136,7 +149,7 @@ impl FrontmatterScanCache {
     /// Whether the page's public view is restricted: its own `members:`
     /// wins, inherited access otherwise.
     pub(crate) fn is_members(&self, source_path: &str) -> bool {
-        crate::build::scan::members::restricted(self.entries.get(source_path).and_then(|e| e.access), || self.members_policy.inherited(source_path))
+        crate::build::scan::members::restricted(self.entries.get(source_path).and_then(|e| e.access), || self.source_policy.inherited(source_path))
     }
 
     /// Whether any of `files` declares `members:` or a `cascade:`, by what a
@@ -202,7 +215,7 @@ fn unquote(v: &str) -> &str {
 ///
 /// Each file is read from `locate(path)`, which is the path under the site
 /// folder for every build. `homes` are the elected folder homes, whose
-/// entries set `cache.members_policy`; `members_config` is whether the site's
+/// entries set `cache.source_policy`; `members_config` is whether the site's
 /// settings name members.
 pub(super) fn scan_frontmatter_urls_with_evicted(
     markdown_files: &[crate::types::content::FileInfo],
@@ -241,6 +254,7 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
             }
         };
 
+        let raw = cache.source_policy.plain_source(file_path, &raw);
         let cascade = declared_cascade(&raw);
         let written = moss_core::frontmatter::typed(&raw);
         let (home, translation_key) = (written.home, written.translation_key.clone());
@@ -315,11 +329,11 @@ pub(super) fn scan_frontmatter_urls_with_evicted(
 
     // Only an entry this build read or stat-vouched speaks for a home.
     let uses_members = members_config || cache.declares_members(markdown_files);
-    cache.members_policy = MemberCascade::from_homes(homes.iter().map(|&home| {
+    cache.source_policy = SourcePolicy::from_homes(homes.iter().map(|&home| {
         let current = out.contains_key(home).then(|| cache.entries.get(home)).flatten();
         let unread = if pending.contains(home) { HomeCascade::Pending } else { HomeCascade::Unreadable };
         (home, current.map_or(unread, |entry| HomeCascade::Read(entry.cascade)))
-    }), uses_members);
+    }), uses_members).with_plain_of(&cache.source_policy);
     for file in markdown_files {
         let misplaced = out.contains_key(&file.path) && !homes.contains(&file.path.as_str())
             && cache.entries.get(&file.path).is_some_and(|entry| entry.cascade.is_some() && entry.access.is_none());

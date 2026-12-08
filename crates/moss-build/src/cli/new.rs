@@ -415,8 +415,7 @@ fn translate(o: &Options, page: &str, cwd: &Path, home: Option<&Path>) -> Result
     };
     write_exclusive(&root.join(&plan.path), &plan.content)?;
     if let Some(edited) = edited {
-        // allow:raw_write the original page is user content in the vault, not build output
-        fs::write(&abs, edited).map_err(|e| format!("Failed to update {rel}: {e}"))?;
+        crate::infra::atomic_write::replace_page(&abs, edited.as_bytes()).map_err(|e| format!("Failed to update {rel}: {e}"))?;
     }
 
     Ok(if o.json {

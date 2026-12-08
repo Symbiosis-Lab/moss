@@ -205,6 +205,8 @@
         data-action="toggle-preview-mode"
         aria-label="Toggle desktop/mobile preview"
         data-i18n-aria="toolbar.device_toggle"
+        data-tooltip="Toggle desktop/mobile preview"
+        data-i18n-tooltip="toolbar.device_toggle"
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
           <!-- Desktop icon: default hidden via CSS, not inline style, so the
@@ -275,7 +277,8 @@
            Order: gear at the TOP (stable
            chrome anchors the titlebar end), channels in the middle, "+" at the
            BOTTOM (it appends, so it sits below the list it appends to). -->
-      <div class="moss-control-panel moss-glass-surface" id="moss-panel">
+      <div class="moss-control-panel moss-glass-surface" id="moss-panel"
+           role="group" aria-label="Channel bar" data-i18n-aria="toolbar.channel_bar">
         <!-- Settings gear (persistent entry; replaces the corner 3-dot) -->
         <button class="moss-settings-button" id="moss-settings-button"
                 data-tooltip="Settings" aria-label="Settings"

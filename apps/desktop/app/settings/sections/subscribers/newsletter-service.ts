@@ -191,7 +191,7 @@ export function mountNewsletterService(row: HTMLElement, deps: NewsletterService
     select.addEventListener('change', () => {
       const picked = select.value;
       if (picked === MORE) { select.value = current ?? ''; deps.moreServices(); return; }
-      void runAction({ trigger: select, run: () => deps.setService(picked || null),
+      void runAction({ name: 'settings.newsletter-service', trigger: select, run: () => deps.setService(picked || null),
         onOk: () => { status = { ...status, service: picked || null }; phase = { at: picked ? 'key' : 'rest' }; draw(); } });
     });
     return select;
@@ -204,7 +204,7 @@ export function mountNewsletterService(row: HTMLElement, deps: NewsletterService
 
   async function disconnectFrom(service: string, trigger: HTMLElement): Promise<void> {
     if (!(await deps.confirmDisconnect(t('newsletter_service.disconnect_confirm', { service })))) return;
-    await runAction({ trigger, run: deps.disconnect,
+    await runAction({ name: 'settings.newsletter-disconnect', trigger, run: deps.disconnect,
       onOk: () => { phase = { at: 'rest' }; deps.toast(t('newsletter_service.disconnected_toast', { service })); } });
     await refresh();
   }
@@ -227,7 +227,7 @@ export function mountNewsletterService(row: HTMLElement, deps: NewsletterService
   async function removeService(p: ServicePlugin, trigger: HTMLElement): Promise<void> {
     if (!(await deps.confirmRemove(p.name))) return;
     let uninstalled = false;
-    const removed = await runAction({ trigger, run: async (): Promise<Result<null>> => {
+    const removed = await runAction({ name: 'settings.newsletter-remove', trigger, run: async (): Promise<Result<null>> => {
       if (status.seta?.connection) {
         const out = await deps.disconnect();
         if (out.status !== 'ok') return out;
@@ -294,7 +294,7 @@ export function mountNewsletterService(row: HTMLElement, deps: NewsletterService
     if (!key) { phase = { at: 'refused', key: paste, refused: 'shape' }; draw(); return; }
     phase = list && phase.at === 'lists' ? { ...phase, posting: true } : { at: 'checking', key };
     draw();
-    const answer = await runAction({ trigger, run: () => deps.connect(key, list) });
+    const answer = await runAction({ name: 'settings.newsletter-connect', trigger, run: () => deps.connect(key, list) });
     if (!answer) { phase = { at: 'refused', key, refused: 'unreachable' }; draw(); return; }
     if (answer.kind === 'refused') phase = { at: 'refused', key, refused: answer.refused };
     else if (answer.kind === 'lists') phase = { at: 'lists', key, account: answer.account, lists: answer.lists, posting: false };
@@ -340,7 +340,7 @@ export function mountNewsletterService(row: HTMLElement, deps: NewsletterService
     select.addEventListener('change', () => {
       const src = s.senders.find((x) => value(x) === select.value);
       if (!src || 'domain' in src) return;
-      void runAction({ trigger: select, run: () => deps.pickSender(src), onOk: (answer) => {
+      void runAction({ name: 'settings.newsletter-sender', trigger: select, run: () => deps.pickSender(src), onOk: (answer) => {
         if (answer.kind === 'saved') deps.toast(t('newsletter_service.sender_saved_toast', { address: answer.sender.email }));
         else phase = answer.refused === 'cannot_send' ? phase : { at: 'senderRefused' };
         void refresh();

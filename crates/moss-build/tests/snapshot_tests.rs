@@ -222,14 +222,14 @@ fn normalize_html(content: &str) -> String {
 
     // Sort moss-card elements to handle filesystem ordering differences between macOS/Linux
     // Extract all moss-card elements, sort them, and replace the section
-    let article_item_re = regex::Regex::new(r#"<p class="moss-card"><a href="[^"]+"><span class="date">\[DATE\]</span><span class="title">[^<]+</span></a></p>"#).unwrap();
+    let article_item_re = regex::Regex::new(r#"<p class="moss-card" data-shape="minimal"><a href="[^"]+"><span class="date">\[DATE\]</span><span class="title">[^<]+</span></a></p>"#).unwrap();
     let mut article_items: Vec<&str> = article_item_re.find_iter(&normalized).map(|m| m.as_str()).collect();
     if article_items.len() > 1 {
         article_items.sort();
         // Replace all article items with sorted versions
         let sorted_items = article_items.join("\n");
         // Find the section containing article items and replace
-        let section_re = regex::Regex::new(r#"(<section class="moss-cards-minimal-year-group minimal">\s*<h2>\[YEAR\]</h2>\s*)(<p class="moss-card">.*?</p>\s*)+"#).unwrap();
+        let section_re = regex::Regex::new(r#"(<section class="moss-cards-minimal-year-group minimal">\s*<h2>\[YEAR\]</h2>\s*)(<p class="moss-card" data-shape="minimal">.*?</p>\s*)+"#).unwrap();
         if let Some(cap) = section_re.find(&normalized) {
             let section_start = cap.as_str();
             if let Some(prefix_match) = regex::Regex::new(r#"<section class="moss-cards-minimal-year-group minimal">\s*<h2>\[YEAR\]</h2>\s*"#).unwrap().find(section_start) {
@@ -1117,6 +1117,13 @@ fn snapshot_folder_embed_site() {
 }
 
 #[test]
+fn snapshot_stream_site() {
+    // `children_style: stream`: a reply thread drawn as one unit, a body with
+    // a heading, a footnote and a folder-relative image, and a folder as a row.
+    run_snapshot_test("stream-site");
+}
+
+#[test]
 fn snapshot_folder_passthrough_iframe() {
     // Companion to folder-embed-site: that fixture exercises the
     // markdown-index folder LISTING branch (FolderListing); this one
@@ -1329,8 +1336,8 @@ fn test_homepage_collection_cards_with_covers() {
 
     // Should have title and count in card content
     assert!(
-        homepage_content.contains("moss-card-content"),
-        "Collection cards should have moss-card-content section"
+        homepage_content.contains("moss-card-body"),
+        "Collection cards should have moss-card-body section"
     );
 }
 

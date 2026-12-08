@@ -190,6 +190,7 @@ body:has(#moss-titlebar) {
 }
 .moss-modal-actions {
   display: flex;
+  flex-wrap: wrap; /* three answers are wider than the dialog in German */
   align-items: center;
   gap: var(--moss-space-xs);
 }

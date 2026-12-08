@@ -154,7 +154,7 @@ pub(crate) fn site_version_pages(
     }
     let record_hashes = held(record::flat_hashes(&record), scope);
     let current_hashes = held(current.hashes(), scope);
-    let to_trash = restore::pages_to_trash(&record_hashes, &current_hashes);
+    let to_trash = restore::files_to_trash(&record_hashes, &current_hashes, record.holds_theme());
 
     let changed_since = change_set::diff_hashes(&record_hashes, &current_hashes);
     let changed_paths: HashSet<&str> = changed_since.iter().map(|c| c.source_path.as_str()).collect();

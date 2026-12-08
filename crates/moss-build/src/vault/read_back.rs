@@ -89,8 +89,6 @@ const BOOKINGS: Stream = Stream { file: ".moss/data/booking/bookings.jsonl", key
 const FORM_ENTRIES: Stream = Stream { file: ".moss/data/forms/entries.jsonl", key: "seq", newest_key: Some("forms") };
 const COMMENT_ANSWERS: &str = ".moss/data/comments/approved.jsonl";
 const FORMS_DIR: &str = ".moss/data/forms";
-/// Where analytics kept its cursor before the stream's tail became it.
-const OLD_ANALYTICS_CURSOR: &str = ".moss/data/events-cursor.json";
 
 /// What the folder holds of `part`, counted by the stream's own key: analytics
 /// by page view (an `engage` record is not a visit), bookings by distinct id
@@ -216,8 +214,6 @@ pub async fn pull(sources: &Sources<'_>, root: &Path, parts: &[Part]) -> Vec<Out
                 None => Ok(0),
             },
             Part::Analytics => {
-                let old = root.join(OLD_ANALYTICS_CURSOR);
-                let _ = blocking(move || fs::remove_file(&old)).await;
                 pull_stream(sources, root, &ANALYTICS, 0, |since, _| sources.seta.pull_events(sources.site_id, since, PAGE_LIMIT), |_| {})
                     .await
                     .map(|(n, _)| n)
@@ -458,31 +454,73 @@ fn write_forms_view(root: &Path) -> Result<(), SetaError> {
     Ok(())
 }
 
-/// Regenerate `forms/<form>.csv` for each request form: one row per entry, the
-/// form's fields in the order it declared them.
-fn write_request_views(root: &Path) -> Result<(), SetaError> {
-    let entries = read_lines(&root.join(FORM_ENTRIES.file)).map_err(|e| SetaError::Io(e.to_string()))?;
+/// A request form (any form that is not a subscribe form) and the answers the
+/// folder holds for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestForm {
+    pub name: String,
+    /// In the order the form declared them, older ASCII-only names folded in.
+    pub fields: Vec<String>,
+    pub entries: Vec<RequestEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestEntry {
+    pub seq: u64,
+    /// Unix seconds.
+    pub received_at: u64,
+    pub page: Option<String>,
+    /// One list per field: a pick per item, a text answer as one item, an unanswered field empty.
+    pub answers: BTreeMap<String, Vec<String>>,
+}
+
+/// The request forms whose entries the folder has pulled, by name, entries in arrival order.
+pub fn request_forms(root: &Path) -> std::io::Result<Vec<RequestForm>> {
+    let lines = read_lines(&root.join(FORM_ENTRIES.file))?;
     let mut forms: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
-    for entry in &entries {
+    for entry in &lines {
         if let Some(form) = entry["form"].as_str() {
             forms.entry(form).or_default().push(entry);
         }
     }
-    for (form, entries) in forms {
+    Ok(forms.into_iter().map(|(name, entries)| {
         let mut declared: Vec<&str> = Vec::new();
-        for name in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
-            if !declared.contains(&name) {
-                declared.push(name);
+        for field in entries.iter().flat_map(|e| e["fields"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
+            if !declared.contains(&field) {
+                declared.push(field);
             }
         }
         let fields = columns(&declared);
+        let entries = entries.iter().map(|e| RequestEntry {
+            seq: key_of(e, "seq").unwrap_or_default(),
+            received_at: key_of(e, "receivedAt").unwrap_or_default(),
+            page: e["page"].as_str().map(str::to_string),
+            answers: fields.iter().map(|f| (f.to_string(), picks(answer(&e["answers"], f)))).collect(),
+        }).collect();
+        RequestForm { name: name.to_string(), fields: fields.into_iter().map(str::to_string).collect(), entries }
+    }).collect())
+}
+
+fn picks(v: &Value) -> Vec<String> {
+    match v {
+        Value::Null => Vec::new(),
+        Value::String(s) => vec![s.clone()],
+        Value::Array(items) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        other => vec![other.to_string()],
+    }
+}
+
+/// Regenerate `forms/<form>.csv` for each request form: one row per entry, the
+/// form's fields in the order it declared them.
+fn write_request_views(root: &Path) -> Result<(), SetaError> {
+    for form in request_forms(root).map_err(|e| SetaError::Io(e.to_string()))? {
         let mut csv = String::new();
-        push_row(&mut csv, ["receivedAt", "page"].into_iter().chain(fields.iter().copied()).map(str::to_string));
-        for entry in entries {
-            let answers = &entry["answers"];
-            push_row(&mut csv, [cell(&entry["receivedAt"]), cell(&entry["page"])].into_iter().chain(fields.iter().map(|f| cell(answer(answers, f)))));
+        push_row(&mut csv, ["receivedAt", "page"].into_iter().chain(form.fields.iter().map(String::as_str)).map(str::to_string));
+        for entry in &form.entries {
+            let at = [entry.received_at.to_string(), entry.page.clone().unwrap_or_default()];
+            push_row(&mut csv, at.into_iter().chain(form.fields.iter().map(|f| entry.answers[f].join("; "))));
         }
-        write_view(root, form, csv)?;
+        write_view(root, &form.name, csv)?;
     }
     Ok(())
 }
@@ -506,12 +544,7 @@ fn answer<'v>(answers: &'v Value, column: &str) -> &'v Value {
 
 /// One answer as a spreadsheet cell: a pick-several answer joined by `; `.
 fn cell(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; "),
-        other => other.to_string(),
-    }
+    picks(v).join("; ")
 }
 
 /// A view is written only when its bytes change, since each write is a change the folder syncs.

@@ -15,7 +15,7 @@ describe('pointLabel', () => {
 
   test('counts the frontmatter the editor shows as fields, so the line is the line in the file', () => {
     expect(pointLabel({ kind: 'body-line', line: 1, element: 'h2' }, 'index.md', 3)).toBe('Heading · index.md:4');
-    expect(pointLabel({ kind: 'body-range', startLine: 5, endLine: 9, element: 'div.moss-grid' }, 'index.md', 3)).toBe('Columns · index.md:8–12');
+    expect(pointLabel({ kind: 'body-range', startLine: 5, endLine: 9, element: 'div.moss-grid' }, 'index.md', 3)).toBe('Grid · index.md:8–12');
   });
 
   test('a field is named by itself and has no line; a page alone names its file', () => {

@@ -109,7 +109,7 @@ pub(crate) fn compute_home_overrides_with_evicted(
             }
         };
         let (home, translation_key) = {
-            let fm = moss_core::frontmatter::typed(&content);
+            let fm = moss_core::frontmatter::typed(&scanned.source_policy.plain_source(&fi.path, &content));
             (fm.home, fm.translation_key)
         };
         read.push((fi.path.clone(), home, translation_key));

@@ -16,7 +16,7 @@ pub use moss_build::build::{
     feeds, folder_index, icloud, load_article_map_for_features, load_previous_hashes, manifest,
     markdown, media, null_sink, page, parse_cache, pipeline, ports, progress,
     quick_detect_homepage, render, resolve_site_name, sample_cache_keys, scan,
-    scan_folder, served_path, ship, site_config, site_url, spawn_process_hooks, stdout_sink,
+    scan_folder, served_path, ship, site_config, site_url, stdout_sink,
     terms, theme_lint, types, video_cap_for_build, watch, BuildReason, BuildTrigger, HostPorts, HostStore,
     PipelineConfig, PluginMode, ProgressSink, ServerFuture, ShellPorts,
 };

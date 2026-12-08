@@ -10,6 +10,7 @@
 //! golden test renders the same fixture through both and asserts identical HTML,
 //! so any divergence in allowed tags fails CI.
 
+use moss_core::frontmatter::plain_text::{LINK_REL, WEB_SCHEMES};
 use std::collections::HashSet;
 
 /// The comment-body tag allowlist. Shared contract with the TS DOMPurify config
@@ -34,12 +35,12 @@ pub fn sanitize_comment_html(raw: &str) -> String {
 /// Protocol-relative (`//host`) and absolute links are left alone.
 pub fn sanitize_comment_html_with_origin(raw: &str, origin: Option<&str>) -> String {
     let tags: HashSet<&str> = ALLOWED_TAGS.iter().copied().collect();
-    let schemes: HashSet<&str> = ["http", "https"].into_iter().collect();
+    let schemes: HashSet<&str> = WEB_SCHEMES.into_iter().collect();
     let mut builder = ammonia::Builder::default();
     builder
         .tags(tags)
         .url_schemes(schemes)
-        .link_rel(Some("nofollow ugc noopener"));
+        .link_rel(Some(LINK_REL));
     if let Some(origin) = origin {
         let origin = origin.trim_end_matches('/').to_string();
         builder.attribute_filter(move |element, attr, value| {

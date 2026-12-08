@@ -15,6 +15,7 @@ const OWN_PROCESS: &[&str] = &[
     "first_picture_cover_test",
     "folder_trust_test",
     "ghost_import_test",
+    "guest_folder_test",
     "hash_index_tally_test",
     "hero_caption_links_test",
     "image_alt_warning_test",
@@ -55,6 +56,7 @@ mod breadcrumb_separator_contrast_test;
 mod build_tree_migration_test;
 mod buttons_wikilink_test;
 mod card_fields_test;
+mod card_shape_test;
 mod card_subtitle_test;
 mod card_text_wrap_test;
 mod cascade_author_test;
@@ -121,6 +123,7 @@ mod listing_holds_test;
 mod listing_order_across_styles_test;
 mod listing_picture_strip_test;
 mod listing_same_date_weight_test;
+mod longform_job_pictures_test;
 mod map_terms_test;
 mod mark_sync_test;
 mod marquee_test;
@@ -166,6 +169,7 @@ mod same_site_everywhere_test;
 mod scanned_roots_nonempty;
 mod scrape_fixtures;
 mod scrape_run_public_path_test;
+mod scroll_row_script_test;
 mod selection_tools_test;
 mod serve_pointer_owner_invariant_test;
 mod served_path_inventory_test;

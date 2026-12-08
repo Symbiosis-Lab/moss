@@ -117,15 +117,16 @@ fn add_utm_to_internal_links(html: &str, site_url: &str) -> String {
 /// downloads on every poll and each publish re-sends whenever any article changes.
 const FEED_ARTICLES: usize = 20;
 
-/// The articles a site feed lists: the newest [`FEED_ARTICLES`] dated,
-/// listable ones, newest first. A linkblog page (`external_url:`) is left out:
-/// its home is the outlet, which has its own feed. A date shared by several
-/// articles orders them by address, never by the order the disk listed their files.
+/// The articles a site feed lists: the newest [`FEED_ARTICLES`] with a date
+/// that may be named outside the site, newest first. A linkblog page
+/// (`external_url:`) is left out: its home is the outlet, which has its own feed.
+/// A date shared by several articles orders them by address, never by the order
+/// the disk listed their files.
 pub(crate) fn feed_articles(documents: &[ParsedDocument]) -> Vec<&ParsedDocument> {
     let mut articles: Vec<&ParsedDocument> = documents
         .iter()
         .filter(|doc| doc.date.is_some())
-        .filter(|doc| doc.is_listable())
+        .filter(|doc| doc.is_named_outside())
         .filter(|doc| !has_external_url(doc))
         .collect();
     articles.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.url_path.cmp(&b.url_path)));
@@ -145,7 +146,7 @@ pub(crate) fn article_url(site_url: &str, url_path: &str) -> String {
 /// vanish; refused-math `<code>` passes through. Computed once for `rss.xml`
 /// and `feed.json`: rewriting every body is most of either feed's cost.
 pub(crate) fn feed_items<'a>(documents: &'a [ParsedDocument], site_url: &str, never_made: &HashMap<String, String>) -> Vec<(&'a ParsedDocument, String)> {
-    let mut scopes = crate::build::folder_embed::inline_body::IdScopes::default();
+    let mut scopes = moss_core::render::cards::stream::IdScopes::default();
     feed_articles(documents)
         .into_iter()
         .enumerate()

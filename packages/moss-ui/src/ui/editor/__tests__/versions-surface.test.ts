@@ -197,6 +197,19 @@ describe("renderVersionsSurface", () => {
     expect(root.querySelector(".moss-versions__save-field")).toBeFalsy();
   });
 
+  test("Save a version and its confirm say what they do in words on screen, not a bare + and ✓", async () => {
+    mockListVersions.mockResolvedValueOnce(ok(list([])));
+    const { root } = mount();
+    await drain();
+
+    const toggle = root.querySelector<HTMLButtonElement>(".moss-versions__save-toggle")!;
+    const shown = () => toggle.querySelector(".moss-versions__save-label [data-shown]")?.textContent;
+    expect(shown()).toBe("Save a version");
+    openSaveControl(root);
+    expect(shown()).toBe("Cancel");
+    expect(root.querySelector(".moss-versions__save-confirm")?.textContent).toBe("Save");
+  });
+
   test("the toggle morphs into a field; Escape cancels without writing anything", async () => {
     mockListVersions.mockResolvedValueOnce(ok(list([])));
     const { root } = mount();
@@ -234,7 +247,7 @@ describe("renderVersionsSurface", () => {
     const toggle = root.querySelector<HTMLButtonElement>(".moss-versions__save-toggle")!;
     const marks = () => [...toggle.querySelectorAll(".moss-add-glyph__mk")].map((p) => p.getAttribute("d"));
     expect(toggle.querySelectorAll(".moss-add-glyph__mk").length).toBe(2);
-    expect(toggle.textContent?.trim()).toBe(""); // no "+"/"×" text character anywhere
+    expect(toggle.textContent).not.toMatch(/[+×✕]/); // the glyph is never a text character
     const plus = marks();
 
     openSaveControl(root);
@@ -478,7 +491,7 @@ describe("renderVersionsSurface — screen three, a site version", () => {
 
     expect(document.querySelector(".moss-modal-title")?.textContent).toBe("Restore the whole site to Sep 13, 11:20?");
     expect(document.querySelector(".moss-modal-body")?.textContent).toBe(
-      "2 pages go back to how they were then. 1 pages added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
+      "2 pages go back to how they were then. 1 files added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
     );
 
     mockRestoreVersion.mockResolvedValueOnce(
@@ -557,7 +570,7 @@ describe("renderVersionsSurface — folder scope", () => {
     // The added picture stays on disk, so only the added page is counted.
     titleBar().querySelector<HTMLButtonElement>(".moss-versions__restore")!.click();
     expect(document.querySelector(".moss-modal-body")?.textContent).toBe(
-      "1 pages go back to how they were then. 1 pages added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
+      "1 pages go back to how they were then. 1 files added since then move to the Trash. Everything as it is now is saved as a version first, so you can undo.",
     );
   });
 

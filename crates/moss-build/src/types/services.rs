@@ -112,7 +112,7 @@ pub struct BackgroundContext {
     /// already reassigns `video_items` here the same way).
     pub carried_advisories: Vec<crate::advisory::Advisory>,
     /// The build's one members policy, for the source copy.
-    pub members_policy: moss_core::frontmatter::member_cascade::MemberCascade,
+    pub source_policy: moss_core::frontmatter::source_policy::SourcePolicy,
     /// One hash per source file for this build's asset walk and media lanes.
     pub(crate) source_oids: std::sync::Arc<crate::build::cache::source_oids::SourceOids>,
 }
@@ -143,7 +143,7 @@ impl BackgroundContext {
             notebook_files: Vec::new(),
             rung_plan: Default::default(),
             carried_advisories: Vec::new(),
-            members_policy: Default::default(),
+            source_policy: Default::default(),
             source_oids: Default::default(),
         }
     }

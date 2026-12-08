@@ -1,6 +1,6 @@
 //! Pictures an editor ignored as a made-up paste, dropped on it as files: a
 //! drop from the host is a trusted event, and needs nothing of the person's
-//! clipboard.
+//! clipboard. An editor with a picture control of its own gets each through it.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use std::time::Duration;
 use base64::Engine;
 use serde_json::{json, Value};
 
-use super::{EditorFill, EditorFillPart, EditorFillPicture};
+use super::{through_control, EditorFill, EditorFillControl, EditorFillPart, EditorFillPicture};
 use crate::platform::FileDrag;
 
 /// WebKit asks the page about a drag in its own process, and the page must have
@@ -19,19 +19,23 @@ pub(super) const DRAG_SETTLE: Duration = Duration::from_millis(300);
 const TOOK_MS: u64 = 15_000;
 const STEP_MS: u64 = 5_000;
 const DROPPED: &str = "dropped";
+const PLACED: &str = "placed";
 
-/// Drop each picture the text step left a mark for (`answer.left`) at its mark.
-/// One that does not arrive is missing, and no mark outlives this.
-pub async fn drop_left<S, D>(
+/// Put each picture the text step left a mark for (`answer.left`) at its mark:
+/// through the editor's picture control where it has one, else dropped. One
+/// that does not arrive is missing, and no mark outlives this.
+pub async fn drop_left<S, D, C>(
     fill: &EditorFill,
     mut answer: Value,
     step: impl Fn(Value, u64) -> S,
     drag: impl Fn(FileDrag) -> D,
+    click: impl Fn(String, u64) -> C,
     note: impl Fn(usize, &'static str),
 ) -> Value
 where
     S: Future<Output = Result<Value, String>>,
     D: Future<Output = ()>,
+    C: Future<Output = Result<bool, String>>,
 {
     let left = answer.as_object_mut().and_then(|a| a.remove("left"));
     let Some(Value::Array(left)) = left.filter(|l| l != &json!([])) else { return answer };
@@ -40,12 +44,15 @@ where
     let (mut placed, mut missing) = (0, Vec::new());
     for spot in &left {
         let number = spot["picture"].as_u64().unwrap_or(0) as usize;
-        let file = folder.as_ref().ok().and_then(|dir| write(dir.path(), number, picture(fill, number)?));
-        let dropped = match file {
-            Some(file) => drop_one(fill, spot, file, &step, &drag).await,
-            None => "no-file",
+        let dropped = match (&fill.editor.picture, picture(fill, number)) {
+            (_, None) => "no-file",
+            (Some(control), Some(picture)) => through_own(fill, spot, control, picture, &step, &click).await,
+            (None, Some(picture)) => match folder.as_ref().ok().and_then(|dir| write(dir.path(), number, picture)) {
+                Some(file) => drop_one(fill, spot, file, &step, &drag).await,
+                None => "no-file",
+            },
         };
-        if dropped == DROPPED { placed += 1 } else { missing.push(spot["url"].clone()) }
+        if [DROPPED, PLACED].contains(&dropped) { placed += 1 } else { missing.push(spot["url"].clone()) }
         note(number, dropped);
     }
     let marks: Vec<&Value> = left.iter().map(|l| &l["mark"]).collect();
@@ -73,6 +80,35 @@ where
     match took {
         Ok(took) if took["placed"] == true => DROPPED,
         Ok(_) => "not-taken",
+        Err(_) => "cut-off",
+    }
+}
+
+/// How one picture through the editor's own control ended, in the log's fixed
+/// words: the caret where its mark was, then the control.
+async fn through_own<S, C>(
+    fill: &EditorFill,
+    spot: &Value,
+    control: &EditorFillControl,
+    picture: &EditorFillPicture,
+    step: &impl Fn(Value, u64) -> S,
+    click: &impl Fn(String, u64) -> C,
+) -> &'static str
+where
+    S: Future<Output = Result<Value, String>>,
+    C: Future<Output = Result<bool, String>>,
+{
+    let caret = json!({ "step": "spot", "target": fill.editor.body, "mark": spot["mark"], "caret": true });
+    let Ok(at) = step(caret, STEP_MS).await else { return "cut-off" };
+    if at.get("x").is_none() {
+        return "no-place";
+    }
+    match through_control(control, picture, step, click, &|_, _| ()).await {
+        Ok(Ok(())) => PLACED,
+        Ok(Err("open")) => "no-open",
+        Ok(Err("file")) => "no-file",
+        Ok(Err("confirm")) => "no-confirm",
+        Ok(Err(_)) => "not-taken",
         Err(_) => "cut-off",
     }
 }
@@ -130,6 +166,7 @@ mod tests {
                 });
                 async {}
             },
+            |_, _| async { Ok(true) },
             |_, _| (),
         )
         .await;
@@ -156,6 +193,52 @@ mod tests {
             assert_eq!(out, json!({ "result": "filled", "placed": 1, "missing": ["gone.png", "a"] }));
             assert_eq!(said.last().unwrap(), "unmark");
         }
+    }
+
+    /// What the page was asked and clicked through the editor's own picture control, when its `open` click finds what it needs or not.
+    async fn run_own(opens: bool) -> (Vec<String>, Value) {
+        let mut fill = fill(&[("a.png", "YQ==")]);
+        fill.editor.picture = Some(serde_json::from_value(json!({ "open": "#add", "field": "#file", "confirm": "#ok", "done": "img.up" })).unwrap());
+        let said = RefCell::new(Vec::new());
+        let out = drop_left(
+            &fill,
+            left(&[(1, "a")]),
+            |job, _| {
+                let step = job["step"].as_str().unwrap().to_string();
+                said.borrow_mut().push(step.clone());
+                let answer = match step.as_str() {
+                    "spot" => at(),
+                    "count" => Ok(json!({ "count": 2 })),
+                    "file" => Ok(json!({ "placed": true })),
+                    "wait" if job["than"] == 2 => Ok(json!({ "found": true })),
+                    _ => Ok(json!({})),
+                };
+                async move { answer }
+            },
+            |_| -> std::future::Ready<()> { panic!("a picture with a control of its own is never dropped") },
+            |target, _| {
+                said.borrow_mut().push(format!("click {target}"));
+                let found = opens || target != "#add";
+                async move { Ok(found) }
+            },
+            |_, _| (),
+        )
+        .await;
+        (said.into_inner(), out)
+    }
+
+    #[tokio::test]
+    async fn a_picture_goes_through_the_editors_own_control_at_its_mark() {
+        let (said, out) = run_own(true).await;
+        assert_eq!(said, ["spot", "count", "click #add", "file", "click #ok", "wait", "unmark"]);
+        assert_eq!(out, json!({ "result": "filled", "placed": 2, "missing": ["gone.png"] }));
+    }
+
+    #[tokio::test]
+    async fn a_control_that_does_not_open_leaves_the_picture_missing_and_the_mark_still_goes() {
+        let (said, out) = run_own(false).await;
+        assert_eq!(said, ["spot", "count", "click #add", "unmark"]);
+        assert_eq!(out, json!({ "result": "filled", "placed": 1, "missing": ["gone.png", "a"] }));
     }
 
     #[tokio::test]

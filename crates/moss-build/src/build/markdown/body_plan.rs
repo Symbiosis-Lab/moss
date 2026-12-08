@@ -206,7 +206,8 @@ impl GridEmission {
         self.classes.split_whitespace().any(|c| c == "no-cards")
     }
 
-    /// True when the author asked for SUMMARY cards with `{.summary}`.
+    /// True when the author asked for SUMMARY cards with `{summary}` (the
+    /// extractor files the flag as this class, so `{.summary}` reads the same).
     ///
     /// Read the same way `no_cards` is — token-exact, off the typed class
     /// list — because fence classes are one vocabulary, not a grab bag of

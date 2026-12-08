@@ -617,6 +617,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "The box of the header's search, language and theme buttons (the language toggle takes its height only). On a phone a breadcrumb header holds each of its rows at this height too, so the trail and the links stay the buttons' height and moving the buttons up beside the trail shifts nothing below; a theme that resizes the buttons sets it here rather than on each button.",
     },
     CustomProp {
+        name: "--moss-nav-link-gap",
+        owner: ".nav-links",
+        default: "var(--_nav-link-gap)",
+        description: "Space between the header's links, and how far the logo's spacer reaches back over it. Unset, it grows with the window from `--moss-space-sm` to `--moss-space-md`, and 19px on a phone or touch screen. Set it on `:root`, inside a media query for some widths only, rather than the links' `column-gap`, which leaves the spacer misplaced.",
+    },
+    CustomProp {
         name: "--moss-nav-phone",
         owner: ".nav-content",
         default: "unset",

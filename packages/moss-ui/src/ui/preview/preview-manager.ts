@@ -13,7 +13,7 @@
 // - Communication: Direct iframe.src manipulation for navigation
 
 import type { ProgressUpdate, BuildComplete, DeployProgress, EngineResult } from "@symbiosis-lab/moss-ui";
-import { host } from "../host";
+import { host, type Paint } from "../host";
 import { onMossEvent } from "../utils/moss-events";
 import { FullWindowScreen, type ScreenContent } from "./screen/surface";
 import { markStartup } from "../log";
@@ -42,7 +42,7 @@ import { bindPreviewInstruments, type PreviewInstruments } from './preview-instr
 import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './marks/preview-point';
 import { bindPreviewReach, type PreviewReach } from './marks/preview-reach';
 import { count as diagCount } from "../lib/diag";
-import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
+import { formatRefreshDecisionLine, paintOf, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
 import { engine } from '../engine';
 
 /** How long a finished build waits for a paint before the bar and the line end without one. */
@@ -1516,7 +1516,7 @@ export class PreviewManager {
       // (0 → 90 → 100+flash → 27, within one publish). State/panel updates
       // below still run; only the hairline is off-limits.
     } else if (buildDone && update.reloads === false) {
-      this.onRefreshApplied();
+      this.onRefreshApplied('none');
     } else if (buildDone) {
       this.hairline.dissolveAfter(UNPAINTED_MS, settleLine);
     } else {
@@ -1860,12 +1860,13 @@ export class PreviewManager {
       outcome = currentUrl ? 'iframe-nav-fallback' : 'skipped(no page)';
     }
     this.logRefreshDecision(source, ctx, outcome);
-    this.onRefreshApplied();
+    this.onRefreshApplied(paintOf(outcome));
   }
 
   /** The build changed nothing the page on screen shows, so no paint will say "Updated". */
   private pageUnaffected(ctx: RefreshDecisionContext): void {
     this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    void host.reportPaint?.('none');
     this.progressPanel?.changedElsewhere();
   }
 
@@ -1875,7 +1876,8 @@ export class PreviewManager {
    * via the hairline's reached-full callback so it lands right AFTER the
    * progress bar finishes, not during the grow.
    */
-  private onRefreshApplied(): void {
+  private onRefreshApplied(paint: Paint | undefined): void {
+    if (paint) void host.reportPaint?.(paint);
     this.instruments?.refresh();
     this.reach?.refresh();
     // The paint is when the preview has updated, not BuildComplete, which
@@ -2144,7 +2146,7 @@ export class PreviewManager {
         // fallback timer instead of filling, and the "site updated" pill
         // flash would be lost for the one build the author is watching for.
         // Arrival IS the moment the update landed on screen; say so.
-        if (served) this.onRefreshApplied();
+        if (served) this.onRefreshApplied('reload');
       }
     }
     const wait = this.newPageWait;

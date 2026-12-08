@@ -17,6 +17,7 @@ import { createChannelIcon, updateChannelIconBadge, type ChannelIconBadge } from
 import { InstallRing } from "@symbiosis-lab/moss-ui/ui/components/install-ring";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { createStateMessage } from "@symbiosis-lab/moss-ui/ui/shared/ui/state-message";
+import { onMossEvent } from "@symbiosis-lab/moss-ui/ui/utils/moss-events";
 import { DEPLOY_TARGET_CHANGED } from "./deployment/host-row";
 import { t, channelName } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { askTrust, onTrustChange, refreshTrust, trustBeforeInstall, trustRow } from "../../workflows/folder-trust/folder-trust";
@@ -76,6 +77,11 @@ export class PluginCatalogSection implements SettingsSection {
   // Set only by the Host row's "Add a host…"; a press reads it once, so a
   // segment chosen during its install does not undo the choice of host.
   private adoptHosts = false;
+  // The roster leaves out preview plugins while Preview features is off; the
+  // hint says so, so a short list is not taken for all there is.
+  private previewOff = false;
+  private previewHint: HTMLElement | null = null;
+  private unsubPreview: (() => void) | null = null;
 
   // Every row is drawn once per open; a segment only hides the rows outside
   // it, so a switch replaces no node, not even a running ring's.
@@ -137,6 +143,8 @@ export class PluginCatalogSection implements SettingsSection {
     this.abortController = new AbortController();
     setStackDownloadSurfaceVisible(true);
     this.unsubDownloads = subscribeStackDownloads(() => this.applyDownloadStates());
+    const preview = onMossEvent('PreviewFeatures', () => void this.renderCatalog());
+    this.unsubPreview = () => void preview.then((unlisten) => unlisten());
     this.unsubTrust = onTrustChange(() => void this.repaintTrust());
     await this.renderCatalog();
   }
@@ -159,6 +167,9 @@ export class PluginCatalogSection implements SettingsSection {
     this.unsubDownloads = null;
     this.unsubTrust?.();
     this.unsubTrust = null;
+    this.unsubPreview?.();
+    this.unsubPreview = null;
+    this.previewHint = null;
     for (const ring of this.rings.values()) ring.destroy();
     this.rings.clear();
     this.lines.close();
@@ -212,8 +223,10 @@ export class PluginCatalogSection implements SettingsSection {
       }));
     }
 
-    // Fetch all channels (built-in + plugins)
-    const result = await commands.getAvailableChannels();
+    const [result, config] = await Promise.all([
+      commands.getAvailableChannels(),
+      commands.getAppConfig().catch(() => null),
+    ]);
 
     // Check if we were unmounted or superseded during the async call
     if (this.staleRender(epoch)) return;
@@ -236,8 +249,9 @@ export class PluginCatalogSection implements SettingsSection {
     // overlays its tile via the stack-download feed. No synthetic rows.
     const drawn = this.roster.length > 0 && this.drawsSameRows(result.data);
     this.roster = result.data;
+    this.previewOff = config?.status === "ok" && config.data.experimental?.preview_features !== true;
     // The same rows: change what changed in place, so nothing is drawn twice.
-    if (drawn) return this.paintInPlace();
+    if (drawn) { this.showPreviewHint(); return this.paintInPlace(); }
     await this.paintRoster(epoch);
   }
 
@@ -265,8 +279,10 @@ export class PluginCatalogSection implements SettingsSection {
     this.panel = createPanel();
     this.panel.append(...lists);
     this.empty = createStateMessage({ variant: "empty", title: t('channels.none') });
+    this.previewHint = previewHint();
+    this.showPreviewHint();
     const trust = trustRow();
-    this.container.replaceChildren(...(trust ? [trust] : []), this.segments.element, this.panel);
+    this.container.replaceChildren(...(trust ? [trust] : []), this.segments.element, this.panel, this.previewHint);
     this.applyView();
 
     // A stack download that is still in flight — or that died while the
@@ -332,6 +348,10 @@ export class PluginCatalogSection implements SettingsSection {
   /** The rows a view draws. Its segment's lamp is read from the same list. */
   private rowsIn(view: CatalogView): AvailablePlugin[] {
     return this.roster.filter(IN_VIEW[view]);
+  }
+
+  private showPreviewHint(): void {
+    if (this.previewHint) this.previewHint.hidden = !this.previewOff;
   }
 
   /** Select the view's segment and hide every row outside it. */
@@ -789,4 +809,17 @@ export class PluginCatalogSection implements SettingsSection {
   private tooltipFor(channel: AvailablePlugin): string {
     return tooltipText(channel, this.pendingActions.has(channel.id));
   }
+}
+
+/** Points at the switch that lists preview plugins; App Settings holds it. */
+function previewHint(): HTMLElement {
+  const hint = document.createElement("p");
+  hint.className = "moss-plugin-catalog-preview-hint";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "moss-link";
+  open.textContent = t('settings.app_settings_link');
+  open.addEventListener("click", () => void commands.openAppSettings());
+  hint.append(t('channels.preview_hint'), " ", open);
+  return hint;
 }

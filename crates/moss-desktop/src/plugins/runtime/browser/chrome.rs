@@ -224,6 +224,8 @@ mod tests;
 pub(super) struct Leaving {
     opener: Option<String>,
     by: Option<String>,
+    /// The opener's page had shown to the person.
+    seen: bool,
 }
 impl Leaving {
     /// The opener whose copy ends: it waits on a page that is gone, unless it
@@ -232,7 +234,7 @@ impl Leaving {
         crate::plugins::syndicate::ends_copy(self.opener.as_deref(), self.by.as_deref())
     }
     pub(super) fn end(self, app: &tauri::AppHandle) {
-        crate::plugins::syndicate::end_copy(app, self.ends());
+        crate::plugins::syndicate::end_copy(app, self.ends(), self.seen);
     }
 }
 
@@ -241,15 +243,32 @@ impl super::PanelRecord {
     /// runs on the record, then the panel belongs to `next`.
     pub(super) fn hand_to(&mut self, next: Option<String>, by: Option<&str>, change: impl FnOnce(&mut Self)) -> Leaving {
         let opener = self.identity.plugin.take();
+        let seen = self.seen;
         change(self);
         self.watch += 1;
+        self.filled = None;
+        self.seen &= next == opener;
         self.identity.plugin = next;
-        Leaving { opener, by: by.map(String::from) }
+        Leaving { opener, by: by.map(String::from), seen }
+    }
+
+    /// Every change of the page's load goes through here, so a page that
+    /// shows, even once between parks, counts as seen.
+    pub(super) fn change_load<T>(&mut self, f: impl FnOnce(&mut super::PanelLoad) -> T) -> T {
+        let out = f(&mut self.load);
+        self.seen |= matches!(self.load, super::PanelLoad::Shown { .. } | super::PanelLoad::Held);
+        out
     }
 
     /// Close `opener`'s page as its own change, unless another page is up by now.
     pub(super) fn close_of(&mut self, opener: &str) -> Option<Leaving> {
         (self.identity.plugin.as_deref() == Some(opener)).then(|| self.hand_to(None, Some(opener), Self::close))
+    }
+
+    /// Whether `opener`'s page has shown to the person: true unless it is the
+    /// open panel and never showed, since another copy's bit says nothing of it.
+    pub(super) fn seen_of(&self, opener: &str) -> bool {
+        self.seen || self.identity.plugin.as_deref() != Some(opener)
     }
 
     /// The plugin that opened the panel now.

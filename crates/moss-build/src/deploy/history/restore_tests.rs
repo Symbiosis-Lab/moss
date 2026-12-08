@@ -35,8 +35,12 @@ fn seed_page(vault: &Path, pending: &mut PendingManifest, src: &str, out: &str, 
 /// the one case that needs an entry whose blob was never stored (an
 /// oversize file) without actually writing 20MB to a fixture.
 fn write_record_directly(root: &Path, published_at: &str, generation_id: &str, entries: BTreeMap<String, Entry>) -> String {
+    write_record_at_version(record::RECORD_VERSION, root, published_at, generation_id, entries)
+}
+
+fn write_record_at_version(version: u32, root: &Path, published_at: &str, generation_id: &str, entries: BTreeMap<String, Entry>) -> String {
     let record = record::PublishRecord {
-        version: 1,
+        version,
         published_at: published_at.to_string(),
         target: "moss:test".to_string(),
         generation_id: generation_id.to_string(),
@@ -246,6 +250,36 @@ fn restore_site_preserves_non_page_files_absent_from_the_version() {
     for path in ["photo.png", "lab.ipynb"] {
         assert_eq!(fs::read(vault.join(path)).unwrap(), b"keep these bytes");
     }
+}
+
+/// Restore to a version of `record_version` with no files, after a theme
+/// file was added; answers what was trashed and whether the file is left.
+fn restore_after_adding_a_theme_file(record_version: u32) -> (Vec<String>, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    fs::create_dir_all(vault.join(".moss/theme")).unwrap();
+    let root = dir.path().join("history");
+    let id = write_record_at_version(record_version, &root, "2026-01-01T00:00:00Z", "gen-1", BTreeMap::new());
+    fs::write(vault.join(".moss/theme/site.css"), b"body { color: teal }").unwrap();
+    let current = SourceTree::on_disk(&vault, "run the restore again", &mut |_| {}).unwrap();
+    let trash = |root: &Path, path: &str| -> Result<(), String> {
+        fs::remove_file(root.join(path)).map_err(|e| e.to_string())
+    };
+
+    let report = restore_site(&root, &vault, &id, &current, &VersionScope::Site, &trash);
+
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    (report.trashed, vault.join(".moss/theme/site.css").exists())
+}
+
+#[test]
+fn restore_site_trashes_a_theme_file_added_since() {
+    assert_eq!(restore_after_adding_a_theme_file(record::RECORD_VERSION), (vec![".moss/theme/site.css".to_string()], false));
+}
+
+#[test]
+fn restore_site_keeps_theme_files_a_version_one_record_never_held() {
+    assert_eq!(restore_after_adding_a_theme_file(1), (vec![], true));
 }
 
 #[test]

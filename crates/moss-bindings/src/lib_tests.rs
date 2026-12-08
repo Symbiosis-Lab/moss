@@ -491,3 +491,37 @@ fn preview_reads_an_event_that_ended_before_the_host_s_clock_as_earlier() {
     let html = events(&site);
     assert!(html.contains(r#"data-group="earlier""#) && !html.contains(r#"data-group="upcoming""#), "{html}");
 }
+
+#[test]
+fn a_page_in_a_guest_folder_is_text_in_every_hosts_preview() {
+    let typed = "---\nurl: /about/\n---\n:::form\nName\n:::\n<b onclick=x()>du</b>";
+    let texts = json!({"index.md": "Home", "gifts/a.md": typed, "gifts/index.md": "Mine now"});
+    let site = |build: Value| {
+        let sources = json!({"files": ["index.md", "gifts/a.md", "gifts/index.md"], "config_toml": build});
+        let made = json_value(&site_bundle(&sources.to_string()).unwrap());
+        let mut site = Site::from_json(&made["bundle"].to_string()).unwrap();
+        site.set_texts(&texts.to_string(), "site").unwrap();
+        (json_value(&site.preview("gifts/a.md", typed, "/"))["html"].as_str().unwrap().to_string(), site.texts.contains_key("gifts/index.md"))
+    };
+    let (html, index) = site(json!("[build]\nguest = [\"gifts\"]\n"));
+    assert!(html.contains(":::form") && html.contains("&lt;b onclick") && !html.contains("<b onclick") && !index, "{html}");
+    let (html, index) = site(json!(""));
+    assert!(!html.contains(":::form") && html.contains("onclick") && index, "{html}");
+}
+
+#[test]
+fn preview_draws_a_stream_listing_s_pages_whole() {
+    let texts = json!({
+        "index.md": "---\ntitle: Harbor Notes\n---\n",
+        "log/index.md": "---\ntitle: Log\nchildren_style: stream\n---\n",
+        "log/one.md": "---\ntitle: One\ndate: 2026-01-02\n---\n## Morning\n\nThe whole first entry.\n",
+        "log/sub/index.md": "---\ntitle: Sub\n---\nA folder.\n",
+    });
+    let files = json!(["index.md", "log/index.md", "log/one.md", "log/sub/index.md"]);
+    let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
+    site.set_texts(&texts.to_string(), "site").unwrap();
+    let log = json_value(&site.preview("log/index.md", texts["log/index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
+    let entry = log.split(r#"<div class="moss-stream-body e-content">"#).nth(1).unwrap_or_else(|| panic!("no body drawn in {log}"));
+    assert!(entry.contains("The whole first entry.") && entry.contains("<h3"), "{entry}");
+    assert!(log.contains("moss-stream-row"), "the folder is a row: {log}");
+}

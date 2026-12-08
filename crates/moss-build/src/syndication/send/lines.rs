@@ -3,13 +3,24 @@
 
 use super::{Outcome, Sent};
 use crate::syndication::job::CopyJob;
+use crate::syndication::pictures::Block;
+use crate::syndication::shape::Shaped;
 
 /// What the log says about a job: its shape in counts, never its text.
 pub(super) fn job_summary(job: &CopyJob) -> String {
-    let Some(copy) = &job.copy else { return job.op.hook().to_string() };
-    let cover = copy.article.as_ref().is_some_and(|a| a.cover.is_some());
+    match &job.copy {
+        Some(copy) => format!("{} · {}", job.op.hook(), shape_summary(copy)),
+        None => job.op.hook().to_string(),
+    }
+}
+
+/// A long copy's pictures are in its article's blocks, a plain copy's attached.
+fn shape_summary(copy: &Shaped) -> String {
+    let article = copy.article.as_ref();
+    let in_blocks = article.map_or(0, |a| a.blocks.iter().filter(|b| matches!(b, Block::Picture { .. })).count());
+    let cover = if article.is_some_and(|a| a.cover.is_some()) { "yes" } else { "no" };
     let form = serde_json::to_value(copy.form).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-    format!("{} · {form} · {} parts · {} pictures · cover {}", job.op.hook(), copy.parts.len(), copy.pictures.len(), if cover { "yes" } else { "no" })
+    format!("{form} · {} parts · {} pictures · cover {cover}", copy.parts.len(), copy.pictures.len() + in_blocks)
 }
 
 /// What the log says about an outcome: fixed words and a count. Its reason and
@@ -34,7 +45,7 @@ pub fn render(sent: &[Sent]) -> String {
             Outcome::Deleted { url } => format!("deleted on {}: {url}", s.channel),
             Outcome::Posted { url } => format!("posted to {}: {url}", s.channel),
             Outcome::Updated { url } => format!("updated on {}: {url}", s.channel),
-            Outcome::HandedOff { text, open_url, unread: true, .. } if text.is_empty() => format!(
+            Outcome::LeftAsItWas { open_url } => format!(
                 "left as it is on {}, as moss couldn't tell if it's published{}",
                 s.channel,
                 open_url.as_deref().map(|u| format!(": {u}")).unwrap_or_default()
@@ -48,7 +59,10 @@ pub fn render(sent: &[Sent]) -> String {
                 open_url.as_deref().map(|u| format!(" ({u})")).unwrap_or_default(),
                 text
             ),
-            Outcome::Refused { cause, reason } => format!("not posted to {} ({}): {reason}", s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()),
+            Outcome::Refused { cause, reason } => format!(
+                "not posted to {} ({}): {reason}. To try again, run moss publish --retry-copies={}",
+                s.channel, serde_json::to_value(cause).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), s.channel
+            ),
             Outcome::Unconfirmed { reason } => format!(
                 "unconfirmed on {}: {reason}. If the copy is there, add its address to syndicated: (for a thread, the first post's: moss tracks only that one). If it is not, run moss publish --retry-copies={}; any part of a thread that did get through is posted a second time",
                 s.channel, s.channel
@@ -62,3 +76,7 @@ pub fn render(sent: &[Sent]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "lines_tests.rs"]
+mod tests;

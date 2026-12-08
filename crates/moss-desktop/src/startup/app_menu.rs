@@ -17,7 +17,7 @@ use tauri::menu::{Menu, MenuBuilder, MenuItem, PredefinedMenuItem, Submenu, Subm
 use crate::infra::app_config::AppLanguage;
 use crate::infra::app_strings::app_t;
 
-/// Deliver an Edit ▸ Undo/Redo/Insert click (or its ⌘Z / ⇧⌘Z / ⌘J accelerator) to the
+/// Deliver an Edit ▸ Undo/Redo/Insert/Show Embed click (or its accelerator) to the
 /// webview the author is looking at. Returns true if `id` was one of ours.
 ///
 /// Broadcast, not targeted: only the focused webview acts on it
@@ -29,6 +29,7 @@ pub fn route_edit_history(app: &tauri::AppHandle, id: &tauri::menu::MenuId) -> b
         "edit_undo" => "menu:edit-undo",
         "edit_redo" => "menu:edit-redo",
         "edit_insert" => "menu:edit-insert",
+        "edit_embed" => "menu:edit-embed",
         _ => return false,
     };
     for label in app.webviews().into_keys() {
@@ -157,16 +158,19 @@ pub fn build_app_menu(app: &tauri::AppHandle, lang: AppLanguage) -> tauri::Resul
     let redo_item =
         MenuItem::with_id(app, "edit_redo", t("menu_redo"), true, Some("Shift+CmdOrCtrl+Z"))?;
 
-    // Insert opens the editor's insert menu (`initInsertMenu`); the accelerator
-    // reaches it through the same broadcast, so ⌘J works wherever the menu does.
+    // Insert opens the editor's insert menu and Show Embed the popover of the embed at the
+    // caret; the accelerators reach them through the same broadcast.
     let insert_item =
         MenuItem::with_id(app, "edit_insert", t("menu_insert"), true, Some("CmdOrCtrl+J"))?;
+    let embed_item =
+        MenuItem::with_id(app, "edit_embed", t("menu_show_embed"), true, Some("Shift+CmdOrCtrl+Y"))?;
 
     let edit_submenu = SubmenuBuilder::new(app, t("menu_edit"))
         .item(&undo_item)
         .item(&redo_item)
         .separator()
         .item(&insert_item)
+        .item(&embed_item)
         .separator()
         .item(&PredefinedMenuItem::cut(app, Some(t("menu_cut")))?)
         .item(&PredefinedMenuItem::copy(app, Some(t("menu_copy")))?)

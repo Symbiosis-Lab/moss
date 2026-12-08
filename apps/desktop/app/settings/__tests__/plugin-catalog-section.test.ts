@@ -21,8 +21,12 @@ const {
   mockUninstallBuiltinChannel,
   mockInstallChannelStack,
   mockSetDeployTarget,
+  mockGetAppConfig,
+  mockOpenAppSettings,
 } = vi.hoisted(() => ({
   mockSetDeployTarget: vi.fn(),
+  mockGetAppConfig: vi.fn(async (): Promise<unknown> => ({ status: "error", error: "not read here" })),
+  mockOpenAppSettings: vi.fn(),
   mockGetAvailableChannels: vi.fn(),
   mockGetChannelIcon: vi.fn(),
   mockInstallPlugin: vi.fn(),
@@ -48,6 +52,8 @@ vi.mock("../../bindings", () => ({
     installChannelStack: mockInstallChannelStack,
     onionpressStackStatus: vi.fn(),
     setDeployTarget: mockSetDeployTarget,
+    getAppConfig: mockGetAppConfig,
+    openAppSettings: mockOpenAppSettings,
   },
 }));
 
@@ -223,6 +229,28 @@ describe("PluginCatalogSection", () => {
 
       const lists = [...container.querySelectorAll(".moss-plugin-catalog-list")];
       expect(lists.map((list) => list.querySelectorAll(".moss-plugin-catalog-item").length)).toEqual([1, 1]);
+    });
+
+    it("with Preview features off, says where the other channels are and opens App Settings", async () => {
+      // Every registry plugin is a preview, so with the switch off the list is Email alone.
+      mockGetAvailableChannels.mockResolvedValue({ status: "ok", data: MOCK_CHANNELS.filter((c) => c.id === "email") });
+      mockGetAppConfig.mockResolvedValue({ status: "ok", data: { experimental: { preview_features: false } } });
+      section = new PluginCatalogSection();
+      await section.mount(container);
+
+      const hint = container.querySelector<HTMLElement>(".moss-plugin-catalog-preview-hint")!;
+      expect(hint.hidden).toBe(false);
+      expect(hint.textContent).toContain("Turn on Preview features to see more channels.");
+      hint.querySelector("button")!.click();
+      expect(mockOpenAppSettings).toHaveBeenCalledOnce();
+    });
+
+    it("with Preview features on, shows no hint", async () => {
+      mockGetAppConfig.mockResolvedValue({ status: "ok", data: { experimental: { preview_features: true } } });
+      section = new PluginCatalogSection();
+      await section.mount(container);
+
+      expect(container.querySelector<HTMLElement>(".moss-plugin-catalog-preview-hint")!.hidden).toBe(true);
     });
 
     it("a first open says it is loading for as long as the roster takes", async () => {

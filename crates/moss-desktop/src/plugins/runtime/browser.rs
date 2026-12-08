@@ -28,14 +28,14 @@ use crate::system::utils::{
 mod loading;
 mod fill;
 mod park;
-pub use fill::{CodeRule, EditorFill, EditorFillCover, EditorFillPart, EditorFillPicture, EditorFillRules, EditorFillTarget, HeadingsRule, TablesRule};
+pub use fill::{CodeRule, EditorFill, EditorFillControl, EditorFillCover, EditorFillPart, EditorFillPicture, EditorFillRules, EditorFillTarget, HeadingsRule, TablesRule};
 pub(crate) use fill::deadline;
 /// Public so that `tests/panel_input_native.rs` runs the app's own drops.
 pub use fill::pictures;
 pub mod chrome;
 pub mod divider;
 mod hold;
-mod load;
+pub(crate) mod load;
 mod popup;
 pub mod transition;
 mod watch;
@@ -61,6 +61,10 @@ struct PanelRecord {
     identity: chrome::Identity,
     /// The watch that may run over the page; see `watch::Token`.
     watch: u64,
+    /// The document the article is in, with no fill to follow: its `documentId` in `fill_editor.js`.
+    filled: Option<f64>,
+    /// Its opener's page has shown to the person since that opener took the panel.
+    seen: bool,
 }
 impl PanelRecord {
     fn open(&mut self, url: Option<String>, title: Option<String>, login: Option<LoginKind>) {
@@ -92,6 +96,8 @@ static PANEL: Mutex<PanelRecord> = Mutex::new(PanelRecord {
     title: None,
     identity: chrome::Identity::new(),
     watch: 0,
+    filled: None,
+    seen: false,
 });
 /// Source of navigation ids. A deadline or Finished for an older id is ignored.
 static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -99,13 +105,17 @@ static NAVIGATION_SEQ: AtomicU64 = AtomicU64::new(0);
 const LOAD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn with_panel_load<T>(f: impl FnOnce(&mut PanelLoad) -> T) -> T {
-    let mut record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut record.load)
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).change_load(f)
 }
 
 /// The page the browser panel shows now, if any.
 pub(crate) fn panel_url() -> Option<String> {
     PANEL.lock().unwrap_or_else(|e| e.into_inner()).url.clone()
+}
+
+/// Whether `opener`'s page has shown to the person; see `PanelRecord::seen_of`.
+pub(crate) fn panel_seen_of(opener: &str) -> bool {
+    PANEL.lock().unwrap_or_else(|e| e.into_inner()).seen_of(opener)
 }
 
 pub(crate) fn has_panel_origin(origin: &url::Origin) -> bool {
@@ -257,18 +267,28 @@ pub(crate) async fn open_browser_panel(
     let login = super::window::is_matters_login_url(&parsed).then_some(LoginKind::Matters);
     let reveal = park::opened(plugin.as_deref(), reveal);
     let start = if reveal == PanelReveal::AfterFill { LoadStart::Parked } else { LoadStart::Navigation };
-    open_browser_panel_as(app, url, title, login, plugin, start).await
+    open_browser_panel_as(app.clone(), url, title, login, plugin.clone(), start).await?;
+    if let Some(plugin) = plugin {
+        watch::opened(&app, &plugin);
+    }
+    Ok(())
 }
 
 pub(crate) async fn open_ghost_login(app: tauri::AppHandle, url: String) -> Result<(), String> {
     open_browser_panel_as(app, url, None, Some(LoginKind::Ghost), None, LoadStart::Navigation).await
 }
 
+/// One page opens in the panel at a time: a second one waits, and then finds the
+/// webview there to navigate instead of creating it again.
+static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn open_browser_panel_as(
     app: tauri::AppHandle, url: String, title: Option<String>, login: Option<LoginKind>, plugin: Option<String>,
     start: LoadStart,
 ) -> Result<(), String> {
     let parsed_url = super::window::parse_browser_url(&url)?;
+    let _opening = OPENING.lock().await;
+    load::end_look();
     if login != Some(LoginKind::Ghost) {
         crate::vault::ghost_browser::cancel_ghost_import(false);
     }
@@ -557,6 +577,8 @@ pub(crate) async fn open_loading_browser_panel(
     title: Option<String>,
     plugin: Option<String>,
 ) -> Result<(), String> {
+    let _opening = OPENING.lock().await;
+    load::end_look();
     crate::vault::ghost_browser::cancel_ghost_import(false);
     if !panel_open(&app) {
         hide_visible_editor_for_browser(&app).await;
@@ -657,9 +679,24 @@ pub(crate) fn panel_open(app: &tauri::AppHandle) -> bool {
 /// never a broadcast: the quickjs engine bridge listens there, and moss-api's
 /// browser.ts awaits it.
 pub(crate) fn destroy_browser_panel(app: &tauri::AppHandle, reason: BrowserCloseReason, closer: Option<&str>) -> bool {
+    // The folder is being changed, or the app quit.
+    if matches!(reason, BrowserCloseReason::User) {
+        load::end_look();
+    }
+    // A panel opened on a press waits with no webview until a page comes.
+    let waiting = with_panel_load(|s| matches!(*s, PanelLoad::Loading { navigation: None }));
     // Ended after the webview closes, so the next channel's page never
     // navigates the closing one in place.
-    destroy_left(app, reason, change_page(None, closer, PanelRecord::close))
+    destroy_left(app, reason, change_page(None, closer, PanelRecord::close)) || (waiting && end_wait(app))
+}
+
+/// Close a loading panel that never got its page: no webview to close and no
+/// plugin waiting on `browser-closed`.
+fn end_wait(app: &tauri::AppHandle) -> bool {
+    if let Some(state) = app.try_state::<DividerState>() {
+        state.set_full_width_and_visible(false, false);
+    }
+    true
 }
 
 fn destroy_left(app: &tauri::AppHandle, reason: BrowserCloseReason, leaving: Leaving) -> bool {
@@ -760,9 +797,8 @@ pub(crate) async fn fill_panel_for_plugin(
         return Ok(answer);
     }
     let timeout = deadline(&fill);
-    let watch = watch::before(&fill);
     let answer = fill::fill(&app, &fill, timeout).await?;
-    watch::after(&app, watch, plugin_name, domains, &fill, &answer);
+    watch::filled(&fill, &answer);
     Ok(answer)
 }
 

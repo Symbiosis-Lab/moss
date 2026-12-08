@@ -9,7 +9,7 @@
 
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { EditorState, Extension } from '@codemirror/state';
-import { slashMenuField } from './cm-slash-menu';
+import { formatBarPresent, slashMenuField } from './cm-slash-menu';
 import { formatMark, toggleHeading, toggleBlockquote } from './cm-format-keys';
 import type { FormatAction } from './selection-toolbar';
 import { t, onLocaleChange } from "../i18n/index";
@@ -173,15 +173,18 @@ export class InsertBar {
 }
 
 export function insertBarExtension(hooks: InsertBarHooks): Extension {
-  return ViewPlugin.fromClass(
-    class {
-      bar: InsertBar;
-      constructor(view: EditorView) {
-        this.bar = new InsertBar(view, hooks);
-        this.bar.sync();
-      }
-      update(_u: ViewUpdate) { this.bar.sync(); }
-      destroy() { this.bar.destroy(); }
-    },
-  );
+  return [
+    formatBarPresent.of(true),
+    ViewPlugin.fromClass(
+      class {
+        bar: InsertBar;
+        constructor(view: EditorView) {
+          this.bar = new InsertBar(view, hooks);
+          this.bar.sync();
+        }
+        update(_u: ViewUpdate) { this.bar.sync(); }
+        destroy() { this.bar.destroy(); }
+      },
+    ),
+  ];
 }

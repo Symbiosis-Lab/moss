@@ -83,7 +83,7 @@ export async function createForPage(
   const pageName = baseName(page).replace(/\.md$/i, '');
   const undoToast = (summary: RenameToastSummary) => showAck(t('create.page_is_folder', { name: pageName }), {
     duration: RENAME_TOAST_DURATION_MS,
-    actions: [{ label: t('versions.undo'), onClick: () => void runAction({ key: 'rename-undo', run: () => deps.undo(summary) }) }],
+    actions: [{ label: t('versions.undo'), onClick: () => void runAction({ name: 'page.create-undo', key: 'rename-undo', run: () => deps.undo(summary) }) }],
   });
 
   let made: CreatedForPage | undefined;

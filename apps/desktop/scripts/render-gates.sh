@@ -84,10 +84,8 @@ GATES_NOBUILD=(
   # questions with no answer outside an engine — where a baseline lands,
   # whether a `::before` rail is continuous under a tall step, and whether a
   # chip's resting background differs from bare text's. channel-lamp is
-  # served the same way and asks the same kind of question: the publish
-  # rail's four lamp states are three poses of one `<circle>`, separated only
-  # by computed fill, fill-opacity and stroke-width, so "does this state look
-  # different from that one" has no answer outside an engine.
+  # served the same way: the publish rail's marks are one SVG posed by CSS, so
+  # which part shows and in what colour has no answer outside an engine.
   domain-row
   # menu-surface: each of the six kinds of menu opened by the code that ships it; the computed
   # corner, inset and row radius are the --moss-menu-* tokens in both engines and both themes.

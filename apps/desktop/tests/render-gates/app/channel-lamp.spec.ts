@@ -5,25 +5,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Render gate for the publish rail's channel lamp.
- *
- * The lamp is four states — no badge, hollow ring, filled green dot, filled
- * amber dot — and three of the four are the SAME `<circle>` element. `dot` and
- * `circle` differ only by `fill-opacity` and `stroke-width`; `current` and
- * `attention` differ only by `fill`. So every one of these facts is a paint,
- * and a paint is exactly what jsdom does not have: it reports no computed fill,
- * resolves no custom property, and applies no cascade, so a unit test can say
- * which classes were set but never whether they produced a different picture.
- * A lamp that renders identically in two states is worse than no lamp, because
- * it is still trusted.
- *
- * Asked of BOTH engines — moss's own windows are WebKit (WKWebView /
- * WebKitGTK), chromium is where the CSS is authored — and in BOTH themes,
- * because amber and green are theme-fixed while everything around them flips.
- *
- * The subject is the shipped code: `harness/channel-lamp-harness.ts` renders
- * through `channelBadge()` + `createChannelIcon()`, so a resolver that stops
- * emitting a tone, or a stylesheet that stops painting one, fails here.
+ * Render gate for the marks on the publish rail's channels: no mark, a green
+ * disc, a check on a gray logo, an amber disc with "!". The parts are one SVG
+ * posed by CSS, so which of them shows and in what colour is paint, which jsdom
+ * has not. Both engines: moss's windows are WebKit, the CSS is authored in
+ * chromium. Both themes: the marks' hues are fixed and what is around them flips.
  *
  *   npx playwright test -c playwright/channel-lamp.config.ts
  */
@@ -36,6 +22,7 @@ const stripImports = (css: string): string => css.replace(/@import\s+['"][^'"]*[
 const css = (p: string): string => stripImports(readFileSync(resolve(ROOT, p), 'utf8'));
 const tokensCss = css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css');
 const primitivesCss = css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/primitives.css');
+const modalCss = css('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/modal.css');
 const appCss = css("node_modules/@symbiosis-lab/moss-ui/src/ui/style.css");
 
 const bundle = buildSync({
@@ -53,24 +40,35 @@ async function mount(page: Page, theme: Theme): Promise<void> {
   await page.setContent(
     `<!doctype html><html data-theme="${theme}" data-chrome-theme="${theme}"><head><meta charset="utf-8"></head><body></body></html>`,
   );
-  for (const content of [tokensCss, primitivesCss, appCss]) await page.addStyleTag({ content });
+  for (const content of [tokensCss, primitivesCss, modalCss, appCss]) await page.addStyleTag({ content });
   await page.addScriptTag({ content: bundle });
-  await expect(page.locator('[data-lamp]')).toHaveCount(6);
+  await expect(page.locator('[data-lamp]')).toHaveCount(7);
 }
 
-const disc = (page: Page, lamp: string) =>
-  page.locator(`[data-lamp="${lamp}"] .icon-morph-disc`);
+const part = (page: Page, lamp: string, name: 'disc' | 'check' | 'cut' | 'bang') =>
+  page.locator(`[data-lamp="${lamp}"] .icon-morph-${name}`);
 
-/** Computed paint of one lamp's disc, as the engine resolved it. */
-async function paint(page: Page, lamp: string) {
-  return disc(page, lamp).evaluate((el) => {
-    const s = getComputedStyle(el);
-    return {
-      fill: s.fill,
-      fillOpacity: Number.parseFloat(s.fillOpacity),
-      strokeWidth: Number.parseFloat(s.strokeWidth),
-    };
-  });
+/** Which parts of a mark are drawn. By `display`: an upright stroke has no width, which Playwright calls hidden. */
+async function shown(page: Page, lamp: string): Promise<string[]> {
+  const parts: string[] = [];
+  for (const name of ['disc', 'check', 'cut', 'bang'] as const) {
+    if ((await part(page, lamp, name).evaluate((el) => getComputedStyle(el).display)) !== 'none') parts.push(name);
+  }
+  return parts;
+}
+
+/** The disc's fill once its tween has ended. */
+async function settledFill(page: Page, lamp: string): Promise<string> {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = await part(page, lamp, 'disc').evaluate((el) => getComputedStyle(el).fill);
+      const settled = now === last;
+      last = now;
+      return settled;
+    })
+    .toBe(true);
+  return last;
 }
 
 for (const theme of ['light', 'dark'] as const) {
@@ -110,98 +108,67 @@ for (const theme of ['light', 'dark'] as const) {
       );
     });
 
-    /**
-     * THE RING IS HOLLOW AND THE DOT IS NOT.
-     *
-     * They are one `<circle>`: `pending` empties it with `fill-opacity: 0` and
-     * stands a 3px rim on it, `current` fills it back in. Both are declared on
-     * the same element in the same rule block, so a specificity accident, a
-     * `@layer` reorder, or a stray `fill: transparent` collapses the two into
-     * the same picture without failing anything else in the suite.
-     */
-    test('pending is a hollow rim; current is a filled disc', async ({ page }) => {
-      const pending = await paint(page, 'pending');
-      const current = await paint(page, 'current');
-
-      expect(pending.fillOpacity).toBe(0);
-      expect(pending.strokeWidth).toBeGreaterThanOrEqual(2);
-
-      expect(current.fillOpacity).toBeGreaterThan(0.9);
-      expect(current.strokeWidth).toBeLessThan(pending.strokeWidth);
-
-      // Same hue, opposite fill — that difference IS the state.
-      expect(current.fill).toBe(pending.fill);
+    test('green is a filled disc and nothing else', async ({ page }) => {
+      expect(await shown(page, 'pending')).toEqual(['disc']);
+      await expect(part(page, 'pending', 'disc')).toHaveCSS('fill-opacity', '1');
+      await expect(part(page, 'pending', 'disc')).not.toHaveCSS('fill', 'rgb(0, 0, 0)');
     });
 
-    /**
-     * AMBER IS A DIFFERENT COLOUR FROM GREEN, IN BOTH THEMES.
-     *
-     * `--moss-warning-amber` was defined in tokens.css for months and consumed
-     * by nothing, so the token existing proves nothing about the lamp. What
-     * matters is that the two filled states resolve to different paint after
-     * the cascade — if the tone class fails to land, `attention` silently
-     * renders as "everything is fine".
-     */
-    test('attention resolves to a different fill than current', async ({ page }) => {
-      const current = await paint(page, 'current');
-      const attention = await paint(page, 'attention');
-
-      expect(attention.fillOpacity).toBeGreaterThan(0.9);
-      expect(attention.fill).not.toBe(current.fill);
-      // Both are real colours, not the initial black an unresolved custom
-      // property would fall back to.
-      expect(attention.fill).not.toBe('rgb(0, 0, 0)');
-      expect(current.fill).not.toBe('rgb(0, 0, 0)');
+    test('already out is a bare check on a gray logo', async ({ page }) => {
+      for (const lamp of ['current', 'logo-out']) {
+        expect(await shown(page, lamp)).toEqual(['check', 'cut']);
+        await expect(page.locator(`[data-lamp="${lamp}"] .channel-icon-badge`)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(page.locator(`[data-lamp="${lamp}"] .channel-icon-badge`)).toHaveCSS('box-shadow', 'none');
+        await expect(page.locator(`[data-lamp="${lamp}"] .channel-icon-glyph`)).toHaveCSS('filter', /grayscale\(1\)/);
+      }
+      await expect(page.locator('[data-lamp="pending"] .channel-icon-glyph')).toHaveCSS('filter', 'none');
+      // The check is told from the cut under it, or there is no check to see.
+      const ink = await part(page, 'current', 'check').evaluate((el) => getComputedStyle(el).stroke);
+      await expect(part(page, 'current', 'cut')).not.toHaveCSS('stroke', ink);
     });
 
-    /**
-     * THE BADGE IS ONE NODE, RE-POSED.
-     *
-     * ring → dot is meant to read as the ring filling in, which only happens
-     * if the element survives the state change. It also means a stale tone
-     * class is a stale colour: a channel that fails and is then published
-     * again must not stay amber. Both are properties of the live element, so
-     * neither is observable without an engine.
-     *
-     * The paint is polled rather than read once, and deliberately so — the
-     * disc TWEENS its fill (that is the whole point of keeping one node), so a
-     * single read lands on a blend of the two colours and would fail against
-     * either end. Polling asserts what the user is left looking at.
-     */
-    test('a lamp change re-poses the same element and drops the old tone', async ({ page }) => {
+    test('amber is a disc of its own colour with a "!"', async ({ page }) => {
+      expect(await shown(page, 'attention')).toEqual(['disc', 'bang']);
+      const amber = await settledFill(page, 'attention');
+      expect(amber).not.toBe(await settledFill(page, 'pending'));
+      expect(amber).not.toBe('rgb(0, 0, 0)');
+      await expect(part(page, 'attention', 'bang')).not.toHaveCSS('stroke', amber);
+    });
+
+    test('a change of state re-poses the same element and leaves nothing of the old one', async ({ page }) => {
       const badge = page.locator('[data-lamp="morph"] .channel-icon-badge');
       await badge.evaluate((el) => el.setAttribute('data-witness', '1'));
-
-      const setLamp = (state: string) =>
-        page.evaluate((s) => (window as never as { setLamp(x: string): void }).setLamp(s), state);
-      const settledFill = async (lamp: string) => {
-        let last = '';
-        await expect
-          .poll(async () => {
-            const now = (await paint(page, lamp)).fill;
-            const settled = now === last;
-            last = now;
-            return settled;
-          })
-          .toBe(true);
-        return last;
-      };
-
-      const green = await settledFill('current');
-      const amber = await settledFill('attention');
-      expect(amber).not.toBe(green);
-
-      await setLamp('attention');
-      expect(await settledFill('morph')).toBe(amber);
-
-      // Recovery: the tone class has to come back off, or a channel that was
-      // fixed keeps wearing the failure.
-      await setLamp('current');
-      expect(await settledFill('morph')).toBe(green);
-
-      // Through all of it, the same node — the tween above only happens
-      // because nothing was swapped out from under it.
+      const green = await settledFill(page, 'pending');
+      for (const [state, parts] of [
+        ['attention', ['disc', 'bang']],
+        ['current', ['check', 'cut']],
+        ['pending', ['disc']],
+      ] as const) {
+        await page.evaluate((s) => (window as never as { setLamp(x: string): void }).setLamp(s), state);
+        expect(await shown(page, 'morph')).toEqual(parts);
+      }
+      expect(await settledFill(page, 'morph')).toBe(green);
       await expect(badge).toHaveAttribute('data-witness', '1');
     });
+
+    for (const locale of ['en', 'de', 'zh-hans', 'zh-hant']) {
+      test(`the question's three answers stay inside it (${locale})`, async ({ page }) => {
+        await page.evaluate((l) => (window as never as { ask(l: string, a: object): void }).ask(l, {
+          about: 'site', url: 'https://example.com', since: '2026-12-03T10:00:00Z',
+        }), locale);
+        const buttons = page.locator('.moss-alert-modal .moss-modal-actions button');
+        await expect(buttons).toHaveCount(3);
+        const spill = await page.locator('.moss-alert-modal').evaluate((root) => {
+          const box = root.getBoundingClientRect();
+          return [...root.querySelectorAll('button')].filter((b) => {
+            const r = b.getBoundingClientRect();
+            const lines = document.createRange();
+            lines.selectNodeContents(b);
+            return r.left < box.left - 0.5 || r.right > box.right + 0.5 || b.scrollWidth > b.clientWidth || lines.getClientRects().length > 1;
+          }).map((b) => b.textContent);
+        });
+        expect(spill).toEqual([]);
+      });
+    }
   });
 }

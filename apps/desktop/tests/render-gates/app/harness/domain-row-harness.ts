@@ -25,6 +25,8 @@
  *             whose setup link comes from `setupLinkReader` over a stand-in
  *             for the `get_domain_setup_link` command. The spec changes the
  *             command's answer and watches the button.
+ *   finish  — connected, acceleration not started, at rest: the link that
+ *             starts it. The spec presses it and answers the start.
  *
  * Bundled to an IIFE by `domain-row.spec.ts` (esbuild, no dev server) and
  * mounted against the real tokens, primitives and app stylesheet.
@@ -34,12 +36,15 @@ import { derivePanel, type MachineInput } from '../../../../app/workflows/domain
 import { DomainPanelController, DomainProbeSession, setupLinkReader } from '../../../../app/settings/sections/deployment/domain-panel';
 import { domainMenuEntries } from '../../../../app/settings/sections/deployment/domain-menu';
 import { openCtxMenu } from '@symbiosis-lab/moss-ui/ui/shared/ui/ctx-menu';
+import type { HostedReading } from '../../../../app/workflows/domain/state-machine';
 import type { RecordsModel } from '../../../../app/workflows/domain/types';
 
 const SERVER_IP = '203.0.113.24';
 const SAAS_TARGET = 'sites.mosspub.com';
 const DCV_TARGET = 'a7f3c9e1b2.dcv.cloudflare.com';
 const DOMAIN = 'example.com';
+/** The longest label DNS allows. */
+const LONG_NAME = `${'a-long-name-'.repeat(5)}abc.example`;
 const SUBDOMAIN = 'example.mosspub.com';
 
 /** Fixed clock: every stamp and date on screen is deterministic. */
@@ -134,7 +139,7 @@ const PANELS: Array<{ name: string; input: MachineInput }> = [
  * The baseline rules key off exactly these selectors, so the gate is only
  * measuring the real cascade if it reproduces them.
  */
-function mountPanel(name: string): DomainPanelController {
+function mountPanel(name: string, onQuietLink: () => void = () => {}): DomainPanelController {
   const grid = document.createElement('div');
   grid.className = 'moss-info-grid';
   grid.setAttribute('data-panel', name);
@@ -164,6 +169,7 @@ function mountPanel(name: string): DomainPanelController {
     onEscape: () => {},
     openUrl: () => {},
     copy: () => {},
+    onQuietLink,
   });
 }
 
@@ -205,6 +211,8 @@ export type SetupLinkAnswer = { status: 'ok'; data: string | null } | { status: 
 /** What the spec can ask of the page. */
 export interface HarnessWindow {
   answerSetupLink(next: SetupLinkAnswer): Promise<void>;
+  /** Whether the pressed start began. */
+  answerStart(started: boolean): void;
 }
 
 /**
@@ -219,6 +227,7 @@ export interface HarnessWindow {
   const session = new DomainProbeSession({
     host: DOMAIN,
     probe: async () => BUSY.probe,
+    cdn: async (): Promise<HostedReading> => ({ cdnStatus: 'pending_dcv', managed: false, rows: RECORDS.rows }),
     setupLink: setupLinkReader(async () => {
       asked();
       return answer;
@@ -244,10 +253,28 @@ export interface HarnessWindow {
   };
 }
 
+{
+  let answerStart: (started: boolean) => void = () => {};
+  const controller = mountPanel('finish', () => {
+    void session.finishSetup(() => new Promise((resolve) => (answerStart = resolve)));
+  });
+  const session = new DomainProbeSession({
+    host: DOMAIN,
+    probe: async () => RESTING.probe,
+    cdn: async (): Promise<HostedReading> => ({ cdnStatus: 'disabled', managed: false, rows: RECORDS.rows }),
+    now: () => NOW_MS,
+    onUpdate: () => {
+      const panel = session.panel({ subdomain: SUBDOMAIN, deployMethod: 'moss', records: RECORDS });
+      controller.render({ panel, pillValue: panel.host });
+    },
+  });
+  session.start();
+  (window as unknown as HarnessWindow).answerStart = (started) => answerStart(started);
+}
+
 /**
- * Open the SHIPPED picker menu under the first panel's search box, with a
- * registered domain in the results: its row carries the long "use a domain you
- * already own" offer the wrap modifier exists for.
+ * Open the SHIPPED picker menu under the first panel's search box, with a name
+ * as long as a menu row has to take: the first row offers to connect it.
  */
 (window as unknown as { openPickerMenu(): void }).openPickerMenu = () => {
   const anchor = document.querySelector<HTMLElement>('[data-action="domain-combo"]')!;
@@ -258,9 +285,9 @@ export interface HarnessWindow {
       ctx: { currentHost: null, currentSiteId: null },
       search: {
         kind: 'done',
-        query: 'acme',
+        query: LONG_NAME,
         exactMatch: null,
-        results: [{ domain: 'acme.example', available: false, price: null, currency: null, isLookup: true }],
+        results: [{ domain: LONG_NAME, available: false, price: null, currency: null, isLookup: true }],
       },
       emailVerified: false,
       onUseOwned() {}, onPurchase() {}, onConnect() {}, onRetry() {}, onVerifyEmail() {},

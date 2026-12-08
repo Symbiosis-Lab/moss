@@ -9,6 +9,12 @@ const mockLinkEmailToIdentity = vi.hoisted(() => vi.fn());
 const mockGetDeploymentStatus = vi.hoisted(() => vi.fn());
 const mockGetDomainStatus = vi.hoisted(() => vi.fn());
 const mockGetDomainStatusForHost = vi.hoisted(() => vi.fn());
+// The desktop's own probe; unless a test says otherwise it never concludes.
+const mockProbeDomain = vi.hoisted(() => {
+  const f = vi.fn();
+  f.mockResolvedValue({ status: 'error', error: 'offline' });
+  return f;
+});
 const mockGetAssignableDomains = vi.hoisted(() => vi.fn());
 const mockAssignDomain = vi.hoisted(() => vi.fn());
 const mockSearchDomains = vi.hoisted(() => {
@@ -54,6 +60,7 @@ vi.mock('../../../bindings', async (orig) => {
       getDeploymentStatus: (...a: unknown[]) => mockGetDeploymentStatus(...a),
       getDomainStatus: (...a: unknown[]) => mockGetDomainStatus(...a),
       getDomainStatusForHost: (...a: unknown[]) => mockGetDomainStatusForHost(...a),
+      probeDomain: (...a: unknown[]) => mockProbeDomain(...a),
       getAssignableDomains: (...a: unknown[]) => mockGetAssignableDomains(...a),
       assignDomain: (...a: unknown[]) => mockAssignDomain(...a),
       searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
@@ -273,6 +280,45 @@ describe('DeploymentSection — Domain field', () => {
     // No distinct subdomain (dep.url is null) → the warn fragment renders alone.
     const warnEl = root.querySelector('[data-field="domain"] .moss-field-caption--warn');
     expect(warnEl?.textContent).toBe('Waiting for DNS');
+  });
+
+  it('no "not reaching" warning for a www CNAME to the CDN host that the probe saw answer', async () => {
+    const deployedAt = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
+    const twoDaysAgo = Math.floor((Date.now() - 48 * 60 * 60 * 1000) / 1000);
+    const a = (name: string) => ({ record_type: 'A', name, value: '192.0.2.10', ttl: 3600 });
+    mockGetDomainStatus.mockResolvedValue({
+      status: 'ok',
+      data: { domain: 'myblog.com', dns_configured: true, dns_configured_at: null, deploy_method: 'moss', last_deployment_url: null, last_deployment_at: null, dns_target: { records: [a('@'), a('www')] }, site_id: 'my-blog' },
+    });
+    // The server asks for an address and finds the CDN's, not its own.
+    mockGetDomainStatusForHost.mockResolvedValue({
+      status: 'ok',
+      data: { dns_ok: false, cert_ok: false, last_checked: 1000, first_configured_at: twoDaysAgo },
+    });
+    mockGetDeploymentStatus.mockResolvedValue({
+      status: 'ok',
+      data: { has_deployment: true, url: 'https://my-blog.mosspub.com', deployed_at: deployedAt, dns_target: null },
+    });
+    // The probe counts www's CNAME to the CDN host as its A record, and the page answers.
+    mockProbeDomain.mockResolvedValue({
+      status: 'ok',
+      data: {
+        host: 'myblog.com',
+        records: [a('@'), a('www')].map((expected) => ({ status: 'found', expected })),
+        https: { kind: 'answered', status: 200 },
+        checked_at: Math.floor(Date.now() / 1000),
+      },
+    });
+
+    const s = new DeploymentSection('/some/path');
+    await s.mount(root);
+    await vi.waitFor(() => expect(mockProbeDomain).toHaveBeenCalled());
+    await flushPromises();
+
+    const row = root.querySelector('[data-field="domain"]')?.textContent ?? '';
+    expect(row).toContain('Live');
+    expect(row).not.toContain('not reaching moss');
+    s.unmount();
   });
 
   it('opens dropdown with owned domains when pill-combo is clicked', async () => {
@@ -617,32 +663,26 @@ describe('DeploymentSection domain polling', () => {
     expect(mockGetDomainStatusForHost.mock.calls.length).toBeGreaterThan(callsAfterMount);
   });
 
-  it('the first failure schedules a backoff, not the next 30s interval tick', async () => {
-    // Simpler assertion than chasing exponential cadence with fake-timers:
-    // show that after a failure the normal 30s interval is NOT in play
-    // (backoff replaces it). Specifically: after one tick fails at +30s,
-    // no second call should fire at +35s (the interval would have fired at
-    // +60s regardless, but the timer is cleared so any call earlier than
-    // that is backoff-driven, not interval-driven).
+  it('waits 30s after one failed poll, 60s after two, and 30s again once one succeeds', async () => {
     const s = new DeploymentSection('/some/path');
     await s.mount(root);
     await vi.advanceTimersByTimeAsync(0);
-    const baselineCalls = mockGetDomainStatusForHost.mock.calls.length;
+    const baseline = mockGetDomainStatusForHost.mock.calls.length;
+    const calls = () => mockGetDomainStatusForHost.mock.calls.length - baseline;
 
-    mockGetDomainStatusForHost.mockResolvedValueOnce({ status: 'error', error: 'seta 502' });
-    await vi.advanceTimersByTimeAsync(30_100);   // tick at +30s fires and fails
-    // Flush the promise chain so scheduleStatusPollBackoff runs.
-    await vi.advanceTimersByTimeAsync(0);
-
-    // At this point exactly one new call has happened (the failed tick).
-    // The regular 30s interval has been cleared by scheduleStatusPollBackoff —
-    // any additional call before the backoff delay is a bug.
-    expect(mockGetDomainStatusForHost.mock.calls.length - baselineCalls).toBe(1);
-
-    // The backoff (delay = 30s for attempt 1) fires at +60s.
+    mockGetDomainStatusForHost
+      .mockResolvedValueOnce({ status: 'error', error: 'seta 502' })
+      .mockResolvedValueOnce({ status: 'error', error: 'seta 502' });
     await vi.advanceTimersByTimeAsync(30_000);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mockGetDomainStatusForHost.mock.calls.length - baselineCalls).toBe(2);
+    expect(calls()).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls()).toBe(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(calls()).toBe(4);
   });
 
   it('polling pauses when the tab is hidden and resumes on visibilitychange', async () => {

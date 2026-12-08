@@ -228,6 +228,16 @@ impl<'a> NavigationBuilder<'a> {
         moss_core::page::nav::home_path(self.current_page_url, self.page_edition, self.current_lang, self.lang)
     }
 
+    /// Whether this page is the home `home_path` names. Compared as hrefs:
+    /// there is no document for "the home page" in hand, and both forms are
+    /// `to_pretty_url`-built.
+    fn is_home_page(&self, home_path: &str) -> bool {
+        self.current_page_url.is_some_and(|url| {
+            let pretty = crate::build::scan::article_map::to_pretty_url(url);
+            format!("/{}", pretty.trim_start_matches('/')) == home_path
+        })
+    }
+
     /// Logo + site name content (used in both plain and breadcrumb modes).
     ///
     /// Phase 2B (2026-05-25): the bare `<img class="site-logo">` emission
@@ -323,15 +333,7 @@ impl<'a> NavigationBuilder<'a> {
         // its own.
         if nav_mode {
             let home_label = crate::i18n::t(self.current_lang, "nav_home");
-            // Compared as hrefs, not `url_path`s: there is no ParsedDocument
-            // for "the home page" in hand here, but `home_path` and every
-            // other page_items href are both already `to_pretty_url`-built,
-            // so comparing the two forms is comparing like with like.
-            let is_home = self.current_page_url.is_some_and(|url| {
-                let pretty = crate::build::scan::article_map::to_pretty_url(url);
-                format!("/{}", pretty.trim_start_matches('/')) == home_path
-            });
-            let current_attrs = if is_home { r#" class="active" aria-current="page""# } else { "" };
+            let current_attrs = if self.is_home_page(&home_path) { r#" class="active" aria-current="page""# } else { "" };
             page_items.insert(0, format!(r#"<a href="{}"{}>{}</a>"#, home_path, current_attrs, home_label));
         }
 

@@ -323,6 +323,8 @@ interface ShortcodeBlockStrings {
   legacyDividerLabel: () => string;
   /** Tooltip on that label. */
   legacyDividerTooltip: () => string;
+  /** The muted name of a grid's `n`th cell, drawn on the `+++` before it. */
+  cellLabel: (n: number) => string;
 }
 interface ShortcodeBlockInfo {
   from: number;
@@ -341,8 +343,17 @@ interface ShortcodeFence {
   depth: number;
 }
 type Tree = ReturnType<typeof syntaxTree>;
+/** A `+++` that divides a paired block's cells: `from`/`to` is its text on the line, `cell` the number of the cell it opens (the first cell is 1), `block` the name of the block it divides. */
+interface ShortcodeDivider {
+  from: number;
+  to: number;
+  cell: number;
+  block: string;
+}
 interface ShortcodePairs {
   blocks: ShortcodeBlockInfo[];
+  /** Document order. */
+  dividers: ShortcodeDivider[];
   /** Document order. */
   fences: ShortcodeFence[];
 }
@@ -357,6 +368,8 @@ declare const collectShortcodeBlocks: (state: EditorState) => ShortcodeBlockInfo
 declare const shortcodeBlocksIn: (state: EditorState, tree: Tree) => ShortcodeBlockInfo[];
 /** The margin runs of every paired fence, in document order. */
 declare const shortcodeFences: (state: EditorState) => readonly ShortcodeFence[];
+/** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
+declare const shortcodeDividers: (state: EditorState) => readonly ShortcodeDivider[];
 /** Flatten a block tree to a document-ordered list (parent before children). */
 declare function flattenBlocks(blocks: ShortcodeBlockInfo[]): ShortcodeBlockInfo[];
 /**
@@ -686,4 +699,4 @@ declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: Edit
 /** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
 declare function openStyleAid(view: EditorView): boolean;
 //#endregion
-export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeDivider, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

@@ -42,12 +42,15 @@ import { renderStamp } from '../../../workflows/domain/stamp';
 import {
   derivePanel,
   isInconclusive,
+  recordsToAdd,
   withProvider,
+  type HostedReading,
   type ProbeReading,
   type CdnStatus,
   type ProviderReading,
 } from '../../../workflows/domain/state-machine';
-import type { DomainPanel, RecordsModel } from '../../../workflows/domain/types';
+import type { DnsRow, DomainPanel, RecordsModel } from '../../../workflows/domain/types';
+import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { escapeHtml, renderCaptionHtml, type CaptionResult, type PublishedStatus } from './caption';
 
 /** What the section hands in once, at construction: the callbacks. */
@@ -67,8 +70,8 @@ export interface DomainPanelProps {
   copy(text: string): Promise<void> | void;
   /** The freshness stamp IS the recheck control. */
   onRecheck?(): void;
-  /** The quiet link — "Skip for now", "Finish setting up acceleration". */
-  onQuietLink?(): void;
+  /** The quiet link: "Finish setting up acceleration". */
+  onQuietLink(): void;
   /** While the pointer is over this, a shrinking region holds its height; leaving releases it. */
   holdArea?(): Element | null;
 }
@@ -100,16 +103,10 @@ const DEFAULT_PROBE_INTERVAL_MS = 30_000;
 export interface PanelContext {
   subdomain: string | null;
   deployMethod: string | null;
-  /** The records the user still has to paste, from the deployer's `DnsTarget`. */
+  /** The deployer's `DnsTarget`; on moss hosting seta's own list replaces it. */
   records?: RecordsModel;
   /** ISO 8601 — when the domain was linked. Dates the ledger's first step. */
   linkedAt?: string | null;
-  /**
-   * Overrides the session's own reading of seta's CDN state. The session polls
-   * this for itself, so a caller normally leaves it alone; it exists for tests
-   * and for a caller that already holds a fresher answer.
-   */
-  cdnStatus?: CdnStatus | null;
 }
 
 export interface DomainProbeSessionOptions {
@@ -117,8 +114,8 @@ export interface DomainProbeSessionOptions {
   /** Injected, so this module still imports no commands. `null` = no reading. */
   probe(host: string): Promise<ProbeReading | null>;
   /**
-   * seta's view of moss's own Cloudflare hostname — the one fact a local probe
-   * cannot see, because the hostname belongs to moss's Cloudflare account and
+   * seta's view of the domain: who runs its DNS, and moss's own Cloudflare
+   * hostname with its records — what a local probe cannot see, because the hostname belongs to moss's Cloudflare account and
    * not to the user's zone.
    *
    * Optional, and its absence is not a failure: a site moss does not serve has
@@ -126,7 +123,7 @@ export interface DomainProbeSessionOptions {
    * there. Read on the same beat as the probe so the pill and the ledger below
    * it can never describe two different moments.
    */
-  cdn?(host: string): Promise<CdnStatus | null>;
+  cdn?(host: string): Promise<HostedReading | null>;
   /**
    * Who hosts this zone's DNS. Read ONCE per session rather than on the
    * probe's beat: it is settled by the domain's nameservers, which do not
@@ -194,8 +191,15 @@ export class DomainProbeSession {
   private readonly patienceMs: number;
   private readonly startedAt: number;
   private reading: ProbeReading | null = null;
-  /** seta's newest word on moss's own Cloudflare hostname. */
-  private cdnStatus: CdnStatus | null = null;
+  /** The persisted status of the hostname, until seta answers. */
+  private seededCdn: CdnStatus | null = null;
+  /** seta's newest answer about the domain. */
+  private hosted: HostedReading | null = null;
+  /** The user asked to finish acceleration: the panel opens and stays open. */
+  private finishing = false;
+  /** The quiet link was pressed and has not been answered yet. */
+  private startingEdge = false;
+  private startFailed = false;
   /** Who hosts the zone. Read once — see the option's doc. */
   private provider: ProviderReading | null = null;
   /** seta's newest answer; no answer at all keeps the last one. */
@@ -225,7 +229,7 @@ export class DomainProbeSession {
     // fork anywhere downstream.
     if (opts.seed) {
       this.reading = seedReading(opts.host, opts.seed.checkedAt);
-      this.cdnStatus = opts.seed.cdnStatus;
+      this.seededCdn = opts.seed.cdnStatus;
       this.everSettled = true;
     }
   }
@@ -248,15 +252,47 @@ export class DomainProbeSession {
     void this.take();
   }
 
+  /**
+   * The quiet link was pressed. `start` answers whether acceleration is under
+   * way; at `pending_dcv` there is nothing to start, and what is left is the
+   * records.
+   */
+  async finishSetup(start: () => Promise<boolean>): Promise<void> {
+    if (this.stopped || this.startingEdge) return;
+    this.startingEdge = true;
+    this.startFailed = false;
+    this.opts.onUpdate();
+    this.finishing = await start();
+    this.startingEdge = false;
+    this.startFailed = !this.finishing;
+    this.opts.onUpdate();
+    this.recheck();
+  }
+
+  /** Connect linked the domain and could not start acceleration. */
+  accelerationFailed(): void {
+    this.startFailed = true;
+    this.opts.onUpdate();
+  }
+
   stop(): void {
     this.stopped = true;
     this.clearTimer();
   }
 
+  /**
+   * The newest reading says the domain reaches the site: the panel's
+   * Live/Connected. A reading seeded from a settled config counts until a
+   * probe replaces it, as it does for the state word.
+   */
+  get reached(): boolean {
+    return this.reading !== null && settled(this.reading);
+  }
+
   /** The panel to draw, from this session's newest reading. */
   panel(ctx: PanelContext): DomainPanel {
     const now = this.now();
-    return derivePanel({
+    const panel = derivePanel({
       domain: this.host,
       subdomain: ctx.subdomain,
       deployMethod: ctx.deployMethod,
@@ -266,17 +302,27 @@ export class DomainProbeSession {
       // not gather for itself. `null` reads as "not accelerated (yet)" and
       // never as a failure, which is what keeps the panel honest for a
       // deployer moss does not serve.
-      cdnStatus: ctx.cdnStatus ?? this.cdnStatus,
+      cdnStatus: this.cdnStatus,
+      managed: this.hosted?.managed ?? null,
       // The deployer says WHAT to add; discovery says WHERE; seta says whether
       // the provider will add it for the user. Merged here so the caller hands
       // in one thing and the instruction block reads one model.
-      records: withProvider(ctx.records, this.provider, this.setupUrl),
-      watchedItSettle: this.watchedItSettle,
+      records: withProvider(
+        recordsToAdd(ctx.records, ctx.deployMethod, this.hosted), this.provider, this.setupUrl,
+      ),
+      watchedItSettle: this.watchedItSettle || this.finishing,
       checking: this.checking,
       linkedAt: ctx.linkedAt,
       patienceExhausted: this.patienceExhausted(ctx.linkedAt, now),
       now,
     });
+    return panel.quietLink
+      ? { ...panel, quietBusy: this.startingEdge, quietError: this.startFailed ? t('domain.acceleration.not_started') : undefined }
+      : panel;
+  }
+
+  private get cdnStatus(): CdnStatus | null {
+    return this.hosted?.cdnStatus ?? this.seededCdn;
   }
 
   private async take(): Promise<void> {
@@ -304,7 +350,11 @@ export class DomainProbeSession {
 
     // A failed or unknown CDN read is `null` and says nothing about the
     // hostname, so it never un-accelerates a panel that was accelerated.
-    if (cdn !== null) this.cdnStatus = cdn;
+    // A list seta could not read this time does not empty the table either.
+    if (cdn !== null) {
+      const same = this.hosted?.cdnStatus === cdn.cdnStatus;
+      this.hosted = !cdn.rows.length && same ? { ...cdn, rows: this.hosted!.rows } : cdn;
+    }
     // An INCONCLUSIVE reading — every record's resolver failed, nothing
     // confirmed and nothing contradicted — teaches nothing. A verdict
     // needs evidence, so it must not replace whatever this session was
@@ -523,8 +573,10 @@ export class DomainPanelController {
 
     const quiet = panel?.quietLink
       ? `<div class="moss-domain-quiet">` +
-        `<button class="moss-link--subtle" type="button" data-domain-action="quiet">` +
-        `${escapeHtml(panel.quietLink)}</button></div>`
+        `<button class="moss-link--subtle" type="button" data-domain-action="quiet"${panel.quietBusy ? ' disabled aria-busy="true"' : ''}>` +
+        `${escapeHtml(panel.quietBusy ? t('domain.acceleration.starting') : panel.quietLink)}</button>` +
+        (panel.quietError ? ` <span class="moss-caption-warn">${escapeHtml(panel.quietError)}</span>` : '') +
+        `</div>`
       : '';
 
     // A probe never owns the person's draft, caret, or dropdown attributes.
@@ -603,7 +655,7 @@ export class DomainPanelController {
     }
 
     if (target.closest('[data-domain-action="quiet"]')) {
-      this.props.onQuietLink?.();
+      this.props.onQuietLink();
       return;
     }
 
@@ -634,6 +686,12 @@ function captionFromPanel(panel: DomainPanel | null): CaptionResult {
   };
 }
 
+interface WireHosted {
+  cdn_status: string;
+  managed: boolean;
+  records: Array<{ record_type: string; name: string; value: string }>;
+}
+
 /**
  * Adapt the `get_domain_cdn` command into the session's `cdn` reader.
  *
@@ -646,12 +704,17 @@ function captionFromPanel(panel: DomainPanel | null): CaptionResult {
  * Structural in its parameter, so this module still imports no `bindings.ts`.
  */
 export function cdnReader(
-  get: (host: string) => Promise<{ status: string; data?: { cdn_status: string } }>,
-): (host: string) => Promise<CdnStatus | null> {
+  get: (host: string) => Promise<{ status: string; data?: WireHosted }>,
+): (host: string) => Promise<HostedReading | null> {
   return async (host) => {
     const r = await get(host).catch(() => null);
-    const s = r?.status === 'ok' ? r.data?.cdn_status : null;
-    return s && s !== 'unknown' ? (s as CdnStatus) : null;
+    const d = r?.status === 'ok' ? r.data : null;
+    if (!d || d.cdn_status === 'unknown') return null;
+    return {
+      cdnStatus: d.cdn_status as CdnStatus,
+      managed: d.managed,
+      rows: d.records.map((x) => ({ type: x.record_type as DnsRow['type'], name: x.name, value: x.value })),
+    };
   };
 }
 

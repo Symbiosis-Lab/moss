@@ -575,29 +575,6 @@ fn test_resolve_site_name_empty_frontmatter_title() {
     assert_eq!(result, Some(expected));
 }
 
-/// Test: spawn_process_hooks is synchronous (returns immediately)
-/// This is a compile-time check - the function signature ensures non-blocking behavior
-#[test]
-fn test_spawn_process_hooks_is_sync() {
-    // Verify the function signature is synchronous (no async, hands back a
-    // handle the caller may await). Compile-time check: if it compiles, the
-    // contract is satisfied.
-    fn _assert_sync_fn<
-        F: Fn(
-            &str,
-            std::sync::Arc<crate::plugins::manager::ManagerCache>,
-            &dyn crate::build::ports::spawner::Spawner,
-            ProjectInfo,
-            crate::plugins::TriggerContext,
-        ) -> crate::build::ports::spawner::Joining,
-    >(
-        _: F,
-    ) {
-    }
-    // This would fail to build if spawn_process_hooks was async
-    _assert_sync_fn(spawn_process_hooks);
-}
-
 // ===========================================================================
 // Design Invariant Tests
 // ===========================================================================

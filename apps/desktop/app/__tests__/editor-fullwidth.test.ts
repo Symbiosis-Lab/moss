@@ -42,7 +42,7 @@ vi.mock('../settings/settings-modal', () => ({
     activateSection: vi.fn().mockResolvedValue(undefined),
     registerSection: vi.fn(),
     unregisterSection: vi.fn(),
-    getSectionIds: vi.fn().mockReturnValue([]),
+    hasSection: vi.fn().mockReturnValue(false),
     getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
   })),
 }));
@@ -80,6 +80,7 @@ vi.mock('../workflows/publication/publication-manager', () => ({
   PublicationManager: vi.fn().mockImplementation(() => ({
     setFolderPath: vi.fn(),
     setSettingsClickHandler: vi.fn(),
+    setPublishNow: vi.fn(),
     loadPluginButtons: vi.fn().mockResolvedValue(undefined),
     reloadPlugins: vi.fn().mockResolvedValue(undefined),
     initialize: vi.fn().mockResolvedValue(undefined),

@@ -22,15 +22,28 @@ const GUARD_RETRY: Duration = Duration::from_millis(500);
 pub(super) enum Line {
     PanelOpen(PanelReveal),
     Reveal(&'static str),
-    FillStart { parts: usize, pictures: usize, cover: bool },
-    FillEnd { result: &'static str, placed: u64, missing: usize },
+    /// `read`: the pictures whose file the plugin could give.
+    FillStart { parts: usize, pictures: usize, read: usize, cover: bool },
+    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
+    /// How one picture's paste ended in the editor.
+    Paste { number: usize, result: &'static str },
     /// How the waiting draft stands, as its load said.
     Load(Standing),
+    /// The cover's own step, and whether the page showed what it needs.
+    Cover { step: &'static str, found: bool },
+    /// The shapes of the other GETs a page made when its load was not seen.
+    LoadOthers(Vec<String>),
     CoverCutOff,
     /// Its dialog was left over the editor, so the page starts again.
     CoverLeftOpen,
+    /// What the person meets once the page is theirs.
+    HandOver { dialog: bool, editable: bool },
+}
+
+fn yes_no(yes: bool) -> &'static str {
+    if yes { "yes" } else { "no" }
 }
 
 impl std::fmt::Display for Line {
@@ -39,21 +52,43 @@ impl std::fmt::Display for Line {
             Self::PanelOpen(PanelReveal::AfterFill) => write!(f, "panel-open shown=after-fill"),
             Self::PanelOpen(_) => write!(f, "panel-open shown=on-load"),
             Self::Reveal(why) => write!(f, "reveal why={why}"),
-            Self::FillStart { parts, pictures, cover } => write!(f, "fill-start parts={parts} pictures={pictures} cover={cover}"),
-            Self::FillEnd { result, placed, missing } => write!(f, "fill-end result={result} placed={placed} missing={missing}"),
+            Self::FillStart { parts, pictures, read, cover } => write!(f, "fill-start parts={parts} pictures={pictures} read={read} cover={cover}"),
+            Self::FillEnd { result, placed, missing, at } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
+            Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
+            Self::Cover { step, found } => write!(f, "cover step={step} found={}", yes_no(*found)),
+            Self::LoadOthers(shapes) if shapes.is_empty() => write!(f, "load others none"),
+            Self::LoadOthers(shapes) => write!(f, "load others {}", shapes.join(" · ")),
             Self::CoverCutOff => write!(f, "cover result=cut-off"),
             Self::CoverLeftOpen => write!(f, "cover result=left-open"),
+            Self::HandOver { dialog, editable } => write!(f, "hand-over guard=off dialog={} editable={}", yes_no(*dialog), yes_no(*editable)),
         }
     }
 }
 
 impl Line {
-    pub(super) fn fill_end(answer: &Result<serde_json::Value, String>) -> Self {
-        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0 } };
+    /// From the answer that says the guard is off.
+    pub(super) fn hand_over(answer: &serde_json::Value) -> Self {
+        Self::HandOver { dialog: answer["dialog"] == true, editable: answer["editable"] == true }
+    }
+
+    pub(super) fn fill_start(fill: &super::fill::EditorFill) -> Self {
+        let read = fill.pictures().filter(|p| !p.base64.is_empty()).count();
+        Self::FillStart { parts: fill.parts.len(), pictures: fill.pictures().count(), read, cover: fill.cover.is_some() }
+    }
+
+    pub(super) fn fill_end(answer: &Result<serde_json::Value, String>, at: &'static str) -> Self {
+        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
-        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len) }
+        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at }
+    }
+
+    /// One line per picture the fill tried to paste (`answer.pastes` in `fill_editor.js`).
+    pub(super) fn pastes(answer: &Result<serde_json::Value, String>) -> Vec<Self> {
+        let Some(pastes) = answer.as_ref().ok().and_then(|a| a["pastes"].as_array()) else { return Vec::new() };
+        let word = |p: &serde_json::Value| ["placed", "slow", "ignored", "skipped", "no-mark"].into_iter().find(|w| p == *w).unwrap_or("other");
+        pastes.iter().enumerate().map(|(i, p)| Self::Paste { number: i + 1, result: word(p) }).collect()
     }
 }
 
@@ -123,6 +158,7 @@ async fn hand_over(app: &tauri::AppHandle) {
         match step(app, serde_json::json!({ "step": "guard", "on": false }), 2_000).await {
             Ok(a) if a["on"] == false => {
                 log::info!(target: "plugin", "[browser-panel] input guard off (try {attempt})");
+                note(Line::hand_over(&a));
                 return;
             }
             answer => log::warn!(target: "plugin", "[browser-panel] input guard not off (try {attempt}): {answer:?}"),

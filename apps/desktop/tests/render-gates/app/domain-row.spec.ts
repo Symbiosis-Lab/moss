@@ -53,7 +53,7 @@ async function mount(page: Page): Promise<void> {
   for (const content of [tokensCss, primitivesCss, ctxMenuCss, appCss]) await page.addStyleTag({ content });
   await page.addScriptTag({ content: bundle });
   // Every panel painted before anything is measured.
-  await expect(page.locator('[data-panel]')).toHaveCount(6);
+  await expect(page.locator('[data-panel]')).toHaveCount(7);
 }
 
 const panel = (page: Page, name: string) => page.locator(`[data-panel="${name}"]`);
@@ -211,7 +211,7 @@ test('a resting panel renders no ledger and no stamp, and keeps its pill row', a
  *
  * "Updated 3 days ago · Publish failed" follows the state word. At the Settings
  * panel's width it does not fit beside the pill, so the state moves under the
- * pill whole instead of ellipsizing the time; a failed publish is drawn in the
+ * pill whole instead of breaking the line or cutting the time; a failed publish is drawn in the
  * danger colour, not the detail grey the same span also carries.
  */
 async function statusFacts(page: Page, name: string) {
@@ -219,7 +219,7 @@ async function statusFacts(page: Page, name: string) {
   const spans = scope.locator('.moss-domain-state-detail');
   await expect(spans).toHaveCount(2);
   const facts = await spans.evaluateAll((els) => els.map((el) => ({
-    clipped: el.scrollWidth > el.clientWidth + 0.5,
+    lines: el.getClientRects().length,
     color: getComputedStyle(el).color,
   })));
   const [pill, state] = await Promise.all([
@@ -231,23 +231,23 @@ async function statusFacts(page: Page, name: string) {
 
 test('the status after the state word moves under the pill whole, and a failure reads as one', async ({ page }) => {
   const { facts, below } = await statusFacts(page, 'published');
-  expect(facts.map((f) => f.clipped)).toEqual([false, false]);
+  expect(facts.map((f) => f.lines)).toEqual([1, 1]);
   expect(facts[1].color).not.toBe(facts[0].color);
   expect(below).toBe(true);
 });
 
 test('where the line has room, the state and its status stay beside the pill', async ({ page }) => {
   const { facts, below } = await statusFacts(page, 'published-wide');
-  expect(facts.map((f) => f.clipped)).toEqual([false, false]);
+  expect(facts.map((f) => f.lines)).toEqual([1, 1]);
   expect(below).toBe(false);
 });
 
 /**
  * A SENTENCE ROW WRAPS INSTEAD OF ELLIPSIZING.
  *
- * The picker's connect offer and verify prompt are sentences, and `.ctx-label`
- * is `nowrap` + ellipsis. Under `.ctx-menu--wrap` the verify prompt must grow
- * past one line, and nothing in either row may be clipped. jsdom has no layout,
+ * The picker's verify prompt is a sentence, its connect row carries a name of
+ * any length, and `.ctx-label` is `nowrap` + ellipsis. Under `.ctx-menu--wrap`
+ * the prompt must grow past one line, and neither row may be clipped. jsdom has no layout,
  * so only an engine can answer this.
  */
 test('a sentence row in the picker wraps rather than clipping', async ({ page }) => {
@@ -268,12 +268,15 @@ test('a sentence row in the picker wraps rather than clipping', async ({ page })
   expect(m.lines).toBeGreaterThan(1.5);
   expect(m.clipped).toBe(false);
 
-  const connect = await page.locator('.ctx-menu [data-action="connect:acme.example"] .ctx-detail').evaluate((d) => ({
-    clipped: d.scrollWidth > d.clientWidth + 1,
-    visible: d.getBoundingClientRect().right <= (d.closest('.ctx-menu') as HTMLElement).getBoundingClientRect().right,
-  }));
-  expect(connect.clipped).toBe(false);
-  expect(connect.visible).toBe(true);
+  const connect = await page.locator('.ctx-menu [data-action^="connect:"]').first().evaluate((row) => {
+    const label = row.querySelector('.ctx-label') as HTMLElement;
+    const menu = row.closest('.ctx-menu') as HTMLElement;
+    return {
+      clipped: label.scrollWidth > label.clientWidth + 1,
+      inside: label.getBoundingClientRect().right <= menu.getBoundingClientRect().right,
+    };
+  });
+  expect(connect).toEqual({ clipped: false, inside: true });
 });
 
 /**
@@ -303,4 +306,23 @@ test('the setup button follows the command: drawn from its link, kept through an
   await answer({ status: 'ok', data: null });
   await expect(button).toHaveCount(0);
   await expect(panel(page, 'link').locator('.moss-domain-dns-row').first()).toBeVisible();
+});
+
+test('finishing acceleration answers the press at once and keeps its error beside the link', async ({ page }) => {
+  const scope = panel(page, 'finish');
+  const link = scope.locator('[data-domain-action="quiet"]');
+  await expect(link).toHaveText('Finish setting up acceleration');
+  await expect(scope.locator('.moss-domain-dns-row')).toHaveCount(0);
+
+  await link.click();
+  await expect(link).toBeDisabled();
+  await expect(link).toHaveText('Setting up acceleration…');
+
+  await page.evaluate(() => (window as unknown as HarnessWindow).answerStart(false));
+  await expect(link).toBeEnabled();
+  const error = scope.locator('.moss-domain-quiet .moss-caption-warn');
+  await expect(error).toHaveText("Couldn't start. Try again later.");
+  const [l, e] = [(await link.boundingBox())!, (await error.boundingBox())!];
+  expect(e.x).toBeGreaterThan(l.x + l.width - 1);
+  expect(Math.abs(e.y + e.height / 2 - (l.y + l.height / 2))).toBeLessThanOrEqual(3);
 });

@@ -6,7 +6,6 @@ const commands = vi.hoisted(() => ({
   getPluginState: vi.fn(),
   getChannelIcon: vi.fn(),
   getAvailableChannels: vi.fn(),
-  clearLoginDismissed: vi.fn(),
   connectAccount: vi.fn(),
   channelAccount: vi.fn(),
   signOutAccount: vi.fn(),
@@ -41,7 +40,6 @@ beforeEach(() => {
   commands.getPluginState.mockResolvedValue({ status: 'ok', data: { config: '{}' } });
   commands.getChannelIcon.mockResolvedValue({ status: 'ok', data: '<svg viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>' });
   commands.getAvailableChannels.mockResolvedValue({ status: 'ok', data: [] });
-  commands.clearLoginDismissed.mockResolvedValue(ok);
   commands.connectAccount.mockResolvedValue(ok);
   commands.channelAccount.mockResolvedValue({ status: 'ok', data: { state: 'no-account' } });
   commands.signOutAccount.mockResolvedValue(ok);
@@ -277,19 +275,14 @@ describe('shared plugin account layout', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ what: "Couldn't sign out of Substack: the substack session was not cleared" }));
   });
 
-  it('clears dismissal first, stays busy for the whole login, then refreshes identity', async () => {
-    const clear = deferred<typeof ok>();
+  it('stays busy for the whole login, then refreshes identity', async () => {
     const login = deferred<typeof ok>();
-    commands.clearLoginDismissed.mockReturnValue(clear.promise);
     commands.connectAccount.mockReturnValue(login.promise);
     const button = await mount();
     button.click();
     expect(button.getAttribute('aria-busy')).toBe('true');
     expect(button.textContent).toBe('Signing in…');
     expect(button.querySelector('[data-slot="plugin-login-spinner"]')).not.toBeNull();
-    await flush();
-    expect(commands.connectAccount).not.toHaveBeenCalled();
-    clear.resolve(ok);
     await flush();
     expect(commands.connectAccount).toHaveBeenCalledWith('substack', {});
     expect(button.getAttribute('aria-busy')).toBe('true');
@@ -358,18 +351,6 @@ describe('shared plugin account layout', () => {
     expect(account.children).toHaveLength(1);
     expect(account.querySelector('button')).toBeNull();
     expect(account.textContent).not.toContain('stale');
-  });
-
-  it('does not dispatch login after unmount during dismissal clearing', async () => {
-    const clear = deferred<typeof ok>();
-    commands.clearLoginDismissed.mockReturnValue(clear.promise);
-    const button = await mount();
-    button.click();
-    section.unmount();
-    clear.resolve(ok);
-    await flush();
-    expect(commands.connectAccount).not.toHaveBeenCalled();
-    expect(host.children).toHaveLength(0);
   });
 
   it('ignores late login and icon responses after unmount', async () => {

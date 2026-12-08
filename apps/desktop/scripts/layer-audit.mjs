@@ -54,6 +54,8 @@ function audit() {
     ['app', uiDir, (f) => `@symbiosis-lab/moss-ui/ui/${path.relative(uiDir, f)}`],
     ['site', aliases['@moss-build-assets'] && path.join(aliases['@moss-build-assets'], 'css'),
       (f) => `@moss-build-assets/${path.relative(aliases['@moss-build-assets'], f)}`],
+    // The decorations a theme can take over (card hover lift, divider).
+    ['site', path.join(ROOT, '../../crates/moss-core/src/css'), (f) => path.relative(path.join(ROOT, '../..'), f)],
   ];
   const rows = [];
   for (const [scope, dir, name] of roots) {

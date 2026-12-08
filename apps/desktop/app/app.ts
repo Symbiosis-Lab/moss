@@ -25,10 +25,9 @@ import type { SettingsSection } from "./settings/sections/base-section";
 import { ServicesSection } from "./settings/sections/services";
 import { SearchAiSection } from "./settings/sections/search-ai";
 import { commands } from "./bindings";
-import { LoginAutoOpen } from "./shared/login-auto-open";
 import type { PluginConfigInfo } from "./bindings";
 import { bindCadenceListener } from "./cadence-listener";
-import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport } from "./app-hooks";
+import { runHooksOnce, resetHooksCache, currentHooksGeneration, applyHooksReport, registerAnalyticsOnFirstPublish } from "./app-hooks";
 import { reconcileStore } from "./identity/reconcile-store";
 import { themeOverride } from "@symbiosis-lab/moss-ui/ui/shared/theme";
 import { initializeLinkHandler } from "@symbiosis-lab/moss-ui/ui/preview/link-handler";
@@ -136,6 +135,7 @@ export class MossApp {
    * in sync with the panel's "is live" state. Re-created on folder switch.
    */
   private deploymentTabDot: DeploymentTabDot | null = null;
+  private stopAnalyticsOnFirstPublish: (() => void) | null = null;
   private newsletterLamp: { folder: string; stop(): void } | null = null;
 
   /**
@@ -197,11 +197,6 @@ export class MossApp {
     return getBuildConfig()?.folder_path ?? this.activeFolderPath;
   }
 
-  private readonly loginAutoOpen = new LoginAutoOpen(
-    isDividerOpen,
-    (plugin) => commands.connectAccount(plugin, {}),
-    (e) => warn(`[App] connect_account auto-open failed: ${String(e)}`),
-  );
   /** Cross-fade resolver, released once the browser panel opens. */
   private pendingBrowserPanelFadeResolve: (() => void) | null = null;
   /** A provenance reveal waits for the canonical editor load acknowledgment. */
@@ -707,7 +702,6 @@ export class MossApp {
           this.activeFolderPath = folder_path;
           this.onboardingAutoOpenedFolder = null;
           this.onboardingMounting = false;
-          this.loginAutoOpen.reset();
           // The editor panel survives a switch, so only this ends a pending
           // pane's arm; the old folder's absolute path has no containment check
           // to refuse it, and a save would write into a closed vault.
@@ -963,8 +957,8 @@ export class MossApp {
       this.startDeploymentTabDot().catch(logDeploymentTabDotFailure);
 
       // Listen for app menu "Settings" (Cmd+,) → opens modal
-      onMossEvent('OpenSettingsModal', () => {
-        this.openSettings();
+      onMossEvent('OpenSettingsModal', (m) => {
+        this.openSettings(m.payload.section ?? undefined);
       });
 
       // Onboarding: the editor webview's "Plugin" card asks the app
@@ -991,10 +985,7 @@ export class MossApp {
         setTimeout(() => { this.openEditorForOnboarding(); }, 0);
       });
 
-      onMossEvent('PluginNeedsConnection', (msg) => {
-        const { project_path, plugin } = msg.payload as { project_path: string; plugin: string };
-        this.loginAutoOpen.needsConnection(project_path, plugin);
-      });
+      this.stopAnalyticsOnFirstPublish = registerAnalyticsOnFirstPublish(this.settingsModal);
 
       // Listen for programmatic open requests (e.g. from deploy-handler)
       eventBus.on<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, (data) => {
@@ -1087,7 +1078,7 @@ export class MossApp {
   private syncEmailSectionAvailability(installed: boolean, targetFolderPath: string): void {
     if (!this.settingsModal) return;
     if (this.currentFolderPath() !== targetFolderPath) return;
-    const registered = Array.from(this.settingsModal.getSectionIds()).includes("email");
+    const registered = this.settingsModal.hasSection("email");
     if (installed && !registered) {
       const tabs = this.settingsModal.getTabs();
       this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, newsletter: {
@@ -1769,7 +1760,6 @@ export class MossApp {
     if (prev !== null && prev !== folderPath) {
       this.onboardingAutoOpenedFolder = null;
       this.onboardingMounting = false;
-      this.loginAutoOpen.reset();
     }
 
     // Constructs the deploy handler if boot raced the folder.
@@ -1801,6 +1791,11 @@ export class MossApp {
         // Map 'website' to 'deployment' section (domain is now in deployment)
         const section = platform === 'website' ? 'deployment' : platform;
         this.openSettings(section);
+      });
+
+      this.publicationManager.setPublishNow({
+        publish: () => this.deployHandler?.publish(),
+        sendOnly: (channel) => this.deployHandler?.sendOnly(channel),
       });
 
       await this.publicationManager.initialize();
@@ -2027,6 +2022,8 @@ export class MossApp {
     // goes away — the listener outlives the modal otherwise.
     this.deploymentTabDot?.stop();
     this.deploymentTabDot = null;
+    this.stopAnalyticsOnFirstPublish?.();
+    this.stopAnalyticsOnFirstPublish = null;
     this.syncNewsletterLamp(null);
 
     // Cleanup settings modal

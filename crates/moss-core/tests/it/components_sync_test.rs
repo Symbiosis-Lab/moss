@@ -43,10 +43,20 @@ fn css_files(dir: &std::path::Path) -> Vec<PathBuf> {
 }
 
 /// Classes moss emits that are deliberately NOT part of the site contract.
-const EMITTER_ALLOWLIST: &[(&str, &str)] = &[(
-    "visually-hidden",
-    "a utility from the base layer of site.css, shared with theme markup; not a moss-* component",
-)];
+const EMITTER_ALLOWLIST: &[(&str, &str)] = &[
+    (
+        "visually-hidden",
+        "a utility from the base layer of site.css, shared with theme markup; not a moss-* component",
+    ),
+    ("h-entry", MICROFORMAT),
+    ("e-content", MICROFORMAT),
+    ("p-name", MICROFORMAT),
+    ("p-summary", MICROFORMAT),
+    ("u-url", MICROFORMAT),
+    ("dt-published", MICROFORMAT),
+];
+
+const MICROFORMAT: &str = "a microformats2 class, read by feed readers; not a styling hook";
 
 /// This crate's own emitter root.
 const EMITTER_ROOT: &str = "src";
@@ -96,7 +106,13 @@ fn emitter_classes_match_components_table() {
         }
     }
 
-    let declared: HashSet<String> = COMPONENTS.iter().map(|e| e.class.to_string()).collect();
+    // An aliased retired class is still written beside its new name, on purpose.
+    let declared: HashSet<String> = COMPONENTS
+        .iter()
+        .map(|e| e.class)
+        .chain(RETIRED.iter().filter(|r| r.kind == RetiredKind::Class && r.aliased).map(|r| r.name))
+        .map(str::to_string)
+        .collect();
 
     let missing_from_table: Vec<&String> = emitted.difference(&declared).collect();
     if !missing_from_table.is_empty() {

@@ -11,7 +11,7 @@
  */
 import { test, expect } from "@playwright/test";
 
-type Harness = { ready?: boolean; reset(): void; mountEmpty(): void; starterRows: unknown[]; starterDemo: boolean; starterListEmpty: boolean };
+type Harness = { ready?: boolean; reset(): void; mountEmpty(): void; setLocale(locale: string): void; starterRows: unknown[]; starterDemo: boolean; starterListEmpty: boolean };
 
 test("every starter card is the same height whatever its status shows", async ({ page }) => {
   page.on("pageerror", (err) => console.log(`[browser:error]`, err.message));
@@ -49,7 +49,7 @@ test("with no starters the picker says to connect, shows no card, and Back retur
     h.mountEmpty();
   });
   await page.locator('[data-folder-mode-card="try-example"]').click();
-  await expect(page.locator("[data-starter-empty]")).toHaveText("Connect to see templates");
+  await expect(page.locator("[data-starter-empty]")).toHaveText("Connect to see starter folders");
   await expect(page.locator("[data-starter-card]")).toHaveCount(0);
   await expect(page.locator("[data-starter-back]")).toBeVisible();
   await page.locator("[data-starter-back]").click();
@@ -89,5 +89,41 @@ for (const width of [900, 480]) {
     expect(m.fillToLink, JSON.stringify(m)).toBeLessThan(m.purposeToFill);
     expect(m.overflowX, JSON.stringify(m)).toBeLessThanOrEqual(0);
     expect(m.linkInside, JSON.stringify(m)).toBe(true);
+  });
+}
+
+for (const locale of ["en", "de", "zh-hans", "zh-hant"]) {
+  test(`in a narrow pane no word leaves its card and no Chinese title is cut in two (${locale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 720 });
+    await page.goto("/app/editor/onboarding-harness.html");
+    await page.waitForFunction(() => (window as unknown as { __onbHarness?: Harness }).__onbHarness?.ready === true);
+    await page.evaluate((l) => {
+      const h = (window as unknown as { __onbHarness: Harness }).__onbHarness;
+      h.setLocale(l);
+      h.reset();
+      h.mountEmpty();
+    }, locale);
+    const cards = await page.locator(".moss-folder-mode__card--small").evaluateAll((els) =>
+      els.map((card) => {
+        const range = document.createRange();
+        range.selectNodeContents(card);
+        const pad = parseFloat(getComputedStyle(card).paddingRight);
+        const title = card.querySelector(".moss-folder-mode__card-title")!;
+        const line = document.createRange();
+        line.selectNodeContents(title);
+        return {
+          title: title.textContent,
+          spill: range.getBoundingClientRect().right - (card.getBoundingClientRect().right - pad),
+          titleLines: new Set([...line.getClientRects()].map((r) => Math.round(r.top))).size,
+        };
+      }),
+    );
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      expect(card.spill, JSON.stringify(card)).toBeLessThanOrEqual(1);
+      if (locale.startsWith("zh")) expect(card.titleLines, JSON.stringify(card)).toBe(1);
+    }
+    const grid = await page.locator(".moss-folder-mode__cards-grid").evaluate((g) => g.scrollWidth - g.clientWidth);
+    expect(grid).toBeLessThanOrEqual(0);
   });
 }

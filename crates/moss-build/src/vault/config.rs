@@ -166,19 +166,23 @@ pub fn subtable<'a>(table: &'a mut Table, key: &str) -> Result<&'a mut Table, St
 /// An older one publishes the page whole.
 pub const MEMBERS_MOSS: &str = "0.15.23";
 
-/// Name [`MEMBERS_MOSS`] as the folder's `min_moss_version`, unless a higher
-/// floor is there, so an older moss refuses to publish it. Called wherever moss
-/// learns that a folder has members pages: an import that writes one, and a
-/// publish whose build restricted one.
-pub fn require_members_moss(folder: &Path) -> Result<(), String> {
+/// The first moss that reads `[build] plain` and `guest`. An older one publishes
+/// what those folders hold whole, scripts too.
+pub const PLAIN_MOSS: &str = "0.15.35";
+
+/// Name `needed` as the folder's `min_moss_version`, unless a higher floor is
+/// there, so an older moss refuses to publish it. Called wherever moss learns
+/// that a folder needs one: an import that writes a members page, and a publish
+/// whose build restricted one or whose settings name plain folders.
+pub fn require_moss(folder: &Path, needed: &'static str) -> Result<(), String> {
     use crate::config::migrations::CURRENT_VERSION;
     use crate::system::version_core;
     let path = folder.join(".moss/config.toml");
     let _held = hold_config();
     let mut config = load_managed_toml(&path)?;
     let floor = config.root.get("min_moss_version").and_then(Value::as_str).and_then(version_core);
-    if floor >= version_core(MEMBERS_MOSS) { return Ok(()); }
-    config.root.insert("min_moss_version".into(), MEMBERS_MOSS.into());
+    if floor >= version_core(needed) { return Ok(()); }
+    config.root.insert("min_moss_version".into(), needed.into());
     // A file created here has the current shape. Its version stamp is what
     // makes a moss from before `min_moss_version` refuse it too.
     if config.original.trim().is_empty() {

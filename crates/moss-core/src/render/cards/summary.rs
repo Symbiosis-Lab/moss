@@ -126,8 +126,9 @@ pub fn render_with_sort(
     let row_mark = super::lang_mark(props.lang.as_ref());
     let title_html = if is_linkblog {
         format!(
-            r#"<a class="moss-card-title-link" href="{}"><h3 class="moss-card-title"{}>{}{}</h3></a>"#,
+            r#"<a class="moss-card-title-link" href="{}"{}><h3 class="moss-card-title"{}>{}{}</h3></a>"#,
             outlet,
+            props.rel_attr,
             row_lang,
             html_escape(&props.title),
             row_mark,
@@ -154,8 +155,9 @@ pub fn render_with_sort(
         let desc_inner = format!(r#"<p class="moss-card-description"{}>{}</p>"#, row_lang, render_description_html_in_link(desc));
         if is_linkblog {
             body.push_str(&format!(
-                r#"<a class="moss-card-description-link" href="{}">{}</a>"#,
+                r#"<a class="moss-card-description-link" href="{}"{}>{}</a>"#,
                 outlet,
+                props.rel_attr,
                 desc_inner,
             ));
         } else {
@@ -198,8 +200,9 @@ pub fn render_with_sort(
     // Cover wrapped in an anchor for linkblog cards.
     let cover_html = if is_linkblog && !cover_inner.is_empty() {
         format!(
-            r#"<a class="moss-card-cover-link" href="{}">{}</a>"#,
+            r#"<a class="moss-card-cover-link" href="{}"{}>{}</a>"#,
             outlet,
+            props.rel_attr,
             cover_inner,
         )
     } else {
@@ -223,7 +226,7 @@ pub fn render_with_sort(
     // CLAUDE.md "Tooltips" rule applies to the editor UI only).
     if is_linkblog {
         format!(
-            r#"<div class="moss-card" data-linkblog{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
+            r#"<div class="moss-card" data-shape="list" data-linkblog{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
             props.root_attrs(),
             props.section_style_attr(),
             body,
@@ -231,7 +234,7 @@ pub fn render_with_sort(
         )
     } else if event_links.is_some() {
         format!(
-            r#"<div class="moss-card"{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
+            r#"<div class="moss-card" data-shape="list"{}{}><div class="moss-card-row"><div class="moss-card-body">{}</div>{}</div></div>"#,
             props.root_attrs(),
             props.section_style_attr(),
             body,
@@ -241,7 +244,7 @@ pub fn render_with_sort(
         let (open, close) = super::link_or_box(
             props.url.as_deref(),
             "div",
-            &format!(r#" class="moss-card"{}{}"#, props.root_attrs(), props.section_style_attr()),
+            &format!(r#" class="moss-card" data-shape="list"{}{}{}"#, props.rel_attr, props.root_attrs(), props.section_style_attr()),
         );
         format!(r#"{open}<div class="moss-card-row"><div class="moss-card-body">{body}</div>{cover_html}</div>{close}"#)
     }

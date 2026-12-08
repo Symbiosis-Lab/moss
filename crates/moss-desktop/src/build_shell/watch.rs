@@ -429,6 +429,7 @@ fn enqueue_on_worker(app: Option<&tauri::AppHandle>, folder: &str, req: worker::
     let handle = if worker::worker_enabled() { worker::get(folder) } else { None };
     let Some(handle) = handle else { return Err(req) };
     note_queued(app);
+    crate::log_report::paint::requested(&req.trigger);
     handle.enqueue(req);
     Ok(())
 }

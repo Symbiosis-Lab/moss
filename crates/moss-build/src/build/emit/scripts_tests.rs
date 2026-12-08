@@ -1,6 +1,10 @@
 use super::*;
 use std::collections::BTreeSet;
 
+fn all_page() -> PageFeatures {
+    PageFeatures { scroll_rows: true, ..PageFeatures::default() }
+}
+
 fn all_on() -> SiteAssets {
     SiteAssets {
         callouts: true,
@@ -28,7 +32,7 @@ fn all_on() -> SiteAssets {
         field_places: true,
         diagrams: true,
         code: true,
-        theme_hr: false,
+        theme_takes: Default::default(),
         stream: true,
         country_map: true,
     }
@@ -286,7 +290,7 @@ fn asking_for_an_unregistered_script_panics() {
 #[test]
 fn shell_tags_follow_the_table_in_order() {
     let resolver = crate::build::assets::paths::PathResolver::new();
-    let block = ScriptAssets::resolve().shell_tags(&all_on(), &resolver);
+    let block = ScriptAssets::resolve().shell_tags(&all_on(), Some(&all_page()), &resolver);
     let names: Vec<&str> = block
         .lines()
         .filter(|l| l.contains("<script"))
@@ -317,12 +321,12 @@ fn shell_tags_omit_what_the_gates_turn_off() {
     let resolver = crate::build::assets::paths::PathResolver::new();
     let scripts = ScriptAssets::resolve();
     assert_eq!(
-        scripts.shell_tags(&SiteAssets::default(), &resolver),
+        scripts.shell_tags(&SiteAssets::default(), None, &resolver),
         "",
         "an all-false asset set must produce an empty block, not empty tags"
     );
     let one = SiteAssets { math: true, ..SiteAssets::default() };
-    let block = scripts.shell_tags(&one, &resolver);
+    let block = scripts.shell_tags(&one, None, &resolver);
     assert_eq!(block.matches("<script").count(), 1, "one fact on, one tag: {block}");
     assert!(block.contains("/_moss/js/math-copy."), "and it must be math-copy: {block}");
 }

@@ -119,6 +119,7 @@ fn entry(kind: ShortcodeKind) -> ShortcodeCatalogEntry {
                 ShortcodeAttrSpec { name: "page", asset_kinds: &[], flag: true },
                 ShortcodeAttrSpec { name: "screen", asset_kinds: &[], flag: true },
                 ShortcodeAttrSpec { name: "scroll", asset_kinds: &[], flag: true },
+                ShortcodeAttrSpec { name: "summary", asset_kinds: &[], flag: true },
                 ShortcodeAttrSpec { name: "label", asset_kinds: &[], flag: false },
             ],
             None,
@@ -159,7 +160,7 @@ fn summary(kind: ShortcodeKind) -> &'static str {
         ShortcodeKind::Buttons => "Row of link buttons",
         ShortcodeKind::Gallery => "Photo grid",
         ShortcodeKind::Hero => "Full-width banner with image and text",
-        ShortcodeKind::Grid => "Columns of text and images",
+        ShortcodeKind::Grid => "Grid of text and images",
         ShortcodeKind::Recent => "List of recent posts",
         ShortcodeKind::Form => "Request form, one field per line",
     }

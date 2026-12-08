@@ -37,6 +37,13 @@ function fastDriver() {
     dblclickInstant(name) {
       calls.push(['dblclickInstant', name]);
     },
+    async drag(from, to, { signal } = {}) {
+      calls.push(['drag', from, to]);
+      return !signal?.aborted;
+    },
+    dragInstant(from, to) {
+      calls.push(['dragInstant', from, to]);
+    },
   };
 }
 
@@ -99,17 +106,28 @@ test('play runs a context (right-click) step like click, animated and instant', 
   assert.deepEqual(instantDriver.calls, [['contextInstant', 'versions.currentFile']]);
 });
 
+test('play runs a drag step from one target to another, animated and instant', async () => {
+  const scene = { steps: [{ drag: { from: 'tree.pageRow', to: 'tree.openFolder' }, reveals: 2 }] };
+  const driver = fastDriver();
+  assert.equal(await play(scene, driver), 'done');
+  assert.deepEqual(driver.calls, [['drag', 'tree.pageRow', 'tree.openFolder']]);
+
+  const instantDriver = fastDriver();
+  assert.equal(await play(scene, instantDriver, { instant: true }), 'done');
+  assert.deepEqual(instantDriver.calls, [['dragInstant', 'tree.pageRow', 'tree.openFolder']]);
+});
+
 test('play runs a dblclick step like click, animated and instant', async () => {
   const driver = fastDriver();
-  const scene = { steps: [{ dblclick: 'tree.divider' }] };
+  const scene = { steps: [{ dblclick: 'text.word' }] };
   const outcome = await play(scene, driver, { locale: 'en' });
   assert.equal(outcome, 'done');
-  assert.deepEqual(driver.calls, [['dblclick', 'tree.divider']]);
+  assert.deepEqual(driver.calls, [['dblclick', 'text.word']]);
 
   const instantDriver = fastDriver();
   const instantOutcome = await play(scene, instantDriver, { locale: 'en', instant: true });
   assert.equal(instantOutcome, 'done');
-  assert.deepEqual(instantDriver.calls, [['dblclickInstant', 'tree.divider']]);
+  assert.deepEqual(instantDriver.calls, [['dblclickInstant', 'text.word']]);
 });
 
 test('playChain runs every prerequisite instant and only the target animated', async () => {

@@ -229,7 +229,7 @@ test("the inline title is the document's H1: same face, same size, one voice", a
 // out: the open and close fence to the same hung-only
 // treatment (no border-bottom rule), so it paints no ::before at all and is
 // checked separately below instead of through this blanket inset loop.
-const COLUMN_BACKED = ["#sc-body", "#sc-divider", "#sc-legacy-divider", "#callout"];
+const COLUMN_BACKED = ["#sc-body", "#sc-legacy-divider", "#callout"];
 
 /** One decorated `.cm-line` per shape, appended rather than baked into FIXTURE:
  *  the extra rows overflow the scroller and WebKit's 6px scrollbar would shift
@@ -298,8 +298,8 @@ test("the legacy-divider bar and the callout bar are drawn on the inset pseudo; 
       getComputedStyle(document.querySelector(sel)!, "::before");
     return {
       fenceContent: before("#sc-close").content,
-      dividerRule: Math.round(parseFloat(before("#sc-divider").borderTopWidth)),
-      dividerStyle: before("#sc-divider").borderTopStyle,
+      dividerRule: getComputedStyle(document.querySelector("#sc-divider")!).backgroundImage.includes("repeating-linear-gradient(90deg"),
+      dividerPseudo: before("#sc-divider").content,
       legacyBar: Math.round(parseFloat(before("#sc-legacy-divider").borderLeftWidth)),
       legacyTint: before("#sc-legacy-divider").backgroundColor,
       calloutBar: Math.round(parseFloat(before("#callout").borderLeftWidth)),
@@ -308,8 +308,8 @@ test("the legacy-divider bar and the callout bar are drawn on the inset pseudo; 
     };
   });
   expect(g.fenceContent, "a hung fence line (open or close) paints no ::before at all").toBe("none");
-  expect(g.dividerRule).toBe(1);
-  expect(g.dividerStyle).toBe("dashed"); // a cell break never reads as a thematic break
+  expect(g.dividerRule, "the dashed cell rule is the line's own background, inset to the column").toBe(true);
+  expect(g.dividerPseudo, "no ::before without a cell label").toBe("none");
   expect(g.legacyBar).toBe(2); // the deprecated `---` divider's warm nudge marker
   expect(g.legacyTint).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
   expect(g.calloutBar).toBe(3);

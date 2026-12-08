@@ -22,6 +22,7 @@ vi.mock('../../../bindings', () => ({
   commands: {
     emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge,
     emailGetReplyTo: async () => ({ status: 'ok', data: null }),
+    pendingImportMembers: async () => ({ status: 'ok', data: null }),
     getIdentity: async () => ({ status: 'ok', data: null }),
     newsletterStatus: async () => ({ status: 'ok', data: { service: null, seta: null } }),
     getInstalledPluginConfigs: async () => ({ status: 'ok', data: [] }),

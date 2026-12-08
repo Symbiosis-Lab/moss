@@ -1,5 +1,6 @@
 //! A shared JSON boundary for hosts that check and preview pages without a build.
 
+use moss_core::frontmatter::source_policy::SourcePolicy;
 use moss_core::page::{self, SiteBundle, SiteInputs};
 use moss_core::schema;
 use moss_core::validation::{Diagnostic, EditorDiagnostic};
@@ -21,22 +22,30 @@ pub struct Site {
     /// Every page's source by path, as `set_texts` received it; a listing's
     /// cards read their excerpts and pictures from it.
     texts: std::collections::HashMap<String, String>,
+    policy: SourcePolicy,
 }
 
-/// moss's page stylesheet, kept equal to the build's by a moss-build test.
+/// moss's page stylesheet without its decorations, kept equal to the build's
+/// by a moss-build test.
 const PAGE_CSS: &str = include_str!("../assets/page.css");
 
 impl Site {
     pub fn from_json(site_json: &str) -> Result<Self, String> {
         let bundle: SiteBundle = serde_json::from_str(site_json).map_err(|e| e.to_string())?;
-        let css = format!("{PAGE_CSS}\n{}", bundle.theme_css);
-        Ok(Self { inputs: bundle.clone().inputs(), css, bundle, pages: Default::default(), texts: Default::default() })
+        let css = moss_core::css::page_css(PAGE_CSS, &bundle.theme_css);
+        let pictures = bundle.files.iter().map(String::as_str).filter(|f| page::card_pictures::is_raster_picture(f));
+        let policy = SourcePolicy::default().with_plain(bundle.plain.clone(), pictures);
+        Ok(Self { inputs: bundle.clone().inputs(), css, bundle, pages: Default::default(), texts: Default::default(), policy })
     }
 
     /// Replace every page's text, by site-relative path, and derive the site's
     /// pages from them once. `root_name` is the site folder's own name.
     pub fn set_texts(&mut self, texts_json: &str, root_name: &str) -> Result<(), String> {
         self.texts = serde_json::from_str(texts_json).map_err(|e| e.to_string())?;
+        self.texts.retain(|path, _| !self.policy.plain().is_reserved_name(path));
+        for (path, text) in &mut self.texts {
+            if let std::borrow::Cow::Owned(plain) = self.policy.plain_source(path, text) { *text = plain; }
+        }
         self.pages = page::site_page::site_pages(&self.texts, &self.bundle, root_name);
         self.inputs.root_name = Some(root_name).filter(|n| !n.is_empty()).map(str::to_string);
         Ok(())
@@ -78,6 +87,8 @@ impl Site {
 
     /// A full document, its title, and the renderer's diagnostics. Use `check` for validation.
     pub fn preview(&self, path: &str, text: &str, base_href: &str) -> String {
+        let revision = page::content_hash(text.as_bytes());
+        let text = &*self.policy.plain_source(path, text);
         let mut page = page::render_page(path, text, &self.inputs);
         if let Some(heading) = self.pages.folder_heading(path, moss_core::frontmatter::body(text)).filter(|h| !h.is_empty()) {
             page.body_html = format!("{heading}\n{}", page.body_html);
@@ -94,7 +105,7 @@ impl Site {
         let footer = self.pages.footer(path, &self.texts, &self.inputs).unwrap_or_default();
         let html = page::preview_document(&page, &masthead, &footer, &self.inputs.lang, base_href);
         serde_json::to_string(&page::PagePreview {
-            revision: page::content_hash(text.as_bytes()),
+            revision,
             html,
             title: page.title,
             diagnostics: diagnostics(page.diagnostics),

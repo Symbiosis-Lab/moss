@@ -551,21 +551,12 @@ pub struct HookConfig {
     pub deploy: Option<String>,
 }
 
-/// Check whether a login-capable plugin needs connection for the given project:
-/// the folder records no account for it
+/// Whether the folder records no account for the plugin
 /// ([`account_binding`](crate::plugins::manager::accounts::account_binding))
-/// and the person has neither dismissed the sign-in (`login_dismissed` in the
-/// plugin's config) nor signed the folder out.
-///
-/// This is the signal the manager's process run reports as
-/// `PipelineEvent::PluginNeedsConnection` before the hooks execute.
+/// and was not signed out of one by the person.
 pub fn plugin_needs_connection(project_path: &str, plugin_id: &str) -> bool {
-    let dismissed = get_plugin_config(project_path, plugin_id)
-        .ok()
-        .and_then(|c| c.get("login_dismissed").and_then(|v| v.as_bool()))
-        .unwrap_or(false);
     use crate::plugins::manager::accounts::{account_binding, marked_signed_out};
-    account_binding(project_path, plugin_id).is_none() && !dismissed && !marked_signed_out(project_path, plugin_id)
+    account_binding(project_path, plugin_id).is_none() && !marked_signed_out(project_path, plugin_id)
 }
 
 // The `[hooks]` writer, `save_hook_config`, lives in `domain::config`
@@ -1220,54 +1211,12 @@ lang = "en"
 
     // ─── plugin_needs_connection ───────────────────────────────────────────────
 
-    /// No config.json → no bound user → needs connection.
     #[test]
-    fn test_needs_connection_no_config_file() {
+    fn a_folder_with_no_account_bound_needs_connection() {
         let dir = TempDir::new().unwrap();
-        // No .moss/plugins/matters/ dir → get_plugin_config returns empty map.
-        // plugin_needs_connection returns false because boundUserName is absent
-        // AND no config at all means the plugin may not even be installed.
-        // Correct: returns false (no config = plugin not yet installed/configured;
-        // Rust can't meaningfully tell "needs connection" from "not installed").
-        let result = plugin_needs_connection(
-            dir.path().to_str().unwrap(),
-            "matters",
-        );
-        // With no config.json, boundUserName is absent ↔ has_bound_user=false,
-        // and dismissed=false (default) → returns true (needs connection).
-        assert!(result, "No config at all → plugin_needs_connection should return true");
-    }
-
-    /// Config has boundUserName → does NOT need connection.
-    #[test]
-    fn test_needs_connection_with_bound_user() {
-        let dir = TempDir::new().unwrap();
+        let project = dir.path().to_str().unwrap();
+        assert!(plugin_needs_connection(project, "matters"));
         write_plugin_config(&dir, "matters", r#"{"boundUserName":"@alice"}"#);
-        assert!(
-            !plugin_needs_connection(dir.path().to_str().unwrap(), "matters"),
-            "boundUserName present → needs_connection should be false"
-        );
-    }
-
-    /// login_dismissed=true → does NOT need connection even without boundUserName.
-    #[test]
-    fn test_needs_connection_dismissed_flag() {
-        let dir = TempDir::new().unwrap();
-        write_plugin_config(&dir, "matters", r#"{"login_dismissed":true}"#);
-        assert!(
-            !plugin_needs_connection(dir.path().to_str().unwrap(), "matters"),
-            "login_dismissed=true → needs_connection should be false"
-        );
-    }
-
-    /// No boundUserName + login_dismissed=false → needs connection.
-    #[test]
-    fn test_needs_connection_no_user_no_dismiss() {
-        let dir = TempDir::new().unwrap();
-        write_plugin_config(&dir, "matters", r#"{"login_dismissed":false}"#);
-        assert!(
-            plugin_needs_connection(dir.path().to_str().unwrap(), "matters"),
-            "login_dismissed=false + no boundUserName → needs_connection should be true"
-        );
+        assert!(!plugin_needs_connection(project, "matters"));
     }
 }

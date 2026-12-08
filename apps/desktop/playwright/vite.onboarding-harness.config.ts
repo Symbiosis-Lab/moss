@@ -26,6 +26,7 @@
  */
 import { defineConfig } from "vite";
 import { appCmPeers, mockAppModules } from "./mock-app-modules";
+import { assetAliasList } from "./asset-alias-list";
 import { resolve } from "path";
 
 // This config lives in playwright/; repo root is one level up.
@@ -40,6 +41,7 @@ export default defineConfig({
   plugins: [mockAppModules(mockBindingsPath), appCmPeers()],
   resolve: {
     alias: [
+      ...assetAliasList,
       {
         find: "@tauri-apps/api/event",
         replacement: resolve(

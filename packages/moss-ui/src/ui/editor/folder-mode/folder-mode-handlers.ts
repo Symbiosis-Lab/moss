@@ -128,6 +128,7 @@ export async function dispatchCard(
     ?.setAttribute(BUSY_LABEL_ATTR, "");
 
   await runAction({
+    name: `folder-card.${kind}`,
     trigger,
     // Guards the two non-element entry points too (and the URL card, which
     // passes no trigger), so an impatient double-click can't run the work

@@ -123,6 +123,7 @@ pub fn filename_text_with_root(file_path: &str, root_folder_name: Option<&str>) 
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
+        .map(str::trim)
         .unwrap_or("Untitled");
     // Parent folder name from the path, falling back to the project root
     // folder name for root-level files (whose `Path::parent()` yields the

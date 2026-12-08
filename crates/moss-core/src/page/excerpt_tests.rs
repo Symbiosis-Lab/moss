@@ -216,6 +216,14 @@ fn a_backslash_escape_in_a_card_shows_its_character_and_no_backslash() {
 }
 
 #[test]
+fn a_character_reference_in_a_card_shows_its_character() {
+    assert_eq!(render_description_html_in_link("Projekt&#58; T-Shirt &#x2A;30&#42; &amp; mehr"), "Projekt: T-Shirt *30* &amp; mehr");
+    assert_eq!(render_description_html_in_link("1 &#60;b&#62; 2 &lt; caf&#233;"), "1 &lt;b&gt; 2 &lt; café");
+    assert_eq!(strip_markdown_inline("Projekt&#58; &#91;x&#93;(u) &quot;q&quot;"), "Projekt: [x](u) \"q\"");
+    assert_eq!(render_description_html_in_link("&#58 and &bogus; and `&#58;`"), "&amp;#58 and &amp;bogus; and <code>&amp;#58;</code>");
+}
+
+#[test]
 fn strip_markdown_inline_handles_underscore_emphasis_without_corrupting_snake_case() {
     assert_eq!(strip_markdown_inline("_italic_ and __bold__ text"), "italic and bold text");
     // The bug's exact reported case.

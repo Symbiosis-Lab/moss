@@ -91,7 +91,7 @@ pub async fn record_landed(
     let live = match crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) {
         Some(map) => Some(map),
         // A generation sealed before its article map was kept beside it. Delete
-        // this arm, `read_live_article_map` and `pinned_to` once no such
+        // this arm and `read_live_article_map` once no such
         // generation can still be published.
         None => read_live_article_map(&mp).await.map(|map| pinned_to(map, &published)),
     };
@@ -121,9 +121,7 @@ pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &st
     let mp = MossPaths::new(folder);
     let Some(before) = crate::syndication::landing::Before::capture(&mp, sealed, Some(target)) else { return };
     let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) else { return };
-    let mut copies = before.decide(folder, &live);
-    copies.iter_mut().for_each(|plan| plan.entries.retain(|e| e.action == crate::syndication::plan::Action::Update));
-    before.apply(folder, copies, Some(&live), &Default::default());
+    before.apply_only(folder, &live, |e| e.action == crate::syndication::plan::Action::Update);
 }
 
 /// Record a publish that landed: the folder's deployment state, which is
@@ -340,10 +338,13 @@ struct Stamps {
 /// Only a file that still holds the bytes that were published is stamped: one
 /// edited since the build may carry a newer uid, or an edit the record must
 /// still read as unpublished. It keeps the record's uid until a later publish
-/// stamps it.
+/// stamps it. A file in a plain folder is never written: a visitor may be
+/// typing in it, and a curator copies it. The record alone holds its uid.
 async fn stamp_published_uids(folder: &Path, sealed: &SealedManifest) -> Stamps {
+    let plain = crate::build::scan::members::plain_folders(folder);
     let pages: Vec<(String, String, String)> = sealed
         .published_uids()
+        .filter(|(source, _)| !plain.is_plain(source))
         .filter_map(|(source, meta)| Some((source.to_string(), meta.uid.clone()?, sealed.sources().get(source)?.hash.clone())))
         .collect();
     let root = folder.to_path_buf();
@@ -453,7 +454,7 @@ async fn read_live_article_map(mp: &MossPaths) -> Option<ArticleMap> {
 /// at the addresses and under the uids it gave them. The map on disk belongs to
 /// the latest build, and a preview rebuild may have replaced it while this
 /// generation uploaded.
-fn pinned_to(mut map: ArticleMap, published: &live_baseline::LiveBaseline) -> ArticleMap {
+pub(crate) fn pinned_to(mut map: ArticleMap, published: &live_baseline::LiveBaseline) -> ArticleMap {
     let by_source: HashMap<&str, &live_baseline::LiveEntry> =
         published.entries.iter().map(|e| (e.source_path.as_str(), e)).collect();
     map.articles = std::mem::take(&mut map.articles)

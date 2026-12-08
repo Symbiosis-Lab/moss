@@ -91,6 +91,9 @@ pub trait CommandHost: Send + Sync {
     /// Where the preview is serving the folder's current build from.
     fn served_dir(&self) -> PathBuf;
 
+    /// The loopback origin of the preview server of that build (`http://localhost:8080`), read live; `None` while none runs.
+    fn preview_origin(&self) -> Option<String>;
+
     /// Tell the folder's listeners what a command did.
     fn publish(&self, event: &MossEvent);
 
@@ -391,6 +394,7 @@ tier! {
         page_facts => reads::page_facts,
         page_comments => reads::page_comments,
         resolve_url_for_file => reads::resolve_url_for_file,
+        built_page => reads::built_page,
         validate_content => reads::validate_content,
         get_publish_preflight => reads::get_publish_preflight,
         list_vault_terms => reads::list_vault_terms,

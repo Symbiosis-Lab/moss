@@ -1,0 +1,13 @@
+{
+  "after": "create-page",
+  "steps": [
+    {
+      "click": "insert.plus",
+      "reveals": 10
+    },
+    {
+      "click": "insert.callout",
+      "reveals": 2
+    }
+  ]
+}

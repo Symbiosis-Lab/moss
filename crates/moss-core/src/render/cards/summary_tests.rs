@@ -59,7 +59,7 @@ fn test_render_article_card_basic() {
             &(),
             crate::sort::SortAxis::Date,
         );
-    assert!(html.contains(r#"class="moss-card""#));
+    assert!(html.contains(r#"class="moss-card" data-shape="list""#));
     assert!(html.contains(r#"href="/blog/my-article/""#));
     assert!(html.contains(r#"class="moss-card-meta">"#));
     assert!(html.contains("2025 · 03 · 01"));
@@ -354,7 +354,7 @@ fn test_render_card_without_pipe_no_style() {
 
 #[test]
 fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
-    // Linkblog card: outer is `<div class="moss-card">` (not <a>),
+    // Linkblog card: outer is `<div class="moss-card" data-shape="list">` (not <a>),
     // title + cover wrap individual anchors, kicker contains the
     // `★` inline at its end. Visual layout matches ordinary cards
     // (kicker stays inside the card body next to the title) and
@@ -376,7 +376,7 @@ fn renders_permalink_star_inside_kicker_when_external_url_overrides_href() {
             crate::sort::SortAxis::Date,
         );
     assert!(
-        html.starts_with(r#"<div class="moss-card" data-linkblog>"#),
+        html.starts_with(r#"<div class="moss-card" data-shape="list" data-linkblog>"#),
         "linkblog card outer is a <div>, not <a>; got: {}",
         html
     );
@@ -474,7 +474,7 @@ fn cjk_date_keeps_separate_meta_inside_card() {
         html
     );
     assert!(
-        html.starts_with(r#"<div class="moss-card" data-linkblog>"#),
+        html.starts_with(r#"<div class="moss-card" data-shape="list" data-linkblog>"#),
         "linkblog outer div; got: {}",
         html
     );
@@ -859,7 +859,7 @@ fn event_summary_card_without_tickets_keeps_its_whole_card_anchor() {
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
     assert_eq!(
         html,
-        r#"<a href="spring-gala.html" class="moss-card"><div class="moss-card-row"><div class="moss-card-body"><h3 class="moss-card-title">Spring Gala</h3></div></div></a>"#
+        r#"<a href="spring-gala.html" class="moss-card" data-shape="list"><div class="moss-card-row"><div class="moss-card-body"><h3 class="moss-card-title">Spring Gala</h3></div></div></a>"#
     );
 }
 
@@ -885,7 +885,7 @@ fn event_summary_card_with_tickets_links_title_and_carries_its_own_tickets_link(
         ..event_summary_props(Some("https://example.test/tickets"))
     };
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="list">"#), "got: {html}");
     assert_eq!(html.matches(r#"<a class="moss-card-link""#).count(), 1, "got: {html}");
     assert!(
         html.contains(r#"<a class="moss-card-link" href="spring-gala.html">Spring Gala</a>"#),
@@ -909,7 +909,7 @@ fn event_summary_card_with_only_online_links_title_and_carries_its_online_link()
         ..event_summary_props(None)
     };
     let html = render_with_sort(&props, crate::i18n::Language::En, None, &(), crate::sort::SortAxis::Date);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="list">"#), "got: {html}");
     assert!(
         html.contains(r#"<a class="moss-card-action moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"

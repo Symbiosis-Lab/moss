@@ -10,7 +10,9 @@ const CARD_FIGURE = ".moss-grid-card figure.moss-image";
 async function open(page: Page, url: string, width = 1280, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto(url);
-  await page.waitForSelector(".moss-nav-island", { state: "attached" });
+  // The site has no header: every page has its controls loose at the top, a
+  // home page with nothing for the bar has no island.
+  await page.waitForSelector("body > .nav-icons", { state: "attached" });
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -207,7 +209,7 @@ test.describe("equal rows", () => {
         display: getComputedStyle(card).display,
         cover: top(card.querySelector(".moss-card-cover")),
         picture: top(prose.querySelector("figure")),
-        content: top(card.querySelector(".moss-card-content")),
+        content: top(card.querySelector(".moss-card-body")),
         title: top(prose.querySelector("h3")) - parseFloat(getComputedStyle(prose.querySelector("h3")!).marginTop),
         heights: [...grid.children].map((c) => Math.round(c.getBoundingClientRect().height)),
       };

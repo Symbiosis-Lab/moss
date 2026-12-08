@@ -295,11 +295,8 @@ export class SettingsModal extends BaseModal {
     return first.done ? null : first.value;
   }
 
-  /**
-   * Get all registered section ids.
-   */
-  getSectionIds(): IterableIterator<string> {
-    return this.sections.keys();
+  hasSection(id: string): boolean {
+    return this.sections.has(id);
   }
 
   /**

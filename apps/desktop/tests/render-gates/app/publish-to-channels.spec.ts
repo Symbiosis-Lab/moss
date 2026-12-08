@@ -237,7 +237,7 @@ test('the seam between the panel and the preview is drawn and holds a drag strip
     const strip = page.locator('#moss-webview-divider');
     const box = (await strip.boundingBox())!;
     expect(box.x).toBe(500);
-    expect(box.width).toBeGreaterThanOrEqual(8);
+    expect(box.width).toBe(6);
     expect(await strip.evaluate((e) => getComputedStyle(e).cursor)).toBe('col-resize');
   }
   // Below the two-pane width the panel fills the window and there is no seam.

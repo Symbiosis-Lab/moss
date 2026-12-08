@@ -8,33 +8,11 @@
 import { describe, test, expect } from 'vitest';
 import { EditorState } from '@codemirror/state';
 
-// ── blockAlreadyClosed (name re-completion must not corrupt a block) ──────
-
-import { blockAlreadyClosed, attrNameApplyText } from '../cm-completion';
+import { attrNameApplyText } from '../cm-completion';
 import { SHORTCODE_CATALOG } from '../cm-shortcode-catalog';
 import { SHORTCODES, type TargetKind } from '@symbiosis-lab/moss-syntax';
-
-describe('blockAlreadyClosed', () => {
-  function stateOf(doc: string) {
-    return EditorState.create({ doc });
-  }
-
-  test('open fence with a close fence below → true (existing block)', () => {
-    const s = stateOf(':::gr\ncell one\n:::');
-    expect(blockAlreadyClosed(s, 1)).toBe(true);
-  });
-
-  test('open fence with nothing below → false (fresh block, snippet ok)', () => {
-    const s = stateOf(':::gr\n');
-    expect(blockAlreadyClosed(s, 1)).toBe(false);
-  });
-
-  test('another block OPENING before any close → false', () => {
-    // The close fence below belongs to the OTHER block.
-    const s = stateOf(':::gr\n\n:::hero\nx\n:::');
-    expect(blockAlreadyClosed(s, 1)).toBe(false);
-  });
-});
+import { markdown } from '@codemirror/lang-markdown';
+import { MARKDOWN_EXTENSIONS } from '../cm/source-extensions';
 
 // ── Name completion apply — ONE snippet path with tab stops ───────────────
 
@@ -56,7 +34,7 @@ describe('name completion apply (snippet with tab stops)', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const view = new EditorView({
-      state: EditorState.create({ doc, selection: { anchor: pos } }),
+      state: EditorState.create({ doc, selection: { anchor: pos }, extensions: markdown({ extensions: MARKDOWN_EXTENSIONS }) }),
       parent: container,
     });
     const ctx = new CompletionContext(view.state, pos, true);
@@ -87,6 +65,15 @@ describe('name completion apply (snippet with tab stops)', () => {
   test('existing block: name-only insert, no snippet corruption', () => {
     const view = applyName(':::gr\nbody\n:::', 5, 'grid');
     expect(view.state.doc.toString()).toBe(':::grid\nbody\n:::');
+    view.destroy();
+  });
+
+  test.each([
+    ['another block', ':::gr\n\n:::hero\nx\n:::'],
+    ['a block whose name the build reads but \\w does not', ':::gr\n\n:::图\nx\n:::'],
+  ])('the closer below belongs to %s: the template, not the name', (_n, doc) => {
+    const view = applyName(doc, 5, 'grid');
+    expect(view.state.doc.toString()).toContain(':::grid 2');
     view.destroy();
   });
 });

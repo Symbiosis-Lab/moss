@@ -20,7 +20,7 @@
 //! | ActionPanelOpened | wired | `MOSS_EVENT_CHANNEL` |
 //! | ActionPanelClosed | wired | `MOSS_EVENT_CHANNEL` |
 //! | DividerPositionChanged | wired | `MOSS_EVENT_CHANNEL` |
-//! | OpenSettingsModal | frontend-only | not emitted by Rust (tray "Settings" → launcher App Settings since 0.7.10); the frontend dispatches it for the per-folder settings modal |
+//! | OpenSettingsModal | preview | a toast's Open Subscribers button (`section: "email"`); the tray's "Settings" opens the launcher's App Settings instead |
 //! | FullscreenChanged | wired | `MOSS_EVENT_CHANNEL` |
 //! | FullscreenWillChange | wired | `MOSS_EVENT_CHANNEL` |
 //! | ShowToast / ShowToastUpdate | never broadcast | queued for ONE surface by `system::feedback_router`, which that surface takes (`take_pending_toasts`) |

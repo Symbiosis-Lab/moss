@@ -85,7 +85,7 @@ describe('a held copy row', () => {
     const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [copy] }, { openUrl: () => {} }, true);
     return [...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action);
   };
-  const held = (why: 'signed_out' | 'page_not_answering') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome: 'held', why }];
+  const held = (why: 'signed_out' | 'page_not_answering') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome: 'held' as const, why }];
 
   test('signed out offers the sign-in, not a send that cannot succeed', () => {
     expect(actionsOf(held('signed_out'))).toEqual(['reconnect', 'skip']);
@@ -136,6 +136,16 @@ describe('copyFromSent outcomes', () => {
     expect(c.state).toBe('draft-saved');
     const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
     expect(row.textContent).toContain('Draft saved in Bluesky · not placed: b c.png, title');
+  });
+
+  test('a draft moss left as it was says so, and offers the draft and Try again', () => {
+    const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
+    expect(c.state).toBe('left-as-it-was');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('Draft in Bluesky left as it was');
+    expect(row.textContent).not.toContain('Draft saved');
+    expect(row.querySelector('[data-action="open-draft"]')).not.toBeNull();
+    expect(row.querySelector('[data-action="retry"]')).not.toBeNull();
   });
 
   test('a signed-out hold is held, and its row offers Reconnect', () => {

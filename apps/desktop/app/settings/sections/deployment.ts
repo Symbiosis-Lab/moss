@@ -34,8 +34,6 @@ import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { errorMessage } from '@symbiosis-lab/moss-ui/ui/shared/ui/guarded-async';
 import { createHostField, mapDeployTargets, type HostRow } from './deployment/host-row';
-import { IN_VIEW } from './plugin-catalog/views';
-import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
 import { createOnionPressRows, type OnionPressRows } from './deployment/onionpress-rows';
 import { createServerRows, serverRowsCommands, type ServerRows } from './deployment/server-rows';
 import { subscribeOnionStackProgress } from '../../workflows/deploy/onion-stack-progress';
@@ -226,16 +224,14 @@ export class DeploymentSection implements SettingsSection {
   // verify wait so re-entry keeps the real currency (it travels as a loose
   // arg, not in flow state).
   private pendingPurchase: { host: string; price: number; currency: string } | null = null;
-  private statusPollTimer: ReturnType<typeof setInterval> | null = null;
+  private statusPollTimer: ReturnType<typeof setTimeout> | null = null;
   private statusPollHost: string | null = null;
-  private statusTickSeq = 0;
+  /** Failed polls in a row; they lengthen the wait. */
+  private statusPollFailures = 0;
   // Mount-time retry when initial fetch fails. Separate from the 30s
   // propagation poll so we don't wait 30s to recover from a cold 502.
   private mountRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private mountRetryAttempt = 0;
-  // Exponential backoff after seta polling errors.
-  private statusPollBackoffTimer: ReturnType<typeof setTimeout> | null = null;
-  private statusPollBackoffAttempt = 0;
   // Pause polling when the tab is hidden. We remember whether polling
   // was active so we can resume the same cadence on visibilitychange.
   private visibilityHandler: (() => void) | null = null;
@@ -302,14 +298,10 @@ export class DeploymentSection implements SettingsSection {
   private serverRows: ServerRows | null = null;
 
   private readonly onAddHost: (() => void) | null;
-  /** Whether the catalog lists a host; null until it answers, or when it cannot. */
-  private catalogHasHost: boolean | null = null;
-  private catalogReadSeq = 0;
   /** Torn down in unmount(). Re-fetches the Host row's current target after a
    * first publish (moss OR onionpress) so the trigger stays honest. */
   private unsubscribeFirstPublish: (() => void) | null = null;
   private unsubscribePublishProgress: (() => void) | null = null;
-  private unsubscribePreviewFeatures: (() => void) | null = null;
 
   constructor(folderPath?: string, opts?: { onAddHost?: () => void }) {
     // Accept optional folderPath; fall back to empty string.
@@ -348,12 +340,6 @@ export class DeploymentSection implements SettingsSection {
       this.folderPath ? commands.getHostingEnvironment(this.folderPath).catch(() => null) : null,
     ]);
     const identity = identityResult?.status === 'ok' ? identityResult.data : null;
-    // Off the first paint: the catalog is a full plugin scan. The Preview
-    // features switch changes which hosts it lists.
-    this.readCatalogHosts();
-    this.unsubscribePreviewFeatures?.();
-    const previewFeatures = onMossEvent('PreviewFeatures', () => this.readCatalogHosts());
-    this.unsubscribePreviewFeatures = () => void previewFeatures.then((unlisten) => unlisten());
     this.hostTargets = mapDeployTargets(targetsResult);
     this.deployTargetId = this.hostTargets.currentId;
     if (deployResult?.status === 'ok') this.deploymentStatus = deployResult.data;
@@ -580,8 +566,6 @@ export class DeploymentSection implements SettingsSection {
     this.unsubscribeFirstPublish = null;
     this.unsubscribePublishProgress?.();
     this.unsubscribePublishProgress = null;
-    this.unsubscribePreviewFeatures?.();
-    this.unsubscribePreviewFeatures = null;
     this.bgPoller?.destroy();
     this.bgPoller = null;
     this._pollInFlight = false;
@@ -679,7 +663,6 @@ export class DeploymentSection implements SettingsSection {
         return res;
       },
       onAddHost: () => this.onAddHost?.(),
-      canAddHost: () => this.catalogHasHost !== false,
     });
     this.hostRow = hostField.row;
     this.hostCaptionSlot = hostField.captionSlot;
@@ -755,15 +738,6 @@ export class DeploymentSection implements SettingsSection {
     // Render host captions and domain
     this.renderHostCaptions();
     this.renderDomain();
-  }
-
-  /** Only the latest read applies: an older one may land last with the old Preview state. */
-  private readCatalogHosts(): void {
-    const seq = ++this.catalogReadSeq;
-    const apply = (v: boolean | null) => { if (seq === this.catalogReadSeq) this.catalogHasHost = v; };
-    void commands.getAvailableChannels()
-      .then((r) => apply(r.status === 'ok' ? r.data.some(IN_VIEW.hosts) : null))
-      .catch(() => apply(null));
   }
 
   /**
@@ -904,13 +878,14 @@ export class DeploymentSection implements SettingsSection {
         copy: (text) => navigator.clipboard?.writeText(text),
         // The freshness stamp IS the recheck control — no second affordance.
         onRecheck: () => this.probeSession?.recheck(),
+        onQuietLink: () => void this.finishAcceleration(),
       });
     }
 
     this.syncProbeSession(currentHost);
 
     const row = domainRowText(
-      { host: currentHost }, this.deploymentStatus, this.domainStatus,
+      { host: currentHost, reached: this.probeSession?.reached }, this.deploymentStatus, this.domainStatus,
       publishedStatus(this.deploymentStatus, publishState()),
     );
     this.domainPanel.render({
@@ -964,6 +939,16 @@ export class DeploymentSection implements SettingsSection {
       onUpdate: () => this.renderDomain(),
     });
     this.probeSession.start();
+  }
+
+  /** The connect step again: it starts what is missing and leaves the rest. */
+  private async finishAcceleration(): Promise<void> {
+    const session = this.probeSession;
+    await session?.finishSetup(async () => {
+      const r = await commands.linkCustomDomain(session.host)
+        .catch((e: unknown) => ({ status: 'error' as const, error: String(e) }));
+      return r.status === 'ok' && !r.data.acceleration_failed;
+    });
   }
 
   /** The always-available fallback address — the floor caption's subject. */
@@ -1085,7 +1070,7 @@ export class DeploymentSection implements SettingsSection {
       this.openDomainMenu();
     }
     // setQuery triggers onChange → the open menu refreshes
-    this.comboSearch.setQuery(value);
+    this.comboSearch.setQuery(value.trim().replace(/^www\./i, ''));
   }
 
   /** What the picker shows, from the controller's current state. */
@@ -1105,8 +1090,6 @@ export class DeploymentSection implements SettingsSection {
         if (match) this.showDropdownConfirm(match);
       },
       onPurchase: (r) => !this.domainActionInFlight && this.startPurchase(r.domain, r.price, r.currency),
-      // A registered domain: the user may already own it. This is the only
-      // GUI path to link_custom_domain — before it, the row was a dead end.
       onConnect: (host) => { if (!this.domainActionInFlight) this.showConnectConfirm(host); },
       onRetry: () => this.comboSearch?.retry(),
       // "Verify to see owned domains" is NOT purchase-scoped (it shows
@@ -1391,7 +1374,7 @@ export class DeploymentSection implements SettingsSection {
 
     this.askDomainConfirm('assign', host, {
       message: elsewhere
-        ? t('deployment.domain.confirm_switch', { host, other: elsewhere.id })
+        ? t('deployment.domain.confirm_switch', { host, other: elsewhere.id, address: `${elsewhere.id}${this.siteSuffix}` })
         : t('deployment.domain.confirm_use', { host }),
       primaryLabel: t(elsewhere
         ? 'deployment.domain.confirm_switch_primary'
@@ -1451,8 +1434,9 @@ export class DeploymentSection implements SettingsSection {
     ask: Omit<DomainConfirm, 'onConfirm'>,
   ): Promise<void> {
     if (this.domainActionInFlight) return;
-    const siteId = this.domainConfig?.site_id ?? null;
-    if (!siteId) {
+    // On another host Connect only writes the domain into the folder.
+    const needsSite = kind === 'assign' || this.deployTargetId === 'moss';
+    if (needsSite && !this.domainConfig?.site_id) {
       this.askDomainConfirm(kind, host, ask, t('deployment.domain.deploy_first'));
       return;
     }
@@ -1468,11 +1452,13 @@ export class DeploymentSection implements SettingsSection {
     const input = this.domainBodySlot?.querySelector('[data-action="domain-combo"]');
     input?.setAttribute('aria-busy', 'true');
     let error: string | null = null;
+    let accelerationFailed = false;
     try {
       const result = kind === 'connect'
-        ? await commands.linkCustomDomain(siteId, host)
-        : await commands.assignDomain(host, siteId);
+        ? await commands.linkCustomDomain(host)
+        : await commands.assignDomain(host);
       if (result.status !== 'ok') error = result.error ?? t('deployment.unknown_error');
+      else accelerationFailed = result.data?.acceleration_failed ?? false;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -1490,6 +1476,7 @@ export class DeploymentSection implements SettingsSection {
     // Refresh the section to reflect the new assignment
     this.domainConfig = null; // just changed — must not seed the old domain's pill
     await this.refresh();
+    if (accelerationFailed) this.probeSession?.accelerationFailed();
   }
 
   // ── Host caption rendering ────────────────────────────────────────────────
@@ -1634,72 +1621,37 @@ export class DeploymentSection implements SettingsSection {
   private startStatusPolling(host: string): void {
     this.stopStatusPolling();
     this.statusPollHost = host;
-    this.statusPollBackoffAttempt = 0;
-    this.installRegularInterval(host);
+    this.scheduleStatusTick(host);
   }
 
   private stopStatusPolling(): void {
-    if (this.statusPollTimer !== null) {
-      clearInterval(this.statusPollTimer);
-      this.statusPollTimer = null;
-    }
-    if (this.statusPollBackoffTimer !== null) {
-      clearTimeout(this.statusPollBackoffTimer);
-      this.statusPollBackoffTimer = null;
-    }
-    this.statusPollBackoffAttempt = 0;
-    this.statusTickSeq = 0;
+    this.clearStatusTimer();
+    this.statusPollFailures = 0;
     this.statusPollHost = null;
   }
 
-  private installRegularInterval(host: string): void {
-    if (this.statusPollTimer !== null) return;
-    if (!this.container || this.statusPollHost !== host) return;
-    if (document.hidden) return;
-    this.statusPollTimer = setInterval(() => {
-      void this.tickDomainStatus(host);
-    }, DOMAIN_STATUS_POLL_INTERVAL_MS);
+  private clearStatusTimer(): void {
+    if (this.statusPollTimer !== null) clearTimeout(this.statusPollTimer);
+    this.statusPollTimer = null;
   }
 
-  private scheduleStatusPollBackoff(host: string): void {
-    if (this.statusPollTimer !== null) {
-      clearInterval(this.statusPollTimer);
-      this.statusPollTimer = null;
-    }
-    if (this.statusPollBackoffTimer !== null) {
-      clearTimeout(this.statusPollBackoffTimer);
-    }
-    this.statusPollBackoffAttempt += 1;
+  /** The next look: every 30 s, doubling from the second failure in a row. A hidden window waits. */
+  private scheduleStatusTick(host: string): void {
+    this.clearStatusTimer();
+    if (document.hidden) return;
     const delayMs = Math.min(
-      DOMAIN_STATUS_POLL_INTERVAL_MS * 2 ** (this.statusPollBackoffAttempt - 1),
+      DOMAIN_STATUS_POLL_INTERVAL_MS * 2 ** Math.max(this.statusPollFailures - 1, 0),
       MAX_STATUS_POLL_BACKOFF_MS,
     );
-    this.statusPollBackoffTimer = setTimeout(() => {
-      this.statusPollBackoffTimer = null;
-      if (!this.container || this.statusPollHost !== host) return;
-      if (document.hidden) {
-        this.statusPollBackoffAttempt = 0;
-        return;
-      }
-      void this.tickDomainStatus(host).then(() => {
-        if (this.statusPollBackoffAttempt === 0) {
-          this.installRegularInterval(host);
-        }
-      });
+    this.statusPollTimer = setTimeout(() => {
+      this.statusPollTimer = null;
+      void this.tickDomainStatus(host);
     }, delayMs);
   }
 
   private handleVisibilityChange(): void {
-    if (document.hidden) {
-      if (this.statusPollTimer !== null) {
-        clearInterval(this.statusPollTimer);
-        this.statusPollTimer = null;
-      }
-      return;
-    }
-    if (!this.statusPollHost) return;
-    if (this.statusPollBackoffTimer !== null) return;
-    this.installRegularInterval(this.statusPollHost);
+    if (document.hidden) this.clearStatusTimer();
+    else if (this.statusPollHost) this.scheduleStatusTick(this.statusPollHost);
   }
 
   private scheduleMountRetry(host: string): void {
@@ -1750,42 +1702,21 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private async tickDomainStatus(host: string): Promise<void> {
-    if (this.statusPollHost !== host || !this.container) {
-      this.stopStatusPolling();
+    const r = await commands.getDomainStatusForHost(host).catch(() => null);
+    if (!this.container || this.statusPollHost !== host) return;
+
+    if (r?.status !== 'ok') {
+      this.statusPollFailures += 1;
+      this.scheduleStatusTick(host);
       return;
     }
 
-    const seq = ++this.statusTickSeq;
-
-    let next: DomainStatus | null = null;
-    let caughtError = false;
-    try {
-      const r = await commands.getDomainStatusForHost(host);
-      if (r.status === 'ok') next = r.data;
-      else caughtError = true;
-    } catch {
-      caughtError = true;
-    }
-
-    if (seq !== this.statusTickSeq) return;
-
-    if (!this.container) return;
-    if (this.statusPollHost !== host) return;
-
-    if (caughtError) {
-      this.scheduleStatusPollBackoff(host);
-      return;
-    }
-
-    this.statusPollBackoffAttempt = 0;
-
-    if (next) {
-      this.domainStatus = next;
+    this.statusPollFailures = 0;
+    if (r.data) {
+      this.domainStatus = r.data;
       this.renderDomain();
     }
-
-    if (!this.shouldPollDomainStatus(next)) {
-      this.stopStatusPolling();
-    }
+    if (this.shouldPollDomainStatus(r.data)) this.scheduleStatusTick(host);
+    else this.stopStatusPolling();
   }
 }

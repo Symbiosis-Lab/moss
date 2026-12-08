@@ -1,6 +1,6 @@
 # @symbiosis-lab/moss
 
-moss on your PATH. This package downloads the open [moss-cli](https://github.com/Symbiosis-Lab/moss/tree/develop/crates/moss-cli) binary and exposes it as the `moss` command.
+moss on your PATH. This package installs the open [moss-cli](https://github.com/Symbiosis-Lab/moss/tree/develop/crates/moss-cli) binary and exposes it as the `moss` command.
 
 ## Install
 
@@ -9,9 +9,9 @@ npm install -g @symbiosis-lab/moss
 moss --version
 ```
 
-The binary is fetched at install time (postinstall). With `--ignore-scripts`, or if the download failed (e.g. offline), the first `moss` invocation fetches it lazily instead.
+The binary comes from npm, as a package for your platform (`@symbiosis-lab/moss-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64` or `-win32-x64`) that npm installs with this one, from the registry or mirror you already use. Where there is no such package (an install with `--omit=optional`, say), the binary is downloaded from the moss release at install time (postinstall), or by the first `moss` invocation if that was skipped or failed.
 
-Supported platforms: macOS (Intel and Apple Silicon, one universal binary) and Linux x86_64. The binary has no window system in its dependency graph, so it starts on a headless Linux server or inside a container with no desktop libraries to install first.
+Supported platforms: macOS (Intel and Apple Silicon), Linux (x86_64 and arm64) and Windows x86_64. The binary has no window system in its dependency graph, so it starts on a headless Linux server or inside a container with no desktop libraries to install first.
 
 ## Use
 
@@ -25,19 +25,19 @@ All arguments pass straight through to the moss binary; see `moss --help`.
 
 ## Checksums
 
-Downloads are verified against the `SHA256SUMS` file published with each release. Releases that predate checksum publishing install with a warning instead of verification.
+The platform packages are built from the release's files after checking them against its `SHA256SUMS`, and npm verifies each package it installs. Direct downloads are verified against the `SHA256SUMS` file published with each release. Releases that predate checksum publishing install with a warning instead of verification.
 
 ## Versioning and overrides
 
-The wrapper downloads the moss version matching its own package version; they are released in lockstep. `MOSS_VERSION_OVERRIDE=v0.11.1` forces a specific release (ops/testing escape hatch).
+The wrapper runs the moss version matching its own package version; they are released in lockstep. `MOSS_VERSION_OVERRIDE=v0.11.1` at install time downloads that release instead (ops/testing escape hatch).
 
 ## Controlling the download
 
 | Variable | Effect |
 |---|---|
-| `MOSS_SKIP_BINARY_DOWNLOAD=1` | Install the wrapper without fetching a binary. `moss` then fetches it on first run. |
-| `MOSS_BINARY_PATH=/path/to/moss` | Run that binary instead of the vendored one, and skip the download entirely. |
-| `MOSS_FORCE_BINARY_DOWNLOAD=1` | Download even where the wrapper would otherwise skip. |
+| `MOSS_SKIP_BINARY_DOWNLOAD=1` | Never download at install time. Without the platform package, `moss` then fetches the binary on first run. |
+| `MOSS_BINARY_PATH=/path/to/moss` | Run that binary instead of the installed one, and skip the download entirely. |
+| `MOSS_FORCE_BINARY_DOWNLOAD=1` | Download even where the wrapper would otherwise skip; the downloaded binary is then the one that runs. |
 
 Each also reads from `.npmrc` under its lowercased name (`moss_skip_binary_download=true`), because npm passes config keys to lifecycle scripts as `npm_config_*`.
 

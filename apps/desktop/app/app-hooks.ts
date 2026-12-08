@@ -17,6 +17,7 @@ import { commands } from "./bindings";
 import type { ReconcileOutcome } from "./bindings";
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { AnalyticsSection } from "./settings/sections/analytics";
+import { eventBus, Events, type FirstPublishCompleteEvent } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import type { SettingsSection } from "./settings/sections/base-section";
 import type { ToastOptions, ToastAdvisory } from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
 import { askAtOpen, resetFolderTrust } from "./workflows/folder-trust/folder-trust";
@@ -102,7 +103,8 @@ export function applyHooksReport(report: RunHooksResult, opts: ApplyOpts): void 
   // overlay-toast-gate.ts: the site opens first.
   queueOrRun(TRUST_DIALOG_ID, () => askAtOpen(folder_trust ?? { answer: null, plugins: [] }));
 
-  // AnalyticsSection: register on success, unregister on skipped.
+  // AnalyticsSection: register on success, unregister on skipped (a site
+  // moss does not host yet; registerAnalyticsOnFirstPublish adds it later).
   // Unregister here (rather than synchronously in reinitializeSettingsForFolder)
   // delays the tab-hide until the new outcome is known.
   if (pull_site_data.kind !== "skipped") {
@@ -144,4 +146,14 @@ export function applyHooksReport(report: RunHooksResult, opts: ApplyOpts): void 
       console.warn("[reconcile] access revoked — email cleared locally, re-verification required");
     }
   }
+}
+
+/** A first publish to moss makes the site one moss hosts, so its Analytics
+ *  tab appears then rather than at the next folder open. Returns the
+ *  unsubscribe. */
+export function registerAnalyticsOnFirstPublish(modal: Pick<ApplyOpts["modal"], "registerSection"> & { hasSection(id: string): boolean }): () => void {
+  return eventBus.on<FirstPublishCompleteEvent>(Events.FIRST_PUBLISH_COMPLETE, (e) => {
+    // Registering again would swap out a mounted instance without unmounting it.
+    if (e.method === "moss" && !modal.hasSection("analytics")) modal.registerSection(new AnalyticsSection());
+  });
 }

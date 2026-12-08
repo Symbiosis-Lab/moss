@@ -917,6 +917,7 @@ body.own-titlebar.platform-linux .launcher__caption-btn[data-caption-side] {
   text-align: start;
 }
 .launcher__import .moss-input { width: 100%; min-width: 0; }
+.launcher__choose-file { justify-self: start; }
 .launcher__import .launcher__status { overflow-wrap: anywhere; }
 
 /* The open door takes the ground alone, centred by the home's own column. */

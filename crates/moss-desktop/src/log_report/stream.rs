@@ -18,7 +18,7 @@ use toml::Value;
 
 use super::gate::{admit, Class};
 use super::perf;
-use super::rollup::{parse_record, BuildRollup, BuildSummary, SiteRollup, ROLLUP_WINDOW};
+use super::rollup::{paint_of, parse_record, BuildRollup, BuildSummary, SiteRollup, ROLLUP_WINDOW};
 
 const BATCH_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
@@ -113,15 +113,19 @@ impl Buffer {
 
     fn add_record(&mut self, line: String, now: std::time::Instant) {
         let Some(record) = parse_record(&line) else { return };
-        let Some(build) = BuildSummary::of(&record) else {
-            if record.is_deploy() {
-                self.queue(line, true, now);
-            }
+        if record.is_deploy() {
+            return self.queue(line, true, now);
+        }
+        let (build, paint) = (BuildSummary::of(&record), paint_of(&record));
+        if build.is_none() && paint.is_none() {
             return;
-        };
+        }
         self.arrive(true, now);
-        let raw = self.builds.get_or_insert_with(|| BuildRollup::new(now)).add(build, line);
-        if let Some(raw) = raw {
+        let rollup = self.builds.get_or_insert_with(|| BuildRollup::new(now));
+        if let Some(paint) = paint {
+            return rollup.add_paint(paint, line);
+        }
+        if let Some(raw) = build.and_then(|build| rollup.add(build, line)) {
             self.enqueue(raw);
         }
     }
@@ -268,7 +272,7 @@ impl Shared {
         }
     }
 
-    /// A perf record the stream writes itself; the local log keeps a copy.
+    /// A typed record the stream writes itself; the local log keeps a copy.
     fn push_perf(&self, line: &str) {
         log::info!("{line}");
         let mut buffer = self.buffer();
@@ -333,6 +337,11 @@ pub fn reread() {
 /// Record a plugin hook the person started, begun at `started`.
 pub fn plugin_action(plugin: &str, hook: perf::Hook, outcome: (perf::Outcome, perf::Kind), started: std::time::Instant) {
     shared().push_action(plugin, hook, outcome, started.elapsed());
+}
+
+/// Stream one of `perf`'s typed records, while the folder streams.
+pub(crate) fn record(line: perf::Line) {
+    shared().push_perf(line.as_str());
 }
 
 #[cfg(test)]

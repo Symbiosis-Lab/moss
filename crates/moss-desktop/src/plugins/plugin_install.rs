@@ -303,7 +303,7 @@ async fn run_plugin_process_hook(
     );
 
     // Execute process hook for just this plugin
-    manager.execute_process_for_plugin(plugin_id, &context).await
+    manager.execute_process_for_plugin(plugin_id, &context, moss_build::plugins::hook_state::AskedBy::Person).await
 }
 
 /// Remove a plugin from the open project, and from the hooks that named it.
@@ -602,105 +602,6 @@ fn rediscover_plugins_for_project(app: &tauri::AppHandle, project_path: &str) {
     }
 }
 
-// ============================================================================
-// Login dismiss flag commands
-// ============================================================================
-
-/// Write `login_dismissed: true` into the plugin's per-folder config.json.
-///
-/// Called when a person closes a sign-in page (a left drag or Enter on the
-/// divider, `closeBrowserPanel`) so that the auto-open-once
-/// latch suppresses future auto-opens for this folder, even after rebuild.
-/// The flag is per-folder because `config.json` lives inside the project's
-/// `.moss/plugins/<plugin_id>/` directory.
-///
-/// The dismiss flag is distinct from "never logged in" (absence of
-/// `boundUserName`): it signals deliberate user choice to defer login,
-/// not just unconnected state. Clearing it (via `clear_login_dismissed`)
-/// re-enables auto-open on the next folder preview.
-///
-/// Errors are logged but not propagated — a failed write is non-fatal;
-/// the TS latch still prevents immediate re-open within the session.
-#[tauri::command]
-#[specta::specta]
-pub fn set_login_dismissed(
-    state: tauri::State<'_, crate::state::AppState>,
-    plugin_id: String,
-) -> Result<(), String> {
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    merge_login_dismissed_flag(&project_path, &plugin_id, true)
-}
-
-/// Clear `login_dismissed` from the plugin's per-folder config.json.
-///
-/// Called by the "Connect to Matters" button in the plugin settings section
-/// so that the next folder preview can auto-open login again (if the user
-/// still has no valid session).
-#[tauri::command]
-#[specta::specta]
-pub fn clear_login_dismissed(
-    state: tauri::State<'_, crate::state::AppState>,
-    plugin_id: String,
-) -> Result<(), String> {
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    merge_login_dismissed_flag(&project_path, &plugin_id, false)
-}
-
-/// Read–merge–write the `login_dismissed` flag in the plugin's config.json.
-///
-/// Merges atomically: reads existing JSON (if any), sets/clears the flag,
-/// writes back. Preserves all other fields. The config file path is
-/// `<project>/.moss/plugins/<plugin_id>/config.json`.
-pub(crate) fn merge_login_dismissed_flag(
-    project_path: &str,
-    plugin_id: &str,
-    dismissed: bool,
-) -> Result<(), String> {
-    use serde_json::Value;
-
-    let config_path = super::plugin_dir(project_path, plugin_id).join("config.json");
-
-    // Read existing config (or start fresh).
-    let mut config: serde_json::Map<String, Value> = if config_path.exists() {
-        let raw = std::fs::read_to_string(&config_path)
-            .map_err(|e| format!("Failed to read {}: {}", config_path.display(), e))?;
-        match serde_json::from_str(&raw) {
-            Ok(Value::Object(map)) => map,
-            _ => serde_json::Map::new(),
-        }
-    } else {
-        serde_json::Map::new()
-    };
-
-    if dismissed {
-        config.insert("login_dismissed".to_string(), Value::Bool(true));
-    } else {
-        config.remove("login_dismissed");
-    }
-
-    // Ensure parent directory exists.
-    if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create plugin dir: {}", e))?;
-    }
-
-    let content = serde_json::to_string_pretty(&Value::Object(config))
-        .map_err(|e| format!("Failed to serialize config: {}", e))?;
-    std::fs::write(&config_path, content)
-        .map_err(|e| format!("Failed to write {}: {}", config_path.display(), e))?;
-
-    log::debug!(
-        target: "plugin",
-        "[login_dismissed] {} → {} for plugin '{}' in {}",
-        if dismissed { "set" } else { "cleared" },
-        config_path.display(),
-        plugin_id,
-        project_path
-    );
-    Ok(())
-}
-
-
 // The plugin lifecycle commands' (install/update/uninstall_plugin,
 // connect_account) caller-label gating moved to the central plugin-panel
 // allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
@@ -709,30 +610,8 @@ pub(crate) fn merge_login_dismissed_flag(
 // window_controller.rs's own gate tests.
 
 #[cfg(test)]
-mod login_dismiss_tests {
+mod sign_in_failure_tests {
     use super::*;
-    use tempfile::TempDir;
-    use moss_build::plugins::discovery::plugin_needs_connection;
-
-    /// Repo-relative temp base (gitignored), portable across machines and CI.
-    /// `CARGO_MANIFEST_DIR` is `crates/moss-desktop/`; the workspace `target/` is its sibling.
-    /// Matches the idiom used in `build.rs` / `newsletter.rs`.
-    fn test_tmp_base() -> std::path::PathBuf {
-        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent().and_then(std::path::Path::parent)
-            .unwrap()
-            .join("target")
-            .join("test-tmp");
-        std::fs::create_dir_all(&base).unwrap();
-        base
-    }
-
-    /// Helper: write a raw config.json for a plugin in a temp project.
-    fn write_plugin_config(project: &TempDir, plugin_id: &str, json: &str) {
-        let plugin_dir = project.path().join(".moss").join("plugins").join(plugin_id);
-        std::fs::create_dir_all(&plugin_dir).unwrap();
-        std::fs::write(plugin_dir.join("config.json"), json).unwrap();
-    }
 
     #[test]
     fn a_failed_sign_in_shows_the_plugins_sentence_and_never_the_hosts_text() {
@@ -745,115 +624,5 @@ mod login_dismiss_tests {
         assert_eq!(SignInError::Failed(said.into()).shown(), SignInFailure::Said { message: said.into() });
         let quoted = "Bluesky didn't accept 'ana.bsky.social' as a handle";
         assert_eq!(SignInError::Failed(quoted.into()).shown(), SignInFailure::Said { message: quoted.into() });
-    }
-
-    // ─── merge_login_dismissed_flag ─────────────────────────────────────────────
-
-    /// Setting dismissed=true writes the flag; subsequent check returns false.
-    #[test]
-    fn test_set_dismiss_flag() {
-        let dir = TempDir::new_in(test_tmp_base()).unwrap();
-        let project_path = dir.path().to_str().unwrap();
-
-        // Initially needs connection.
-        assert!(plugin_needs_connection(project_path, "matters"));
-
-        // Dismiss.
-        merge_login_dismissed_flag(project_path, "matters", true).unwrap();
-
-        // Should no longer need connection.
-        assert!(!plugin_needs_connection(project_path, "matters"));
-    }
-
-    /// Clearing dismissed=false after it was set re-enables needs-connection.
-    #[test]
-    fn test_clear_dismiss_flag() {
-        let dir = TempDir::new_in(test_tmp_base()).unwrap();
-        let project_path = dir.path().to_str().unwrap();
-
-        // Set then clear.
-        merge_login_dismissed_flag(project_path, "matters", true).unwrap();
-        assert!(!plugin_needs_connection(project_path, "matters"));
-
-        merge_login_dismissed_flag(project_path, "matters", false).unwrap();
-        assert!(plugin_needs_connection(project_path, "matters"),
-            "Clearing dismiss flag should re-enable needs_connection");
-    }
-
-    /// merge_login_dismissed_flag preserves existing fields (e.g. lastSyncedAt).
-    #[test]
-    fn test_dismiss_flag_preserves_existing_fields() {
-        let dir = TempDir::new_in(test_tmp_base()).unwrap();
-        let project_path = dir.path().to_str().unwrap();
-
-        write_plugin_config(
-            &dir,
-            "matters",
-            r#"{"lastSyncedAt":"2026-06-23T00:00:00Z","sync_drafts":true}"#,
-        );
-        merge_login_dismissed_flag(project_path, "matters", true).unwrap();
-
-        // Read back and verify both fields preserved.
-        let config = crate::plugins::discovery::get_plugin_config(project_path, "matters").unwrap();
-        assert_eq!(
-            config.get("lastSyncedAt").and_then(|v| v.as_str()),
-            Some("2026-06-23T00:00:00Z"),
-            "lastSyncedAt should be preserved"
-        );
-        assert_eq!(
-            config.get("sync_drafts").and_then(|v| v.as_bool()),
-            Some(true),
-            "sync_drafts should be preserved"
-        );
-        assert_eq!(
-            config.get("login_dismissed").and_then(|v| v.as_bool()),
-            Some(true),
-            "login_dismissed should be set"
-        );
-    }
-
-    // ─── Rebuild-loop latch proof ──────────────────────────────────────────────
-
-    /// Prove: calling plugin_needs_connection twice in a row (simulating two
-    /// consecutive rebuild runs) returns true both times because the flag is
-    /// ONLY set by merge_login_dismissed_flag (intentional close), not by the
-    /// check itself. The once-per-session dedup lives in the TS frontend
-    /// (mattersLoginAutoOpenedFolder latch). This test proves the Rust layer
-    /// does NOT auto-dismiss itself.
-    #[test]
-    fn test_rebuild_loop_does_not_auto_dismiss() {
-        let dir = TempDir::new_in(test_tmp_base()).unwrap();
-        let project_path = dir.path().to_str().unwrap();
-
-        // First "rebuild" check.
-        let first = plugin_needs_connection(project_path, "matters");
-        // Second "rebuild" check — simulates the background process hook
-        // running again on a file-save rebuild WITHOUT the user closing the login.
-        let second = plugin_needs_connection(project_path, "matters");
-
-        assert!(
-            first && second,
-            "plugin_needs_connection is idempotent — returns true on both runs \
-             until explicitly dismissed; the TS latch prevents double-open"
-        );
-    }
-
-    /// Prove: after set_login_dismissed fires (intentional close), the check
-    /// returns false on ALL subsequent calls — including a full rebuild loop.
-    #[test]
-    fn test_after_dismiss_rebuild_loop_stays_false() {
-        let dir = TempDir::new_in(test_tmp_base()).unwrap();
-        let project_path = dir.path().to_str().unwrap();
-
-        // User closes the login → dismiss fires.
-        merge_login_dismissed_flag(project_path, "matters", true).unwrap();
-
-        // Simulate 3 subsequent rebuild runs.
-        for _ in 0..3 {
-            assert!(
-                !plugin_needs_connection(project_path, "matters"),
-                "After dismiss, rebuild loops must NOT emit MattersNeedsConnection"
-            );
-        }
     }
 }

@@ -16,7 +16,7 @@ use scraper::{ElementRef, Selector};
 
 use super::theme_rules::{built_page, site_files, static_form, NOT_SELECTOR_BLOCKS};
 use crate::build::theme_lint::order::{hits, is_page_body, Hit, Reach};
-use crate::build::theme_lint::style_rules;
+use moss_core::css::style_rules;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderRule {

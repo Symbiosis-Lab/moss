@@ -51,7 +51,7 @@ use crate::build::types::SiteAssets;
 
 /// One optional stylesheet partial and the fact that turns it on.
 pub struct CssPartial {
-    /// Basename in `assets/css/site/`, without `.css`.
+    /// Basename in `assets/css/site/`, or of a decoration in moss-core's `css/`, without `.css`.
     pub name: &'static str,
     /// The file's bytes, `include_str!`-ed at compile time.
     pub source: &'static str,
@@ -142,9 +142,14 @@ pub const CSS_PARTIALS: &[CssPartial] = &[
         gate: |a| a.code,
     },
     CssPartial {
-        name: "divider",
-        source: include_str!("../../assets/css/site/divider.css"),
-        gate: |a| !a.theme_hr,
+        name: moss_core::css::DIVIDER.name,
+        source: moss_core::css::DIVIDER.source,
+        gate: |a| a.theme_takes.keeps(&moss_core::css::DIVIDER),
+    },
+    CssPartial {
+        name: moss_core::css::CARD_DECORATION.name,
+        source: moss_core::css::CARD_DECORATION.source,
+        gate: |a| a.theme_takes.keeps(&moss_core::css::CARD_DECORATION),
     },
     CssPartial {
         name: "map-layers",
@@ -164,11 +169,8 @@ fn closing_strip_with_credit() -> String {
 
 /// The core stylesheet — everything not behind a gate.
 ///
-/// Aliases `template::DEFAULT_CSS` rather than `include_str!`-ing the same
-/// file a second time: two embeddings of one file are two things to keep in
-/// step, and the template module's constant is the one the render tests
-/// already read.
-pub const CORE_CSS: &str = crate::build::page::shell::DEFAULT_CSS;
+/// One `static`, so the binary holds the sheet once however the crate is split.
+pub use crate::build::page::shell::DEFAULT_CSS as CORE_CSS;
 
 /// The mark and the name beside it — ink colour, the green drop's dark lift,
 /// the Chinese face — shared with the launcher, which `@import`s the same

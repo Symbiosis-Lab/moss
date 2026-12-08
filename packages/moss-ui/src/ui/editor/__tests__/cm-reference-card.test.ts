@@ -190,20 +190,18 @@ describe('hover on what no longer hides its source', () => {
     expect(v.state.field(cardField)?.spec.body.textContent).toBe('The note.');
   });
 
-  test("hover on an embed's path opens its card only while no picture is drawn below the line", async () => {
+  test("hover on an embed, its path or the picture drawn below it, opens no card: the embed popover is its panel", async () => {
     const { blockEmbedsExtension } = await import('../cm-block-embeds');
     const doc = '![Alt](images/logo.png)\n\ntext';
     const cache = { get: () => ({ kind: { kind: 'image' }, resolved: LOGO }) } as any;
     for (const drawn of [false, true]) {
       const v = mount(doc, assetCardProvider(cache), [blockEmbedsExtension({ resolveImage: () => (drawn ? { url: 'moss-source://logo.png' } : undefined) })]);
-      expect(!!v.dom.querySelector('.cm-lp-image-block')).toBe(drawn);
       v.posAtCoords = () => doc.indexOf('logo');
       v.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
       vi.advanceTimersByTime(500);
-      expect(v.state.field(cardField)?.spec.title, `drawn: ${drawn}`).toBe(drawn ? undefined : 'images/logo.png');
+      expect(v.state.field(cardField), `drawn: ${drawn}`).toBeNull();
       if (drawn) {
-        // Nor on the picture itself.
-        v.posAtDOM = () => doc.indexOf('\n'); // a block widget's position is its source line's end
+        v.posAtDOM = () => doc.indexOf('\n');
         v.dom.querySelector('.cm-lp-image-row')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
         vi.advanceTimersByTime(500);
         expect(v.state.field(cardField)).toBeNull();
@@ -211,23 +209,9 @@ describe('hover on what no longer hides its source', () => {
       v.destroy();
     }
   });
-
-  test('hover on the same embed\'s source opens its card over the path only, not the alt text', () => {
-    const doc = '![Alt](images/logo.png)\n\ntext';
-    const cache = { get: () => ({ kind: { kind: 'image' }, resolved: LOGO }) } as any;
-    const v = mount(doc, assetCardProvider(cache));
-    v.posAtCoords = () => doc.indexOf('Alt') + 1;
-    v.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-    vi.advanceTimersByTime(500);
-    expect(v.state.field(cardField)).toBeNull();
-    v.posAtCoords = () => doc.indexOf('logo');
-    v.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-    vi.advanceTimersByTime(150);
-    expect(v.state.field(cardField)?.spec.title).toBe('images/logo.png');
-  });
 });
 
-describe('an inline picture shows its picture in the hover card', () => {
+describe('an inline picture opens no hover card', () => {
   let view: EditorView;
   afterEach(() => { vi.useRealTimers(); view?.destroy(); document.body.innerHTML = ''; });
   const IMAGE_ENV = {
@@ -236,38 +220,19 @@ describe('an inline picture shows its picture in the hover card', () => {
   };
   const doc = 'Some prose ![[images/logo.png]] and more.';
 
-  function hover(at: number, extensions: Extension[] = []): EditorView {
+  test.each([['its path', doc.indexOf('logo') + 1], ['the opening brackets', doc.indexOf('![[') + 1]])('hover over %s', (_where, at) => {
     vi.useFakeTimers();
     view = new EditorView({
       state: EditorState.create({
         doc,
-        extensions: [
-          markdown({ extensions: [wikilinkConfig] }), referenceCardExtension(), chordTrackingExtension(),
-          cardProviders.of(assetCardProvider({ get: () => IMAGE_ENV } as any)), ...extensions,
-        ],
+        extensions: [markdown({ extensions: [wikilinkConfig] }), referenceCardExtension(), chordTrackingExtension(), cardProviders.of(assetCardProvider({ get: () => IMAGE_ENV } as any))],
       }),
       parent: document.body,
     });
     view.posAtCoords = () => at;
     view.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-    vi.advanceTimersByTime(150);
-    return view;
-  }
-
-  test('plain hover over the path opens a card holding the picture', () => {
-    const v = hover(doc.indexOf('logo') + 1);
-    const card = v.state.field(cardField);
-    expect(card?.spec.title).toBe('images/logo.png');
-    expect(card?.spec.body.querySelector('img.asset-preview-thumb')).not.toBeNull();
-  });
-
-  test.each([['the opening brackets', doc.indexOf('![[') + 1], ['the closing brackets', doc.indexOf(']]') + 1]])('hover over %s opens nothing', (_where, at) => {
-    expect(hover(at).state.field(cardField)).toBeNull();
-  });
-
-  test('plain hover on the prose around it opens nothing', () => {
-    const v = hover(2);
-    expect(v.state.field(cardField)).toBeNull();
+    vi.advanceTimersByTime(500);
+    expect(view.state.field(cardField)).toBeNull();
   });
 });
 
@@ -850,45 +815,3 @@ test('map matching reads the same parsed style modifiers for hover and follow', 
   }
 });
 
-describe('pictureIsDrawn', () => {
-  async function drawn(doc: string, resolves = true) {
-    const { blockEmbedsExtension } = await import('../cm-block-embeds');
-    const { shortcodeBlockConfig } = await import('@symbiosis-lab/moss-syntax');
-    const { pictureIsDrawn } = await import('../cm-reference-card');
-    const view = new EditorView({
-      state: EditorState.create({
-        doc,
-        extensions: [markdown({ extensions: [wikilinkConfig, shortcodeBlockConfig] }), blockEmbedsExtension({ resolveImage: () => (resolves ? { url: 'moss-source://c.png' } : undefined) })],
-      }),
-    });
-    return { at: (text: string) => pictureIsDrawn(view, { probe: doc.indexOf(text) + 1 }), view };
-  }
-
-  test("an embed's own path, once its picture is drawn below the line", async () => {
-    const { at, view } = await drawn('![cover](c.png)\n');
-    expect(at('c.png')).toBe(true);
-    view.destroy();
-  });
-
-  test('a link around a picture keeps its card: only the picture’s path is the picture', async () => {
-    const { at, view } = await drawn('[![cover](c.png)](/about/)\n');
-    expect(at('c.png')).toBe(true);
-    expect(at('/about/')).toBe(false);
-    view.destroy();
-  });
-
-  test("a hero's picture, written as `image=` or as the bare path", async () => {
-    for (const doc of [':::hero {image=art/c.png}\n# Title\n:::\n', ':::hero art/c.png\n# Title\n:::\n']) {
-      const { at, view } = await drawn(doc);
-      expect(view.dom.querySelector('.cm-lp-image-block'), doc).not.toBeNull();
-      expect(at('art/c.png'), doc).toBe(true);
-      view.destroy();
-    }
-  });
-
-  test('a picture that is not drawn keeps its card', async () => {
-    const { at, view } = await drawn('![cover](c.png)\n', false);
-    expect(at('c.png')).toBe(false);
-    view.destroy();
-  });
-});

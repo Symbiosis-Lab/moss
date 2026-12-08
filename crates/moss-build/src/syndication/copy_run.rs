@@ -18,6 +18,8 @@ pub struct Facts {
     pub refused: bool,
     /// Its page was shut by anyone but its plugin.
     pub shut: bool,
+    /// Shut before the person saw it: what it holds is only moss's.
+    pub unseen: bool,
     /// It issued a request that may have changed something.
     pub wrote: bool,
     /// It filled an editor, in whole or in part.
@@ -29,6 +31,11 @@ impl Facts {
     /// its send. `editor`: its channel declares that this form opens an editor.
     pub fn untouched(self, editor: bool) -> bool {
         self.never_opened() || editor && self.shut && !self.wrote && !self.filled
+    }
+
+    /// Its page showed with the article in it, filled there or by a request.
+    pub fn holds_article(self) -> bool {
+        self.shown && (self.filled || self.wrote)
     }
 
     /// Its page was refused, and it did nothing else either.
@@ -44,6 +51,8 @@ struct Copy {
     draft: Option<Arc<DraftCheck>>,
     press: Option<PressCheck>,
     found: Option<Standing>,
+    /// What its last fill could not place.
+    missing: Vec<String>,
 }
 
 #[derive(Default)]
@@ -88,7 +97,7 @@ impl CopyRuns {
         let mut inner = self.inner();
         let stop = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(_, _, stop)| stop.clone()).unwrap_or_default();
         let shown = Arc::new(Notify::new());
-        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None }));
+        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None, missing: Vec::new() }));
         CopyHeld { runs: self.clone(), holder, shown }
     }
 
@@ -119,9 +128,10 @@ impl CopyRuns {
         });
     }
 
-    /// `holder`'s page was shut by anyone but its plugin.
-    pub fn page_shut(&self, holder: &Holder) {
-        self.with_copy(holder, |c| c.facts.shut = true);
+    /// `holder`'s page was shut by anyone but its plugin; `seen`: it had
+    /// shown to the person.
+    pub fn page_shut(&self, holder: &Holder, seen: bool) {
+        self.with_copy(holder, |c| (c.facts.shut, c.facts.unseen) = (true, !seen));
     }
 
     /// Before `holder`'s copy sends a request that may change something.
@@ -158,9 +168,18 @@ impl CopyRuns {
         });
     }
 
-    /// A fill of `holder`'s draft ended with its page at `url`.
-    pub fn filled_at(&self, holder: &Holder, url: &str) {
-        self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.filled_at(url) });
+    /// A fill of `holder`'s draft ended, its page at `url` if it named one, with
+    /// `missing` left out.
+    pub fn filled_at(&self, holder: &Holder, url: Option<&str>, missing: Vec<String>) {
+        self.with_copy(holder, |c| {
+            c.missing = missing;
+            if let (Some(press), Some(url)) = (&mut c.press, url) { press.filled_at(url) }
+        });
+    }
+
+    /// The document `holder`'s copy was filled in is at `url` now.
+    pub fn seen_at(&self, holder: &Holder, url: &str) {
+        self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.seen_at(url) });
     }
 
     /// An answer `holder`'s page got after a fill. Whether it says the author
@@ -218,14 +237,31 @@ impl CopyHeld {
         self.runs.with_copy(&self.holder, |c| c.found.clone()).flatten()
     }
 
-    /// The draft its page was filled on, id and address, where a press there is read.
+    /// The draft its page was filled on, id and address, where the channel declares its editor.
     pub fn filled_draft(&self) -> Option<(String, String)> {
         self.runs.with_copy(&self.holder, |c| c.press.as_ref().and_then(|p| p.draft().cloned())).flatten()
+    }
+
+    /// `draft` carrying the id and address of the draft the page was filled on, where there is one.
+    pub fn name_draft(&self, mut draft: super::record::Handoff) -> super::record::Handoff {
+        if let Some((id, url)) = self.filled_draft() {
+            (draft.id, draft.open_url) = (Some(id), Some(url));
+        }
+        draft
     }
 
     /// The send this copy belongs to was stopped.
     pub fn stopped(&self) -> bool {
         self.runs.stop_of(&self.holder).is_some_and(|stop| stop.is_cancelled())
+    }
+
+    /// A fill replaces the draft's content, so `record`'s draft takes what this
+    /// copy's last fill left out, not what an earlier run's did.
+    pub fn missing_into(&self, record: &mut super::record::CopyRecord) {
+        let Some(draft) = record.handoff.as_mut() else { return };
+        if let Some(missing) = self.runs.with_copy(&self.holder, |c| c.facts.filled.then(|| c.missing.clone())).flatten() {
+            draft.missing = missing;
+        }
     }
 
     pub fn facts(&self) -> Facts {

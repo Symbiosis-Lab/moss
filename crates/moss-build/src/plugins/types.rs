@@ -240,10 +240,8 @@ pub enum Capability {
     /// Plugin requires a user login to operate and exposes a standalone
     /// `login` export that moss invokes via `connect_account`.
     ///
-    /// Declaring this capability causes moss to:
-    ///   1. Show a connection-status row in the plugin's settings section.
-    ///   2. With `Process` too, emit `PluginNeedsConnection` when a build
-    ///      starts with no bound session, triggering auto-open-once.
+    /// Declaring this capability gives the plugin a connection-status row in
+    /// its settings section, the one place its sign-in opens from.
     /// Does NOT map to a `hook_name()` (it's not a build hook).
     Login,
 }

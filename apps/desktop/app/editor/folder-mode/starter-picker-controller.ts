@@ -1,7 +1,7 @@
 /**
  * The starter picker's left-panel controller. Runs in the editor
  * (action-panel) webview — the same place `folder-mode-handlers.ts` lives —
- * and owns everything the "Template" card's click starts: fetching the list,
+ * and owns everything the "Starter folder" card's click starts: fetching the list,
  * rendering cards, wiring hover/click/arrow-keys/Escape through
  * the shared `stepStarterPicker` reducer, and relaying what the frame should
  * show to the main webview (`preview/starters/starter-frame-bridge.ts`) with
@@ -308,10 +308,10 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
     renderedPreviewed = index;
   };
 
-  // "Use this template" is applying: the card shows the copy's progress from the row's `applying`.
+  // "Use this starter folder" is applying: the card shows the copy's progress from the row's `applying`.
   let applying = false;
 
-  /** "Use this template" is enabled for a selected, available starter that this moss can use. While it applies it
+  /** "Use this starter folder" is enabled for a selected, available starter that this moss can use. While it applies it
    *  says so and refuses clicks with `aria-disabled` rather than `disabled`: WebKit drops focus from a focused
    *  button that turns disabled, and the person's focus is on it. */
   const refreshUse = () => {
@@ -326,7 +326,7 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
   };
 
   /** Move the persistent `aria-selected` accent border to `index` and
-   *  enable "Use this template". Separate from `paintPreviewed`: a selection
+   *  enable "Use this starter folder". Separate from `paintPreviewed`: a selection
    *  survives hovering elsewhere, a previewed index doesn't. */
   const paintSelected = (index: number) => {
     for (const el of root.querySelectorAll<HTMLElement>(`[${ATTR}-card][aria-selected="true"]`)) {
@@ -535,14 +535,14 @@ function wireList(root: HTMLElement, starters: StarterRow[], deps: StarterPicker
   );
 
   // Card 0 previewed and focused on mount so Up/Down work at once (the
-  // "Template" card just clicked is gone, so focus would otherwise fall to
+  // "Starter folder" card just clicked is gone, so focus would otherwise fall to
   // <body>) — and it is the starter on screen, so it is wanted at once, same
   // as any other hover.
   paintPreviewed(0);
   previewIndex(0);
 }
 
-/** "Use this template" failed: the person reads words for what they can do about it; the error itself goes to the log. */
+/** "Use this starter folder" failed: the person reads words for what they can do about it; the error itself goes to the log. */
 const APPLY_FAILED = {
   disk: "onboard.starter.apply_failed_disk",
   connection: "onboard.starter.apply_failed_connection",

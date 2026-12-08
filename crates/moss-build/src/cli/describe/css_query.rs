@@ -25,7 +25,7 @@
 //! question is "what does moss style by default", not "what did the last build
 //! happen to emit".
 
-use crate::build::theme_lint::{style_rules, StyleRule};
+use moss_core::css::{style_rules, StyleRule};
 
 /// The always-embedded stylesheets, in cascade order. `site.css` first because
 /// it is what nearly every query wants; the rest carry the feature surfaces.
@@ -106,8 +106,11 @@ fn rule_mentions(rule: &StyleRule<'_>, needle: &str) -> bool {
 /// theoretical one, because most sheets here are gated. Saying so is the
 /// cheapest way to publish the partition: it lands in the tool people already
 /// run, instead of a table someone has to remember to consult.
-fn shipping_note(sheet: &str) -> &'static str {
-    match sheet {
+fn shipping_note(sheet: &str) -> String {
+    if let Some(d) = moss_core::css::DECORATIONS.iter().find(|d| sheet.strip_prefix("site/").and_then(|s| s.strip_suffix(".css")) == Some(d.name)) {
+        return format!("shipped only when the theme stylesheet styles no `{}` itself", d.subject);
+    }
+    let note = match sheet {
         "site.css" => "always shipped",
         "site/callouts.css" => "shipped only when some page has a callout",
         "site/code.css" => "shipped only when some page has a code block or a line of code",
@@ -132,7 +135,6 @@ fn shipping_note(sheet: &str) -> &'static str {
         "site/map-layers.css" => "shipped only when the site declares [map.layers]",
         "site/bars.css" => "shipped only when some page draws `style:bars`",
         "site/diagrams.css" => "shipped only when some page has a mermaid diagram",
-        "site/divider.css" => "shipped only when the theme stylesheet styles no `hr` itself",
         "comments.css" => "linked only when the site has synced comments",
         "email.css" => {
             "linked only when the email channel is installed or a page has :::subscribe"
@@ -140,7 +142,8 @@ fn shipping_note(sheet: &str) -> &'static str {
         "review.css" => "linked only when the site has review data",
         "archival.css" => "linked only when [site].archival is on (off by default)",
         _ => "shipping conditions unknown — add a row to shipping_note()",
-    }
+    };
+    note.to_string()
 }
 
 /// Render every default rule mentioning `needle`, grouped by stylesheet.

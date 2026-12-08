@@ -1,7 +1,7 @@
 import { keymap } from '@codemirror/view';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { sourceMarkdownExtensions } from '@symbiosis-lab/moss-ui/ui/editor/cm/index';
+import { sourceMarkdownExtensions } from '@symbiosis-lab/moss-ui/ui/editor/cm/source-extensions';
 import './webview.css';
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; setState(state: unknown): void; getState(): unknown };

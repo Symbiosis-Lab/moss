@@ -369,6 +369,13 @@ fn session(folder: &str, plugin: &str, person: ScriptedPerson, watchdog: HookWat
     Ok(Session { person, manager, plugin, context })
 }
 
+fn reported_account(mut account: super::accounts::AccountState) -> super::accounts::AccountState {
+    if let super::accounts::AccountState::SignedIn { verified_id, .. } = &mut account {
+        *verified_id = None;
+    }
+    account
+}
+
 async fn drive(args: Args) -> Result<(), String> {
     let Session { person, manager, plugin, context } = session(&args.folder, &args.plugin, ScriptedPerson::new(args.script), args.watchdog)?;
     let secrets = crate::identity::secrets::SecretStore::require("moss-contract")?;
@@ -395,7 +402,7 @@ async fn drive(args: Args) -> Result<(), String> {
             "hook": hook,
             "ms": started.elapsed().as_millis() as u64,
             "answer": answer,
-            "account": manager.account_state(&args.plugin).await,
+            "account": reported_account(manager.account_state(&args.plugin).await),
             "secrets": held,
             "cookies": person.cookies.lock().unwrap().get(&args.plugin).cloned(),
             "seen": person.take_seen(),
@@ -407,6 +414,12 @@ async fn drive(args: Args) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resume_draft_verification_id_stays_out_of_account_diagnostics() {
+        let account = super::super::accounts::AccountState::SignedIn { name: Some("Ada".into()), verified_id: Some("private-id".into()) };
+        assert_eq!(serde_json::json!(super::reported_account(account)), serde_json::json!({"state":"signed-in","name":"Ada"}));
+    }
+
     use super::*;
 
     fn folder(manifest_settings: &str, body: &str) -> (tempfile::TempDir, String) {

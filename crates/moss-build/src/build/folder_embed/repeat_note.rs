@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
-use super::inline_body::IdScopes;
+use moss_core::render::cards::stream::IdScopes;
 use crate::build::types::ParsedDocument;
 
 /// What the listings of one build count their cards in where a page says

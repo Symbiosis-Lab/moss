@@ -13,7 +13,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity } = vi.hoisted(() => ({
+const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity, pendingImportMembers, addImportMembers, discardImportMembers } = vi.hoisted(() => ({
   emailSiteLangs: vi.fn(),
   emailListSubscribers: vi.fn(),
   emailSyncSubscribers: vi.fn(),
@@ -22,10 +22,14 @@ const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymen
   emailGetReplyTo: vi.fn(),
   emailSetReplyTo: vi.fn(),
   getIdentity: vi.fn(),
+  pendingImportMembers: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
+  addImportMembers: vi.fn(),
+  discardImportMembers: vi.fn(),
 }));
 
 vi.mock('../../../bindings', () => ({
   commands: { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity,
+    pendingImportMembers, addImportMembers, discardImportMembers,
     newsletterStatus: async () => ({ status: 'ok', data: { service: null, seta: null } }),
     getInstalledPluginConfigs: async () => ({ status: 'ok', data: [] }),
   },
@@ -244,5 +248,63 @@ describe('SubscribersSection Reply-to field', () => {
     input.dispatchEvent(new Event('change'));
     await flushPromises();
     expect(container.querySelector('[data-slot="subscribers-error"]')?.textContent).toBe('subscribers.reply_to_failed');
+  });
+});
+
+describe('SubscribersSection readers an import left waiting', () => {
+  beforeEach(() => {
+    emailSiteLangs.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailSyncSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: false });
+    getDeploymentStatus.mockReset().mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null } });
+    emailSubscribersCacheAge.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emailGetReplyTo.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    getIdentity.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emitSpy.mockReset();
+    onSpy.mockReset().mockReturnValue(() => {});
+    pendingImportMembers.mockReset().mockResolvedValue({ status: 'ok', data: { id: 'list-1', readers: 12 } });
+    addImportMembers.mockReset().mockResolvedValue({ status: 'ok', data: 12 });
+    discardImportMembers.mockReset().mockResolvedValue({ status: 'ok', data: null });
+  });
+
+  async function mounted() {
+    const container = document.createElement('div');
+    await new SubscribersSection({ projectPath: '/vault' }).mount(container);
+    await flushPromises();
+    return { container, banner: container.querySelector<HTMLElement>('.moss-subscribers__waiting')! };
+  }
+
+  // A Ghost import kept its readers, and Subscribers never said so.
+  it('shows the readers a Ghost import left waiting, and Add makes them subscribers', async () => {
+    const { banner } = await mounted();
+    expect(pendingImportMembers).toHaveBeenCalledWith('/vault');
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain('launcher.import.readers_waiting_other');
+
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
+    const [add] = banner.querySelectorAll('button');
+    add.click();
+    await flushPromises();
+
+    expect(addImportMembers).toHaveBeenCalledExactlyOnceWith('/vault', 'list-1');
+    expect(banner.hidden).toBe(true);
+    expect(emailListSubscribers).toHaveBeenCalledTimes(2);
+    expect(emitSpy).toHaveBeenCalledWith('email:subscribers-changed', {});
+  });
+
+  it('keeps the notice and says why when Add fails', async () => {
+    addImportMembers.mockResolvedValue({ status: 'error', data: undefined, error: 'offline' });
+    const { container, banner } = await mounted();
+    banner.querySelector('button')!.click();
+    await flushPromises();
+    expect(banner.hidden).toBe(false);
+    expect(container.querySelector('[data-slot="subscribers-error"]')?.textContent).toBe('offline');
+  });
+
+  it('shows nothing when no readers are waiting', async () => {
+    pendingImportMembers.mockResolvedValue({ status: 'ok', data: null });
+    const { banner } = await mounted();
+    expect(banner.hidden).toBe(true);
+    expect(banner.childElementCount).toBe(0);
   });
 });

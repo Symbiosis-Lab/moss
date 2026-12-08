@@ -1,7 +1,7 @@
 //! A retry overwrites: one copy per post per channel, rewritten in place.
 
 use super::*;
-use crate::syndication::record::{Handoff, RemoteRef, Stays};
+use crate::syndication::record::{Handoff, RemoteRef, Rest, Stays};
 
 pub(super) const SOURCE: &str = "a.md";
 pub(super) const UID: &str = "aaaa0001";
@@ -49,7 +49,7 @@ pub(super) fn posted(r: &mut CopyRecord) {
 }
 
 pub(super) fn drafted(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some("https://social.example.net/draft".into()), id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
 }
 
 /// A run; `press` is the retry of this one post's copy on the channel.
@@ -97,6 +97,9 @@ async fn a_channel_without_update_copy_says_so_once_and_updates_after_it_gains_i
     assert_eq!(run(root, &articles, false, None).await, [Outcome::AlreadyPosted { url: URL.into() }]);
     let r = records.get(UID, "social").unwrap();
     assert!(r.update_due && r.stays.is_none(), "the change is kept; only a refusal locks");
+    for edited in [false, true] {
+        assert!(matches!(r.rest(&Default::default(), edited), Rest::Out { .. }), "nothing goes to it, {edited}");
+    }
     assert!(run(root, &articles, false, None).await.is_empty(), "said on the run that met the change");
 
     channel(root, "update_copy: async function () { return { success: true, copy: { id: '1', url: 'https://social.example.net/1' } }; }");
@@ -198,11 +201,11 @@ async fn a_one_post_publish_says_why_it_sends_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (_, articles) = site(root, state, |r| if state == State::HandedOff {
-            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false });
+            r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
         });
         channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, {lookup}"));
         let out = run(root, &articles, false, Some(SOURCE)).await;
-        assert!(matches!(&out[..], [Outcome::HandedOff { .. }] | [Outcome::Unconfirmed { .. }]), "{case}: {out:?}");
+        assert!(matches!(&out[..], [Outcome::LeftAsItWas { .. }] | [Outcome::Unconfirmed { .. }]), "{case}: {out:?}");
     }
 
     let dir = tempfile::tempdir().unwrap();
@@ -222,11 +225,11 @@ async fn a_changed_page_says_a_gone_draft_waits_once() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::HandedOff, |r| {
-        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false });
+        r.handoff = Some(Handoff { text: "Post it".into(), open_url: None, id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
         r.update_due = true;
     });
     channel(root, &format!("publish_copy: {NEVER}, update_copy: {NEVER}, find_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}"));
-    assert!(matches!(&run(root, &articles, false, None).await[..], [Outcome::HandedOff { .. }]));
+    assert!(matches!(&run(root, &articles, false, None).await[..], [Outcome::LeftAsItWas { .. }]));
     let r = records.get(UID, "social").unwrap();
     assert!(r.state == State::HandedOff && !r.update_due, "{r:?}");
     assert!(run(root, &articles, false, None).await.is_empty());
@@ -237,7 +240,7 @@ const NO_ID: &str = "{ success: true, copy: { handoff: { text: '', open_url: 'ht
 
 /// A changed page whose copy was handed off with no draft id.
 fn undrafted(r: &mut CopyRecord) {
-    r.handoff = Some(Handoff { text: String::new(), open_url: Some(COMPOSE.into()), id: None, missing: vec![], scheduled: false, unread: false });
+    r.handoff = Some(Handoff { text: String::new(), open_url: Some(COMPOSE.into()), id: None, missing: vec![], scheduled: false, unread: false, unseen: false });
     r.update_due = true;
 }
 
@@ -262,7 +265,7 @@ async fn a_hand_off_without_a_draft_id_is_not_made_again_by_a_publish() {
         let (records, articles) = site(root, State::HandedOff, undrafted);
         channel(root, &ops(&format!("return {DRAFT};"), THROWS, &find));
         for only in [None, Some(SOURCE)] {
-            assert!(matches!(&run(root, &articles, false, only).await[..], [Outcome::HandedOff { unread: true, .. }]), "{find}");
+            assert!(matches!(&run(root, &articles, false, only).await[..], [Outcome::LeftAsItWas { .. }]), "{find}");
             assert!(run(root, &articles, false, None).await.is_empty(), "{find}");
             let r = records.get(UID, "social").unwrap();
             assert!(r.draft().is_none() && r.handoff.unwrap().unread && !r.update_due, "{find}");
@@ -270,9 +273,9 @@ async fn a_hand_off_without_a_draft_id_is_not_made_again_by_a_publish() {
     }
 }
 
-/// A hand-off the channel refuses is refused like a first send: the next one makes it.
+/// A hand-off the channel refuses is refused like a first send: a retry makes it.
 #[tokio::test]
-async fn a_refused_hand_off_is_sent_by_the_next_publish() {
+async fn a_refused_hand_off_is_sent_by_a_retry() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::HandedOff, undrafted);
@@ -280,7 +283,8 @@ async fn a_refused_hand_off_is_sent_by_the_next_publish() {
     assert!(matches!(&run(root, &articles, true, Some(SOURCE)).await[..], [Outcome::Refused { .. }]));
     assert_eq!(records.get(UID, "social").unwrap().state, State::Refused);
     channel(root, &ops(&format!("return {DRAFT};"), THROWS, THROWS));
-    assert!(drafts(&run(root, &articles, false, Some(SOURCE)).await));
+    assert!(run(root, &articles, false, Some(SOURCE)).await.is_empty());
+    assert!(drafts(&run(root, &articles, true, Some(SOURCE)).await));
 }
 
 /// An uncertain copy the network calls a draft is that draft, by the record's

@@ -7,7 +7,7 @@ fn domains() -> Vec<String> {
 }
 
 fn report(path: &str, ids: [bool; 4], names: &[&str], state: serde_json::Value) -> String {
-    serde_json::json!({ "m": "POST", "h": "www.news.example", "p": path, "s": 200, "i": ids, "n": names, "v": state }).to_string()
+    serde_json::json!({ "m": "POST", "h": "www.news.example", "p": path, "s": 200, "j": true, "i": ids, "n": names, "v": state, "f": [] }).to_string()
 }
 
 fn line(path: &str, names: &[&str], state: serde_json::Value) -> String {
@@ -18,7 +18,7 @@ fn line(path: &str, names: &[&str], state: serde_json::Value) -> String {
 fn a_publish_request_is_one_line_of_moss_words() {
     assert_eq!(
         line("/api/v1/drafts/123456789/publish", &["id", "is_published", "postId"], serde_json::json!([["is_published", true], ["status", "PUBLISHED"]])),
-        "POST www.news.example/api/v1/drafts/*/publish 200 draft=path,request names=id,is_published,postId is_published=true status=published",
+        "POST www.news.example/api/v1/drafts/*/publish 200 json draft=path,request names=id,is_published,postId is_published=true status=published",
     );
 }
 
@@ -27,23 +27,39 @@ fn a_publish_request_is_one_line_of_moss_words() {
 fn no_planted_value_reaches_a_line() {
     for planted in [
         "My private title", "my-private-title", "A sentence of the body.", "mira@mail.example", "miravale", "@miravale", "session=abcd", "ajax:5555500000", "123456789",
-        "https://mira.news.example/p/my-post", "urn:li:article:123456789", "a123456789", "é", "v9",
+        "https://mira.news.example/p/my-post", "urn:li:article:123456789", "a123456789", "é", "v9", "Mira Vale", "mira-vale", "+49 170 5550123", "01705550123", "first-story-page",
+        "离开港口", "李明", "https://www.news.example/in/mira-vale/",
     ] {
+        for kind in ["digits", "other", "address", "state"] {
+            let mut r: serde_json::Value = serde_json::from_str(&report(&format!("/api/{planted}"), [false; 4], &[planted], serde_json::json!([]))).unwrap();
+            r["f"] = serde_json::json!([[format!("data.{planted}[].id"), kind, true], [planted, kind, false]]);
+            for method in ["GET", "POST"] {
+                r["m"] = method.into();
+                let said = Write::parse(&r.to_string(), &domains()).unwrap().to_string();
+                assert_eq!(said.matches(planted).count(), 0, "{planted} in {said}");
+            }
+            r["f"] = serde_json::json!([["id", planted, false]]);
+            assert_eq!(Write::parse(&r.to_string(), &domains()), None, "{planted} as a kind");
+        }
         let said = line(&format!("/api/{planted}/publish"), &["id", planted], serde_json::json!([[planted, true], ["status", planted], [planted, planted]]));
         assert_eq!(said.matches(planted).count(), 0, "{planted} in {said}");
     }
     let planted = "mira";
     for host in [format!("{planted}.news.example"), format!("{planted}.www.news.example")] {
-        let r = serde_json::json!({ "m": "POST", "h": host, "p": "/", "s": 200, "i": [true, false, false, false], "n": [], "v": [] });
-        assert_eq!(Write::parse(&r.to_string(), &domains()).unwrap().to_string(), "POST news.example 200 draft=path names=");
+        let r = serde_json::json!({ "m": "POST", "h": host, "p": "/", "s": 200, "j": false, "i": [true, false, false, false], "n": [], "v": [], "f": [] });
+        assert_eq!(Write::parse(&r.to_string(), &domains()).unwrap().to_string(), "POST news.example 200 no-json draft=path names=");
     }
 }
 
 /// What the word rule does not stop: a value made only of listed words, up to four.
 #[test]
 fn a_value_made_of_listed_words_passes_up_to_four() {
-    assert_eq!(word("new-article-draft-page"), "new-article-draft-page");
-    assert_eq!(word("new-article-draft-page-now"), "*");
+    assert_eq!(word("new_article_draft_page"), "new_article_draft_page");
+    assert_eq!(word("new_article_draft_page_now"), "*");
+    assert_eq!(word("new-article"), "*", "a slug is a title");
+    assert_eq!(path("/cgi-bin/operate_appmsg"), "/cgi-bin/operate_appmsg");
+    assert_eq!(path("/rexxar/api/v2/topic/post"), "/rexxar/api/v2/topic/post");
+    assert_eq!(path("/voyager/api/voyagerPublishingDashFirstPartyArticles/7123456"), "/voyager/api/voyagerPublishingDashFirstPartyArticles/*");
     assert_eq!(word("ArticleEntityPublish"), "ArticleEntityPublish");
     assert_eq!(word("entityID"), "entityID");
     assert_eq!(word("URLPath"), "*");
@@ -53,9 +69,9 @@ fn a_value_made_of_listed_words_passes_up_to_four() {
 }
 
 #[test]
-fn a_write_without_the_drafts_id_keeps_no_names_and_no_state() {
+fn a_write_without_the_drafts_id_keeps_no_names() {
     let said = Write::parse(&report("/api/v1/settings", [false, false, false, true], &["id"], serde_json::json!([["ok", true]])), &domains()).unwrap();
-    assert_eq!(said.to_string(), "POST www.news.example/api/v1/settings 200");
+    assert_eq!(said.to_string(), "POST www.news.example/api/v1/settings 200 json ok=true");
 }
 
 #[test]
@@ -64,7 +80,7 @@ fn what_does_not_parse_is_dropped() {
     assert!(Write::parse(&good, &domains()).is_some());
     let mut extra: serde_json::Value = serde_json::from_str(&good).unwrap();
     extra["x"] = "free text".into();
-    for bad in [String::new(), "{}".into(), extra.to_string(), good.replace("POST", "GET"), good.replace("www.news.example", "evilnews.example"), good.replace("200", "70000")] {
+    for bad in [String::new(), "{}".into(), extra.to_string(), good.replace("POST", "GET"), good.replace("POST", "HEAD"), good.replace("www.news.example", "evilnews.example"), good.replace("200", "70000")] {
         assert_eq!(Write::parse(&bad, &domains()), None, "{bad}");
     }
 }
@@ -72,7 +88,7 @@ fn what_does_not_parse_is_dropped() {
 #[test]
 fn a_draft_id_is_the_longest_run_of_five_digits_or_more() {
     assert_eq!(draft_id("https://news.example/publish/post/123456789?v=20251"), Some("123456789"));
-    assert_eq!(draft_id("https://news.example/v2/2025/write"), None);
+    assert_eq!(draft_id("https://news.example/v2/2025/write?token=123456789"), None);
 }
 
 #[test]
@@ -80,7 +96,7 @@ fn other_writes_are_logged_once_each_up_to_thirty() {
     let (mut caps, now) = (Caps::default(), Instant::now());
     let other = |status: u16| Write {
         endpoint: Endpoint { method: "POST", host: "news.example".into(), path: "/api".into(), status },
-        answer: None,
+        json: true, state: vec![], fields: vec![], answer: None,
     };
     assert!(caps.admits(&other(1), now));
     assert!(!caps.admits(&other(1), now));
@@ -99,4 +115,49 @@ fn a_page_adds_ten_lines_a_second_and_two_hundred_a_document() {
     assert_eq!((0..50u64).map(|s| (0..10).filter(|_| caps.admits(&write, later(s))).count()).sum::<usize>(), 190);
     caps.new_document();
     assert!(caps.admits(&write, later(60)));
+}
+
+fn with_fields(method: &str, path: &str, fields: serde_json::Value) -> Option<Write> {
+    let mut r: serde_json::Value = serde_json::from_str(&report(path, [false; 4], &[], serde_json::json!([]))).unwrap();
+    (r["m"], r["f"]) = (method.into(), fields);
+    Write::parse(&r.to_string(), &domains())
+}
+
+#[test]
+fn a_field_is_its_path_its_kind_and_whether_the_address_has_it() {
+    let saved = with_fields("POST", "/cgi-bin/operate_appmsg", serde_json::json!([["appMsgId", "digits", true], ["data.items[].url", "address", false]])).unwrap();
+    assert_eq!(saved.to_string(), "POST www.news.example/cgi-bin/operate_appmsg 200 json fields=appMsgId:digits=address-id,data.items[].url:address");
+    let many = serde_json::json!(vec![serde_json::json!(["id", "digits", false]); 20]);
+    assert_eq!(with_fields("GET", "/api", many).unwrap().fields.len(), 8);
+}
+
+#[test]
+fn a_read_without_a_field_is_no_line_and_three_hundred_leave_a_publish_its_line() {
+    assert_eq!(with_fields("GET", "/api", serde_json::json!([])), None);
+    let (mut caps, now) = (Caps::default(), Instant::now());
+    let read = |status: u16| {
+        let mut read = with_fields("GET", "/api", serde_json::json!([["id", "digits", false]])).unwrap();
+        read.endpoint.status = status;
+        read
+    };
+    assert_eq!((0..300).filter(|n| caps.admits(&read(*n), now)).count(), 60);
+    assert!(caps.admits(&with_fields("POST", "/api/publish", serde_json::json!([["id", "digits", false]])).unwrap(), now));
+}
+
+#[test]
+fn the_line_at_the_close_is_the_nearest_reason() {
+    let json = |fields| with_fields("POST", "/api", fields).unwrap();
+    let why = |seen: &[Write], declared, id| {
+        let mut tally = Tally::default();
+        seen.iter().for_each(|w| tally.count(w));
+        tally.why(declared, id).map(|w| w.to_string())
+    };
+    let (known, unknown) = (json(serde_json::json!([])), json(serde_json::json!([["status", "state", false]])));
+    let text = Write { json: false, ..known.clone() };
+    assert_eq!(why(&[known.clone()], false, false).as_deref(), Some("no-declaration"));
+    assert_eq!(why(&[known.clone()], true, false).as_deref(), Some("no-id"));
+    assert_eq!(why(&[], true, true).as_deref(), Some("no-answer"));
+    assert_eq!(why(&[text], true, true).as_deref(), Some("not-json"));
+    assert_eq!(why(&[known.clone(), unknown], true, true).as_deref(), Some("unknown-word"));
+    assert_eq!(why(&[known], true, true), None);
 }

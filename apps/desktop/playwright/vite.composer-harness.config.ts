@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
 import { appCmPeers, mockAppModules } from './mock-app-modules';
-import { assetAliases } from '../../../scripts/asset-aliases.mjs';
+import { assetAliasList } from './asset-alias-list';
 
 // This config lives in playwright/; repo root is one level up.
 const worktreeRoot = resolve(__dirname, '..');
@@ -17,10 +17,7 @@ export default defineConfig({
     alias: [
       // moss-syntax / moss-build stylesheets the editor CSS @imports; same
       // lookup the app's own vite.config.js does.
-      ...Object.entries(assetAliases()).map(([find, replacement]) => ({
-        find,
-        replacement: replacement as string,
-      })),
+      ...assetAliasList,
       {
         find: '@tauri-apps/api/event',
         replacement: resolve(mocksDir, 'tauri-event.ts'),

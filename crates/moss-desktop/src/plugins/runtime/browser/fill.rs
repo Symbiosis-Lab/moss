@@ -1,6 +1,7 @@
 //! moss-api `fillEditor`: what a fill puts where, and the host steps around
 //! moss's one fill script (the cover, a native click, the script itself).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use moss_build::engine::app_host::FillError;
@@ -21,6 +22,13 @@ const PICTURE_MS: u32 = 15_000;
 const PASTED_PICTURES_MS: u64 = 15_000;
 /// The click in the editor looks briefly; the fill script does the real wait.
 const BODY_CLICK_MS: u64 = 2_000;
+const COVER_OPEN_MS: u64 = 10_000;
+/// The control was just seen.
+const CLICK_AGAIN_MS: u64 = 1_000;
+const COVER_FIELD_MS: u64 = 5_000;
+/// The control that confirms can wait for the picture's preview.
+const COVER_PREVIEW_MS: u64 = 15_000;
+const COVER_DONE_MS: u64 = 20_000;
 /// Time for a page that cut a script off to finish loading.
 pub(super) const LOAD_SETTLE: Duration = Duration::from_millis(1_500);
 const RELOAD_MS: u64 = 15_000;
@@ -47,15 +55,23 @@ pub struct EditorFill {
     pub cover: Option<EditorFillCover>,
 }
 
-/// The article's cover, placed through the editor's own control before the
-/// body. A control is a CSS selector or `text:<words>`.
+/// An editor's own control that takes one picture: `open` it, give `field` the
+/// picture, click `confirm`, and wait for one more `done`. Each is a CSS selector
+/// or `text:<words>` (`control` in `fill_editor.js`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
-pub struct EditorFillCover {
+pub struct EditorFillControl {
     pub open: String,
     pub field: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<String>,
     pub done: String,
+}
+
+/// The article's cover, placed through the editor's own control before the body.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct EditorFillCover {
+    #[serde(flatten)]
+    pub control: EditorFillControl,
     pub picture: EditorFillPicture,
 }
 
@@ -74,12 +90,28 @@ pub struct EditorFillTarget {
     /// the site's address was not taken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rehosts: bool,
+    /// What the editor's addresses begin with. Nothing is put in anywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Vec<String>>,
+    /// The editor's own control for a picture at the caret, for an editor that
+    /// only previews a pasted one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<EditorFillControl>,
 }
 
 impl EditorFillTarget {
     /// What the page shows first when it is ready to be filled.
     pub(super) fn first(&self) -> &str {
         self.upload.as_deref().or(self.ready.as_deref()).unwrap_or(&self.body)
+    }
+
+    /// Whether `url` is the editor's, in the log's fixed words: the address names the account.
+    fn at_word(&self, url: &str) -> &'static str {
+        match &self.at {
+            None => "unset",
+            Some(at) if at.iter().any(|at| url.starts_with(at.as_str())) => "yes",
+            Some(_) => "no",
+        }
     }
 }
 
@@ -132,8 +164,11 @@ impl EditorFill {
         u64::from(self.timeout_ms.unwrap_or(EDITOR_MS))
     }
 
-    fn pictures(&self) -> usize {
-        self.parts.iter().filter(|p| matches!(p, EditorFillPart::Picture { .. })).count()
+    pub(super) fn pictures(&self) -> impl Iterator<Item = &EditorFillPicture> {
+        self.parts.iter().filter_map(|p| match p {
+            EditorFillPart::Picture { picture } => Some(picture),
+            EditorFillPart::Html { .. } => None,
+        })
     }
 }
 
@@ -141,36 +176,60 @@ impl EditorFill {
 /// pictures after the paste (`HOST_MS` in `fill_editor.js`), and a margin for the
 /// text. The cover's steps before it are timed on their own.
 pub(crate) fn deadline(fill: &EditorFill) -> std::time::Duration {
-    let (pictures, parts) = (fill.pictures() as u64, fill.parts.len() as u64);
+    let (pictures, parts) = (fill.pictures().count() as u64, fill.parts.len() as u64);
     let ms = fill.editor_ms() + pictures * u64::from(fill.picture_ms.unwrap_or(PICTURE_MS)) + parts * 3_000 + PASTED_PICTURES_MS + 10_000;
     std::time::Duration::from_millis(ms).min(std::time::Duration::from_secs(15 * 60))
 }
 
-/// Run one script in moss's world of the panel; a parked panel gives the
-/// person's focus back after it, since a script's `focus()` takes it.
-pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+/// Run one script in moss's world of the panel.
+pub(super) async fn run(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    run_in(app, BROWSER_PANEL_LABEL, job, timeout_ms).await
+}
+
+/// [`run`] in the webview `label`.
+pub(super) async fn run_in(app: &tauri::AppHandle, label: &str, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
     let job = job.to_string();
-    let worker = app.clone();
+    let (worker, label) = (app.clone(), label.to_string());
     let answer = tauri::async_runtime::spawn_blocking(move || {
-        crate::platform::call_async_script(&worker, BROWSER_PANEL_LABEL, FILL_SCRIPT, &job, Duration::from_millis(timeout_ms))
+        crate::platform::call_async_script(&worker, &label, FILL_SCRIPT, &job, Duration::from_millis(timeout_ms))
     })
     .await
     .map_err(|e| e.to_string())?;
+    serde_json::from_str(&answer?).map_err(|e| format!("the editor's answer is not JSON: {e}"))
+}
+
+/// [`run`], and a parked panel gives the person's focus back after it, since a
+/// script's `focus()` takes it.
+pub(super) async fn step(app: &tauri::AppHandle, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    let answer = run(app, job, timeout_ms).await;
     if with_panel_load(|s| s.is_parked()) {
         if let Some(webview) = app.get_webview(BROWSER_PANEL_LABEL) {
             park::park(&webview, true);
         }
     }
-    serde_json::from_str(&answer?).map_err(|e| format!("the editor's answer is not JSON: {e}"))
+    answer
+}
+
+/// `job` with the editor's addresses, outside which the script finds nothing.
+fn at_editor(fill: &EditorFill, mut job: serde_json::Value) -> serde_json::Value {
+    if let Some(at) = &fill.editor.at {
+        job["at"] = serde_json::json!(at);
+    }
+    job
+}
+
+/// [`step`] for a step of `fill`: every one goes through here.
+async fn fill_step(app: &tauri::AppHandle, fill: &EditorFill, job: serde_json::Value, timeout_ms: u64) -> Result<serde_json::Value, String> {
+    step(app, at_editor(fill, job), timeout_ms).await
 }
 
 /// Click `target` as the person would, once it appears within `ms`.
-async fn click(app: &tauri::AppHandle, target: &str, ms: u64) -> Result<bool, String> {
+async fn click(app: &tauri::AppHandle, fill: &EditorFill, target: &str, ms: u64) -> Result<bool, String> {
     if !crate::platform::webview_parks() {
-        let answer = step(app, serde_json::json!({ "step": "click", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
+        let answer = fill_step(app, fill, serde_json::json!({ "step": "click", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
         return Ok(answer["clicked"] == true);
     }
-    let at = step(app, serde_json::json!({ "step": "locate", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
+    let at = fill_step(app, fill, serde_json::json!({ "step": "locate", "target": target, "ms": ms }), ms + STEP_MARGIN_MS).await?;
     let (Some(x), Some(y)) = (at["x"].as_f64(), at["y"].as_f64()) else { return Ok(false) };
     let webview = app.get_webview(BROWSER_PANEL_LABEL).ok_or("the panel closed")?;
     let _ = webview.with_webview(move |native| { crate::platform::click_webview(&native, x, y); });
@@ -178,28 +237,79 @@ async fn click(app: &tauri::AppHandle, target: &str, ms: u64) -> Result<bool, St
     Ok(true)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cover {
+    Placed,
+    /// The draft showed one before moss did anything.
+    Kept,
+    Missing,
+}
+
 /// The editor's own cover control: open it, give its field the picture,
-/// confirm, and wait until the editor shows the cover.
-async fn place_cover(app: &tauri::AppHandle, cover: &EditorFillCover) -> Result<bool, String> {
-    if !click(app, &cover.open, 10_000).await? {
-        return Ok(false);
+/// confirm, and wait until the editor shows the cover. A draft that shows one
+/// already keeps it: its control to add one is gone. `bare` outlives a try that
+/// is cut off: once a look found no cover, one that shows later is moss's.
+async fn place_cover<S, C>(
+    cover: &EditorFillCover,
+    bare: &AtomicBool,
+    step: impl Fn(serde_json::Value, u64) -> S,
+    click: impl Fn(String, u64) -> C,
+    note: impl Fn(&'static str, bool),
+) -> Result<Cover, String>
+where
+    S: std::future::Future<Output = Result<serde_json::Value, String>>,
+    C: std::future::Future<Output = Result<bool, String>>,
+{
+    let control = &cover.control;
+    let first = serde_json::json!({ "step": "first", "targets": [control.done, control.open], "ms": COVER_OPEN_MS });
+    if step(first, COVER_OPEN_MS + STEP_MARGIN_MS).await?["first"] == 0 {
+        note("already", true);
+        return Ok(if bare.load(Ordering::Relaxed) { Cover::Placed } else { Cover::Kept });
     }
-    let file = serde_json::json!({ "step": "file", "target": cover.field, "ms": 5_000, "picture": cover.picture });
-    if step(app, file, 10_000).await?["placed"] != true {
-        return Ok(false);
+    bare.store(true, Ordering::Relaxed);
+    Ok(if through_control(control, &cover.picture, &step, &click, &note).await?.is_ok() { Cover::Placed } else { Cover::Missing })
+}
+
+/// One picture through the editor's own control: open it, give its field the
+/// picture, confirm, and wait for one more `done` than before. `note` hears each
+/// step as it ends, and whether it found what it needed; the answer names the
+/// step that did not.
+pub(super) async fn through_control<S, C>(
+    control: &EditorFillControl,
+    picture: &EditorFillPicture,
+    step: &impl Fn(serde_json::Value, u64) -> S,
+    click: &impl Fn(String, u64) -> C,
+    note: &impl Fn(&'static str, bool),
+) -> Result<Result<(), &'static str>, String>
+where
+    S: std::future::Future<Output = Result<serde_json::Value, String>>,
+    C: std::future::Future<Output = Result<bool, String>>,
+{
+    let told = |step, found| {
+        note(step, found);
+        if found { Ok(()) } else { Err(step) }
+    };
+    let before = step(serde_json::json!({ "step": "count", "target": control.done }), STEP_MARGIN_MS).await?["count"].as_u64().unwrap_or(0);
+    if let Err(step) = told("open", click(control.open.clone(), CLICK_AGAIN_MS).await?) {
+        return Ok(Err(step));
     }
-    if let Some(confirm) = &cover.confirm {
-        if !click(app, confirm, 5_000).await? {
-            return Ok(false);
+    let file = serde_json::json!({ "step": "file", "target": control.field, "ms": COVER_FIELD_MS, "picture": picture });
+    if let Err(step) = told("file", step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?["placed"] == true) {
+        return Ok(Err(step));
+    }
+    if let Some(confirm) = &control.confirm {
+        if let Err(step) = told("confirm", click(confirm.clone(), COVER_PREVIEW_MS).await?) {
+            return Ok(Err(step));
         }
     }
-    Ok(step(app, serde_json::json!({ "step": "wait", "target": cover.done, "ms": 10_000 }), 15_000).await?["found"] == true)
+    let done = serde_json::json!({ "step": "wait", "target": control.done, "than": before, "ms": COVER_DONE_MS });
+    Ok(told("done", step(done, COVER_DONE_MS + STEP_MARGIN_MS).await?["found"] == true))
 }
 
 /// A cover that failed can leave its dialog over the editor. Nothing is in the
 /// page yet, so it starts again: no network's dialog has to be known to be closed.
-async fn clear_cover(app: &tauri::AppHandle, body: &str) {
-    let state = || step(app, serde_json::json!({ "step": "state", "target": body }), STEP_MARGIN_MS);
+async fn clear_cover(app: &tauri::AppHandle, fill: &EditorFill) {
+    let state = || fill_step(app, fill, serde_json::json!({ "step": "state", "target": fill.editor.body }), STEP_MARGIN_MS);
     let Ok(before) = state().await else { return };
     if before["covered"] != true {
         return;
@@ -228,9 +338,11 @@ pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Dur
     park::fill_started();
     let answer = match load::before_fill(app, fill).await {
         Ok(None) => {
-            park::note(Line::FillStart { parts: fill.parts.len(), pictures: fill.pictures(), cover: fill.cover.is_some() });
+            park::note(Line::fill_start(fill));
             let answer = fill_steps(app, fill, timeout).await;
-            park::note(Line::fill_end(&answer));
+            let url = answer.as_ref().ok().and_then(|a| a["url"].as_str().map(str::to_owned)).or_else(super::panel_url);
+            Line::pastes(&answer).into_iter().for_each(park::note);
+            park::note(Line::fill_end(&answer, fill.editor.at_word(&url.unwrap_or_default())));
             answer.map_err(FillError::CutOff)
         }
         Ok(Some(answer)) => Ok(answer),
@@ -263,10 +375,20 @@ where
 }
 
 async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
-    let cover = fill.cover.as_ref().map(|cover| || place_cover(app, cover));
-    let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, &fill.editor.body), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
+    let bare = AtomicBool::new(false);
+    let cover = fill.cover.as_ref().map(|cover| || {
+        place_cover(
+            cover,
+            &bare,
+            |job, ms| fill_step(app, fill, job, ms),
+            |target, ms| async move { click(app, fill, &target, ms).await },
+            |step, found| park::note(Line::Cover { step, found }),
+        )
+    });
+    let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, fill), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
     // Outside the steps that start again: a second text would go in over the pictures.
-    Ok(pictures::drop_left(fill, answer, |job, ms| step(app, job, ms), |drag| drag_file(app, drag), |number, result| park::note(Line::Picture { number, result })).await)
+    let click = |target: String, ms| async move { click(app, fill, &target, ms).await };
+    Ok(pictures::drop_left(fill, answer, |job, ms| fill_step(app, fill, job, ms), |drag| drag_file(app, drag), click, |number, result| park::note(Line::Picture { number, result })).await)
 }
 
 async fn drag_file(app: &tauri::AppHandle, drag: crate::platform::FileDrag) {
@@ -286,43 +408,44 @@ async fn run_steps<C, K, T>(
     cut_off: impl Fn(),
 ) -> Result<serde_json::Value, String>
 where
-    C: std::future::Future<Output = Result<bool, String>>,
+    C: std::future::Future<Output = Result<Cover, String>>,
     K: std::future::Future<Output = ()>,
     T: std::future::Future<Output = Result<serde_json::Value, String>>,
 {
     let cover = match cover {
-        Some(place) => Some(match again_if_cut_off(settle, place).await {
-            Ok(true) => "placed",
-            Ok(false) => "missing",
-            Err(_) => {
-                cut_off();
-                "missing"
-            }
-        }),
+        Some(place) => Some(again_if_cut_off(settle, place).await.unwrap_or_else(|_| {
+            cut_off();
+            Cover::Missing
+        })),
         None => None,
     };
-    if cover == Some("missing") {
+    if cover == Some(Cover::Missing) {
         clear().await;
     }
     let mut answer = again_if_cut_off(settle, text).await?;
     if let Some(cover) = cover {
-        answer["cover"] = serde_json::json!(cover);
+        answer["cover"] = serde_json::json!(if cover == Cover::Missing { "missing" } else { "placed" });
+        if cover == Cover::Kept {
+            // Its own field: delivered plugins take any other word in `cover` for a missing one.
+            answer["cover_kept"] = serde_json::json!(true);
+        }
     }
     Ok(answer)
 }
 
 async fn run_fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration) -> Result<serde_json::Value, String> {
     if fill.editor.upload.is_none() && !fill.parts.is_empty() {
-        click(app, &fill.editor.body, BODY_CLICK_MS).await?;
+        click(app, fill, &fill.editor.body, BODY_CLICK_MS).await?;
     }
     let mut job = serde_json::to_value(fill).map_err(|e| e.to_string())?;
     job["drops"] = serde_json::json!(crate::platform::webview_parks());
-    step(app, job, timeout.as_millis() as u64).await
+    fill_step(app, fill, job, timeout.as_millis() as u64).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
     use std::cell::Cell;
 
     fn cut_off() -> String {
@@ -330,13 +453,13 @@ mod tests {
     }
 
     /// Both steps' run counts, and the answer, when each step's first run ends as given.
-    async fn runs(cover: Option<Result<bool, String>>, text: Result<(), String>) -> (u32, u32, Result<serde_json::Value, String>) {
+    async fn runs(cover: Option<Result<Cover, String>>, text: Result<(), String>) -> (u32, u32, Result<serde_json::Value, String>) {
         let (covers, texts) = (Cell::new(0), Cell::new(0));
         let place = cover.map(|first| {
             let covers = &covers;
             move || {
                 covers.set(covers.get() + 1);
-                let answer = if covers.get() == 1 { first.clone() } else { Ok(true) };
+                let answer = if covers.get() == 1 { first.clone() } else { Ok(Cover::Placed) };
                 async move { answer }
             }
         });
@@ -350,7 +473,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_text_cut_off_by_the_page_loading_starts_again_without_a_second_cover() {
-        let (covers, texts, answer) = runs(Some(Ok(true)), Err(cut_off())).await;
+        let (covers, texts, answer) = runs(Some(Ok(Cover::Placed)), Err(cut_off())).await;
         assert_eq!((covers, texts, answer.unwrap()), (1, 2, serde_json::json!({ "result": "filled", "cover": "placed" })));
     }
 
@@ -362,7 +485,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_cover_is_cleared_away_before_the_text_and_a_placed_one_is_not() {
-        for (cover, steps) in [(Ok(false), "clear text "), (Err("the panel closed".to_string()), "clear text "), (Ok(true), "text ")] {
+        for (cover, steps) in [
+            (Ok(Cover::Missing), "clear text "),
+            (Err("the panel closed".to_string()), "clear text "),
+            (Ok(Cover::Placed), "text "),
+            (Ok(Cover::Kept), "text "),
+        ] {
             let order = std::cell::RefCell::new(String::new());
             let place = || async { cover.clone() };
             let text = || async { order.borrow_mut().push_str("text "); Ok(serde_json::json!({})) };
@@ -371,10 +499,94 @@ mod tests {
         }
     }
 
+    fn cover_job() -> EditorFillCover {
+        let picture = EditorFillPicture { url: String::new(), name: String::new(), mime: String::new(), base64: String::new() };
+        let control = EditorFillControl { open: "open".into(), field: "file".into(), confirm: Some("confirm".into()), done: "done".into() };
+        EditorFillCover { control, picture }
+    }
+
+    /// Places a cover on a page that shows its control at `first`, and lacks `missing`.
+    async fn placed(first: i64, missing: &str) -> (Cover, String) {
+        let cover = cover_job();
+        let log = std::cell::RefCell::new(String::new());
+        let started = AtomicBool::new(false);
+        let answer = place_cover(
+            &cover,
+            &started,
+            |job, _| async move {
+                let there = job["target"] != missing;
+                Ok(serde_json::json!({ "first": first, "placed": there, "found": there }))
+            },
+            |target, _| async move { Ok(target != missing) },
+            |step, found| log.borrow_mut().push_str(&format!("{} ", if found { step.to_string() } else { format!("no-{step}") })),
+        );
+        let placed = answer.await.unwrap();
+        (placed, log.into_inner())
+    }
+
+    #[tokio::test]
+    async fn a_cover_goes_through_its_steps_and_the_one_that_ends_it_is_told() {
+        assert_eq!(placed(1, "").await, (Cover::Placed, "open file confirm done ".into()));
+        assert_eq!(placed(-1, "open").await, (Cover::Missing, "no-open ".into()));
+        assert_eq!(placed(1, "file").await, (Cover::Missing, "open no-file ".into()));
+        assert_eq!(placed(1, "confirm").await, (Cover::Missing, "open file no-confirm ".into()));
+        assert_eq!(placed(1, "done").await, (Cover::Missing, "open file confirm no-done ".into()));
+    }
+
+    #[tokio::test]
+    async fn a_draft_that_shows_a_cover_keeps_it() {
+        assert_eq!(placed(0, "").await, (Cover::Kept, "already ".into()));
+    }
+
+    /// The fill's answer on a draft that shows a cover or not, when its page cuts off `cut` once.
+    async fn told_after_a_cut(shown: bool, cut: &str) -> String {
+        let (job, bare, shown, cuts) = (cover_job(), AtomicBool::new(false), Cell::new(shown), Cell::new(0));
+        let place = || {
+            place_cover(
+                &job,
+                &bare,
+                |job, _| {
+                    let cut_now = job["step"] == cut && cuts.replace(cuts.get() + 1) == 0;
+                    let answer = serde_json::json!({ "first": if shown.get() { 0 } else { 1 }, "placed": true, "found": shown.get() });
+                    async move { if cut_now { Err(cut_off()) } else { Ok(answer) } }
+                },
+                |target, _| {
+                    shown.set(shown.get() || target == "confirm");
+                    async { Ok(true) }
+                },
+                |_, _| (),
+            )
+        };
+        let answer = run_steps(Duration::ZERO, Some(place), || async {}, || async { Ok(serde_json::json!({})) }, || ()).await.unwrap();
+        assert!(cuts.get() > 0, "the page never reached {cut}");
+        answer.to_string()
+    }
+
+    #[tokio::test]
+    async fn a_cover_is_kept_only_when_the_first_look_that_came_back_showed_it() {
+        let (placed, kept) = (r#"{"cover":"placed"}"#, r#"{"cover":"placed","cover_kept":true}"#);
+        assert_eq!(told_after_a_cut(false, "wait").await, placed, "moss had placed it when the page loaded again");
+        assert_eq!(told_after_a_cut(true, "first").await, kept, "a look that was cut off pressed nothing");
+        assert_eq!(told_after_a_cut(false, "first").await, placed);
+    }
+
+    #[test]
+    fn a_step_carries_the_editors_addresses_and_the_log_says_only_whether_it_was_there() {
+        let fill = |at: Value| serde_json::from_value::<EditorFill>(json!({ "editor": { "body": "#ed", "at": at }, "parts": [] })).unwrap();
+        let (named, unset) = (fill(json!(["https://x.com/compose/articles"])), fill(Value::Null));
+        let step = json!({ "step": "click" });
+        assert_eq!(at_editor(&named, step.clone()), json!({ "step": "click", "at": ["https://x.com/compose/articles"] }));
+        assert_eq!(at_editor(&unset, step.clone()), step);
+        let word = |fill: &EditorFill, url| fill.editor.at_word(url);
+        assert_eq!(word(&named, "https://x.com/compose/articles/edit/7"), "yes");
+        assert_eq!(word(&named, "https://x.com/someone/article/7"), "no");
+        assert_eq!(word(&unset, "https://x.com/compose/articles/edit/7"), "unset");
+    }
+
     #[tokio::test]
     async fn any_other_answer_stands() {
         let (_, texts, answer) = runs(None, Err("the panel closed".into())).await;
         assert_eq!((texts, answer), (1, Err("the panel closed".into())));
-        assert_eq!(runs(Some(Ok(false)), Ok(())).await.0, 1);
+        assert_eq!(runs(Some(Ok(Cover::Missing)), Ok(())).await.0, 1);
     }
 }

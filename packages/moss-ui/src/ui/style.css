@@ -1627,10 +1627,9 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
 .moss-webview-divider {
   position: fixed;
   top: 0;
-  /* Untiled layout: keep the hairline pinned at --action-panel-width.
-     Tiled layout anchors the entire target inside the preview below. */
-  left: calc(var(--action-panel-width) - 6px);
-  width: var(--moss-divider-width);
+  /* Untiled, the target straddles the seam; tiled, it lies inside the preview (below). */
+  left: calc(var(--action-panel-width) - var(--moss-divider-width));
+  width: calc(2 * var(--moss-divider-width));
   height: 100%;
   background: transparent;
   cursor: col-resize;
@@ -1644,7 +1643,7 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
 .moss-webview-divider::before {
   content: '';
   position: absolute;
-  left: 6px; /* keep the hairline pinned at the seam despite the 6px overhang */
+  left: var(--moss-divider-width); /* the seam, past the overhang */
   top: 0;
   width: 1px;
   height: 100%;
@@ -1659,7 +1658,7 @@ body.starter-picker-active .moss-preview-container.action-panel-open.mobile-mode
 .moss-webview-divider::after {
   content: '';
   position: absolute;
-  left: 5px; /* straddle the hairline (at 6px) so the accent glow aligns to the seam */
+  left: calc(var(--moss-divider-width) - 1px); /* straddle the hairline */
   top: 0;
   width: 2px;
   height: 100%;
@@ -1727,11 +1726,11 @@ body.preview-tiled .moss-webview-divider::after {
 
 /* The tiled shell's native origin is the seam. A negative CSS
    overhang is clipped by that webview; it cannot catch an editor-side press.
-   Anchor the full fixed-width target inside the preview. The invisible strip
-   intercepts the preview's first --moss-divider-width pixels; beyond it the
-   preview stays interactive. Its width never changes on hover or drag. */
+   The target takes the preview's first --moss-divider-width pixels; beyond
+   them the preview stays interactive. Its width never changes on hover or drag. */
 body.preview-tiled .moss-webview-divider {
   left: 0;
+  width: var(--moss-divider-width);
 }
 
 /* ── Collapsed-pane edge affordance ───────────────
@@ -1918,9 +1917,8 @@ body.divider-dragging * {
 }
 
 /* Badge — pinned to bottom-left of the nearest positioned ancestor.
-   Morph-family variants (circle/dot/plus/minus/check) are poses of one disc
-   + two strokes styled below; the standalone kinds (spinner, draft, sent,
-   failed) set their own fill/stroke directly in the SVG markup. */
+   The lamp poses are styled below; the spinner sets its own stroke in the
+   SVG markup. */
 .channel-icon-badge {
   position: absolute;
   bottom: 2px;
@@ -1960,28 +1958,15 @@ body.divider-dragging * {
   opacity: .45;
 }
 
-/* ── The publish rail's lamp badge (circle / dot) ─────────────────────────
-   One persistent element: a disc plus two stroke lines drawn centered at the
-   origin in channel-icon.ts. Both lamp poses retract the strokes, so armed →
-   published is the ring FILLING IN — paint properties only, no node swap.
-   The tween is affordance: the end states are fully described by data-shape,
-   which is what makes the reduced-motion jump-cut below lossless.
-
-   The strokes survive because they are the skeleton this badge was built on
-   but they no longer pose as a plus,
-   a minus or a check. That family moved to `shared/icon-morph.ts`, which
-   rewrites `d` per frame instead of transforming a line — a line cannot
-   become an arc under any affine map, and the CSS-transform technique is
-   superseded. Nothing here should
-   grow a new pose; add it there. */
+/* ── The lamp badge ───────────────────────────────────────────────────────
+   One persistent element (channel-icon.ts) whose pose is `data-shape`: a
+   ring, a disc, a disc with "!", or a check without the disc. A pose changes
+   paint properties only, which is what makes the reduced-motion jump-cut
+   below lossless. */
 
 .channel-icon-badge--morph {
-  /* Ink for the two stroke lines. It is a custom property on the BADGE (not
-     on the lines) so it can be re-pointed per pose the same way the disc's
-     fill is, and so the strokes keep one `stroke:` declaration.
-     WCAG 1.4.11 asks for 3:1 against the disc the glyph sits on. The default
-     disc is --moss-success, which is green in BOTH themes, so its ink is the
-     fixed deep --moss-success-ink rather than a theme-flipping text token. */
+  /* Ink for the "!", re-pointed with the disc's fill. WCAG 1.4.11 asks for 3:1
+     against the disc it sits on. */
   --icon-morph-ink: var(--moss-success-ink, #022c22);
   transition: transform .2s cubic-bezier(.4, 0, .2, 1), opacity .2s ease;
 }
@@ -1990,16 +1975,12 @@ body.divider-dragging * {
   fill: var(--moss-success, #4a8c4a);
   stroke: var(--moss-success, #4a8c4a);
   stroke-width: 0;
-  /* Paint lands slightly before the strokes arrive (icon-morph rule 7).
-     fill-opacity (not fill: transparent) empties the circle pose so the
-     tween stays in-hue instead of passing through black-tinted alpha. */
+  /* fill-opacity (not fill: transparent) empties the ring, so the tween stays
+     in-hue instead of passing through black-tinted alpha. */
   transition: fill .18s ease, fill-opacity .18s ease, stroke-width .18s ease;
 }
 
-/* attention: the channel rail's "this needs you" lamp. A tone, not a pose —
-   it only repaints the disc, so ring → amber dot morphs on `fill` exactly as
-   ring → green dot does. Amber is the same hue in both themes, so the ink
-   below is fixed rather than theme-flipping (as with --moss-success). */
+/* Amber is the same hue in both themes, so its ink is fixed too. */
 .channel-icon-badge--morph.channel-icon-badge--attention .icon-morph-disc {
   fill: var(--moss-warning-amber, #c07200);
   stroke: var(--moss-warning-amber, #c07200);
@@ -2009,54 +1990,95 @@ body.divider-dragging * {
   --icon-morph-ink: var(--moss-color-bg);
 }
 
-/* circle: the armed/selected outline ring — the disc unfilled, rim stroked.
-   dot (published) is the SAME disc with the fill morphed in, so armed →
-   published reads as the ring filling, entirely on paint properties. */
 .channel-icon-badge--morph[data-shape="circle"] .icon-morph-disc {
   fill-opacity: 0;
   stroke-width: 3;
 }
 
-/* circle/dot are pure disc poses: both strokes retract into the center
-   (same canonical transform list as every other pose). */
-.channel-icon-badge--morph[data-shape="circle"] .icon-morph-a,
-.channel-icon-badge--morph[data-shape="dot"] .icon-morph-a {
-  transform: translate(12px, 12px) rotate(0deg) scaleX(0);
-  opacity: 0;
-}
-.channel-icon-badge--morph[data-shape="circle"] .icon-morph-b,
-.channel-icon-badge--morph[data-shape="dot"] .icon-morph-b {
-  transform: translate(12px, 12px) rotate(90deg) scaleX(0);
-  opacity: 0;
+.icon-morph-check,
+.icon-morph-cut,
+.icon-morph-bang {
+  display: none;
+  fill: none;
+  stroke: var(--icon-morph-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.channel-icon-badge--morph .icon-morph-a,
-.channel-icon-badge--morph .icon-morph-b {
-  stroke: var(--icon-morph-ink);
-  /* Stroke color tweens shorter than the transform, so the ink has landed
-     before the shape arrives in it (icon-morph rule 7) — the same
-     relationship the disc's fill already has. */
-  transition: transform .24s cubic-bezier(.4, 0, .2, 1), opacity .18s ease,
-    stroke .18s ease;
+/* Told from green by shape as well as by colour. */
+[data-shape="bang"] .icon-morph-bang,
+[data-shape="check"] :is(.icon-morph-check, .icon-morph-cut) {
+  display: block;
+}
+
+[data-shape="check"] .icon-morph-disc {
+  display: none;
+}
+
+.icon-morph-check,
+.icon-morph-cut {
+  transform-origin: 12px 12px;
+  transform: translate(-2px, 2px) scale(1.2);
+}
+
+.icon-morph-check {
+  stroke: var(--moss-chrome-icon-color);
+}
+
+.icon-morph-cut {
+  stroke: var(--moss-chrome-pill-bg);
+  stroke-width: 8;
+}
+
+/* The check stands on no plate: its own cut keeps the logo off it. */
+.moss-control-panel .channel-icon-badge[data-shape="check"] {
+  background: none;
+  box-shadow: none;
+}
+
+.channel-icon-badge--morph svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Already out: the logo steps back, on the rail only. */
+.moss-control-panel .channel-icon-glyph {
+  transition: filter .2s;
+}
+
+.moss-control-panel .already-out .channel-icon-glyph {
+  filter: var(--moss-chrome-logo-out);
 }
 
 /* Reduced motion: morphs become jump-cuts — end states carry everything. */
 @media (prefers-reduced-motion: reduce) {
   .channel-icon-badge--morph,
   .channel-icon-badge--morph .icon-morph-disc,
-  .channel-icon-badge--morph .icon-morph-a,
-  .channel-icon-badge--morph .icon-morph-b {
+  .moss-control-panel .channel-icon-glyph {
     transition: none;
   }
 }
 
 /* Disabled syndicator buttons (when not viewing an article).
    pointer-events stays on so the tooltip works AND right-click (contextmenu)
-   still reaches the channel's settings section. */
+   still reaches the channel's settings section.
+   The logo goes single-colour in the rail's icon token, so a pale or bright
+   brand colour cannot fade it out; 0.7 keeps it dimmer than a live icon and
+   at least 3:1 against the rail on light and dark pages. */
 .moss-syndication-button.syndicator-disabled {
-  opacity: 0.4;
+  opacity: 0.7;
   cursor: not-allowed;
   pointer-events: auto; /* Keep pointer events for tooltip + right-click */
+}
+
+.syndicator-disabled .channel-icon-svg:not([fill="none"]),
+.syndicator-disabled .channel-icon-svg [fill]:not([fill="none"]) {
+  fill: currentColor;
+}
+
+.syndicator-disabled .channel-icon-svg [stroke]:not([stroke="none"]) {
+  stroke: currentColor;
 }
 
 .moss-syndication-button.syndicator-disabled:hover {
@@ -6010,11 +6032,8 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   font-size: 12px;
 }
 
-/* The deployment tab dot speaks the channel-lamp grammar (channel-badge.ts
-   owns it; design-vocabulary "Status marks" binds it): hollow green = not
-   yet verified, filled green = live, filled amber = last check failed, and
-   "nothing configured" is NO mark — not a gray one. Red stays inside the
-   setup rows, which narrate probes as they happen; this dot is the residue. */
+/* A status mark in settings. The tabs wear two of them, the live check and
+   amber; the forms and newsletter rows use the discs and the ring. */
 .moss-settings-tabs-dot {
   width: 8px;
   height: 8px;
@@ -6023,6 +6042,15 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   box-sizing: border-box;
 }
 .moss-settings-tabs-dot--none { display: none; }
+.moss-settings-tabs-dot--live {
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: currentColor;
+  -webkit-mask: var(--check);
+  mask: var(--check);
+}
 .moss-settings-tabs-dot--current { background: var(--moss-success); }
 .moss-settings-tabs-dot--pending { border: 1.5px solid var(--moss-success); }
 .moss-settings-tabs-dot--attention { background: var(--moss-warning-amber); }
@@ -6529,6 +6557,11 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 }
 .moss-plugin-catalog-list:not([hidden]) ~ .moss-plugin-catalog-list:not([hidden]) {
   margin-block-start: 8px;
+}
+.moss-plugin-catalog-preview-hint {
+  margin-block: 12px 0;
+  font-size: 0.8125rem;
+  color: var(--moss-color-muted);
 }
 /* A segment hides the tiles outside it; `display` would show them. */
 .moss-plugin-catalog-list[hidden],

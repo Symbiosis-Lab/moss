@@ -50,6 +50,7 @@
 fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
     let mut record = PanelRecord {
         load: PanelLoad::Absent, url: None, title: None, login: None, identity: chrome::Identity::new(), watch: 0,
+        filled: None, seen: false,
     };
     record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
     let (title, login) = record.chrome();
@@ -154,7 +155,7 @@ fn a_fill_checks_its_caller_first() {
 }
 
 fn shown_for(plugin: &str, instance: u64) -> PanelRecord {
-    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0 };
+    let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None, seen: false };
     let _ = record.hand_to(Some(plugin.into()), Some(plugin), |r| r.open(Some("https://example.social/editor".into()), None, None));
     record.identity.instance = instance;
     record

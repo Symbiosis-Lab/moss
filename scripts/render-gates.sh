@@ -81,6 +81,7 @@ GATES_BUILD=(
   lead-listing
   poster-listing
   listing-picture-strip
+  listing-rows
   stream-listing
   marquee
   field-place-end
@@ -174,6 +175,7 @@ GATES_NOBUILD=(
   card-video-in-view
   bridge-capture
   iframe-open-url
+  embed-popover
   grid-block-rhythm
   newpage-stall
   term-index-layout

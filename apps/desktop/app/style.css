@@ -79,6 +79,7 @@ body.moss-panel-fills .moss-panel-chrome__actions {
   body.moss-panel-fills:has(.moss-panel-chrome) #moss-webview-divider {
     display: block !important;
     left: calc(100% - 12px);
+    width: 12px;
     top: var(--moss-titlebar-height);
     background: var(--moss-color-bg);
     /* The page's own edge is the line: only its light is drawn, right beside it. */
@@ -282,6 +283,11 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 /* When the list was updated: plain text, then a small refresh button. */
 .moss-subscribers__stamp-row { display: flex; align-items: center; gap: 4px; }
 .moss-subscribers__stamp { font-size: var(--moss-size-xs); color: var(--moss-color-text-secondary); }
+/* Readers an import left waiting: the count, then Add and Discard. */
+.moss-subscribers__waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-sm); margin: var(--moss-space-xs) 0 var(--moss-space-sm); font-size: var(--moss-size-sm); }
+.moss-subscribers__waiting[hidden] { display: none; }
+.moss-subscribers__waiting p { margin: 0; flex: 1 1 auto; }
+.moss-subscribers__waiting-actions { display: flex; gap: var(--moss-space-xs); }
 
 /* Subscribers › Newsletter service: one labelled line per row; the steps and
    an error sit under the field, past the label column. */

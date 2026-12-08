@@ -1,14 +1,22 @@
-//! What a channel's lookup of a copy says, and what it lets a send do.
+//! What a channel's lookup of a copy says, and what it lets a send do. After the
+//! send, one [`look`] at a draft left in its network's editor, once its page is
+//! shut: it can only find the draft published or scheduled; any other answer
+//! changes nothing.
+
+use std::future::Future;
+use std::path::Path;
+use std::sync::Arc;
 
 use super::channel::ChannelSpec;
 use super::job::Op;
-use super::record::{CopyOutcome, CopyRecord, Handoff, State};
-use super::send::{build_job, Outcome, SendOptions, INTERRUPTED};
+use super::record::{CopyOutcome, CopyRecord, Handoff, Records, State};
+use super::send::{build_job, Outcome, Sent, INTERRUPTED};
 use super::shape::ShapeOptions;
-use super::signals::StillDraft;
+use super::signals::{settle_found, DraftCheck, Seen, Standing, StillDraft};
 use crate::build::scan::article_map::ArticleInfo;
 use crate::plugins::manager::copies::{CopyCall, CopyChannel};
 use crate::plugins::manager::PluginManager;
+use crate::plugins::registry::listed_name;
 
 pub(super) enum Found {
     Copy(CopyOutcome),
@@ -22,13 +30,16 @@ pub(super) enum Found {
 }
 
 /// Ask the channel's `find_copy` whether the copy of an uncertain send exists.
-pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, post: &ArticleInfo, shape: &ShapeOptions, opts: &SendOptions<'_>) -> Found {
-    let (job, _) = match build_job(record, channel, post, shape, Op::Find, record.site(opts.site_url), None) {
+pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, post: &ArticleInfo, shape: &ShapeOptions, site_url: &str) -> Found {
+    let (job, _) = match build_job(record, channel, post, shape, Op::Find, record.site(site_url), None) {
         Ok(j) => j,
         Err(e) => return Found::Unknown(e),
     };
     match manager.send_copy(&job).await {
         CopyCall::Answered(r) if r.success => match r.copy {
+            Some(c) if [&c.id, &c.url, &c.handoff.as_ref().and_then(|h| h.id.clone())].into_iter().flatten().any(|named| record.was(named)) => {
+                Found::Unknown("the lookup found the copy before this one".into())
+            }
             Some(c @ CopyOutcome { id: Some(_), url: Some(_), .. }) => Found::Copy(c),
             Some(c @ CopyOutcome { handoff: Some(_), .. }) => {
                 let said = StillDraft::said(&c, record, channel);
@@ -115,7 +126,7 @@ impl Ask {
             // when the network gave an id for it, else said again as it stands. A copy
             // without an id may be published, so no second one is made.
             Found::Unknown(_) if reopen && record.draft().is_some() => Next::Send(Op::Update, None),
-            Found::Absent | Found::Unknown(_) if reopen && !retry => Next::Settle(Outcome::handed_off(record.leave_unread())),
+            Found::Absent | Found::Unknown(_) if reopen && !retry => Next::Settle(Outcome::left_unread(record, false)),
             // A handoff waits for the author whatever the network says,
             // unless they asked for it to be handed off again.
             Found::Absent | Found::Unknown(_) if rests => Next::Rest,
@@ -146,3 +157,71 @@ impl Ask {
         }
     }
 }
+
+/// A draft a send left with the author.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Left {
+    uid: String,
+    pub channel: String,
+    id: String,
+}
+
+impl Left {
+    /// `None` for a draft moss has no id for.
+    pub(super) fn of(record: &CopyRecord) -> Option<Self> {
+        let left = Self { uid: record.uid.clone(), channel: record.channel.clone(), id: record.draft()?.id };
+        left.waits(record).then_some(left)
+    }
+
+    fn waits(&self, record: &CopyRecord) -> bool {
+        record.state == State::HandedOff && record.draft().is_some_and(|d| d.id == self.id) && record.handoff.as_ref().is_some_and(|h| !h.scheduled)
+    }
+
+    fn record(&self, records: &Records) -> Option<CopyRecord> {
+        records.get(&self.uid, &self.channel).filter(|r| self.waits(r))
+    }
+}
+
+/// Ask `left`'s network how the draft stands, and record it if it is out.
+/// `load` opens the draft out of sight and answers with what its editor got.
+/// Dropped at any point, it has changed nothing.
+pub async fn look<F: Future<Output = Vec<Seen>>>(folder: &Path, manager: &Arc<PluginManager>, left: &Left, site_url: &str, load: impl FnOnce(DraftCheck) -> F) -> Option<Sent> {
+    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(folder));
+    let turn = records.channel_turn(&left.channel).await.ok()?;
+    let record = left.record(&records)?;
+    let channel = manager.copy_channels().remove(&left.channel)?;
+    let (standing, _turn) = match DraftCheck::of(&record, &channel) {
+        Some(draft) => (draft.standing(&load(draft.clone()).await), turn),
+        None if channel.spec.finds_drafts => {
+            // On its own task, so that a look that is dropped keeps the channel's
+            // turn until the hook has ended: the engine can't run one twice at once.
+            let (manager, left, channel, site_url) = (manager.clone(), left.clone(), channel.clone(), site_url.to_string());
+            tokio::spawn(async move { (looked_up(&manager, &record, &channel, &left, &site_url).await, turn) }).await.ok()?
+        }
+        None => return None,
+    };
+    log::info!(target: "copy", "{} closed {standing}", listed_name(&left.channel));
+    if !standing.is_out() {
+        return None;
+    }
+    // The author may have published, skipped or stopped meanwhile.
+    let _folder = records.turn()?;
+    Some(settle_found(folder, &records, &channel.spec, left.record(&records)?, standing, false))
+}
+
+/// By the draft's id, so the post is read only for its address and title.
+async fn looked_up(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, left: &Left, site_url: &str) -> Standing {
+    let unknown = Standing::NotSeen { read: 0, named: 0, missing: "answer" };
+    let Some(post) = &record.post else { return unknown };
+    match reconcile(manager, record, channel, &post.article, &ShapeOptions::default(), site_url).await {
+        Found::Copy(copy) => copy.url.map_or(unknown, |url| Standing::Published { url }),
+        Found::Waiting(draft, said) if draft.id.as_ref() == Some(&left.id) => {
+            if draft.scheduled { Standing::Scheduled } else if said.is_some() { Standing::Draft } else { unknown }
+        }
+        _ => unknown,
+    }
+}
+
+#[cfg(test)]
+#[path = "found_tests.rs"]
+mod tests;

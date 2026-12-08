@@ -1,24 +1,25 @@
 //! The build's plugin-process seam: the one spawn.
 
 use super::*;
+use crate::plugins::hook_state::AskedBy;
 
 /// Run the process hooks of the folder's plugins on the host's runtime and
-/// return at once; errors are logged, never fatal. `trigger` is `Background`
-/// for a build, which reaches no network, and the person's trigger when the
-/// app opens the folder, which is its import.
+/// return at once; errors are logged, never fatal. `asked_by` sets only the
+/// reach: `Build` for a build, `Person` when the app opens the folder, whose
+/// run fetches. The trigger stays `Background`, so no plugin opens a sign-in.
 pub fn spawn_process_hooks(
     folder_path: &str,
     plugins: Arc<crate::plugins::manager::ManagerCache>,
     spawner: &dyn crate::build::ports::spawner::Spawner,
     project_info: ProjectInfo,
-    trigger: crate::plugins::TriggerContext,
+    asked_by: AskedBy,
 ) -> crate::build::ports::spawner::Joining {
     let folder_path = folder_path.to_string();
 
     // The spawner runs it on moss's ONE async runtime; a second runtime would
     // corrupt the heap, which is why this is a port and not a `tokio::spawn`.
     spawner.spawn(Box::pin(async move {
-        let context = ProcessContext::new(folder_path, project_info, trigger);
+        let context = ProcessContext::for_build(folder_path, project_info);
 
         // Counted AND logged: a process hook that fails means plugin content is
         // missing from this build, so `--strict` must fail on it — a plugin-
@@ -30,7 +31,7 @@ pub fn spawn_process_hooks(
             plugins
                 .get_or_create(&context.project_path)
                 .map_err(|e| format!("plugins could not start: {e}"))?
-                .execute_process(&context)
+                .execute_process(&context, asked_by)
                 .await
         };
         if let Err(e) = run.await {
@@ -92,7 +93,7 @@ pub fn sync(args: &[String]) -> i32 {
         }
     };
     let run = runtime.block_on(async {
-        host.plugins.get_or_create(&folder).map_err(|e| format!("plugins could not start: {e}"))?.execute_process(&context).await.map_err(|e| format!("process hook failed: {e}"))
+        host.plugins.get_or_create(&folder).map_err(|e| format!("plugins could not start: {e}"))?.execute_process(&context, AskedBy::Person).await.map_err(|e| format!("process hook failed: {e}"))
     });
     match run {
         Ok(()) => 0,

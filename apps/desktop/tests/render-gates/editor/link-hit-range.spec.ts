@@ -70,7 +70,7 @@ const PROBES: [string, number, boolean, boolean?][] = [
   ['wikilink brackets', at('[[Some'), false],
   ['aliased wikilink label', at('Shown label', 2), false],
   ['aliased wikilink page', at('Other|', 2), true],
-  ['image path', at('pic.png', 2), true],
+  ['image path', at('pic.png', 2), true, false],
   ['image alt text', at('alt words', 2), false],
   ['image brackets', at('![alt'), false],
 ];
@@ -220,17 +220,17 @@ const GEO = [
 ].join('\n');
 const g = (needle: string, k = 0) => GEO.indexOf(needle) + k;
 
-/** Hover (card), ⌘ + move (hand) and ⌘-click (follow) at a point: all three must agree with `on`. */
-async function expectReference(page: Page, what: string, { x, y }: { x: number; y: number }, on: boolean, handToo = true): Promise<void> {
-  const card = page.locator('.cm-reference-card');
+/** Hover (card), ⌘ + move (hand) and ⌘-click (follow) at a point agree with `on`; `card` overrides the hover, for an embed's path. */
+async function expectReference(page: Page, what: string, { x, y }: { x: number; y: number }, on: boolean, handToo = true, card = on): Promise<void> {
+  const cardEl = page.locator('.cm-reference-card');
   const followed = () => page.evaluate(() => (window as unknown as { __followed: number }).__followed);
   await page.mouse.move(2, 2);
-  await expect(card).toHaveCount(0);
+  await expect(cardEl).toHaveCount(0);
   await page.mouse.move(x, y);
-  if (on) await expect(card, `${what}: card`).toBeVisible();
+  if (card) await expect(cardEl, `${what}: card`).toBeVisible();
   else {
     await page.waitForTimeout(450);
-    await expect(card, `${what}: card`).toHaveCount(0);
+    await expect(cardEl, `${what}: card`).toHaveCount(0);
   }
   await page.mouse.move(2, 2);
   await page.keyboard.down('Meta');
@@ -324,11 +324,10 @@ test('a list item\'s wrapped link: its hung margin is off the text', async ({ pa
   await expectReference(page, 'its URL still answers', await pointAt(page, g('seg1', start)), true);
 });
 
-test('a linked picture: its path shows the picture and follows the link, its outer URL is the link', async ({ page }) => {
+test('a linked picture: its path is the embed\'s, with no card, and its outer URL is the link', async ({ page }) => {
   await armedGeo(page);
   const path = await pointAt(page, g('pic.png', 2));
-  await expectReference(page, 'linked image path', path, true);
-  await expect(page.locator('.cm-reference-card img, .cm-reference-card canvas').first()).toBeVisible();
+  await expectReference(page, 'linked image path', path, true, true, false); // an embed's path follows; its popover, not a card, tells about it
   await expectReference(page, 'linked image alt text', await pointAt(page, g('pic alt', 2)), false);
   await expectReference(page, 'linked image outer URL', await pointAt(page, g('](other.md) picture', 4)), true);
   await expectReference(page, 'linked image outer bracket', await pointAt(page, g('[![pic')), false);

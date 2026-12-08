@@ -1,0 +1,100 @@
+/** The sample projects the demo opens, one per language. Sources: fixtures/README.md. */
+import { parseFlatFrontmatter, Vault } from './vault';
+
+import blakeHomeMd from "./fixtures/blake/William Blake.md";
+import songsHomeMd from "./fixtures/blake/Songs of Experience/Songs of Experience.md";
+import tygerMd from "./fixtures/blake/Songs of Experience/The Tyger.md";
+import londonMd from "./fixtures/blake/Songs of Experience/London.md";
+import sickRoseMd from "./fixtures/blake/Songs of Experience/The Sick Rose.md";
+import poisonTreeMd from "./fixtures/blake/Songs of Experience/A Poison Tree.md";
+
+import zhudaHomeMd from "./fixtures/zhuda/八大山人.md";
+import huaHomeMd from "./fixtures/zhuda/畫/畫.md";
+import geshanMd from "./fixtures/zhuda/畫/個山小像.md";
+import guqinMd from "./fixtures/zhuda/畫/孤禽圖.md";
+import pingjuMd from "./fixtures/zhuda/畫/瓶菊圖.md";
+import yushiMd from "./fixtures/zhuda/畫/魚石圖.md";
+
+// The same pages in simplified characters. The seal text 「刃菴」 keeps its own character.
+import zhudaHansHomeMd from "./fixtures/zhuda-hans/八大山人.md";
+import huaHansHomeMd from "./fixtures/zhuda-hans/画/画.md";
+import geshanHansMd from "./fixtures/zhuda-hans/画/个山小像.md";
+import guqinHansMd from "./fixtures/zhuda-hans/画/孤禽图.md";
+import pingjuHansMd from "./fixtures/zhuda-hans/画/瓶菊图.md";
+import yushiHansMd from "./fixtures/zhuda-hans/画/鱼石图.md";
+
+interface Project {
+  name: string;
+  pages: Record<string, string>;
+  /** The page that opens, which is also the one with versions. */
+  open: string;
+  label: string;
+  /** Its text two versions back, the newer first, made from the page itself by undoing an edit. */
+  older: (body: string) => [string, string];
+}
+
+const without = (body: string, separator: string, parts: number) => `${body.split(separator).slice(0, -parts).join(separator)}\n`;
+const inscriptions = (body: string): [string, string] => [without(body, "\n\n---\n\n", 1), without(body, "\n\n---\n\n", 2)];
+
+const BLAKE: Project = {
+  name: "William Blake",
+  pages: {
+    "William Blake.md": blakeHomeMd,
+    "Songs of Experience/Songs of Experience.md": songsHomeMd,
+    "Songs of Experience/The Tyger.md": tygerMd,
+    "Songs of Experience/London.md": londonMd,
+    "Songs of Experience/The Sick Rose.md": sickRoseMd,
+    "Songs of Experience/A Poison Tree.md": poisonTreeMd,
+  },
+  open: "Songs of Experience/The Tyger.md",
+  label: "Before varying the refrain",
+  older: (body) => [body.replace("Dare frame", "Could frame"), without(body, "\n\n", 1)],
+};
+
+const ZHUDA: Project = {
+  name: "八大山人",
+  pages: {
+    "八大山人.md": zhudaHomeMd,
+    "畫/畫.md": huaHomeMd,
+    "畫/個山小像.md": geshanMd,
+    "畫/孤禽圖.md": guqinMd,
+    "畫/瓶菊圖.md": pingjuMd,
+    "畫/魚石圖.md": yushiMd,
+  },
+  open: "畫/個山小像.md",
+  label: "黃檗一贊之前",
+  older: inscriptions,
+};
+
+const ZHUDA_HANS: Project = {
+  name: "八大山人",
+  pages: {
+    "八大山人.md": zhudaHansHomeMd,
+    "画/画.md": huaHansHomeMd,
+    "画/个山小像.md": geshanHansMd,
+    "画/孤禽图.md": guqinHansMd,
+    "画/瓶菊图.md": pingjuHansMd,
+    "画/鱼石图.md": yushiHansMd,
+  },
+  open: "画/个山小像.md",
+  label: "黄檗一赞之前",
+  older: inscriptions,
+};
+
+const PROJECTS: Record<string, Project> = { "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };
+
+/** The project a page in `lang` opens, and the page that opens first, relative to its root. */
+export function openProject(lang: string): { vault: Vault; defaultOpenRel: string } {
+  const { name, pages, open, label, older } = PROJECTS[lang] ?? BLAKE;
+  const vault = new Vault(`/vault/${name}`, name, lang);
+  for (const [path, raw] of Object.entries(pages)) {
+    const { frontmatter, body } = parseFlatFrontmatter(raw);
+    vault.seedFile(path, frontmatter, body);
+  }
+  const [newer, oldest] = older(parseFlatFrontmatter(pages[open]).body);
+  vault.seedVersions(open, [
+    { publishedAt: "2026-09-15T09:30:00Z", trigger: "manual", label, body: newer },
+    { publishedAt: "2026-09-10T14:00:00Z", trigger: "publish", label: null, body: oldest },
+  ]);
+  return { vault, defaultOpenRel: open };
+}

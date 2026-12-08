@@ -23,6 +23,8 @@ const mockGetDomainStatusForHost = vi.hoisted(() => vi.fn());
 const mockGetAssignableDomains = vi.hoisted(() => vi.fn());
 const mockAssignDomain = vi.hoisted(() => vi.fn());
 const mockLinkCustomDomain = vi.hoisted(() => vi.fn());
+const mockProbeDomain = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ status: 'error', error: 'offline' })));
+const mockGetDomainCdn = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ status: 'error', error: 'offline' })));
 const mockSearchDomains = vi.hoisted(() => vi.fn());
 // NAME_SUGGEST commands used by the dropdown adapter.
 // Default returns empty lookup/suggestions so tests that don't care about
@@ -82,6 +84,8 @@ vi.mock('../../../bindings', async (orig) => {
       getAssignableDomains: (...a: unknown[]) => mockGetAssignableDomains(...a),
       assignDomain: (...a: unknown[]) => mockAssignDomain(...a),
       linkCustomDomain: (...a: unknown[]) => mockLinkCustomDomain(...a),
+      probeDomain: () => mockProbeDomain(),
+      getDomainCdn: () => mockGetDomainCdn(),
       searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
       suggestDomainsFast: (...a: unknown[]) => mockSuggestDomainsFast(...a),
       suggestDomainsExtended: (...a: unknown[]) => mockSuggestDomainsExtended(...a),
@@ -130,6 +134,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
       status: 'ok',
       data: { domain: null, dns_configured: false, dns_configured_at: null, deploy_method: null, last_deployment_url: null, last_deployment_at: null, dns_target: null, site_id: 'my-site' },
     });
+    mockGetDomainStatusForHost.mockResolvedValue({ status: 'ok', data: null });
     mockCheckSubscriptionStatus.mockResolvedValue({ status: 'ok', data: null });
     mockReconcileIdentityEmail.mockResolvedValue(null);
     mockGetHostingEnvironment.mockResolvedValue(HOSTING_ENV_OK);
@@ -177,7 +182,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     expect(document.activeElement).toBe(primary());
     keydown('Enter');
 
-    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com', 'my-site'));
+    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com'));
   });
 
   it('choosing Use in the confirm menu calls assignDomain and refreshes', async () => {
@@ -187,7 +192,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
 
     primary()!.click();
 
-    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com', 'my-site'));
+    await vi.waitFor(() => expect(mockAssignDomain).toHaveBeenCalledWith('myblog.com'));
     expect(document.querySelector('.ctx-menu')).toBeNull();
   });
 
@@ -228,12 +233,32 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     await searchRegistered(root);
 
     const row = document.querySelector<HTMLElement>('[data-action="connect:mine.org"]')!;
-    expect(row.textContent).toContain('mine.org');
-    expect(row.textContent).toContain('Use a domain you already own');
-    expect(row.textContent).toContain('Connect it');
+    expect(row.textContent).toBe('Connect mine.org');
+    expect(document.querySelector('.ctx-menu [role="menuitem"]')).toBe(row);
     expect(row.getAttribute('role')).toBe('menuitem');
     // Reachable by keyboard, so never inert
     expect(row.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('offers Connect first where the check gave no answer, and never for a free name', async () => {
+    const input = await searchRegistered(root);
+    const firstRow = () => document.querySelector('.ctx-menu [role="menuitem"]')?.textContent;
+    const type = async (name: string) => {
+      input.value = name;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(600);
+      await Promise.resolve(); await Promise.resolve();
+    };
+    mockSuggestDomainsFast.mockResolvedValue({ status: 'error', error: 'offline' });
+    await type('www.silent.org');
+    expect(firstRow()).toBe('Connect silent.org');
+
+    mockSuggestDomainsFast.mockResolvedValue({
+      status: 'ok',
+      data: { lookup: [{ domain: 'free.org', status: 'available', price: 12, currency: 'USD' }], suggestions: [], available_count: 1 },
+    });
+    await type('free.org');
+    expect(document.querySelector('[data-action^="connect:"]')).toBeNull();
   });
 
   it('reaches the offer by keyboard and opens its confirm with Enter', async () => {
@@ -249,16 +274,49 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
   });
 
   it('confirming the offer links the domain to this site', async () => {
-    mockLinkCustomDomain.mockResolvedValue({ status: 'ok', data: null });
+    mockLinkCustomDomain.mockResolvedValue({ status: 'ok', data: { acceleration_failed: false } });
     await searchRegistered(root);
 
     document.querySelector<HTMLElement>('[data-action="connect:mine.org"]')!.click();
     primary()!.click();
 
     await vi.waitFor(() => {
-      expect(mockLinkCustomDomain).toHaveBeenCalledWith('my-site', 'mine.org');
+      expect(mockLinkCustomDomain).toHaveBeenCalledWith('mine.org');
     });
     expect(mockAssignDomain).not.toHaveBeenCalled();
+  });
+
+  it('shows a connected domain whose acceleration was refused as linked, with the reason beside the link that tries again', async () => {
+    const expected = { record_type: 'A', name: '@', value: '203.0.113.9' };
+    mockLinkCustomDomain.mockImplementation(async () => {
+      const { data } = await mockGetDomainStatus();
+      mockGetDomainStatus.mockResolvedValue({ status: 'ok', data: { ...data, domain: 'mine.org', deploy_method: 'moss' } });
+      return { status: 'ok', data: { acceleration_failed: true } };
+    });
+    mockProbeDomain.mockResolvedValueOnce({
+      status: 'ok',
+      data: { host: 'mine.org', records: [{ status: 'missing', expected }], https: { kind: 'silent', reason: 'refused' }, checked_at: 1_770_000_000 },
+    });
+    mockGetDomainCdn.mockResolvedValueOnce({ status: 'ok', data: { cdn_status: 'disabled', managed: false, records: [] } });
+    await searchRegistered(root);
+
+    document.querySelector<HTMLElement>('[data-action="connect:mine.org"]')!.click();
+    primary()!.click();
+
+    await vi.waitFor(() => {
+      expect(root.querySelector('.moss-domain-quiet')?.textContent).toBe("Finish setting up acceleration Couldn't start. Try again later.");
+    });
+    expect(root.querySelector('.moss-domain-ledger')?.textContent).toContain('Linked to your site');
+    expect(confirmMenu()).toBeNull();
+
+    mockLinkCustomDomain.mockClear();
+    mockLinkCustomDomain.mockResolvedValue({ status: 'ok', data: { acceleration_failed: false } });
+    const finish = () => root.querySelector<HTMLButtonElement>('[data-domain-action="quiet"]')!;
+    finish().click();
+    expect(finish().disabled).toBe(true);
+    await vi.waitFor(() => expect(finish().disabled).toBe(false));
+    expect(mockLinkCustomDomain.mock.calls).toEqual([['mine.org']]);
+    expect(root.querySelector('.moss-domain-quiet')!.textContent).toBe('Finish setting up acceleration');
   });
 
   it('reports a refused link in the confirm menu, which stays open to retry or cancel', async () => {
@@ -372,8 +430,7 @@ describe('DeploymentSection — inline domain reassign confirm/error', () => {
     expect(text).toContain('other.com');
     expect(text).toContain('to this folder');
     expect(text).toContain('other-site');
-    expect(text).toContain('After switching');
-    expect(text).toContain('fall back to its mosspub.com address');
+    expect(text).toContain('goes back to other-site.');
     expect(primary()?.textContent).toBe('Switch');
     expect(primary()?.classList.contains('danger')).toBe(true);
   });
@@ -1023,7 +1080,7 @@ describe('DeploymentSection — Spotlight domain combo', () => {
 
     const rows = Array.from(document.querySelectorAll<HTMLElement>('.ctx-item'));
     const hosts = rows.map(el => el.querySelector('.ctx-label')?.textContent);
-    expect(hosts).toEqual(['acme.com', 'acme.example', 'acme.net', 'acme.io']);
+    expect(hosts).toEqual(['acme.com', 'acme.example', 'acme.net', 'Connect acme.io']);
 
     vi.useRealTimers();
     section.unmount();

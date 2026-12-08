@@ -9,26 +9,38 @@ builds_on: ["[[Folders and pages]]"]
 goes_on_to: ["[[Sites in several languages]]"]
 ---
 
-Page settings are what the writing doesn't say about a page: when it was written, which picture stands for it, where it shows. In moss they're the small chips above the page, similar to properties in Obsidian or Notion.
+Page settings are the chips above a page: its date, its cover, where it shows.
 
-## The chips
+## Change, add and remove
 
-A page shows a chip for each setting it has. **Title** and **Description** show what moss will use until you change them. Click a chip to change it, and right-click it for **Remove field**.
+Click the **Date** chip and set another day. [▶](#scene=change-date)
 
-Press the **+** at the end of the row to add one. The list is grouped into **This Page**, **Child Pages**, **Child Styles** and **Whole Site**, and **Search properties…** finds one by name. Any chip that didn't fit in the row is at the top of the same list.
+Right-click a chip and choose **Remove setting**. [▶](#scene=remove-field)
 
-## The ones most pages use
+Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓. [▶](#scene=show-in-nav)
 
-- **Date**: when the page was published.
-- **Cover**: the picture or video at the top.
-- **Tags**: the page's tags, with any #hashtags from the writing added in.
-- **URL**: a short address that stays the same when you rename the page.
-- **Draft**: in your preview only, never published.
-- **Listed**: off keeps the page out of lists and feeds; its link still works.
-- **Search engines**: what search engines are asked to do with the page ([[AI and search engines]]).
+The page is now in your site's menu. To find a setting in the list, type part of its name.[^hidden]
 
-On a section's front page, **Sort** sets the order of the pages inside it and **Child Layout** how they're shown. The chips for menus, **Show in Nav**, **Nav label**, **Order** and **Footer**, are in [[Folders and pages]].
+## What you can set
 
-Want a setting of your own, like a venue or a catalogue number, on every page of a kind? Ask your AI agent to add it, and it shows up in the **+** list.
+- **Date**: when it was published.
+- **Description**: the summary in lists, search results and link previews.
+- **Cover**: the picture that stands for it in lists ([[Media and files]]).
+- **Tags**: each tag gets a page that lists everything with it.
+- **URL**: a short address that stays when you rename the page.
+- **Search engines**: off asks them to skip the page, and leaves it out of your own lists, feeds and search ([[AI and search engines]]).
+
+**Draft**, **Listed**, **Readers** and the ones for the menu are in [[Folders and pages]].
+
+On a folder's home page, **Sort** sets the order of its pages and **Child Layout** how they're shown.
+
+## A setting of your own
+
+In moss
+: \+ after the chips › type a name, such as Venue › New setting › Text, Number, Date, Link or Page › Add
+
+What you fill in shows on the page, and every page's **+** list now has the setting.
+
+[^hidden]: Chips that don't fit in the row are at the top of the same list.
 
 Details: [[Page settings reference]]

@@ -74,7 +74,7 @@ import { mountImportDoor, importAddress } from "./import-door";
 import { mountUpdateLine } from "./update-line";
 import { askOnFirstOpen } from "./first-open-consent";
 import { openCtxMenu } from "@symbiosis-lab/moss-ui/ui/shared/ui/ctx-menu";
-import { inspectImportSource, pickImportTarget, startImport, takePendingImport } from "../platform/site-creation";
+import { inspectImportSource, pickImportFile, pickImportTarget, startImport, takePendingImport } from "../platform/site-creation";
 import { APP_KEYS } from "../shared/app-keys";
 
 let importDoor: ReturnType<typeof mountImportDoor> | null = null;
@@ -390,6 +390,7 @@ function init(): void {
     inspect: inspectImportSource,
     onClose: () => { void drainImportRequests(); },
     pickTarget: pickImportTarget,
+    pickFile: pickImportFile,
     start: async (source, typed, path, recognised, waiting) => {
       const result = await startImport({ source, typed, target: { kind: "newFolder", path }, recognised, waiting });
       // A failure the import's task reported is the opened folder's notice.

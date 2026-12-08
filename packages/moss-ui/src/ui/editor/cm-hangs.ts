@@ -4,8 +4,8 @@
 
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { shortcodeFences } from '@symbiosis-lab/moss-syntax/cm6';
-import { blockEmbedsIn } from './cm/embed-lines';
+import { shortcodeDividers, shortcodeFences } from '@symbiosis-lab/moss-syntax/cm6';
+import { blockEmbedsIn } from './cm/embed/embed-lines';
 
 // ── What is a hang ───────────────────────────────────────────────────────
 //
@@ -24,8 +24,11 @@ export interface Hang {
   to: number;
   atomFrom: number;
   /** What the indicator says about its line, and how deep: a heading's `#` count, a quote's `>` count, a paired fence's nesting depth (0 for an embed's `!`). */
-  kind: 'heading' | 'quote' | 'fence-open' | 'fence-close' | 'embed';
+  kind: 'heading' | 'quote' | 'fence-open' | 'fence-close' | 'embed' | 'divider';
+  /** For a `divider`, the number of the cell it opens. */
   level: number;
+  /** The line is all mark and the caret never rests on it: the arrows cross it and a click selects it. Only a `+++` inside a paired block; a closing fence is not whole, since Backspace on it unwraps the block and a block that ends the document needs the line to type below it. */
+  whole?: boolean;
 }
 
 const isHeading = (name: string): boolean => /^ATXHeading[1-6]$/.test(name);
@@ -51,10 +54,15 @@ const inListItem = (node: { name: string; parent: unknown }): boolean => {
 export function hangsIn(state: EditorState, from: number, to: number): Hang[] {
   const out: Hang[] = [];
   const runs = new Map<number, { from: number; to: number }>();
-  const span = (at: number, end: number, kind: Hang['kind'], level: number) => {
+  const span = (at: number, end: number, kind: Hang['kind'], level: number, whole = false) => {
     const line = state.doc.lineAt(at);
     const indentOnly = state.doc.sliceString(line.from, at).trim() === '';
-    out.push({ from: at, to: end, atomFrom: indentOnly ? line.from : at, kind, level });
+    out.push({ from: at, to: end, atomFrom: indentOnly ? line.from : at, kind, level, ...(whole && { whole }) });
+  };
+  const first = <T extends { from: number }>(sorted: readonly T[]): number => {
+    let lo = 0, hi = sorted.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid].from < from) lo = mid + 1; else hi = mid; }
+    return lo;
   };
   syntaxTree(state).iterate({
     from,
@@ -80,12 +88,12 @@ export function hangsIn(state: EditorState, from: number, to: number): Hang[] {
     },
   });
   const fences = shortcodeFences(state);
-  let lo = 0, hi = fences.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (fences[mid].from < from) lo = mid + 1; else hi = mid; }
-  for (; lo < fences.length && fences[lo].from <= to; lo++) {
-    const f = fences[lo];
+  for (let i = first(fences); i < fences.length && fences[i].from <= to; i++) {
+    const f = fences[i];
     span(f.from, f.to, f.role === 'open' ? 'fence-open' : 'fence-close', f.depth);
   }
+  const dividers = shortcodeDividers(state);
+  for (let i = first(dividers); i < dividers.length && dividers[i].from <= to; i++) span(dividers[i].from, dividers[i].to, 'divider', dividers[i].cell, true);
   for (const b of blockEmbedsIn(state, from, to)) {
     if (!b.unit && !inListItem(b.treeNode)) span(b.from, b.from + 1, 'embed', 0);
   }
@@ -98,6 +106,9 @@ export function hangsOnLine(state: EditorState, pos: number): Hang[] {
   const line = state.doc.lineAt(pos);
   return hangsIn(state, line.from, line.to);
 }
+
+/** The `+++` object on the line holding `pos`, or null. */
+export const wholeOnLine = (state: EditorState, pos: number): Hang | null => hangsOnLine(state, pos).find((h) => h.whole) ?? null;
 
 /** Where the text of a hung line starts (the end of its last indicator), or -1 when nothing hangs on it. */
 export const textStartOf = (hangs: readonly Hang[]): number => hangs.length ? hangs[hangs.length - 1].to : -1;
@@ -112,6 +123,8 @@ export function indicatorEndingAt(state: EditorState, pos: number): Hang | null 
   const hangs = hangsOnLine(state, pos);
   return textStartOf(hangs) === pos ? hangs[hangs.length - 1] : null;
 }
+
+export const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fence-close';
 
 /** A hung opening fence, heading `#` or embed `!` that starts its line: the handle for dragging its block, section or line. A heading after a quote's `>` or a list marker is not one. */
 export const isGrip = (h: Hang, lineFrom: number): boolean => (h.kind === 'fence-open' || h.kind === 'heading' || h.kind === 'embed') && h.atomFrom === lineFrom;

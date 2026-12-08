@@ -94,7 +94,7 @@ fn a_theme_token_is_not_shadowed_by_an_inline_declaration() {
     // moss's own rules prefer the public token and fall back to the per-item one.
     let css = moss_css(&out);
     assert!(
-        css.contains("[data-cover-color] .moss-card-content{background:var(--moss-cover-color,var(--item-cover-color))"),
+        css.contains("[data-cover-color]:where([data-shape=\"grid\"]) .moss-card-body{background:var(--moss-cover-color,var(--item-cover-color))"),
         "card band rule: {css}"
     );
     assert!(css.contains("var(--moss-hero-panel-bg,var(--item-hero-panel-bg"), "panel rule: {css}");
@@ -170,7 +170,7 @@ fn cover_ink_token_is_read_by_moss_rules() {
 
     // Every line in the full ink, not a fade of it: the band is darkened only until full ink reaches 4.5:1.
     assert!(
-        css.contains("[data-cover-color].moss-card-content:is(.moss-card-title,.moss-card-meta,.moss-card-kicker,.moss-card-description){color:var(--moss-cover-ink,#fff)"),
+        css.contains("[data-cover-color]:where([data-shape=\"grid\"]).moss-card-body:is(.moss-card-title,.moss-card-meta,.moss-card-kicker,.moss-card-description){color:var(--moss-cover-ink,#fff)"),
         "cover lines: {css}"
     );
 }

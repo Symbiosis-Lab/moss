@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use moss_core::ast::shortcode_extract::{extract_shortcodes_with_config, CssRegionSpan};
 use moss_core::ast::ParseConfig;
 
-use crate::build::theme_lint::{split_top_level, style_rules};
+use moss_core::css::{split_top_level, style_rules};
 
 mod order_rules;
 mod own_classes;
@@ -262,12 +262,16 @@ pub(super) fn to_json(report: &SurfaceReport) -> serde_json::Value {
         .collect();
     let theme_rules = match &report.theme_rules {
         ThemeRules::NoBuild => serde_json::json!({ "checked": false }),
-        ThemeRules::Checked { pages, unmatched } => {
+        ThemeRules::Checked { pages, unmatched, partial } => {
             let rules: Vec<serde_json::Value> = unmatched
                 .iter()
                 .map(|r| serde_json::json!({ "path": r.path, "line": r.line, "selector": r.selector, "scripted": r.scripted, "listing": r.listing }))
                 .collect();
-            serde_json::json!({ "checked": true, "pages": pages, "unmatched": rules })
+            let partial: Vec<serde_json::Value> = partial
+                .iter()
+                .map(|r| serde_json::json!({ "path": r.path, "line": r.line, "selector": r.selector, "reached": r.reached, "carried": r.carried, "first_missed": r.first_missed }))
+                .collect();
+            serde_json::json!({ "checked": true, "pages": pages, "unmatched": rules, "partial_reach": partial })
         }
     };
     let order_rules: Vec<serde_json::Value> = report
@@ -457,12 +461,12 @@ fn render_order_rules(found: &OrderRules, out: &mut String) {
 
 /// The theme-rules section.
 fn render_theme_rules(rules: &ThemeRules, out: &mut String) {
-    let (pages, unmatched) = match rules {
+    let (pages, unmatched, partial) = match rules {
         ThemeRules::NoBuild => {
             out.push_str("Theme rules were not checked: the site has no build yet. Run `moss build`, then this again.\n");
             return;
         }
-        ThemeRules::Checked { pages, unmatched } => (pages, unmatched),
+        ThemeRules::Checked { pages, unmatched, partial } => (pages, unmatched, partial),
     };
     let dead: Vec<&UnmatchedRule> = unmatched.iter().filter(|r| r.is_dead()).collect();
     let scripted: Vec<&UnmatchedRule> = unmatched.iter().filter(|r| !r.scripted.is_empty()).collect();
@@ -487,6 +491,13 @@ fn render_theme_rules(rules: &ThemeRules, out: &mut String) {
         out.push_str("Theme rules that match nothing in the built HTML but name a folder listing's class, which a date or a draft can empty on the day of the build:\n");
         for r in &listing {
             out.push_str(&format!("  {:<width$}  {}  (listing class {})\n", loc(r), r.selector, r.listing.join(", ")));
+        }
+    }
+    if !partial.is_empty() {
+        out.push_str("Card rules that miss some cards; select the card by its own attributes, as .moss-card[data-shape=list]:\n");
+        let width = partial.iter().map(|r| format!("{}:{}", r.path, r.line).chars().count()).max().unwrap_or(0);
+        for r in partial {
+            out.push_str(&format!("  {:<width$}  {}  (reaches {} of {}; first missed on {})\n", format!("{}:{}", r.path, r.line), r.selector, r.reached, r.carried, r.first_missed));
         }
     }
 }
@@ -596,7 +607,7 @@ mod tests {
         let dir = fixture();
         write(dir.path(), MossPaths::new(dir.path()).staging_dir().join("index.html"), "<html><body><p>x</p></body></html>");
         let report = audit(dir.path());
-        let ThemeRules::Checked { pages, unmatched } = &report.theme_rules else { panic!("the staged build was read") };
+        let ThemeRules::Checked { pages, unmatched, .. } = &report.theme_rules else { panic!("the staged build was read") };
         assert_eq!(*pages, 1);
         assert_eq!(unmatched.iter().map(|r| (r.line, r.selector.as_str())).collect::<Vec<_>>(), vec![(4, "body[data-path^=\"/housing/\"]")]);
         let text = render_text(&report);

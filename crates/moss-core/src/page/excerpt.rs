@@ -681,23 +681,38 @@ pub fn strip_markdown_inline(text: &str) -> String {
 /// strippers above must not read it as syntax: outside a code span or `$`
 /// math, where a backslash is kept as written, each one is held as a
 /// private-use stand-in until [`release_escapes`] puts the character back
-/// without its backslash.
+/// without its backslash. A character reference (`&#58;`, `&amp;`) is its
+/// character, held the same way when it is a sign.
 fn hold_escapes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut verbatim: Option<char> = None;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
         match c {
             '`' | '$' if verbatim.is_none_or(|open| open == c) => verbatim = verbatim.xor(Some(c)),
-            '\\' if verbatim.is_none() && chars.peek().is_some_and(char::is_ascii_punctuation) => {
-                out.extend(chars.next().and_then(|n| char::from_u32(HELD_ESCAPE + n as u32)));
+            '\\' if verbatim.is_none() && chars.peek().is_some_and(|(_, n)| n.is_ascii_punctuation()) => {
+                out.extend(chars.next().and_then(|(_, n)| char::from_u32(HELD_ESCAPE + n as u32)));
                 continue;
+            }
+            '&' if verbatim.is_none() => {
+                if let Some((meant, len)) = text.get(at..).and_then(character_reference) {
+                    out.push(if meant.is_ascii_punctuation() { char::from_u32(HELD_ESCAPE + meant as u32).unwrap_or(meant) } else { meant });
+                    while chars.next_if(|(next, _)| *next < at + len).is_some() {}
+                    continue;
+                }
             }
             _ => {}
         }
         out.push(c);
     }
     out
+}
+
+/// The character a reference at the start of `text` stands for, and the
+/// reference's length.
+fn character_reference(text: &str) -> Option<(char, usize)> {
+    let end = text.bytes().take(11).position(|b| b == b';')?;
+    crate::html_entities::decode_token(text.get(1..end)?).map(|meant| (meant, end + 1))
 }
 
 const HELD_ESCAPE: u32 = 0xE000;

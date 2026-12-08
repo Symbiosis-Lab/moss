@@ -8,23 +8,15 @@
  *
  * ## The four states
  *
- *   no badge          the channel is not selected
- *   hollow green ring the channel is selected and something is waiting to publish
- *   solid green dot   the channel is selected and everything is up to date
- *   solid amber dot   the last attempt failed — this needs attention
+ *   no badge             the channel is off
+ *   solid green dot      the next publish sends there
+ *   check, gray logo     it is already out, with nothing new to send
+ *   amber dot with "!"   it waits for the author, and no publish sends it
  *
  * That is the whole vocabulary, deliberately: in-flight progress belongs to
  * the ship ring around the publish button, and a chip that flickers through
  * glyphs during a publish is noise. What the chip answers, at rest, is one
- * question — *would publishing here do anything?*
- *
- * ## Selection is the outermost gate
- *
- * `off` is not one option among four; it wins over everything. A chip the user
- * has switched off shows no badge no matter what the channel's history is.
- * Callers must resolve selection BEFORE consulting any transient override —
- * see `applyButtonState` in publication-manager.ts — or a "published" dot
- * shows on a channel the user just unchecked.
+ * question: *would publishing here do anything?*
  *
  * `channel-icon.ts` owns how each badge *looks*; this module owns what each
  * channel *state* means. Keeping them apart lets the component stay
@@ -35,16 +27,8 @@ import type { ChannelIconBadge } from "@symbiosis-lab/moss-ui/ui/components/chan
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 /**
- * The normalized lamp state of a single channel in the rail.
- *
- *  - `off`       — not selected → no badge. Outranks every other state.
- *  - `pending`   — selected, and there is something to publish → hollow ring.
- *                  Also the honest answer whenever we do not yet know: an
- *                  unclassified change set renders as the ring, never as a
- *                  false "all clear".
- *  - `current`   — selected, and nothing is waiting → filled green dot.
- *  - `attention` — the last publish to this channel failed → filled amber dot.
- *                  Survives navigation; cleared by the next publish attempt.
+ * `pending` is also the honest answer while moss doesn't know whether something
+ * waits: never a false check. `current` holds whether the channel is on or off.
  */
 export type ChannelLampState = "off" | "pending" | "current" | "attention";
 
@@ -53,13 +37,11 @@ export function channelBadge(state: ChannelLampState): ChannelIconBadge | undefi
     case "off":
       return undefined;
     case "pending":
-      return { kind: "circle" };
-    case "current":
       return { kind: "dot" };
+    case "current":
+      return { kind: "check" };
     case "attention":
-      // The same disc as `current`, repainted — so a channel that fails morphs
-      // green → amber in place rather than swapping in a foreign glyph.
-      return { kind: "dot", tone: "attention" };
+      return { kind: "bang" };
   }
 }
 
@@ -72,8 +54,8 @@ export type ChannelOrigin = "folder" | "post" | "left-out" | "live-before";
 
 /**
  * The chip's hover and screen-reader text: the channel's name, its state in
- * words, and what a click does. Every state is named, because a hollow ring
- * or a 14px disc is not self-explanatory to a first-time user. A record of
+ * words, and what a click does. Every state is named, because a 14px disc is
+ * not self-explanatory to a first-time user. A record of
  * what happened (`current`, `attention`) outranks why the channel is chosen.
  */
 export function lampTooltip(channelName: string, lamp: ChannelLampState, origin?: ChannelOrigin | null): string {
@@ -100,6 +82,6 @@ const LAMP_STATE_KEY = {
 const LAMP_HINT_KEY = {
   off: "pubmgr.lamp.hint_include",
   pending: "pubmgr.lamp.hint_leave_out",
-  current: "pubmgr.lamp.hint_leave_out",
-  attention: "pubmgr.lamp.hint_retry",
-} as const satisfies Record<ChannelLampState, string>;
+  current: null,
+  attention: null,
+} as const satisfies Record<ChannelLampState, string | null>;

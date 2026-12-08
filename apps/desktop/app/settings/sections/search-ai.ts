@@ -16,7 +16,7 @@ type Uses = Record<Use, boolean>;
 
 const USES: Use[] = ['search', 'answers', 'training'];
 const DEFAULT_USES: Uses = { search: true, answers: true, training: false };
-const WHO_FOLLOWS = 'https://mosspub.com/docs/on-the-web/who-follows/';
+const WHO_FOLLOWS = 'https://mosspub.com/docs/ai/';
 
 export class SearchAiSection implements SettingsSection {
   readonly id = 'ai';

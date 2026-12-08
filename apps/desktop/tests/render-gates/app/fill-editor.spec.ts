@@ -21,37 +21,64 @@ const SCRIPT = readFileSync(resolve(HERE, '../../../../../crates/moss-desktop/sr
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MARK = '⟦moss-picture-';
 
-type Editor = { files: boolean; refuses?: boolean };
+// `draft`: an editor in the manner of ProseMirror that has loaded a saved draft.
+// It keeps its own selection, at the draft's end once loaded, and takes the
+// page's only from a selectionchange while it has focus. A hidden panel's engine
+// sends no selectionchange; ignoring trusted ones stands in for that here.
+// `files: 'preview'`: a pasted file shows as a local preview the editor never uploads, as LinkedIn's does.
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string };
 
-async function editor(page: Page, { files, refuses = false }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, script }) => {
+    ({ files, refuses, draft, script }) => {
       const ed = document.getElementById('ed')!;
+      let own: Range | null = null;
+      if (draft !== undefined) {
+        ed.innerHTML = draft;
+        own = document.createRange();
+        own.selectNodeContents(ed);
+        own.collapse(false);
+        document.addEventListener('selectionchange', (e) => {
+          if (e.isTrusted || document.activeElement !== ed) return;
+          own = getSelection()!.getRangeAt(0).cloneRange();
+        });
+      }
+      // The editor's own caret, where it keeps one, moves past what went in.
+      const put = (range: Range, node: Node) => {
+        const last = node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node.lastChild : node;
+        range.insertNode(node);
+        if (!own) return;
+        own = document.createRange();
+        if (last) own.setStartAfter(last);
+        own.collapse(true);
+      };
       ed.addEventListener('paste', (e) => {
         e.preventDefault();
         if (refuses) return;
-        const range = getSelection()!.getRangeAt(0);
+        const range = own ?? getSelection()!.getRangeAt(0);
         const file = e.clipboardData!.files[0];
         if (file) {
           if (!files) return;
           const img = document.createElement('img');
           img.alt = file.name;
+          if (files === 'preview') img.src = 'data:image/png;base64,';
           range.deleteContents();
-          range.insertNode(img);
+          put(range, img);
           return;
         }
         range.deleteContents();
-        range.insertNode(range.createContextualFragment(e.clipboardData!.getData('text/html')));
+        const html = range.createContextualFragment(e.clipboardData!.getData('text/html'));
+        put(range, html);
       });
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, script: SCRIPT },
+    { files, refuses, draft, script: SCRIPT },
   );
 }
 
-type Answer = { result: string; placed: number; missing: string[]; url: string; error?: string };
+type Answer = { result: string; placed: number; missing: string[]; pastes: string[]; url: string; error?: string };
 const fill = async (page: Page, job: object): Promise<Answer> =>
   JSON.parse(await page.evaluate((job) => (window as unknown as { fill: (job: string) => Promise<string> }).fill(job), JSON.stringify(job)));
 const body = (page: Page) => page.locator('#ed').innerHTML();
@@ -100,7 +127,7 @@ test('Chinese and right-to-left text arrive whole', async ({ page }) => {
 test('each picture lands where it was, between the text around it, and no mark is left', async ({ page }) => {
   await editor(page, { files: true });
   const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), article[1], picture('b.png')], picture_ms: 2000 });
-  expect(answer).toMatchObject({ result: 'filled', placed: 2, missing: [] });
+  expect(answer).toMatchObject({ result: 'filled', placed: 2, missing: [], pastes: ['placed', 'placed'] });
   const html = await body(page);
   expect(html).not.toContain(MARK);
   expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
@@ -135,6 +162,17 @@ test('an editor and a contenteditable title holding a previous article are repla
   expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('tail'));
 });
 
+test('a draft the editor loaded and keeps its own selection over is replaced, not appended to', async ({ page }) => {
+  const once = [{ html: '<p>This essay was originally a talk.</p>' }, picture('a.png'), { html: '<p>Originally published on Example.</p>' }];
+  await editor(page, { files: true, draft: '<p>This essay was originally a talk.</p><img alt="a.png"><p>Originally published on Example.</p>' });
+  const answer = await fill(page, { editor: target, parts: once, picture_ms: 2000 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
+  const html = await body(page);
+  expect(html.split('originally a talk').length - 1).toBe(1);
+  expect(html.split('alt="a.png"').length - 1).toBe(1);
+  expect(html).not.toContain(MARK);
+});
+
 test('an editor holding only a picture is replaced, not appended to', async ({ page }) => {
   await editor(page, { files: true });
   await page.evaluate(() => {
@@ -152,6 +190,12 @@ test('a picture the editor does not take is named, and its mark removed', async 
   const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png')], picture_ms: 500 });
   expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: ['https://site.example/a.png'] });
   expect(await body(page)).not.toContain(MARK);
+});
+
+test('the paste of each picture says how it ended, so a send log shows which the editor ignored', async ({ page }) => {
+  await editor(page, { files: false });
+  const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), picture('b.png')], picture_ms: 500 });
+  expect(answer.pastes).toEqual(['ignored', 'skipped']);
 });
 
 test('a fill that fails halfway leaves no mark in the draft and names the pictures not placed', async ({ page }) => {
@@ -431,6 +475,60 @@ for (const [what, page_] of [
 // The host steps the app runs around the fill: find a control for its native
 // click, give a file field the cover, and keep the person's input off a page
 // that is out of sight.
+// LinkedIn's selectors, and a published article whose comment field matches them.
+test.describe('an editor known by its addresses', () => {
+  const LINKEDIN = { body: '.ProseMirror[contenteditable="true"]', title: 'textarea', at: ['https://www.linkedin.com/article/'] };
+  const job = (step: object) => ({ ...step, at: LINKEDIN.at });
+  const text = job({ editor: LINKEDIN, title: 'My title', parts: [{ html: '<p>My article</p>' }], timeout_ms: 300 });
+  const open = async (page: Page, url: string) => {
+    await page.route('https://www.linkedin.com/**', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<meta charset="utf-8"><textarea></textarea><button>Add a cover</button><input type="file">'
+        + '<div class="ProseMirror" contenteditable="true" style="min-height:40px"></div>',
+    }));
+    await page.goto(url);
+    await page.evaluate((script) => {
+      const w = window as unknown as { fill: unknown; touched: string[] };
+      w.fill = new (Object.getPrototypeOf(async function () {}).constructor)('job', script);
+      w.touched = [];
+      for (const type of ['click', 'input', 'change', 'paste', 'focusin']) document.addEventListener(type, (e) => w.touched.push(type), true);
+      document.querySelector('.ProseMirror')!.addEventListener('paste', (e) => {
+        e.preventDefault();
+        (e.currentTarget as Element).innerHTML = (e as ClipboardEvent).clipboardData!.getData('text/html');
+      });
+    }, SCRIPT);
+  };
+  const wrote = (page: Page) => page.evaluate(() => ({
+    title: document.querySelector('textarea')!.value,
+    body: document.querySelector('.ProseMirror')!.textContent,
+    touched: (window as unknown as { touched: string[] }).touched.length,
+  }));
+
+  test('a published article\'s comment field is not one: no text, no title, no cover, no click', async ({ page }) => {
+    await open(page, 'https://www.linkedin.com/pulse/my-article/');
+    expect(await fill(page, text)).toMatchObject({ result: 'no-editor', placed: 0 });
+    const cover = ['text:Add a cover', 'input[type=file]'];
+    expect(await fill(page, job({ step: 'first', targets: cover, ms: 0 }))).toEqual({ first: -1 });
+    for (const step of ['click', 'locate']) {
+      for (const target of [cover[0], LINKEDIN.body]) expect(await fill(page, job({ step, target, ms: 0 }))).toEqual({});
+    }
+    expect(await fill(page, job({ step: 'file', target: cover[1], ms: 0, picture: picture('c.png').picture }))).toEqual({});
+    expect(await wrote(page)).toEqual({ title: '', body: '', touched: 0 });
+  });
+
+  test('the editor is filled at the new article\'s address and at the draft\'s it moves to', async ({ page }) => {
+    await open(page, 'https://www.linkedin.com/article/new/');
+    for (const move of [null, '/article/edit/7/']) {
+      if (move) await page.evaluate((to) => {
+        history.pushState({}, '', to);
+        document.querySelector('textarea')!.value = document.querySelector('.ProseMirror')!.innerHTML = '';
+      }, move);
+      expect(await fill(page, text)).toMatchObject({ result: 'filled', missing: [] });
+      expect(await wrote(page)).toMatchObject({ title: 'My title', body: 'My article' });
+    }
+  });
+});
+
 test.describe('host steps', () => {
   type Step = Record<string, unknown>;
   const step = (page: Page, job: Step) => fill(page, job) as unknown as Promise<Record<string, unknown>>;
@@ -458,6 +556,46 @@ test.describe('host steps', () => {
     expect(await step(page, { step: 'locate', target: 'text:Upload', ms: 300 })).toEqual({});
   });
 
+  // LinkedIn's article editor, put together from what others measured on it: it
+  // has a Next of its own, and the cover dialog's Next waits for the preview.
+  for (const backdrop of [true, false]) {
+    test(`a cover's Next is the dialog's, not the editor's, ${backdrop ? 'under a backdrop' : 'in a marked dialog without one'}`, async ({ page }) => {
+      await controls(page);
+      await page.evaluate((backdrop) => {
+        document.body.innerHTML = '<header style="height:40px"><button id="editor-next" aria-label="Next">Next</button></header>'
+          + '<div role="dialog" hidden><button>Upload from computer</button></div>'
+          + '<button id="up">Upload from computer</button><div id="ed" contenteditable="true"></div>';
+        const q = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+        q('#up').onclick = () => {
+          q('#ed').insertAdjacentHTML('afterend', `<div id="over" style="position:fixed;inset:${backdrop ? '0' : '60px 0 0'}"><div ${backdrop ? '' : 'role="dialog"'}>`
+            + '<input id="file" type="file"><button id="dialog-next" disabled><span>Next</span></button></div></div>');
+          q('#file').onchange = () => setTimeout(() => q('#dialog-next').removeAttribute('disabled'), 600);
+          q('#dialog-next').onclick = () => {
+            q('#over').remove();
+            q('#up').outerHTML = '<button aria-label="Remove the cover">x</button>';
+          };
+        };
+      }, backdrop);
+      const click = async (target: string) => {
+        const at = await step(page, { step: 'locate', target, ms: 2000 });
+        await page.mouse.click(at.x as number, at.y as number);
+      };
+      await click('text:Upload from computer');
+      await step(page, { step: 'file', target: '#file', ms: 500, picture: picture('c.png').picture });
+      await click('text:Next');
+      expect((await heard(page)).filter((e) => e.startsWith('click'))).not.toContain('click:editor-next');
+      expect(await step(page, { step: 'wait', target: '[aria-label="Remove the cover"]', ms: 500 })).toEqual({ found: true });
+    });
+  }
+
+  test('of two controls, the one the page shows is told', async ({ page }) => {
+    await controls(page);
+    const which = (targets: string[]) => step(page, { step: 'first', targets, ms: 300 });
+    expect(await which(['#cover', 'text:Upload from computer'])).toEqual({ first: 1 });
+    expect(await which(['#file', 'text:Upload from computer'])).toEqual({ first: 0 });
+    expect(await which(['#cover', '#none'])).toEqual({ first: -1 });
+  });
+
   test('a file field takes the cover as if chosen', async ({ page }) => {
     await controls(page);
     const answer = await step(page, { step: 'file', target: '#file', ms: 0, picture: { url: 'https://site.example/c.png', name: 'c.png', type: 'image/png', base64: PNG } });
@@ -475,6 +613,19 @@ test.describe('host steps', () => {
     expect(await state()).toEqual({ page: clear.page, covered: true });
     await page.evaluate(() => { document.getElementById('over')!.outerHTML = '<div aria-modal="true" style="position:fixed;top:0;width:9px;height:9px"></div>'; });
     expect((await state()).covered).toBe(true);
+  });
+
+  test('the hand-over says whether a dialog is open and whether a press reaches the editor', async ({ page }) => {
+    await controls(page);
+    await page.evaluate(() => { const ed = document.getElementById('ed')!; ed.textContent = 'Text.'; ed.scrollIntoView(); });
+    const handed = () => step(page, { step: 'guard', on: false });
+    expect(await handed()).toEqual({ on: false, dialog: false, editable: true });
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="over" style="position:fixed;inset:0"></div>'));
+    expect(await handed()).toEqual({ on: false, dialog: false, editable: false });
+    await page.evaluate(() => { document.getElementById('over')!.setAttribute('aria-modal', 'true'); });
+    expect(await handed()).toEqual({ on: false, dialog: true, editable: false });
+    await page.evaluate(() => { document.getElementById('over')!.remove(); document.getElementById('ed')!.setAttribute('contenteditable', 'false'); });
+    expect(await handed()).toEqual({ on: false, dialog: false, editable: false });
   });
 
   test('a file field the page opens itself asks for no file while guarded, and does after', async ({ page }) => {
@@ -517,5 +668,72 @@ test.describe('host steps', () => {
     expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: false });
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input type="password">'));
     expect(await step(page, { step: 'sign-in', ms: 300 })).toEqual({ signIn: true });
+  });
+
+  // LinkedIn's article editor: a pasted picture stays a preview it never uploads.
+  // Its toolbar's picture button, which has no label, opens a dialog with a file
+  // field, and the dialog's Next puts the uploaded picture at the caret.
+  const PICTURE = { open: '#picture-button', field: '#picture-file', confirm: 'text:Next', done: 'figure img[data-media-urn]' };
+  const pictureDialog = (page: Page) => page.evaluate(() => {
+    const button = document.createElement('button');
+    button.id = 'picture-button';
+    button.style.cssText = 'width:24px;height:24px';
+    button.addEventListener('mousedown', (e) => e.preventDefault());
+    document.getElementById('ed')!.before(button);
+    let urn = 0;
+    button.onclick = () => {
+      const range = getSelection()!.getRangeAt(0).cloneRange();
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      dialog.innerHTML = '<input id="picture-file" type="file"><button disabled>Next</button>';
+      document.body.append(dialog);
+      const [field, next] = [dialog.querySelector('input')!, dialog.querySelector('button')!];
+      field.onchange = () => setTimeout(() => next.removeAttribute('disabled'), 300);
+      next.onclick = () => {
+        dialog.remove();
+        const figure = document.createElement('figure');
+        figure.innerHTML = `<img alt="${field.files![0].name}" data-media-urn="urn:li:digitalmediaAsset:${++urn}" src="data:image/png;base64,">`;
+        range.insertNode(figure);
+      };
+    };
+  });
+
+  test('pictures an editor only previews when pasted go in through its picture control, each where it was', async ({ page }) => {
+    await editor(page, { files: 'preview' });
+    await pictureDialog(page);
+    const pictures = [picture('a.png'), picture('b.png')];
+    const parts = [article[0], pictures[0], article[1], pictures[1]];
+    const answer = await fill(page, { editor: { ...target, picture: PICTURE }, parts, picture_ms: 2000 }) as Answer & { left: { picture: number; mark: string }[] };
+    expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: [] });
+    expect(answer.left.map((l) => l.picture)).toEqual([1, 2]);
+    // What the host does for each, in `pictures::drop_left`.
+    const click = async (target: string) => {
+      const at = await step(page, { step: 'locate', target, ms: 2000 });
+      await page.mouse.click(at.x as number, at.y as number);
+    };
+    for (const [i, left] of answer.left.entries()) {
+      await step(page, { step: 'spot', target: '#ed', mark: left.mark, caret: true });
+      const { count } = await step(page, { step: 'count', target: PICTURE.done });
+      expect(count).toBe(i);
+      await click(PICTURE.open);
+      expect(await step(page, { step: 'file', target: PICTURE.field, ms: 500, picture: pictures[i].picture })).toEqual({ placed: true });
+      await click(PICTURE.confirm);
+      expect(await step(page, { step: 'wait', target: PICTURE.done, than: count, ms: 2000 })).toEqual({ found: true });
+    }
+    await step(page, { step: 'unmark', target: '#ed', marks: answer.left.map((l) => l.mark) });
+    const html = await body(page);
+    expect(html).not.toContain(MARK);
+    expect(html.split('Section').length - 1).toBe(1);
+    expect(html.match(/<img[^>]*>/g)!.every((img) => img.includes('data-media-urn'))).toBe(true);
+    expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
+    expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('Sub'));
+    expect(html.indexOf('Sub')).toBeLessThan(html.indexOf('alt="b.png"'));
+  });
+
+  test('a picture control waits for one more placed picture than before, not for the first', async ({ page }) => {
+    await controls(page);
+    await page.evaluate(() => document.getElementById('ed')!.insertAdjacentHTML('beforeend', '<figure><img data-media-urn="u1"></figure>'));
+    expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 1, ms: 300 })).toEqual({ found: false });
+    expect(await step(page, { step: 'wait', target: 'figure img[data-media-urn]', than: 0, ms: 0 })).toEqual({ found: true });
   });
 });

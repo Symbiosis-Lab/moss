@@ -1293,7 +1293,7 @@ fn build_inner(
     let cfg = match crate::build::site_config::read_managed_toml_no_wait(&config_path) {
         Ok(Some(text)) => {
             input_evidence.read_bytes(&config_path, text.as_bytes());
-            match crate::config::ConfigFile::parse(&text) {
+            match crate::build::site_config::parse_as_scanned(&text, &project_structure.plain) {
                 Ok(parsed) => Some(parsed),
                 // Fatal, not a fallback to defaults: the withheld generation
                 // would otherwise be reported as shipped.
@@ -1616,7 +1616,7 @@ fn build_inner(
             lang: &site_lang,
             folder_name: root.name_opt(),
             now: build_now,
-            members_policy: &background_ctx.members_policy,
+            source_policy: &background_ctx.source_policy,
         },
         &stage_dir,
         &mut pending,

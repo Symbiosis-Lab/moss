@@ -316,7 +316,7 @@ describe('deployment: dropdown section layout', () => {
     expect(groupLabelled('AVAILABLE TO PURCHASE')!.names).toEqual(['test123hub.com']);
 
     // TAKEN group: only the two taken exact TLD lookups — globaltest123.org is filtered
-    expect(groupLabelled('TAKEN')!.names).toEqual(['test123.com', 'test123.io']);
+    expect(groupLabelled('TAKEN')!.names).toEqual(['Connect test123.com', 'Connect test123.io']);
     expect(document.querySelector('.ctx-menu')!.textContent).not.toContain('globaltest123.org');
 
     s.unmount();
@@ -465,7 +465,7 @@ describe('deployment: adapter drops taken creative suggestions before reaching r
     expect(groupLabelled('AVAILABLE TO PURCHASE')!.names).toEqual(['test123hub.com']);
 
     // TAKEN group must contain the two taken exact TLD lookups
-    expect(groupLabelled('TAKEN')!.names).toEqual(['test123.com', 'test123.io']);
+    expect(groupLabelled('TAKEN')!.names).toEqual(['Connect test123.com', 'Connect test123.io']);
 
     // The taken creative suggestion must NOT appear anywhere in the DOM —
     // it was filtered at the adapter before reaching the controller or render.

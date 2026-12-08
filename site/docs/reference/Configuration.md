@@ -7,7 +7,7 @@ builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Command line]]"]
 ---
 
-A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place. A site with no settings needs no file at all.
+A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place.
 
 ```toml
 min_moss_version = "0.15.28"
@@ -21,7 +21,7 @@ search = true
 "/old-post/" = "/writings/new-post/"
 ```
 
-moss reads the file on every build. A misspelt key in `[site]` gets a note naming the key it probably meant, and one in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem; in the other tables it is ignored without a word, so check the spelling against this page.
+moss reads the file on every build. A misspelt key in `[site]` gets a note naming the key it probably meant, and one in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem, and in `[members]` and `[services.booking]` it is an error; in the other tables it is ignored without a word.
 
 ## The top of the file
 
@@ -216,7 +216,7 @@ Each part of the site that talks to an outside service has a `[services.<part>]`
 | `[services.email]` | `provider` (`"buttondown"`) and `api_key`. |
 | `[services.<plugin>]` | A plugin's own site settings, with the keys its manifest declares under `contributes.site_settings` ([[Plugin reference]]). |
 
-`moss provider connect` and `disconnect` write these for you. Each provider is described under Providers, below.
+`moss provider connect` and `disconnect` write these for you.
 
 ## Providers
 
@@ -230,7 +230,7 @@ Each part of a site can be served by moss, by another service, or by a plugin. "
 | GitHub Pages | Plugin | A GitHub account |
 | IPFS | Plugin | A Pinata account, or your own IPFS node |
 | OnionPress | Plugin | Nothing: the site gets a `.onion` address on the Tor network |
-| Your own server | Coming soon | A server you can reach over SSH or SFTP |
+| Your own server | Built in | A server you can reach over SSH or SFTP |
 | Any other host | Any service | Upload the folder `moss build` writes |
 
 The host is chosen under **Deployment** in the site's settings, or by `[hooks] deploy`:
@@ -240,7 +240,9 @@ The host is chosen under **Deployment** in the site's settings, or by `[hooks] d
 deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
 ```
 
-The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the globe button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, subscribers, members-only pages and visit counts need moss to host the site; comments and forms work elsewhere too.
+Your own server is set with `moss publish <folder> --to deploy@example.com:/var/www/html`, which writes `[deploy.server]` and `deploy = "server"`.
+
+The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the gear button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, the subscribe box, visit counts and members-only pages don't work, and forms need a service of their own.
 
 ### Analytics
 
@@ -256,7 +258,7 @@ provider = "goatcounter"
 script = "https://yoursite.goatcounter.com/count"
 ```
 
-For another service, `script` alone adds its script to every page, which works for a script that needs only its address. The **Analytics** switch in Site settings turns counting on or off. Visits already in the folder stay, and a new service counts from the day of the switch.
+For another service, `script` alone adds its script to every page, which works for a script that needs only its address. A site hosted by moss is counted without any setting; a site published elsewhere is counted only with a `script` or an analytics plugin. Visits already in the folder stay, and a new service counts from the day of the switch.
 
 ### Comments
 
@@ -280,7 +282,7 @@ server_url = "https://comments.example.com"
 
 ### Forms
 
-On a site published with moss a form needs no setting (from moss 0.15.30; before that every form needs an `endpoint`). To send entries to another service, give its address; each form posts to that address followed by `/` and the form's name (see `[services.forms]` above). On a site on another host a form shows only once an endpoint is set. `enabled = false` turns every form off.
+A form needs no setting when the folder has a site on moss's service. To send entries to another service, give its address; each form posts to that address followed by `/` and the form's name (see `[services.forms]` above). Without a site on moss's service a form shows only once an endpoint is set. `enabled = false` turns every form off.
 
 | Provider | Status | What it takes |
 |---|---|---|
@@ -454,7 +456,9 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 | Key | Meaning |
 |---|---|
 | `[build] passthrough` | Paths copied into the site as they are, such as a folder of HTML; a leading `!` leaves one out. |
-| `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2. |
+| `[build] guest` | Folders anyone may write in, such as a shared cloud folder: `guest = ["Gifts/New"]`. A page there is its name, its text and its http and https links, and stays out of search engines; a folder inside one publishes only when it is named too. |
+| `[build] plain` | Folders whose pages hold text, links and pictures only: `plain = ["Gifts"]`. They are the site's own otherwise, with index pages and a place in search engines. |
+| `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2; on a disk that cannot copy files cheaply, 2. |
 | `[build] prune_orphaned_images` | `false` keeps processed pictures no page uses any more. |
 | `[history] enabled` | `false` stops each publish from saving a version in `.moss/history/`. |
 | `[editor] attachment_folder` | The folder, inside the site, where pictures you paste into the editor go. Unset, they go beside the page. |
@@ -476,7 +480,7 @@ Some tables are kept by moss commands. Leave them to the command:
 - `[channels.email] provider` and the `[services.*]` providers: written by `moss provider connect`.
 - `[redirects]`: `moss import` adds lines for the old addresses of the pages it brings in, and keeps the ones you wrote.
 
-A plugin's own settings used to live in `[plugins.<name>]`. moss still reads that table for a plugin whose folder has no `config.json` or `config.toml`, and never shows it to plugins.
+`[plugins.<name>]` is read for a plugin whose folder has no `config.json` or `config.toml`, and is never shown to plugins.
 
 ## What plugins see
 

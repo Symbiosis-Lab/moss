@@ -40,7 +40,7 @@ const TOKENS = `:root{
 function card(title) {
   return `<a href="#" class="moss-card">`
     + `<div class="moss-card-cover"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt=""></div>`
-    + `<div class="moss-card-content">`
+    + `<div class="moss-card-body moss-card-content">`
     + `<span class="moss-card-meta">2024</span>`
     + `<span class="moss-card-title">${title}</span>`
     + `</div></a>`;

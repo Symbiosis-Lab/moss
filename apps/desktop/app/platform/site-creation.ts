@@ -5,6 +5,7 @@
 
 import { commands, type ImportRefusal, type ImportSource, type ImportTarget } from '../bindings';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
 export type { StarterApplyError } from '../bindings';
 
@@ -85,5 +86,10 @@ export async function pickImportTarget() {
   const result = await commands.launcherPickImportTarget();
   if (result.status === 'error') throw result.error;
   return result.data;
+}
+/** The system picker for an export file: a WordPress `.xml` or an export `.zip`. */
+export async function pickImportFile(): Promise<string | null> {
+  const picked = await openDialog({ multiple: false, directory: false, filters: [{ name: t('launcher.import.kind_file'), extensions: ['zip', 'xml'] }] });
+  return typeof picked === 'string' ? picked : null;
 }
 export const takePendingImport = () => commands.takePendingImport();

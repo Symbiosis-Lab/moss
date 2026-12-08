@@ -12,14 +12,15 @@
 // "List indent"), and Alt-↑/↓ (move the block under the caret, see "Block move").
 
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorSelection, Prec, type ChangeSpec, type EditorState, type Extension } from '@codemirror/state';
+import { EditorSelection, Prec, type ChangeSpec, type EditorState, type Extension, type Text } from '@codemirror/state';
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { t } from "../i18n/index";
 import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
-import { hangsOnLine, indicatorEndingAt, type Hang } from './cm-hangs';
-import { blockEmbedsIn } from './cm/embed-lines';
+import { hangsOnLine, indicatorEndingAt, isFence, wholeOnLine, type Hang } from './cm-hangs';
+import { blockEmbedOnLine, blockEmbedsIn, embedAsLink } from './cm/embed/embed-lines';
+import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';
@@ -570,10 +571,14 @@ type LineType = { kind: 'heading'; level: number } | { kind: 'paragraph' } | { k
 
 const PARAGRAPH: LineType = { kind: 'paragraph' };
 
-/** A fence has no line type: retyping one would orphan its partner. */
-const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fence-close';
 /** A fence or an embed's `!` has no line type: turning it into a heading would orphan its partner or break the embed. */
-const hasNoLineType = (h: Hang): boolean => isFence(h) || h.kind === 'embed';
+const hasNoLineType = (h: Hang): boolean => isFence(h) || h.kind === 'embed' || h.kind === 'divider';
+
+/** The paired block whose opening or closing fence is on the line holding `pos`; null for an unpaired fence. */
+const blockOfFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)) => {
+  const lineFrom = state.doc.lineAt(pos).from;
+  return flattenBlocks(shortcodeBlocksIn(state, tree)).find((b) => b.from === lineFrom || state.doc.lineAt(b.closeFrom).from === lineFrom) ?? null;
+};
 
 /** A hung fence the partial parse has not paired: the key does nothing, since falling through would delete a colon or move one fence line. */
 const hungUnpairedFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)): boolean => {
@@ -629,6 +634,68 @@ export function setLineType(view: EditorView, lineFrom: number, type: LineType, 
   return true;
 }
 
+/** A line with its newline: the one after it, or the one before the last line of the document. */
+const lineWithNewline = (doc: Text, l: { from: number; to: number }): { from: number; to: number } =>
+  l.to < doc.length ? { from: l.from, to: l.to + 1 } : { from: Math.max(0, l.from - 1), to: l.to };
+
+/**
+ * What removing the `+++` line `l` deletes. Two paragraphs the divider kept apart must not become one, so when text lies on both sides the line is only emptied and a blank line stays; beside a blank line, the edge of the document or a line going in the same change (`gone`, line numbers) the whole line goes. The neighbours are read past any `gone` lines.
+ */
+function dividerRemoval(doc: Text, l: { from: number; to: number }, gone: ReadonlySet<number> = new Set()): { from: number; to: number } {
+  const here = doc.lineAt(l.from).number;
+  const textAt = (step: -1 | 1): boolean => {
+    let n = here + step;
+    while (gone.has(n)) n += step;
+    return n >= 1 && n <= doc.lines && doc.line(n).text.trim() !== '';
+  };
+  return textAt(-1) && textAt(1) ? { from: l.from, to: l.to } : lineWithNewline(doc, l);
+}
+
+/** Join the two cells the `+++` on `line` divides: the divider goes, a blank line stays between text. */
+function joinCells(view: EditorView, line: { from: number; to: number }, userEvent: string): boolean {
+  const { state } = view;
+  const changes = state.changes(dividerRemoval(state.doc, line));
+  view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent, annotations: isolateHistory.of('full'), scrollIntoView: true });
+  return true;
+}
+
+/** Backspace at the first character of a cell, and Delete at the last character of the one before: the `+++` between them goes. A selected `+++` is deleted the same way. */
+function joinAtDivider(forward: boolean) {
+  return (view: EditorView): boolean => {
+    if (view.composing || view.state.readOnly) return false;
+    const { state } = view;
+    const { doc } = state;
+    const r = state.selection.main;
+    const own = (pos: number) => { const w = wholeOnLine(state, pos); return w ? doc.lineAt(w.from) : null; };
+    if (!r.empty) {
+      const w = own(r.from);
+      return w && r.from === w.from && r.to === w.to ? joinCells(view, w, forward ? 'delete.forward' : 'delete.backward') : false;
+    }
+    const here = doc.lineAt(r.head);
+    if (forward ? r.head !== here.to || here.number === doc.lines : r.head !== here.from || here.number === 1) return false;
+    const neighbour = doc.line(here.number + (forward ? 1 : -1));
+    const w = own(neighbour.from);
+    return w ? joinCells(view, w, forward ? 'delete.forward' : 'delete.backward') : false;
+  };
+}
+
+/** Enter on a selected `+++`: where the next cell has no line, one is added and the caret goes in it; otherwise the caret goes to the start of the next cell. The divider is never replaced. */
+function enterOnDivider(view: EditorView): boolean {
+  const { state } = view;
+  const { doc } = state;
+  const r = state.selection.main;
+  const w = r.empty || view.composing ? null : wholeOnLine(state, r.from);
+  const line = w && doc.lineAt(w.from);
+  if (!line || r.from !== line.from || r.to !== line.to || line.number === doc.lines) return false;
+  const next = hangsOnLine(state, doc.line(line.number + 1).from);
+  if (next.some((h) => h.whole || h.kind === 'fence-close')) {
+    view.dispatch({ changes: { from: line.to, insert: '\n' }, selection: { anchor: line.to + 1 }, userEvent: 'input', scrollIntoView: true });
+  } else {
+    view.dispatch({ selection: { anchor: next.length ? next[next.length - 1].to : line.to + 1 }, userEvent: 'select', scrollIntoView: true });
+  }
+  return true;
+}
+
 /**
  * Remove a paired block's two fence lines and its own cell dividers, keeping the
  * body, in one transaction: `+++` left behind would be a stray paragraph and `---`
@@ -638,21 +705,30 @@ export function setLineType(view: EditorView, lineFrom: number, type: LineType, 
 function unwrapBlock(view: EditorView, fence: Hang): boolean {
   const { state } = view;
   const { doc } = state;
-  const lineFrom = doc.lineAt(fence.from).from;
   const tree = treeUpTo(state, doc.length);
-  const block = flattenBlocks(shortcodeBlocksIn(state, tree)).find((b) => b.from === lineFrom || doc.lineAt(b.closeFrom).from === lineFrom);
+  const block = blockOfFence(state, fence.from, tree);
   if (!block) return hungUnpairedFence(state, fence.from, tree);
-  const lines: { from: number; to: number }[] = [doc.lineAt(block.from), ...ownDividerLines(state, block), doc.lineAt(block.closeFrom)];
-  // Each line goes with its newline: the one after it, or the one before the last line of the document.
+  const dividers = ownDividerLines(state, block);
+  const gone = new Set([doc.lineAt(block.from).number, doc.lineAt(block.closeFrom).number, ...dividers.map((l) => doc.lineAt(l.from).number)]);
+  const lines = [doc.lineAt(block.from), ...dividers.map((l) => doc.lineAt(l.from)), doc.lineAt(block.closeFrom)];
   const specs: { from: number; to: number }[] = [];
   for (const l of lines) {
-    const span = l.to < doc.length ? { from: l.from, to: l.to + 1 } : { from: Math.max(0, l.from - 1), to: l.to };
+    const span = dividers.some((d) => d.from === l.from) ? dividerRemoval(doc, l, gone) : lineWithNewline(doc, l);
     const prev = specs[specs.length - 1];
     if (prev && span.from <= prev.to) prev.to = Math.max(prev.to, span.to);
     else specs.push(span);
   }
   const changes = state.changes(specs);
   view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: 'delete.backward', annotations: isolateHistory.of('full'), scrollIntoView: true });
+  return true;
+}
+
+/** The embed on the line holding `pos` becomes a link to its target, in one undo step of its own. */
+function embedToLink(view: EditorView, pos: number, userEvent: string): boolean {
+  const b = blockEmbedOnLine(view.state, pos);
+  if (!b) return false;
+  const insert = embedAsLink(view.state.doc, b);
+  view.dispatch({ changes: { from: b.from, to: b.to, insert }, selection: { anchor: b.from }, userEvent, annotations: isolateHistory.of('full'), scrollIntoView: true });
   return true;
 }
 
@@ -664,6 +740,7 @@ function stepBackspace(view: EditorView): boolean {
   const h = r.empty ? indicatorEndingAt(state, r.head) : null;
   if (!h) return false; // any other range: CM6's own Backspace
   if (isFence(h)) return unwrapBlock(view, h);
+  if (h.kind === 'embed' && embedToLink(view, h.from, 'delete.backward')) return true;
   const change: ChangeSpec =
     h.kind === 'heading' && h.level > 1 ? { from: h.from, to: h.from + 1 }
     : h.kind === 'quote' ? { from: h.from + state.doc.sliceString(h.from, h.to).lastIndexOf('>'), to: h.to }
@@ -680,6 +757,7 @@ function removeIndicators(view: EditorView): boolean {
   const hangs = hangsOnLine(view.state, r.head);
   if (!r.empty || !hangs.length || hangs[hangs.length - 1].to !== r.head) return false;
   if (isFence(hangs[hangs.length - 1])) return unwrapBlock(view, hangs[hangs.length - 1]);
+  if (hangs[hangs.length - 1].kind === 'embed' && embedToLink(view, r.head, 'delete.line')) return true;
   view.dispatch({ changes: { from: hangs[0].from, to: r.head }, userEvent: 'delete.line', annotations: isolateHistory.of('full'), scrollIntoView: true });
   return true;
 }
@@ -713,8 +791,10 @@ function openIndicatorMenu(view: EditorView, anchor: HTMLElement, lineFrom: numb
 export function lineIndicatorExtension(): Extension {
   return [
     Prec.high(keymap.of([
-      { key: 'Backspace', run: stepBackspace, shift: stepBackspace },
+      { key: 'Backspace', run: (v) => stepBackspace(v) || joinAtDivider(false)(v), shift: stepBackspace },
       { mac: 'Ctrl-h', run: stepBackspace }, // the macOS backspace
+      { key: 'Delete', run: joinAtDivider(true) },
+      { key: 'Enter', run: enterOnDivider },
       { key: 'Mod-Backspace', run: removeIndicators },
     ])),
     EditorView.domEventHandlers({
@@ -723,6 +803,15 @@ export function lineIndicatorExtension(): Extension {
       // open on the indicator that was pressed. A read-only editor leaves it to CM6.
       // A grip is taken by its drag gesture, which calls `press` when nothing was dragged.
       mousedown(event, view) {
+        // A `+++` is a whole row: a press anywhere on it selects it.
+        const row = (event.target as Element | null)?.closest?.('.cm-sc-line-divider');
+        const at = row && event.button === 0 && !view.state.readOnly ? view.posAtDOM(row) : -1;
+        if (at >= 0 && wholeOnLine(view.state, at)) {
+          event.preventDefault();
+          const line = view.state.doc.lineAt(at);
+          selectRange(view, line.from, line.to);
+          return true;
+        }
         const el = (event.target as Element | null)?.closest?.<HTMLElement>('.cm-hang[data-indicator]:not([data-grip])');
         if (!el || event.button !== 0 || view.state.readOnly) return false;
         event.preventDefault();
@@ -738,12 +827,26 @@ export function lineIndicatorExtension(): Extension {
   ];
 }
 
-/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence's marker does nothing. */
+/** `from` to `to` selected, the head on the text side of the last line. */
+function selectRange(view: EditorView, from: number, to: number): void {
+  view.dispatch({ selection: EditorSelection.range(from, to, undefined, undefined, 1), userEvent: 'select' });
+  view.focus();
+}
+
+/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence selects its whole block, a tile opens its embed's popover. */
 function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
-  if (!h || hasNoLineType(h)) return;
+  if (!h) return;
+  if (h.kind === 'embed') { toggleEmbedPopover(view, pos); return; }
+  if (view.state.readOnly) return;
+  if (isFence(h)) {
+    const block = blockOfFence(view.state, pos);
+    if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);
+    return;
+  }
+  if (hasNoLineType(h)) return;
   view.dispatch({ selection: { anchor: hangs[hangs.length - 1].to } });
   view.focus();
   openIndicatorMenu(view, el, view.state.doc.lineAt(pos).from, h.kind);

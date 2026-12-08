@@ -26,3 +26,4 @@ pub mod paths;
 
 pub(crate) mod ghost_import;
 pub(crate) mod ghost_browser;
+pub(crate) mod request_forms;

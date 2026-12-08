@@ -438,7 +438,7 @@ pub fn generate_blocking_content_for_build(
     );
     let reserved_dirs = crate::build::scan::classify::reserved_home_dirs(&project_structure.html_files, &project_structure.passthrough_roots);
     let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
-    let mut frontmatter_scan_cache = FrontmatterScanCache::load(&frontmatter_scan_cache_path);
+    let mut frontmatter_scan_cache = FrontmatterScanCache::for_build(&frontmatter_scan_cache_path, project_structure);
     let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs, &frontmatter_scan_cache);
     // The theme's stylesheet, read before the pages render (a faded closing
     // picture is measured over its page colour); hashed and copied to the
@@ -566,7 +566,7 @@ pub fn generate_blocking_content_for_build(
     crate::build::markdown::math::set_disk_cache(crate::build::cache::TransformCache::for_site(
         &paths,
     ));
-    let members_policy = &frontmatter_scan_cache.members_policy;
+    let source_policy = &frontmatter_scan_cache.source_policy;
     let parse_session = crate::build::parse_cache::ParseSession::begin(
         Path::new(source_path),
         &paths.cache_hash_index(),
@@ -585,7 +585,7 @@ pub fn generate_blocking_content_for_build(
             // same commit. The `[site]` flags ride as one `SiteMarkdown`, the
             // same value the call takes, so a field added to it needs no edit
             // here.
-            &(members_policy, crate::build::parse_cache::site_scalars(
+            &(source_policy, crate::build::parse_cache::site_scalars(
                 site_lang,
                 site_id.as_deref(),
                 seta_url_for_build.as_str(),
@@ -772,7 +772,7 @@ pub fn generate_blocking_content_for_build(
                         crate::build::cloud_readiness::read_page_source(path, &deferred_mutex, &input_evidence)
                     });
                     let source_content = content?;
-                    let content = members_policy.public_source(&file_info.path, &source_content);
+                    let (readable, content) = source_policy.read(&file_info.path, &source_content);
                     let empty_page = super::empty_home::is_empty_source(&content);
                     if empty_page && super::empty_home::skips_empty_source(&file_info.path, root_folder_name) { return None; }
                     md_read_ns.fetch_add(t_read.elapsed().as_nanos() as u64, Ordering::Relaxed);
@@ -823,7 +823,7 @@ pub fn generate_blocking_content_for_build(
                                 crate::build::cloud_readiness::request_download_foreground(&full_path);
                             }
                             crate::build::cloud_readiness::read_page_source(&full_path, &deferred_mutex, &input_evidence)
-                                .map(|source| members_policy.public_source(path, &source).into_owned())
+                                .map(|source| source_policy.public_source(path, &source).into_owned())
                         },
                         &resolve_marker_handlers,
                         asset_snapshot,
@@ -876,11 +876,11 @@ pub fn generate_blocking_content_for_build(
                         seta_url: Some(&seta_url_for_build),
                         folder_lang,
                         derived_facts: &resolve_result.derived_facts,
-                        authored_source: Some(&content),
+                        authored_source: Some(&content), plain: source_policy.plain().is_plain(&file_info.path),
                         line_map: resolve_result.line_map.as_ref(),
                     };
 
-                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;
+                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;
                     if empty_page { doc.mark_empty_source(); }
                     // Keep the transclusion
                     // edges the resolve phase just computed instead of dropping
@@ -1001,8 +1001,8 @@ pub fn generate_blocking_content_for_build(
                     };
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
-                        if crate::build::scan::members::has_gated_version(&content, &source_content) {
-                            doc.members_full = parse(&source_content).map(Box::new);
+                        if crate::build::scan::members::has_gated_version(&content, &readable) {
+                            doc.members_full = parse(&readable).map(Box::new);
                         }
                         Some(doc)
                     })?;
@@ -1060,7 +1060,7 @@ pub fn generate_blocking_content_for_build(
     let mut gated_embeds = Vec::new();
     for record in &source_records {
         let doc = &mut documents[record.document_index];
-        let public_source = members_policy.public_source(&record.source_path, &record.source);
+        let (readable, public_source) = source_policy.read(&record.source_path, &record.source);
         let evidence = parse_session.recording(&record.source_path, &parse_answers, || {
             AuthoredEvidence::from_authored_source(
                 &record.source_path,
@@ -1071,13 +1071,13 @@ pub fn generate_blocking_content_for_build(
         });
         doc.missing_reference_occurrences = evidence.missing;
         doc.remote_picture_occurrences = evidence.remote_pictures;
-        gated_embeds.extend(crate::build::scan::members::gated_embeds(members_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(record.source.as_str()), &authored_evidence_parse_config, &content_graph));
+        gated_embeds.extend(crate::build::scan::members::gated_embeds(source_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(&*readable), &authored_evidence_parse_config, &content_graph));
         parse_session.note_source_bytes(&record.source_path, record.source.as_bytes(), record.stat());
         parse_session.verify_shadow(&record.source_path, doc);
         page_source_hashes.insert(record.source_path.clone(), record.source_metadata());
     }
     page_source_hashes.extend(parse_session.replayed_sources());
-    crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, members_policy)?;
+    crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, source_policy)?;
     drop(evidence_phase);
     if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
         reporter.report(&event);
@@ -1571,7 +1571,7 @@ pub fn generate_blocking_content_for_build(
             selection_tools: site_config.selection_tools,
             selection_comments: site_config.selection_comments,
             subscribe: site_config.email_installed,
-            theme_hr: crate::build::theme_lint::styles_element(user_css_content.as_deref(), "hr"),
+            theme_takes: moss_core::css::ThemeTakes::of(user_css_content.as_deref()),
             // `search`, `link_preview`, `heading_anchors` and `math` already
             // live here, written by the config phase above. Re-reading them
             // from `site_config` would be a second copy of the same four
@@ -2263,13 +2263,16 @@ pub fn generate_blocking_content_for_build(
             // "one selector, therefore no drift" was false and the listing
             // digest could not honour a rule the renderer honours. `folder` is
             // already a URL-space (slugified) key, and the synthetic index
-            // always lists direct children with neither homepage filter.
-            // An edition's generated home lists like an authored one.
-            let home = moss_core::page::listing::home_defaults(&documents[entry.document_index]);
+            // lists direct children, with neither homepage filter, unless the
+            // plan gave it a depth. An edition's generated home lists like an
+            // authored one.
+            let index = &documents[entry.document_index];
+            let home = moss_core::page::listing::home_defaults(index);
+            let depth_all = index.children_depth.as_deref().map_or(home.depth_all, |d| d == "all");
             let folder_docs: Vec<&ParsedDocument> =
                 crate::build::folder_embed::select_children_by_slug(
                     folder,
-                    home.depth_all,
+                    depth_all,
                     home.scoped,
                     home.scoped,
                     &documents[entry.document_index].edition,
@@ -3337,7 +3340,7 @@ pub fn generate_blocking_content_for_build(
         notebook_files: project_structure.notebook_files.clone(),
         rung_plan,
         carried_advisories: Vec::new(),
-        members_policy: members_policy.clone(),
+        source_policy: source_policy.clone(),
         source_oids: Default::default(),
     };
 

@@ -306,13 +306,17 @@ export function dropLeftNotice(): void {
   removeToastById(LEFT_NOTICE);
 }
 
-/** After a stop: the places left, by name, and a way on. It goes by itself. */
-export function noticeLeft(places: Array<[string, string]>, again: () => void): void {
+/** After a stop: the places left, by name, and a way on. It goes by itself, but not while `reading`: a click meant for it would close the sheet. */
+export function noticeLeft(places: Array<[string, string]>, again: () => void, reading: () => boolean): void {
   if (places.length === 0) return;
   const names = andList(places.map(([, name]) => name));
   const mine = ++leftNotices;
   showToast(
     { what: t(places.length === 1 ? "publish_run.left_one" : "publish_run.left", { name: names, names }), severity: "ShippedDegraded" },
-    { id: LEFT_NOTICE, duration: 7000, actions: [{ label: t("publish_run.continue"), onClick: () => { if (mine === leftNotices) { dropLeftNotice(); again(); } } }] },
+    { id: LEFT_NOTICE, persistent: true, actions: [{ label: t("publish_run.continue"), onClick: () => { if (mine === leftNotices) { dropLeftNotice(); again(); } } }] },
   );
+  const leave = () => setTimeout(() => {
+    if (mine === leftNotices) reading() ? leave() : dropLeftNotice();
+  }, 7000);
+  leave();
 }

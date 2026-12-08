@@ -14,6 +14,7 @@
 //! This metadata enables dynamic SVG placeholders during page rendering.
 
 use crate::types::content::{FileInfo, MediaMetadata, ProjectStructure};
+use moss_core::frontmatter::plain_folders::PlainFolders;
 use crate::build::stat::FileStat;
 use crate::build::cache::{CachedMediaMeta, HashIndex, ObjectStore, TransformCache, TransformEntry};
 use super::classify::{classify_extension, left_out_of_site, LeftOut, ScanBucket};
@@ -1057,7 +1058,7 @@ impl std::fmt::Display for ScanFailure {
     }
 }
 
-fn collect_source_walk(path: &Path) -> Result<crate::build::cloud_readiness::storage::StorageValue, crate::build::cloud_readiness::StorageFailure> {
+fn collect_source_walk(path: &Path, plain: &PlainFolders) -> Result<crate::build::cloud_readiness::storage::StorageValue, crate::build::cloud_readiness::StorageFailure> {
     use crate::build::cloud_readiness::{StorageFailure, StorageOperation};
     #[cfg(test)]
     crate::build::cloud_readiness::storage::test_probe(path, StorageOperation::RootMetadata)?;
@@ -1068,8 +1069,8 @@ fn collect_source_walk(path: &Path) -> Result<crate::build::cloud_readiness::sto
     }
     let mut nested_boundaries = Vec::new();
     let mut entries = Vec::new();
-    let layer_sources = crate::config::map_layers::declared_sources(path);
-    for entry in WalkDir::new(path).sort_by(nfc_name_order).into_iter().filter_entry(|e| match crate::build::scan::classify::left_out_with_layer_sources(e, path, &layer_sources) {
+    let walk = crate::build::scan::classify::SiteWalk::new(path, plain);
+    for entry in WalkDir::new(path).sort_by(nfc_name_order).into_iter().filter_entry(|e| match walk.left_out(e) {
         None => true,
         Some(LeftOut::LayerSource) => {
             let pages: Vec<String> = WalkDir::new(e.path())
@@ -1090,6 +1091,13 @@ fn collect_source_walk(path: &Path) -> Result<crate::build::cloud_readiness::sto
         Some(LeftOut::NestedSite) => { nested_boundaries.push(e.path().to_path_buf()); false }
         Some(LeftOut::AgentInstructions) => {
             log::info!("Skipping {}: agent instructions are tooling, not a page", e.file_name().to_string_lossy());
+            false
+        }
+        Some(LeftOut::NotPlain(why)) => {
+            crate::build::cli_output::log_note!(
+                "{} is left out: {why}.",
+                e.path().strip_prefix(path).unwrap_or(e.path()).display()
+            );
             false
         }
         Some(LeftOut::ExcludedDir) => false,
@@ -1123,14 +1131,22 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
 ) -> Result<ProjectStructure, ScanFailure> {
     let path = Path::new(folder_path);
 
+    // Settings that cannot be read now name no folder: the build withholds what
+    // it makes without them, and refuses if its own read names others.
+    let plain = match crate::build::site_config::read_managed_toml(&path.join(".moss/config.toml")) {
+        Ok(Some(text)) => crate::config::ConfigFile::parse(&text).and_then(|config| config.plain_folders()).map_err(ScanFailure::Message)?,
+        Ok(None) | Err(_) => PlainFolders::default(),
+    };
+
     let root = path.to_path_buf();
+    let in_walk = plain.clone();
     let snapshot = crate::build::cloud_readiness::storage::await_operation(
         path,
         crate::build::cloud_readiness::storage::OperationPolicy::SourceWalk,
         crate::build::cloud_readiness::storage::UNTIL_CANCELLED,
         owner,
         &|| log::info!("Waiting for the source directory to become available: {}", folder_path),
-        std::sync::Arc::new(move || collect_source_walk(&root)),
+        std::sync::Arc::new(move || collect_source_walk(&root, &in_walk)),
     ).map_err(|unavailable| {
         if unavailable.pending.is_none() && unavailable.failure.operation() == crate::build::cloud_readiness::StorageOperation::RootMetadata {
             if unavailable.failure.io_error().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
@@ -1435,6 +1451,8 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
             log::warn!("[scan] failed to read [build].passthrough from config.toml: {}", e);
             vec![]
         });
+    // Where both settings name a folder, its pages are still built plain.
+    let config_passthrough: Vec<String> = config_passthrough.into_iter().filter(|entry| !plain.is_plain(entry)).collect();
     let html_paths: Vec<&str> = html_files.iter().map(|f| f.path.as_str()).collect();
     if log::log_enabled!(log::Level::Debug) {
         for root in crate::build::scan::classify::compute_passthrough_roots(&html_paths, &[]) {
@@ -1563,8 +1581,8 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
     let mut empty_folders = crate::build::scan::classify::topmost_empty_folders(&dirs, &folders_holding_files);
     // A folder holding only a layer source is not empty: its content is read, just not published.
     let layer_sources = crate::config::map_layers::declared_sources(path);
-    empty_folders.retain(|f| !layer_sources.iter().any(|s| s.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with('/'))));
-    dirs.retain(|d| folders_holding_files.contains(d));
+    empty_folders.retain(|f| !plain.is_guest_root(f) && !layer_sources.iter().any(|s| s.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with('/'))));
+    dirs.retain(|d| folders_holding_files.contains(d) || plain.is_guest_root(d));
     // Skip the listing of a folder that only carries a pre-built app (see
     // `classify::holds_only_prebuilt_apps`). Empty and asset-only folders keep
     // theirs: `folder_index_plan_tests` pins that.
@@ -1603,9 +1621,10 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
         dirs,
         empty_folders,
         storage_folders,
-        path_collisions: Vec::new(),
+        path_collisions: crate::build::scan::classify::plain_folder_problems(&plain, path, entries.iter().map(|(e, _)| e)),
+        plain,
     };
-    structure.path_collisions = crate::build::scan::path_collision::leave_out_colliding_files(&mut structure, &spellings);
+    crate::build::scan::path_collision::leave_out_colliding_files(&mut structure, &spellings);
     Ok(structure)
 }
 
@@ -1660,7 +1679,7 @@ pub fn build_content_graph(project_structure: &ProjectStructure) -> ContentGraph
 
     crate::build::scan::classify::register_auto_index_dirs(&mut builder, &project_structure.dirs);
 
-    builder.build()
+    builder.build().with_plain(project_structure.plain.clone())
 }
 
 #[cfg(test)]

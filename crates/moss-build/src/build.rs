@@ -1075,8 +1075,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                 config.host.plugins.clone(),
                 &*config.host.spawner,
                 project_info.clone(),
-                // A detached run is the app opening the folder: its import.
-                if detach_process { crate::plugins::TriggerContext::SettingsManual } else { crate::plugins::TriggerContext::Background },
+                if detach_process { crate::plugins::hook_state::AskedBy::Person } else { crate::plugins::hook_state::AskedBy::Build },
             ))
         } else { None };
 

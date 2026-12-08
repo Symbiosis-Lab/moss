@@ -295,7 +295,7 @@ fn test_generate_children_list_no_group() {
     // group="none" (flat, no year sections).
     assert!(result.contains(r#"data-layout="minimal""#));
     // Should contain div.moss-card (child_list::render_child uses div)
-    assert!(result.contains(r#"<div class="moss-card">"#));
+    assert!(result.contains(r#"<div class="moss-card" data-shape="minimal">"#));
 }
 
 #[test]

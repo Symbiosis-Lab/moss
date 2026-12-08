@@ -314,7 +314,7 @@ pub(crate) fn measure(folder: &Path, previous: Option<&BuildInputs>, sealed: Opt
 pub(crate) fn options(site_url_override: Option<&str>, plugins_skipped: bool, folder: &Path) -> BTreeMap<String, String> {
     let plugins = match plugins_skipped {
         true => "off".to_string(),
-        false => format!("on/{}", crate::plugins::install::registry_client::enforce::folder_admission(folder)),
+        false => format!("on/{}/{}", crate::plugins::install::registry_client::enforce::folder_admission(folder), switched_off(folder)),
     };
     BTreeMap::from([
         ("moss=site_url".to_string(), value_hash(site_url_override)),
@@ -380,7 +380,28 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
 pub(crate) fn moved_since(folder: &Path, record: &BuildInputs) -> bool {
     let files_hold = moss_files(folder, Some(record)).is_some_and(|(_, unchanged)| unchanged);
     let state_holds = state_rest(folder).map(|(now, _)| now) == record.state_rest;
-    !(files_hold && state_holds)
+    !(files_hold && state_holds && plugins_hold(folder, record))
+}
+
+/// Whether the plugins `record` built with may still run: a plugin turned off
+/// leaves no recorded file moved, since [`is_plugin_state`] skips its config.
+fn plugins_hold(folder: &Path, record: &BuildInputs) -> bool {
+    record.env.get("moss=plugins").is_none_or(|was| {
+        *was == value_hash(Some("off")) || options(None, false, folder).get("moss=plugins") == Some(was)
+    })
+}
+
+/// The folder's plugins its settings turn off, which [`is_plugin_state`]
+/// leaves out of the files.
+fn switched_off(folder: &Path) -> String {
+    let project = folder.to_string_lossy();
+    let Ok(installed) = crate::plugins::discovery::scan_installed_plugins(&project) else { return String::new() };
+    let off = |p: &&crate::plugins::types::Plugin| {
+        crate::plugins::discovery::get_plugin_config(&project, &p.manifest.name).is_ok_and(|c| c.get("enabled") == Some(&serde_json::Value::Bool(false)))
+    };
+    let mut names: Vec<&str> = installed.loaded.iter().filter(off).map(|p| p.manifest.name.as_str()).collect();
+    names.sort_unstable();
+    names.join(",")
 }
 
 /// The key [`BuildInputs::moss`] gives a file, when it records that file.
@@ -395,7 +416,16 @@ fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     let rel = moss_core::slug::slashed(path.strip_prefix(folder).ok()?);
     // Proved through `state_rest` and `generations` instead.
     let proved_otherwise = rel == ".moss/state.toml" || rel.strip_prefix(".moss/deploy/records/").is_some_and(is_record_name);
-    (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise).then_some(rel)
+    (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise && !is_plugin_state(folder, &rel)).then_some(rel)
+}
+
+/// A plugin's `config.json` is its own state: a sign-in, when it last asked
+/// its network. A build reads it only for `enabled`, which [`options`]
+/// records, and as a processor's settings, so a processor's still counts.
+fn is_plugin_state(folder: &Path, rel: &str) -> bool {
+    let Some(name) = rel.strip_prefix(".moss/plugins/").and_then(|r| r.strip_suffix("/config.json")).filter(|n| !n.contains('/')) else { return false };
+    crate::plugins::discovery::load_installed_plugin(&folder.to_string_lossy(), name)
+        .is_some_and(|p| !p.manifest.capabilities.contains(&crate::plugins::types::Capability::Process))
 }
 
 /// Re-records the `.moss/` files this build wrote or removed after it was

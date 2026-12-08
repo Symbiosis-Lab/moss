@@ -102,6 +102,10 @@ export interface DomainPanel {
   stamp?: string;
   caption?: CaptionModel;
   records?: RecordsModel;
-  /** Subtle, reversible. Never a button — it is a preference, not an action. */
+  /** Subtle: the domain works without it. */
   quietLink?: string;
+  /** The link was pressed and its answer is on the way. */
+  quietBusy?: boolean;
+  /** Why the last press came to nothing. */
+  quietError?: string;
 }

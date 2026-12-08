@@ -5,6 +5,7 @@
 // import, instead of living as private members of an already-large manager.
 
 import { extractPathFromUrl } from './path-matcher';
+import type { Paint } from '../host';
 
 /** What began a refresh decision — `PreviewManager.refresh()`'s own `source`
  *  values, plus `newPageWait-recheck` for the `handleFileChangeEvent` branch
@@ -54,4 +55,15 @@ export function formatRefreshDecisionLine(
  *  fallbacks). */
 export function implicitRefreshContext(currentUrl: string | null): RefreshDecisionContext {
   return { action: 'refresh', path: currentUrl ? extractPathFromUrl(currentUrl) : null, changedCount: 0 };
+}
+
+/** The paint a refresh made, in the host's words; none when nothing painted. */
+export function paintOf(outcome: RefreshOutcome): Paint | undefined {
+  switch (outcome) {
+    case 'morph-applied': return 'morph';
+    case 'morph-failed→reload': return 'morph_failed_reload';
+    case 'reload':
+    case 'iframe-nav-fallback': return 'reload';
+    default: return undefined;
+  }
 }

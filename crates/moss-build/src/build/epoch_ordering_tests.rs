@@ -614,7 +614,7 @@ async fn a_seal_removes_the_output_of_an_encode_whose_source_went() {
     let (kept, _) = crate::build::lifecycle::show_render(&fx.mp, true);
     serving_tail_with_encodes(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), kept, encodes.clone()).await;
     assert!(stage.join("clip.mp4").is_file(), "a running encode's output was swept");
-    encodes.end_item("clip.mov", 1, [], false, &[]);
+    encodes.end_item("clip.mov", 1, [], false, false, &[]);
     encodes.end_run(1);
     let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
     serving_tail_with_encodes(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), render, encodes).await;

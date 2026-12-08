@@ -387,7 +387,7 @@ fn snapshot_writes_a_well_formed_record() {
         .join("publishes")
         .join(format!("2026-01-01T08-12-33Z-{}.json", sealed.generation_id()));
     let record: PublishRecord = serde_json::from_str(&fs::read_to_string(&record_path).unwrap()).unwrap();
-    assert_eq!(record.version, 1);
+    assert_eq!(record.version, RECORD_VERSION);
     assert_eq!(record.target, "moss:test");
     assert_eq!(record.trigger, Trigger::Publish, "an ordinary landed publish defaults to Publish");
     assert_eq!(record.label, None);

@@ -26,16 +26,20 @@ import {
   type StyleAidOptions,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
-import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
+import { embedPopoverExtension } from './cm/embed/popover/embed-popover';
+import { builtPageSource } from './cm/embed/popover/page-body';
+import { followFilePath, followTarget, navigateToReference, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
 import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
 import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
-import { closeInsertMenu, frontMatterApart, ownFolderPage } from './cm-slash-menu';
+import { closeInsertMenu, ownFolderPage } from './cm-slash-menu';
+import { frontMatterApart } from './cm/fence-insert';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
+import { embedTilesExtension } from './cm/embed/embed-tiles';
 import type { ResolveImageFn } from './cm-block-embed-widgets';
 import { actAtCaretExtension } from './cm-act-at-caret';
 import { createReferenceResolver, type FileEventsCoordinator } from './cm-reference-resolver';
@@ -273,6 +277,8 @@ export interface CmEditorOptions {
    * through ONE shared coordinator rather than each subsystem self-subscribing.
    */
   fileEvents?: FileEventsCoordinator;
+  /** Writes a save still waiting, so a rebuild shows it. */
+  saveNow?: () => Promise<unknown>;
   /**
    * Resolve file-tree entry IDs to project-relative paths for the internal
    * tree→editor drop (cm-drop.ts). Called with an array of entry
@@ -533,6 +539,13 @@ export class CmEditor {
         const pickOpts = { pagePath: () => options.getFromFile?.() ?? '', projectRoot: () => options.getProjectRoot?.() ?? null };
         extensions.push(
           referenceCardExtension(),
+          embedPopoverExtension({
+            resolved: refResolver.resolvedCache,
+            open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
+            setWidth: (view, from, width) => { void applyEmbedWidth(view, from, width); },
+            page: builtPageSource({ file: pathOpts.fromFile, saveNow: options.saveNow, fileEvents: options.fileEvents }),
+            pick: pickOpts,
+          }),
           chordTrackingExtension(),
           ...(options.getCurrentArticle ? [cardProviders.of(currentArticleCardProvider(options.getCurrentArticle))] : []),
           cardProviders.of(assetCardProvider(refResolver.resolvedCache, { ...pickOpts, applyWidth: applyEmbedWidth })),
@@ -566,6 +579,7 @@ export class CmEditor {
         canFollowLink,
         onSetWidth: (from, _to, width) => { void applyEmbedWidth(this.view, from, width); },
       }));
+      extensions.push(embedTilesExtension({ resolveImage, resolveEmbed }));
       const currentFile = () => options.getFromFile?.() ?? '';
       const host = uiHost.bus;
       extensions.push(pictureAtCaretField);
@@ -579,6 +593,7 @@ export class CmEditor {
         // where t() used to be called), so a locale switch stays live.
         strings: {
           legacyDividerLabel: () => t('shortcode.divider.legacy_label'),
+          cellLabel: (n) => t('shortcode.divider.cell', { n: String(n) }),
           legacyDividerTooltip: () => t('shortcode.divider.legacy_tooltip'),
         },
       }));

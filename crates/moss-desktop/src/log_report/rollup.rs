@@ -16,7 +16,7 @@ pub(super) struct Record {
     fields: Vec<(&'static str, Value)>,
 }
 
-use moss_build::build::record::{Kind, Value, TRIGGERS};
+use moss_build::build::record::{Kind, Value, PAINTS, TRIGGERS};
 
 impl Record {
     /// A `deploy.summary`: one per publish, so it streams as written.
@@ -73,6 +73,16 @@ impl BuildSummary {
     }
 }
 
+/// An `edit_to_paint.summary`: which of moss's [`PAINTS`] and how long.
+pub(super) fn paint_of(record: &Record) -> Option<(usize, u64)> {
+    if record.kind.name != moss_build::build::record::EDIT_TO_PAINT.name {
+        return None;
+    }
+    let word = record.word("outcome")?;
+    let outcome = PAINTS.iter().position(|p| *p == word)?;
+    Some((outcome, u64::try_from(record.number("total")?).ok()?))
+}
+
 /// A `build.summary` line's fields, when the whole line is moss's record.
 #[cfg(test)]
 pub(super) fn parse_build_summary(line: &str) -> Option<BuildSummary> {
@@ -89,6 +99,10 @@ pub(super) struct BuildRollup {
     /// The slowest successful content build's line, the one line the rollup
     /// stands in for that is still streamed.
     worst: Option<(u64, String)>,
+    /// Each paint's time, in [`PAINTS`]' order: one line per save would trace
+    /// the person's editing rhythm.
+    paints_ms: Vec<Vec<u64>>,
+    worst_paint: Option<(u64, String)>,
 }
 
 #[derive(Default)]
@@ -106,7 +120,8 @@ const CONTENT: &str = "content";
 
 impl BuildRollup {
     pub(super) fn new(start: Instant) -> Self {
-        Self { start, totals_ms: Vec::new(), by_trigger: TRIGGERS.iter().map(|_| PerTrigger::default()).collect(), worst: None }
+        Self { start, totals_ms: Vec::new(), by_trigger: TRIGGERS.iter().map(|_| PerTrigger::default()).collect(), worst: None,
+            paints_ms: PAINTS.iter().map(|_| Vec::new()).collect(), worst_paint: None }
     }
 
     /// Counts the build; returns its line when it must be streamed as is: a
@@ -130,23 +145,33 @@ impl BuildRollup {
         None
     }
 
-    /// The rollup line and the slowest content build's line; a lone build
-    /// needs no rollup.
+    /// Counts a paint; the slowest one's line rides with the slowest build's.
+    pub(super) fn add_paint(&mut self, (outcome, total_ms): (usize, u64), line: String) {
+        self.paints_ms[outcome].push(total_ms);
+        if self.worst_paint.as_ref().is_none_or(|(worst, _)| total_ms > *worst) {
+            self.worst_paint = Some((total_ms, line));
+        }
+    }
+
+    /// The rollup line and the slowest content build's and paint's lines; a
+    /// lone build or paint needs no rollup.
     pub(super) fn lines(mut self) -> Vec<String> {
-        let worst = self.worst.map(|(_, line)| line);
+        let worst = self.worst.map(|(_, line)| line).into_iter().chain(self.worst_paint.map(|(_, line)| line));
         let n = self.totals_ms.len();
-        if n < 2 {
-            return worst.into_iter().collect();
+        if n < 2 && self.paints_ms.iter().map(Vec::len).sum::<usize>() < 2 {
+            return worst.collect();
         }
         self.totals_ms.sort_unstable();
         let t = &self.totals_ms;
         // The stream's keys are lowercase words joined by `_`.
         let names: Vec<String> = TRIGGERS.iter().map(|t| t.replace('-', "_")).collect();
         let mut rollup = format!("{}[support-stream] perf.builds count={n}", crate::diagnostics::stamp());
-        for (name, t) in names.iter().zip(&self.by_trigger) {
-            rollup.push_str(&format!(" {name}={}", t.builds));
+        if n > 0 {
+            for (name, t) in names.iter().zip(&self.by_trigger) {
+                rollup.push_str(&format!(" {name}={}", t.builds));
+            }
+            rollup.push_str(&format!(" total_p50={}ms total_p95={}ms total_max={}ms", t[p50(n)], t[p95(n)], t[n - 1]));
         }
-        rollup.push_str(&format!(" total_p50={}ms total_p95={}ms total_max={}ms", t[p50(n)], t[p95(n)], t[n - 1]));
         for (name, t) in names.iter().zip(&mut self.by_trigger) {
             let cpu = &mut t.cpu_ms;
             if !cpu.is_empty() {
@@ -155,6 +180,13 @@ impl BuildRollup {
             }
             if let Some(mb) = t.footprint_max_mb {
                 rollup.push_str(&format!(" {name}_footprint_max_mb={mb}"));
+            }
+        }
+        for (name, p) in PAINTS.iter().zip(&mut self.paints_ms) {
+            if !p.is_empty() {
+                p.sort_unstable();
+                let n = p.len();
+                rollup.push_str(&format!(" {name}_paint_p50={}ms {name}_paint_p95={}ms {name}_paint_max={}ms", p[p50(n)], p[p95(n)], p[n - 1]));
             }
         }
         rollup.push('\n');

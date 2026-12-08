@@ -209,6 +209,8 @@ body[data-page="home"] .moss-hero { --moss-hero-object-position: center; }
 
 **The title size.** `--moss-title-size` sets the size of a page's title and a folder's title at every width (a length or `clamp()`). Unset, an article's title follows the reading size (40px by default) and a folder's title is 32px on a desktop and never larger on a phone.
 
+**Centre a short last row.** moss's card grid fills each row from the start, so a last row with fewer cards sits at the start of the line. To centre it, lay the grid out as a wrapping flex row of cards of one width: `.moss-cards[data-layout="grid"] { display: flex; flex-wrap: wrap; justify-content: center; }` and `.moss-cards[data-layout="grid"] > .moss-card { display: block; flex: 0 1 var(--moss-card-min, 280px); min-inline-size: 0; }`. Each row then holds as many whole cards as fit, centred, and the cards keep one width instead of stretching to fill their row. The `display: block` is needed whenever a theme lays `.moss-cards` out as anything but moss's grid, because a card's cover and text are rows of that grid and collapse without it.
+
 
 **Content images.** Every content image carries its `width` and `height`, and moss sets `block-size: auto` on it. Never set `width: auto` or `inline-size: auto` on `article img` (or any rule reaching content images): a lazy image that has not loaded yet then has no width and measures 0 by 0 until it is scrolled near, so the page shifts and a full-page capture shows gaps. Size them with `inline-size: 100%` or a `max-inline-size` instead.
 
@@ -299,14 +301,22 @@ A raw `<style>` block in a page body is not in any layer, so its rules beat ever
 
 - Delete rules that restate a moss default or repeat another rule.
 - Delete rules that match nothing (`moss doctor --surface` names them) only after a build that has every kind of content the site will carry, an upcoming and a past event included: a listing filtered by date or by drafts is empty on some days, and the rules for its entries match nothing on those days, and a rule for an empty listing matches nothing on the days it has entries. Doctor lists rules that name a listing's markup apart from the dead ones for that reason.
-- Fold a value that appears more than twice (a colour, a gap, a width) into a `--moss-*` override or a custom property of your own in `:root {}`.
+- Fold a value that appears more than twice (a colour, a gap, a width) into a `--moss-*` override or a custom property of your own in `:root {}`. Never retype the value of a moss token: name the token.
 - Merge rules that differ in one property into one selector list; prefer one rule per component over the same selector reopened in several places.
 - Group the file by what it styles: tokens first, then page-wide type and layout, then one block per component, then page-specific blocks, with each block's responsive and dark-mode overrides right after it.
 - Head each group with a one-line comment, and comment a rule only for the reason the CSS cannot show (why this offset, which default it displaces). No commented-out code, no history.
 
-A `---` is drawn as moss's three dots until the theme styles `hr`. Any rule whose selector ends at an `hr` counts, one that only sets its margin included, and from then on the theme draws the divider itself, so that rule must also give it a line or a mark.
-
 A stylesheet that is longer than the design needs is a defect even when it renders correctly: build before and after and compare the pages.
+
+## Style a building block once
+
+moss draws a card, a list and a divider the same way wherever they appear: a folder's listing, a folder embedded in a page, a grid. Each card says its shape (`data-shape="grid"`, `"list"` or `"minimal"`), and each part has one class (`.moss-card-title`, `.moss-card-body`, `.moss-card-meta`, `.moss-card-cover`). Write the theme's rules on those, so that one rule reaches every page that shows the block.
+
+- Select a block by its own class and attributes, never by what it sits in. `.moss-card[data-shape=list] .moss-card-title` reaches every list card; `.moss-cards[data-layout=list] .moss-card-title` misses the same card in an embed or a grid. `moss doctor --surface` names a card rule that reaches only some of its cards. The same holds for room made for a part: put it on the card that has the part, `.moss-card:has(.moss-card-meta) { grid-template-columns: … }`, so a row without a date gets no empty column, and draw nothing in place of a missing part: no placeholder image, icon or tile.
+- When the theme styles an element, it draws all of it. moss's own decoration of that element steps aside: a `---` is drawn as moss's three dots until the theme styles `hr`, and a card keeps moss's fill, cover band, ink and hover lift until the theme styles `.moss-card`. Any rule whose selector ends at the element counts, one that only sets a margin or styles a variant (`.moss-card[data-when=past]`) included, so that rule must also give the element what it should still show: a line or a mark for the divider, a hover and focus state for the card.
+- Before handing the theme over, build a page that shows the same block through each route the site uses (a listing, a folder embed, a grid, a link card) and compare them side by side.
+- A `:hover` rule that changes how a link or a card reads also names `:focus-visible` in its selector list, so that a keyboard reader sees the same change. Check each hit of `grep -n ':hover' .moss/theme/*.css`.
+- A rule that stands in for something moss lacks says in its comment which moss version ends it, and is deleted when `min_moss_version` reaches that version. Check each hit of `grep -n -i 'shim\|stand-in' .moss/theme/*.css` against `min_moss_version`.
 
 ## The `.moss/theme/` packaging API
 
@@ -383,6 +393,28 @@ A raw `.html` page is listed in `sitemap.xml` unless its head holds `<meta name=
 Where a file goes follows what owns it. `.moss/theme/` is the site's theme, for every page moss generates: its `style.css` and `script.js` load on each of them, and whatever sits beside them ships with the theme under `/_moss/theme/`. A source-owned HTML document owns its own scripts and assets instead, so keep them beside it as ordinary files, or in a passthrough folder, and link them by path.
 
 A markdown page can own a script and a stylesheet too: put `essay.js` and `essay.css` in the same folder as `essay.md`, with the same name, and that page, and no other, links them. The stylesheet goes into the page's `<head>` after the theme's, in the same `themes` layer, so at equal specificity the page's rule wins; the script loads as a module after the theme's script. Both files are still served at their own address, byte for byte, and a folder's home page owns `index.js` and `index.css` beside it by the same rule (the file name is the page's source file name, so `notes/notes.md` owns `notes/notes.js`). A language edition's page owns the files in its own folder. A raw HTML page owns its whole document and gets nothing added.
+
+## A folder other people write in
+
+A shared cloud folder lets visitors add pages with no account and no moss. Name it in `.moss/config.toml`, because whatever they write becomes part of the site:
+
+```toml
+[build]
+guest = ["Gifts/New"]
+plain = ["Gifts"]
+```
+
+A **plain** folder is one its owner sorts, such as the folder they move a visitor's page to. A page there is text, links and pictures: headings, lists, quotes, emphasis and code stay, and HTML, fences, embeds, wikilinks, math, tags and every other sign moss reads show as they were typed. The front matter keeps `title`, `cover`, `external_url`, `order`, `weight` and `draft`. A picture is shown if it lies in the site folder; one on another site becomes a link. Only pages and pictures are taken from the folder, and a script, a stylesheet, an HTML page or any other file is left out, as are a page over 64 KB and a picture over 10 MB or 64 million pixels, each with a line in the build's output. A link says `rel="nofollow ugc noopener"`.
+
+A **guest** folder is one anyone may write in, so it gives even less: a page is its name, its text and its links to http and https addresses. Its front matter is dropped, and a picture, an HTML tag or a link to any other kind of address (`javascript:`, `mailto:`, another page) shows as it was typed. Only markdown pages are taken from it, and only from the folders named: a subfolder publishes when it is named too, so a folder a visitor makes adds no pages and no addresses.
+
+- A page needs no front matter: its file name is its title, and when it holds one link, its card leads there. `Honey.md` with a link and a sentence is a whole entry.
+- A guest folder has no index page of its own, since a visitor could write it. An `index.md` in it is left out; one in a plain folder works as usual. moss's listing of the folder holds its pages and those of the guest folders named below it, and is not in the menu: link to it from a page you own. The listing is there while the folder holds no page yet; a named folder inside a guest folder gets one only once it holds a page.
+- Guest pages are in the site's lists and its search, and never in search engines, the sitemap, `llms.txt` or the feeds: they go live before anyone has read them, and a feed reader keeps an entry after its page is deleted. No setting or front matter changes that. Move a page into a plain folder to have it found.
+- Pages in either folder are never posted to a channel.
+- Two visitors may give their files one name; the second page gets a numbered address.
+
+A publish is refused while a folder named here is not in the site, so a renamed folder can't put visitors' files on the site whole, and while the folders hold more than 1,000 files. A named folder inside a guest folder is the exception: a visitor could delete it, so when it is gone it publishes nothing and the publish goes on. The site then needs the moss version that reads these settings, which the publish writes into `min_moss_version`.
 
 ## Your own JavaScript and drawings
 
@@ -684,11 +716,13 @@ Separate a grid's cells with a line that holds only `+++`. A grid takes one to s
 
 A cell that links to another site, `[Episode 4](https://example.org/ep4)`, becomes a card with that page's icon and picture, and its title when the link has no text of its own. moss fetches them once, on the first build that sees the link, and keeps them in the site folder under `.moss/data/social/links/`, one file per link, so every machine that syncs the folder draws the same card. To fetch a card again, delete its file there; each file names its `url`.
 
-`:::grid N {scroll}` (2026-09-21) keeps a grid's row on one line and lets the reader drag it sideways instead of it wrapping — `N` becomes how many cards fit in view at once, with a slice of the next one showing as the cue to keep going. Reach for it on a "related articles" or "more like this" strip where reading order matters more than seeing every card at once; add `label="…"` to give the row an accessible name when the surrounding heading doesn't already say what it is. Skip it when every card must be visible without scrolling and use the plain wrapping grid instead.
+`:::grid N {scroll}` keeps a grid's row on one line and lets the reader drag it sideways instead of it wrapping — `N` becomes how many cards fit in view at once, with a slice of the next one showing as the cue to keep going. Reach for it on a "related articles" or "more like this" strip where reading order matters more than seeing every card at once; add `label="…"` to give the row an accessible name when the surrounding heading doesn't already say what it is. Skip it when every card must be visible without scrolling and use the plain wrapping grid instead.
 
 A collage quote written in Chinese or Japanese (moss reads the quote's own letters, and marks one with enough kana `lang="ja"`) is set in `--moss-font-cjk`, by default the heading face, at 17px to 21px (16px on a phone) with wide tracking; a long quote keeps its smaller size. A theme's `--moss-font-quote` still takes precedence.
 
 A paragraph, list item, quotation or note written in another script than its page gets its own `lang`: an English paragraph on a Chinese page is `<p lang="en">`, so a screen reader reads it as English and moss sets it ragged where the Chinese text is justified. A Chinese passage with English names in it stays Chinese, and one holding a web or e-mail address is set ragged too (`data-address`). When moss gets a passage wrong, put it in a fenced div that says its language, `::: {lang=fr}`; moss marks nothing inside one.
+
+`:::grid {summary}` draws pages you pick as the rows of a summary listing (picture, title, date and text side by side) rather than picture cards: write each page's link as a cell of its own. A whole folder is `![[folder/|style:summary]]`; the flag is for a choice from several places. A column count or `scroll` on the same fence is not read.
 
 `:::grid 3 {rows=equal}` lines the parts of the cards in a row up across it: the picture, the title and the text of every card start at the same heights, however many parts each card has. moss counts the children each card renders (a picture, a heading, a paragraph, a list, a fenced `::: {.label}` block each count one), takes the most, and gives every card that many shared tracks, so a card with fewer parts leaves its last tracks empty; a collection card from a `[[note]]` link has two parts. A wrapper around a whole card, raw HTML or a fenced `::: {.work}`, is one child, so the card's parts inside it are not lined up: leave the wrapper off. The parts of a card sit `--moss-grid-part-gap` apart (10px), and `--moss-grid-card-gap` is the space between cards (the grid's usual row gap by default); moss ignores a row gap set on the grid itself, because a card's tracks are the grid's, and raises a value below the part gap to it. Raw HTML with an unclosed tag cannot be counted: every build prints a warning for it, and `--strict` makes it fatal. It needs subgrid, which every current browser has, and does nothing on a collage or a scroll row. To change the column count between 48rem and 64rem write `mid=N` (`:::grid 3 {mid=2 rows=equal}`: three columns wide, two on a tablet; it replaces an author ratio there and a collage or scroll row ignores it). A theme rule that changes the grid's columns itself, without `mid=`, loses the card gap, because moss spaces the rows by the column count it emitted (`data-columns`, `data-columns-mid`): use `mid=` instead. The gap is placed on the cards after the first row of that count, one card per column in the order written: a hidden card is skipped, but a card spanning two columns or a theme's column override puts it on the wrong cards.
 

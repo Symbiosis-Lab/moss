@@ -180,6 +180,9 @@ export interface Documents {
   retarget(from: string, to: string, phase: 'starting' | 'done'): void;
 }
 
+/** How the preview painted after an edit: one word, never a page. */
+export type Paint = 'morph' | 'reload' | 'morph_failed_reload' | 'none';
+
 export interface UiHost {
   /** The engine that owns the open folder. */
   engine: {
@@ -281,6 +284,8 @@ export interface UiHost {
   };
   /** Where the UI's log lines go; the console where absent. */
   log?: (level: LogLevel, message: string) => Promise<void>;
+  /** How the preview answered an edit; the host times edit to paint. */
+  reportPaint?: (paint: Paint) => Promise<void>;
   /** The host's own documents, where its editor owns the text; moss's session otherwise. */
   documents?: Documents;
   /** "Try an example": choose a starter for an empty folder. */

@@ -67,11 +67,11 @@ const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAI
 
 function indexPage(width, { covers = false, descriptions = false, theme = null, labels = NAMES } = {}) {
   const cards = labels.map((n, i) =>
-    `<a href="#" class="moss-card">`
+    `<a href="#" class="moss-card" data-shape="grid">`
     + (covers && i === 0
         ? `<div class="moss-card-cover"><img src="${PIXEL}" alt=""></div>`
         : `<div class="moss-card-cover moss-card-no-cover"></div>`)
-    + `<div class="moss-card-content">`
+    + `<div class="moss-card-body moss-card-content">`
     + `<span class="moss-card-meta"></span>`
     + `<span class="moss-card-title">${n}</span>`
     + (descriptions ? `<p class="moss-card-description">一段說明文字。</p>` : '')
@@ -160,7 +160,7 @@ test('the index state drops the cover-bearing chrome', async ({ page }) => {
   const card = page.locator('.moss-cards[data-layout="grid"] .moss-card').first();
   const style = await card.evaluate(el => {
     const s = getComputedStyle(el);
-    const content = getComputedStyle(el.querySelector('.moss-card-content'));
+    const content = getComputedStyle(el.querySelector('.moss-card-body'));
     return { bg: s.backgroundColor, radius: s.borderRadius, pad: content.padding };
   });
   expect(style.bg).toBe('rgba(0, 0, 0, 0)');
@@ -182,7 +182,7 @@ test('a cover anywhere restores the cover-bearing chrome (the flag is the switch
     .first().evaluate(el => ({
       bg: getComputedStyle(el).backgroundColor,
       radius: getComputedStyle(el).borderRadius,
-      pad: getComputedStyle(el.querySelector('.moss-card-content')).padding,
+      pad: getComputedStyle(el.querySelector('.moss-card-body')).padding,
     }));
   expect(style.bg, 'index chrome survived a real cover').not.toBe('rgba(0, 0, 0, 0)');
   expect(style.radius).not.toBe('0px');
@@ -260,7 +260,7 @@ test('a coverless grid that carries descriptions is NOT rostered', async ({ page
   const style = await page.locator('.moss-cards[data-layout="grid"] .moss-card')
     .first().evaluate(el => ({
       bg: getComputedStyle(el).backgroundColor,
-      pad: getComputedStyle(el.querySelector('.moss-card-content')).padding,
+      pad: getComputedStyle(el.querySelector('.moss-card-body')).padding,
     }));
   expect(style.bg, 'index chrome leaked onto a described grid').not.toBe('rgba(0, 0, 0, 0)');
   expect(style.pad).not.toBe('0px');

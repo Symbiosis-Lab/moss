@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The docs front's download buttons, in Chromium and WebKit, at phone and desktop width, in all
-// three languages: a Windows or Linux desktop gets its own download first and primary, anything
-// else keeps the page's order, the reorder never rewraps the buttons' row, and only the
-// visitor's own note stays under them. Usage:
+// three languages: a Windows or Linux desktop gets its own download first, primary and in full
+// words, anything else keeps the page's order, the reorder never rewraps the buttons' row, and only
+// the visitor's own note stays under them. From 900 px, pointing at another button or reaching it by
+// keyboard shows that one's note and moves nothing. The line for an AI agent follows. Usage:
 //   MOSS_BIN=target/debug/moss-cli node scripts/check-docs-download.mjs [preview-url]
 
 import { loadPlaywright, resolveBaseURL, trackErrors } from './landing-harness.mjs';
@@ -25,6 +26,7 @@ const VISITORS = [
 const { baseURL, close } = await resolveBaseURL(process.argv[2]);
 const playwright = await loadPlaywright();
 const failures = [];
+const NAMES = { 'moss.dmg': 'macOS', 'moss-windows-setup.exe': 'Windows', 'moss-linux.deb': 'Linux' };
 // The page without JavaScript, per engine, width and front: the layout every visitor must keep.
 const authored = new Map();
 
@@ -36,12 +38,15 @@ const measure = (page) => page.evaluate((download) => {
   const notes = [...row.parentElement.querySelectorAll(':scope > .moss-buttons ~ p')]
     .map((p) => [p, p.querySelector(`:scope > a[href*="${download}"]`)]).filter(([, a]) => a);
   const links = [...row.querySelectorAll('a')];
+  const steps = document.querySelector('article > .moss-grid');
+  const file = (a) => a.href.split('/').pop();
   return {
-    row: box(row).filter((_, i) => i !== 1), notes: notes.filter(([p]) => p.checkVisibility()).map(([, a]) => a.href.split('/').pop()),
+    row: box(row).filter((_, i) => i !== 1), stepsTop: box(steps)[1],
+    notes: notes.filter(([p]) => p.checkVisibility({ visibilityProperty: true })).map(([, a]) => file(a)),
     noteCount: notes.length,
-    order: links.filter((a) => a.href.includes(download)).map((a) => a.href.split('/').pop()),
-    primary: links.filter((a) => a.dataset.role === 'primary').map((a) => a.href.split('/').pop()),
-    last: links.at(-1).href.includes(download) ? 'a download' : 'the agent link',
+    order: links.map(file), labels: Object.fromEntries(links.map((a) => [file(a), a.firstChild.data])),
+    primary: links.filter((a) => a.dataset.role === 'primary').map(file),
+    agentLine: steps.previousElementSibling.querySelector(':scope > code')?.textContent ?? '',
   };
 }, DOWNLOAD);
 
@@ -67,7 +72,11 @@ for (const engine of ['chromium', 'webkit']) {
           expect(got.order.length === 3, `expected three downloads, got ${got.order.join(', ')}`);
           expect(got.order[0] === first, `${first} should lead, got ${got.order.join(', ')}`);
           expect(got.primary.length === 1 && got.primary[0] === first, `${first} should be the one primary, got ${got.primary.join(', ')}`);
-          expect(got.last === 'the agent link', 'the agent link should stay last');
+          for (const [file, name] of Object.entries(NAMES)) {
+            const label = got.labels[file];
+            expect(file === first ? label !== name && label?.includes(name) : label === name, `${file} is labelled "${label}"`);
+          }
+          expect(got.agentLine.endsWith('mosspub.com/start.md'), `the agent's line should end the downloads, got "${got.agentLine}"`);
           const notes = javaScriptEnabled ? visitor.notes : ['moss-windows-setup.exe', 'moss-linux.deb'];
           expect(got.noteCount === 2, `expected two download notes, got ${got.noteCount}`);
           expect(JSON.stringify(got.notes) === JSON.stringify(notes), `notes shown should be [${notes}], got [${got.notes}]`);
@@ -75,6 +84,21 @@ for (const engine of ['chromium', 'webkit']) {
           if (javaScriptEnabled) {
             const before = authored.get(`${engine} ${width} ${front}`);
             expect(JSON.stringify(got.row) === JSON.stringify(before.row), `the buttons' row changed from ${before.row} to ${got.row} (x, width, height)`);
+            if (width >= 900 && visitor.notes.length < 2 && visitor.ua !== IPHONE) {
+              for (const file of got.order) {
+                const note = file === 'moss.dmg' ? [] : [file];
+                const button = page.locator(`article .moss-buttons [href$="${file}"]`);
+                for (const how of ['hover', 'focus']) {
+                  // WebKit's Tab skips links, so a key press first makes a scripted focus count as the keyboard's.
+                  if (how === 'focus') await page.keyboard.press('Shift');
+                  await button[how]();
+                  const shown = await measure(page);
+                  expect(JSON.stringify(shown.notes) === JSON.stringify(note), `${how} on ${file} should show [${note}], got [${shown.notes}]`);
+                  expect(shown.stepsTop === got.stepsTop, `${how} on ${file} moved the steps by ${shown.stepsTop - got.stepsTop}px`);
+                  await (how === 'hover' ? page.mouse.move(1, 1) : button.blur());
+                }
+              }
+            }
           } else if (visitor.name === 'macOS') {
             authored.set(`${engine} ${width} ${front}`, got);
           }

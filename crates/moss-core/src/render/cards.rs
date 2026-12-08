@@ -5,6 +5,7 @@
 pub mod grid;
 pub mod listing;
 pub mod row;
+pub mod stream;
 pub mod summary;
 pub mod year_group;
 

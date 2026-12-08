@@ -9,9 +9,12 @@
  * word, and "an empty ledger is no ledger".
  */
 
-import { describe, it, expect } from 'vitest';
-import { derivePanel, acceleratable, isInconclusive, withProvider } from '../state-machine';
-import type { MachineInput, ProbeReading, ProbeRecord, CdnStatus, ProviderReading } from '../state-machine';
+import { afterEach, describe, it, expect } from 'vitest';
+import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { UI_STRINGS, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/ui-strings';
+import { derivePanel, acceleratable, isInconclusive, recordsToAdd, withProvider } from '../state-machine';
+import type { MachineInput, HostedReading, ProbeReading, ProbeRecord, CdnStatus, ProviderReading } from '../state-machine';
+import { renderRecordsTable } from '../records-table';
 import type { RecordsModel } from '../types';
 
 const CHECKED_AT = 1_770_000_000; // UNIX SECONDS, as the Rust probe returns them.
@@ -58,6 +61,7 @@ function input(over: Partial<MachineInput> = {}): MachineInput {
     deployMethod: 'moss',
     probe: null,
     cdnStatus: null,
+    managed: false,
     watchedItSettle: true,
     now: NOW,
     ...over,
@@ -92,13 +96,13 @@ describe('derivePanel — nothing to describe', () => {
 });
 
 describe('derivePanel — setup, while the records are still arriving', () => {
-  it('stays "Connecting" and puts the progress through the record set on the active step', () => {
+  it('stays "Connecting" and names what is still missing on the active step', () => {
     const panel = derivePanel(input({ probe: probe({ found: 1, of: 4 }), records: PENDING_ROWS }));
     expect(panel.state).toEqual({ tone: 'pending', label: 'Connecting' });
     expect(activeStep(panel)).toEqual({
       label: 'Waiting for example.com to point here',
       state: 'active',
-      detail: '1 of 4 records found',
+      detail: 'not found yet: @',
     });
     expect(panel.records).toBe(PENDING_ROWS);
   });
@@ -158,7 +162,7 @@ describe('derivePanel — afterwards, neither setup word survives', () => {
 
   it('offers "Finish setting up acceleration" at rest when moss serves it and acceleration is unfinished', () => {
     // The link's presence IS the fact — no word says it.
-    const panel = derivePanel({ ...settled, cdnStatus: null });
+    const panel = derivePanel({ ...settled, cdnStatus: 'disabled' });
     expect(panel.quietLink).toBe('Finish setting up acceleration');
     expect(panel.hover).toBe('Served from example.com directly · checked 30 seconds ago');
   });
@@ -207,19 +211,93 @@ describe('derivePanel — patience runs out before any warn word is said', () =>
   });
 });
 
-describe('derivePanel — an empty ledger is no ledger', () => {
-  it('omits the ledger key entirely when there is no acceleration step to draw', () => {
-    // `{steps: []}` would draw nothing yet still suppress the pill's detail, so
-    // the row would lose "finishing acceleration" and say nothing in its place.
-    const panel = derivePanel(
-      input({ probe: probe({ found: 1, of: 1, https: 'answered' }), cdnStatus: null }),
-    );
+describe('derivePanel — after Connected, only what seta says', () => {
+  const connected = (over: Partial<MachineInput>) =>
+    derivePanel(input({ probe: probe({ found: 1, of: 1, https: 'answered' }), records: PENDING_ROWS, ...over }));
+
+  it.each([null, 'disabled', 'failed'] as const)('draws no step and no records at %s', (cdnStatus) => {
+    const panel = connected({ cdnStatus });
     expect('ledger' in panel).toBe(false);
-    expect(panel.state).toEqual({
-      tone: 'ok',
-      label: 'Connected',
-      detail: 'finishing acceleration',
-    });
+    expect(panel.records).toBeUndefined();
+    expect(panel.state).toEqual({ tone: 'ok', label: 'Connected' });
+    expect(panel.quietLink).toBe(cdnStatus ? 'Finish setting up acceleration' : undefined);
+  });
+
+  it('shows the step seta is on, and the records only until it has read them', () => {
+    const states = (p: ReturnType<typeof derivePanel>) => p.ledger!.steps.map((s) => s.state);
+    const waiting = connected({ cdnStatus: 'pending_dcv' });
+    expect(states(waiting)).toEqual(['active', 'waiting']);
+    expect(waiting.records).toBe(PENDING_ROWS);
+    const issuing = connected({ cdnStatus: 'validating' });
+    expect(states(issuing)).toEqual(['done', 'active']);
+    expect(issuing.records).toBeUndefined();
+  });
+
+  it.each([true, null])('never offers to start what moss runs or may run (managed: %s)', (managed) => {
+    for (const watchedItSettle of [true, false]) {
+      for (const cdnStatus of ['disabled', 'failed', 'pending_dcv'] as const) {
+        expect(connected({ cdnStatus, managed, watchedItSettle }).quietLink).toBeUndefined();
+      }
+    }
+  });
+});
+
+describe('recordsToAdd', () => {
+  const edge = PENDING_ROWS.rows.concat({ type: 'CNAME', name: 'www', value: 'sites.mosspub.com' });
+  const hosted = (cdnStatus: CdnStatus, over: Partial<HostedReading> = {}): HostedReading => ({ cdnStatus, managed: false, rows: edge, ...over });
+
+  it('lists nothing for a domain bought through moss, in any state', () => {
+    for (const s of ['disabled', 'pending_dcv', 'validating', 'active', 'failed'] as const) {
+      expect(recordsToAdd(PENDING_ROWS, 'moss', hosted(s, { managed: true }))).toBeUndefined();
+    }
+    expect(recordsToAdd(PENDING_ROWS, 'moss', null)).toBeUndefined();
+  });
+
+  it("is seta's list once there is a hostname, and the deploy target's without one", () => {
+    expect(recordsToAdd(PENDING_ROWS, 'moss', hosted('pending_dcv'))).toEqual({ rows: edge });
+    expect(recordsToAdd(PENDING_ROWS, 'moss', hosted('failed'))).toBe(PENDING_ROWS);
+    expect(recordsToAdd(PENDING_ROWS, 'moss', hosted('active', { rows: [] }))).toBeUndefined();
+  });
+
+  it("is always the deploy target's for another host", () => {
+    expect(recordsToAdd(PENDING_ROWS, 'github', null)).toBe(PENDING_ROWS);
+  });
+});
+
+const OTHER_LOCALES = (Object.keys(UI_STRINGS) as AppLocale[]).filter((l) => l !== 'en');
+
+describe('the panel in every other language', () => {
+  afterEach(() => setLocale('en'));
+
+  it.each(OTHER_LOCALES)('has no sentence of the English panel left in any state: %s', (locale) => {
+    const readings = [
+      null,
+      probe({ found: 0, of: 2 }),
+      probe({ found: 0, of: 1, mismatched: ['203.0.113.9'] }),
+      probe({ found: 1, of: 1, https: 'silent' }),
+      probe({ found: 1, of: 1, https: 'answered' }),
+    ];
+    const sameInBoth = new Set(['A', '@', '203.0.113.9', 'ns1.dns.example', 'Host']);
+    /** Every text of the panel and its records table; the names in it are the same in both languages. */
+    const texts = (locale: AppLocale): string[] => {
+      setLocale(locale);
+      const out: string[] = [];
+      for (const p of readings) for (const cdnStatus of [null, 'disabled', 'pending_dcv', 'validating', 'active'] as const)
+        for (const watchedItSettle of [true, false]) for (const patienceExhausted of [true, false])
+          for (const deployMethod of ['moss', 'github']) {
+            const panel = derivePanel(input({ probe: p, cdnStatus, watchedItSettle, patienceExhausted, deployMethod, linkedAt: '2026-12-09T12:00:00Z' }));
+            out.push(...[panel.state?.label, panel.hover, panel.stamp, panel.caption?.text, panel.quietLink,
+              ...(panel.ledger?.steps ?? []).flatMap((s) => [s.label, s.detail, s.at])].filter((x): x is string => !!x));
+          }
+      const rows = [{ type: 'A' as const, name: '@', value: '203.0.113.9' }];
+      for (const at of [{}, { provider: 'Acme DNS', providerUrl: 'https://dns.example/' }, { nameservers: ['ns1.dns.example'] }, { provider: 'Acme DNS', autoSetupUrl: 'https://dns.example/apply' }]) {
+        const html = renderRecordsTable({ rows, ...at }, 'example.com');
+        out.push(...[...html.matchAll(/>([^<]+)<|data-tooltip="([^"]*)"/g)].map((m) => m[1] ?? m[2]));
+      }
+      return [...new Set(out)].filter((x) => !sameInBoth.has(x));
+    };
+    const english = new Set(texts('en'));
+    expect(texts(locale).filter((x) => english.has(x))).toEqual([]);
   });
 });
 
@@ -323,28 +401,6 @@ describe('isInconclusive — "could not check" is not evidence', () => {
       checked_at: CHECKED_AT,
     };
     expect(isInconclusive(reading)).toBe(false);
-  });
-});
-
-describe('derivePanel — an accelerated www is a CNAME, never an A record', () => {
-  const rows: RecordsModel = {
-    rows: [
-      { type: 'A', name: '@', value: '45.76.13.224' },
-      { type: 'A', name: 'www', value: '45.76.13.224' },
-    ],
-  };
-  const elsewhere = probe({ found: 0, of: 1, mismatched: ['203.0.113.9'] });
-
-  it('drops the A www row the deployer lists once the edge serves www, keeping the apex row', () => {
-    const panel = derivePanel(
-      input({ probe: elsewhere, cdnStatus: 'active', records: rows, patienceExhausted: true }),
-    );
-    expect(panel.records?.rows).toEqual([{ type: 'A', name: '@', value: '45.76.13.224' }]);
-  });
-
-  it('still lists A www while the edge does not serve it', () => {
-    const panel = derivePanel(input({ probe: elsewhere, cdnStatus: null, records: rows }));
-    expect(panel.records?.rows).toHaveLength(2);
   });
 });
 

@@ -22,7 +22,8 @@ pub enum State {
     /// mark instead of an empty slot.
     Sending,
     Posted,
-    /// The network refused before anything was posted; tried again next run.
+    /// The network refused before anything was posted. Sent again when the author
+    /// retries its channel, or once its page changes.
     Refused,
     /// The latest published page cannot be copied; a fitting edit can resume it.
     Unavailable,
@@ -63,6 +64,10 @@ pub struct Handoff {
     /// was. moss's word: a plugin's is dropped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// moss filled it and its page was shut before the person saw it, so a
+    /// later send fills it again where nothing can read it. moss's word too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unseen: bool,
 }
 
 /// A copy hook's answer, carried in `HookResult.copy`.
@@ -171,6 +176,10 @@ pub struct CopyRefusal {
     pub message: Option<String>,
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CopyRecord {
     /// The post's note id; with `channel`, the record's identity.
@@ -215,6 +224,9 @@ pub struct CopyRecord {
     pub stays: Option<Stays>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What kind of refusal the last one was; read only while `Refused`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<Cause>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<Handoff>,
     /// The account the copy was sent from, for a channel that says which
@@ -229,6 +241,13 @@ pub struct CopyRecord {
     /// What the channel asked the site to carry; read on every build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<Verification>,
+    /// How many times it was started over; part of the copy's key, or a network
+    /// that remembers keys would answer with the post before.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub again: u32,
+    /// The copy it was started over from, kept until the new one is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Box<CopyRecord>>,
     pub updated_at: String,
 }
 
@@ -282,15 +301,17 @@ impl CopyRecord {
             // An interrupted send goes again where the key makes that safe,
             // and is looked up first everywhere else.
             State::Sending if !idempotent => Some(Op::Find),
-            State::Due | State::Refused | State::Sending => Some(Op::Publish),
+            State::Due | State::Sending => Some(Op::Publish),
             State::Posted => (self.edit(can_update) == Edit::Due).then_some(Op::Update),
             State::HandedOff => Some(Op::Find),
-            State::Unavailable => None,
+            State::Refused | State::Unavailable => None,
         }
     }
 
-    /// Forget the copy on the network so the next send posts a new one.
+    /// Leave the copy on the network, so the next send posts a new one.
     pub(super) fn start_over(&mut self) {
+        let first = self.before.take().unwrap_or_else(|| Box::new(self.clone()));
+        (self.before, self.again) = (Some(first), self.again + 1);
         self.state = State::Due;
         self.remote = None;
         self.handoff = None;
@@ -298,6 +319,22 @@ impl CopyRecord {
         self.stays = None;
         self.reason = None;
         self.discard_attempt();
+    }
+
+    /// Whether the next send posts a second copy, which can still be taken back.
+    pub(super) fn second(&self) -> bool {
+        self.before.is_some() && self.definite_first()
+    }
+
+    /// Go back to the copy it was started over from.
+    pub(super) fn take_back(mut self) -> Self {
+        if !self.second() { return self; }
+        self.before.take().map_or(self, |b| *b)
+    }
+
+    /// Whether an id or address is the copy's it was started over from.
+    pub(super) fn was(&self, named: &str) -> bool {
+        self.before.as_ref().is_some_and(|b| b.remote.iter().chain(&b.draft()).any(|r| r.id == named || r.url == named))
     }
 
     /// No network copy or uncertain attempt exists, so a newer publish may replace this work.
@@ -347,6 +384,7 @@ impl CopyRecord {
         self.update_due = false;
         let draft = self.handoff.get_or_insert_default();
         draft.unread = !draft.scheduled;
+        draft.unseen = false;
         draft.clone()
     }
 
@@ -373,9 +411,12 @@ impl CopyRecord {
             stays: None,
             reason: None,
             handoff: None,
+            cause: None,
             account: None,
             held_for_account: false,
             verify: None,
+            again: 0,
+            before: None,
             updated_at: now(),
         }
     }
@@ -545,13 +586,62 @@ impl Records {
     /// Settled copies need neither a publication snapshot nor an attempted count.
     pub fn save(&self, record: &CopyRecord) -> Result<(), String> {
         let mut saved = record.clone();
-        if saved.next_op(false, true).is_none() { saved.post = None; }
+        if saved.state != State::Refused && saved.next_op(false, true).is_none() { saved.post = None; }
         if saved.remote.is_some() { saved.part_count = None; }
+        if saved.state == State::Posted { saved.before = None; }
         let record = &saved;
         let path = self.path(&record.uid, &record.channel)?;
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("create {}: {e}", self.dir.display()))?;
         let json = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
         crate::infra::atomic_write::write_atomic(&path, &json)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "at", rename_all = "kebab-case")]
+pub enum Rest {
+    /// The next publish sends it. `second`: as a second post, which can still be
+    /// taken back.
+    Goes { second: bool },
+    /// On the network, with nothing to send. `since`: when moss last heard of it.
+    /// `scheduled`: the network publishes it later. `gone`: the network says it
+    /// was deleted.
+    Out { url: Option<String>, since: Option<String>, scheduled: bool, gone: bool },
+    /// No publish sends it; the author decides. `failed`: nothing was posted.
+    /// Otherwise it may be out, and moss can't tell.
+    Needs { failed: bool, url: Option<String>, reason: Option<String>, cause: Option<Cause> },
+}
+
+impl CopyRecord {
+    /// How the copy stands while nothing is being sent, the one answer a
+    /// channel's mark is drawn from. `edited`: the page changed since its last publish.
+    pub fn rest(&self, channel: &super::channel::ChannelSpec, edited: bool) -> Rest {
+        let open_url = self.handoff.as_ref().and_then(|h| h.open_url.clone());
+        let needs = |failed| Rest::Needs { failed, url: open_url.clone(), reason: self.reason.clone(), cause: self.cause.filter(|_| self.state == State::Refused) };
+        let goes = Rest::Goes { second: self.second() };
+        match self.state {
+            State::Due => goes,
+            State::Sending if channel.idempotent => goes,
+            State::Sending | State::Unconfirmed => needs(false),
+            State::Refused | State::Unavailable if edited && self.definite_first() => goes,
+            State::Refused | State::Unavailable => needs(true),
+            State::Posted => {
+                let stays = self.stays().is_some() || self.reason.as_deref() == Some(super::send::CANNOT_EDIT);
+                if !stays && (self.update_due || edited) { return goes; }
+                Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false, gone: self.stays == Some(Stays::Deleted) }
+            }
+            State::HandedOff => {
+                let (scheduled, unread) = self.handoff.as_ref().map_or((false, false), |h| (h.scheduled, h.unread));
+                let readable = !channel.waits_in_editor(self.form) || channel.reads_drafts();
+                if scheduled {
+                    Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled, gone: false }
+                } else if self.draft().is_some() && readable && !unread {
+                    goes
+                } else {
+                    needs(false)
+                }
+            }
+        }
     }
 }
 
@@ -646,7 +736,7 @@ mod tests {
         assert_eq!(at(State::Sending, false, true), Some(Op::Publish), "the same key makes a second copy impossible");
         assert_eq!(at(State::Sending, false, false), Some(Op::Find));
         assert_eq!(at(State::Unconfirmed, false, true), Some(Op::Find));
-        assert_eq!(at(State::Refused, false, false), Some(Op::Publish));
+        assert_eq!(at(State::Refused, false, false), None, "only a retry sends it");
         assert_eq!(at(State::Posted, true, false), Some(Op::Update));
         assert_eq!(at(State::Posted, false, false), None);
         assert_eq!(at(State::HandedOff, false, false), Some(Op::Find), "a handed-off copy is looked up, draft id or not");
@@ -738,7 +828,7 @@ mod tests {
     fn an_attempt_holding_an_id_is_never_discarded() {
         let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
         r.state = State::HandedOff;
-        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false });
+        r.handoff = Some(Handoff { text: "t".into(), open_url: None, id: Some("d-1".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
         r.discard_attempt();
         assert!(r.draft().is_some());
         r.handoff.as_mut().unwrap().id = None;

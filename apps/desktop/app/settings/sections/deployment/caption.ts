@@ -147,6 +147,11 @@ function updatedPhrase(at: Date, now: Date): string {
  *   - No deployment → '' (or 'Publishing…' while the first one runs)
  *   - cert_ok, distinct subdomain → 'Also redirects from ${subdomain}'
  *   - cert_ok, no distinct subdomain → ''
+ *   - reached → as cert_ok when the server holds the domain, else '': the
+ *     server's check only asks for an address, so it misses a domain fronted
+ *     by a CDN; a warning needs the server's word and the desktop's own probe
+ *     not seeing the site answer
+ *   - no status yet → ''
  *   - !cert_ok, configured < 24h → 'Still serving at ${subdomain} · Waiting for DNS'
  *   - !cert_ok, configured ≥ 24h → 'Serving at ${subdomain} · Custom domain not reaching moss'
  *     (without a distinct subdomain the warn fragment renders alone)
@@ -161,7 +166,7 @@ function updatedPhrase(at: Date, now: Date): string {
  * cannot drift.
  */
 export function computeDomainCaption(
-  cfg: { host: string | null },
+  cfg: { host: string | null; reached?: boolean },
   dep: { has_deployment: boolean; url?: string | null; deployed_at?: string | null } | null,
   status: { cert_ok: boolean; first_configured_at: number | null } | null,
   now?: Date,
@@ -173,7 +178,8 @@ export function computeDomainCaption(
   const subdomain = stripUrl(dep.url);
   const hasDistinctSubdomain = subdomain !== null && subdomain !== cfg.host;
 
-  if (status?.cert_ok) {
+  const served = status?.cert_ok || (cfg.reached && status?.first_configured_at != null);
+  if (served) {
     if (hasDistinctSubdomain) {
       return {
         text: t('deployment.caption.redirects_from', { subdomain: subdomain! }),
@@ -182,6 +188,7 @@ export function computeDomainCaption(
     }
     return { text: '' };
   }
+  if (cfg.reached || !status) return { text: '' };
 
   // Custom domain, cert not ok — branch on "Waiting for DNS" vs stale.
   // The warnTail value is the ` · `-suffixed fragment buildCaptionHtml()
@@ -214,7 +221,7 @@ export function computeDomainCaption(
  * else in the caption beside the address the site was published to.
  */
 export function domainRowText(
-  cfg: { host: string | null },
+  cfg: { host: string | null; reached?: boolean },
   dep: { has_deployment: boolean; url?: string | null; deployed_at?: string | null } | null,
   status: { cert_ok: boolean; first_configured_at: number | null } | null,
   published: PublishedStatus | null,

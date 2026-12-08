@@ -185,7 +185,7 @@ describe('SLASH_CATALOG', () => {
 
 // ── The one menu: rows, grouping, filtering, picker ───────────────────────
 
-import { menuRows, ownFolderPage, setSlashMenu, slashMenuExtension, slashMenuField } from '../cm-slash-menu';
+import { formatBarPresent, menuRows, ownFolderPage, setSlashMenu, slashMenuExtension, slashMenuField } from '../cm-slash-menu';
 import { committedText, pendingOf } from '../cm/pending-insert';
 import { insertPlusExtension } from '../cm/insert-plus';
 import { menuMeta, specLabel } from '../cm-shortcode-catalog';
@@ -198,43 +198,69 @@ import { history, undo, undoDepth } from '@codemirror/commands';
 import { vi } from 'vitest';
 import { runScopeHandlers } from '@codemirror/view';
 import { INSERT_KEY } from '../../utils/kbd-label';
-import { initInsertMenu } from '../cm-slash-menu';
-import { onMossSignal } from '../../utils/moss-events';
 import type { RefFor } from '../cm-drop';
 import { pickedRef } from './mock-data';
 
-vi.mock('../../utils/moss-events', () => ({ onMossSignal: vi.fn() }));
 vi.mock('@codemirror/autocomplete', async (orig) => ({
   ...(await orig<typeof import('@codemirror/autocomplete')>()),
   startCompletion: vi.fn(() => true),
 }));
 
-function menuState(doc: string, anchor = doc.length) {
+function menuState(doc: string, anchor = doc.length, extra: import('@codemirror/state').Extension[] = []) {
   // The first parse stops at 3000 characters or 20 ms: with the clock held, always at the characters.
   const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
   const state = SlashEditorState.create({
     doc, selection: { anchor },
-    extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension()],
+    extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), shortcodeBlockExtension(), ...extra],
   });
   clock.mockRestore();
   return state;
 }
-const names = (rows: ReturnType<typeof menuRows>) => rows.flatMap((r) => ('spec' in r ? [r.spec.name] : []));
+const names = (rows: ReturnType<typeof menuRows>) => rows.map((s) => s.name);
 
 describe('menuRows', () => {
-  test('the first screen is six items, then the groups', () => {
-    const rows = menuRows(menuState(''), '');
-    expect(names(rows).slice(0, 6)).toEqual(['page', 'media', 'h2', 'ul', 'grid', 'callout']);
-    expect(rows.slice(6)[0]).toEqual({ group: 'pages' });
-    expect(rows.flatMap((r) => ('group' in r ? [r.group] : []))).toEqual(['pages', 'text', 'media', 'layout', 'forms']);
+  const bar = [formatBarPresent.of(true)];
+  const folderPage = [ownFolderPage.of(() => true)];
+
+  test('where the bottom bar is, the first screen is six rows and Heading is not one of them', () => {
+    expect(names(menuRows(menuState('', 0, bar), ''))).toEqual(['media', 'page', 'ul', 'callout', 'grid', 'buttons']);
   });
 
-  test('the Pages group offers the three embed forms after Page or folder', () => {
-    const rows = menuRows(menuState(''), '');
-    const pages = rows.slice(rows.findIndex((r) => 'group' in r && r.group === 'pages') + 1);
-    expect(names(pages).slice(0, 3)).toEqual(['part', 'folderpages', 'latest']);
-    expect(['part', 'folderpages', 'latest'].map((n) => menuMeta(SLASH_CATALOG.find((s) => s.name === n)!).writes))
-      .toEqual(['![[Page#Heading]]', '![[Folder/]]', '![[News/|limit:3]]']);
+  test('where there is no bottom bar, Heading keeps its place and the screen holds seven rows', () => {
+    expect(names(menuRows(menuState(''), ''))).toEqual(['media', 'page', 'h2', 'ul', 'callout', 'grid', 'buttons']);
+  });
+
+  test('typing finds Heading wherever the bar is', () => {
+    expect(names(menuRows(menuState('', 0, bar), 'head'))).toContain('h2');
+  });
+
+  test('inside :::buttons a button leads; elsewhere it is not offered', () => {
+    const doc = ':::buttons\n\n:::';
+    expect(names(menuRows(menuState(doc, 11, bar), ''))[0]).toBe('button');
+    expect(names(menuRows(menuState('', 0, bar), ''))).not.toContain('button');
+  });
+
+  test('context rows are two at most and the screen never passes seven', () => {
+    const doc = ':::grid 2\n\n:::';
+    const rows = names(menuRows(menuState(doc, 10, folderPage), ''));
+    expect(rows.slice(0, 2)).toEqual(['ownpages', 'cell']);
+    expect(rows).toHaveLength(7);
+    expect(rows.slice(2)).toEqual(['media', 'page', 'h2', 'ul', 'callout']);
+  });
+
+  test('where three places apply at once, two context rows show and typing finds the third', () => {
+    const state = menuState('::::grid 2\n:::buttons\n\n:::\n::::', 22, [folderPage]);
+    const within = (rows: ReturnType<typeof menuRows>) => names(rows.filter((s) => menuMeta(s).within));
+    expect(within(menuRows(state, ''))).toHaveLength(2);
+    expect(within(menuRows(state, 'button'))).toContain('button');
+    expect(within(menuRows(state, 'cell'))).toContain('cell');
+  });
+
+  test('every row the first screen leaves out is found by typing', () => {
+    const shown = new Set(names(menuRows(menuState('', 0, bar), '')));
+    for (const spec of SLASH_CATALOG.filter((s) => !menuMeta(s).within && !shown.has(s.name))) {
+      expect(names(menuRows(menuState('', 0, bar), spec.name)), spec.name).toContain(spec.name);
+    }
   });
 
   test('recent is not offered, and each row shows what it writes', () => {
@@ -247,6 +273,15 @@ describe('menuRows', () => {
       expect(names(menuRows(menuState(''), alias))).toContain(name);
     },
   );
+
+  test.each(['columns', 'Spalten', '分栏', '分欄', 'grid', 'raster', '网格', '網格'])('the block called Grid is found by %s', (word) => {
+    expect(names(menuRows(menuState(''), word))).toContain('grid');
+  });
+
+  test('the block is named Grid in the menu', () => {
+    const label = specLabel(SLASH_CATALOG.find((s) => s.name === 'grid')!);
+    expect(label).toBe('Grid');
+  });
 
   test('a query matches the name and the label, prefixes first', () => {
     expect(names(menuRows(menuState(''), 'h2'))[0]).toBe('h2');
@@ -321,8 +356,41 @@ describe('one menu behind + and the insert shortcut', () => {
     expect(view.state.doc.toString()).toBe('/');
     expect(view.state.field(slashMenuField).active).toBe(true);
     expect(rowNames().length).toBeGreaterThan(6);
-    expect(document.querySelector('.cm-slash-menu-head, .cm-slash-menu-key')).toBeNull();
+    expect(document.querySelector('.cm-slash-menu-head, .cm-slash-menu-key, .cm-slash-menu-group')).toBeNull();
+    expect(rowNames().length).toBeLessThanOrEqual(7);
+    const shown = [...document.querySelectorAll('.cm-slash-menu-item-writes')];
+    expect(shown).toHaveLength(1);
+    expect(shown[0].closest('.is-active')).not.toBeNull();
     expect(view.contentDOM.querySelector('.cm-plus--open')).not.toBeNull();
+    cleanup();
+  });
+
+  test.each([[true, 'sheet'], [false, undefined]])('on a narrow screen (%s) it is a sheet above the keyboard, and follows it', async (narrow, placement) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }));
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: window.innerHeight - 300 });
+    vi.stubGlobal('visualViewport', viewport);
+    Element.prototype.scrollIntoView ??= () => {};
+    const { view, cleanup } = mountMenu('');
+    view.coordsAtPos = () => ({ left: 0, right: 0, top: 10, bottom: 20 }) as DOMRect;
+    const menu = () => document.querySelector<HTMLElement>('.cm-slash-menu')!;
+    press(view);
+    await vi.waitFor(() => expect(menu().style.bottom).not.toBe(''));
+    expect(menu().dataset.placement).toBe(placement);
+    expect(menu().style.bottom).toBe(narrow ? '300px' : 'auto');
+    viewport.height = window.innerHeight;
+    viewport.dispatchEvent(new Event('resize'));
+    if (narrow) await vi.waitFor(() => expect(menu().style.bottom).toBe('0px'));
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  test('a Cell leaves an empty line of its own after the divider, caret in it', () => {
+    const doc = ':::grid 2\nOne.\n\n:::';
+    const { view, cleanup } = mountMenu(doc, undefined, doc.indexOf('\n\n') + 1);
+    press(view);
+    applyInsert(view, SLASH_CATALOG.find((s) => s.name === 'cell')!);
+    expect(view.state.doc.toString()).toBe(':::grid 2\nOne.\n+++\n\n:::');
+    expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(4);
     cleanup();
   });
 
@@ -586,23 +654,5 @@ describe('one menu behind + and the insert shortcut', () => {
     const sel = view.state.selection.main;
     expect(view.state.doc.sliceString(sel.from, sel.to)).toBe('Page');
     cleanup();
-  });
-});
-
-describe('insert menu routing (app menu)', () => {
-  test('opens the menu from the app menu in the focused webview only', () => {
-    const handlers: Record<string, () => void> = {};
-    vi.mocked(onMossSignal).mockImplementation((name: string, cb: () => void) => {
-      handlers[name] = cb;
-      return Promise.resolve(() => {});
-    });
-    const run = vi.fn();
-    initInsertMenu(run);
-    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-    handlers['menu:edit-insert']();
-    expect(run).not.toHaveBeenCalled();
-    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    handlers['menu:edit-insert']();
-    expect(run).toHaveBeenCalledOnce();
   });
 });

@@ -3251,7 +3251,7 @@ fn test_css_vertical_grid_card_layout_is_site_css() {
         "the vertical card measure token is gone: the grid's own tracks size the card"
     );
     let grid = r#"[data-typesetting="vertical"] :is(.moss-cards[data-layout="grid"], .moss-grid)"#;
-    for part in ["moss-card", "moss-card-cover", "moss-card-content"] {
+    for part in ["moss-card", "moss-card-cover", "moss-card-body"] {
         let rule = get_css_rule(&css, &format!("{grid} .{part}")).unwrap_or_default();
         // Declaration starts, not substrings: `min-block-size` is a floor being
         // removed, not a size being set.
@@ -3435,14 +3435,8 @@ fn test_css_vertical_no_physical_layout_props() {
     // `border-bottom`). Anchored line patterns, not substrings, so
     // `padding-block-end` and `margin-inline` pass. The body sizing block, the
     // html viewport-centring block and the scrollbar are the named exclusions
-    // (2026-09-11: vertical.css's own comment on that block says why the
-    // centring trick has to be physical). The phone-width `.moss-card-content`
-    // band is a fourth: it re-establishes its OWN `writing-mode: vertical-rl`
-    // inside a card that opted back out to `horizontal-tb` (2026-09-14, "Grid
-    // cards, phone width" block), so `min-block-size` on that element binds
-    // its physical WIDTH, not height — the floor genuinely has to be spelled
-    // `min-height` to mean height. Same shape as the other three: a rotation
-    // rule for a box that isn't rotating along with its container.
+    // (vertical.css's own comment on that block says why the centring trick
+    // has to be physical).
     let vertical = crate::build::emit::stylesheet::CSS_PARTIALS
         .iter()
         .find(|p| p.name == "vertical")
@@ -3457,8 +3451,7 @@ fn test_css_vertical_no_physical_layout_props() {
         }
         let excluded = selector == r#"body[data-typesetting="vertical"]"#
             || selector == r#"html:has(body[data-typesetting="vertical"])"#
-            || selector.contains("::-webkit-scrollbar")
-            || selector.ends_with(".moss-card-content");
+            || selector.contains("::-webkit-scrollbar");
         if excluded {
             continue;
         }

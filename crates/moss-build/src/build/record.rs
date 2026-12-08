@@ -292,7 +292,17 @@ pub static DEPLOY: Kind = Kind {
     ],
 };
 
-pub static KINDS: &[&Kind] = &[&BUILD, &DEPLOY];
+/// How the preview answered an edit, as the webview reports it.
+pub const PAINTS: &[&str] = &["morph", "reload", "morph_failed_reload", "none"];
+
+/// From the watcher event that started an edit's rebuild to the preview's
+/// paint. Only the outcome crosses from the webview, never a page or path.
+pub static EDIT_TO_PAINT: Kind = Kind {
+    name: "edit_to_paint",
+    keys: &[key("outcome", Type::Word(Words::Fixed(PAINTS))), key("trigger", Type::Word(Words::Fixed(TRIGGERS))), TOTAL],
+};
+
+pub static KINDS: &[&Kind] = &[&BUILD, &DEPLOY, &EDIT_TO_PAINT];
 
 /// A phase's budget, from whichever kind names it.
 pub fn budget_ms(phase: &str) -> Option<u64> {

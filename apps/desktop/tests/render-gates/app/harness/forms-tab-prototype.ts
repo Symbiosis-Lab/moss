@@ -22,7 +22,7 @@ document.body.appendChild(modal);
 const tabs = new SettingsTabs((id) => tabs.setActiveItem(id), () => {});
 tabs.render(modal);
 for (const id of ['deployment', 'services', 'ai', 'analytics', 'email', 'forms', 'channels']) tabs.setAvailable(id, true);
-tabs.updateDot('deployment', 'current');
+tabs.updateDot('deployment', 'live');
 tabs.updateDot('forms', 'attention');
 tabs.setActiveItem('forms');
 const content = document.createElement('div');

@@ -59,7 +59,7 @@ async fn only_a_lookup_that_calls_this_draft_one_lets_a_send_write_into_it() {
             let out = run(dir.path(), &articles, press, only).await;
             let r = records.get(UID, "social").unwrap();
             assert_eq!((then(&r), r.update_due, out.len()), (expected, false, 1), "{case}, {only:?}, pressed: {press}: {out:?}");
-            assert_eq!(matches!(out[0], Outcome::HandedOff { unread: true, .. }), expected == Unread, "{case}: {out:?}");
+            assert_eq!(matches!(out[0], Outcome::LeftAsItWas { .. }), expected == Unread, "{case}: {out:?}");
         }
     }
 }
@@ -156,12 +156,13 @@ async fn a_draft_found_without_a_recorded_id_is_kept_and_not_written_into() {
 }
 
 #[tokio::test]
-async fn a_plugin_does_not_say_that_moss_could_not_read_a_draft() {
+async fn a_plugin_does_not_say_that_moss_could_not_read_or_show_a_draft() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = waiting(root, THROWS, true);
-    channel(root, &ops(THROWS, &REWRITES.replace("id:", "unread: true, id:"), &waits("d-1", "draft: true,", "unread: true")));
+    channel(root, &ops(THROWS, &REWRITES.replace("id:", "unread: true, unseen: true, id:"), &waits("d-1", "draft: true,", "unread: true, unseen: true")));
     run(root, &articles, false, Some(SOURCE)).await;
     let r = records.get(UID, "social").unwrap();
-    assert!(then(&r) == Then::Rewritten && !r.handoff.unwrap().unread);
+    let handoff = r.handoff.clone().unwrap();
+    assert!(then(&r) == Then::Rewritten && !handoff.unread && !handoff.unseen);
 }

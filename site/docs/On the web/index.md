@@ -1,7 +1,7 @@
 ---
 title: On the web
 order: 3
-description: "Press Publish. The first time, verify your email and pick a name: name.mosspub.page is free during the beta. Use your own domain any time."
+description: "Press Publish and your site is online, at name.mosspub.page or your own domain."
 series: true
 ---
 
