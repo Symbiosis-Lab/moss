@@ -1,0 +1,73 @@
+// The shipped main-shell markup and stylesheets, lifted out of the app's own files so that
+// whatever shows the shell outside Tauri (a render gate, the docs window) shows what moss ships
+// and cannot drift into a likeness of it.
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DESKTOP = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
+
+export const indexHtml = readFileSync(resolve(DESKTOP, 'app/index.html'), 'utf8');
+
+/** One element whole, from its opening tag to the close tag that balances it: the titlebar nests
+ *  several divs, so a bare indexOf of the close tag would cut it short. */
+export function extractBalanced(html, openTagNeedle, tag = 'div') {
+  const start = html.indexOf(openTagNeedle);
+  if (start < 0) throw new Error(`extractBalanced: not found: ${openTagNeedle}`);
+  const tagRe = new RegExp(`<${tag}\\b[^>]*>|</${tag}>`, 'g');
+  tagRe.lastIndex = start;
+  let depth = 0;
+  let m;
+  while ((m = tagRe.exec(html))) {
+    depth += m[0].startsWith('</') ? -1 : 1;
+    if (depth === 0) return html.slice(start, m.index + m[0].length);
+  }
+  throw new Error(`extractBalanced: unbalanced <${tag}> nesting`);
+}
+
+/** A flat `<button>` whose markup contains `needle`. */
+export function buttonHtml(needle) {
+  const start = indexHtml.lastIndexOf('<button', indexHtml.indexOf(needle));
+  return indexHtml.slice(start, indexHtml.indexOf('</button>', start) + '</button>'.length);
+}
+
+export const titlebarHtml = extractBalanced(indexHtml, '<div class="moss-titlebar moss-glass-surface"');
+
+/** The rail: the device toggle, the control panel and the publish button. */
+export const railHtml = [
+  buttonHtml('moss-device-toggle moss-glass-pill'),
+  extractBalanced(indexHtml, '<div class="moss-control-panel moss-glass-surface"'),
+  buttonHtml('class="moss-publish-button'),
+].join('\n');
+
+/** The divider and the two SVGs its overshoot bump draws in. */
+export const dividerHtml = [
+  extractBalanced(indexHtml, '<div class="moss-webview-divider"'),
+  extractBalanced(indexHtml, '<svg class="moss-divider-bump-svg"', 'svg'),
+  extractBalanced(indexHtml, '<svg class="moss-divider-consequence-svg"', 'svg'),
+].join('\n');
+
+const inlineFonts = (css, from) =>
+  css.replace(/url\(["']([^"')]+\.woff2)["']\)/g, (_m, rel) => {
+    const bytes = readFileSync(resolve(DESKTOP, dirname(from), rel));
+    return `url("data:font/woff2;base64,${bytes.toString('base64')}")`;
+  });
+
+const readSheet = (p) =>
+  inlineFonts(readFileSync(resolve(DESKTOP, p), 'utf8'), p).replace(
+    /@import\s+["']([^"']+)["'];/g,
+    (_m, rel) => readSheet(join(dirname(p), rel)),
+  );
+
+/** An `@import` inside an inlined sheet resolves against nothing, so style.css's own imports
+ *  (tokens and primitives, loaded first here, and partials the shell's chrome never reads) go. */
+const stripImports = (css) => css.replace(/@import\s+['"][^'"]*['"];/g, '');
+
+export function shellSheets() {
+  return [
+    readSheet(`${MOSS_UI}/styles/shared/tokens.css`),
+    readSheet(`${MOSS_UI}/styles/shared/primitives.css`),
+    stripImports(readFileSync(resolve(DESKTOP, `${MOSS_UI}/style.css`), 'utf8')),
+  ];
+}

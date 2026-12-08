@@ -162,11 +162,24 @@ function waitForRectStable(el, signal) {
  *   (site/home/ui/demo/surfaces/*.js) — demo-frame.js supplies it, so this module never imports a
  *   surface directly.
  */
+/** `el`'s box in this page's viewport, through any frames that hold it (the window's editor sits
+ * inside the window's own frame). */
+function rectOnPage(el) {
+  const rect = el.getBoundingClientRect();
+  let { left, top } = rect;
+  for (let win = el.ownerDocument.defaultView; win !== window && win.frameElement; win = win.parent) {
+    const outer = win.frameElement.getBoundingClientRect();
+    left += outer.left + win.frameElement.clientLeft;
+    top += outer.top + win.frameElement.clientTop;
+  }
+  return { left, top };
+}
+
 export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
   // `pointerEl` must already be shown: hidden, its `offsetWidth` is 0 and the pointer lands half
   // its size below and right of the target.
   function pointerTargetXY(el) {
-    const frameRect = frame.getBoundingClientRect();
+    const frameRect = rectOnPage(frame);
     const hostRect = frameWrap.getBoundingClientRect();
     const targetRect = el.getBoundingClientRect();
     // CSS owns the pointer's size (demo.css); measuring it here keeps that the only place

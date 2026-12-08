@@ -97,20 +97,18 @@ moss-editor-demo {
   }
 }
 
-/* The whole moss window: the editor and the page preview side by side, stacked on a narrow screen.
-   Until the frames are live, the page's still of the window lies over them, so the box is the
-   same size before and after. */
+/* The whole moss window, one frame: the editor and the page preview side by side with the app's
+   divider between them, stacked on a narrow screen. Until the frame is live, the page's still of
+   the window lies over it, so the box is the same size before and after. */
 moss-window-demo {
   position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
+  display: block;
   font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
   color: var(--moss-color-text);
 }
 
 moss-window-demo .moss-demo__frame-wrap {
-  height: min(70vh, 560px);
+  height: min(75vh, 600px);
 }
 
 moss-window-demo .moss-demo__still {
@@ -129,13 +127,10 @@ moss-window-demo[data-live] .moss-demo__still {
   display: none;
 }
 
-/* Stacked, both frames fit on a phone's screen together. */
+/* Stacked, both panes fit on a phone's screen together. */
 @media (max-width: 700px) {
-  moss-window-demo {
-    grid-template-columns: 1fr;
-  }
   moss-window-demo .moss-demo__frame-wrap {
-    height: min(42svh, 380px);
+    height: min(84svh, 760px);
   }
 }
 
