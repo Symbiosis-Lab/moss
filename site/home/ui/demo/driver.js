@@ -473,7 +473,12 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       const range = await awaitTarget(findTarget, frame.contentDocument, name, signal);
       if (!range) return false;
       placeCaret(range);
-      for (const ch of text) insertChar(frame.contentDocument, ch);
+      // The editor reads each character as typed, as in `write`, but without its pace: one bulk
+      // insertion opens no `[[` completion and leaves the lines the next step's target reads stale.
+      for (const ch of text) {
+        insertChar(frame.contentDocument, ch);
+        if (!(await sleep(0, signal))) return false;
+      }
       return true;
     },
     click(name, opts = {}) {
