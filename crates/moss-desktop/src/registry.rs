@@ -290,6 +290,8 @@ macro_rules! command_list {
             email::commands::email_subscribers_cache_age,
             email::commands::email_list_forms,
             email::commands::email_form_responses,
+            crate::vault::request_forms::request_forms,
+            crate::vault::request_forms::request_form_entries,
             email::commands::email_retry_delivery,
             email::commands::email_sync_subscribers,
             email::commands::email_add_subscriber,

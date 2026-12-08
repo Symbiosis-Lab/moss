@@ -2,7 +2,7 @@
  * The Forms tab: each form whose answers moss keeps, its responses newest
  * first, one response whole, and where its answers were sent on.
  */
-import { formsCommands, type FormQuestion, type FormResponse, type FormSummary, type ResponseDelivery } from '../../platform/forms';
+import { formKey, formsCommands, type ListedForm, type FormQuestion, type FormResponse, type FormSummary, type ResponseDelivery } from '../../platform/forms';
 import type { SettingsSection } from './base-section';
 import { escapeHtml } from './deployment/caption';
 import { downloadCsv } from '../../shared/csv';
@@ -23,8 +23,8 @@ export interface FormsSectionOptions {
 type Filter = 'all' | ResponseDelivery;
 type View =
   | { kind: 'list' }
-  | { kind: 'form'; scope: string; segment: 'responses' | 'delivery'; filter: Filter; shown: number; choosingPage: boolean }
-  | { kind: 'response'; scope: string; id: string };
+  | { kind: 'form'; key: string; segment: 'responses' | 'delivery'; filter: Filter; shown: number; choosingPage: boolean }
+  | { kind: 'response'; key: string; id: string };
 
 const PAGE_SIZE = 50;
 const DELIVERY_ORDER: ResponseDelivery[] = ['sent', 'sending', 'unconfirmed', 'failed', 'replaced'];
@@ -103,7 +103,7 @@ export function responseRows(form: FormSummary, responses: readonly FormResponse
 export class FormsSection implements SettingsSection {
   readonly id = 'forms';
   private container: HTMLElement | null = null;
-  private forms: FormSummary[] | null = null;
+  private forms: ListedForm[] | null = null;
   private responses = new Map<string, FormResponse[]>();
   private view: View = { kind: 'list' };
   private error: string | null = null;
@@ -157,25 +157,27 @@ export class FormsSection implements SettingsSection {
       this.error = t('forms.load_failed', { error: result.error });
     }
     this.render();
-    if (this.view.kind !== 'list') await this.loadResponses(this.view.scope);
+    if (this.view.kind !== 'list') await this.loadResponses(this.view.key);
   }
 
-  private async loadResponses(scope: string): Promise<void> {
+  private async loadResponses(key: string): Promise<void> {
     const epoch = this.epoch;
-    const result = await formsCommands.formResponses(this.options.projectPath, scope)
+    const form = this.form(key);
+    if (!form) return;
+    const result = await formsCommands.formResponses(this.options.projectPath, form)
       .catch((e: unknown) => ({ status: 'error' as const, error: String(e) }));
     if (epoch !== this.epoch) return;
-    if (result.status === 'ok') this.responses.set(scope, result.data);
+    if (result.status === 'ok') this.responses.set(key, result.data);
     else this.error = t('forms.load_failed', { error: result.error });
     this.render();
   }
 
-  private form(scope: string): FormSummary | undefined {
-    return this.forms?.find((f) => f.scope === scope);
+  private form(key: string): ListedForm | undefined {
+    return this.forms?.find((f) => formKey(f) === key);
   }
 
-  private shownResponses(scope: string, filter: Filter): FormResponse[] {
-    const all = this.responses.get(scope) ?? [];
+  private shownResponses(key: string, filter: Filter): FormResponse[] {
+    const all = this.responses.get(key) ?? [];
     return filter === 'all' ? all : all.filter((r) => r.delivery === filter);
   }
 
@@ -186,12 +188,12 @@ export class FormsSection implements SettingsSection {
     const action = target.dataset.action;
     if (target.dataset.form !== undefined && !action) return this.openForm(target.dataset.form);
     if (target.dataset.response && v.kind === 'form' && !action) {
-      this.view = { kind: 'response', scope: v.scope, id: target.dataset.response };
+      this.view = { kind: 'response', key: v.key, id: target.dataset.response };
       return this.render();
     }
     switch (action) {
       case 'back-list': this.view = { kind: 'list' }; return this.render();
-      case 'back-form': if (v.kind === 'response') this.openForm(v.scope); return;
+      case 'back-form': if (v.kind === 'response') this.openForm(v.key); return;
       case 'more': if (v.kind === 'form') { this.view = { ...v, shown: v.shown + PAGE_SIZE }; this.render(); } return;
       case 'open-page': return this.options.openPage(target.dataset.page ?? '');
       case 'edit': return this.edit(target.dataset.page);
@@ -209,16 +211,16 @@ export class FormsSection implements SettingsSection {
     this.render();
   };
 
-  private openForm(scope: string): void {
-    this.view = { kind: 'form', scope, segment: 'responses', filter: 'all', shown: PAGE_SIZE, choosingPage: false };
+  private openForm(key: string): void {
+    this.view = { kind: 'form', key, segment: 'responses', filter: 'all', shown: PAGE_SIZE, choosingPage: false };
     this.render();
-    if (!this.responses.has(scope)) void this.loadResponses(scope);
+    if (!this.responses.has(key)) void this.loadResponses(key);
   }
 
   private edit(page: string | undefined): void {
     const v = this.view;
     if (v.kind !== 'form') return;
-    const pages = this.form(v.scope)?.pages ?? [];
+    const pages = this.form(v.key)?.pages ?? [];
     if (page !== undefined || pages.length === 1) return this.options.editPage(page ?? pages[0]);
     this.view = { ...v, choosingPage: !v.choosingPage };
     this.render();
@@ -227,18 +229,18 @@ export class FormsSection implements SettingsSection {
   private step(delta: number): void {
     const v = this.view;
     if (v.kind !== 'response') return;
-    const all = this.responses.get(v.scope) ?? [];
+    const all = this.responses.get(v.key) ?? [];
     const next = all[all.findIndex((r) => r.id === v.id) + delta];
     if (next) { this.view = { ...v, id: next.id }; this.render(); }
   }
 
   private exportShown(): void {
     const v = this.view;
-    const form = v.kind === 'form' ? this.form(v.scope) : undefined;
+    const form = v.kind === 'form' ? this.form(v.key) : undefined;
     if (v.kind !== 'form' || !form) return;
     const date = new Date().toISOString().slice(0, 10);
     try {
-      downloadCsv(t('forms.file_name', { form: formName(form), date }), responseRows(form, this.shownResponses(v.scope, v.filter)));
+      downloadCsv(t('forms.file_name', { form: formName(form), date }), responseRows(form, this.shownResponses(v.key, v.filter)));
     } catch (err) {
       this.error = t('subscribers.export_failed', { error: err instanceof Error ? err.message : String(err) });
       this.render();
@@ -249,7 +251,7 @@ export class FormsSection implements SettingsSection {
   private async retry(revisions: number[] | null): Promise<void> {
     const v = this.view;
     if (v.kind === 'list' || this.busy) return;
-    const failed = (this.responses.get(v.scope) ?? []).filter((r) => r.delivery === 'failed' && r.revision !== null);
+    const failed = (this.responses.get(v.key) ?? []).filter((r) => r.delivery === 'failed' && r.revision !== null);
     const targets = revisions ?? [...new Set(failed.map((r) => r.revision as number))];
     this.busy = true;
     this.render();
@@ -259,7 +261,7 @@ export class FormsSection implements SettingsSection {
       if (result.status === 'error') this.error = t('forms.retry_failed', { error: result.error });
     }
     this.busy = false;
-    this.responses.delete(v.scope);
+    this.responses.delete(v.key);
     await this.loadForms();
   }
 
@@ -270,7 +272,7 @@ export class FormsSection implements SettingsSection {
     const v = this.view;
     const body = v.kind === 'list' ? this.renderList()
       : v.kind === 'form' ? this.renderForm(v)
-      : this.renderResponse(v.scope, v.id);
+      : this.renderResponse(v.key, v.id);
     const error = this.error ? `<p class="moss-forms__error" role="alert">${escapeHtml(this.error)}</p>` : '';
     this.container.innerHTML = `<div class="moss-section moss-forms">${error}${body}</div>`;
     const segments = this.container.querySelector('[data-slot="segments"]');
@@ -285,7 +287,7 @@ export class FormsSection implements SettingsSection {
     if (!this.forms) return head;
     if (this.forms.length === 0) return `${head}<p class="moss-forms__muted">${t('forms.empty')}</p>`;
     const rows = this.forms.map((f) => `
-      <tr data-form="${escapeHtml(f.scope)}" tabindex="0">
+      <tr data-form="${escapeHtml(formKey(f))}" tabindex="0">
         <td class="moss-forms__strong">${escapeHtml(formName(f))}</td>
         <td class="moss-forms__muted">${f.pages.map((p) => escapeHtml(decodePath(p))).join(', ')}</td>
         <td class="moss-forms__num">${f.responses}</td>
@@ -300,7 +302,7 @@ export class FormsSection implements SettingsSection {
     const { el } = createSegmented({
       options: [{ value: 'responses', label: t('forms.seg_responses') }, { value: 'delivery', label: t('forms.seg_delivery') }],
       value: v.segment,
-      ariaLabel: formName(this.form(v.scope)!),
+      ariaLabel: formName(this.form(v.key)!),
       onChange: (segment) => {
         this.view = { ...v, segment: segment as 'responses' | 'delivery' };
         this.render();
@@ -335,10 +337,10 @@ export class FormsSection implements SettingsSection {
   }
 
   private renderForm(v: Extract<View, { kind: 'form' }>): string {
-    const form = this.form(v.scope);
+    const form = this.form(v.key);
     if (!form) return '';
     const head = this.renderFormHead(form, v);
-    const all = this.responses.get(v.scope);
+    const all = this.responses.get(v.key);
     if (!all) return head;
     return head + (v.segment === 'delivery' && form.sentTo ? this.renderDelivery(form, all) : this.renderResponses(form, all, v));
   }
@@ -350,7 +352,7 @@ export class FormsSection implements SettingsSection {
 
   private renderResponses(form: FormSummary, all: FormResponse[], v: Extract<View, { kind: 'form' }>): string {
     const sends = form.sentTo !== null;
-    const shown = this.shownResponses(v.scope, v.filter);
+    const shown = this.shownResponses(v.key, v.filter);
     const failed = all.filter((r) => r.delivery === 'failed').length;
     const [q1, q2] = questionColumns(form, all).filter((q) => !q.other_of);
     const present = DELIVERY_ORDER.filter((d) => all.some((r) => r.delivery === d));
@@ -385,16 +387,16 @@ export class FormsSection implements SettingsSection {
       </table>${more}`;
   }
 
-  private renderResponse(scope: string, id: string): string {
-    const form = this.form(scope);
-    const all = this.responses.get(scope) ?? [];
+  private renderResponse(key: string, id: string): string {
+    const form = this.form(key);
+    const all = this.responses.get(key) ?? [];
     const index = all.findIndex((r) => r.id === id);
     const r = all[index];
     if (!form || !r) return '';
     const questions = r.questions ? boxesAfterQuestions(r.questions) : questionColumns(form, [r]);
     const title = questions.map((q) => r.answers[q.name]?.[0]).find(Boolean) ?? formName(form);
-    const stepper = (delta: number, glyph: string, key: 'forms.previous' | 'forms.next') =>
-      `<button class="moss-btn moss-btn-secondary moss-btn--small" data-action="step" data-step="${delta}" aria-label="${t(key)}" data-tooltip="${t(key)}"${all[index + delta] ? '' : ' disabled'}>${glyph}</button>`;
+    const stepper = (delta: number, glyph: string, label: 'forms.previous' | 'forms.next') =>
+      `<button class="moss-btn moss-btn-secondary moss-btn--small" data-action="step" data-step="${delta}" aria-label="${t(label)}" data-tooltip="${t(label)}"${all[index + delta] ? '' : ' disabled'}>${glyph}</button>`;
     // An Other box's text sits under its question's picks, not as a question of its own.
     const boxed = (q: FormQuestion) => {
       const box = questions.find((b) => b.other_of === q.name);

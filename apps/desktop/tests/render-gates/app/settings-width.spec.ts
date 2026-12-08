@@ -16,6 +16,7 @@ const answers = {
   get_site_header: 'brand',
   get_identity: { pubkey: 'p', email: 'mira.vale.newsletters@mail.example' },
   read_analytics_visits: Array.from({ length: 20 }, (_, i) => ({ date: new Date(Date.now() - i * 864e5).toLocaleDateString('sv'), path: `/a-page-with-a-long-address-${i}/`, visits: 10 + i })),
+  request_forms: [],
   email_list_forms: [{ scope: 'en', pages: ['en/subscribe-to-the-newsletter.md'], responses: 46, notSent: 2, questions: null, sentTo: null }],
   get_domain_status: { domain: null, dns_configured: false, deploy_method: 'moss', site_id: 'gate', dns_target: null },
 };

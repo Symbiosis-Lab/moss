@@ -3051,6 +3051,28 @@ async emailFormResponses(projectPath: string, scope: string) : Promise<Result<Fo
 }
 },
 /**
+ * One summary per request form; `sentTo` is null because answers go nowhere but the folder.
+ */
+async requestForms(projectPath: string) : Promise<Result<FormSummary[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("request_forms", { projectPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One request form's answers, newest first.
+ */
+async requestFormEntries(projectPath: string, form: string) : Promise<Result<FormResponse[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("request_form_entries", { projectPath, form }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Retry a failed delivery: the server answers `queued`, `replaced` or `not-failed`.
  */
 async emailRetryDelivery(projectPath: string, revision: number) : Promise<Result<string, string>> {

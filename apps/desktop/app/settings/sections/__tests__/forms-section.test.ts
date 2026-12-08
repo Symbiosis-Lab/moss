@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { FormResponse, FormSummary } from '../../../platform/forms';
+import type { FormResponse, FormSummary, ListedForm } from '../../../platform/forms';
 
 const { emailListForms, emailFormResponses, emailRetryDelivery, downloadCsv } = vi.hoisted(() => ({
   emailListForms: vi.fn(),
@@ -7,7 +7,8 @@ const { emailListForms, emailFormResponses, emailRetryDelivery, downloadCsv } = 
   emailRetryDelivery: vi.fn(),
   downloadCsv: vi.fn(),
 }));
-vi.mock('../../../platform/forms', () => ({
+vi.mock('../../../platform/forms', async (original) => ({
+  ...(await original<typeof import('../../../platform/forms')>()),
   formsCommands: { listForms: emailListForms, formResponses: emailFormResponses, retryDelivery: emailRetryDelivery },
 }));
 vi.mock('../../../shared/csv', () => ({ downloadCsv }));
@@ -25,11 +26,11 @@ vi.mock('@symbiosis-lab/moss-ui/ui/components/tooltip', () => ({ initTooltips: v
 import { FormsSection, questionColumns, responseRows, stampWithZone } from '../forms';
 
 const QUESTIONS = [{ name: 'your_name' }, { name: 'email' }, { name: 'favorite_plants' }];
-const ZH: FormSummary = {
-  scope: '', pages: ['/%E8%A8%82%E9%96%B1/'], responses: 3, notSent: 1, questions: QUESTIONS,
+const ZH: ListedForm = {
+  kind: 'subscribe', scope: '', pages: ['/%E8%A8%82%E9%96%B1/'], responses: 3, notSent: 1, questions: QUESTIONS,
   sentTo: { provider: 'sendgrid', list: '11111111-1111-4111-8111-111111111111' },
 };
-const CONTACT: FormSummary = { scope: 'en', pages: ['/en/contact/'], responses: 1, notSent: 0, questions: QUESTIONS.slice(0, 2), sentTo: null };
+const CONTACT: ListedForm = { kind: 'subscribe', scope: 'en', pages: ['/en/contact/'], responses: 1, notSent: 0, questions: QUESTIONS.slice(0, 2), sentTo: null };
 
 const response = (id: string, at: number, delivery: FormResponse['delivery'], answers: FormResponse['answers'], extra: Partial<FormResponse> = {}): FormResponse =>
   ({ id, at, page: '/訂閱/', answers, questions: null, delivery, revision: delivery === 'failed' ? Number(id.slice(1)) : null, subscriber: null, ...extra });
@@ -46,7 +47,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 async function mountSection(forms = [ZH, CONTACT]) {
   emailListForms.mockResolvedValue(ok(forms));
-  emailFormResponses.mockImplementation(async (_p: string, scope: string) => ok(scope === '' ? ZH_RESPONSES : []));
+  emailFormResponses.mockImplementation(async (_p: string, f: ListedForm) => ok(f.kind === 'subscribe' && f.scope === '' ? ZH_RESPONSES : []));
   const onAttention = vi.fn();
   const section = new FormsSection({ projectPath: '/site', openPage: vi.fn(), editPage: vi.fn(), onAttention });
   const el = document.createElement('div');
@@ -56,7 +57,7 @@ async function mountSection(forms = [ZH, CONTACT]) {
 }
 
 async function openZh(el: HTMLElement) {
-  el.querySelector<HTMLElement>('[data-form=""]')!.click();
+  el.querySelector<HTMLElement>('[data-form="subscribe:"]')!.click();
   await flush();
 }
 
@@ -202,10 +203,38 @@ describe('FormsSection', () => {
 
   it('shows no delivery for a form that sends nowhere', async () => {
     const { el } = await mountSection();
-    el.querySelector<HTMLElement>('[data-form="en"]')!.click();
+    el.querySelector<HTMLElement>('[data-form="subscribe:en"]')!.click();
     await flush();
     expect(el.querySelector('.moss-forms__segs')).toBeNull();
     expect(el.querySelector('thead')!.textContent).not.toContain('forms.seg_delivery');
+  });
+
+  // The owner's case: a site whose request form collected answers, and Settings › Forms showed nothing.
+  const REPORT: ListedForm = { kind: 'request', scope: 'report', pages: ['/add/'], responses: 1, notSent: 0, questions: [{ name: 'program' }, { name: 'topics' }], sentTo: null };
+  const REPORT_ANSWERS = [response('7', 1_700_000_000, null, { program: ['Kulturfonds'], topics: ['Culture', 'Youth'] }, { page: '/add/' })];
+
+  it('lists a request form and opens it to its answers, with no delivery', async () => {
+    const { el } = await mountSection([REPORT]);
+    emailFormResponses.mockResolvedValue(ok(REPORT_ANSWERS));
+    el.querySelector<HTMLElement>('[data-form="request:report"]')!.click();
+    await flush();
+    expect(emailFormResponses).toHaveBeenCalledWith('/site', REPORT);
+    expect(el.querySelector('[data-response="7"]')!.textContent).toContain('Kulturfonds');
+    expect(el.querySelector('.moss-forms__segs')).toBeNull();
+    expect(el.querySelector('thead')!.textContent).not.toContain('forms.seg_delivery');
+  });
+
+  it('keeps a subscribe form and a request form of one name apart', async () => {
+    const { el } = await mountSection([{ ...CONTACT, scope: 'report' }, REPORT]);
+    expect(el.querySelectorAll('[data-form]')).toHaveLength(2);
+    emailFormResponses.mockImplementation(async (_p: string, f: ListedForm) => ok(f.kind === 'request' ? REPORT_ANSWERS : []));
+    el.querySelector<HTMLElement>('[data-form="request:report"]')!.click();
+    await flush();
+    expect(el.querySelector('[data-response="7"]')).not.toBeNull();
+    el.querySelector<HTMLElement>('[data-action="back-list"]')!.click();
+    el.querySelector<HTMLElement>('[data-form="subscribe:report"]')!.click();
+    await flush();
+    expect(el.querySelector('[data-response="7"]')).toBeNull();
   });
 
   it('says why when seta cannot list the forms', async () => {
