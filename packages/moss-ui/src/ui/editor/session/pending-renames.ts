@@ -43,6 +43,12 @@ export class PendingRenames {
     this.timers.set(record, setTimeout(() => this.retire(record), this.backstopMs));
   }
 
+  /** Whether `path` is either side of a rename still in flight. Unlike
+   *  `swallows`, retires nothing. */
+  isInFlight(path: string): boolean {
+    return this.live.some((r) => r.from === path || r.to === path);
+  }
+
   /**
    * Should this event be swallowed as the echo of one of our own renames?
    *
@@ -71,7 +77,7 @@ export class PendingRenames {
     );
     for (const record of matched) this.retire(record);
     if (matched.length > 0) return true;
-    const touches = (p: string) => this.live.some((r) => r.from === p || r.to === p);
+    const touches = (p: string) => this.isInFlight(p);
     if (modified.some(touches)) return true;
     return renames.some(([from, to]) => touches(from) || touches(to));
   }

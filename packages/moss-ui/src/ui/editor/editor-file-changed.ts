@@ -76,6 +76,10 @@ export async function dispatchEditorFileChanged(
   d: EditorFileChangedDeps,
 ): Promise<void> {
   const previousPath = d.currentFilePath();
+  // A move in flight owns its paths until commitRename calls registry.rename:
+  // retiring the old path here would leave that rename nothing to move.
+  const settled = (p: string) => !d.pendingRenames.isInFlight(p);
+  const sourceDeletes = (fce.source_deletes ?? []).filter(settled);
   // (a) Registry sync — unconditional, rename → create → delete.
   // Source-domain wire paths from Rust's watch.rs:path_to_relative_key are
   // ALREADY project-root-relative, and EntryRegistry stores relative paths
@@ -84,10 +88,10 @@ export async function dispatchEditorFileChanged(
     for (const [oldPath, newPath] of fce.source_renames ?? []) {
       d.registry.rename(oldPath, newPath);
     }
-    for (const newPath of fce.source_creates ?? []) {
+    for (const newPath of (fce.source_creates ?? []).filter(settled)) {
       d.registry.upsert(newPath, /* isDir */ false);
     }
-    for (const deletedPath of fce.source_deletes ?? []) {
+    for (const deletedPath of sourceDeletes) {
       d.registry.delete(deletedPath);
     }
     // Identity preservation: not handled here. registry.rename above already
@@ -109,12 +113,12 @@ export async function dispatchEditorFileChanged(
   // listener (refreshAndRender) refreshes the rows live, and re-deciding
   // the root surface here would stomp the active edit. So the surface
   // re-decision below is the ONBOARDING case only (no file open).
-  const deletedOpen = previousPath !== null && (fce.source_deletes ?? []).includes(previousPath);
+  const deletedOpen = previousPath !== null && sourceDeletes.includes(previousPath);
   // Unsaved text outlives its file: the editor keeps the document, and later
   // events leave it alone until the author saves it back or discards it.
   if (deletedOpen && d.documentDeletedOutside(previousPath)) return;
   if (!path && !deletedOpen && d.holdsDetachedDocument()) return;
-  if (!path || (fce.source_deletes ?? []).includes(path)) {
+  if (!path || sourceDeletes.includes(path)) {
     await d.onboardingRefresh(deletedOpen ? previousPath : undefined);
     return;
   }
