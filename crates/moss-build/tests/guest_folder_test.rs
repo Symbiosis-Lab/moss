@@ -221,9 +221,11 @@ fn what_a_guest_writes_is_text_links_and_pictures_in_every_file_of_the_site() {
     }
     for marker in HELD_BACK.iter().map(|h| h.2).chain(["wayin-secret"]) {
         // The owner's draft is built at its own address; no other file may hold its words.
-        let elsewhere: Vec<String> = found(&site, marker).into_iter().filter(|f| marker != "wayin-secret" || !f.to_lowercase().contains("entwurf")).collect();
-        assert_eq!(elsewhere, Vec::<String>::new(), "{marker}");
+        // A link preview carries typed markup as data, which its reader escapes.
         let typed = HELD_BACK.iter().take(7).any(|h| h.2 == marker);
+        let elsewhere: Vec<String> = found(&site, marker).into_iter()
+            .filter(|f| (marker != "wayin-secret" || !f.to_lowercase().contains("entwurf")) && (f != "_moss/previews.json" || !typed)).collect();
+        assert_eq!(elsewhere, Vec::<String>::new(), "{marker}");
         assert!(typed || !searched(&site, marker), "{marker}");
     }
     let titled = site.html("geschenke/neu/field-title/index.html");
@@ -293,6 +295,28 @@ fn a_guest_folder_publishes_its_own_pages_and_those_of_the_guest_folders_named_b
     assert!(!site.output("gaeste/leer/index.html").exists(), "a named folder without a page has no page");
     assert!(listing.contains("gaeste/eins/") && listing.contains("gaeste/zeit/zwei/"), "the listing holds the pages of the named folder below it");
     assert!(site.html("gaeste/index.html").contains("content=\"noindex"));
+}
+
+/// A guest folder holding only folders no one named keeps its page: the site links to it before anyone has written there.
+#[test]
+fn a_guest_folder_with_no_page_of_its_own_still_has_its_page() {
+    let site = site::Site::with_config("[build]\nguest = [\"Geheimtipps\", \"Geheimtipps/Zeit & Erlebnisse\"]\n", &[
+        ("index.md", "[Alle Geheimtipps ansehen](/geheimtipps/)"), ("Geheimtipps/Bücher & Gedanken/Ostmoderne.md", "wayin-unnamed"),
+    ]);
+    assert_eq!(found(&site, "wayin-unnamed"), Vec::<String>::new());
+    let listing = site.html("geheimtipps/index.html");
+    assert!(listing.contains("content=\"noindex"), "{listing}");
+    assert!(!site.output("geheimtipps/zeit-and-erlebnisse/index.html").exists(), "a guest folder named below one has a page only with a page in it");
+}
+
+/// The signs a plain page's text is written with show as themselves on its card, as on the page.
+#[test]
+fn a_plain_pages_card_shows_its_colon() {
+    let shirt = "Gemeinschaftsprojekt: T-Shirt für 30 Euro; laut Shop gehen 10 Euro pro Shirt an das Netzwerk Polylux.";
+    let site = site::Site::with_config(PLAIN, &[("index.md", "Home"), ("Geschenke/Merch, Spiele & Haltung/Sea-Watch Polylux - Soli-Shirt.md", shirt)]);
+    let listing = site.html("geschenke/merch-spiele-and-haltung/index.html");
+    assert!(listing.contains("Gemeinschaftsprojekt: T-Shirt"), "{listing}");
+    assert!(!listing.contains("#58;"), "{listing}");
 }
 
 /// The header is dropped and the name is the title, though the header asks for more.

@@ -1581,8 +1581,8 @@ pub(crate) fn scan_folder_with_dedup_emit_with_error(
     let mut empty_folders = crate::build::scan::classify::topmost_empty_folders(&dirs, &folders_holding_files);
     // A folder holding only a layer source is not empty: its content is read, just not published.
     let layer_sources = crate::config::map_layers::declared_sources(path);
-    empty_folders.retain(|f| !layer_sources.iter().any(|s| s.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with('/'))));
-    dirs.retain(|d| folders_holding_files.contains(d));
+    empty_folders.retain(|f| !plain.is_guest_root(f) && !layer_sources.iter().any(|s| s.strip_prefix(f.as_str()).is_some_and(|rest| rest.starts_with('/'))));
+    dirs.retain(|d| folders_holding_files.contains(d) || plain.is_guest_root(d));
     // Skip the listing of a folder that only carries a pre-built app (see
     // `classify::holds_only_prebuilt_apps`). Empty and asset-only folders keep
     // theirs: `folder_index_plan_tests` pins that.

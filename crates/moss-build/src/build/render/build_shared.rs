@@ -139,6 +139,7 @@ impl FolderIndexPlan {
         }
         let term_pages: HashSet<String> = terms.synthetic_folder_keys().into_iter().collect();
         candidates.extend(term_pages.iter().cloned());
+        candidates.extend(folder_index_keys(&project.dirs, dir_overrides).filter(|(dir, _)| project.plain.is_guest_root(dir)).map(|(_, key)| key));
 
         // A pending authored index or a directory whose only pages are
         // pending must not be replaced by a finished synthetic page.

@@ -65,6 +65,12 @@ impl PlainFolders {
         self.guest.contains(&path)
     }
 
+    /// Whether `path` is a named guest folder inside no other: the site links to
+    /// it before anyone writes there, so it has its page while it holds none.
+    pub fn is_guest_root(&self, path: &str) -> bool {
+        self.is_guest_folder(path) && !path.rsplit_once('/').is_some_and(|(parent, _)| self.in_guest_tree(parent))
+    }
+
     /// Whether `path` is a guest folder or lies anywhere below one, named or not.
     pub fn in_guest_tree(&self, path: &str) -> bool {
         holds(&self.guest, path)

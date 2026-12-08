@@ -47,7 +47,7 @@ pub fn decode(s: &str) -> String {
 }
 
 /// The text between `&` and `;`, or `None` when it names nothing we decode.
-fn decode_token(token: &str) -> Option<char> {
+pub(crate) fn decode_token(token: &str) -> Option<char> {
     if let Some(rest) = token.strip_prefix('#') {
         let n: u32 = if let Some(hex) = rest.strip_prefix(['x', 'X']) {
             u32::from_str_radix(hex, 16).ok()?
