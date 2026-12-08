@@ -133,6 +133,7 @@ All notable changes to moss will be documented here.
 - Settings › Publishing offers Add a host… under the Host menu again; it was hidden whenever Preview features was off.
 - On a page with `contents: pictures`, the open list of sections no longer covers the start of the text: its names, the picture and the fade behind them stop a gutter short of the text, as the plain contents' titles do. Where the margin has no room for a name, they still open over the text at full length.
 - `moss import` of a dark site (dark page, luminance under 0.18, light text) now fixes the site to the dark colour scheme instead of writing `light` beside dark colours.
+- `moss import --recursive` writes a page once when the site links it under addresses that differ only by scheme, a leading `www.`, a fragment or a trailing slash, and the pages declare the same canonical or have identical bodies, instead of a second copy named `name 2.md`.
 
 ## [0.15.33] - 2026-12-06
 

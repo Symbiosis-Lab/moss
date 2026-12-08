@@ -2893,3 +2893,50 @@ async fn a_sitemap_is_fetched_from_the_own_site_and_not_from_another_private_add
     other.assert_async().await;
     assert_eq!(p.client.refused_report(), [format!("Not fetched: {other_map}")]);
 }
+
+/// A path met both with and without its trailing slash is one page: each
+/// copy names itself canonical, so only the slash tells them apart.
+#[tokio::test]
+async fn a_path_with_and_without_its_trailing_slash_is_imported_once() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let home = server
+        .mock("GET", "/")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body(format!(
+            "<html><body><article><p>Example Node home page, long enough to be extracted as content.</p>\
+             <a href=\"{base}/start-a-node\">Start</a><a href=\"{base}/start-a-node/\">Start again</a>\
+             </article></body></html>"
+        ))
+        .create_async()
+        .await;
+    let mut copy = |path: &'static str, canonical: String| {
+        let body = format!(
+            "<html><head><link rel=\"canonical\" href=\"{canonical}\"></head><body><article>\
+             <p>Start an Example Node, long enough to be extracted as content by the scorer.</p></article></body></html>"
+        );
+        server.mock("GET", path).with_status(200).with_header("content-type", "text/html").with_body(body)
+    };
+    let bare = copy("/start-a-node", format!("{base}/start-a-node")).create_async().await;
+    let slashed = copy("/start-a-node/", format!("{base}/start-a-node/")).create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    let res = scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+    home.assert_async().await;
+    bare.assert_async().await;
+    drop(slashed);
+
+    let mut names: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".md"))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["index.md", "start-a-node.md"], "{res:?}");
+    assert_eq!(res.total_pages, 2);
+    assert_eq!(res.duplicate_pages, 1, "the second copy is counted as the duplicate it is");
+}
