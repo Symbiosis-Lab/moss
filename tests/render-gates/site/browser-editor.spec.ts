@@ -1689,6 +1689,10 @@ test('the create menu offers another language only for a page with no version in
 
 test('a page renamed in the folder while it is shown is followed to its folder address', async ({ page }) => {
   const { preview } = await openEditor(page);
+  // The first build's pictures rebuild the site until it is promoted. A build
+  // that walks the folder before the rename and reads it after loses the old
+  // name without ever seeing the new one, so the rename is no longer a pair.
+  await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
   await preview.click('a:has-text("About")');
   await expect(preview.locator('body')).toContainText('About the garden', { timeout: 30_000 });
 
