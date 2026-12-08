@@ -1882,7 +1882,10 @@ test('a build after a site script rewrites the address in place still refreshes 
   await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
   await expect(preview.locator('body')).toContainText('Hello garden', { timeout: 15_000 });
   await preview.evaluate(() => history.replaceState(null, '', '?z=4'));
+  const before = serve.output.length;
   writeFileSync(join(serve.site, 'index.md'), readFileSync(join(serve.site, 'index.md'), 'utf8') + '\nA line after the pan.\n');
+  // Under load macOS reports the save late or never; the sweep that catches a missed one walks every 20 s.
+  await expect.poll(() => serve.output.slice(before), { timeout: 45_000, message: 'a rebuild for the save' }).toMatch(/Rebuild triggered by|Sweep caught/);
   await expect(preview.locator('body')).toContainText('A line after the pan', { timeout: 15_000 });
 });
 
