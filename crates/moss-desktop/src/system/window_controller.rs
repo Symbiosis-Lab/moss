@@ -229,6 +229,8 @@ pub fn ensure_main_shell(app: &tauri::AppHandle) -> Result<tauri::Window, String
     // Still hidden: the empty frame before the page draws is the waiting
     // screen's colour, from the OS theme this window now reports.
     let _ = window.set_background_color(Some(crate::infra::app_config::shell_background(&window)));
+    #[cfg(target_os = "macos")]
+    crate::system::utils::chrome::paint_backing(&window);
 
     // macOS: position traffic lights immediately after window creation.
     // Windows: sync the Snap Layouts overlay HWND — same reconciler, both
