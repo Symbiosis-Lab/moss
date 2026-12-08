@@ -185,6 +185,18 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "The colour the open contents list's names fade to, far from the pointer. The list's script sets it on the list when it opens, as the mix of the text colour toward the colour under the list (the page, or a band) that just reaches 4.6:1 against the fade behind the names over a black picture and over a white one, so a name never falls below AA. Until then, and where the text colour itself does not reach 4.6:1 there, the names fade to `--moss-color-text-secondary`. Written by the script, not a theme hook: set `--moss-color-text` and the background instead.",
     },
     CustomProp {
+        name: "--moss-contents-room",
+        owner: "moss-contents-ruler",
+        default: "100vw",
+        description: "How wide the open pictures list's names may run: from the first name to a gutter short of the text. The list's script sets it on the ruler when that margin holds a name beside its picture, and clears it otherwise, so the names run at full length over the text. Written by the script, not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-contents-reach",
+        owner: "moss-contents-ruler",
+        default: "100vw",
+        description: "How far from the ruler's own edge the open pictures list's veil reaches: to a gutter short of the text. The list's script sets and clears it with `--moss-contents-room`. Written by the script, not a theme hook.",
+    },
+    CustomProp {
         name: "--moss-hero-mobile-band",
         owner: "moss-hero",
         default: "min(45vb, 320px)",
