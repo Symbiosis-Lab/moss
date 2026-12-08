@@ -6,7 +6,7 @@
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "engine_source": {
-    "commit": "54d7f4470943628b8551b05dfe0d9ba0b359ba6e",
+    "commit": "77c35f4359d4ecb9cbf55a9c473adb588795095e",
     "generator": "packages/obsidian-moss/scripts/build-wasm.mjs"
   }
 }
