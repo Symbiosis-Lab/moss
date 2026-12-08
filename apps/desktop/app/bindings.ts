@@ -8629,6 +8629,7 @@ export type ResolvedSort = { axis: SortAxis; explicit_order: string[] | null }
 /**
  * What became of a response's answers on the way to the newsletter.
  */
+export type ResponseDelivery = "sent" | "sending" | "failed" | "replaced" | "unconfirmed"
 export type Rest = 
 /**
  * The next publish sends it. `second`: as a second post, which can still be
@@ -8646,7 +8647,6 @@ export type Rest =
  * Otherwise it may be out, and moss can't tell.
  */
 { at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null }
-export type ResponseDelivery = "sent" | "sending" | "failed" | "replaced" | "unconfirmed"
 /**
  * The recorded article and account selected for one page's next publish.
  */
@@ -8972,7 +8972,7 @@ export type Sent = (
  */
 { outcome: "left_as_it_was"; open_url: string | null } | 
 /**
- * Nothing was posted; tried again next run.
+ * Nothing was posted, or no edit made; a refused first copy waits for a retry of its channel.
  */
 { outcome: "refused"; cause: Cause; reason: string } | 
 /**
