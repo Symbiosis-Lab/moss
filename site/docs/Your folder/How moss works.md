@@ -30,7 +30,7 @@ moss opens your site as readers will see it. The phone button at the top shows i
 
 ## Write beside the preview
 
-The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it.
+The editor opens on the left and the preview stays on the right. What you type shows in the preview as you type it. [▶](#scene=write-and-preview)
 
 <!-- capture (d): live window, editor beside the preview as in the app (M-828's write-and-preview scene). -->
 
