@@ -83,16 +83,21 @@ export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' 
 
 /** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
 const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was', ...HANDOVER]);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
 export function copiesNeedAttention(c: ReceiptCopies | null | undefined): boolean {
   return Boolean(c?.copies.some((x) => ATTENTION.has(x.state)));
 }
 
+/** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
+export function copiesRowsOpen(c: ReceiptCopies | null | undefined): boolean {
+  return copiesNeedAttention(c) || Boolean(c?.copies.some((x) => HANDOVER.has(x.state)));
+}
+
 /** A copy that needs the sheet: not one waiting in the author's hands, and a refusal only when `refused` says the sheet is the run's one place. */
 export function copiesInTrouble(c: ReceiptCopies | null | undefined, refused = false): boolean {
-  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) && !HANDOVER.has(x.state) && (refused || x.state !== 'failed')));
+  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) && (refused || x.state !== 'failed')));
 }
 
 function sentCount(c: ReceiptCopies): number {
@@ -126,7 +131,7 @@ function summary(c: ReceiptCopies): { state: MarkState; text: string } {
     const tail = kept.length ? ` · ${t(kept.length === 1 ? 'copies.kept_one' : 'copies.kept', { names: names(kept) })}` : '';
     return { state: 'done', text: head + tail };
   }
-  const needs = live.filter((x) => ATTENTION.has(x.state) && !HANDOVER.has(x.state));
+  const needs = live.filter((x) => ATTENTION.has(x.state));
   if (needs.length) {
     const what =
       needs.length > 1 ? t('copies.need_you', { n: needs.length })
@@ -331,7 +336,7 @@ function copyDetail(x: ReceiptCopy, deps: CopiesActions): HTMLElement {
  * grid. It opens itself when a place needs the author, so the failed line and
  * its fix are on screen without a click.
  */
-export function buildCopiesRow(c: ReceiptCopies, deps: CopiesActions, open = copiesNeedAttention(c)): HTMLElement {
+export function buildCopiesRow(c: ReceiptCopies, deps: CopiesActions, open = copiesRowsOpen(c)): HTMLElement {
   const s = summary(c);
   const group = document.createElement('li');
   group.className = 'receipt-copies-group';

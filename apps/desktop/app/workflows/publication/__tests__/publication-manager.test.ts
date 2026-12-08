@@ -515,6 +515,46 @@ describe("PublicationManager", () => {
         expect(button().getAttribute('aria-pressed')).toBe('true');
       });
 
+      describe("pressing a channel whose copy state is unknown", () => {
+        const unread = async () => {
+          state.on = false;
+          state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+          let finish!: () => void;
+          const gate = new Promise<void>((done) => { finish = done; });
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd !== 'post_again') return base(cmd, args);
+            await gate;
+            state.rest = { at: 'goes', second: true };
+            return [{ channel: 'matters', origin: 'post', ...state }];
+          });
+          onPost();
+          await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          return finish;
+        };
+
+        test("the press answers at once, and Send waits for the write", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
+          expect(shape()).toBe('dot');
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          finish();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        });
+
+        test("a page left during the write is never written to", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+          finish();
+          await new Promise((done) => setTimeout(done, 30));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+      });
+
       test("turning on a channel whose last copy state is unknown enables Send with no dialog", async () => {
         state.on = false;
         state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };

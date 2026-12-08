@@ -109,6 +109,8 @@ export class PublicationManager {
    */
   private currentSourcePath: string | null = null;
   private pageGeneration = 0;
+  /** Copy channels whose press is being answered: they read as going while the write settles. */
+  private readonly resending = new Set<string>();
   private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
   private choices = new ChannelChoices({
     page: () => this.choicePage(),
@@ -598,8 +600,8 @@ export class PublicationManager {
       this.applyStates();
     } else if (second) {
       void this.choices.again(platform, false);
-    } else if (this.isCopyChannel(platform) && !this.isEnabled(platform) && unsure(choice)) {
-      void this.choices.again(platform, true).then(() => this.choices.toggle(platform, true));
+    } else if (!this.isEnabled(platform) && unsure(choice)) {
+      void this.resend(platform);
     } else {
       this.turn(platform, !this.state[platform]);
     }
@@ -651,6 +653,20 @@ export class PublicationManager {
       this.linkedinIntent = undefined;
     }
     this.applyStates();
+  }
+
+  /** Turn an unread copy on and send it again. The press shows at once; the write follows only while the same page is on screen. */
+  private async resend(platform: string): Promise<void> {
+    const source = this.currentSourcePath;
+    this.resending.add(platform);
+    this.applyStates();
+    try {
+      await this.choices.again(platform, true);
+      if (source === this.currentSourcePath) await this.choices.toggle(platform, true);
+    } finally {
+      this.resending.delete(platform);
+      this.applyStates();
+    }
   }
 
   private turn(platform: string, newState: boolean): void {
@@ -858,6 +874,7 @@ export class PublicationManager {
       return { lamp: on ? 'pending' : 'off' };
     }
     const choice = this.choices.of(platform);
+    if (this.resending.has(platform)) return { lamp: 'pending' };
     if ((linkedinToggle(choice) || unsure(choice)) && !this.isEnabled(platform)) return { lamp: 'off' };
     if (platform === 'linkedin' && this.linkedinIntent && !this.linkedinIntent.ready) return { lamp: 'off' };
     if (choice?.resume_draft) return { lamp: this.linkedinIntent?.ready ? 'pending' : 'off' };
@@ -938,7 +955,7 @@ export class PublicationManager {
 
   /** What the next publish is for: the green places. A website already up to date is live for the copies to link to, so it stays home, on or off, as its look says. */
   private goesOut(): string[] {
-    return this.getEnabledPlatforms().filter((p) => this.markOf(p).lamp === 'pending');
+    return this.getEnabledPlatforms().filter((p) => !this.resending.has(p) && this.markOf(p).lamp === 'pending');
   }
 
   /**
@@ -1153,7 +1170,7 @@ export class PublicationManager {
    * Check if a platform is enabled
    */
   isEnabled(platform: string): boolean {
-    if (platform === 'linkedin' && this.linkedinIntent) return true;
+    if (this.resending.has(platform) || (platform === 'linkedin' && this.linkedinIntent)) return true;
     const choice = this.choices.of(platform);
     if (choice?.resume_draft || unsure(choice)) return false;
     return this.state[platform] ?? false;

@@ -3237,6 +3237,29 @@ describe("DeployHandler", () => {
       publishReceipt.PublishReceiptModal.getOpen()?.close();
     });
 
+    test("a channel-only send that ends with a network's page open in the panel opens no sheet over it", async () => {
+      vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://user.github.io/repo", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      (commands as any).sendCopies.mockResolvedValue({
+        status: "ok",
+        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "held", why: "signed_out", reason: "signed out of linkedin" }]),
+      });
+      (commands as any).browserPanelOpen.mockResolvedValue(true);
+
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      mockButton.click();
+      await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
+      await vi.waitFor(() => { expect((commands as any).browserPanelOpen).toHaveBeenCalled(); });
+      await new Promise((r) => setTimeout(r, 20));
+      (commands as any).browserPanelOpen.mockResolvedValue(false);
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+    });
+
     test("syndicate-only with an armed email still sends the email (opens the composer)", async () => {
       // Regression: the syndicate-only path (website unchecked) must not skip the
       // email send entirely while shipStart counts + seals an email

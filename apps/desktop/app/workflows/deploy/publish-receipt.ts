@@ -35,7 +35,7 @@ import {
 import { buildReceiptRow, patchInPlace } from './receipt-row';
 import { buildPicturesRows, picturesGone, type ReceiptPictures } from './receipt-pictures';
 import { shutEmailComposer } from '../../editor/email-composer-panel-view';
-import { adoptCopy, buildCopiesRows, copiesHeadline, copiesInTrouble, copiesNeedAttention, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
+import { adoptCopy, buildCopiesRows, copiesHeadline, copiesInTrouble, copiesRowsOpen, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
 import {
   receiptLiveTitle,
   receiptLiveDetail,
@@ -155,7 +155,7 @@ export function receiptSize(r: PublishReceipt): 'modal' | 'toast' {
     (r.domain !== null && !r.domain.confirmed) ||
     r.live !== 'live' ||
     addressKindsBeyondDomain(r.addresses) > 1 ||
-    copiesNeedAttention(r.copies) ||
+    copiesRowsOpen(r.copies) ||
     picturesGone(r.pictures) ||
     (r.copies?.first_to_channel ?? false);
   return notable ? 'modal' : 'toast';
@@ -597,7 +597,7 @@ export class PublishReceiptModal extends BaseModal {
     const asked = emailAsks(this.receipt);
     const before = placeInPanel(this.receipt);
     const copies = this.container.querySelector<HTMLElement>('ul.receipt-copies');
-    const open = copies ? !copies.hidden || (copiesNeedAttention(r.copies) && !copiesNeedAttention(this.receipt.copies)) : undefined;
+    const open = copies ? !copies.hidden || (copiesRowsOpen(r.copies) && !copiesRowsOpen(this.receipt.copies)) : undefined;
     this.receipt = r;
     const list = this.container.querySelector('ul.receipt');
     if (list) patchInPlace(list, buildReceiptRows(r, this.deps, open));
