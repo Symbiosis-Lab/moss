@@ -126,7 +126,8 @@ test.describe("a subtitle beside the title", () => {
       range.selectNodeContents(title);
       const text = range.getBoundingClientRect();
       const controls = document.querySelector(".nav-icons")!.getBoundingClientRect();
-      const lines = [...title.getClientRects(), ...sub.getClientRects(), ...range.getClientRects()];
+      // Line boxes only: an inline-block title's own rect is its whole multi-line block, not a line.
+      const lines = [...sub.getClientRects(), ...range.getClientRects()];
       return {
         gap: sub.getBoundingClientRect().left - text.right,
         sameLine: Math.abs(sub.getBoundingClientRect().top - text.top) < 40,
@@ -154,11 +155,7 @@ test.describe("a subtitle beside the title", () => {
         const g = await geometry(page);
         const c = g.controls;
         for (const r of g.lines) {
-          // The controls now stand centred on the title's first line, and their 36px box is
-          // taller than one line, so it bleeds a pixel or two into the next line's box; only
-          // a real overlap (the next line's ink under the buttons) is a shared row.
-          const BLEED = 4;
-          const sharesRow = r.bottom > c.top + BLEED && r.top < c.bottom - BLEED;
+          const sharesRow = r.bottom > c.top && r.top < c.bottom;
           if (sharesRow && r.right > 0) expect(r.right, `${shape} at ${width}px, line at y=${r.top}`).toBeLessThanOrEqual(c.left + 0.5);
         }
       }
