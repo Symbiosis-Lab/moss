@@ -4449,10 +4449,11 @@ body > .nav-icons {
     var(--moss-nav-island-edge) + var(--moss-nav-island-pad-block)
     + (var(--moss-size-lg) + var(--moss-nav-island-control-pad) - var(--moss-nav-toggle-size)) / 2
   );
+  --_frame: min(var(--moss-nav-width, var(--moss-site-max-width)), var(--moss-site-max-width));
   --_end: calc(
     max(
       var(--moss-container-padding),
-      (100% - var(--moss-sidenote-inset, 0px) - min(var(--moss-nav-width, var(--moss-site-max-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
+      (100% - var(--moss-sidenote-inset, 0px) - var(--_frame)) / 2 + var(--moss-container-padding)
     )
     + var(--moss-sidenote-inset, 0px) + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
   );
@@ -4463,6 +4464,12 @@ body > .nav-icons {
      keeps for them below:
          body[data-chrome="none"] { --moss-controls-display: none; } */
   display: var(--moss-controls-display, flex);
+}
+
+/* With no island there is no bar to line up with, only the title they stand
+   beside, so they end where the text column ends. */
+body:not(:has(> .moss-nav-island)) > .nav-icons {
+  --_frame: min(var(--moss-content-width), var(--moss-site-max-width));
 }
 
 /* Their place at the top is the end of the page's first line: the article keeps
