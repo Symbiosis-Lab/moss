@@ -385,9 +385,18 @@ export class TreeEditSession {
         toAbsolute(newPath, host.projectRoot()),
       ));
       try {
-        // Unpredicted, a tree refresh can list the destination before
-        // registry.rename below runs.
-        result = await (predict ? commit() : registry.duringMove([{ from: oldPath, to: newPath }], commit));
+        // Unpredicted, a tree refresh can list the destination while the
+        // command runs, so the move is applied before its record closes.
+        // Dispatch BEFORE refreshTree (step 4 above); the predicted path has
+        // already done both in applyRenameLocally.
+        result = await (predict ? commit() : registry.duringMove([{ from: oldPath, to: newPath }], async () => {
+          const r = await commit();
+          if (r.status === 'ok') {
+            if (isActive) host.documents.retarget(oldPath, newPath, 'done');
+            registry.rename(oldPath, newPath);
+          }
+          return r;
+        }));
       } catch (err) {
         // ROLL BACK. A prediction with no rollback is a lie the user cannot see.
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
@@ -396,13 +405,6 @@ export class TreeEditSession {
       if (result.status !== 'ok') {
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
         throw new Error(result.error);
-      }
-
-      // Dispatch BEFORE refreshTree (step 4 above); the predicted path has
-      // already done both in applyRenameLocally.
-      if (!predict) {
-        if (isActive) host.documents.retarget(oldPath, newPath, 'done');
-        registry.rename(oldPath, newPath);
       }
 
       await host.refresh.refreshTree();
