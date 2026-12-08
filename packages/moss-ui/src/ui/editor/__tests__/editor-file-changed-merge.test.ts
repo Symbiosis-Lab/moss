@@ -212,3 +212,20 @@ test('a delete of the open page\'s old path while its move is in flight keeps th
   expect(d.currentFilePath()).toBe('blocks/blocks.md');
   expect(d.onboardingRefresh).not.toHaveBeenCalled();
 });
+
+test('a move whose command outlasts the backstop still owns its paths; the backstop runs once the command returns', async () => {
+  const registry = new EntryRegistry();
+  const id = registry.upsert('blocks.md', false);
+  registry.setActive(id);
+  const d = { ...baseDeps(), registry, pendingRenames: new PendingRenames(5), currentFilePath: () => registry.pathOf(registry.activeEntryId), currentEntryId: () => registry.activeEntryId };
+  d.pendingRenames.register('blocks.md', 'blocks/blocks.md');
+  await new Promise((r) => setTimeout(r, 20));
+
+  await dispatchEditorFileChanged(ev({ source_deletes: ['blocks.md'], source_creates: ['blocks/blocks.md', 'blocks/Teaching.md'] }), d);
+  expect(registry.activeEntryId).toBe(id);
+  expect(d.onboardingRefresh).not.toHaveBeenCalled();
+
+  d.pendingRenames.armBackstops();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(d.pendingRenames.isInFlight('blocks.md')).toBe(false);
+});

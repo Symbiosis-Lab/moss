@@ -602,6 +602,8 @@ function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
 /** Renames moss issued that the watcher has not yet echoed back. Retired by
  *  the matching echo; see pending-renames.ts for why that is not a clock. */
 const pendingRenames = new PendingRenames();
+// Every rename registers under the commit hold, and the hold lifts once its command returns.
+onHoldChange(() => { if (!isHeldFor('commit')) pendingRenames.armBackstops(); });
 
 /**
  * Flash the breadcrumb segment for `path` with the shared just-committed
@@ -1174,9 +1176,8 @@ async function init(): Promise<void> {
       // what jumps the editor to home: resolveUrlForFile returns null
       // pre-rebuild, navigate-preview falls back to '/', and the preview→
       // editor sync re-loads the home file.
-      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string }>) => {
-        pendingRenames.register(e.detail.oldPath, e.detail.newPath);
-      }) as unknown as EventListener);
+      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string }>) =>
+        pendingRenames.register(e.detail.oldPath, e.detail.newPath)) as unknown as EventListener);
       document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ oldPath: string; newPath: string }>) => {
         // Ordering invariant:
         // this handler runs SYNCHRONOUSLY from FileTree.commitRename BEFORE
