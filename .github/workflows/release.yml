@@ -70,7 +70,6 @@ permissions:
 
 env:
   APP: crates/moss-desktop
-  TAURI_CLI: '@tauri-apps/cli@2.12.4'
 
 jobs:
   # Decides once what this run is, so a bad version or tag fails in seconds
@@ -86,6 +85,7 @@ jobs:
       tag: ${{ steps.kind.outputs.tag }}
       prerelease: ${{ steps.kind.outputs.prerelease }}
       dry_run: ${{ steps.kind.outputs.dry_run }}
+      tauri_cli: ${{ steps.kind.outputs.tauri_cli }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -99,6 +99,9 @@ jobs:
           set -euo pipefail
           VERSION=$(awk '/^\[workspace\.package\]/{s=1;next} /^\[/{s=0} s && /^version *=/{gsub(/.*= *"|".*/,""); print; exit}' Cargo.toml)
           [ -n "$VERSION" ] || { echo "::error::Cargo.toml has no [workspace.package] version"; exit 1; }
+          # The CLI that bundles and signs is the one package.json pins, which the
+          # Windows installer template is forked from.
+          TAURI_CLI=$(jq -re '.devDependencies["@tauri-apps/cli"]' package.json)
           TAG="v$VERSION"
           PRERELEASE=false
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -120,6 +123,7 @@ jobs:
             echo "tag=$TAG"
             echo "prerelease=$PRERELEASE"
             echo "dry_run=${DRY_RUN:-false}"
+            echo "tauri_cli=$TAURI_CLI"
           } | tee -a "$GITHUB_OUTPUT"
 
       # Every route this release newly calls must already answer on production.
@@ -269,8 +273,8 @@ jobs:
         env:
           SKIP_RUST_INSTALL: 1
 
-      # One exact version on every leg: `signer sign --app-version` needs 2.12.
-      - run: pnpm add -g "$TAURI_CLI"
+      # package.json's CLI on every leg: `signer sign --app-version` needs 2.12.
+      - run: pnpm add -g "@tauri-apps/cli@${{ needs.prepare.outputs.tauri_cli }}"
 
       - run: pnpm run frontend:build
 
@@ -496,7 +500,7 @@ jobs:
         env:
           SKIP_RUST_INSTALL: 1
 
-      - run: pnpm add -g "$TAURI_CLI"
+      - run: pnpm add -g "@tauri-apps/cli@${{ needs.prepare.outputs.tauri_cli }}"
 
       - run: pnpm run frontend:build
 
@@ -596,7 +600,7 @@ jobs:
           SKIP_RUST_INSTALL: 1
 
       - shell: bash
-        run: pnpm add -g "$TAURI_CLI"
+        run: pnpm add -g "@tauri-apps/cli@${{ needs.prepare.outputs.tauri_cli }}"
 
       - run: pnpm run frontend:build
 

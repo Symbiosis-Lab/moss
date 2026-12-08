@@ -17,7 +17,7 @@
   "devDependencies": {
     "@changesets/cli": "^2.31.1",
     "@playwright/test": "1.61.1",
-    "@tauri-apps/cli": "2.11.4",
+    "@tauri-apps/cli": "2.12.4",
     "axe-core": "4.10.3",
     "esbuild": "^0.25.12",
     "pele": "1.13.0",
