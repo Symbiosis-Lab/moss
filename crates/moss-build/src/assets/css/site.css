@@ -7653,34 +7653,12 @@ span.moss-embed-missing {
   color: var(--moss-color-text-secondary);
   margin: 0;
   margin-block-start: 0.25em;
-  /* The block-size cap is the ONE clamp every card gets, in every writing
-     mode: a logical property, it caps block-progression regardless of which
-     physical axis that is, and plain block layout never touches
-     `writing-mode`. It is the fallback the rule below still leans on (its
-     own clip has no ellipsis, so a browser that ignored `-webkit-line-clamp`
-     would at least still clip at three lines) and it is also the ONLY clamp a
-     vertical-typesetting site keeps — see site/vertical.css, which undoes the
-     rule below for exactly that reason. */
+  /* Three of the description's own lines, in any writing mode. It is also the
+     only clamp a vertical site keeps (site/vertical.css undoes the rule below). */
   overflow: hidden;
-  max-block-size: calc(1.5em * 3);
-  /* Ellipsis for the common case: `display: -webkit-box` + `-webkit-box-
-     orient: vertical` + `-webkit-line-clamp: 3` paints the ellipsis natively
-     in both engines, but that legacy multi-line-truncation box lays its
-     content out along the PHYSICAL horizontal axis regardless of the
-     element's own writing-mode — inside a vertical-rl card it forced the
-     description into `writing-mode: horizontal-tb`, rotating the artist's
-     own inscription sideways while the title beside it stayed correctly
-     vertical. Core CSS never references `data-typesetting` (gates_change_-
-     what_ships/gates_are_independent below rely on that being true for every
-     horizontal site, so the string cannot appear here even inside a `:not()`
-     — a horizontal-only build must not carry the substring at all), so the
-     undo lives in site/vertical.css instead, the one file that already knows
-     about vertical typesetting and is the gated partial a horizontal site
-     never even ships. `line-clamp: 3` is set alongside the prefixed property
-     for whichever engine ships the unprefixed standard version first — inert
-     today (Chromium 149 and the WebKit moss ships both ignore it), but it
-     would not need `display: -webkit-box` or vertical.css's undo at all, so
-     it costs nothing to have it ready. */
+  max-block-size: 3lh;
+  /* The ellipsis. -webkit-box lays out along the physical horizontal axis,
+     which would turn a vertical card's text sideways; vertical.css undoes it. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

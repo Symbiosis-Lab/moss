@@ -1,5 +1,5 @@
 // A card auto-built from a page's own description clamps to three lines with
-// no ellipsis — `.moss-card-description`'s `max-block-size: calc(1.5em * 3)`
+// no ellipsis — `.moss-card-description`'s `max-block-size: 3lh`
 // clips overflow with a bare `overflow: hidden`, so a truncated sentence
 // just stops mid-word with nothing to tell a reader it was cut.
 // `display: -webkit-box` + `-webkit-line-clamp: 2` would paint the ellipsis
@@ -32,7 +32,7 @@ const CSS = fs.readFileSync(path.join(mossBuildAssets(), 'css/site.css'), 'utf8'
 const VERTICAL_CSS = fs.readFileSync(path.join(mossBuildAssets(), 'css/site/vertical.css'), 'utf8');
 
 // Just enough of the token contract for the description's own font math
-// (`max-block-size: calc(1.5em * 3)` reads `--moss-size-sm` through `1em`)
+// (`max-block-size: 3lh` reads `--moss-size-sm` through `1em`)
 // and for the grid/list container rules around it to lay out realistically.
 const TOKENS = `@layer reset, tokens, base, layout, shortcodes, plugins, themes;
 @layer tokens { :root{
@@ -140,6 +140,25 @@ for (const layout of ['grid', 'list']) {
     expect(long.lineClamp).toBe('3');
     expect(long.display).not.toBe('block');
   });
+}
+
+// A theme that sets its own line height on the description (a real client
+// theme set 1.8) still sees whole lines: the block-size cap counts the
+// element's own lines, not three lines of the default 1.5.
+for (const lineHeight of ['1.8', '1.3']) {
+  for (const width of [390, 1280]) {
+    test(`at line height ${lineHeight} and ${width}px a clamped description shows whole lines only`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.setContent(page_('list', [card('list', 'Long one', LONG_EN)], {
+        extraCss: `.moss-card-description{line-height:${lineHeight}}`,
+      }));
+      const { height, line } = await page.locator('.moss-card-description').first().evaluate((el) => ({
+        height: el.getBoundingClientRect().height,
+        line: parseFloat(getComputedStyle(el).lineHeight),
+      }));
+      expect(height / line).toBeCloseTo(3, 1);
+    });
+  }
 }
 
 // Row-shape assertions are grid-only: list layout stacks cards in a single
