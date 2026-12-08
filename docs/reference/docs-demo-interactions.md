@@ -24,6 +24,10 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 | `window-divider-drag` | Drags the divider between the editor and the preview 120 px left, then 200 px right | The editor's width follows each drag, and the release ends it; at 390 px the stacked window shows no divider |
 | `window-refusal` | Presses Publish in the window's corner | "Only in the moss app" shows beside the button, whole inside the window, and nothing is published; at 390 px the stacked window shows no app controls |
 
+## Weight
+
+The still loads with the page. The window's two documents load only when it nears the screen, or on Play under reduced motion or Save-Data. As served by a deploy (Brotli), measured on 2026-12-08: `home/ui/app-window.html` transfers 169,159 bytes and `home/ui/app-editor.html` 563,474 bytes. Measure again with `curl -s -H 'Accept-Encoding: br, gzip' -o /dev/null -w '%{size_download}' <site>/home/ui/app-editor.html` when either changes.
+
 ## What the film showed, and where it went
 
 The window replaced two films on this page: `Intro to moss.mp4`, and the earlier `docs-write-and-preview` film. This lists each thing they showed and where a reader sees it now.
