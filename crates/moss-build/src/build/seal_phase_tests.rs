@@ -99,14 +99,17 @@ impl Vault {
     /// the (now debounced) materialize phase, which no longer gates
     /// `has_ui_bound()` the moment it is handed to the lane. See
     /// `build.rs`'s call site comment on why that decoupling is deliberate.
+    /// The half includes image encodes and the preview card, CPU work that
+    /// can take ten seconds in a debug build and grows with machine load,
+    /// so the bound is wall-clock with wide headroom, not a count of polls.
     async fn drained(&self) {
-        for _ in 0..2000 {
-            if !self.session.has_ui_bound() {
-                return;
+        tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            while self.session.has_ui_bound() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        panic!("the seal's per-build half never finished");
+        })
+        .await
+        .expect("the seal's per-build half never finished");
     }
 
     fn edit(&self, body: &str) {
