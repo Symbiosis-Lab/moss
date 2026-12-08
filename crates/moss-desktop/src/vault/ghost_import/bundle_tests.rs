@@ -37,7 +37,7 @@ fn a_claim_is_the_waiting_list_once_the_engine_writes_readers_into_it() {
     assert_eq!(fs::metadata(directory.join("pending.json")).unwrap().permissions().mode() & 0o777, 0o600);
     assert!(pending_members(&data, &site).unwrap().is_none(), "no reader written yet");
     assert!(preserve_members(&data, &site).is_err(), "an import in progress holds the claim");
-    let kept = engine_keeps(&readers, &[("members.json", br#"{"members":[{},{},{}]}"#)]);
+    let kept = engine_keeps(&readers, &[("members.json", br#"{"members":[{"email":"a@example.test"},{"email":"b@example.test"},{"email":"c@example.test"}]}"#)]);
     drop(readers);
     let record = pending_members(&data, &site).unwrap().unwrap();
     assert_eq!((record.readers, record.directory.as_path()), (3, directory.as_path()));
@@ -91,6 +91,46 @@ fn readers_are_counted_from_ghost_csv_when_no_json_was_kept() {
     engine_keeps(&readers, &[("members.csv", b"email,name\na@example.test,\"Ann, B\"\nb@example.test,Bo\n"), ("email-disabled.csv", b"email\nb@example.test\n")]);
     drop(readers);
     assert_eq!(pending_members(&data, &site).unwrap().unwrap().readers, 2);
+}
+
+/// A Ghost import leaves its readers waiting; adding them reads only the
+/// addresses Ghost still emails, once each, and only for the list reported.
+#[cfg(unix)]
+#[test]
+fn the_waiting_list_adds_only_readers_ghost_still_emails() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site"); fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let readers = preserve_members(&data, &site).unwrap();
+    engine_keeps(&readers, &[("members.json", br#"{"members":[
+        {"email":"news@example.test","newsletters":[{"id":"n1"}]},
+        {"email":"left@example.test","newsletters":[]},
+        {"email":" old@example.test ","subscribed":true},
+        {"email":"off@example.test","subscribed":false},
+        {"email":"plain@example.test"},
+        {"email":"NEWS@example.test","newsletters":[{"id":"n1"}]},
+        {"email":"not-an-address"}
+    ]}"#)]);
+    drop(readers);
+    let record = pending_members(&data, &site).unwrap().unwrap();
+    assert_eq!(record.readers, 3);
+    assert!(pending_emails(&data, &site, "stale-report").is_err());
+    assert_eq!(pending_emails(&data, &site, &record.id).unwrap(),
+        ["news@example.test", "old@example.test", "plain@example.test"]);
+    assert!(pending_members(&data, &site).unwrap().is_some(), "reading the list does not consume it");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_csv_reader_ghost_stopped_emailing_is_not_waiting() {
+    let root = tempfile::tempdir().unwrap();
+    let site = root.path().join("site"); fs::create_dir(&site).unwrap();
+    let data = root.path().join("data");
+    let readers = preserve_members(&data, &site).unwrap();
+    engine_keeps(&readers, &[("members.csv", b"email,subscribed_to_emails\na@example.test,true\nb@example.test,false\n")]);
+    drop(readers);
+    let record = pending_members(&data, &site).unwrap().unwrap();
+    assert_eq!(pending_emails(&data, &site, &record.id).unwrap(), ["a@example.test"]);
 }
 
 #[cfg(unix)]

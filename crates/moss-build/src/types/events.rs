@@ -309,7 +309,9 @@ pub enum MossEvent {
     /// 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
     /// frontend sink.
     PreviewTiling { tiled: bool, inset: f64 },
-    OpenSettingsModal,
+    /// Opens the folder's Settings; `section` names the one to show, such as
+    /// `email` for Subscribers.
+    OpenSettingsModal { section: Option<String> },
     FullscreenChanged { is_fullscreen: bool },
     /// Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
     /// NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic

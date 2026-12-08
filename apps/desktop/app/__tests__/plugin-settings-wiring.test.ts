@@ -267,11 +267,10 @@ describe("Plugin settings wiring", () => {
     });
 
     const modal = window.mossSettingsModal;
-    const sectionIds = Array.from(modal.getSectionIds());
-    expect(sectionIds).toContain("comment");
-    expect(sectionIds).toContain("channel-accounts");
-    expect(sectionIds).not.toContain("matters");
-    expect(sectionIds).not.toContain("pdf-ocr");
+    expect(modal.hasSection("comment")).toBe(true);
+    expect(modal.hasSection("channel-accounts")).toBe(true);
+    expect(modal.hasSection("matters")).toBe(false);
+    expect(modal.hasSection("pdf-ocr")).toBe(false);
 
     expect(railRow("comment")!.classList.contains("hidden")).toBe(false);
     expect(railRow("comment")!.textContent).toContain("Comment");
@@ -297,16 +296,16 @@ describe("Plugin settings wiring", () => {
     const app = new MossApp();
     await app.initialize();
     await vi.waitFor(() => expect(mockGetInstalledPluginConfigs).toHaveBeenCalled());
-    expect(Array.from(window.mossSettingsModal.getSectionIds())).not.toContain("channel-accounts");
+    expect(window.mossSettingsModal.hasSection("channel-accounts")).toBe(false);
     expect(railRow("channel-accounts")?.classList.contains("hidden") ?? true).toBe(true);
 
     mockGetInstalledPluginConfigs.mockResolvedValue({ status: "ok", data: [channel("matters", "Matters")] });
     await eventBusHandlers.get("plugin:installed")![0]!({ pluginId: "matters" });
-    await vi.waitFor(() => expect(Array.from(window.mossSettingsModal.getSectionIds())).toContain("channel-accounts"));
+    await vi.waitFor(() => expect(window.mossSettingsModal.hasSection("channel-accounts")).toBe(true));
 
     mockGetInstalledPluginConfigs.mockResolvedValue({ status: "ok", data: [] });
     await eventBusHandlers.get("plugin:uninstalled")![0]!({ pluginId: "matters" });
-    await vi.waitFor(() => expect(Array.from(window.mossSettingsModal.getSectionIds())).not.toContain("channel-accounts"));
+    await vi.waitFor(() => expect(window.mossSettingsModal.hasSection("channel-accounts")).toBe(false));
   });
 
   test("the email channel alone gives Channels a row, whose Email line opens Subscribers", async () => {
@@ -317,7 +316,7 @@ describe("Plugin settings wiring", () => {
     const app = new MossApp();
     await app.initialize();
     const modal = window.mossSettingsModal;
-    await vi.waitFor(() => expect(Array.from(modal.getSectionIds())).toContain("channel-accounts"));
+    await vi.waitFor(() => expect(modal.hasSection("channel-accounts")).toBe(true));
 
     await modal.open("channel-accounts");
     const line = await vi.waitFor(() => {
@@ -358,7 +357,7 @@ describe("Plugin settings wiring", () => {
     });
     expect(railRow("comment")!.classList.contains("hidden")).toBe(false);
     const modal = window.mossSettingsModal;
-    expect(Array.from(modal.getSectionIds())).toContain("comment");
+    expect(modal.hasSection("comment")).toBe(true);
   });
 
   test("PLUGIN_UNINSTALLED drops the plugin's page but never a built-in one", async () => {
@@ -372,7 +371,7 @@ describe("Plugin settings wiring", () => {
 
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("comment");
+      expect(modal.hasSection("comment")).toBe(true);
     });
 
     mockGetInstalledPluginConfigs.mockResolvedValue({ status: "ok", data: [] });
@@ -382,7 +381,7 @@ describe("Plugin settings wiring", () => {
     await handlers![0]!({ pluginId: "comment" });
 
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).not.toContain("comment");
+      expect(modal.hasSection("comment")).toBe(false);
     });
 
     // The row goes with the page. It stays in the DOM (hidden), the way every
@@ -390,9 +389,8 @@ describe("Plugin settings wiring", () => {
     // than appending a second one.
     expect(railRow("comment")!.classList.contains("hidden")).toBe(true);
 
-    const sectionIds = Array.from(modal.getSectionIds());
-    expect(sectionIds).toContain("deployment");
-    expect(sectionIds).toContain("channels");
+    expect(modal.hasSection("deployment")).toBe(true);
+    expect(modal.hasSection("channels")).toBe(true);
   });
 
   test("loading plugin pages keeps the built-in Search & AI and Forms pages", async () => {
@@ -401,7 +399,7 @@ describe("Plugin settings wiring", () => {
     await app.initialize();
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("email");
+      expect(modal.hasSection("email")).toBe(true);
     });
 
     mockGetInstalledPluginConfigs.mockResolvedValue({
@@ -410,12 +408,11 @@ describe("Plugin settings wiring", () => {
     });
     await eventBusHandlers.get("plugin:installed")![0]!({ pluginId: "comment" });
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("comment");
+      expect(modal.hasSection("comment")).toBe(true);
     });
 
-    const sectionIds = Array.from(modal.getSectionIds());
-    expect(sectionIds).toContain("ai");
-    expect(sectionIds).toContain("forms");
+    expect(modal.hasSection("ai")).toBe(true);
+    expect(modal.hasSection("forms")).toBe(true);
     expect(railRow("ai")!.classList.contains("hidden")).toBe(false);
     expect(railRow("forms")!.classList.contains("hidden")).toBe(false);
   });
@@ -429,7 +426,7 @@ describe("Plugin settings wiring", () => {
     await app.initialize();
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("comment");
+      expect(modal.hasSection("comment")).toBe(true);
     });
     await modal.open("comment");
     const content = document.querySelector(".moss-settings-content")!;
@@ -451,7 +448,7 @@ describe("Plugin settings wiring", () => {
     await app.initialize();
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("comment");
+      expect(modal.hasSection("comment")).toBe(true);
     });
     await modal.open("comment");
 
@@ -472,7 +469,7 @@ describe("Plugin settings wiring", () => {
 
     const modal = window.mossSettingsModal;
     // Not installed by default (getSyndicatorPlugins returns []).
-    expect(Array.from(modal.getSectionIds())).not.toContain("email");
+    expect(modal.hasSection("email")).toBe(false);
 
     // Simulate installing the email channel — get_syndicator_plugins now
     // includes it (it only ever lists INSTALLED channels). The plugin-config
@@ -490,7 +487,7 @@ describe("Plugin settings wiring", () => {
     await installHandlers![0]!({ pluginId: "email" });
 
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("email");
+      expect(modal.hasSection("email")).toBe(true);
     });
     // The built-in 'email' rail row is reused — a plugin row is never added
     // alongside it.
@@ -505,7 +502,7 @@ describe("Plugin settings wiring", () => {
     await uninstallHandlers![0]!({ pluginId: "email" });
 
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).not.toContain("email");
+      expect(modal.hasSection("email")).toBe(false);
     });
   });
 
@@ -560,7 +557,7 @@ describe("Plugin settings wiring", () => {
     const installHandlers = eventBusHandlers.get("plugin:installed");
     await installHandlers![0]!({ pluginId: "email" });
     await vi.waitFor(() => {
-      expect(Array.from(window.mossSettingsModal.getSectionIds())).toContain("email");
+      expect(window.mossSettingsModal.hasSection("email")).toBe(true);
     });
     expect(emailSyncSubscribers).not.toHaveBeenCalled();
 
@@ -632,7 +629,7 @@ describe("Plugin settings wiring", () => {
 
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("channel-accounts");
+      expect(modal.hasSection("channel-accounts")).toBe(true);
     });
 
     await modal.open();
@@ -681,7 +678,7 @@ describe("Plugin settings wiring", () => {
 
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("ipfs");
+      expect(modal.hasSection("ipfs")).toBe(true);
     });
     await modal.open();
     await modal.activateSection("ipfs");
@@ -730,7 +727,7 @@ describe("Plugin settings wiring", () => {
 
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("channel-accounts");
+      expect(modal.hasSection("channel-accounts")).toBe(true);
     });
     await modal.open();
     await modal.activateSection("matters");
@@ -772,7 +769,7 @@ describe("Plugin settings wiring", () => {
 
     const modal = window.mossSettingsModal;
     await vi.waitFor(() => {
-      expect(Array.from(modal.getSectionIds())).toContain("channel-accounts");
+      expect(modal.hasSection("channel-accounts")).toBe(true);
     });
     await modal.open();
     await modal.activateSection("matters");
@@ -808,8 +805,7 @@ describe("Plugin settings wiring", () => {
 
     // Modal should still work with built-in sections (canonical ids)
     const modal = window.mossSettingsModal;
-    const sectionIds = Array.from(modal.getSectionIds());
-    expect(sectionIds).toContain("deployment");
-    expect(sectionIds).toContain("channels");
+    expect(modal.hasSection("deployment")).toBe(true);
+    expect(modal.hasSection("channels")).toBe(true);
   });
 });

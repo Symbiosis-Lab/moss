@@ -1415,7 +1415,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
  * frontend sink.
  */
-{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | { kind: "OpenSettingsModal" } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
+{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | 
+/**
+ * Opens the folder's Settings; `section` names the one to show, such as
+ * `email` for Subscribers.
+ */
+{ kind: "OpenSettingsModal"; payload: { section: string | null } } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
 /**
  * Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
  * NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic

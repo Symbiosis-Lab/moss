@@ -412,6 +412,7 @@ enum ToastCommand {
     RestoreSite,
     Quit,
     ChooseFolder,
+    OpenSubscribers,
 }
 
 /// The fixed list of button keys (`ToastAction::event`). A webview can only
@@ -423,6 +424,7 @@ fn toast_command(key: &str) -> Option<ToastCommand> {
         crate::startup::recent_folders::RESTORE_SITE_ACTION => Some(ToastCommand::RestoreSite),
         crate::system::shutdown::QUIT_ACTION => Some(ToastCommand::Quit),
         crate::system::nested_site_guard::CHOOSE_FOLDER_ACTION => Some(ToastCommand::ChooseFolder),
+        crate::vault::ghost_browser::OPEN_SUBSCRIBERS_ACTION => Some(ToastCommand::OpenSubscribers),
         _ => None,
     }
 }
@@ -444,6 +446,10 @@ pub fn toast_action(app: tauri::AppHandle, key: String) {
                     log::warn!("[Feedback] folder picker from a toast failed: {e}");
                 }
             });
+        }
+        Some(ToastCommand::OpenSubscribers) => {
+            crate::events::emit_moss_event_to(&app, PREVIEW_LABEL,
+                MossEvent::OpenSettingsModal { section: Some("email".into()) });
         }
         None => log::warn!("[Feedback] Unknown toast action: {key}"),
     }
@@ -1069,6 +1075,10 @@ mod tests {
         assert_eq!(
             toast_command(crate::system::nested_site_guard::CHOOSE_FOLDER_ACTION),
             Some(ToastCommand::ChooseFolder)
+        );
+        assert_eq!(
+            toast_command(crate::vault::ghost_browser::OPEN_SUBSCRIBERS_ACTION),
+            Some(ToastCommand::OpenSubscribers)
         );
         assert_eq!(toast_command("open-url:https://example.com"), None);
         assert_eq!(toast_command(""), None);

@@ -96,7 +96,7 @@ describe("applyHooksReport", () => {
     unregisterSection: (id: string) => {
       unregistered.push(id);
     },
-    getSectionIds: () => registered.map((r) => r.id),
+    hasSection: (id: string) => registered.some((r) => r.id === id),
   };
   const fakeStore = { set: (v: unknown) => { reconcileSet.push(v); } };
   const fakeToast = {

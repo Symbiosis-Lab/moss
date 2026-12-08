@@ -151,9 +151,9 @@ export function applyHooksReport(report: RunHooksResult, opts: ApplyOpts): void 
 /** A first publish to moss makes the site one moss hosts, so its Analytics
  *  tab appears then rather than at the next folder open. Returns the
  *  unsubscribe. */
-export function registerAnalyticsOnFirstPublish(modal: Pick<ApplyOpts["modal"], "registerSection"> & { getSectionIds(): Iterable<string> }): () => void {
+export function registerAnalyticsOnFirstPublish(modal: Pick<ApplyOpts["modal"], "registerSection"> & { hasSection(id: string): boolean }): () => void {
   return eventBus.on<FirstPublishCompleteEvent>(Events.FIRST_PUBLISH_COMPLETE, (e) => {
     // Registering again would swap out a mounted instance without unmounting it.
-    if (e.method === "moss" && !Array.from(modal.getSectionIds()).includes("analytics")) modal.registerSection(new AnalyticsSection());
+    if (e.method === "moss" && !modal.hasSection("analytics")) modal.registerSection(new AnalyticsSection());
   });
 }

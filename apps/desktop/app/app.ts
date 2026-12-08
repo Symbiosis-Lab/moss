@@ -957,8 +957,8 @@ export class MossApp {
       this.startDeploymentTabDot().catch(logDeploymentTabDotFailure);
 
       // Listen for app menu "Settings" (Cmd+,) → opens modal
-      onMossEvent('OpenSettingsModal', () => {
-        this.openSettings();
+      onMossEvent('OpenSettingsModal', (m) => {
+        this.openSettings(m.payload.section ?? undefined);
       });
 
       // Onboarding: the editor webview's "Plugin" card asks the app
@@ -1078,7 +1078,7 @@ export class MossApp {
   private syncEmailSectionAvailability(installed: boolean, targetFolderPath: string): void {
     if (!this.settingsModal) return;
     if (this.currentFolderPath() !== targetFolderPath) return;
-    const registered = Array.from(this.settingsModal.getSectionIds()).includes("email");
+    const registered = this.settingsModal.hasSection("email");
     if (installed && !registered) {
       const tabs = this.settingsModal.getTabs();
       this.settingsModal.registerSection(new SubscribersSection({ projectPath: targetFolderPath, newsletter: {

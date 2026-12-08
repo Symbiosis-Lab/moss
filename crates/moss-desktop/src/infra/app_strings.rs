@@ -673,6 +673,26 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "選擇其他資料夾",
             AppLanguage::De => "Anderen Ordner wählen",
         },
+        // After an import that brought readers from another platform.
+        "readers_waiting_one" => match lang {
+            AppLanguage::En => "1 reader from your import is waiting to be added to Subscribers.",
+            AppLanguage::ZhHans => "导入的 1 位读者正在等待加入订阅者。",
+            AppLanguage::ZhHant => "匯入的 1 位讀者正在等待加入訂閱者。",
+            AppLanguage::De => "1 Leser aus deinem Import wartet darauf, zu den Abonnierenden hinzugefügt zu werden.",
+        },
+        // `{count}` is two or more.
+        "readers_waiting" => match lang {
+            AppLanguage::En => "{count} readers from your import are waiting to be added to Subscribers.",
+            AppLanguage::ZhHans => "导入的 {count} 位读者正在等待加入订阅者。",
+            AppLanguage::ZhHant => "匯入的 {count} 位讀者正在等待加入訂閱者。",
+            AppLanguage::De => "{count} Leser aus deinem Import warten darauf, zu den Abonnierenden hinzugefügt zu werden.",
+        },
+        "readers_open" => match lang {
+            AppLanguage::En => "Open Subscribers",
+            AppLanguage::ZhHans => "打开订阅者",
+            AppLanguage::ZhHant => "開啟訂閱者",
+            AppLanguage::De => "Abonnierende öffnen",
+        },
         "guard_cancel" => match lang {
             AppLanguage::En => "Cancel",
             AppLanguage::ZhHans => "取消",

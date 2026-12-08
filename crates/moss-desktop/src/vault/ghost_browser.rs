@@ -155,10 +155,29 @@ fn toast(app: &tauri::AppHandle, message: String) {
         crate::events::MossEvent::ShowToast(crate::system::utils::ToastPayload::ack(message)), true);
 }
 
+/// The toast key of [`waiting_readers_toast`]'s one action: Settings ▸ Subscribers.
+pub const OPEN_SUBSCRIBERS_ACTION: &str = "readers:open";
+
+/// Says how many readers an import left waiting, and opens the place to add them.
+fn waiting_readers_toast(lang: crate::infra::app_config::AppLanguage, readers: usize) -> crate::system::utils::ToastPayload {
+    let t = |key| crate::infra::app_strings::app_t(lang, key);
+    let what = if readers == 1 { t("readers_waiting_one").to_string() } else {
+        t("readers_waiting").replace("{count}", &readers.to_string())
+    };
+    crate::system::utils::ToastPayload {
+        actions: Some(vec![crate::system::utils::ToastAction::new(t("readers_open"), OPEN_SUBSCRIBERS_ACTION)]),
+        // Readers nobody adds get no email, so the toast waits to be seen.
+        await_attention: Some(true),
+        ..crate::system::utils::ToastPayload::advisory(what, moss_build::advisory::Severity::ShippedDegraded)
+    }
+}
+
 /// Says how many readers an import left waiting for the folder, if any.
 pub(crate) fn announce_waiting_readers(app: &tauri::AppHandle, data: &std::path::Path, folder: &std::path::Path) {
     if let Ok(Some(waiting)) = ghost_import::bundle::pending_members(data, folder) {
-        toast(app, format!("{} readers are waiting for Import a list.", waiting.readers));
+        if waiting.readers == 0 { return; }
+        let toast = waiting_readers_toast(crate::infra::app_config::app_language(), waiting.readers);
+        crate::system::feedback_router::present_toast_feedback(app, crate::events::MossEvent::ShowToast(toast), true);
     }
 }
 
@@ -178,6 +197,23 @@ pub fn pending_import_members(app: tauri::AppHandle, folder: String)
     }
     let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
     Ok(ghost_import::bundle::pending_members(&data, &folder)?.map(|record| record.report()))
+}
+
+/// Adds the readers of the list `pending_import_members` reported as
+/// subscribers to the whole site, then deletes the list. The addresses stay
+/// native; the renderer gets only how many were added.
+#[tauri::command]
+#[specta::specta]
+pub async fn add_import_members(app: tauri::AppHandle, folder: String, id: String) -> Result<usize, String> {
+    let data = app.path().app_data_dir().map_err(|_| "Private import storage is unavailable.")?;
+    let path = std::path::Path::new(&folder);
+    let rows: Vec<_> = ghost_import::bundle::pending_emails(&data, path, &id)?.into_iter()
+        .map(|email| crate::email::types::ImportRow { email, scope: String::new() })
+        .collect();
+    let added = rows.len();
+    crate::email::commands::email_import_subscribers(app, folder.clone(), rows).await?;
+    ghost_import::bundle::remove_pending_members(&data, path, &id)?;
+    Ok(added)
 }
 
 /// Deletes the list `pending_import_members` reported, by its id.

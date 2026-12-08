@@ -19,6 +19,7 @@ import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { UiStringMap } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { createPillSelect } from '@symbiosis-lab/moss-ui/ui/shared/ui/pill-select';
 import { mountReplyTo } from './subscribers/reply-to';
+import { mountWaitingReaders } from './subscribers/waiting-readers';
 import { mountServiceRow, type NewsletterServiceHooks } from './subscribers/newsletter-service-deps';
 import { onPointerOutside } from '../../shared/pointer-outside';
 import { downloadCsv } from '../../shared/csv';
@@ -421,6 +422,7 @@ export class SubscribersSection implements SettingsSection {
           ${this.isMultiLang ? `<div class="moss-subscribers__summary">${this.langCounts()}</div>` : ''}
           ${stamp ? `<div class="moss-subscribers__stamp-row">${stamp}</div>` : ''}
         </div>
+        <div class="moss-subscribers__waiting" role="status" hidden></div>
         <div class="moss-newsletter-service"></div>
         <div class="moss-field moss-field--inline moss-subscribers__reply-to"></div>
         ${this.isMultiLang ? `<div class="moss-subscribers__filter-row">${this.renderFilter()}</div>` : ''}
@@ -436,6 +438,13 @@ export class SubscribersSection implements SettingsSection {
     if (replyToRow) mountReplyTo(replyToRow, { value: this.replyTo, placeholder: this.loginEmail, save: (value) => commands.emailSetReplyTo(this.projectPath, value),
       onSaved: (value) => { this.replyTo = value; this.clearSectionError(); }, onError: (message) => this.setSectionError(message) });
     mountServiceRow(this.container.querySelector<HTMLElement>('.moss-newsletter-service')!, commands, this.projectPath, this.options.newsletter);
+    void mountWaitingReaders(this.container.querySelector<HTMLElement>('.moss-subscribers__waiting')!, {
+      pending: () => commands.pendingImportMembers(this.projectPath),
+      add: (id) => commands.addImportMembers(this.projectPath, id),
+      discard: (id) => commands.discardImportMembers(this.projectPath, id),
+      onAdded: () => { void this.refresh(); eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}); },
+      onError: (message) => this.setSectionError(message),
+    });
     this.attachListeners();
     // Re-apply any persisted error so it survives re-renders.
     this._applyErrorSlot();

@@ -264,6 +264,7 @@ macro_rules! command_list {
             crate::vault::ghost_browser::start_ghost_import,
             crate::vault::ghost_browser::cancel_ghost_import,
             crate::vault::ghost_browser::pending_import_members,
+            crate::vault::ghost_browser::add_import_members,
             crate::vault::ghost_browser::discard_import_members,
             app_config::get_app_config,
             app_config::set_app_config,

@@ -42,7 +42,7 @@ vi.mock('../settings/settings-modal', () => ({
     activateSection: vi.fn().mockResolvedValue(undefined),
     registerSection: vi.fn(),
     unregisterSection: vi.fn(),
-    getSectionIds: vi.fn().mockReturnValue([]),
+    hasSection: vi.fn().mockReturnValue(false),
     getTabs: vi.fn().mockReturnValue({ updateDot: vi.fn() }),
   })),
 }));
